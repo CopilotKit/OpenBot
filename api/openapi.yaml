@@ -14058,7 +14058,7 @@ paths:
         - Check-ins
       operationId: getCheckInItem
       summary: Get one item
-      description: 'Return one of the caller''s items, open or not, with its status: open, started, hidden (dismissed) or cleared (superseded). For a card that shows an item where it was raised, such as in a conversation, and keeps showing what became of it. Somebody else''s item is not found.'
+      description: 'Return one of the caller''s items, open or not, with its status: open, started, hidden (dismissed) or cleared (superseded). For a card that shows an item where it was raised, such as in a conversation, and keeps showing what became of it, and for an item''s own page, which reads it whole before the person replies. Somebody else''s item is not found.'
       security:
         - webSession: []
         - appOAuth:
@@ -14172,6 +14172,10 @@ paths:
               startInConversation:
                 value:
                   startInConversation: true
+              replyFromItemPage:
+                value:
+                  startInConversation: true
+                  reply: Draft a reply saying yes to annual billing
       responses:
         '200':
           description: The item, started, with the task it became or the conversation to work on it in.
@@ -16631,6 +16635,64 @@ paths:
           $ref: '#/components/responses/IdempotencyConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/attribution/first-touch:
+    post:
+      tags:
+        - Product events
+      operationId: recordFirstTouch
+      summary: Record which visit to OpenBot's website brought a new OpenBot Desktop installation
+      description: 'Tell OpenBot Cloud which visit to OpenBot''s website brought a new OpenBot Desktop installation, so the installation''s later sign-in to OpenBot Cloud can be counted for the campaign that brought it. On its first launch, while the person shares usage data, OpenBot Desktop opens the website''s welcome page once with the installation''s random usage-data id. The page sends that id here, with the first visit it kept, only after the person accepts attribution on the website (no choice yet counts as no): without that it sends nothing, and with attribution accepted and no visit kept it sends the id alone, so an installation is counted even when the website kept no visit for it (which does not mean no campaign brought it). Nobody is signed in, so the report names nobody: OpenBot attaches no person and no organization to it. When the installation''s first sign-in to OpenBot Cloud reports the same id (recordDesktopInstallation), OpenBot joins the two once and says so with its product telemetry, whichever arrives second: OpenBot Desktop reports the installation only when the person signs in, never when a launch resumes a saved sign-in, so OpenBot Cloud keeps that sign-in for 30 days, or, when a report still kept came before it, to the end of that report''s 30 days, and a report that arrives after it joins at once. The first report for an installation is the one kept: a later one is accepted and changes nothing. A report that never joins is deleted after 30 days, or sooner when a sign-in still kept came before it: with that sign-in, when the sign-in''s own 30 days end. One that joined is then cut down to the installation id, when it joined and the account''s id, and kept until the account is deleted, so a report or a sign-in after that never counts the installation again. OpenBot Cloud only, with its product telemetry on: anywhere else, and on OpenBot Cloud with telemetry off, a valid report is accepted and dropped. It is best effort: the page sends it once with keepalive, waits on nothing, and shows nothing whatever the answer. Only the website''s own origin may send it from a browser: a browser on any other site is refused with 403, and the answer carries CORS headers for the website alone. A body over 4 KiB (4,096 bytes of UTF-8 JSON) is refused with 413; the website fits what it kept under that before it sends. OpenBot limits how many it takes from one address and in all, per server, and answers 429 past either. The Idempotency-Key is required as on every write, and the answer is never kept.'
+      security: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'Made by the page for each report, 1 to 128 characters, as on every write. Nothing is kept under it: the answer is never replayed, and the same key with another body is no conflict. A report is told from another by its installation, and the first report for an installation is the one kept, so one sent twice changes nothing while the first is kept: 30 days at most, or, once it joined, until the account is deleted. One sent after an unjoined report was deleted is kept as a new one.'
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FirstTouchReport'
+            examples:
+              fromACampaign:
+                $ref: '#/components/examples/FirstTouchFromACampaign'
+              noVisitRecorded:
+                $ref: '#/components/examples/FirstTouchNoVisitRecorded'
+      responses:
+        '204':
+          description: The report is accepted, including where it is dropped and where an earlier report for the installation is kept.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '403':
+          $ref: '#/components/responses/FirstTouchOriginRefused'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          description: 'More reports than this server takes: ten a minute from one address, or 300 a minute from every address together. Nobody is signed in, so the limits are by address and per server, and reports from other addresses can fill the second. Try again after the seconds Retry-After gives.'
+          headers:
+            Retry-After:
+              description: Whole seconds to wait before trying again.
+              schema:
+                type: integer
+                minimum: 0
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -25880,6 +25942,52 @@ paths:
               examples:
                 page:
                   $ref: '#/components/examples/WindowsComputerMachinePageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/WindowsComputersNotManaged'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/windows-computers/left-behind:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Windows computer
+      operationId: listLeftBehindWindowsVms
+      summary: List the Windows VMs OpenBot left behind
+      description: 'Return the VMs OpenBot made here whose Windows computer is gone and whose removal failed, whatever the cause, so they may still be running. OpenBot retries a failed one on a later round of its sweep (each round handles a limited number, oldest-tried first), so deleting one in the cloud provider clears it from this list on a later round. A removal that is still running, or one that failed to record its outcome, holds its claim on the record for 35 minutes and is not retried before that. The list does not include a VM an administrator told OpenBot to forget (that is logged as forgotten and its record is dropped). A record whose removal failed while a cloud provider was set up stays listed if the provider is later removed, and nothing retries it then; with no provider set up OpenBot tries no removal, so a VM is not newly listed. Only an administrator of the organization may read them. One page at a time, newest first by since. A missing cursor starts at the first page and nextCursor null ends the list; limit and cursor work as in the API''s other lists. A page may hold fewer items than limit, even none, while nextCursor is still set: a record that cannot be described by this schema is left out (and logged by the server). Keep following nextCursor until it is null.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - people:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of the VMs left behind.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeftBehindWindowsVmList'
+              examples:
+                list:
+                  $ref: '#/components/examples/LeftBehindWindowsVmListExample'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -43051,6 +43159,9 @@ components:
         eventWakeUps:
           type: boolean
           description: Whether an event from an app can wake a Bot's check-in (createEventWakeUp and the rest of the Event wake-ups tag). Absent from a server older than it, where a check-in only looks on its schedule and an app offers no event wake-ups.
+        itemConversations:
+          type: boolean
+          description: 'Whether workOnCheckInItem takes reply, so an app opens something a Bot found on a page of its own and the person''s first reply there starts its conversation. Absent from a server older than it, and false where Work on it makes tasks: an app then opens items as it did before.'
         auditSearch:
           type: boolean
           description: 'Whether listAuditEvents and exportAuditEvents take search, so text typed to search the audit trail is matched over the whole trail and the export holds the same events as the list. Absent from a server older than it, which ignores search: an app there searches only the events it has loaded, and its export is not searched.'
@@ -46589,13 +46700,16 @@ components:
             - goal
             - passed-on
             - carried-on
-          description: item, the person pressed Work on it on an item; routine, one of their routines ran; task, their Bot handed a piece of work out of their conversation into a task; handoff, another Bot asked this one for something on their behalf; follow-up, a follow-up the Bot scheduled for itself came due; goal, one of their goals ran; passed-on, their Bot passed something more on to a task it started; carried-on, a task that stopped for the person carries on now they have acted. A client draws nothing for a kind it does not know.
+          description: item, the person pressed Work on it on an item, or replied on its own page; routine, one of their routines ran; task, their Bot handed a piece of work out of their conversation into a task; handoff, another Bot asked this one for something on their behalf; follow-up, a follow-up the Bot scheduled for itself came due; goal, one of their goals ran; passed-on, their Bot passed something more on to a task it started; carried-on, a task that stopped for the person carries on now they have acted. A client draws nothing for a kind it does not know.
         itemId:
           type: string
           description: For an item, the item's id.
         title:
           type: string
           description: For an item, the item's title. For a task, the task's title.
+        reply:
+          type: string
+          description: For an item, what the person replied on the item's own page, which an app draws as their own words. Absent when the turn began from Work on it, and from a server older than it.
         taskId:
           type: string
           description: For a task, or what a Bot passed on to one, the task's id, so the line can name the Bot that sent it and lead back to the conversation that asked for it. Absent from a server older than this field.
@@ -53046,6 +53160,20 @@ components:
             - string
             - 'null'
           description: 'Where the work on it goes on, once Work on it started it in a conversation: the conversation made for this item alone (workOnCheckInItem''s `conversation.id`), which opening the item again goes back to. Null while it is open, where it became a task (that task is on the Tasks list), for an item started before each item had a conversation of its own, and once that conversation is deleted. A server from before leaves it out.'
+        nextSteps:
+          type: array
+          maxItems: 3
+          description: 'What the Bot suggested the person reply with, in its order, written when it raised the item: an app offers each as a reply on the item''s page. Empty when it wrote none. Absent from a server from before.'
+          items:
+            type: string
+            minLength: 1
+            maxLength: 80
+        replyBotId:
+          type: string
+          description: 'The Bot a reply or Work on it goes to: the Bot that raised it, or, for a Chief of Staff''s item that came from exactly one other Bot, that Bot, which does the work. Absent from a server from before.'
+        foundBy:
+          type: string
+          description: 'What found it, in words an app shows beside it: Watching {subject} for a check-in that watches something named, Chief of Staff''s look for a Chief of Staff''s item. Absent when neither, and from a server from before.'
     CheckInItemPage:
       type: object
       required:
@@ -53105,6 +53233,11 @@ components:
         startInConversation:
           type: boolean
           description: Where the item goes to a conversation of the caller's own with its Bot, start the Bot on it there now, with the item as the Bot's instruction and nothing sent in the caller's name, and answer with `conversation.started` true. Absent or false, the caller is answered with the message to send, as before. Ignored where the item becomes a task.
+        reply:
+          type: string
+          minLength: 1
+          maxLength: 16000
+          description: 'The person''s reply, from the item''s own page. With startInConversation, the server starts the Bot on it in the item''s own conversation, with the item as context and the reply on the turn''s origin line (TurnOrigin.reply), and nothing else is sent. For an item already started in its own conversation, nothing is started: the answer names that conversation with started false, and the caller sends the reply there as an ordinary message. Ignored without startInConversation. Sent only where getDeployment says itemConversations: a server from before refuses a field it doesn''t know.'
     CheckInItemWork:
       type: object
       description: An item, started, and where the work on it goes on. Exactly one of `task` and `conversation` is set.
@@ -54778,6 +54911,120 @@ components:
           format: uuid
           pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
           description: The random (version 4) UUID OpenBot Desktop sends its usage data under at the sign-in; Desktop's own events carry it as their `deployment_id`. Desktop makes a new one when usage data is turned off and on again, or when the account it is tied to changes or signs out. Any other UUID version is refused.
+    FirstTouch:
+      type: object
+      description: 'The first visit to OpenBot''s website that a campaign brought, or the first visit at all when no campaign did: its campaign tags, ad click ids, the page it landed on and the site it came from, each as the visit''s address or referrer said it. A field the visit did not have is left out, never sent empty.'
+      additionalProperties: false
+      properties:
+        utmSource:
+          type: string
+          minLength: 1
+          maxLength: 150
+          pattern: ^[^\x00-\x1F\x7F-\x9F]+$
+          description: 'The visit''s `utm_source` as the visit sent it, case, spaces and punctuation kept: at most 150 characters, with no control characters (the website trims it, removes them and cuts it).'
+        utmMedium:
+          type: string
+          minLength: 1
+          maxLength: 150
+          pattern: ^[^\x00-\x1F\x7F-\x9F]+$
+          description: 'The visit''s `utm_medium` as the visit sent it, case, spaces and punctuation kept: at most 150 characters, with no control characters (the website trims it, removes them and cuts it).'
+        utmCampaign:
+          type: string
+          minLength: 1
+          maxLength: 150
+          pattern: ^[^\x00-\x1F\x7F-\x9F]+$
+          description: 'The visit''s `utm_campaign` as the visit sent it, case, spaces and punctuation kept: at most 150 characters, with no control characters (the website trims it, removes them and cuts it).'
+        utmTerm:
+          type: string
+          minLength: 1
+          maxLength: 150
+          pattern: ^[^\x00-\x1F\x7F-\x9F]+$
+          description: 'The visit''s `utm_term` as the visit sent it, case, spaces and punctuation kept: at most 150 characters, with no control characters (the website trims it, removes them and cuts it).'
+        utmContent:
+          type: string
+          minLength: 1
+          maxLength: 150
+          pattern: ^[^\x00-\x1F\x7F-\x9F]+$
+          description: 'The visit''s `utm_content` as the visit sent it, case, spaces and punctuation kept: at most 150 characters, with no control characters (the website trims it, removes them and cuts it).'
+        gclid:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: ^[A-Za-z0-9._~-]+$
+          description: 'Google Ads'' click id, `gclid`, as the visit''s address had it: at most 256 letters, digits and `._~-` (the website keeps no other).'
+        gbraid:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: ^[A-Za-z0-9._~-]+$
+          description: 'Google Ads'' app click id, `gbraid`, as the visit''s address had it: at most 256 letters, digits and `._~-` (the website keeps no other).'
+        wbraid:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: ^[A-Za-z0-9._~-]+$
+          description: 'Google Ads'' web click id, `wbraid`, as the visit''s address had it: at most 256 letters, digits and `._~-` (the website keeps no other).'
+        fbclid:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: ^[A-Za-z0-9._~-]+$
+          description: 'Meta''s click id, `fbclid`, as the visit''s address had it: at most 256 letters, digits and `._~-` (the website keeps no other).'
+        liFatId:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: ^[A-Za-z0-9._~-]+$
+          description: 'LinkedIn''s click id, `li_fat_id`, as the visit''s address had it: at most 256 letters, digits and `._~-` (the website keeps no other).'
+        rdtCid:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: ^[A-Za-z0-9._~-]+$
+          description: 'Reddit''s click id, `rdt_cid`, as the visit''s address had it: at most 256 letters, digits and `._~-` (the website keeps no other).'
+        landingPath:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: ^/(?:[A-Za-z0-9._~!$&'()*+,;=:/-]|%(?!40)[0-9A-Fa-f]{2})*$
+          description: 'The path of the page the visit landed on, starting with `/`, without its query or fragment: at most 256 characters of a URL path''s own, never an `@` (plain or as `%40`), so no address rides in it (the website keeps no other).'
+        referrerHost:
+          type: string
+          minLength: 1
+          maxLength: 253
+          pattern: ^[A-Za-z0-9.-]+$
+          description: 'The host name of the site the visit came from, if any: letters, digits, `.` and `-` only, never a path, port or address.'
+        firstSeenAt:
+          type: string
+          format: date-time
+          description: When the website first saw the visit.
+    FirstTouchReport:
+      type: object
+      description: A new OpenBot Desktop installation and the first visit to OpenBot's website that brought it, as the website kept it with the person's consent. Names nothing about the computer or the person.
+      additionalProperties: false
+      required:
+        - installationId
+      properties:
+        installationId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+          description: 'The random (version 4) UUID OpenBot Desktop sends its usage data under, as it opened the welcome page with it: the same id its first sign-in to OpenBot Cloud reports (recordDesktopInstallation). Any other UUID version is refused.'
+        downloadId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+          description: The random (version 4) UUID the website made when the person clicked to download OpenBot Desktop, if it kept one.
+        downloadedAt:
+          type: string
+          format: date-time
+          description: When the website saw that download click, if it kept one.
+        hutk:
+          type: string
+          pattern: ^[0-9a-fA-F]{32}$
+          description: 'Accepted and ignored: never kept and never forwarded. A link to the welcome page can name any installation, so a visitor token sent from a browser could tie one person''s visits to someone else''s. Kept in the schema so a page that sends it is not refused.'
+        firstTouch:
+          $ref: '#/components/schemas/FirstTouch'
     TeamSource:
       type: string
       description: 'Where a team comes from. openbot is a team made here. directory is a group of the company''s directory, kept in step with it: its name and its people are the directory''s and can''t be changed here.'
@@ -61131,6 +61378,67 @@ components:
             - available
             - unavailable
           description: Whether this OpenBot can make Windows computers (it is set up to). The limit is said when one is created.
+    LeftBehindWindowsVm:
+      type: object
+      additionalProperties: false
+      description: A VM OpenBot made here whose Windows computer is gone and which OpenBot couldn't delete yet.
+      required:
+        - vm
+        - since
+        - lastTriedAt
+        - error
+      properties:
+        vm:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: The VM's name at the cloud provider.
+        person:
+          type: object
+          additionalProperties: false
+          required:
+            - email
+            - name
+          description: Who it was for, as People names them. Absent when no person was recorded for the VM, and when the person it was recorded for no longer exists (for example, deleted).
+          properties:
+            email:
+              type: string
+              description: The address they sign in with, as People stores it (the server sets no length limit).
+            name:
+              type:
+                - string
+                - 'null'
+              description: What OpenBot calls them. Null when nothing has named them.
+        since:
+          type: string
+          format: date-time
+          description: 'When OpenBot first recorded the VM: the time of the first attempt to make it, kept across retries. For a VM adopted from a machine row an earlier OpenBot release made without a record, it is when that machine row was made by the earlier release. The list is ordered by this value, newest first.'
+        lastTriedAt:
+          type: string
+          format: date-time
+          description: 'When OpenBot last tried to delete it. Always set (never null): a VM is listed only after at least one removal failed.'
+        error:
+          type: string
+          description: 'Why the last try failed, in OpenBot''s own sentence. It usually quotes the first line of the cloud provider''s message, so its length and wording then follow the provider''s. A sign-in failure leaves the provider''s text out on purpose, and any other unexpected error is the fixed sentence "The Windows computer couldn''t be removed." Always set (never null): a VM is listed only after at least one removal failed.'
+    LeftBehindWindowsVmList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/LeftBehindWindowsVm'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
     SignInStatus:
       type: string
       x-extensible-enum:
@@ -76958,6 +77266,27 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    FirstTouchOriginRefused:
+      description: The request came from a browser on a site other than OpenBot's website (PERMISSION_DENIED). Nothing in it was read or kept. A request with no Origin (no browser) is not refused for this.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            anotherSite:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only OpenBot's website may send this from a browser.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     InvalidTeam:
       description: The name, the description or the parent is missing or malformed, the parent is not a team that can hold this one, or the Idempotency-Key is malformed.
       headers:
@@ -86241,6 +86570,11 @@ components:
           deliveredAt: null
           resolvedAt: '2026-11-14T10:12:00.000Z'
           createdAt: '2026-11-14T09:00:36.000Z'
+          nextSteps:
+            - Draft a reply asking for two more weeks
+            - Remind me on Monday
+          replyBotId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          foundBy: Watching my inbox
     StartedCheckInItemExample:
       summary: An item, started as a task.
       value:
@@ -86813,6 +87147,22 @@ components:
             detail: Backups keep a copy for up to 35 days, then it's deleted.
     DesktopInstallationSignedIn:
       summary: The caller signed in to OpenBot Cloud from OpenBot Desktop.
+      value:
+        installationId: 3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88
+    FirstTouchFromACampaign:
+      summary: A new installation a campaign brought, downloaded from the website.
+      value:
+        installationId: 3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88
+        downloadId: 9b1d4c2e-6f3a-4e8b-b7c5-2a9e1f0d3c47
+        downloadedAt: '2026-12-14T10:02:11Z'
+        firstTouch:
+          utmSource: newsletter
+          utmMedium: email
+          utmCampaign: launch
+          landingPath: /
+          firstSeenAt: '2026-12-14T10:00:05Z'
+    FirstTouchNoVisitRecorded:
+      summary: 'A new installation the website kept no visit for (attribution accepted, nothing recorded): the id alone. An ad may still have brought it.'
       value:
         installationId: 3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88
     TeamPageLast:
@@ -88451,6 +88801,17 @@ components:
             createdBy: person_admin_example
         nextCursor: null
         creation: available
+    LeftBehindWindowsVmListExample:
+      value:
+        items:
+          - vm: obwc-0a1b2c3d4e
+            person:
+              email: person@example.com
+              name: Example Person
+            since: '2026-11-20T09:12:00.000Z'
+            lastTriedAt: '2026-11-20T10:00:00.000Z'
+            error: 'Azure could not complete the request (OperationNotAllowed): The operation could not be completed.'
+        nextCursor: null
     WindowsComputerMachineCreatingExample:
       value:
         personId: person_example

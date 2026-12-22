@@ -113,6 +113,10 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     calls: 1,
     when: "a person drags the dev tools' height",
   },
+  "app/src/lib/bots/panel.ts": {
+    calls: 1,
+    when: "a person opens or closes a Bot in the sidebar",
+  },
   "app/src/lib/chunk-recovery.ts": {
     calls: 1,
     when: "once, when a new release's code fails to load",
@@ -194,6 +198,10 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
   "app/src/lib/plugins/consent-handoff.ts": {
     calls: 1,
     when: "once per consent hand-off",
+  },
+  "app/src/lib/sections.tsx": {
+    calls: 1,
+    when: "a conversation opens and its path differs from the last one saved for this account and organization (sessionStorage)",
   },
   "app/src/lib/settings/conversation-view.ts": {
     calls: 1,

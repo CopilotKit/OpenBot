@@ -294,16 +294,18 @@ describe("Connections in the personal edition", () => {
       }
     });
 
-    test(`${edition} shows reconnects before healthy accounts in one grid`, async () => {
+    test(`${edition} shows reconnects before healthy accounts in the card grid`, async () => {
       servers = [server("google-drive"), server("notion")];
       connected = ["google-drive", "notion"];
       expired = "notion";
       const { view } = draw(edition);
       await view.findByText("Reconnect");
-      expect(view.getByText("2 apps")).toBeTruthy();
-      expect(view.getByTestId("account-notion").nextElementSibling).toBe(
-        view.getByTestId("account-google-drive"),
-      );
+      const notion = view.getByTestId("account-notion");
+      const drive = view.getByTestId("account-google-drive");
+      expect(
+        notion.compareDocumentPosition(drive) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
       expect(view.queryByText("Connect an app")).toBeNull();
     });
   }

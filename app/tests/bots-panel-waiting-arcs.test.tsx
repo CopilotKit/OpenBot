@@ -343,7 +343,9 @@ function botRow(page: Page, name: string): Locator {
   return panel(page)
     .locator('[data-slot="bot-row"]')
     .filter({
-      has: page.getByRole("button", { name: new RegExp(`^${name}`) }),
+      has: page.locator('[data-slot="bot-name"]', {
+        hasText: new RegExp(`^${name}`),
+      }),
     });
 }
 
@@ -584,7 +586,7 @@ describe.skipIf(!asked)(
           const page = await open(browser, { theme });
           try {
             const research = botRow(page, "Research");
-            await research.getByRole("button", { name: /^Research/ }).click();
+            await research.locator('[data-slot="bot-caret"]').click();
             await panel(page).getByText("Which vendors to shortlist").waitFor();
             await page.mouse.move(900, 600);
             await still(page);
@@ -675,7 +677,7 @@ describe.skipIf(!asked)(
               beforeTheTitle: 0,
             });
 
-            await research.getByRole("button", { name: /^Research/ }).click();
+            await research.locator('[data-slot="bot-caret"]').click();
             await panel(page)
               .getByText("Which vendors to shortlist")
               .waitFor({ state: "detached" });

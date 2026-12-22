@@ -1706,13 +1706,6 @@ function exec(
     stdout: "pipe",
     stderr: "pipe",
     timeout,
-    // CI's pull request checkout is a partial clone, where any Git command that meets a missing
-    // object fetches it from the remote on its own, with no deadline. None may: only `git fetch`,
-    // which the history deadline bounds, reaches the remote (git(1), --no-lazy-fetch).
-    env:
-      cmd[0] === "git" && cmd[1] !== "fetch"
-        ? { ...process.env, GIT_NO_LAZY_FETCH: "1" }
-        : undefined,
   });
   if (result.exitCode !== 0 && result.exitCode !== allowedExitCode) {
     throw new Error(`${cmd.join(" ")}: ${result.stderr.toString().trim()}`);
@@ -1883,8 +1876,8 @@ function liveDeps(
           if (!tree) continue;
           const present = () => {
             try {
-              // Asks the local clone only (exec turns lazy fetching off), so it never waits on
-              // the remote. A missing commit gets the explicit, deadline-bounded fetch below.
+              // Asks the local clone only (a whole clone, never a partial one, so nothing is
+              // fetched on the side). A missing commit gets the explicit, deadline-bounded fetch below.
               exec(["git", "cat-file", "-e", `${tree}^{commit}`]);
               return true;
             } catch {
@@ -1897,7 +1890,6 @@ function liveDeps(
               // not a download: an optional read inside the history's time budget; a miss skips this tree
               "fetch",
               "--no-tags",
-              "--filter=blob:none",
               "origin",
               tree,
             ]);

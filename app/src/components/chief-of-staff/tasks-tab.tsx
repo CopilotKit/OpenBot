@@ -9,6 +9,12 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  ApprovalDetails,
+  QuestionAnswers,
+  RequestAnswers,
+  useWaitingById,
+} from "@/components/approvals/waiting";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import {
@@ -36,6 +42,7 @@ import {
 } from "@/components/suggestions/item-feedback";
 import { OriginBots } from "@/components/suggestions/origin-bots";
 import { PausedRunAnswer } from "@/components/tasks-list/paused-run-answer";
+import { PlaceLink } from "@/components/tasks-list/place-link";
 import { UnavailableBots } from "@/components/tasks-list/unavailable-bots";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -45,7 +52,9 @@ import {
   type ChiefOfStaffAnswer,
   chiefOfStaffCoverageQueryOptions,
 } from "@/lib/chief-of-staff/queries";
+import { useItemConversations } from "@/lib/deployment/queries";
 import { inBackground } from "@/lib/in-background";
+import { openWaitDialog } from "@/lib/item-dialog";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { resolveSuggestionMutationOptions, sourceSite } from "@/lib/proactive";
@@ -56,7 +65,6 @@ import {
   tryTaskAgainMutationOptions,
 } from "@/lib/tasks/mutations";
 import { groupTasksList } from "@/lib/tasks-list/groups";
-import { entryPlace } from "@/lib/tasks-list/place";
 import {
   answerPausedRunMutationOptions,
   keepTaskOpenMutationOptions,
@@ -66,6 +74,7 @@ import {
   type PausedEntry,
   pausedEntry,
 } from "@/lib/tasks-list/paused-run";
+import { answeredOnItsRow, entryPlace } from "@/lib/tasks-list/place";
 import { tasksListKeys, tasksListQueryOptions } from "@/lib/tasks-list/queries";
 import { queryClient } from "@/query-client";
 import { ProactivityOffNotice } from "./off-notice";
@@ -333,11 +342,29 @@ export function EntryRow({
   /** The row a link opened the list on: a paused run's, opened to its card and scrolled to. */
   focused?: boolean;
 }) {
+  // Where the server offers it, something a Bot found opens on its own page.
+  const itemPages = useItemConversations();
+  /*
+   * EVERY ROW IN THE SHEET OPENS THE SAME PANEL (Guido, 2026-12-21). Where something a Bot found opens
+   * beside the sheet, so does what a Bot is stopped on: a question, an approval, a hand-off. The row is
+   * its words alone, as a found item's is, and its answers are in the panel.
+   */
+  if (
+    compact &&
+    itemPages &&
+    entry.state === "needs_you" &&
+    (entry.kind === "question" ||
+      entry.kind === "approval" ||
+      entry.kind === "handoff")
+  )
+    return <WaitRow entry={entry} />;
   const paused = entry.state === "needs_you" ? pausedEntry(entry) : null;
   if (paused)
     return (
       <PausedEntryRow compact={compact} entry={paused} focused={focused} />
     );
+  if (answeredOnItsRow(entry))
+    return <AnswerHereRow compact={compact} entry={entry} focused={focused} />;
   // A Bot is stopped on the person's answer: the row is tinted as waiting.
   const stopped = entry.state === "needs_you" && stopsOn(entry) !== null;
   return (
@@ -359,10 +386,34 @@ export function EntryRow({
         quiet={compact}
         meta={compact ? compactMeta(entry) : entryMeta(entry)}
         // Its words open where it is answered or worked on, as everywhere it is listed.
-        place={entryPlace(entry)}
+        place={entryPlace(entry, { itemPages })}
         state={entry.state}
         title={entry.title}
         waiting={stopped}
+      />
+    </div>
+  );
+}
+
+/** In the sheet, something a Bot is stopped on: its words open it in the panel (`openWaitDialog`). */
+function WaitRow({ entry }: { entry: TaskListEntry }) {
+  return (
+    <div
+      data-entry={entry.id}
+      data-entry-kind={entry.kind}
+      data-entry-state={entry.state}
+      data-speed={entry.speed}
+      data-stopped=""
+      data-slot="task-list-entry"
+    >
+      <BoardRow
+        icon={<EntryBotOrb entry={entry} />}
+        meta={compactMeta(entry)}
+        onSelect={() => openWaitDialog(entry)}
+        quiet
+        state={entry.state}
+        title={entry.title}
+        waiting
       />
     </div>
   );
@@ -453,8 +504,144 @@ function PausedEntryRow({
 }
 
 /**
+ * Something waiting on the person with no conversation to open and no page (`answeredOnItsRow`): a
+ * Bot asked in a run of its own (a routine, a check-in, a run on another Bot's behalf, a conversation
+ * since gone), so it is answered here, on its row, with the answers every other place gives it.
+ *
+ * - An approval: Review opens under the row what it would do and where, whole, and its answers
+ *   (Allow, Deny and the standing ones; for a hand-off, Don't do it and I did it myself), the ones the
+ *   Needs you board on a Bot's page and the approval card in a conversation give it.
+ * - A question: Answer opens the box to answer in, and ✕ puts it down, as on the board.
+ * - A stalled hand-off: Open goes to its Bot's Activity, where it is picked up.
+ *
+ * Found from a person's report (21 Dec 2026): two approvals sat in Needs you with no control at all.
+ */
+function AnswerHereRow({
+  entry,
+  compact = false,
+  focused = false,
+}: {
+  entry: TaskListEntry;
+  compact?: boolean;
+  /** A link opened the list on it (`entryPlace`'s `answer`): open, and in view. */
+  focused?: boolean;
+}) {
+  const [open, setOpen] = useState(focused);
+  const panel = useId();
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focused) row.current?.scrollIntoView?.({ block: "center" });
+  }, [focused]);
+  const waiting = useWaitingById();
+  const request =
+    entry.kind === "approval" ? waiting.request(entry.sourceId) : undefined;
+  const question =
+    entry.kind === "question" ? waiting.question(entry.sourceId) : undefined;
+  // Answered somewhere else since the list was read: the list reads itself again, and the row goes.
+  const gone =
+    entry.kind !== "handoff" &&
+    !waiting.loading &&
+    !waiting.failure &&
+    !request &&
+    !question;
+  useEffect(() => {
+    if (gone) settleList();
+  }, [gone]);
+  const toggle = () => setOpen((shown) => !shown);
+  const bot = entryBot(entry);
+  const failed = waiting.failure ? (
+    <span className="text-destructive" key="failed" role="alert">
+      {failureSaid(waiting.failure.error)}
+    </span>
+  ) : null;
+
+  let actions: ReactNode = null;
+  let more: ReactNode;
+  if (entry.kind === "handoff")
+    actions = bot ? (
+      <Button
+        aria-label={`Open: ${entry.title}`}
+        render={
+          <Link params={{ agentId: bot.id }} to="/bots/$agentId/activity" />
+        }
+        size="sm"
+        variant="outline"
+      >
+        Open
+      </Button>
+    ) : null;
+  else if (entry.kind === "question")
+    actions = question ? (
+      <QuestionAnswers
+        label={`Answer: ${entry.title}`}
+        onAnswered={settleList}
+        question={question}
+        variant="outline"
+      />
+    ) : null;
+  else {
+    actions = (
+      <Button
+        aria-controls={open ? panel : undefined}
+        aria-expanded={open}
+        aria-label={`Review: ${entry.title}`}
+        onClick={toggle}
+        size="sm"
+        variant="outline"
+      >
+        Review
+      </Button>
+    );
+    more = request ? (
+      <div className="flex flex-col gap-2" id={panel}>
+        {/* Why it asks, which the sheet's short row leaves out. */}
+        {compact && entry.detail ? (
+          <p className="text-muted-foreground text-sm">{entry.detail}</p>
+        ) : null}
+        <ApprovalDetails action={request.action} />
+        <div className="flex flex-wrap items-center gap-1.5">
+          <RequestAnswers onAnswered={settleList} request={request} />
+        </div>
+      </div>
+    ) : (
+      <div id={panel} />
+    );
+  }
+
+  return (
+    <div
+      ref={row}
+      data-entry={entry.id}
+      data-entry-kind={entry.kind}
+      data-entry-state={entry.state}
+      data-speed={entry.speed}
+      data-stopped=""
+      data-slot="task-list-entry"
+    >
+      <BoardRow
+        actions={actions}
+        actionsBeside={compact}
+        // Why it asks: on All tasks under the title, in the sheet at the top of what opens.
+        detail={compact ? null : entry.detail}
+        icon={compact ? <EntryBotOrb entry={entry} /> : entryIcon(entry)}
+        meta={[...(compact ? compactMeta(entry) : entryMeta(entry)), failed]}
+        more={more}
+        onSelect={more ? toggle : undefined}
+        open={open}
+        quiet={compact}
+        state={entry.state}
+        title={entry.title}
+        waiting
+      />
+    </div>
+  );
+}
+
+/**
  * An entry's quiet line of where and when: Now, what it asks, what it waits on, the app, the Bots and
- * when, with `after` (what a paused run was doing) after what it asks.
+ * when, with `after` (what a paused run was doing) after what it asks. When is when it last changed,
+ * the time the list is ordered by (`updatedAt`), so the times read in the rows' order: shown when it
+ * was raised, Needs you read 6h, 13h, 2h, 6h down the list (dogfooding, 19 Dec 2026).
  */
 function entryMeta(entry: TaskListEntry, after?: ReactNode): ReactNode[] {
   const holder = entry.bots[0];
@@ -481,7 +668,7 @@ function entryMeta(entry: TaskListEntry, after?: ReactNode): ReactNode[] {
     <span key="when">
       {entry.doneAt
         ? `Done ${relativeTime(entry.doneAt)}`
-        : relativeTime(entry.raisedAt)}
+        : relativeTime(entry.updatedAt)}
     </span>,
     entry.link ? (
       <a
@@ -513,7 +700,7 @@ function EntryBotOrb({ entry }: { entry: TaskListEntry }) {
   ) : null;
 }
 
-/** The compact row's line: Now, the Bot it came from (or holds it) and when. */
+/** The compact row's line: Now, the Bot it came from (or holds it) and when it last changed. */
 function compactMeta(entry: TaskListEntry): ReactNode[] {
   const bot = entryBot(entry);
   return [
@@ -523,13 +710,14 @@ function compactMeta(entry: TaskListEntry): ReactNode[] {
       </Badge>
     ) : null,
     bot ? <span key="bot">{bot.name}</span> : null,
-    <span key="when">{relativeTime(entry.raisedAt)}</span>,
+    <span key="when">{relativeTime(entry.updatedAt)}</span>,
   ];
 }
 
 /**
- * Open, to the conversation where the entry is answered or worked on (`entryPlace`). Nothing when it
- * has none: an item's source is its "Open gmail.com" beside it, and a paused run opens on its row.
+ * Open, to the conversation where the entry is answered or worked on (`entryPlace`), through the one
+ * link every surface draws it with (`PlaceLink`), so Review lands on the approval's card. Nothing when
+ * it has none: an item's source is its "Open gmail.com" beside it, and a paused run opens on its row.
  */
 function OpenButton({ entry, label }: { entry: TaskListEntry; label: string }) {
   const place = entryPlace(entry);
@@ -537,12 +725,7 @@ function OpenButton({ entry, label }: { entry: TaskListEntry; label: string }) {
   return (
     <Button
       aria-label={`${label}: ${entry.title}`}
-      render={
-        <Link
-          params={{ channelId: place.channelId }}
-          to="/channel/$channelId"
-        />
-      }
+      render={<PlaceLink place={place} />}
       size="sm"
       variant="outline"
     >
@@ -599,6 +782,12 @@ function ItemActions({
     onSettled: settleList,
   });
   const give = useItemFeedback();
+  /*
+   * ONE WAY IN. Where the item opens in its dialog, its words are how it is worked on: the dialog
+   * shows what the Bot found and what it suggests, and a reply there starts the work. A Work on it
+   * beside them did something else, which read as two ways in (Guido, 2026-12-21).
+   */
+  const opensInDialog = useItemConversations() && entry.state === "needs_you";
   const pressed = act.isPending ? act.variables.action : null;
   const error =
     act.error ??
@@ -607,18 +796,20 @@ function ItemActions({
       : null);
   return (
     <>
-      <Button
-        disabled={act.isPending}
-        onClick={() => {
-          // Bots can't run until a card is added: the dialog says why, in place of a run.
-          if (stopIfNeedsCard()) return;
-          act.mutate({ id: entry.sourceId, action: "start" });
-        }}
-        size="sm"
-        variant="outline"
-      >
-        {pressed === "start" ? "Starting…" : "Work on it"}
-      </Button>
+      {opensInDialog ? null : (
+        <Button
+          disabled={act.isPending}
+          onClick={() => {
+            // Bots can't run until a card is added: the dialog says why, in place of a run.
+            if (stopIfNeedsCard()) return;
+            act.mutate({ id: entry.sourceId, action: "start" });
+          }}
+          size="sm"
+          variant="outline"
+        >
+          {pressed === "start" ? "Starting…" : "Work on it"}
+        </Button>
+      )}
       {holder && !compact ? (
         <ItemFeedback
           disabled={act.isPending}

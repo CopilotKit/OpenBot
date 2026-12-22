@@ -129,9 +129,11 @@ bold heading, such as `**API.**` or `**Before upgrading.**`. One that changes no
 running OpenBot would notice says `none` there.
 
 Create release PR reads the description of every pull request merged since the previous stable
-release (the highest `vX.Y.Z` tag below the new version) and merges their notes: one group per
-heading, "Before upgrading" first, the rest in the order their pull requests first merged, and each
-group's lines in merge order (scripts/release-prepare.ts, scripts/release-collect-notes.ts). The
+release (the highest `vX.Y.Z` tag below the new version) and merges their notes. When that release
+was a patch, which brought `main`'s tree into its branch, "since" means since the `main` commit it
+brought, so the second patch on a branch doesn't repeat the first one's notes. It merges them: one
+group per heading, "Before upgrading" first, the rest in the order their pull requests first merged,
+and each group's lines in merge order (scripts/release-prepare.ts, scripts/release-collect-notes.ts). The
 release's own pull requests (release PRs, merge-backs, main's images) are skipped. Lines that were
 under `## Unreleased` before notes moved into descriptions come first, so none is lost. A pull
 request whose note is missing or can't be read stops the run, named, with a link.

@@ -11,6 +11,8 @@ import {
 } from "@tanstack/react-router";
 import type { ComponentType } from "react";
 import { createRoot } from "react-dom/client";
+import { Composer } from "@/components/channels/composer";
+import { ComposerColumn } from "@/components/channels/conversation-columns";
 import { WebPushKeeper } from "@/components/delivery/web-push-keeper";
 import {
   PageRows,
@@ -60,12 +62,12 @@ function Conversation() {
   return <p className="p-8 text-sm">Conversation {channelId}</p>;
 }
 
-/** The offer above a conversation's message box, in the composer's column as the conversation lays it. */
+/** The notifications offer as it appears in the conversation's composer. */
 function ConversationOffer() {
   return (
-    <div className="mx-auto w-full max-w-[calc(var(--container-3xl)+2rem)] shrink-0 px-4 pt-12 pb-4">
-      <NotifyPrompt />
-    </div>
+    <ComposerColumn>
+      <Composer compact header={<NotifyPrompt />} onSubmit={() => {}} />
+    </ComposerColumn>
   );
 }
 

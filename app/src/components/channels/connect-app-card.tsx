@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { useConnectInNewTab } from "@/components/plugins/connect-in-new-tab";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { type CardPlace, useCarryOn } from "@/lib/copilot/carry-on";
 import { failureSaid } from "@/lib/load-failure";
 import { invalidateAppConnection } from "@/lib/plugins/mutations";
@@ -93,8 +94,8 @@ export function ConnectAppCard({
   const open = () => openTab(serverId);
 
   return (
-    <div
-      className="my-2 flex w-full max-w-2xl flex-col gap-3 rounded-xl border border-border p-4"
+    <Card
+      className="my-2 flex w-full max-w-2xl flex-col gap-2.5 rounded-xl px-3 py-2.5"
       data-connect-app={serverId}
     >
       <div className="flex flex-col gap-1">
@@ -163,6 +164,6 @@ export function ConnectAppCard({
         </div>
       )}
       {consentStep}
-    </div>
+    </Card>
   );
 }

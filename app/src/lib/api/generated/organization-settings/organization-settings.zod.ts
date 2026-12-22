@@ -158,6 +158,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether an event from an app can wake a Bot's check-in (createEventWakeUp and the rest of the Event wake-ups tag). Absent from a server older than it, where a check-in only looks on its schedule and an app offers no event wake-ups.",
       ),
+    itemConversations: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether workOnCheckInItem takes reply, so an app opens something a Bot found on a page of its own and the person's first reply there starts its conversation. Absent from a server older than it, and false where Work on it makes tasks: an app then opens items as it did before.",
+      ),
     auditSearch: zod
       .boolean()
       .optional()

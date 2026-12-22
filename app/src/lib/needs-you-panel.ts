@@ -14,6 +14,11 @@ export function setNeedsYouOpen(next: boolean) {
   for (const listener of listeners) listener();
 }
 
+/** Whether the sheet is open now, for code outside React (`openItemDialog`). */
+export function needsYouIsOpen(): boolean {
+  return open;
+}
+
 export function toggleNeedsYou() {
   setNeedsYouOpen(!open);
 }
