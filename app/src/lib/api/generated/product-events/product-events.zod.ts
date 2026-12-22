@@ -59,6 +59,270 @@ export const RecordAppOpenHeader = zod.object({
 export const RecordAppOpenResponse = zod.void();
 
 /**
+ * Tell OpenBot Cloud which visit to OpenBot's website brought a new OpenBot Desktop installation, so the installation's later sign-in to OpenBot Cloud can be counted for the campaign that brought it. On its first launch, while the person shares usage data, OpenBot Desktop opens the website's welcome page once with the installation's random usage-data id. The page sends that id here, with the first visit it kept, only after the person accepts attribution on the website (no choice yet counts as no): without that it sends nothing, and with attribution accepted and no visit kept it sends the id alone, so an installation is counted even when the website kept no visit for it (which does not mean no campaign brought it). Nobody is signed in, so the report names nobody: OpenBot attaches no person and no organization to it. When the installation's first sign-in to OpenBot Cloud reports the same id (recordDesktopInstallation), OpenBot joins the two once and says so with its product telemetry, whichever arrives second: OpenBot Desktop reports the installation only when the person signs in, never when a launch resumes a saved sign-in, so OpenBot Cloud keeps that sign-in for 30 days, or, when a report still kept came before it, to the end of that report's 30 days, and a report that arrives after it joins at once. The first report for an installation is the one kept: a later one is accepted and changes nothing. A report that never joins is deleted after 30 days, or sooner when a sign-in still kept came before it: with that sign-in, when the sign-in's own 30 days end. One that joined is then cut down to the installation id, when it joined and the account's id, and kept until the account is deleted, so a report or a sign-in after that never counts the installation again. OpenBot Cloud only, with its product telemetry on: anywhere else, and on OpenBot Cloud with telemetry off, a valid report is accepted and dropped. It is best effort: the page sends it once with keepalive, waits on nothing, and shows nothing whatever the answer. Only the website's own origin may send it from a browser: a browser on any other site is refused with 403, and the answer carries CORS headers for the website alone. A body over 4 KiB (4,096 bytes of UTF-8 JSON) is refused with 413; the website fits what it kept under that before it sends. OpenBot limits how many it takes from one address and in all, per server, and answers 429 past either. The Idempotency-Key is required as on every write, and the answer is never kept.
+ * @summary Record which visit to OpenBot's website brought a new OpenBot Desktop installation
+ */
+export const recordFirstTouchHeaderIdempotencyKeyMin = 1;
+export const recordFirstTouchHeaderIdempotencyKeyMax = 128;
+
+export const RecordFirstTouchHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(recordFirstTouchHeaderIdempotencyKeyMin)
+    .max(recordFirstTouchHeaderIdempotencyKeyMax)
+    .describe(
+      "Made by the page for each report, 1 to 128 characters, as on every write. Nothing is kept under it: the answer is never replayed, and the same key with another body is no conflict. A report is told from another by its installation, and the first report for an installation is the one kept, so one sent twice changes nothing while the first is kept: 30 days at most, or, once it joined, until the account is deleted. One sent after an unjoined report was deleted is kept as a new one.",
+    ),
+});
+
+export const recordFirstTouchBodyInstallationIdRegExp = new RegExp(
+  "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$",
+);
+export const recordFirstTouchBodyDownloadIdRegExp = new RegExp(
+  "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$",
+);
+export const recordFirstTouchBodyHutkRegExp = new RegExp("^[0-9a-fA-F]{32}$");
+export const recordFirstTouchBodyFirstTouchUtmSourceMin = 1;
+export const recordFirstTouchBodyFirstTouchUtmSourceMax = 150;
+
+export const recordFirstTouchBodyFirstTouchUtmSourceRegExp = new RegExp(
+  "^[^\\x00-\\x1F\\x7F-\\x9F]+$",
+);
+export const recordFirstTouchBodyFirstTouchUtmMediumMin = 1;
+export const recordFirstTouchBodyFirstTouchUtmMediumMax = 150;
+
+export const recordFirstTouchBodyFirstTouchUtmMediumRegExp = new RegExp(
+  "^[^\\x00-\\x1F\\x7F-\\x9F]+$",
+);
+export const recordFirstTouchBodyFirstTouchUtmCampaignMin = 1;
+export const recordFirstTouchBodyFirstTouchUtmCampaignMax = 150;
+
+export const recordFirstTouchBodyFirstTouchUtmCampaignRegExp = new RegExp(
+  "^[^\\x00-\\x1F\\x7F-\\x9F]+$",
+);
+export const recordFirstTouchBodyFirstTouchUtmTermMin = 1;
+export const recordFirstTouchBodyFirstTouchUtmTermMax = 150;
+
+export const recordFirstTouchBodyFirstTouchUtmTermRegExp = new RegExp(
+  "^[^\\x00-\\x1F\\x7F-\\x9F]+$",
+);
+export const recordFirstTouchBodyFirstTouchUtmContentMin = 1;
+export const recordFirstTouchBodyFirstTouchUtmContentMax = 150;
+
+export const recordFirstTouchBodyFirstTouchUtmContentRegExp = new RegExp(
+  "^[^\\x00-\\x1F\\x7F-\\x9F]+$",
+);
+export const recordFirstTouchBodyFirstTouchGclidMin = 1;
+export const recordFirstTouchBodyFirstTouchGclidMax = 256;
+
+export const recordFirstTouchBodyFirstTouchGclidRegExp = new RegExp(
+  "^[A-Za-z0-9._~-]+$",
+);
+export const recordFirstTouchBodyFirstTouchGbraidMin = 1;
+export const recordFirstTouchBodyFirstTouchGbraidMax = 256;
+
+export const recordFirstTouchBodyFirstTouchGbraidRegExp = new RegExp(
+  "^[A-Za-z0-9._~-]+$",
+);
+export const recordFirstTouchBodyFirstTouchWbraidMin = 1;
+export const recordFirstTouchBodyFirstTouchWbraidMax = 256;
+
+export const recordFirstTouchBodyFirstTouchWbraidRegExp = new RegExp(
+  "^[A-Za-z0-9._~-]+$",
+);
+export const recordFirstTouchBodyFirstTouchFbclidMin = 1;
+export const recordFirstTouchBodyFirstTouchFbclidMax = 256;
+
+export const recordFirstTouchBodyFirstTouchFbclidRegExp = new RegExp(
+  "^[A-Za-z0-9._~-]+$",
+);
+export const recordFirstTouchBodyFirstTouchLiFatIdMin = 1;
+export const recordFirstTouchBodyFirstTouchLiFatIdMax = 256;
+
+export const recordFirstTouchBodyFirstTouchLiFatIdRegExp = new RegExp(
+  "^[A-Za-z0-9._~-]+$",
+);
+export const recordFirstTouchBodyFirstTouchRdtCidMin = 1;
+export const recordFirstTouchBodyFirstTouchRdtCidMax = 256;
+
+export const recordFirstTouchBodyFirstTouchRdtCidRegExp = new RegExp(
+  "^[A-Za-z0-9._~-]+$",
+);
+export const recordFirstTouchBodyFirstTouchLandingPathMin = 1;
+export const recordFirstTouchBodyFirstTouchLandingPathMax = 256;
+
+export const recordFirstTouchBodyFirstTouchLandingPathRegExp = new RegExp(
+  "^/(?:[A-Za-z0-9._~!$&'()*+,;=:/-]|%(?!40)[0-9A-Fa-f]{2})*$",
+);
+export const recordFirstTouchBodyFirstTouchReferrerHostMin = 1;
+export const recordFirstTouchBodyFirstTouchReferrerHostMax = 253;
+
+export const recordFirstTouchBodyFirstTouchReferrerHostRegExp = new RegExp(
+  "^[A-Za-z0-9.-]+$",
+);
+
+export const RecordFirstTouchBody = zod
+  .object({
+    installationId: zod
+      .uuid()
+      .regex(recordFirstTouchBodyInstallationIdRegExp)
+      .describe(
+        "The random (version 4) UUID OpenBot Desktop sends its usage data under, as it opened the welcome page with it: the same id its first sign-in to OpenBot Cloud reports (recordDesktopInstallation). Any other UUID version is refused.",
+      ),
+    downloadId: zod
+      .uuid()
+      .regex(recordFirstTouchBodyDownloadIdRegExp)
+      .optional()
+      .describe(
+        "The random (version 4) UUID the website made when the person clicked to download OpenBot Desktop, if it kept one.",
+      ),
+    downloadedAt: zod.iso
+      .datetime({ offset: true })
+      .optional()
+      .describe("When the website saw that download click, if it kept one."),
+    hutk: zod
+      .string()
+      .regex(recordFirstTouchBodyHutkRegExp)
+      .optional()
+      .describe(
+        "Accepted and ignored: never kept and never forwarded. A link to the welcome page can name any installation, so a visitor token sent from a browser could tie one person's visits to someone else's. Kept in the schema so a page that sends it is not refused.",
+      ),
+    firstTouch: zod
+      .object({
+        utmSource: zod
+          .string()
+          .min(recordFirstTouchBodyFirstTouchUtmSourceMin)
+          .max(recordFirstTouchBodyFirstTouchUtmSourceMax)
+          .regex(recordFirstTouchBodyFirstTouchUtmSourceRegExp)
+          .optional()
+          .describe(
+            "The visit's `utm_source` as the visit sent it, case, spaces and punctuation kept: at most 150 characters, with no control characters (the website trims it, removes them and cuts it).",
+          ),
+        utmMedium: zod
+          .string()
+          .min(recordFirstTouchBodyFirstTouchUtmMediumMin)
+          .max(recordFirstTouchBodyFirstTouchUtmMediumMax)
+          .regex(recordFirstTouchBodyFirstTouchUtmMediumRegExp)
+          .optional()
+          .describe(
+            "The visit's `utm_medium` as the visit sent it, case, spaces and punctuation kept: at most 150 characters, with no control characters (the website trims it, removes them and cuts it).",
+          ),
+        utmCampaign: zod
+          .string()
+          .min(recordFirstTouchBodyFirstTouchUtmCampaignMin)
+          .max(recordFirstTouchBodyFirstTouchUtmCampaignMax)
+          .regex(recordFirstTouchBodyFirstTouchUtmCampaignRegExp)
+          .optional()
+          .describe(
+            "The visit's `utm_campaign` as the visit sent it, case, spaces and punctuation kept: at most 150 characters, with no control characters (the website trims it, removes them and cuts it).",
+          ),
+        utmTerm: zod
+          .string()
+          .min(recordFirstTouchBodyFirstTouchUtmTermMin)
+          .max(recordFirstTouchBodyFirstTouchUtmTermMax)
+          .regex(recordFirstTouchBodyFirstTouchUtmTermRegExp)
+          .optional()
+          .describe(
+            "The visit's `utm_term` as the visit sent it, case, spaces and punctuation kept: at most 150 characters, with no control characters (the website trims it, removes them and cuts it).",
+          ),
+        utmContent: zod
+          .string()
+          .min(recordFirstTouchBodyFirstTouchUtmContentMin)
+          .max(recordFirstTouchBodyFirstTouchUtmContentMax)
+          .regex(recordFirstTouchBodyFirstTouchUtmContentRegExp)
+          .optional()
+          .describe(
+            "The visit's `utm_content` as the visit sent it, case, spaces and punctuation kept: at most 150 characters, with no control characters (the website trims it, removes them and cuts it).",
+          ),
+        gclid: zod
+          .string()
+          .min(recordFirstTouchBodyFirstTouchGclidMin)
+          .max(recordFirstTouchBodyFirstTouchGclidMax)
+          .regex(recordFirstTouchBodyFirstTouchGclidRegExp)
+          .optional()
+          .describe(
+            "Google Ads' click id, `gclid`, as the visit's address had it: at most 256 letters, digits and `._~-` (the website keeps no other).",
+          ),
+        gbraid: zod
+          .string()
+          .min(recordFirstTouchBodyFirstTouchGbraidMin)
+          .max(recordFirstTouchBodyFirstTouchGbraidMax)
+          .regex(recordFirstTouchBodyFirstTouchGbraidRegExp)
+          .optional()
+          .describe(
+            "Google Ads' app click id, `gbraid`, as the visit's address had it: at most 256 letters, digits and `._~-` (the website keeps no other).",
+          ),
+        wbraid: zod
+          .string()
+          .min(recordFirstTouchBodyFirstTouchWbraidMin)
+          .max(recordFirstTouchBodyFirstTouchWbraidMax)
+          .regex(recordFirstTouchBodyFirstTouchWbraidRegExp)
+          .optional()
+          .describe(
+            "Google Ads' web click id, `wbraid`, as the visit's address had it: at most 256 letters, digits and `._~-` (the website keeps no other).",
+          ),
+        fbclid: zod
+          .string()
+          .min(recordFirstTouchBodyFirstTouchFbclidMin)
+          .max(recordFirstTouchBodyFirstTouchFbclidMax)
+          .regex(recordFirstTouchBodyFirstTouchFbclidRegExp)
+          .optional()
+          .describe(
+            "Meta's click id, `fbclid`, as the visit's address had it: at most 256 letters, digits and `._~-` (the website keeps no other).",
+          ),
+        liFatId: zod
+          .string()
+          .min(recordFirstTouchBodyFirstTouchLiFatIdMin)
+          .max(recordFirstTouchBodyFirstTouchLiFatIdMax)
+          .regex(recordFirstTouchBodyFirstTouchLiFatIdRegExp)
+          .optional()
+          .describe(
+            "LinkedIn's click id, `li_fat_id`, as the visit's address had it: at most 256 letters, digits and `._~-` (the website keeps no other).",
+          ),
+        rdtCid: zod
+          .string()
+          .min(recordFirstTouchBodyFirstTouchRdtCidMin)
+          .max(recordFirstTouchBodyFirstTouchRdtCidMax)
+          .regex(recordFirstTouchBodyFirstTouchRdtCidRegExp)
+          .optional()
+          .describe(
+            "Reddit's click id, `rdt_cid`, as the visit's address had it: at most 256 letters, digits and `._~-` (the website keeps no other).",
+          ),
+        landingPath: zod
+          .string()
+          .min(recordFirstTouchBodyFirstTouchLandingPathMin)
+          .max(recordFirstTouchBodyFirstTouchLandingPathMax)
+          .regex(recordFirstTouchBodyFirstTouchLandingPathRegExp)
+          .optional()
+          .describe(
+            "The path of the page the visit landed on, starting with `/`, without its query or fragment: at most 256 characters of a URL path's own, never an `@` (plain or as `%40`), so no address rides in it (the website keeps no other).",
+          ),
+        referrerHost: zod
+          .string()
+          .min(recordFirstTouchBodyFirstTouchReferrerHostMin)
+          .max(recordFirstTouchBodyFirstTouchReferrerHostMax)
+          .regex(recordFirstTouchBodyFirstTouchReferrerHostRegExp)
+          .optional()
+          .describe(
+            "The host name of the site the visit came from, if any: letters, digits, `.` and `-` only, never a path, port or address.",
+          ),
+        firstSeenAt: zod.iso
+          .datetime({ offset: true })
+          .optional()
+          .describe("When the website first saw the visit."),
+      })
+      .optional()
+      .describe(
+        "The first visit to OpenBot's website that a campaign brought, or the first visit at all when no campaign did: its campaign tags, ad click ids, the page it landed on and the site it came from, each as the visit's address or referrer said it. A field the visit did not have is left out, never sent empty.",
+      ),
+  })
+  .describe(
+    "A new OpenBot Desktop installation and the first visit to OpenBot's website that brought it, as the website kept it with the person's consent. Names nothing about the computer or the person.",
+  );
+
+export const RecordFirstTouchResponse = zod.void();
+
+/**
  * Tell OpenBot that the caller saw a Bot's answer on screen, or copied it, so OpenBot can count which answers people use. It is best effort: a client sends one for each answer it shows or copies, waits on nothing, and sends it with keepalive so it still leaves when the page closes. The event counts for the caller, and names only the answer. Where this OpenBot has product telemetry switched off, it is accepted and dropped.
  * @summary Record that the caller saw or copied a Bot's answer
  */

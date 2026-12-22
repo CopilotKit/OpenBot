@@ -83,6 +83,7 @@ import {
   IconShieldExclamation,
   IconX,
 } from "@/components/icons";
+import { ItemMessage } from "@/components/items/item-page";
 import { AddCardButton } from "@/components/plan/add-card-button";
 import {
   SettingsToolCall,
@@ -155,6 +156,7 @@ import {
   landOn,
   useShowInChat,
 } from "@/lib/channels/show-in-chat";
+import { checkInItemQueryOptions } from "@/lib/check-in-items/queries";
 import { readOutcome } from "@/lib/computers/activity";
 import {
   fileSize,
@@ -1576,6 +1578,48 @@ function LiveCheckIn({ refused = false }: { refused?: boolean }) {
 }
 
 /**
+ * A conversation begun from the person's reply on an item's own page (docs/proactivity.md, "Your
+ * Tasks list"): it opens as the page did, with the item as its Bot's message, then the reply in the
+ * person's own words, which they typed or picked there. The item is read again by its id; until it
+ * arrives, its title stands in for its words.
+ */
+function ItemReplyOrigin({
+  origin,
+}: {
+  origin: Extract<TurnOrigin, { kind: "item" }>;
+}) {
+  const item = useQuery(checkInItemQueryOptions(origin.itemId));
+  const roster = useQuery(agentListQueryOptions());
+  const botId = item.data ? (item.data.replyBotId ?? item.data.botId) : null;
+  const name =
+    (botId &&
+      (roster.data?.find((bot) => bot.id === botId)?.name ??
+        item.data?.originBots?.find((bot) => bot.id === botId)?.name)) ||
+    "Your Bot";
+  return (
+    <div
+      className="flex flex-col gap-3"
+      data-kind="item"
+      data-slot="turn-origin"
+    >
+      {item.data ? (
+        <ItemMessage item={item.data} name={name} />
+      ) : (
+        <p className="text-muted-foreground text-sm">{origin.title}</p>
+      )}
+      <div className="flex justify-end">
+        <p
+          className="max-w-[80%] rounded-xl bg-muted px-3 py-2 text-sm [overflow-wrap:anywhere]"
+          data-slot="turn-origin-reply"
+        >
+          {origin.reply}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/**
  * What started a turn nobody typed, drawn as the event it is (`shared/turn-origin.ts`): the item the
  * person pressed Work on it on, the routine that ran, the task their Bot handed off, what another Bot
  * asked for on their behalf, a follow-up or a goal. The Bot was sent its instruction, and the
@@ -1590,6 +1634,8 @@ function TurnOriginLine({ origin }: { origin: TurnOrigin }) {
     case "routine":
       return <RoutineFiring instruction={origin.instruction} />;
     case "item":
+      // Begun from the person's reply on the item's own page: the item as the page showed it.
+      if (origin.reply) return <ItemReplyOrigin origin={origin} />;
       return (
         <OriginWithChip
           icon={IconRadar}

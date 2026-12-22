@@ -7,6 +7,7 @@ import {
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { NeedsYouPanel } from "@/components/chief-of-staff/needs-you-panel";
 import { ImportReminderBanner } from "@/components/imports/import-reminder";
+import { ItemDialog } from "@/components/items/item-page";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
 import { LicenceBanner } from "@/components/layout/licence-banner";
 import { NativeShellFrame } from "@/components/layout/native-shell-frame";
@@ -128,6 +129,8 @@ function AppFrame({ botAdmin }: { botAdmin: boolean }) {
             </PageArrival>
           </div>
           <NeedsYouPanel />
+          {/* Something a Bot found, opened from wherever it is listed (`openItemDialog`). */}
+          <ItemDialog />
         </div>
       </SidebarInset>
     </SidebarShell>

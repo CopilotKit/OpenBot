@@ -54,6 +54,8 @@ let questions: unknown[] = [];
 /** The writes the app sent, as `<path> <body>`, and how often it read the list. */
 let writes: string[] = [];
 let listReads = 0;
+/** What the server says it offers; undefined is a server that answers nothing (an older one). */
+let offers: Record<string, unknown> | undefined;
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
@@ -88,6 +90,8 @@ beforeAll(() => {
       }
       if (path.startsWith(`${PEOPLE}/morning-briefs/`) && brief)
         return Response.json(brief);
+      if (path === `${ORGANIZATION_PATH}/deployment` && offers)
+        return Response.json(offers);
       return problemResponse(404, "not served");
     },
     { preconnect: originalFetch.preconnect },
@@ -103,6 +107,7 @@ afterEach(() => {
   questions = [];
   writes = [];
   listReads = 0;
+  offers = undefined;
 });
 afterAll(async () => {
   MotionGlobalConfig.skipAnimations = false;
@@ -173,6 +178,8 @@ const LOOK_APPROVAL = entry({
 });
 const FOUND = entry({
   id: "item:i1",
+  // The item's own id, as the server lists it (api/openapi/tasks.yaml `sourceId`).
+  sourceId: "i1",
   title: "Dana replied about the contract",
   link: "https://mail.google.com/mail/u/0/#inbox/abc",
   sourceApp: "Gmail",
@@ -622,4 +629,178 @@ test("a morning brief links what has nowhere else to open to its row on All task
     expect(placeOf(within(card).getByRole("link", { name: one.title }))).toBe(
       `/chief-of-staff/tasks?entry=${one.id}`,
     );
+});
+
+/*
+ * WHERE THE SERVER OFFERS IT, SOMETHING A BOT FOUND OPENS ON ITS OWN PAGE (docs/proactivity.md, "Your
+ * Tasks list"): what the Bot found, where from, and the replies it suggests, in place of the page in
+ * the app it came from. A server that doesn't say so keeps the link to the source, as before.
+ */
+const OFFERS_ITEM_PAGES = {
+  edition: "team",
+  generativeUi: true,
+  selfHostBanner: false,
+  localEvaluation: false,
+  authProviders: [],
+  ssoConfigured: false,
+  ssoRequired: false,
+  transcription: false,
+  voice: false,
+  durableHistory: true,
+  builtInBots: true,
+  isolatedBots: false,
+  botComputers: false,
+  itemConversations: true,
+};
+
+test("with the server offering item pages, a found item in the brief, on All tasks and in Needs you opens its page", async () => {
+  offers = OFFERS_ITEM_PAGES;
+  list = listing();
+  brief = {
+    id: "brief_1",
+    botId: "cos",
+    conversationId: "conv_cos",
+    localDate: "2026-12-18",
+    summary: "One thing needs you this morning.",
+    counts: { needsYou: 1, beingHandled: 0, done: 0, now: 0 },
+    needsYou: [
+      {
+        entryId: FOUND.id,
+        title: FOUND.title,
+        speed: FOUND.speed,
+        bots: FOUND.bots,
+        firstStep: null,
+        current: FOUND,
+      },
+    ],
+    beingHandled: [],
+    createdAt: "2026-12-18T08:01:00Z",
+  };
+  const briefView = await draw(<MorningBriefCard briefId="brief_1" />);
+  await waitFor(() =>
+    expect(placeOf(briefView.getByRole("link", { name: FOUND.title }))).toBe(
+      "/items/i1",
+    ),
+  );
+  cleanup();
+
+  const tasks = await draw(
+    <ChiefOfStaffTasks page={{ chiefOfStaff: null, off: null }} />,
+  );
+  await waitFor(() =>
+    expect(placeOf(tasks.getByRole("link", { name: FOUND.title }))).toBe(
+      "/items/i1",
+    ),
+  );
+  // What isn't a found item opens where it did.
+  expect(placeOf(tasks.getByRole("link", { name: QUESTION.title }))).toBe(
+    "/channel/conv_sales",
+  );
+  cleanup();
+
+  setNeedsYouOpen(true);
+  const panel = await draw(<NeedsYouPanel />);
+  await waitFor(() =>
+    expect(placeOf(panel.getByRole("link", { name: FOUND.title }))).toBe(
+      "/items/i1",
+    ),
+  );
+});
+
+test("a found item already being worked on opens its conversation, wherever the server offers item pages", async () => {
+  offers = OFFERS_ITEM_PAGES;
+  const started = entry({
+    id: "item:i2",
+    title: "Send Robin the board deck",
+    conversationId: "conv_robin",
+    link: "https://mail.google.com/mail/u/0/#inbox/def",
+  });
+  list = listing([started]);
+  const view = await draw(
+    <ChiefOfStaffTasks page={{ chiefOfStaff: null, off: null }} />,
+  );
+  await view.findByText(started.title);
+  await act(() => settleReactWork());
+  expect(placeOf(view.getByRole("link", { name: started.title }))).toBe(
+    "/channel/conv_robin",
+  );
+});
+
+/*
+ * EVERY ROW IN THE SHEET OPENS THE SAME PANEL, BESIDE IT (Guido, 2026-12-21). Something a Bot found,
+ * a question, an approval: the row's words open it in a panel to the sheet's left, and the sheet stays
+ * open, so the person goes down the list. A found item has one way in, its words: no Work on it
+ * beside them. A question's answers are in the panel, not an Answer on its row.
+ */
+test("with item pages, every row in the sheet opens the panel beside it, and the sheet stays open", async () => {
+  offers = OFFERS_ITEM_PAGES;
+  waitingInRunsOwnThread();
+  list = listing(
+    [FOUND, UNPLACED_APPROVAL, UNPLACED_QUESTION].map((one, index) => ({
+      ...one,
+      rank: index + 1,
+    })),
+  );
+  const sheet = await openSheet();
+  const where = within(sheet);
+  const found = await where.findByRole("link", { name: FOUND.title });
+  await waitFor(() => expect(placeOf(found)).toBe("/items/i1"));
+  expectEveryRowAnswerable(sheet);
+  // One way in: no Work on it, no Answer on a row.
+  expect(where.queryAllByRole("button", { name: "Work on it" })).toEqual([]);
+  expect(where.queryAllByRole("button", { name: /^Answer/ })).toEqual([]);
+
+  await act(() => userEvent.click(found));
+  await waitFor(() =>
+    expect(document.querySelector("[data-item-dialog]")).not.toBeNull(),
+  );
+  expect(document.querySelector("[data-needs-you-panel]")).not.toBeNull();
+
+  // The approval: what it would do, and its answers, in the same panel.
+  await act(() =>
+    userEvent.click(
+      where.getByRole("button", { name: UNPLACED_APPROVAL.title }),
+    ),
+  );
+  const panel = () =>
+    within(document.querySelector("[data-item-dialog]") as HTMLElement);
+  expect(await panel().findByRole("button", { name: /^Allow/ })).toBeTruthy();
+  expect(document.querySelector("[data-needs-you-panel]")).not.toBeNull();
+
+  // The question: what the Bot asked, and the box to answer in.
+  await act(() =>
+    userEvent.click(
+      where.getByRole("button", { name: UNPLACED_QUESTION.title }),
+    ),
+  );
+  expect(
+    await panel().findByRole("heading", {
+      name: /Play Store Manager is asking you/,
+    }),
+  ).toBeTruthy();
+  expect(panel().getByText(UNPLACED_QUESTION.title)).toBeTruthy();
+});
+
+test("closing the sheet closes the panel beside it, and it doesn't come back when the sheet opens again", async () => {
+  offers = OFFERS_ITEM_PAGES;
+  waitingInRunsOwnThread();
+  list = listing([UNPLACED_QUESTION]);
+  const sheet = await openSheet();
+  const row = await within(sheet).findByRole("button", {
+    name: UNPLACED_QUESTION.title,
+  });
+  await act(() => userEvent.click(row));
+  await waitFor(() =>
+    expect(document.querySelector("[data-item-dialog]")).not.toBeNull(),
+  );
+  act(() => setNeedsYouOpen(false));
+  await waitFor(() =>
+    expect(document.querySelector("[data-item-dialog]")).toBeNull(),
+  );
+  act(() => setNeedsYouOpen(true));
+  await waitFor(() =>
+    expect(document.querySelector("[data-needs-you-panel]")).not.toBeNull(),
+  );
+  await act(() => settleReactWork());
+  expect(document.querySelector("[data-item-dialog]")).toBeNull();
 });

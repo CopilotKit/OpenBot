@@ -242,6 +242,10 @@
     "_authed/_app/invitations.index.tsx": {
       "screen": "invitations"
     },
+    "_authed/_app/items.$itemId.tsx": {
+      "partOf": "conversation",
+      "why": "Something a Bot found, read as a conversation with it until the first reply starts one."
+    },
     "_authed/_app/memory.tsx": {
       "screen": "memory"
     },

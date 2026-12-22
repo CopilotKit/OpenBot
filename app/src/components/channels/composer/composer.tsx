@@ -16,6 +16,7 @@ import {
   type DragEvent,
   type FormEvent,
   type KeyboardEvent,
+  type MouseEvent,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -217,6 +218,10 @@ const MAX_HEIGHT_PX = 220;
  */
 const COMPACT_MIN_HEIGHT_PX = 45;
 const COMPACT_TOUCH_MIN_HEIGHT_PX = 48;
+
+/** What in the message box a press is for, rather than for the box: its controls, and the editor. */
+const PRESSED_FOR_ITSELF =
+  'a, button, input, textarea, select, label, summary, [contenteditable], [tabindex], [role="button"]';
 /**
  * One 24px line: a one-line box opens at this height. Given to PromptArea itself, whose own
  * minimum (80px) is an inline style no class can beat.
@@ -2497,6 +2502,34 @@ export function Composer({
     if (at === null) editor.setCursorToEnd();
     else editor.setCursorPosition(at);
   }, []);
+  /** The caret, where the person left it in the box, or after the words when it was never there. */
+  const takeCaret = () => {
+    const editor = promptAreaRef.current;
+    if (!editor) return null;
+    const placed = editor.getSelection() !== null;
+    editor.focus();
+    if (!placed) editor.setCursorToEnd();
+    return editor;
+  };
+  /*
+   * THE WHOLE BOX TAKES THE CARET, not only its lines of text. The frame a person sees is more than
+   * twice as tall as the editor in it, and a press on the rest of it (the padding, the row of
+   * controls) took the caret out of the box: no cursor, though typing still wrote there
+   * (`type-to-focus.ts`). shadcn's InputGroup does the same for an input and what is around it. On
+   * the press, and prevented, so a caret already in the box never leaves it. A control keeps its own
+   * press, and so does a menu drawn elsewhere on the page, whose events React sends here too.
+   */
+  const handleSurfaceMouseDown = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || event.defaultPrevented) return;
+    if (disabled || dictation.busy) return;
+    const surface = event.currentTarget;
+    const pressed = event.target;
+    if (!(pressed instanceof Element) || !surface.contains(pressed)) return;
+    const control = pressed.closest(PRESSED_FOR_ITSELF);
+    if (control && surface.contains(control)) return;
+    event.preventDefault();
+    takeCaret();
+  };
   /*
    * A KEY TYPED ANYWHERE ON THE PAGE, WITH THE CARET IN NOTHING, IS WRITTEN HERE (`type-to-focus.ts`).
    * The caret goes where the person left it in the box, or after the words when it was never there,
@@ -2506,11 +2539,8 @@ export function Composer({
   useTypeToFocus(
     takesPageTyping && !disabled && !dictation.busy,
     (character) => {
-      const editor = promptAreaRef.current;
+      const editor = takeCaret();
       if (!editor) return false;
-      const placed = editor.getSelection() !== null;
-      editor.focus();
-      if (!placed) editor.setCursorToEnd();
       if (!writeAtCaret(character)) editor.appendText(character);
       return true;
     },
@@ -2763,6 +2793,7 @@ export function Composer({
             canSend={canSendRecording}
             // Keep padding outside the editor so it stays in place while the words scroll.
             className={answerPrompt ? "px-3 pt-2 pb-3" : "p-3"}
+            onMouseDown={handleSurfaceMouseDown}
           >
             {filePicker}
             {pasteStatus}
@@ -2871,6 +2902,7 @@ export function Composer({
           dictation={dictation}
           canSend={canSendRecording}
           className="p-3"
+          onMouseDown={handleSurfaceMouseDown}
         >
           {filePicker}
           {pasteStatus}

@@ -1,5 +1,12 @@
 import type { DiagramContent } from "@openbot/shared/artifacts/kinds";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { IconAlertTriangle, IconPhoto } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -161,6 +168,19 @@ const FIT = {
 } as const;
 type Fit = keyof typeof FIT;
 
+/**
+ * The box a diagram's `<svg>` is drawn in, which its own styles can't leave.
+ *
+ * The diagram's stylesheet can style its `<svg>` (sanitize.ts), and an `<svg>` is a CSS box: `position:
+ * fixed`, a `z-index`, a negative margin, a `transform` or a shadow would draw it over the app, where
+ * it could look like the app or take its clicks. Layout and paint containment make this box the
+ * containing block for anything positioned inside it, fixed included, give it its own stacking
+ * context, and clip everything drawn inside it to it, whatever the property. So no property needs
+ * listing, and none added to CSS later gets past it. It is set here, on the element, because the
+ * diagram's rules match only its `<svg>` and what is inside, never this box.
+ */
+const CONTAINED: CSSProperties = { contain: "layout paint" };
+
 export function MermaidDiagram({
   source,
   className,
@@ -267,6 +287,7 @@ export function MermaidDiagram({
             data-print-diagram={onPaper ? "mermaid" : undefined}
             // biome-ignore lint/security/noDangerouslySetInnerHtml: Mermaid's SVG, drawn in strict mode and sanitised again with DOMPurify.
             dangerouslySetInnerHTML={{ __html: clean.svg }}
+            style={CONTAINED}
           />
         ) : drawn.state === "failed" ? (
           <DiagramError message={drawn.message} source={source} />
@@ -348,6 +369,7 @@ export function SvgDiagram({
         // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitised with DOMPurify's SVG profile.
         dangerouslySetInnerHTML={{ __html: clean ?? "" }}
         role="img"
+        style={CONTAINED}
       />
       {held > 0 && !web && !onPaper ? (
         <HeldPictures onShow={() => setWeb(true)} />

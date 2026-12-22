@@ -272,8 +272,8 @@ async function open(
   // Every Bot starts closed in the Bots panel: open this one, as a person would, for its list.
   if (screen === "bots")
     await page
-      .locator('[data-slot="bot-row"] button', {
-        hasText: "Personal Assistant",
+      .getByRole("button", {
+        name: "Show Personal Assistant's conversations",
       })
       .first()
       .click();
