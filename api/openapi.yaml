@@ -67595,6 +67595,12 @@ components:
             - 'null'
           minimum: 0
           description: 'Whole days until it ends, rounded down: 0 on its last day and once it has ended, which expiresAt tells apart. Null when kind is none.'
+        warnFrom:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: 'The moment from which to warn administrators that the licence ends: warn whenever it is now or in the past, and go on once the licence has ended. It comes from how long the licence was issued for, so one renewed every month isn''t always about to end. A trial: when it was issued, so on every day of it. A paid licence issued for more than 90 days: 30 days before it ends; one issued for 90 days or less: 14 days before. An evaluation: 14 days before, when OpenBot Desktop starts renewing it. Null means never, as when kind is none. Absent from a server older than this field: then warn on a trial at once, and on any other licence from 14 days before expiresAt.'
         sharingRequired:
           type: boolean
           description: Whether this licence requires OpenBot to report to OpenBot by CopilotKit (check-ins, health, usage and token counts, and bug reports, never conversations or files), so none of it can be turned off. True on a trial.
@@ -90803,6 +90809,7 @@ components:
         kind: trial
         expiresAt: '2027-01-21T17:00:00.000Z'
         daysLeft: 12
+        warnFrom: '2026-12-22T17:00:00.000Z'
         sharingRequired: true
         canRequestMoreTime: true
     LicencePaidExample:
@@ -90811,6 +90818,7 @@ components:
         kind: paid
         expiresAt: '2027-12-22T17:00:00.000Z'
         daysLeft: 347
+        warnFrom: '2027-11-22T17:00:00.000Z'
         sharingRequired: false
         canRequestMoreTime: true
     LicenceEvaluationExample:
@@ -90819,6 +90827,7 @@ components:
         kind: evaluation
         expiresAt: '2027-01-21T17:00:00.000Z'
         daysLeft: 12
+        warnFrom: '2027-01-07T17:00:00.000Z'
         sharingRequired: false
         canRequestMoreTime: false
     LicenceNoneExample:
@@ -90827,6 +90836,7 @@ components:
         kind: none
         expiresAt: null
         daysLeft: null
+        warnFrom: null
         sharingRequired: false
         canRequestMoreTime: false
     AttachmentUploadStartExample:

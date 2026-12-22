@@ -14,6 +14,7 @@ export const getGetLicenceResponseMock = (): Licence => ({
   kind: "trial",
   expiresAt: "2027-01-21T17:00:00.000Z",
   daysLeft: 12,
+  warnFrom: "2026-12-22T17:00:00.000Z",
   sharingRequired: true,
   canRequestMoreTime: true,
 });

@@ -42,6 +42,12 @@ export const GetLicenceResponse = zod
       .describe(
         "Whole days until it ends, rounded down: 0 on its last day and once it has ended, which expiresAt tells apart. Null when kind is none.",
       ),
+    warnFrom: zod.iso
+      .datetime({ offset: true })
+      .nullish()
+      .describe(
+        "The moment from which to warn administrators that the licence ends: warn whenever it is now or in the past, and go on once the licence has ended. It comes from how long the licence was issued for, so one renewed every month isn't always about to end. A trial: when it was issued, so on every day of it. A paid licence issued for more than 90 days: 30 days before it ends; one issued for 90 days or less: 14 days before. An evaluation: 14 days before, when OpenBot Desktop starts renewing it. Null means never, as when kind is none. Absent from a server older than this field: then warn on a trial at once, and on any other licence from 14 days before expiresAt.",
+      ),
     sharingRequired: zod
       .boolean()
       .describe(

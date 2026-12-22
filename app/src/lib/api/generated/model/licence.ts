@@ -19,6 +19,11 @@ export interface Licence {
    * @nullable
    */
   daysLeft: number | null;
+  /**
+   * The moment from which to warn administrators that the licence ends: warn whenever it is now or in the past, and go on once the licence has ended. It comes from how long the licence was issued for, so one renewed every month isn't always about to end. A trial: when it was issued, so on every day of it. A paid licence issued for more than 90 days: 30 days before it ends; one issued for 90 days or less: 14 days before. An evaluation: 14 days before, when OpenBot Desktop starts renewing it. Null means never, as when kind is none. Absent from a server older than this field: then warn on a trial at once, and on any other licence from 14 days before expiresAt.
+   * @nullable
+   */
+  warnFrom?: string | null;
   /** Whether this licence requires OpenBot to report to OpenBot by CopilotKit (check-ins, health, usage and token counts, and bug reports, never conversations or files), so none of it can be turned off. True on a trial. */
   sharingRequired: boolean;
   /** Whether requestLicenceExtension takes a request here. True on a trial and on a paid licence, before and after it ends. */
