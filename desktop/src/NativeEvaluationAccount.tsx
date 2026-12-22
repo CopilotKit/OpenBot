@@ -30,6 +30,11 @@ function chooseOperatorLicense() {
   localStore().setItem(OPERATOR_CHOICE, "1");
 }
 
+/** The person went back to signing in: the step opens on sign-in again from now on. */
+function forgetOperatorLicense() {
+  localStore().removeItem(OPERATOR_CHOICE);
+}
+
 type Seen =
   | { at: "checking" }
   /** A build or shell with no native licence step: Regular's own account step. */
@@ -75,7 +80,8 @@ export function NativeEvaluationAccount({
   onRetry: () => void;
   onContinue: () => void;
   legacy: ReactNode;
-  operatorLicense: ReactNode;
+  /** The operator license screen, offering `signInInstead` as its way back to signing in. */
+  operatorLicense: (signInInstead: ReactNode) => ReactNode;
 }) {
   // Someone who chose their operator's license once is shown it again, as they left this step.
   const [seen, setSeen] = useState<Seen>(() =>
@@ -183,7 +189,23 @@ export function NativeEvaluationAccount({
   );
 
   if (seen.at === "legacy") return legacy;
-  if (seen.at === "operator") return operatorLicense;
+  // The choice is kept, so the step opens here again: it is also where it is taken back. Seen in
+  // review: once chosen, nothing ever led back to the free evaluation license.
+  if (seen.at === "operator")
+    return operatorLicense(
+      <div className="row">
+        <button
+          type="button"
+          className="quiet"
+          onClick={() => {
+            forgetOperatorLicense();
+            setSeen({ at: "account" });
+          }}
+        >
+          Sign in to CopilotKit instead
+        </button>
+      </div>,
+    );
   if (seen.at === "checking") return null;
 
   const operatorChoice = (

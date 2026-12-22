@@ -43,7 +43,7 @@ import {
 } from "./MoveToCloud";
 import { NativeEvaluationAccount } from "./NativeEvaluationAccount";
 import { NativeOperatorLicense } from "./NativeOperatorLicense";
-import { NativeStartSteps } from "./NativePartProgress";
+import { NativeStartSteps, nativeStartBegins } from "./NativePartProgress";
 import { REGULAR } from "./nativeBuild";
 import { PausePodman, PodmanGoAhead } from "./PodmanGoAhead";
 import {
@@ -1323,6 +1323,8 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
         return;
       }
       setNativeLaunch({ at: "starting" });
+      // Start says its first step as soon as it is asked: heard from here, not once its screen draws.
+      nativeStartBegins();
       await invoke<void>("start_stack", {
         root: nativeAccountRoot,
         // The normal IPC requires these fields. The native launcher verifies its own endpoints.
@@ -1800,6 +1802,8 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
     }).catch((error) => console.warn("record_ai_connection_chosen", error));
     chosenModel.current = choice;
     setModel(choice);
+    // The native Start screen while the choice is recorded, as the AI step's own choice shows it.
+    setNativeLaunch({ at: "starting" });
     setStep("connect");
     void recorded.then(() => startNative(choice));
   }, [scv1, nativeAccount, step, scv1Carried]);
@@ -2068,16 +2072,17 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
         onRetry={() => void beginLocalInstall()}
         onContinue={nativeContinue}
         legacy={legacyAccount}
-        operatorLicense={
+        operatorLicense={(signInInstead) => (
           <NativeOperatorLicense
             preparation={preparation?.status}
             failure={displayedFailure}
             onRetry={() => void beginLocalInstall()}
             onContinue={nativeContinue}
+            alternative={signInInstead}
           >
             {legacyAccount}
           </NativeOperatorLicense>
-        }
+        )}
       />
     );
   }
@@ -2131,8 +2136,11 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
             if (nativeAccount) {
               chosenModel.current = choice;
               setModel(choice);
+              // Native starts its server at once, so it starts once the choice is recorded. Its
+              // Start screen shows meanwhile: without it, Regular's connect screen did, with
+              // Regular's own actions, for as long as the record took.
+              setNativeLaunch({ at: "starting" });
               setStep("connect");
-              // Native starts its server at once, so it starts once the choice is recorded.
               void recorded.then(() => startNative(choice));
               return;
             }

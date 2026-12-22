@@ -163,7 +163,11 @@ type Resizable = Page & {
  * Finishing setup with its Start running: the model chosen at desktop size, as
  * nativeStart.browser.test.ts does, then the screen at `width`x`height`.
  */
-async function finishingSetup(width: number, height: number) {
+async function finishingSetup(
+  width: number,
+  height: number,
+  startStack?: (page: Page) => Promise<void>,
+) {
   const page = (await browser.newPage({
     viewport: { width: 1440, height: 900 },
   })) as Resizable;
@@ -176,6 +180,7 @@ async function finishingSetup(width: number, height: number) {
     });
     control?.setAnswer("start_stack", { mode: "never" });
   });
+  await startStack?.(page);
   await page.getByRole("button", { name: "Install", exact: true }).click();
   await page.getByRole("heading", { name: "Connect your AI" }).waitFor();
   await page.getByText("Anthropic", { exact: true }).click();
@@ -203,7 +208,83 @@ async function noBareStarting(page: Page) {
   expect(await page.getByText("Starting…", { exact: true }).count()).toBe(0);
 }
 
+/**
+ * The shell as it runs Start: its first step is said as soon as `start_stack` is asked, before the
+ * screen that lists the steps has drawn. `failFirst`: the first Start fails at that step and the
+ * next (Retry) says it again, as `native_part_progress::Steps` does.
+ */
+const FIRST_ROW =
+  'ol[aria-label="Starting OpenBot"] > li[aria-label="Starting the database"]';
+
+async function startSaysItsFirstStep(page: Page, failFirst: boolean) {
+  await page.evaluate(
+    ({ steps, failFirst }) => {
+      const control = globalThis.__workbench;
+      let starts = 0;
+      control?.setAnswer("start_stack", {
+        mode: "script",
+        run: () => {
+          starts += 1;
+          control?.emit("setup:native-part", {
+            step: "database",
+            state: "active",
+            steps,
+          });
+          if (failFirst && starts === 1)
+            return Promise.reject({ said: "The database did not start." });
+          return new Promise(() => {});
+        },
+      });
+    },
+    { steps: START_STEPS, failFirst },
+  );
+}
+
 describe.skipIf(!asked)("native part progress on the setup screens", () => {
+  for (const [width, height] of [
+    [375, 667],
+    [430, 932],
+    [1440, 900],
+  ] as const) {
+    test(`Start's first step, said as Start begins, lists the steps at ${width}x${height}`, async () => {
+      const page = await finishingSetup(width, height, (page) =>
+        startSaysItsFirstStep(page, false),
+      );
+      try {
+        await page.locator(FIRST_ROW).waitFor({ timeout: 4_000 });
+        expect(await startRows(page)).toEqual(startAt(0));
+        await noBareStarting(page);
+        const shots = process.env.OPENBOT_APP_SHOTS;
+        if (shots)
+          await page.screenshot({
+            path: `${shots}/native-start-first-step-${width}x${height}.png`,
+          });
+      } finally {
+        await page.close();
+      }
+    });
+
+    test(`Retry after a Start that failed at its first step lists the steps at ${width}x${height}`, async () => {
+      const page = await finishingSetup(width, height, (page) =>
+        startSaysItsFirstStep(page, true),
+      );
+      try {
+        await page
+          .getByText("The database did not start.", { exact: true })
+          .waitFor({ timeout: 4_000 });
+        await page.getByRole("button", { name: "Retry", exact: true }).click();
+        await page.locator(FIRST_ROW).waitFor({ timeout: 4_000 });
+        expect(await startRows(page)).toEqual(startAt(0));
+        // The Retry's own time, not the failed Start's.
+        expect(await statusOf(page, "Starting the database")).toMatch(
+          /^In progress · [0-2]s elapsed$/,
+        );
+      } finally {
+        await page.close();
+      }
+    });
+  }
+
   for (const [width, height] of [
     [375, 667],
     [1440, 900],

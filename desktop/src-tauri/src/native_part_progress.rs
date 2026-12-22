@@ -182,7 +182,8 @@ impl Throttle {
 
 /// Where Start is among its steps. A step reached says the one before it finished. A Start that
 /// begins again (a Retry, or the rollback's second launch) goes back to an earlier step: nothing
-/// is said finished then, as the step it left did not finish.
+/// is said finished then, as the step it left did not finish. The first step is said each time it
+/// is reached, so a Start retried after failing there is heard too.
 #[derive(Default)]
 pub struct Steps {
     at: Mutex<Option<Step>>,
@@ -197,6 +198,10 @@ impl Steps {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut said = Vec::new();
         match *at {
+            // Start's first step is said again each time Start begins: a Retry of a Start that
+            // failed there is a new Start, and its window lists the steps only once it hears one.
+            // Said twice within one Start, the window shows it once.
+            Some(before) if before == step && order(step) == 0 => {}
             Some(before) if before == step => return said,
             Some(before) if order(before) < order(step) => {
                 said.push(StepProgress::new(before, StepState::Done))
@@ -320,6 +325,27 @@ mod tests {
         );
     }
 
+    /// A Start that failed at its first step, then Retry: the Retry's first step reaches the window
+    /// again, so the window it opens lists the steps. Before, nothing was said, and the screen
+    /// showed no steps for the whole Start.
+    #[test]
+    fn a_start_retried_at_its_first_step_says_that_step_again() {
+        let steps = Steps::default();
+        let first = START_STEPS[0].id;
+        assert_eq!(
+            steps.reach(first),
+            [StepProgress::new(first, StepState::Active)]
+        );
+        // The database did not start; Retry.
+        assert_eq!(
+            steps.reach(first),
+            [StepProgress::new(first, StepState::Active)]
+        );
+        // Any other step said again within a Start still says nothing more.
+        steps.reach(Step::Intelligence);
+        assert_eq!(steps.reach(Step::Intelligence), []);
+    }
+
     /// A Start with the Agent Computer already installed, as the shell runs it: each step reaches
     /// the window in order, waiting → in progress → done, with the image's check between them. Then
     /// a Start that failed at the Computer's boot is retried: it starts over from the database, and
@@ -395,7 +421,10 @@ mod tests {
         let active = |step: &str| serde_json::json!({"step": step, "state": "active"});
         let done = |step: &str| serde_json::json!({"step": step, "state": "done"});
         let check = |done: u64| serde_json::json!({"part": "guest", "phase": "checking", "done": done, "total": 1_820_000_000u64});
+        // The first step is said each time it is reached (a Retry's first step must reach the
+        // window): the window shows a repeat once.
         let mut expected = vec![
+            active("database"),
             active("database"),
             done("database"),
             active("intelligence"),
@@ -404,6 +433,7 @@ mod tests {
             done("computer-parts"),
             active("computer"),
             // The retry: back to the database, with the Computer's boot never said done.
+            active("database"),
             active("database"),
         ];
         for (before, after) in [

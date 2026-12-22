@@ -117,15 +117,50 @@ function hear(heard: Heard, update: NativeUpdate): Heard {
   };
 }
 
-/** What the shell has said about native parts and Start, while this is shown. */
+/*
+ * What the shell has said, heard for the whole window rather than by each screen that shows it. A
+ * screen listened only once it had drawn, and Start says its first step as soon as it is asked,
+ * before the screen listing the steps has drawn: that step was lost, and the screen showed no steps
+ * for the whole guest download. Listening starts with the window; a screen shows what was heard.
+ */
+let heardSoFar: Heard = NOTHING;
+const showing = new Set<(heard: Heard) => void>();
+let listening = false;
+
+function listenForNativeProgress() {
+  if (listening) return;
+  listening = true;
+  void listen<NativeUpdate>(NATIVE_PART_EVENT, (event) => {
+    heardSoFar = hear(heardSoFar, event.payload);
+    for (const show of showing) show(heardSoFar);
+  }).catch((error) => {
+    listening = false;
+    console.warn(NATIVE_PART_EVENT, error);
+  });
+}
+
+/**
+ * A native Start begins: what an earlier Start said is forgotten. Called before Start is asked
+ * for, so its first step, said at once, is heard.
+ */
+export function nativeStartBegins() {
+  listenForNativeProgress();
+  heardSoFar = NOTHING;
+  for (const show of showing) show(heardSoFar);
+}
+
+/** What the shell has said about native parts and Start. */
 function useNativeProgress(): Heard {
-  const [heard, setHeard] = useState<Heard>(NOTHING);
+  const [heard, setHeard] = useState<Heard>(() => {
+    listenForNativeProgress();
+    return heardSoFar;
+  });
   useEffect(() => {
-    const stop = listen<NativeUpdate>(NATIVE_PART_EVENT, (event) =>
-      setHeard((before) => hear(before, event.payload)),
-    );
+    showing.add(setHeard);
+    // Anything heard between drawing and now.
+    setHeard(heardSoFar);
     return () => {
-      void stop.then((unlisten) => unlisten());
+      showing.delete(setHeard);
     };
   }, []);
   return heard;

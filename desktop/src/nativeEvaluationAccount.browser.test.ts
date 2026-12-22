@@ -130,6 +130,72 @@ describe.skipIf(!asked)("the native Self-Contained account step", () => {
     }, 30_000);
   }
 
+  /*
+   * Someone who chose their operator's license, and the window reloaded (or Desktop started again):
+   * the step opens on the operator license screen, as they left it. Seen in review: from there,
+   * nothing led back to signing in for the free evaluation license, ever.
+   */
+  for (const [width, height] of [
+    [375, 667],
+    [430, 932],
+    [1440, 900],
+  ] as const)
+    test(`the operator license choice can be taken back after a reload at ${width}x${height}`, async () => {
+      const page = await browser.newPage({ viewport: { width, height } });
+      try {
+        const unlicensed = {
+          agreement: "developer-edition-2026-10-01-web",
+          licensed: { status: "valid" },
+        };
+        await open(page);
+        await nativeWithoutLicense(page, unlicensed);
+        await page
+          .getByRole("button", { name: "Install", exact: true })
+          .click();
+        await page
+          .getByRole("button", { name: "I have an operator-issued license" })
+          .click();
+        await page
+          .getByLabel("Operator-issued license", { exact: true })
+          .waitFor();
+
+        // The window loaded again: its storage stays, as the shell's own window keeps it.
+        await open(page);
+        await nativeWithoutLicense(page, unlicensed);
+        await page
+          .getByRole("button", { name: "Install", exact: true })
+          .click();
+        await page
+          .getByLabel("Operator-issued license", { exact: true })
+          .waitFor();
+        await settled(page);
+        const back = page.getByRole("button", {
+          name: "Sign in to CopilotKit instead",
+          exact: true,
+        });
+        expect(await back.count()).toBe(1);
+        const shots = process.env.OPENBOT_APP_SHOTS;
+        if (shots)
+          await page.screenshot({
+            path: `${shots}/native-operator-sign-in-instead-${width}x${height}.png`,
+          });
+        await back.click();
+        // Back on the account step, with the evaluation license got as a first choice gets it.
+        await page.getByRole("button", { name: "Accept" }).click();
+        await page.getByRole("heading", { name: "Connect your AI" }).waitFor();
+        expect(await callsTo(page, "native_evaluation_license")).toHaveLength(
+          1,
+        );
+        expect(
+          await page.evaluate(() =>
+            localStorage.getItem("openbot.nativeLicense.operator"),
+          ),
+        ).toBeNull();
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
+
   test("an agreement already accepted gets the license with no acceptance sent", async () => {
     const page = await browser.newPage({
       viewport: { width: 900, height: 750 },
