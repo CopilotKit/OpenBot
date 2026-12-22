@@ -5,6 +5,7 @@ import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { personBody } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
+import { AUDIT_PATH, auditPageBody } from "./audit-api";
 import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -54,8 +55,27 @@ const ENDED: Licence = {
 /** A server from before it said anything of its license: OpenBot as it looked before this. */
 const NOT_SAID = null;
 
+/** The trail's row for a request, as the server writes it, beside a setting that did change. */
+const TRAIL = [
+  { id: "sent", payload: { sent: true } },
+  { id: "not-sent", payload: { sent: false, outcome: "failed" } },
+  { id: "skill", payload: { change: "skill_installed" }, targetType: "skill" },
+].map(({ id, payload, targetType = "licence" }, index) => ({
+  id,
+  actorUserId: "priya",
+  initiatorKind: "person",
+  initiatorId: null,
+  eventType: "configuration.changed",
+  targetType,
+  targetId: targetType === "licence" ? "default" : "weekly-report",
+  payload: { change: "licence_extension_requested", ...payload },
+  createdAt: new Date(Date.parse(TODAY) - (index + 1) * 60_000).toISOString(),
+}));
+
 function answer(path: string, licence: Licence | null): unknown {
   switch (path) {
+    case AUDIT_PATH:
+      return auditPageBody(TRAIL);
     case `${ORGANIZATION}/people/me`:
       return {
         person: personBody({
@@ -423,6 +443,26 @@ describe.skipIf(!asked)("The license, for an admin", () => {
             } finally {
               await page.context().close();
             }
+          }
+
+          // On Activity a request reads as one, sent or not, and never as a setting changed.
+          const trail = await open(browser(), "/admin/audit", TRIAL, {
+            scheme,
+            width,
+            height: 1100,
+          });
+          try {
+            const asks = trail
+              .getByRole("row")
+              .filter({ hasText: "Ask for more time on the license" });
+            await asks.first().waitFor();
+            await dress(trail);
+            expect(await asks.count()).toBe(2);
+            await asks.nth(0).getByText("Sent", { exact: true }).waitFor();
+            await asks.nth(1).getByText("Did not happen").waitFor();
+            await save(trail, "activity");
+          } finally {
+            await trail.context().close();
           }
           if (!shots) return;
           for (const [label, licence] of [

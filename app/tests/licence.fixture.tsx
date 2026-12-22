@@ -19,6 +19,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { followHistory } from "@/lib/history-trail";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { Route as AdminAuditRoute } from "@/routes/_authed/admin/audit";
 import { Route as AdminIndexRoute } from "@/routes/_authed/admin/index";
 import { LicensePage } from "@/routes/_authed/admin/license";
 import { Route as AdminRoute } from "@/routes/_authed/admin/route";
@@ -26,7 +27,7 @@ import { LICENCE_CALLS, type LicenceCall } from "./licence.calls";
 
 /**
  * The license bar over a conversation in the app's frame, the license tools' cards in that
- * conversation, and Admin's overview and License page in Admin's real frame, for
+ * conversation, and Admin's overview, License page and Activity in Admin's real frame, for
  * licence-browser.test.tsx to bundle and load in a browser.
  */
 setCurrentOrganization("default");
@@ -103,6 +104,11 @@ const router = createRouter({
         getParentRoute: () => adminRoute,
         path: "/license",
         component: LicensePage,
+      }),
+      createRoute({
+        getParentRoute: () => adminRoute,
+        path: "/audit",
+        component: AdminAuditRoute.options.component,
       }),
     ]),
   ]),
