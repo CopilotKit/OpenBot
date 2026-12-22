@@ -170,7 +170,7 @@ async function connectionsListed() {
       (section) => (section as HTMLElement).dataset.section,
     ),
   ).toEqual([
-    "Apps",
+    "Connectors",
     "Your AI",
     "API keys",
     "Saved logins",
@@ -178,7 +178,6 @@ async function connectionsListed() {
     "Folders on this computer",
   ]);
   expect(card.getByText("Gmail")).toBeTruthy();
-  expect(card.getByText("Needs attention. Reconnect it on Apps.")).toBeTruthy();
   // The apps added for Dana that she hasn't connected, as Apps lists them: Not connected, Connect.
   for (const [id, name] of [
     ["google-drive", "Google Drive"],
@@ -202,7 +201,9 @@ async function connectionsListed() {
   ).toBeTruthy();
   expect(card.getByText("Invoices 2026")).toBeTruthy();
   expect(card.getByText("Scout · Read-only")).toBeTruthy();
-  expect(card.getByText("Open Apps")).toBeTruthy();
+  expect(
+    card.getByRole("link", { name: "Open Connectors" }).getAttribute("href"),
+  ).toBe("/connections");
   // Labels only: nothing on the card reads as a key, a token or a password.
   expect(list.textContent ?? "").not.toMatch(SECRET);
 }

@@ -153,16 +153,16 @@ test("an admin chooses where they hear about requests for apps, from the ways Op
   const today: TodayReachability = { appAccessRequestChannels: CHANNELS };
   const sent = serving(today, () => []);
   const { view } = draw(<AppRequestRoutingSection />);
-  expect(await view.findByText("Requests for apps")).toBeTruthy();
+  expect(await view.findByText("Requests for connectors")).toBeTruthy();
   // Every way on until they choose.
   for (const channel of CHANNELS) {
     const toggle = await view.findByRole("switch", {
-      name: `Someone asks for an app by ${channel.title}`,
+      name: `Someone requests a connector by ${channel.title}`,
     });
     expect(toggle.getAttribute("aria-checked")).toBe("true");
   }
   fireEvent.click(
-    view.getByRole("switch", { name: "Someone asks for an app by Email" }),
+    view.getByRole("switch", { name: "Someone requests a connector by Email" }),
   );
   await waitFor(() =>
     expect(sent.filter((each) => each.request.startsWith("PATCH"))).toEqual([
@@ -178,18 +178,18 @@ test("an admin chooses where they hear about requests for apps, from the ways Op
   await waitFor(() =>
     expect(
       view
-        .getByRole("switch", { name: "Someone asks for an app by Email" })
+        .getByRole("switch", { name: "Someone requests a connector by Email" })
         .getAttribute("aria-checked"),
     ).toBe("false"),
   );
   expect(
     view
-      .getByRole("switch", { name: "Someone asks for an app by Push" })
+      .getByRole("switch", { name: "Someone requests a connector by Push" })
       .getAttribute("aria-checked"),
   ).toBe("true");
   // Switched back on, every way is every way again: `all`, which takes in a way set up later.
   fireEvent.click(
-    view.getByRole("switch", { name: "Someone asks for an app by Email" }),
+    view.getByRole("switch", { name: "Someone requests a connector by Email" }),
   );
   await waitFor(() =>
     expect(
@@ -212,12 +212,12 @@ test("an admin's earlier choice shows as they made it", async () => {
   );
   const { view } = draw(<AppRequestRoutingSection />);
   const email = await view.findByRole("switch", {
-    name: "Someone asks for an app by Email",
+    name: "Someone requests a connector by Email",
   });
   expect(email.getAttribute("aria-checked")).toBe("true");
   expect(
     view
-      .getByRole("switch", { name: "Someone asks for an app by Push" })
+      .getByRole("switch", { name: "Someone requests a connector by Push" })
       .getAttribute("aria-checked"),
   ).toBe("false");
 });
@@ -239,7 +239,7 @@ test("a member, whom nobody asks, never sees it; nor does the one person of a pe
     const sent = serving({ appAccessRequestChannels: CHANNELS }, () => []);
     const { view } = draw(<AppRequestRoutingSection />);
     await settleReactWork();
-    expect(view.queryByText("Requests for apps")).toBeNull();
+    expect(view.queryByText("Requests for connectors")).toBeNull();
     expect(view.queryAllByRole("switch")).toHaveLength(0);
     expect(sent).toEqual([]);
     cleanup();

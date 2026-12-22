@@ -998,7 +998,7 @@ test("Tasks, filled: one ranked list, Now first, Being handled, Done folded, and
   );
   expect(headings).toEqual(["Needs you", "Being handled", "Done"]);
   // Being handled says what the task is on; Done is folded until asked.
-  expect(rows[6]?.textContent).toContain("Waiting on an app");
+  expect(rows[6]?.textContent).toContain("Waiting on a connector");
   const show = view.getByRole("button", { name: "Show done tasks" });
   expect(show.getAttribute("aria-expanded")).toBe("false");
   expect(view.queryByText("Book the offsite")).toBeNull();
@@ -1657,7 +1657,7 @@ test("no first look while it is paused, proactivity is off, or it has looked alr
   }
 });
 
-test("Settings: Your apps names the apps it reads and opens Apps it reads, where each switch sends that app alone", async () => {
+test("Settings: Your connectors opens the list where each switch changes one connector", async () => {
   server.state = { chiefOfStaff: SEES_MORE, off: null };
   const settings = drawn("/chief-of-staff/settings");
   const row = await waitFor(() => {
@@ -1682,7 +1682,12 @@ test("Settings: Your apps names the apps it reads and opens Apps it reads, where
   expect(gmail.getAttribute("aria-checked")).toBe("true");
   // Slack's connection was cut off: the row says so and links to Apps.
   const slack = view.container.querySelector('[data-app-id="slack"]');
-  expect(slack?.querySelector("a")?.getAttribute("href")).toBe("/connections");
+  expect(
+    slack &&
+      within(slack as HTMLElement)
+        .getByRole("link", { name: "Connectors in the sidebar" })
+        .getAttribute("href"),
+  ).toBe("/connections");
 
   fireEvent.click(gmail);
   await waitFor(() => expect(writes).toHaveLength(1));

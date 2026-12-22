@@ -461,10 +461,10 @@ describe.skipIf(!asked)(
       await anaFrame.getByText("Hello, Ana Ruiz.").waitFor();
       await anaFrame.getByRole("button", { name: "Find the plan" }).click();
       await ana
-        .getByRole("dialog", { name: "Let this page use your apps?" })
+        .getByRole("dialog", { name: "Let this page use your connectors?" })
         .waitFor();
       await shoot(ana, "viewer-consent-apps-light-1280");
-      await answer(ana, "Let this page use your apps?", "Allow");
+      await answer(ana, "Let this page use your connectors?", "Allow");
       await anaFrame
         .getByText('Google Drive: [{"name":"Roadmap (roadmap)"}]')
         .waitFor();
@@ -627,7 +627,7 @@ describe.skipIf(!asked)(
 
           const consent = await open(context, "?view=consent");
           await consent
-            .getByRole("dialog", { name: "Let this page use your apps?" })
+            .getByRole("dialog", { name: "Let this page use your connectors?" })
             .waitFor();
           await shoot(consent, `consent-${theme}-${width}`);
 

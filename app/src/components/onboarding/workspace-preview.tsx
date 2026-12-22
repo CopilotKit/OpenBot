@@ -145,7 +145,7 @@ export function WorkspacePreview({
               )}
             </div>
             <div className="space-y-2">
-              <p className="text-xs text-muted-foreground">Apps</p>
+              <p className="text-xs text-muted-foreground">Connectors</p>
               {apps.length ? (
                 <ul className="space-y-2 text-sm">
                   {apps.map((entry) => (
@@ -162,7 +162,7 @@ export function WorkspacePreview({
                 </ul>
               ) : (
                 <EmptyConnection icon={IconApps}>
-                  Your first app
+                  Your first connector
                 </EmptyConnection>
               )}
             </div>
