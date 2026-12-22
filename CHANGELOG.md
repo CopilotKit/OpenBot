@@ -8,6 +8,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+**OpenBot Desktop.**
+
+- **Fixed: Self-Contained OpenBot asked you to sign in again after 15 minutes, then showed a blank window.** Its window now stays signed in until you stop or quit OpenBot, as a Regular OpenBot's does.
+
 ## 1.3.1
 
 **OpenBot Desktop.**

@@ -33,7 +33,10 @@ const CODES_PATH: &str = "/api/install/codes";
 const ENTRY_PATH: &str = "/api/install/enter";
 const INSTALL_HEADER: &str = "x-openbot-install-token";
 const CODE_TTL: Duration = Duration::from_secs(55);
-const SESSION_TTL: Duration = Duration::from_secs(900);
+/// How long the window's cookies are kept: Regular's (`install-entry.ts`, COOKIE_SECONDS), as long
+/// as a browser keeps a cookie (400 days, RFC 6265bis). The session itself holds until Stop or a
+/// restart revokes it, and the app enters again at every start, as Regular's does.
+const COOKIE_SECONDS: u64 = 400 * 24 * 60 * 60;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(7);
 
 type Body = UnsyncBoxBody<Bytes, hyper::Error>;
@@ -69,6 +72,7 @@ struct Run {
     install_token: Zeroizing<String>,
     stopped: watch::Sender<bool>,
     pending: Mutex<Option<Entry>>,
+    /// The window's session: its key's digest, and when it was entered. Valid until Stop.
     session: Mutex<Option<([u8; 32], Instant)>>,
 }
 
@@ -589,14 +593,11 @@ async fn enter(front: &Front, run: &Run, request: Request<Incoming>) -> Response
     if run.require_active().is_err() {
         return refuse(StatusCode::SERVICE_UNAVAILABLE);
     }
-    *session = Some((
-        Sha256::digest(key.as_bytes()).into(),
-        Instant::now() + SESSION_TTL,
-    ));
+    *session = Some((Sha256::digest(key.as_bytes()).into(), Instant::now()));
     let mut response = refuse(StatusCode::SEE_OTHER);
     let headers = response.headers_mut();
     headers.insert(header::LOCATION, entry.destination);
-    let lifetime = SESSION_TTL.as_secs();
+    let lifetime = COOKIE_SECONDS;
     let mut cookie = HeaderValue::from_str(&format!(
         "{}={}; Path=/; HttpOnly; SameSite=Lax; Max-Age={lifetime}",
         front.cookie_name, *key
@@ -716,7 +717,7 @@ fn has_session(front: &Front, run: &Run, headers: &HeaderMap) -> bool {
     run.session
         .lock()
         .unwrap()
-        .is_some_and(|(valid, expiry)| expiry > Instant::now() && valid == digest)
+        .is_some_and(|(valid, _)| valid == digest)
 }
 
 fn local_destination(value: &str) -> bool {
@@ -991,6 +992,134 @@ mod tests {
             took.as_millis(),
             statuses.len()
         );
+    }
+
+    /// Moves the time the window's session was entered back by `by`, as if the window had been
+    /// open that long.
+    fn age_session(front: &NativeOwnedFront, by: Duration) {
+        let run = front.shared.run.lock().unwrap().clone().unwrap();
+        let mut session = run.session.lock().unwrap();
+        let (digest, at) = session.unwrap();
+        *session = Some((digest, at.checked_sub(by).unwrap()));
+    }
+
+    /**
+    FOUND ON A NATIVE WINDOW (Jordan, 1.3.1 Self-Contained, 4:47 PM PST Dec 21). Fifteen minutes
+    after OpenBot showed, every request of the window was refused 403 by the front: the page asked
+    him to sign in again, and its next load was an empty 403, a blank white window. The front's
+    session had a fixed 15-minute life that nothing renewed. Regular's window keeps the install's
+    cookie for 400 days, entered again at every start, and so does this one now: the session holds
+    until Stop or a restart revokes it.
+    */
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_window_session_lasts_until_stop_not_fifteen_minutes() {
+        use crate::native_vnext_process::Launch;
+        use std::os::unix::fs::DirBuilderExt;
+        let root = std::env::temp_dir().join(format!(
+            "openbot-native-front-{}",
+            URL_SAFE_NO_PAD.encode(rand::random::<[u8; 9]>())
+        ));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&root)
+            .unwrap();
+        let root = root.canonicalize().unwrap();
+        let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let module = module_path!().split_once("::").unwrap().1;
+        let child = OwnedChild::launch(Launch {
+            executable: &std::env::current_exe().unwrap().canonicalize().unwrap(),
+            directory: &root,
+            args: &[
+                "--exact".into(),
+                format!("{module}::fixture_serves_a_page").into(),
+            ],
+            env: &[(PAGE_FIXTURE_PORT.into(), port.to_string().into())],
+            port,
+            health_path: "/health",
+            timeout: Duration::from_secs(10),
+            log: None,
+        })
+        .unwrap();
+        let child = Arc::new(Mutex::new(child));
+        let front = NativeOwnedFront::reserve().unwrap();
+        front
+            .attach(child.clone(), "fixture-install-token")
+            .unwrap();
+        let entry = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(front.issue_entry("/"))
+            .unwrap();
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(30))
+            .build()
+            .unwrap();
+        let entered = client.get(entry).send().unwrap();
+        assert_eq!(entered.status(), 303);
+        let set: Vec<String> = entered
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .map(|value| value.to_str().unwrap().to_owned())
+            .collect();
+        let cookie = set
+            .iter()
+            .map(|value| value.split(';').next().unwrap().to_owned())
+            .collect::<Vec<_>>()
+            .join("; ");
+        let origin = front.origin().to_owned();
+        let status = |path: &str| {
+            client
+                .get(format!("{origin}{path}"))
+                .header(header::COOKIE, &cookie)
+                .send()
+                .unwrap()
+                .status()
+                .as_u16()
+        };
+        let fresh = (
+            status("/"),
+            status("/api/v2/organizations/default/people/me"),
+        );
+        age_session(&front, Duration::from_secs(16 * 60));
+        let after_sixteen_minutes = (
+            status("/"),
+            status("/api/v2/organizations/default/people/me"),
+        );
+        age_session(&front, Duration::from_secs(8 * 60 * 60));
+        let after_eight_hours = status("/api/v2/organizations/default/people/me");
+        // Stop, then a start again on the same port: the old window's session is no longer one.
+        front.detach();
+        let stopped = status("/");
+        front
+            .attach(child.clone(), "fixture-install-token")
+            .unwrap();
+        let restarted = (
+            status("/"),
+            status("/api/v2/organizations/default/people/me"),
+        );
+        println!(
+            "native window session: fresh {fresh:?}, 16 min {after_sixteen_minutes:?}, 8 h {after_eight_hours}, stopped {stopped}, restarted {restarted:?}"
+        );
+        front.detach();
+        child.lock().unwrap().stop().unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(fresh, (200, 200));
+        assert_eq!(after_sixteen_minutes, (200, 200));
+        // As long as Regular's (`install-entry.ts`, COOKIE_SECONDS): the browser keeps both.
+        assert!(
+            set.iter().all(|cookie| cookie.contains("Max-Age=34560000")),
+            "{set:?}"
+        );
+        assert_eq!(after_eight_hours, 200);
+        assert_eq!(stopped, 503);
+        assert_eq!(restarted, (403, 403));
     }
 
     /// The artifacts host is a port of its own on 127.0.0.1, never the app's origin, and answers
