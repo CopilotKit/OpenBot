@@ -1196,13 +1196,17 @@ fn prove_native_terminal(
         403
     );
     // A socket to an address that is not one: the front passes it on, as Regular's window reaches
-    // its server, and the server refuses it.
-    assert!((400..500).contains(&computer_socket_refusal(
+    // its server, and the server never upgrades it. `/control` is the control state's plain GET, so
+    // the server answers the upgrade with that state (200), never 101. `computer_socket_refusal`
+    // panics on a 101.
+    let control = computer_socket_refusal(
         origin,
         &format!("{computer}/control"),
         Some(origin),
-        Some(cookie)
-    )));
+        Some(cookie),
+    );
+    assert_ne!(control, 101);
+    println!("a socket to the Computer's control state was not upgraded: HTTP {control}");
     let ask = |verb: &str, body: serde_json::Value| {
         let response = client
             .post(origin.join(&format!("{computer}/control/{verb}")).unwrap())
