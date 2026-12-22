@@ -1197,8 +1197,8 @@ fn prove_native_terminal(
     );
     // A socket to an address that is not one: the front passes it on, as Regular's window reaches
     // its server, and the server never upgrades it. `/control` is the control state's plain GET, so
-    // the server answers the upgrade with that state (200), never 101. `computer_socket_refusal`
-    // panics on a 101.
+    // the server answers the upgrade with that state (200), never 101, and the front then refuses
+    // the socket (502 on macOS 15). `computer_socket_refusal` panics on a 101.
     let control = computer_socket_refusal(
         origin,
         &format!("{computer}/control"),
