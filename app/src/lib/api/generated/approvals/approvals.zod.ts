@@ -1994,7 +1994,7 @@ export const UpdateApprovalModeResponse = zod
   .describe("How one conversation asks.");
 
 /**
- * Say whether one Bot runs without asking in the person's own conversations with it. It is the person's own setting: somebody else who uses the same Bot has theirs. Only the person themselves may read it.
+ * Say whether one Bot runs without asking in the person's own conversations with it. It is the person's own setting. A Bot somebody else owns has none: it reads as false, with unavailableReason not_owner. Only the person themselves may read it.
  * @summary Read how a Bot asks a person
  */
 export const getBotApprovalModePathOrganizationIdMin = 1;
@@ -2034,18 +2034,31 @@ export const GetBotApprovalModeResponse = zod
     skipApprovals: zod
       .boolean()
       .describe(
-        "What the person chose for the Bot: true to run without asking in their own conversations with it. Kept while the organization has it off, when it does nothing.",
+        "What the person chose for the Bot: true to run without asking in their own conversations with it. Kept while the organization has it off, when it does nothing. Always false for a Bot somebody else owns.",
       ),
     available: zod
       .boolean()
       .describe(
-        "Whether the organization lets members skip approvals. False means the Bot asks, whatever skipApprovals says.",
+        "Whether the person may turn it on for this Bot. False means the Bot asks, whatever skipApprovals says.",
+      ),
+    unavailableReason: zod
+      .union([
+        zod
+          .string()
+          .describe(
+            "Why Skip approvals can't be turned on for a Bot. See BotApprovalMode.",
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "Why it can't be turned on for this Bot: organization (an administrator turned it off, or hasn't turned it on) or not_owner (somebody else owns the Bot, so there is no setting to show). Null while it can. An app reads a value it doesn't know as organization.",
       ),
   })
   .describe("How one Bot asks one person.");
 
 /**
- * Say whether one Bot runs without asking in the person's own conversations with it, as updateApprovalMode says for one conversation. A conversation with a choice of its own keeps it. It reaches only conversations the person has with the Bot in an OpenBot app: never a shared conversation, a routine, a proactive check, a task, a chat app such as Slack, or anybody else's work with the Bot. Turning it on where the organization turned it off is refused with 403 CAPABILITY_REQUIRED, capability skipApprovals. Turning it off always works. Recorded on the audit trail. Only the person themselves may change it.
+ * Say whether one Bot runs without asking in the person's own conversations with it, as updateApprovalMode says for one conversation. A conversation with a choice of its own keeps it. It reaches only conversations the person has with the Bot in an OpenBot app: never a shared conversation, a routine, a proactive check, a task, a chat app such as Slack, or anybody else's work with the Bot. A Bot somebody else owns can't have it on, because its owner can change what it is told to do afterwards: turning it on is refused with 403 PERMISSION_DENIED, and one that was on stops when the Bot goes to another owner. A Bot nobody owns can have it on. Turning it on where the organization has it off is refused with 403 CAPABILITY_REQUIRED, capability skipApprovals. Turning it off always works. Recorded on the audit trail. Only the person themselves may change it.
  * @summary Turn Skip approvals on or off for a Bot
  */
 export const updateBotApprovalModePathOrganizationIdMin = 1;
@@ -2106,12 +2119,25 @@ export const UpdateBotApprovalModeResponse = zod
     skipApprovals: zod
       .boolean()
       .describe(
-        "What the person chose for the Bot: true to run without asking in their own conversations with it. Kept while the organization has it off, when it does nothing.",
+        "What the person chose for the Bot: true to run without asking in their own conversations with it. Kept while the organization has it off, when it does nothing. Always false for a Bot somebody else owns.",
       ),
     available: zod
       .boolean()
       .describe(
-        "Whether the organization lets members skip approvals. False means the Bot asks, whatever skipApprovals says.",
+        "Whether the person may turn it on for this Bot. False means the Bot asks, whatever skipApprovals says.",
+      ),
+    unavailableReason: zod
+      .union([
+        zod
+          .string()
+          .describe(
+            "Why Skip approvals can't be turned on for a Bot. See BotApprovalMode.",
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "Why it can't be turned on for this Bot: organization (an administrator turned it off, or hasn't turned it on) or not_owner (somebody else owns the Bot, so there is no setting to show). Null while it can. An app reads a value it doesn't know as organization.",
       ),
   })
   .describe("How one Bot asks one person.");

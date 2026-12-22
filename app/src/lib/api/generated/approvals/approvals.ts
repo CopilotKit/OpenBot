@@ -3735,7 +3735,7 @@ export const getGetBotApprovalModeUrl = (
 };
 
 /**
- * Say whether one Bot runs without asking in the person's own conversations with it. It is the person's own setting: somebody else who uses the same Bot has theirs. Only the person themselves may read it.
+ * Say whether one Bot runs without asking in the person's own conversations with it. It is the person's own setting. A Bot somebody else owns has none: it reads as false, with unavailableReason not_owner. Only the person themselves may read it.
  * @summary Read how a Bot asks a person
  */
 export const getBotApprovalMode = async (
@@ -3850,7 +3850,7 @@ export type GetBotApprovalModeQueryError =
   | UnexpectedErrorResponse;
 
 /**
- * Say whether one Bot runs without asking in the person's own conversations with it. It is the person's own setting: somebody else who uses the same Bot has theirs. Only the person themselves may read it.
+ * Say whether one Bot runs without asking in the person's own conversations with it. It is the person's own setting. A Bot somebody else owns has none: it reads as false, with unavailableReason not_owner. Only the person themselves may read it.
  * @summary Read how a Bot asks a person
  */
 export function useGetBotApprovalMode<
@@ -3894,7 +3894,7 @@ export function useGetBotApprovalMode<
   >;
 };
 /**
- * Say whether one Bot runs without asking in the person's own conversations with it. It is the person's own setting: somebody else who uses the same Bot has theirs. Only the person themselves may read it.
+ * Say whether one Bot runs without asking in the person's own conversations with it. It is the person's own setting. A Bot somebody else owns has none: it reads as false, with unavailableReason not_owner. Only the person themselves may read it.
  * @summary Read how a Bot asks a person
  */
 export function useGetBotApprovalMode<
@@ -3938,7 +3938,7 @@ export function useGetBotApprovalMode<
   >;
 };
 /**
- * Say whether one Bot runs without asking in the person's own conversations with it. It is the person's own setting: somebody else who uses the same Bot has theirs. Only the person themselves may read it.
+ * Say whether one Bot runs without asking in the person's own conversations with it. It is the person's own setting. A Bot somebody else owns has none: it reads as false, with unavailableReason not_owner. Only the person themselves may read it.
  * @summary Read how a Bot asks a person
  */
 export function useGetBotApprovalMode<
@@ -3974,7 +3974,7 @@ export function useGetBotApprovalMode<
   >;
 };
 /**
- * Say whether one Bot runs without asking in the person's own conversations with it. It is the person's own setting: somebody else who uses the same Bot has theirs. Only the person themselves may read it.
+ * Say whether one Bot runs without asking in the person's own conversations with it. It is the person's own setting. A Bot somebody else owns has none: it reads as false, with unavailableReason not_owner. Only the person themselves may read it.
  * @summary Read how a Bot asks a person
  */
 export function useGetBotApprovalMode<
@@ -4039,7 +4039,7 @@ export const getUpdateBotApprovalModeUrl = (
 };
 
 /**
- * Say whether one Bot runs without asking in the person's own conversations with it, as updateApprovalMode says for one conversation. A conversation with a choice of its own keeps it. It reaches only conversations the person has with the Bot in an OpenBot app: never a shared conversation, a routine, a proactive check, a task, a chat app such as Slack, or anybody else's work with the Bot. Turning it on where the organization turned it off is refused with 403 CAPABILITY_REQUIRED, capability skipApprovals. Turning it off always works. Recorded on the audit trail. Only the person themselves may change it.
+ * Say whether one Bot runs without asking in the person's own conversations with it, as updateApprovalMode says for one conversation. A conversation with a choice of its own keeps it. It reaches only conversations the person has with the Bot in an OpenBot app: never a shared conversation, a routine, a proactive check, a task, a chat app such as Slack, or anybody else's work with the Bot. A Bot somebody else owns can't have it on, because its owner can change what it is told to do afterwards: turning it on is refused with 403 PERMISSION_DENIED, and one that was on stops when the Bot goes to another owner. A Bot nobody owns can have it on. Turning it on where the organization has it off is refused with 403 CAPABILITY_REQUIRED, capability skipApprovals. Turning it off always works. Recorded on the audit trail. Only the person themselves may change it.
  * @summary Turn Skip approvals on or off for a Bot
  */
 export const updateBotApprovalMode = async (
@@ -4143,7 +4143,7 @@ export type UpdateBotApprovalModeMutationVariables = {
 };
 
 /**
- * Say whether one Bot runs without asking in the person's own conversations with it, as updateApprovalMode says for one conversation. A conversation with a choice of its own keeps it. It reaches only conversations the person has with the Bot in an OpenBot app: never a shared conversation, a routine, a proactive check, a task, a chat app such as Slack, or anybody else's work with the Bot. Turning it on where the organization turned it off is refused with 403 CAPABILITY_REQUIRED, capability skipApprovals. Turning it off always works. Recorded on the audit trail. Only the person themselves may change it.
+ * Say whether one Bot runs without asking in the person's own conversations with it, as updateApprovalMode says for one conversation. A conversation with a choice of its own keeps it. It reaches only conversations the person has with the Bot in an OpenBot app: never a shared conversation, a routine, a proactive check, a task, a chat app such as Slack, or anybody else's work with the Bot. A Bot somebody else owns can't have it on, because its owner can change what it is told to do afterwards: turning it on is refused with 403 PERMISSION_DENIED, and one that was on stops when the Bot goes to another owner. A Bot nobody owns can have it on. Turning it on where the organization has it off is refused with 403 CAPABILITY_REQUIRED, capability skipApprovals. Turning it off always works. Recorded on the audit trail. Only the person themselves may change it.
  * @summary Turn Skip approvals on or off for a Bot
  */
 export const useUpdateBotApprovalMode = <

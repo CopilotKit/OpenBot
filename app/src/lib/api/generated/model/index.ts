@@ -695,6 +695,7 @@ export * from "./botSkillFileNotFoundResponse";
 export * from "./botSkillFilePathParameter";
 export * from "./botSkillInput";
 export * from "./botSkillNewFile";
+export * from "./botSkipApprovalsUnavailableReason";
 export * from "./botSpendLimit";
 export * from "./botSpendLimitChange";
 export * from "./botSpendLimitRefusedResponse";

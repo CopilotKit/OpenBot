@@ -22,7 +22,7 @@ export interface ApprovalSettings {
   defaultModeSet?: boolean;
   /** Whether members may work in auto. False holds everybody to manual, whatever they or defaultMode chose. Missing from a server without approval modes. */
   autoModeAvailable?: boolean;
-  /** Whether members may turn on Skip approvals, for a conversation or a Bot: what the administrator set, else OpenBot's own default: true for one person or a team, false for an organization on an enterprise plan. False stops it for everybody at once, where it is already on too. Missing from a server without Skip approvals. */
+  /** Whether members may turn on Skip approvals, for a conversation or a Bot: what the administrator set, else OpenBot's own default: true for OpenBot's personal edition, false for a team or an enterprise until an administrator turns it on. False stops it for everybody at once, where it is already on too. Missing from a server without Skip approvals. */
   skipApprovalsAvailable?: boolean;
   /** Whether an administrator set skipApprovalsAvailable. False means it is OpenBot's own default, which a later release may change. */
   skipApprovalsAvailableSet?: boolean;
