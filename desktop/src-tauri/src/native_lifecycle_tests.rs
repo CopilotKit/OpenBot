@@ -3831,7 +3831,7 @@ fn the_embedded_postgres_runs_with_the_desktop_settings() {
     };
     assert_eq!(effective("io_method"), "sync");
     let most: u32 = effective("max_connections").parse().unwrap();
-    // The OpenBot server's 5 (native_openbot `DATABASE_POOL`), Intelligence's pools with the
+    // The OpenBot server's 11 (native_openbot `DATABASE_POOL`), Intelligence's pools with the
     // Recorder's Learning on (under 50), Desktop's own checks, and PostgreSQL's 3 reserved.
     assert!(
         (64..100).contains(&most),

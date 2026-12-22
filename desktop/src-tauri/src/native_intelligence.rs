@@ -135,8 +135,8 @@ The embedded PostgreSQL's settings for one person's computer, on every platform.
 
 - `io_method=sync`: PostgreSQL 18's default (`worker`) keeps 3 `io worker` processes; a desktop's
   database reads and writes directly, as PostgreSQL 17 did.
-- `max_connections=80`: what the two servers can open at most (the OpenBot server 5, see
-  `native_openbot`; Intelligence under 50 with the Recorder's Learning pools), Desktop's own
+- `max_connections=80`: what the two servers can open at most (the OpenBot server 11 at its
+  defaults, see `native_openbot`; Intelligence under 50 with the Recorder's Learning pools), Desktop's own
   checks, and room to spare. PostgreSQL's default is 100. Only connections in use are processes.
 */
 pub(super) const DATABASE_SETTINGS: [&str; 4] =
