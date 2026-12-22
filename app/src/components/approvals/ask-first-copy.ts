@@ -38,6 +38,7 @@ export {
   ASK_BEFORE_TITLE,
   MODE_LABELS,
   MODE_TITLE,
+  SKIP_APPROVALS_MEANS,
   SKIP_APPROVALS_STILL_ASKS,
   SKIP_APPROVALS_TITLE,
 } from "@openbot/shared/approval-settings-words";
@@ -74,13 +75,6 @@ export const MODE_DESCRIPTION =
   "In Manual, Bots ask you. In Auto, OpenBot's safety check answers instead, for sending, posting, and routine edits. Deleting, sharing, paying, sign-in details, rules that ask, and tools set to Always ask still come to you.";
 
 export const MODE_OFF = "An admin has turned off Auto, so your Bots ask you.";
-
-/*
- * Skip approvals, picked beside the mode in a conversation's message box or set for one Bot. Turning
- * it on says plainly what it means, and it is on screen the whole time it is on.
- */
-export const SKIP_APPROVALS_MEANS =
-  "Bots send, post, share, and change things without asking you, and nothing checks them first.";
 
 /** Where to find it, on the screen where a person looks for a way to be asked less. */
 export const SKIP_APPROVALS_WHERE =
