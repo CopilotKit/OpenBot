@@ -332,9 +332,9 @@ launchctl setenv OPENBOT_DESKTOP_ONEPASSWORD 1
 ```
 
 The setting lasts until you log out or restart your Mac. To turn it off, run
-`launchctl unsetenv OPENBOT_DESKTOP_ONEPASSWORD` and open the app again. OpenBot Desktop reads the
+`launchctl unsetenv OPENBOT_DESKTOP_ONEPASSWORD` and open the connector again. OpenBot Desktop reads the
 variable once, when it starts. While it is off, the sign-in form does not offer 1Password, the
-1Password helper never starts, and the menu has no 1Password item. When you run the app from a
+1Password helper never starts, and the menu has no 1Password item. When you run the connector from a
 terminal, `OPENBOT_DESKTOP_ONEPASSWORD=1` before the command is enough.
 
 Before the first fill, open 1Password and turn on Settings → Developer → Integrate with 1Password

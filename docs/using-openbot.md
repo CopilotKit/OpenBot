@@ -211,7 +211,7 @@ step limit: a run goes on for as many steps as its work takes, as long as it kee
 A run you are watching never pauses to ask about spending either: it goes on until the Bot answers or
 you press **Stop**, and only a very high safety limit ends it early, with what it found. When a routine's, a goal's or a check-in's run reaches its spending limit, OpenBot pauses it and asks
 you rather than ending it; a run nobody can answer (a task, a Bot asked by another Bot, a request
-whose apps you closed) ends there with what it found instead. Nothing is lost: the conversation keeps
+whose connectors you closed) ends there with what it found instead. Nothing is lost: the conversation keeps
 every step, and the run can carry on from where it stopped.
 
 Before it asks you, OpenBot checks whether the run was getting somewhere, and the card it puts in the
@@ -362,7 +362,7 @@ If it calls its model through OpenBot, those calls are refused in the same words
 
 ## Where keys go
 
-Apps is now **Connectors**. Your accounts and permissions haven’t changed.
+Connectors is now **Connectors**. Your accounts and permissions haven’t changed.
 
 Where you add a key, token or secret depends on what uses it. An API key a service gave you never
 goes in the Vault: you add it with its connector. A Bot never sees any of them, and none is ever typed
@@ -819,7 +819,7 @@ Close the bar with its **×** and it stays closed until the next update. OpenBot
 come back to the window, and every few minutes while it's in view. While an update is still rolling
 out, the bar waits until it's done.
 
-In OpenBot Desktop, when the app itself has an update, its own bar shows instead. Its **Update and
+In OpenBot Desktop, when the connector itself has an update, its own bar shows instead. Its **Update and
 restart** brings the new version of both.
 
 ## When OpenBot Desktop's license can't renew

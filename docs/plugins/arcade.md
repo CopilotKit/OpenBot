@@ -164,47 +164,47 @@ than only setting the address.
 
 ## What an administrator does
 
-The shape is Composio's: enable an app, grant its actions to a Bot, and each person connects their
-own account (or an administrator connects a Shared app's account). Two things are different and
-worth reading before pressing **Connect** in the directory, which adds the app and goes straight on
+The shape is Composio's: enable a connector, grant its actions to a Bot, and each person connects their
+own account (or an administrator connects a Shared connector's account). Two things are different and
+worth reading before pressing **Connect** in the directory, which adds the connector and goes straight on
 to the person's own sign-in.
 
-### Connect asks for the whole app, and each action can still be approved alone
+### Connect asks for the whole connector, and each action can still be approved alone
 
 **Connect works as it does on Composio.** It asks Arcade for one consent covering every scope the
-app's actions publish (the `auth.authorize` call, with the app's own authorization requirement read
+connector's actions publish (the `auth.authorize` call, with the connector's own authorization requirement read
 off its listing), and the consent comes back through the verifier above, which records the
-connection and lands the person on the app's page under Connections. That is where it lands
-whichever page Connect was pressed on, including an administrator who started from the app's page
-under Admin's Apps. A sign-in started in OpenBot Desktop opens in the person's browser, which is
+connection and lands the person on the connector's page under Connections. That is where it lands
+whichever page Connect was pressed on, including an administrator who started from the connector's page
+under Admin's Connectors. A sign-in started in OpenBot Desktop opens in the person's browser, which is
 handed back to the Desktop window (`/desktop-return`), and the window finishes the connection when
 it comes to the front. Actions name the
 same requirement when they name the same auth provider instance, its `id` (or the same
 `provider_id` where none names an `id`): the live catalogue publishes one instance with and without
-its `provider_id` (`SquareupApi`) and two instances with neither (`XeroApi`). An app whose actions
+its `provider_id` (`SquareupApi`) and two instances with neither (`XeroApi`). A connector whose actions
 name more than one instance cannot be connected in one consent, and Connect says so. Where Arcade
-already holds everything the app asks for, Connect records the connection without a consent
+already holds everything the connector asks for, Connect records the connection without a consent
 screen.
 
 **The action list under Connections still approves one action at a time**, for somebody who wants
-to grant less than the whole app. Either way, the connection is recorded in this deployment's
+to grant less than the whole connector. Either way, the connection is recorded in this deployment's
 `brokered_connections`, as Composio's are: a Bot's call needs that row before it reaches Arcade, a
-page that opens the app asks Arcade whether the connection is still there and writes or clears the
+page that opens the connector asks Arcade whether the connection is still there and writes or clears the
 row from the answer, and Disconnect and offboarding end it at Arcade and then here. That holds on a
 deployment that signs people in too: a grant Arcade holds with no row here (approved before rows
-were recorded, say) is recorded, with no new consent, when the person opens the app under
+were recorded, say) is recorded, with no new consent, when the person opens the connector under
 Connections. Arcade still
 checks each action itself on every call. A call it refuses for want of authorization shows the
 person the Reconnect card. The row is cleared only where Arcade then answers that the account holds
-nothing for the app, which is Composio's lost account; where it holds the app's other actions, or
-does not answer within ten seconds, the row stays and those actions go on working. Either way the card's Reconnect goes to the app's page
-under Connections, as on Composio, and a connected Arcade app there offers Reconnect beside
-Disconnect: one press asks for the whole app over the connection that stands, with no Disconnect
+nothing for the connector, which is Composio's lost account; where it holds the connector's other actions, or
+does not answer within ten seconds, the row stays and those actions go on working. Either way the card's Reconnect goes to the connector's page
+under Connections, as on Composio, and a connected Arcade connector there offers Reconnect beside
+Disconnect: one press asks for the whole connector over the connection that stands, with no Disconnect
 first.
 
 A single-user deployment is filed at Arcade under its own name, not under `dev-local-user`; see
 [Configuration](../configuration.md#authentication). Arcade keeps one account per user id and auth
-provider, so a person's second account at an app (**Connect another account**) is filed there
+provider, so a person's second account at a connector (**Connect another account**) is filed there
 under a further id of theirs, `<their id>~<suffix>`, with a random suffix minted when they press it.
 
 ### Toolkits are curated or they are wrappers, and the difference was measured
@@ -227,7 +227,7 @@ calls it. It is not marked destructive, because Arcade never said it destroys an
 is what makes a call ask as deleting does (see [Approvals](../approvals.md)) and what a Bot's page
 draws as "destroys things", and it stays for the actions Arcade flags, such as `Attio.RemoveFromList`. A
 Composio action with no label is recorded the same way. A toolkit none of whose actions are
-classified carries a warning on its directory row, **before** anybody presses Connect. Where a curated toolkit exists for the app, enable that one.
+classified carries a warning on its directory row, **before** anybody presses Connect. Where a curated toolkit exists for the connector, enable that one.
 
 ## Least privilege is not an Arcade property
 
@@ -252,15 +252,15 @@ per-action isolation on Google held both times it was looked at, by hand; nothin
 On Google, consenting to a read authorizes the reads that share its scope and nothing that sends.
 On GitHub, consenting to `Github.CountStargazers` — **a read** — flipped all 43 actions to
 authorized, **the writes and the destructive one included**, because a GitHub App's permissions are
-fixed when the app is registered, and no request can ask for fewer.
+fixed when the connector is registered, and no request can ask for fewer.
 
 > **Least privilege is a property of (provider × how its OAuth app was registered), not of Arcade.**
-> What OpenBot does is **measure which it is, per app, and say so before anybody grants anything.**
+> What OpenBot does is **measure which it is, per connector, and say so before anybody grants anything.**
 
-So when somebody asks whether connecting an app "only lets it read", the answer is whatever that
-app's measurement says, not what Arcade says in general. The pre-redirect consent copy names the
+So when somebody asks whether connecting a connector "only lets it read", the answer is whatever that
+connector's measurement says, not what Arcade says in general. The pre-redirect consent copy names the
 permission being asked for and lists the actions that share it, grouped on scopes. **Connect asks
-for every scope the app publishes**, so least privilege on a provider that has it means approving
+for every scope the connector publishes**, so least privilege on a provider that has it means approving
 actions one at a time from the action list instead.
 
 ## Scope versus tool grant
@@ -319,19 +319,19 @@ person connected under is one this project has configured** — a provider confi
 somebody's connection outlived it reads the same way, and deliberately so: OpenBot leaves a row it
 cannot attribute alone rather than guess which vendor it belongs to.
 
-## Disconnecting one app may end another
+## Disconnecting one connector may end another
 
-Arcade's connections are per **auth provider**, not per app, and the sharing was _measured_ rather
+Arcade's connections are per **auth provider**, not per connector, and the sharing was _measured_ rather
 than inferred: in the 2026-10-13 live-suite run the provider behind both `Gmail` and
 `GoogleCalendar` was the single type `google` (`{"Gmail":["google"],"GoogleCalendar":["google"]}`),
 named after neither toolkit. One Google connection serves them both, and **no narrower instrument
 exists** — there is nothing to disconnect that ends only one of them. **Somebody disconnecting Gmail can end their Calendar**, in
 production, today.
 
-So before somebody confirms a disconnect, OpenBot names the apps that genuinely share the
+So before somebody confirms a disconnect, OpenBot names the connectors that genuinely share the
 connection and would end with it. _Genuinely_ is exact: siblings are computed on the **pair (vendor
-identity, auth provider)**. Two _Shared_ apps that both use Google do **not** share a connection,
-because each Shared app has its own randomly minted identity at Arcade — disconnecting one does not
+identity, auth provider)**. Two _Shared_ connectors that both use Google do **not** share a connection,
+because each Shared connector has its own randomly minted identity at Arcade — disconnecting one does not
 touch the other, and the confirmation does not claim it would.
 
 ## Revoking at Arcade is not revoking at the provider

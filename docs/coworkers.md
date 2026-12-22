@@ -62,7 +62,7 @@ artifact tools), how to read dates against now, how long a reply is, what a docu
 looks like, when to use subagents, and how to read the untrusted-content envelope its tool results
 carry. The sources block tells the Bot to say where each answer came from and to
 mark plainly anything it answers from its own knowledge rather than from a source. The asking block
-tells it that, for the apps and tools OpenBot gives it, OpenBot asks the person before a delete,
+tells it that, for the connectors and tools OpenBot gives it, OpenBot asks the person before a delete,
 archive, send, share, post or payment unless they already allowed that kind of action, and that it should
 ask itself before a tool of its own does something that cannot be undone. Being deployment-wide,
 none of these can be forgotten from the next Bot somebody adds.
@@ -122,22 +122,22 @@ An owner can also publish a Bot as a Team Bot, to everybody signed in or to name
 visibility is unchanged by it. A published Bot stays invisible to teammates until it has a role
 description and a name other than a placeholder such as "New Bot".
 
-A Team Bot uses **each person's own account** at a Personal app, whoever gave it the app: its owner
+A Team Bot uses **each person's own account** at a Personal connector, whoever gave it the connector: its owner
 or an administrator. It never reaches its owner's account for anybody else, triggers included. The
 first time a person's turn needs their account, the Bot asks them on a card in the conversation
 (**Allow once**, **Always allow for this Bot**, **Always allow for all shared Bots**, **Skip**), and a
-person who hasn't connected the app is asked to connect it. They can also allow it ahead of time with
-**Allow** on that app's row on the Bot's **Apps** page, which is the same standing answer as
+person who hasn't connected the connector is asked to connect it. They can also allow it ahead of time with
+**Allow** on that connector's row on the Bot's **Connectors** page, which is the same standing answer as
 **Always allow for this Bot**; Settings → Approvals → Shared Bots forgets every such answer. A Bot on
 a framework engine (LangGraph and the rest) and an AG-UI Bot somebody connected follow the same rule
-and show the same card. A Shared app still uses the organization's one shared account, with an
+and show the same card. A Shared connector still uses the organization's one shared account, with an
 administrator approving who may use it through each Bot. See
-[Composio → Shared apps](plugins/composio.md#shared-apps).
+[Composio → Shared connectors](plugins/composio.md#shared-apps).
 
-The server says this per app on each Bot (`teammatesUse` on the Bot's apps: `own`), whether or not
-the Bot is published yet, and the Bot's **Sharing** page names those apps to its owner and to an
+The server says this per connector on each Bot (`teammatesUse` on the Bot's connectors: `own`), whether or not
+the Bot is published yet, and the Bot's **Sharing** page names those connectors to its owner and to an
 administrator, in the web app, OpenBot Desktop and OpenBot Mobile. Older servers answered `owner` for
-an app an administrator gave the Bot that its owner had connected; the screens say nothing for it.
+a connector an administrator gave the Bot that its owner had connected; the screens say nothing for it.
 
 ### Roles on a Bot (Bot Admin)
 
@@ -145,7 +145,7 @@ Where the server offers Bot Admin (`botAdmin` on getDeployment: only to organiza
 testing, off everywhere else), every Bot has one **owner**, a person, and can be shared with people
 and teams in one of two roles:
 
-| Who           | Chats with it | Changes it (instructions, apps, routines, model, sharing) | Deletes it | Gives it to a new owner |
+| Who           | Chats with it | Changes it (instructions, connectors, routines, model, sharing) | Deletes it | Gives it to a new owner |
 | ------------- | ------------- | --------------------------------------------------------- | ---------- | ----------------------- |
 | **User**      | Yes           | No                                                        | No         | No                      |
 | **Bot admin** | Yes           | Yes                                                       | No         | No                      |
@@ -235,10 +235,10 @@ Where Bot Admin is offered, an organization's administrators can give a Bot a mo
 US dollars (`/api/v2/organizations/{organizationId}/bots/{botId}/spend-limit`). Its owner and its
 Bot admins read it and can't change it. Spend is estimated as Bot Admin's usage estimates it, over the
 calendar month in UTC. The answer's `state` says where it stands: `near` past 85% (`warnAt`), where
-the app draws the bar amber, and `reached` at the limit.
+the connector draws the bar amber, and `reached` at the limit.
 
 At the limit the Bot starts no new run of its own until the first of next month or until an
-administrator raises the limit, whoever or whatever starts it: a person in the app, a message from
+administrator raises the limit, whoever or whatever starts it: a person in the connector, a message from
 Slack, Teams, email or text, a shared conversation, a voice call, a routine, a trigger, a proactive
 check, another Bot's hand-off or helper, or a Bot connected over AG-UI calling OpenBot's model gateway
 outside a run. Each is refused with `BOT_SPEND_LIMIT_REACHED` (429, with `resetsAt`; 402 from the
@@ -419,7 +419,7 @@ role`, which `ag-ui-langgraph` hands your graph in `state["ag-ui"]["context"]`. 
 without a framework gets no context copy.
 
 **Built with CopilotKit's `CopilotKitMiddleware`?** Add nothing. The middleware writes the AG-UI
-context into your model's system prompt as "App Context", so your model is told the role from there,
+context into your model's system prompt as "Connector Context", so your model is told the role from there,
 once. CopilotKit's LangGraph examples are built this way. Adding the lines below as well would tell
 it twice.
 
