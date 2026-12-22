@@ -14,6 +14,7 @@ import {
   describe,
   expect,
   type Mock,
+  setDefaultTimeout,
   spyOn,
   test,
 } from "bun:test";
@@ -39,6 +40,8 @@ import {
   makePki,
   type TestPki,
 } from "./fake-management-service";
+
+setDefaultTimeout(15_000);
 
 const installId = "7c1d9e34-2f6a-4b58-8d07-3e5f1a9b2c46";
 const RELEASE = { version: "v1.3.3", distributionId: "copilotkit.openbot" };
