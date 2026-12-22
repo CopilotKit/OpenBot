@@ -510,7 +510,7 @@ export function CopilotKitAccount({
       {!checkingAccount && !agreement && (
         <p className="lede">
           {connecting || appsFailed
-            ? "OpenBot uses your account to set up apps like Gmail and Slack."
+            ? "OpenBot uses your account to set up connectors such as Gmail and Slack."
             : refused
               ? refused.said
               : waitingForEngine
