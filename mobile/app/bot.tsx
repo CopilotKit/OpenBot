@@ -32,6 +32,7 @@ import {
   sharingSummary,
 } from "../src/bot-settings";
 import { ItemRow } from "../src/check-ins";
+import { conversationTitle } from "../src/conversation-title";
 import {
   BotOrb,
   CardRow,
@@ -363,8 +364,8 @@ export default function BotScreen() {
             last={index === section.data.length - 1}
           >
             <Row
-              title={item.name}
-              description={item.lastMessage ?? item.summary ?? undefined}
+              title={conversationTitle(item) || item.name}
+              description={item.lastMessage ?? undefined}
               trailing={
                 // Under its day's heading, only the time: "Yesterday" twice says nothing.
                 <Text variant="caption" tone="muted">

@@ -27,6 +27,7 @@ import {
   Section,
   Text,
 } from "../src/components";
+import { conversationTitle } from "../src/conversation-title";
 import {
   IconBrandSlack,
   IconBrandTeams,
@@ -195,10 +196,17 @@ export default function BotReachScreen() {
     (conversation) =>
       conversation.active && conversation.botIds.includes(botId),
   );
-  const chatName = (id: string) =>
-    named.find((each) => each.data?.conversation.id === id)?.data?.conversation
-      .name ??
-    conversations.data?.find((conversation) => conversation.id === id)?.name;
+  const chatName = (id: string) => {
+    const listed = conversations.data?.find(
+      (conversation) => conversation.id === id,
+    );
+    // As the sidebar titles it; the Bots' names only where it has no title yet.
+    return (
+      (listed ? conversationTitle(listed) || listed.name : undefined) ??
+      named.find((each) => each.data?.conversation.id === id)?.data
+        ?.conversation.name
+    );
+  };
   const open = (transport: Transport) => {
     setConnecting(transport);
     const held =
@@ -364,7 +372,7 @@ export default function BotReachScreen() {
               label="Conversation"
               options={chats.map((chat) => ({
                 value: chat.id,
-                label: chat.name,
+                label: conversationTitle(chat) || chat.name,
               }))}
               value={conversationId}
               onChange={setConversationId}
