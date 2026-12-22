@@ -169,6 +169,7 @@ fn native_parts_policy() {
         println!("cargo:rerun-if-env-changed={name}");
     }
     println!("cargo:rustc-check-cfg=cfg(openbot_native_proof)");
+    println!("cargo:rustc-check-cfg=cfg(openbot_native)");
     let proof = proof_build();
     let out =
         std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("Cargo supplies OUT_DIR"));
@@ -197,6 +198,7 @@ fn native_parts_policy() {
                 "{POLICY_SHA256} must be the SHA-256 of {POLICY}"
             );
             check_native_parts_policy(&bytes, proof);
+            native_only_build();
             (bytes, digest)
         }
     };
@@ -217,6 +219,24 @@ fn native_parts_policy() {
     if proof {
         println!("cargo:rustc-env={PROOF_BUILD}=1");
         println!("cargo:rustc-cfg=openbot_native_proof");
+    }
+}
+
+/**
+A native build for a target that runs OpenBot Self-Contained (Apple Silicon Mac, 64-bit Windows):
+`cfg(openbot_native)`. Self-Contained replaces Regular (scv1) there, so such a build carries none
+of Regular's own Start, setup or update: the only way into scv1's code is the move from it
+(`desktop_scv1_move`). Every other build (Linux, Intel Mac, any build without a policy) keeps
+Regular as it is. The target's, not `cfg!`: a build script is compiled for the machine building.
+*/
+fn native_only_build() {
+    let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+    if matches!(
+        (os.as_str(), arch.as_str()),
+        ("macos", "aarch64") | ("windows", "x86_64")
+    ) {
+        println!("cargo:rustc-cfg=openbot_native");
     }
 }
 
