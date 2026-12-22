@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildChannel, releaseBuildEnv } from "./release-build";
+import { fileURLToPath } from "node:url";
+import { buildChannel, nativeBuildEnv, releaseBuildEnv } from "./release-build";
 
 /*
  * OpenBot Cloud is on in a release or candidate installer and off in every other build: an internal
@@ -43,4 +44,89 @@ describe("the release build config", () => {
     );
     expect(buildChannel(file)).toBe("release");
   });
+});
+
+/*
+ * A native Self-Contained build's window leaves Regular's own setup out, as its shell does
+ * (build.rs, `cfg(openbot_native)`): only a build with a native parts policy, for an Apple silicon
+ * Mac or 64-bit Windows. Linux and Intel Mac builds, and any build without a policy, are Regular.
+ */
+describe("the native window build", () => {
+  const policy = { OPENBOT_NATIVE_PARTS_POLICY: "native-parts-policy.json" };
+
+  test("a policy build for an Apple silicon Mac or 64-bit Windows is native", () => {
+    for (const target of ["aarch64-apple-darwin", "x86_64-pc-windows-msvc"])
+      expect(
+        nativeBuildEnv({ ...policy, TAURI_ENV_TARGET_TRIPLE: target }),
+      ).toEqual({ VITE_OPENBOT_NATIVE: "true" });
+  });
+
+  test("every other build is Regular, whatever the environment said", () => {
+    for (const environment of [
+      { ...policy, TAURI_ENV_TARGET_TRIPLE: "x86_64-apple-darwin" },
+      { ...policy, TAURI_ENV_TARGET_TRIPLE: "x86_64-unknown-linux-gnu" },
+      { ...policy, TAURI_ENV_TARGET_TRIPLE: "aarch64-pc-windows-msvc" },
+      { ...policy },
+      { TAURI_ENV_TARGET_TRIPLE: "aarch64-apple-darwin" },
+      {
+        TAURI_ENV_TARGET_TRIPLE: "aarch64-apple-darwin",
+        VITE_OPENBOT_NATIVE: "true",
+      },
+    ])
+      expect(nativeBuildEnv(environment)).toEqual({
+        VITE_OPENBOT_NATIVE: "false",
+      });
+  });
+
+  /*
+   * The window as `tauri build` builds it (`bun run build`, its beforeBuildCommand), native and
+   * Regular. A native bundle carries none of Regular's install screen or Podman prompts, and a
+   * Regular one still carries them all.
+   */
+  test("a native window's bundle has no Regular install screen or Podman prompt", async () => {
+    const desktop = fileURLToPath(new URL("..", import.meta.url));
+    const regularOnly = [
+      "Retry installation",
+      "Repair installation",
+      "allow_pause_podman",
+      "podman_machine_plan",
+    ];
+    const bundle = async (environment: Record<string, string>) => {
+      const out = mkdtempSync(join(tmpdir(), "native-window-"));
+      const env = Object.fromEntries(
+        Object.entries(process.env).filter(
+          ([name]) =>
+            !name.startsWith("OPENBOT_NATIVE_PARTS_POLICY") &&
+            !name.startsWith("TAURI_ENV_") &&
+            name !== "VITE_OPENBOT_NATIVE",
+        ),
+      );
+      const built = Bun.spawnSync(
+        [
+          process.execPath,
+          "x",
+          "vite",
+          "build",
+          "--outDir",
+          out,
+          "--emptyOutDir",
+          "--logLevel",
+          "error",
+        ],
+        { cwd: desktop, env: { ...env, ...environment } },
+      );
+      expect(built.exitCode).toBe(0);
+      const scripts = readdirSync(join(out, "assets"))
+        .filter((file) => file.endsWith(".js"))
+        .map((file) => readFileSync(join(out, "assets", file), "utf8"))
+        .join("\n");
+      return regularOnly.filter((text) => scripts.includes(text));
+    };
+    const target = { TAURI_ENV_TARGET_TRIPLE: "aarch64-apple-darwin" };
+    const [native, regular] = await Promise.all([
+      bundle({ ...policy, ...target }),
+      bundle(target),
+    ]);
+    expect({ native, regular }).toEqual({ native: [], regular: regularOnly });
+  }, 120_000);
 });

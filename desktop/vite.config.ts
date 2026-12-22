@@ -1,7 +1,11 @@
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
-import { buildChannel, releaseBuildEnv } from "./scripts/release-build";
+import {
+  buildChannel,
+  nativeBuildEnv,
+  releaseBuildEnv,
+} from "./scripts/release-build";
 
 // 3020 so a running deployment's app (3010) and API (3001) are untouched while the shell is
 // developed against them.
@@ -17,6 +21,8 @@ export default defineConfig(({ command }) => {
         ),
         process.env,
       ),
+      // Native Self-Contained or Regular, as the shell it is built into (`nativeBuildEnv`).
+      nativeBuildEnv(process.env),
     );
   }
   return {

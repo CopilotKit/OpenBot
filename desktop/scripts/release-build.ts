@@ -22,6 +22,24 @@ export function releaseBuildEnv(
   );
 }
 
+/**
+ * Whether the window is a native Self-Contained build's (`VITE_OPENBOT_NATIVE`): only when the
+ * build compiles a native parts policy in (OPENBOT_NATIVE_PARTS_POLICY) for a computer native runs
+ * on, an Apple silicon Mac or 64-bit Windows. The same test build.rs makes for `cfg(openbot_native)`
+ * (`native_only_build`), so the window and the shell agree. `tauri build` names the target to the
+ * window's build in TAURI_ENV_TARGET_TRIPLE. Any other build is Regular's, whatever was set before.
+ */
+export function nativeBuildEnv(
+  environment: Readonly<Record<string, string | undefined>>,
+): Record<string, string> {
+  const policy = Boolean(environment.OPENBOT_NATIVE_PARTS_POLICY);
+  const target = environment.TAURI_ENV_TARGET_TRIPLE ?? "";
+  const nativeTarget =
+    target === "aarch64-apple-darwin" ||
+    target.startsWith("x86_64-pc-windows-");
+  return { VITE_OPENBOT_NATIVE: policy && nativeTarget ? "true" : "false" };
+}
+
 /** The channel `desktop-version.ts` wrote for this build, or none before it has run. */
 export function buildChannel(file: string): string | undefined {
   let text: string;
