@@ -8,6 +8,7 @@ import {
 } from "bun:test";
 import type { Message } from "@ag-ui/core";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { formatTime } from "@openbot/shared/time-text";
 import { cleanup, render } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { toVisibleChatItems } from "../src/components/channels/chat-messages";
@@ -39,10 +40,10 @@ describe("how a message's time reads", () => {
 
   test("today, only the clock", () => {
     expect(messageTime(new Date(2026, 11, 22, 14, 34), now)).toBe(
-      new Intl.DateTimeFormat(undefined, {
+      formatTime(new Date(2026, 11, 22, 14, 34), {
         hour: "numeric",
         minute: "2-digit",
-      }).format(new Date(2026, 11, 22, 14, 34)),
+      }),
     );
   });
 

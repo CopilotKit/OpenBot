@@ -1,21 +1,23 @@
-const clock = new Intl.DateTimeFormat(undefined, {
+import { dateTimeFormat } from "@openbot/shared/time-text";
+
+const clock = dateTimeFormat({
   hour: "numeric",
   minute: "2-digit",
 });
-const dayAndClock = new Intl.DateTimeFormat(undefined, {
+const dayAndClock = dateTimeFormat({
   month: "short",
   day: "numeric",
   hour: "numeric",
   minute: "2-digit",
 });
-const dateAndClock = new Intl.DateTimeFormat(undefined, {
+const dateAndClock = dateTimeFormat({
   year: "numeric",
   month: "short",
   day: "numeric",
   hour: "numeric",
   minute: "2-digit",
 });
-const full = new Intl.DateTimeFormat(undefined, {
+const full = dateTimeFormat({
   dateStyle: "full",
   timeStyle: "short",
 });
