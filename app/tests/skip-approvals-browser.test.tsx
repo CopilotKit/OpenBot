@@ -28,6 +28,7 @@ import {
   catalogueView,
   modelChoiceConversation,
 } from "./models-api";
+import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
 /**
@@ -444,10 +445,13 @@ describe.skipIf(!asked)("Skip approvals", () => {
               // Styled once it is there, then placed again at the size its styles give it.
               await styleConversation(after);
               await after.setViewportSize({ width, height: 801 });
-              await after.waitForTimeout(300);
+              await still(after);
               await save(after, "menu");
               await after.getByRole("menuitemradio", { name: SKIP }).click();
-              await after.waitForTimeout(300);
+              await after
+                .getByRole("button", { name: "Approvals: Skip approvals" })
+                .waitFor();
+              await still(after);
               await save(after, "on");
             }
             await after.close();
