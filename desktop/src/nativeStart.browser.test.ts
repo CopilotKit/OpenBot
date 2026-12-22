@@ -1,5 +1,6 @@
 import { describe, expect } from "bun:test";
 import { setDefaultTimeout, test } from "../../tests/support/browser-test";
+import type { DesktopStatus } from "./StatusWindow";
 import {
   asked,
   browser,
@@ -10,7 +11,6 @@ import {
   settled,
   withSetupWindow,
 } from "./setupLayout.browser.harness";
-import type { DesktopStatus } from "./StatusWindow";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);
@@ -476,6 +476,104 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
         await Promise.all([page.close(), status.close()]);
       }
     }, 30_000);
+
+  /*
+   * A native build relaunched over an installation it set up and started before: it starts again by
+   * itself, through its own Start. And one whose last run stopped says why, with a way to start it.
+   * Seen in review: both sat on "Getting OpenBot ready" with nothing to press.
+   */
+  describe("a native build relaunched over its installation", () => {
+    const relaunch = (lastFailure: string | null) => `
+      let control;
+      Object.defineProperty(globalThis, "__workbench", {
+        configurable: true,
+        get: () => control,
+        set: (next) => {
+          control = next;
+          next.setAnswer("already_configured", {
+            mode: "value",
+            value: {
+              values: {},
+              saved: {
+                modelApiKeys: { openai: true, anthropic: false },
+                modelSessions: {},
+                model: "open-ai-api-key",
+              },
+              launch: { harness: { id: "langgraph" } },
+              installation: { harness: { id: "langgraph" } },
+              localEval: {
+                stack: "local-abc123",
+                ownership: "created",
+                phase: "installed",
+                connected: true,
+              },
+              nativeMacFreshSetup: true,
+            },
+          });
+          next.setAnswer("start_stack", { mode: "never" });
+          ${
+            lastFailure === null
+              ? ""
+              : `next.setAnswer("last_failure", {
+            mode: "value",
+            value: { said: ${JSON.stringify(lastFailure)} },
+          });`
+          }
+        },
+      });
+    `;
+    const starts = (page: Page) =>
+      page.evaluate(
+        () =>
+          globalThis.__workbench
+            ?.calls()
+            .filter(({ command }) => command === "start_stack").length ?? 0,
+      );
+
+    test("starts again by itself", async () => {
+      const served = await buildWindow({ VITE_OPENBOT_NATIVE: "true" });
+      const page = await browser.newPage({
+        viewport: { width: 1440, height: 900 },
+      });
+      try {
+        await page.addInitScript(relaunch(null));
+        await open(page, "", served);
+        await page
+          .getByText("Starting the local services…", { exact: true })
+          .waitFor({ timeout: 6_000 });
+        await settled(page);
+        expect(await starts(page)).toBe(1);
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
+
+    test("after a run that stopped, says why and starts on Start", async () => {
+      const served = await buildWindow({ VITE_OPENBOT_NATIVE: "true" });
+      const page = await browser.newPage({
+        viewport: { width: 1440, height: 900 },
+      });
+      try {
+        await page.addInitScript(relaunch("OpenBot stopped unexpectedly."));
+        await open(page, "", served);
+        await page
+          .getByText("OpenBot stopped unexpectedly.", { exact: true })
+          .waitFor({ timeout: 6_000 });
+        // An interrupted run waits for the person: nothing started by itself.
+        expect(await starts(page)).toBe(0);
+        await page
+          .getByRole("button", { name: "Start OpenBot", exact: true })
+          .click();
+        await page
+          .getByText("Starting the local services…", { exact: true })
+          .waitFor({ timeout: 6_000 });
+        await settled(page);
+        expect(await starts(page)).toBe(1);
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
+  });
 });
 
 describe.skipIf(!asked)("Self-Contained welcome disk guidance", () => {

@@ -1,4 +1,3 @@
-import { IconFileText } from "./icons";
 import {
   type ReactNode,
   useCallback,
@@ -8,6 +7,7 @@ import {
 } from "react";
 import { CopilotKitSignInWait } from "./CopilotKitSignInWait";
 import { ExternalLink } from "./ExternalLink";
+import { IconFileText } from "./icons";
 import {
   cancelLocalEval,
   connectCopilotKitApps,

@@ -43,8 +43,8 @@ import {
 } from "./MoveToCloud";
 import { NativeEvaluationAccount } from "./NativeEvaluationAccount";
 import { NativeOperatorLicense } from "./NativeOperatorLicense";
-import { REGULAR } from "./nativeBuild";
 import { NativeStartSteps } from "./NativePartProgress";
+import { REGULAR } from "./nativeBuild";
 import { PausePodman, PodmanGoAhead } from "./PodmanGoAhead";
 import {
   asProblem,
@@ -951,6 +951,8 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           setPreparation({ key, status: "complete" });
           if (configured?.localEval) {
             setModel(resumedModel);
+            // A native build starts what it set up through its own Start (`startNative`).
+            if (!REGULAR) setNativeAccountRoot(found);
             if (configured.launch) savedLaunch.current = key;
             setStep(resumedModel && !changeAiConnection ? "connect" : "model");
           }
@@ -1592,9 +1594,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
    * interrupted, or a connected one on relaunch with auto-start on. Never after Stop OpenBot. And a
    * Start that waited for the install it asked for, which is carrying on, not starting anew.
    */
-  const localAuto =
-    REGULAR &&
-    !nativeAccount &&
+  const autoStart =
     !checkingResume &&
     !running &&
     !choosing &&
@@ -1607,10 +1607,23 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
         (returningToInstallation
           ? !refreshIntelligence && localAutoStart
           : !interruptedAtLaunch.current)));
+  const localAuto = REGULAR && !nativeAccount && autoStart;
   // biome-ignore lint/correctness/useExhaustiveDependencies: when it turns on, or a Start resumes.
   useEffect(() => {
     if (localAuto) local.start();
   }, [localAuto, resumingStart]);
+  // A native build relaunched over what it set up starts the same way, through its own Start. A
+  // first run starts from its AI step's choice (`onChoose`), not from here as well.
+  const nativeAuto =
+    !REGULAR &&
+    nativeAccount &&
+    nativeLaunch === null &&
+    returningToInstallation &&
+    autoStart;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: when it turns on.
+  useEffect(() => {
+    if (nativeAuto && model) void startNative(model);
+  }, [nativeAuto]);
 
   /*
    * Start in the Status window once OpenBot has stopped (`start_openbot_from_status`): this
@@ -2614,11 +2627,58 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
     );
   }
 
-  // A native build between its own screens, which come straight after: never Regular's Start.
+  /*
+   * A native build that is not running and is not on one of its own screens: about to start by
+   * itself (`nativeAuto`), or stopped. Stopped, it says why when something stopped it, and offers
+   * its own Start, as Regular's stopped screen does, or the way back to setting it up.
+   */
   if (starting) {
+    if (nativeAuto) {
+      return (
+        <SetupPage heading="Starting OpenBot">
+          <NativeStartSteps waiting="Starting the local services…" />
+        </SetupPage>
+      );
+    }
+    const canStart = nativeAccount && model !== null && modelCanStart();
     return (
-      <SetupPage heading="Getting OpenBot ready">
-        <SetupProgress steps={steps} />
+      <SetupPage
+        heading={
+          displayedFailure ? "OpenBot didn't start" : "OpenBot is stopped"
+        }
+      >
+        {displayedFailure && <Failure problem={displayedFailure} />}
+        <div className="row">
+          {canStart && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setFailure(null);
+                setRecoveryFailure(null);
+                setStep("connect");
+                if (model) void startNative(model);
+              }}
+            >
+              Start OpenBot
+            </button>
+          )}
+          <button
+            type="button"
+            className="quiet"
+            disabled={busy}
+            onClick={() => {
+              setFailure(null);
+              setRecoveryFailure(null);
+              if (installationReady) {
+                setNativeAccountRoot(root.trim());
+                setStep("model");
+              } else setStep("welcome");
+            }}
+          >
+            {installationReady ? "Change AI connection" : "Back"}
+          </button>
+        </div>
       </SetupPage>
     );
   }
