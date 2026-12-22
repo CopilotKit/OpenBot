@@ -141,17 +141,12 @@ The embedded PostgreSQL's settings for one person's computer, on every platform.
 */
 pub(super) const DATABASE_SETTINGS: [&str; 4] =
     ["-c", "io_method=sync", "-c", "max_connections=80"];
-/// The backend's database connections: one pool of 3 for everything (Intelligence
-/// `app-database-pool.ts` `POOL_SIZE`, default 10). Trajectory capture runs on it, each statement
-/// with capture's own limits (`APP_API_TRAJECTORY_CAPTURE_POOL`, default a pool of capture's own),
-/// and so does the inline worker's job queue (`APP_API_WORKER_QUEUE_POOL`, default a client of its
-/// own with 4 connections). The pool opens a connection only when it has to, and keeps it for 10
-/// minutes.
-const DATABASE_POOL: [(&str, &str); 3] = [
-    ("POOL_SIZE", "3"),
-    ("APP_API_TRAJECTORY_CAPTURE_POOL", "api"),
-    ("APP_API_WORKER_QUEUE_POOL", "api"),
-];
+/// The backend's database connections: Regular's pools (Intelligence `app-database-pool.ts`: the
+/// API's 10, trajectory capture's own, the inline worker queue's own 4), so nothing waits on a pool
+/// that Regular never waits on. Each pool opens a connection only when it has to and, here, closes
+/// it after 10 s idle (`POOL_IDLE_SECONDS`; Cloud keeps 10 minutes), so at rest the processes stay
+/// few.
+const DATABASE_POOL: [(&str, &str); 1] = [("POOL_IDLE_SECONDS", "10")];
 
 pub(super) fn free_port() -> Result<u16, Problem> {
     TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
@@ -351,8 +346,6 @@ impl Intelligence {
             pair("LEARNING_QUEUE_DATABASE_URL", runtime),
             pair("OTEL_SDK_DISABLED", "true"),
             pair(DATABASE_POOL[0].0, DATABASE_POOL[0].1),
-            pair(DATABASE_POOL[1].0, DATABASE_POOL[1].1),
-            pair(DATABASE_POOL[2].0, DATABASE_POOL[2].1),
             // A local evaluation licence runs only on the installation that wrote this evidence
             // (Intelligence `assertLocalDemoRuntime`). An operator-issued licence ignores it.
             pair("APP_LOCAL_DEMO_IDENTITY_FILE", spelled(&evidence)),
