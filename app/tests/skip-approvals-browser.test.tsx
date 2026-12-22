@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect } from "bun:test";
 import type { Browser, Page } from "playwright-core";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import type { ModelCatalogue } from "@/lib/models/queries";
+import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd } from "../../tests/support/wait-until";
 import { ME_PATH, meResponse } from "./accounts-api";
 import {
@@ -240,18 +241,18 @@ describe.skipIf(!asked)("Skip approvals", () => {
     test(`is turned on in the message box, stays on screen, and one press turns it off, in ${engine}`, async () => {
       const page = await open(engine, CONVERSATION_PATH);
       await picker(page).waitFor();
-      expect(await on(page).count()).toBe(0);
-      expect(await picker(page).getAttribute("aria-label")).toBe(
+      await expectSettled(() => on(page).count()).toBe(0);
+      await expectSettled(() => picker(page).getAttribute("aria-label")).toBe(
         "Approvals: Auto",
       );
       await choose(page, SKIP);
       await on(page).waitFor();
       expect(skip.conversations.get(THREAD)).toBe(true);
-      expect(await picker(page).getAttribute("aria-label")).toBe(
+      await expectSettled(() => picker(page).getAttribute("aria-label")).toBe(
         "Approvals: Skip approvals",
       );
       // Only one way out of it, which turns it off: nothing hides it and leaves it on.
-      expect(await on(page).getByRole("button").count()).toBe(1);
+      await expectSettled(() => on(page).getByRole("button").count()).toBe(1);
 
       // Still there after a reload.
       await page.reload();
@@ -261,12 +262,12 @@ describe.skipIf(!asked)("Skip approvals", () => {
       skip.refuse = "Try that again in a moment.";
       await turnOff(page).click();
       await page.getByRole("alert").getByText(skip.refuse).waitFor();
-      expect(await turnOff(page).isEnabled()).toBe(true);
+      await expectSettled(() => turnOff(page).isEnabled()).toBe(true);
       skip.refuse = null;
       await turnOff(page).click();
       await on(page).waitFor({ state: "detached" });
       expect(skip.conversations.get(THREAD)).toBe(false);
-      expect(await picker(page).getAttribute("aria-label")).toBe(
+      await expectSettled(() => picker(page).getAttribute("aria-label")).toBe(
         "Approvals: Auto",
       );
     }, 60_000);
@@ -330,7 +331,7 @@ describe.skipIf(!asked)("Skip approvals", () => {
     test(`picked on Home, is saved before the first message runs, in ${engine}`, async () => {
       const page = await open(engine, "/");
       await choose(page, SKIP);
-      expect(await picker(page).getAttribute("aria-label")).toBe(
+      await expectSettled(() => picker(page).getAttribute("aria-label")).toBe(
         "Approvals: Skip approvals",
       );
       // Nothing to save it to yet.
@@ -352,7 +353,7 @@ describe.skipIf(!asked)("Skip approvals", () => {
       await page.keyboard.press("Enter");
       await page.getByText(ANSWERED).waitFor({ timeout: 15_000 });
       expect(trail).toEqual(["create with run"]);
-      expect(await on(page).count()).toBe(0);
+      await expectSettled(() => on(page).count()).toBe(0);
     }, 60_000);
 
     test(`a conversation with several Bots has the same choice and the same line, in ${engine}`, async () => {
@@ -379,14 +380,16 @@ describe.skipIf(!asked)("Skip approvals", () => {
       const page = await open(engine, CONVERSATION_PATH);
       await box(page).waitFor();
       await page.waitForLoadState("networkidle");
-      expect(await on(page).count()).toBe(0);
-      expect(await picker(page).count()).toBe(0);
+      await expectSettled(() => on(page).count()).toBe(0);
+      await expectSettled(() => picker(page).count()).toBe(0);
 
       const bot = await open(engine, `/bots/${BOT_ID}/approvals`);
       const control = bot.getByRole("switch", { name: "Skip approvals" });
       await control.waitFor({ state: "attached" });
-      expect(await control.getAttribute("aria-checked")).toBe("false");
-      expect(await control.isDisabled()).toBe(true);
+      await expectSettled(() => control.getAttribute("aria-checked")).toBe(
+        "false",
+      );
+      await expectSettled(() => control.isDisabled()).toBe(true);
     }, 60_000);
 
     test(`a server without it offers it nowhere, in ${engine}`, async () => {
@@ -400,8 +403,10 @@ describe.skipIf(!asked)("Skip approvals", () => {
       ]) {
         const page = await open(engine, path);
         await page.waitForLoadState("networkidle");
-        expect(await page.getByText(/skip approvals/i).count()).toBe(0);
-        expect(await picker(page).count()).toBe(0);
+        await expectSettled(() =>
+          page.getByText(/skip approvals/i).count(),
+        ).toBe(0);
+        await expectSettled(() => picker(page).count()).toBe(0);
         await page.close();
       }
     }, 60_000);
