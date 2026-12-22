@@ -71,6 +71,11 @@ function strings(
     const bound = constants.get(node.text);
     return bound ? [bound] : [];
   }
+  if (ts.isConditionalExpression(node))
+    return [
+      ...strings(node.whenTrue, constants),
+      ...strings(node.whenFalse, constants),
+    ];
   const found: ts.StringLiteralLike[] = [];
   node.forEachChild((child) => {
     // A call's arguments are not what the attribute evaluates to.
