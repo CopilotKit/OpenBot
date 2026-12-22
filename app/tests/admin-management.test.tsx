@@ -969,14 +969,17 @@ test("a server that doesn't say agentInstalledByChart or upgrades gets the appro
  * page says what is and is never shared, and offers no way to stop, in every state. A paid licence
  * keeps every choice.
  */
-function licensed(kind: "trial" | "paid") {
+function licensed(
+  kind: "trial" | "paid",
+  sharingRequired: boolean = kind === "trial",
+) {
   licence = {
     status: 200,
     body: {
       kind,
       expiresAt: new Date(Date.now() + 20 * 86_400_000).toISOString(),
       daysLeft: 20,
-      sharingRequired: kind === "trial",
+      sharingRequired,
       canRequestMoreTime: kind === "trial",
     },
   };
@@ -1020,6 +1023,18 @@ for (const [name, body] of Object.entries(STATES)) {
     expect(paid.queryByText("Never shared")).toBeNull();
   });
 }
+
+test("a trial that became paid while OpenBot runs says to restart it, and still offers no way to stop", async () => {
+  licensed("paid", true);
+  answer = { status: 200, body: CHART_CONNECTED };
+  const view = await draw(ManagementPage);
+  expect(await view.findByText("Shared until OpenBot restarts")).toBeTruthy();
+  expect(view.getByText(/Restart OpenBot once/)).toBeTruthy();
+  expect(view.queryByText("Required on a trial")).toBeNull();
+  expect(view.queryByText(/On a trial license/)).toBeNull();
+  expect(view.getByText(SHARED_ON_A_TRIAL[0]?.title ?? "")).toBeTruthy();
+  expect(view.queryByRole("button", { name: STOPS })).toBeNull();
+});
 
 test("a trial is shown how to set up upgrades, as any licence is", async () => {
   licensed("trial");

@@ -3,9 +3,9 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { browserBuild } from "./browser-bundle";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -195,7 +195,7 @@ describe.skipIf(!asked)("Managed updates in a browser", () => {
   for (const engine of engines)
     for (const width of WIDTHS)
       for (const theme of ["light", "dark"] as const)
-        for (const licence of ["trial", "paid"])
+        for (const licence of ["trial", "turned-paid", "paid"])
           test(`${licence}, in ${engine}-${theme}-${width}`, async () => {
             for (const [state, says] of Object.entries(STATES)) {
               const page = await openIn(
@@ -216,6 +216,9 @@ describe.skipIf(!asked)("Managed updates in a browser", () => {
                 expect(
                   await page.getByText("Required on a trial").count(),
                 ).toBe(licence === "trial" ? 1 : 0);
+                expect(
+                  await page.getByText("Shared until OpenBot restarts").count(),
+                ).toBe(licence === "turned-paid" ? 1 : 0);
                 expect(
                   await page
                     .getByRole("button", { name: /^(Stop|Cancel|Disconnect)$/ })

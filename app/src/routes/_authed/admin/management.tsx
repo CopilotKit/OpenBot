@@ -122,7 +122,7 @@ type Confirming = "disconnect" | "stop-approved" | "stop-connecting";
  *
  * On a trial licence (`sharingRequired` on getLicence) OpenBot always reports to CopilotKit: the page
  * says what is and is never shared, and offers no Stop, Cancel or Disconnect, which the server would
- * refuse. Nothing is drawn until the licence is known, so a trial never sees one and then loses it.
+ * refuse. That is settled as OpenBot starts, so one that has become paid since says to restart it. Nothing is drawn until the licence is known, so a trial never sees one and then loses it.
  *
  * Where management doesn't apply (the personal edition, OpenBot Cloud, another organization) the
  * server answers 404 and the page says so, with nothing to press; the rail doesn't list it there.
@@ -311,7 +311,9 @@ export function ManagementPage() {
           {byChart ? TRIES_AGAIN : APPROVE_FLOW}
         </PageEmpty>
       )}
-      {required ? <RequiredOnATrial /> : null}
+      {required ? (
+        <RequiredOnATrial paidNow={licence.data?.kind === "paid"} />
+      ) : null}
       <ConfirmDialog
         byChart={byChart}
         confirming={confirming}
@@ -381,13 +383,22 @@ function ConfirmDialog({
   );
 }
 
-/** What a trial shares and never shares, where a paid licence has its way to turn it off. */
-function RequiredOnATrial() {
+/**
+ * What a trial shares and never shares, where a paid licence has its way to turn it off. A trial that
+ * became paid while OpenBot runs (`paidNow`) keeps to it until OpenBot next starts, so it says that.
+ */
+function RequiredOnATrial({ paidNow }: { paidNow: boolean }) {
   return (
     <>
       <PageSection
-        description="On a trial license, OpenBot always shares this with CopilotKit, and a paid license can turn it off."
-        title="Required on a trial"
+        description={
+          paidNow
+            ? "Your license is paid now, but OpenBot started on a trial and still shares this with CopilotKit. Restart OpenBot once, and you can turn it off."
+            : "On a trial license, OpenBot always shares this with CopilotKit, and a paid license can turn it off."
+        }
+        title={
+          paidNow ? "Shared until OpenBot restarts" : "Required on a trial"
+        }
       >
         <PageRows>
           {SHARED_ON_A_TRIAL.map((row, index) => (

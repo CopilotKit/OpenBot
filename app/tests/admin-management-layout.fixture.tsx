@@ -20,12 +20,14 @@ import { DEPLOYMENT_PATH, deploymentBody } from "./admin-settings-api";
 
 /**
  * Admin, Managed updates in a real browser, in Admin's own frame, for admin-management-layout.test.tsx
- * to load. This page plays the server, to the API spec: `licence=trial|paid` and
+ * to load. This page plays the server, to the API spec: `licence=trial|turned-paid|paid` and
  * `state=connected|connecting|waiting-for-approval|not-connected`. `theme=dark` draws it dark.
  */
 setCurrentOrganization("default");
 const params = new URLSearchParams(location.search);
 const trial = params.get("licence") === "trial";
+/** A trial that became paid since OpenBot started, so it still shares what a trial does. */
+const turnedPaid = params.get("licence") === "turned-paid";
 const ORGANIZATION = "/api/v2/organizations/default";
 const inMinutes = (minutes: number) =>
   new Date(Date.now() + minutes * 60_000).toISOString();
@@ -64,7 +66,7 @@ function answer(path: string): unknown {
       kind: trial ? "trial" : "paid",
       expiresAt: inMinutes(20 * 24 * 60),
       daysLeft: 20,
-      sharingRequired: trial,
+      sharingRequired: trial || turnedPaid,
       canRequestMoreTime: trial,
     };
   if (path === `${ORGANIZATION}/management`)

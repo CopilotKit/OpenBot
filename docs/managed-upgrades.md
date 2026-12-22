@@ -88,8 +88,9 @@ CopilotKit sees only that no install is reporting for that trial. Only a setting
 (`OPENBOT_BUG_REPORTS=off`, `OPENBOT_PRODUCT_ANALYTICS_ENABLED=false`) keeps it from starting.
 
 When the trial becomes a paid license, a connected OpenBot gets the new key by itself, and shows its
-end date without a restart. Restart OpenBot once (or put the new key in by hand, and restart) and every
-setting above is yours, and Disconnect is back in Admin.
+end date without a restart. What it shares changes only when OpenBot next starts: until then Admin →
+Managed updates says **Shared until OpenBot restarts**. Restart OpenBot once (or put the new key in by
+hand, and restart) and every setting above is yours, and Disconnect is back in Admin.
 
 ## When it connects
 
@@ -244,7 +245,8 @@ upgrade, until an admin presses Connect. The agent's pod stays until you also op
 Only admins of the organization `default` see this screen, and only on a team install you run
 yourself in a cluster the chart set up. Elsewhere it says **Not available here**. On a trial license
 it also shows **Required on a trial**, with what is and is never shared, and offers no Stop, Cancel
-or Disconnect. It shows one of these states:
+or Disconnect. When that trial has become a paid license, it says **Shared until OpenBot restarts**
+instead, until you restart OpenBot. It shows one of these states:
 
 | State | What it means | What you can do |
 | --- | --- | --- |
