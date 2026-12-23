@@ -1086,6 +1086,38 @@ test("Disconnect is never drawn before the licence is known, so a trial never se
   expect(view.queryByRole("button", { name: STOPS })).toBeNull();
 });
 
+// Found on a real install: the License page went on saying the license renews by itself, from the
+// answer it had kept, after an admin turned that off here.
+test("Disconnect reads the license again, so nothing goes on saying that it renews by itself", async () => {
+  licensed("paid");
+  const says = (renewsItself: boolean) => {
+    licence = {
+      status: 200,
+      body: { ...(licence?.body as object), renewsItself },
+    };
+  };
+  says(true);
+  answer = { status: 200, body: CHART_CONNECTED };
+  const view = await draw(ManagementPage);
+  fireEvent.click(await view.findByRole("button", { name: "Disconnect" }));
+  const kept = () =>
+    queryClient.getQueryData<{ renewsItself?: boolean }>(["licence", "status"])
+      ?.renewsItself;
+  expect(kept()).toBe(true);
+  answer = {
+    status: 200,
+    body: { state: "opted-out", agentInstalledByChart: true },
+  };
+  says(false);
+  fireEvent.click(
+    within(await view.findByRole("dialog")).getByRole("button", {
+      name: "Disconnect",
+    }),
+  );
+  expect(await view.findByText("Turned off")).toBeTruthy();
+  await waitFor(() => expect(kept()).toBe(false));
+});
+
 test("a licence that can't be read leaves the page as it is on a paid one", async () => {
   licence = problem(404, "NOT_FOUND", "Not found.");
   answer = { status: 200, body: CHART_CONNECTED };
