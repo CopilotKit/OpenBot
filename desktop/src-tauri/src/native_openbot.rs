@@ -521,6 +521,23 @@ fn status(server: &mut OwnedChild, path: &str, token: Option<&str>) -> Result<u1
     code.parse().map_err(openbot_problem)
 }
 
+/// What each start of the server is given: `base`, its port, the AI connection and the app broker.
+fn server_environment(
+    base: &[(OsString, OsString)],
+    connection: &Connection,
+    root: &Path,
+    port: u16,
+) -> Vec<(OsString, OsString)> {
+    let mut environment = base.to_vec();
+    environment.extend([
+        pair("PORT", port.to_string()),
+        pair("SERVER_PORT", port.to_string()),
+    ]);
+    environment.extend(model_environment(connection, root, port));
+    environment.extend(broker_environment(root));
+    environment
+}
+
 /// The server process, started on `base` and `connection`, answering on `port`.
 fn launch_server(
     program: &Path,
@@ -529,12 +546,7 @@ fn launch_server(
     connection: &Connection,
     port: u16,
 ) -> Result<OwnedChild, Problem> {
-    let mut environment = base.to_vec();
-    environment.extend([
-        pair("PORT", port.to_string()),
-        pair("SERVER_PORT", port.to_string()),
-    ]);
-    environment.extend(model_environment(connection, root, port));
+    let environment = server_environment(base, connection, root, port);
     let log = native_log::Log::open(root, native_log::Part::OpenBot).map_err(openbot_problem)?;
     OwnedChild::launch(Launch {
         executable: &spelled(program),
@@ -579,6 +591,20 @@ fn model_environment(
     }
     settings.extend(plan_environment(&connection.credential, root));
     settings
+        .into_iter()
+        .filter(|(_, value)| !value.trim().is_empty())
+        .map(|(name, value)| pair(name, value))
+        .collect()
+}
+
+/**
+The app broker's settings (Composio, Arcade), as Regular's Start and every restart hand them to its
+server (`broker_runtime`): the person's own key first, else the one provisioned at CopilotKit
+sign-in. Read again at each start, so a key kept since the last one is taken up. Blank values are
+left out, as in [`model_environment`].
+*/
+fn broker_environment(root: &Path) -> Vec<(OsString, OsString)> {
+    crate::broker_runtime(root)
         .into_iter()
         .filter(|(_, value)| !value.trim().is_empty())
         .map(|(name, value)| pair(name, value))
@@ -1181,6 +1207,47 @@ mod model_parity_tests {
         assert_eq!(fs::read_to_string(&path).unwrap().trim(), RECORD);
         #[cfg(unix)]
         assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Apps: each start of the native server is given the app broker's settings Regular's server
+    /// is given (`broker_runtime`), so a Composio or Arcade key turns apps on, as in Regular.
+    #[test]
+    fn the_native_server_gets_regulars_app_broker_settings() {
+        for name in [
+            "COMPOSIO_API_KEY",
+            "ARCADE_API_KEY",
+            "OPENBOT_BROKER_PROVIDER",
+        ] {
+            assert!(
+                std::env::var(name).is_err(),
+                "{name} is set in the test's own environment"
+            );
+        }
+        let root = crate::test_support::temp_root("native-app-broker");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            root.join(".env"),
+            "COMPOSIO_API_KEY=synthetic-composio\nARCADE_API_KEY=\"synthetic-arcade\"\nOPENBOT_BROKER_PROVIDER=arcade\n",
+        )
+        .unwrap();
+        let env: BTreeMap<String, String> =
+            server_environment(&[], &Connection::chosen(ModelCredential::None), &root, PORT)
+                .into_iter()
+                .map(|(name, value)| {
+                    (
+                        name.to_string_lossy().into_owned(),
+                        value.to_string_lossy().into_owned(),
+                    )
+                })
+                .collect();
+        let regular = crate::broker_runtime(&root);
+        assert_eq!(regular["COMPOSIO_API_KEY"], "synthetic-composio");
+        for (name, value) in &regular {
+            assert_eq!(env.get(name), Some(value), "{name}");
+        }
+        assert_eq!(env["ARCADE_API_KEY"], "synthetic-arcade");
+        assert_eq!(env["OPENBOT_BROKER_PROVIDER"], "arcade");
         fs::remove_dir_all(&root).unwrap();
     }
 }
