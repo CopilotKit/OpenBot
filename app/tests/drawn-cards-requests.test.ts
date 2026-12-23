@@ -18,7 +18,11 @@ import {
 import { QueryClient } from "@tanstack/react-query";
 import { carryOnInConversation } from "../src/lib/channels/mutations";
 import { drawnCards } from "../src/lib/copilot/drawn-cards";
-import { botAdminQueryOptions } from "../src/lib/deployment/queries";
+import {
+  botAdminQueryOptions,
+  type DeploymentCapabilities,
+  deploymentCapabilitiesQueryOptions,
+} from "../src/lib/deployment/queries";
 import { configureEmbed, resetEmbedForTests } from "../src/lib/embed/config";
 import { sendGroupMessageMutationOptions } from "../src/lib/groups";
 
@@ -26,17 +30,24 @@ const realFetch = globalThis.fetch;
 let sent: { url: string; headers: Headers }[];
 /** Whether the page has read that the server offers Bot Admin here (`botAdminQueryOptions`). */
 let offered = false;
+/** What the server said of a license of OpenBot's own (`licenceStatus`); undefined is not read yet. */
+let ownLicence: boolean | undefined;
 
-/** The page's query cache, holding the server's answer about Bot Admin once it has said yes. */
+/** The page's query cache, holding the server's answers once it has given them. */
 function pageQueries(): QueryClient {
   const queries = new QueryClient();
   if (offered) queries.setQueryData(botAdminQueryOptions().queryKey, true);
+  if (ownLicence !== undefined)
+    queries.setQueryData(deploymentCapabilitiesQueryOptions().queryKey, {
+      licenceStatus: ownLicence,
+    } as DeploymentCapabilities);
   return queries;
 }
 
 beforeEach(() => {
   sent = [];
   offered = false;
+  ownLicence = undefined;
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     sent.push({ url: String(url), headers: new Headers(init?.headers) });
     return Response.json(
@@ -78,7 +89,7 @@ test.each([
   expect(request).toBeDefined();
   expect(
     JSON.parse(request?.headers.get(DRAWN_CARDS_HEADER) ?? "null"),
-  ).toEqual(drawnCards({ botAdmin: false }));
+  ).toEqual(drawnCards({ botAdmin: false, licence: false }));
 });
 
 /**
@@ -112,6 +123,37 @@ test.each([
     };
     for (const tool of BOT_ADMIN_SETTINGS_TOOLS)
       expect(named.tools).toContain(`openbot-settings/${tool}`);
+  },
+);
+
+/** The license's two cards the same way: named only once the server has said there is one here. */
+test.each([
+  ["a message in a group conversation", sendToGroup, "/messages"],
+  ["Continue", carryOn, "/carry-on"],
+])(
+  "%s names the license's cards only where OpenBot has a license of its own",
+  async (_, ask, path) => {
+    const main = JSON.parse(
+      readFileSync(
+        join(import.meta.dir, "fixtures", "run-properties-main.json"),
+        "utf8",
+      ),
+    ) as Record<string, unknown>;
+    const named = async () => {
+      sent = [];
+      await ask();
+      return sent
+        .find(({ url }) => url.includes(path))
+        ?.headers.get(DRAWN_CARDS_HEADER);
+    };
+    for (ownLicence of [undefined, false])
+      expect(await named()).toBe(JSON.stringify(main[DRAWN_CARDS_PROP]));
+    ownLicence = true;
+    const { tools } = JSON.parse((await named()) ?? "null") as {
+      tools: string[];
+    };
+    expect(tools).toContain("openbot-settings/get_license");
+    expect(tools).toContain("openbot-settings/ask_for_more_time");
   },
 );
 

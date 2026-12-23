@@ -60,8 +60,6 @@
       "openbot-settings/get_usage",
       "openbot-settings/manage_enterprise_history",
       "openbot-settings/report_a_bug",
-      "openbot-settings/get_license",
-      "openbot-settings/ask_for_more_time",
       "openbot-settings/create_bot",
       "openbot-settings/write_skill",
       "openbot-settings/get_code_from_github",
