@@ -70,14 +70,6 @@ mod native_qemu_egress;
 ))]
 #[cfg_attr(target_os = "windows", allow(dead_code))]
 mod native_qemu_guest_ready;
-#[cfg_attr(
-    not(any(
-        all(target_os = "macos", target_arch = "aarch64"),
-        all(target_os = "windows", target_arch = "x86_64")
-    )),
-    allow(dead_code)
-)]
-mod native_relocate;
 mod native_snapshot;
 #[cfg_attr(
     not(any(
