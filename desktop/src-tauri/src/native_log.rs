@@ -42,12 +42,15 @@ pub enum Part {
     Files,
     /// The Agent Computer's machine: QEMU, and the guest's console (`agent-computer.log`).
     Computer,
+    /// The LangGraph (TypeScript) engine Bots run on, beside the server (`openbot-engine.log`).
+    Engine,
 }
 
 impl Part {
     /// Every part, in the order Get Troubleshooting Logs shows them.
-    pub const ALL: [Part; 5] = [
+    pub const ALL: [Part; 6] = [
         Part::OpenBot,
+        Part::Engine,
         Part::Intelligence,
         Part::Postgres,
         Part::Computer,
@@ -61,6 +64,7 @@ impl Part {
             Part::OpenBot => "openbot",
             Part::Files => "openbot-files",
             Part::Computer => "agent-computer",
+            Part::Engine => "openbot-engine",
         }
     }
 }

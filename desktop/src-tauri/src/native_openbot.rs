@@ -81,6 +81,9 @@ const FILES_FOLDER: &str = "openbot-objects";
 
 pub(super) struct OpenBot {
     server: Arc<Mutex<OwnedChild>>,
+    /// The LangGraph (TypeScript) engine Bots run on, beside the server ([`launch_engine`]).
+    engine: OwnedChild,
+    engine_secrets: EngineSecrets,
     front: Arc<NativeOwnedFront>,
     files: OwnedChild,
     computer: Computer,
@@ -239,6 +242,7 @@ impl OpenBot {
             STANDARD.encode(bytes)
         })?;
         let host_token = Zeroizing::new(random_hex());
+        let engine = EngineSecrets::new(free_port()?);
         let port = free_port()?;
         #[cfg(unix)]
         let path = std::env::join_paths([
@@ -271,7 +275,6 @@ impl OpenBot {
             pair("OPENBOT_PUBLIC_URL", front.origin()),
             pair("OPENBOT_APP_URL", front.origin()),
             pair("TRUSTED_ORIGINS", front.origin()),
-            pair("OPENBOT_DEFAULT_BOT_ENGINE", "built-in"),
             pair("AGENT_COMPUTER_URL", &computer.origin),
             pair("COMPUTER_TOKEN", &**computer.token),
             pair("OPENBOT_MODEL_CAPABILITIES_URL", "off"),
@@ -282,6 +285,7 @@ impl OpenBot {
             pair("CPK_INTELLIGENCE_API_KEY", project),
             pair("OTEL_SDK_DISABLED", "true"),
         ]);
+        environment.extend(engine.server_environment());
         export_tools(profile, &mut environment)?;
         // Regular's pools, closed when idle: PostgreSQL forks a process per connection, and an
         // idle pooled one goes after 10 s (`DATABASE_POOL`).
@@ -297,8 +301,11 @@ impl OpenBot {
             environment.extend(recorder.environment());
         }
         let server = launch_server(&program, root, &environment, &connection, port)?;
+        let engine_child = launch_engine(&program, root, &engine, port)?;
         let mut openbot = Self {
             server: Arc::new(Mutex::new(server)),
+            engine: engine_child,
+            engine_secrets: engine,
             front,
             files,
             computer,
@@ -432,6 +439,9 @@ impl OpenBot {
         drop(server);
         self.port = port;
         self.connection = connection;
+        // The engine reaches its model and OpenBot's tools at the server's port, which moved.
+        self.engine.stop().map_err(openbot_problem)?;
+        self.engine = launch_engine(&self.program, &self.root, &self.engine_secrets, port)?;
         self.prove()?;
         outcome
     }
@@ -443,6 +453,7 @@ impl OpenBot {
             .unwrap()
             .stop()
             .map_err(openbot_problem)?;
+        self.engine.stop().map_err(openbot_problem)?;
         self.computer.stop()?;
         self.files.stop().map_err(openbot_problem)?;
         Ok(())
@@ -547,6 +558,94 @@ fn launch_server(
         log: Some(&log),
     })
     .map_err(|error| openbot_problem(format!("Owned OpenBot: {error}")))
+}
+
+/**
+The LangGraph (TypeScript) engine's address and the three tokens the server and the engine share,
+as the one-container image's `engine-tokens.sh` makes them: new for every start of this app, never
+written down. The server dials the engine with `MANAGED_AGENT_TOKEN`; the engine reaches the model
+through the server's gateway with `MODEL_GATEWAY_TOKEN`, and OpenBot's tools with
+`AGENT_TOOL_TOKEN`.
+*/
+struct EngineSecrets {
+    port: u16,
+    managed: Zeroizing<String>,
+    gateway: Zeroizing<String>,
+    tools: Zeroizing<String>,
+}
+
+impl EngineSecrets {
+    fn new(port: u16) -> Self {
+        Self {
+            port,
+            managed: Zeroizing::new(random_hex()),
+            gateway: Zeroizing::new(random_hex()),
+            tools: Zeroizing::new(random_hex()),
+        }
+    }
+
+    /// What the server is given: where the engine listens, and the tokens.
+    fn server_environment(&self) -> Vec<(OsString, OsString)> {
+        vec![
+            pair(
+                "LANGGRAPH_TS_AG_UI_URL",
+                format!("http://127.0.0.1:{}/", self.port),
+            ),
+            pair("MANAGED_AGENT_TOKEN", &**self.managed),
+            pair("MODEL_GATEWAY_TOKEN", &**self.gateway),
+            pair("AGENT_TOOL_TOKEN", &**self.tools),
+        ]
+    }
+
+    /// The engine's own environment, as the image's s6 service gives it (`engine/run`): no provider
+    /// key, the model through the server's gateway on `server_port`, and nothing of the server's.
+    fn engine_environment(&self, root: &Path, server_port: u16) -> Vec<(OsString, OsString)> {
+        let server = format!("http://127.0.0.1:{server_port}");
+        let gateway = format!("{server}/api/model-provider");
+        let mut environment = host();
+        environment.extend([
+            pair("HOME", spelled(root)),
+            pair("NODE_ENV", "production"),
+            pair("PORT", self.port.to_string()),
+            pair("MANAGED_AGENT_TOKEN", &**self.managed),
+            pair("OPENBOT_MODEL_GATEWAY_URL", &gateway),
+            pair("OPENAI_BASE_URL", format!("{gateway}/v1")),
+            pair("ANTHROPIC_BASE_URL", format!("{gateway}/anthropic")),
+            pair("OPENAI_API_KEY", &**self.gateway),
+            pair("ANTHROPIC_API_KEY", &**self.gateway),
+            pair("OPENBOT_TOOL_URL", format!("{server}/api/agent-tools/call")),
+            pair("AGENT_TOOL_TOKEN", &**self.tools),
+            pair("OTEL_SDK_DISABLED", "true"),
+        ]);
+        environment
+    }
+}
+
+/**
+The LangGraph (TypeScript) engine Bots run on, beside the server: `openbot engine`, from the same
+executable, on loopback. Regular Desktop runs it as a container (`agent-harness`) and the
+one-container image as an s6 service; without it here, every Bot made on the engine ran on the
+built-in agent instead. It reaches the server at `server_port`, so it starts again with the server.
+*/
+fn launch_engine(
+    program: &Path,
+    root: &Path,
+    secrets: &EngineSecrets,
+    server_port: u16,
+) -> Result<OwnedChild, Problem> {
+    let environment = secrets.engine_environment(root, server_port);
+    let log = native_log::Log::open(root, native_log::Part::Engine).map_err(openbot_problem)?;
+    OwnedChild::launch(Launch {
+        executable: &spelled(program),
+        directory: &spelled(root),
+        args: &["engine".into()],
+        env: &environment,
+        port: secrets.port,
+        health_path: "/health",
+        timeout: Duration::from_secs(60),
+        log: Some(&log),
+    })
+    .map_err(|error| openbot_problem(format!("Owned OpenBot engine: {error}")))
 }
 
 /**
@@ -1182,5 +1281,40 @@ mod model_parity_tests {
         #[cfg(unix)]
         assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    /**
+    FOUND IN THE SCv1/SCv2 PARITY AUDIT. Native Self-Contained ran every Bot on the built-in agent
+    (`OPENBOT_DEFAULT_BOT_ENGINE=built-in`), and no engine ran beside the server, so a Bot made on
+    the LangGraph (TypeScript) engine, or moved from Regular on it, ran on another engine with no
+    word. The server is now told where the engine listens, with the tokens the engine is started
+    with, and the engine reaches the model and OpenBot's tools at the server's own port.
+    */
+    #[test]
+    fn the_server_and_its_engine_share_one_address_and_one_set_of_tokens() {
+        let secrets = EngineSecrets::new(45215);
+        let map = |pairs: Vec<(OsString, OsString)>| -> BTreeMap<String, String> {
+            pairs
+                .into_iter()
+                .map(|(k, v)| (k.into_string().unwrap(), v.into_string().unwrap()))
+                .collect()
+        };
+        let server = map(secrets.server_environment());
+        let engine = map(secrets.engine_environment(Path::new("/tmp/openbot-native"), 54401));
+        assert_eq!(server["LANGGRAPH_TS_AG_UI_URL"], "http://127.0.0.1:45215/");
+        assert_eq!(engine["PORT"], "45215");
+        assert_eq!(server["MANAGED_AGENT_TOKEN"], engine["MANAGED_AGENT_TOKEN"]);
+        assert_eq!(server["AGENT_TOOL_TOKEN"], engine["AGENT_TOOL_TOKEN"]);
+        assert_eq!(server["MODEL_GATEWAY_TOKEN"], engine["OPENAI_API_KEY"]);
+        assert_eq!(server["MODEL_GATEWAY_TOKEN"], engine["ANTHROPIC_API_KEY"]);
+        assert_eq!(
+            engine["OPENAI_BASE_URL"],
+            "http://127.0.0.1:54401/api/model-provider/v1"
+        );
+        assert_eq!(
+            engine["OPENBOT_TOOL_URL"],
+            "http://127.0.0.1:54401/api/agent-tools/call"
+        );
+        assert_ne!(server["MANAGED_AGENT_TOKEN"], server["MODEL_GATEWAY_TOKEN"]);
     }
 }
