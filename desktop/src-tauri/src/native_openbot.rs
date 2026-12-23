@@ -455,35 +455,41 @@ impl OpenBot {
         let mut server = self.server.lock().unwrap();
         server.stop().map_err(openbot_problem)?;
         let port = self.port;
-        let (started, port, connection, outcome) =
-            match launch_server(&self.program, &self.root, &self.base, &self.usage, &connection, port) {
-                Ok(started) => (started, port, connection, Ok(())),
-                Err(refused) => {
-                    let (started, port) = match launch_server(
-                        &self.program,
-                        &self.root,
-                        &self.base,
-                        &self.usage,
-                        &self.connection,
-                        port,
-                    ) {
-                        Ok(started) => (started, port),
-                        Err(_) => {
-                            let port = free_port()?;
-                            let started = launch_server(
-                                &self.program,
-                                &self.root,
-                                &self.base,
-                                &self.usage,
-                                &self.connection,
-                                port,
-                            )?;
-                            (started, port)
-                        }
-                    };
-                    (started, port, self.connection.clone(), Err(refused))
-                }
-            };
+        let (started, port, connection, outcome) = match launch_server(
+            &self.program,
+            &self.root,
+            &self.base,
+            &self.usage,
+            &connection,
+            port,
+        ) {
+            Ok(started) => (started, port, connection, Ok(())),
+            Err(refused) => {
+                let (started, port) = match launch_server(
+                    &self.program,
+                    &self.root,
+                    &self.base,
+                    &self.usage,
+                    &self.connection,
+                    port,
+                ) {
+                    Ok(started) => (started, port),
+                    Err(_) => {
+                        let port = free_port()?;
+                        let started = launch_server(
+                            &self.program,
+                            &self.root,
+                            &self.base,
+                            &self.usage,
+                            &self.connection,
+                            port,
+                        )?;
+                        (started, port)
+                    }
+                };
+                (started, port, self.connection.clone(), Err(refused))
+            }
+        };
         *server = started;
         drop(server);
         self.port = port;
