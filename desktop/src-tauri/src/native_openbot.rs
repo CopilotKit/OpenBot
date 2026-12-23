@@ -595,6 +595,13 @@ fn plan_environment(credential: &ModelCredential, root: &Path) -> BTreeMap<Strin
     }
 }
 
+/// The SQL that lets the OpenBot login in, with `password`, while its migrations run.
+pub(crate) fn elevation_sql(password: &str) -> Result<Zeroizing<String>, Problem> {
+    Ok(Zeroizing::new(format!(
+        "ALTER ROLE {LOGIN} LOGIN SUPERUSER PASSWORD '{password}';"
+    )))
+}
+
 fn migrate(
     root: &Path,
     postgres: &mut Postgres,
@@ -631,10 +638,7 @@ fn migrate(
         "postgres",
         &format!("REVOKE CONNECT ON DATABASE {DB} FROM PUBLIC;"),
     )?;
-    let elevation = Zeroizing::new(format!(
-        "ALTER ROLE {LOGIN} LOGIN SUPERUSER PASSWORD '{}';",
-        *password
-    ));
+    let elevation = elevation_sql(&password)?;
     let url = Zeroizing::new(format!(
         "postgres://{LOGIN}:{}@127.0.0.1:{port}/{DB}",
         *password

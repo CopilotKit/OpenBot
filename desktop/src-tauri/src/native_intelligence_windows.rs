@@ -85,6 +85,11 @@ pub(crate) struct Postgres {
 impl Postgres {
     pub(crate) fn start(profile: &Runtime, root: &Path, psql: &Path) -> Result<Self, Problem> {
         let program = profile.verified_resource("database/bin/postgres.exe", true)?;
+        Self::start_program(&program, root, psql)
+    }
+
+    fn start_program(program: &Path, root: &Path, psql: &Path) -> Result<Self, Problem> {
+        let program = program.to_path_buf();
         let admin = vault::recall(root, WINDOWS_CLUSTER_PASSWORD)?
             .map(Zeroizing::new)
             .ok_or_else(|| lifecycle("The native PostgreSQL owner credential is missing."))?;
@@ -837,4 +842,153 @@ fn meets_pgvector_floor(version: &str) -> bool {
         .map(|part| part.parse().unwrap_or(0))
         .collect();
     parts.as_slice() >= [0, 8, 0].as_slice()
+}
+
+#[cfg(test)]
+mod credential_tests {
+    use super::*;
+    use openbot_desktop_lib::native_log::Part;
+
+    /// A fresh cluster under a new installation root, as Prepare leaves it: the owner's password
+    /// in the vault and SCRAM on every rule. `OPENBOT_TEST_POSTGRES_BIN`: a folder with
+    /// PostgreSQL 18's `initdb.exe`, `postgres.exe` and `psql.exe`.
+    fn cluster() -> (PathBuf, PathBuf) {
+        let bin = PathBuf::from(std::env::var("OPENBOT_TEST_POSTGRES_BIN").unwrap());
+        let root = std::env::temp_dir().join(format!("ob-dbcred-{}", Uuid::new_v4().simple()));
+        create_private(&root, false).unwrap();
+        let password = super::super::random_hex();
+        vault::remember(&root, WINDOWS_CLUSTER_PASSWORD, &password).unwrap();
+        let file = root.join("initdb-password");
+        private_record(&file)
+            .unwrap()
+            .write_all(password.as_bytes())
+            .unwrap();
+        let made = command(&bin.join("initdb.exe"))
+            .arg("-D")
+            .arg(plain(&root.join("postgres")))
+            .args([
+                "-U",
+                WINDOWS_CLUSTER_OWNER,
+                "-A",
+                "scram-sha-256",
+                "-E",
+                "UTF8",
+            ])
+            .arg("--pwfile")
+            .arg(plain(&file))
+            .arg("--no-sync")
+            .output()
+            .unwrap();
+        fs::remove_file(&file).unwrap();
+        assert!(
+            made.status.success(),
+            "{}",
+            String::from_utf8_lossy(&made.stderr)
+        );
+        (bin, root)
+    }
+
+    /**
+    Start probes the owned PostgreSQL with psql until it answers, as the cluster owner. The owner's
+    password reaches psql in its environment: another process can read a command line (Task
+    Manager, `Get-CimInstance Win32_Process`), not a child's environment. The probes still log in.
+
+    Each psql's command line is checked from outside the test, by the process creation records
+    Windows keeps (event 4688 with command lines) and a `Win32_Process` sampler.
+    */
+    #[test]
+    #[ignore = "needs a PostgreSQL: OPENBOT_TEST_POSTGRES_BIN"]
+    fn start_logs_in_with_the_owner_password_outside_the_command_line() {
+        let (bin, root) = cluster();
+        let started =
+            Postgres::start_program(&bin.join("postgres.exe"), &root, &bin.join("psql.exe"));
+        let mut postgres = started.unwrap();
+        postgres.stop().unwrap();
+        drop(postgres);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /**
+    Start lets the OpenBot login in with its password while its migrations run. When that
+    statement fails (here the database allows only read-only transactions), PostgreSQL's log, which
+    Desktop keeps, must not hold the password. The password set by the next try still logs in.
+    */
+    #[test]
+    #[ignore = "needs a PostgreSQL: OPENBOT_TEST_POSTGRES_BIN"]
+    fn a_failed_password_change_leaves_the_password_out_of_the_log() {
+        let (bin, root) = cluster();
+        let psql = bin.join("psql.exe");
+        let mut postgres =
+            Postgres::start_program(&bin.join("postgres.exe"), &root, &psql).unwrap();
+        let login = crate::native_intelligence::OPENBOT_LOGIN;
+        let database = crate::native_intelligence::OPENBOT_DATABASE;
+        postgres
+            .admin_query(&psql, "postgres", &format!("CREATE ROLE {login} NOLOGIN;"))
+            .unwrap();
+        postgres
+            .admin_query(
+                &psql,
+                "postgres",
+                &format!("CREATE DATABASE {database} OWNER {login};"),
+            )
+            .unwrap();
+        postgres
+            .admin_query(
+                &psql,
+                "postgres",
+                "ALTER DATABASE postgres SET default_transaction_read_only = on;",
+            )
+            .unwrap();
+        let password = super::super::random_hex();
+        let sql = crate::native_openbot::elevation_sql(&password).unwrap();
+        let refused = postgres.admin_query(&psql, "postgres", &sql);
+        assert!(
+            refused.is_err(),
+            "the read-only database took the password change"
+        );
+        // The server's log reaches its file through Desktop's reader.
+        thread::sleep(Duration::from_secs(2));
+        let text = native_log::text(&root, Part::Postgres, 1 << 20).unwrap_or_default();
+        assert!(
+            text.contains("read-only transaction"),
+            "the password change did not fail as expected: {text}"
+        );
+        assert!(
+            !text.contains(&password),
+            "PostgreSQL's log holds the OpenBot login's password"
+        );
+
+        postgres
+            .admin_query(
+                &psql,
+                database,
+                "ALTER DATABASE postgres RESET default_transaction_read_only;",
+            )
+            .unwrap();
+        postgres.admin_query(&psql, "postgres", &sql).unwrap();
+        let answer = command(&psql)
+            .env("PGHOST", "127.0.0.1")
+            .env("PGPORT", postgres.port.to_string())
+            .env("PGUSER", login)
+            .env("PGPASSWORD", &password)
+            .env("PGDATABASE", database)
+            .args(["-wXAt", "-c", "SELECT 1"])
+            .output()
+            .unwrap();
+        thread::sleep(Duration::from_secs(2));
+        let text = native_log::text(&root, Part::Postgres, 1 << 20).unwrap_or_default();
+        postgres.stop().unwrap();
+        drop(postgres);
+        let _ = fs::remove_dir_all(&root);
+        assert_eq!(
+            trimmed(&answer.stdout),
+            "1",
+            "{}",
+            String::from_utf8_lossy(&answer.stderr)
+        );
+        assert!(
+            !text.contains(&password),
+            "PostgreSQL's log holds the OpenBot login's password"
+        );
+    }
 }

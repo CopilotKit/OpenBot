@@ -2286,3 +2286,145 @@ mod database_name_tests {
         );
     }
 }
+
+#[cfg(all(test, unix))]
+mod password_log_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    fn private_dir(path: &Path) {
+        fs::create_dir_all(path).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    fn postgres(bin: &Path, data: &Path, socket: &Path, log: &Path, extra: &[&str]) -> Postgres {
+        let log = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log)
+            .unwrap();
+        let child = Command::new(bin.join("postgres"))
+            .env_clear()
+            .env("LC_ALL", "C")
+            .arg("-D")
+            .arg(data)
+            .arg("-k")
+            .arg(socket)
+            .args(["-c", "listen_addresses=", "-c"])
+            .arg(format!("hba_file={}", socket.join("pg_hba.conf").display()))
+            .args(extra)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(log)
+            .spawn()
+            .unwrap();
+        let user = String::from_utf8(Command::new("id").arg("-un").output().unwrap().stdout)
+            .unwrap()
+            .trim()
+            .to_owned();
+        let pg = Postgres {
+            child,
+            socket: PrivateSocket(socket.to_path_buf()),
+            user,
+            admin: None,
+        };
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !socket.join(".s.PGSQL.5432").exists() {
+            assert!(Instant::now() < deadline, "PostgreSQL did not start");
+            thread::sleep(Duration::from_millis(50));
+        }
+        thread::sleep(Duration::from_millis(300));
+        pg
+    }
+
+    /**
+    Start gives the cluster owner its password with `ALTER ROLE`. When that statement fails (here
+    the server allows only read-only transactions), PostgreSQL's log, which Desktop keeps, must not
+    hold the password. The password set by the next Start still logs in.
+
+    `OPENBOT_TEST_POSTGRES_BIN`: a folder with `initdb`, `postgres` and `psql` (PostgreSQL 18).
+    */
+    #[test]
+    #[ignore = "needs a PostgreSQL: OPENBOT_TEST_POSTGRES_BIN"]
+    fn a_failed_password_change_leaves_the_password_out_of_the_log() {
+        let bin = PathBuf::from(std::env::var("OPENBOT_TEST_POSTGRES_BIN").unwrap());
+        let psql = bin.join("psql");
+        // Short: a Unix socket's path has a ~100-byte limit.
+        let root = Path::new("/tmp").join(format!("ob-pwlog-{}", Uuid::new_v4().simple()));
+        private_dir(&root);
+        let data = root.join("postgres");
+        let log = root.join("postgres.log");
+        let made = Command::new(bin.join("initdb"))
+            .arg("-D")
+            .arg(&data)
+            .args(["-A", "trust", "-E", "UTF8", "--no-sync"])
+            .output()
+            .unwrap();
+        assert!(
+            made.status.success(),
+            "{}",
+            String::from_utf8_lossy(&made.stderr)
+        );
+        let rules = |socket: &Path| {
+            private_dir(socket);
+            fs::write(socket.join("pg_hba.conf"), "local all all trust\n").unwrap();
+        };
+
+        let socket = root.join("s1");
+        rules(&socket);
+        let mut pg = postgres(
+            &bin,
+            &data,
+            &socket,
+            &log,
+            &["-c", "default_transaction_read_only=on"],
+        );
+        let refused = pg.seal_for_openbot(&root, &psql);
+        pg.stop().unwrap();
+        drop(pg);
+        assert!(
+            refused.is_err(),
+            "the read-only server took the password change"
+        );
+        let password = vault::recall(&root, "NATIVE_POSTGRES_ADMIN_PASSWORD")
+            .unwrap()
+            .unwrap();
+        let text = fs::read_to_string(&log).unwrap();
+        assert!(
+            text.contains("read-only transaction"),
+            "the password change did not fail as expected: {text}"
+        );
+        assert!(
+            !text.contains(&password),
+            "PostgreSQL's log holds the owner's password"
+        );
+
+        let socket = root.join("s2");
+        rules(&socket);
+        let mut pg = postgres(&bin, &data, &socket, &log, &[]);
+        pg.seal_for_openbot(&root, &psql).unwrap();
+        let login = Command::new(&psql)
+            .env_clear()
+            .env("PGHOST", &socket)
+            .env("PGUSER", &pg.user)
+            .env("PGDATABASE", "postgres")
+            .env("PGPASSWORD", &password)
+            .args(["-wXAt", "-c", "SELECT 1"])
+            .output()
+            .unwrap();
+        pg.stop().unwrap();
+        drop(pg);
+        assert_eq!(
+            String::from_utf8_lossy(&login.stdout).trim(),
+            "1",
+            "{}",
+            String::from_utf8_lossy(&login.stderr)
+        );
+        let text = fs::read_to_string(&log).unwrap();
+        assert!(
+            !text.contains(&password),
+            "PostgreSQL's log holds the owner's password"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+}
