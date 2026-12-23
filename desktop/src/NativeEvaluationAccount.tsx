@@ -1,5 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { CopilotKitAccount } from "./CopilotKitAccount";
 import { NativePartProgress } from "./NativePartProgress";
 import { asProblem, InlineFailure, type Problem } from "./Problem";

@@ -175,7 +175,9 @@ describe.skipIf(!asked)("the native Self-Contained account step", () => {
       await page.getByRole("heading", { name: "Connect your AI" }).waitFor();
       expect(await headingsShown(page)).not.toContain("Deployment license");
       expect(
-        await page.getByLabel("Operator-issued license", { exact: true }).count(),
+        await page
+          .getByLabel("Operator-issued license", { exact: true })
+          .count(),
       ).toBe(0);
       expect(await callsTo(page, "native_evaluation_license")).toHaveLength(1);
     } finally {
