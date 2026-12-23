@@ -1,38 +1,39 @@
 use super::*;
 use openbot_desktop_lib::env::ModelCredential;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+const BASE_URL: &str = "http://127.0.0.1:4010/v1";
 
 /// What the setup window reads at a relaunch after a finished move (`already_configured`), as the
 /// window test of that relaunch takes it (`scv1Move.browser.test.ts`). Written again with
 /// `OPENBOT_WRITE_SCV1_RELAUNCH_FIXTURE=1`.
-fn fixture() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../src/scv1MovedRelaunch.fixture.json")
+fn fixture(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../src/{name}"))
 }
 
 /**
-The earlier OpenBot ran on an OpenAI-compatible endpoint. The move carried its key and records into
-native Self-Contained, native Start ran on the connection the move named, and the earlier OpenBot was
-removed. The relaunch after that must find everything it needs to start again by itself on that
-connection: the installation, the launch, and the endpoint's address, model and saved key. Before,
-it found none of them, so setup ran again from its first screen and the AI step was empty.
+The earlier OpenBot ran on an OpenAI-compatible endpoint; the move carried its key and records into
+native Self-Contained; native Start ran on the connection the move named (`native_start`, given the
+native folder and the credential it resolved); the move removed the earlier OpenBot; Desktop is
+launched again. What the relaunch reads back (`already_configured_for_root`, `native_resume`).
 
-Every step is the real one: Regular's Start writes scv1's records (`persist_configuration`), the
-move carries them (`carry_credentials`, `chosen_connection`), native Start resolves and keeps the
-connection (`start_stack_credential`, `persist_native_model_choice`), and the relaunch reads them
-back (`already_configured_for_root`, `native_resume`).
+Every step but `native_start` is the real one: Regular's Start writes scv1's records
+(`persist_configuration`), the move carries them (`carry_credentials`, `chosen_connection`), native
+Start resolves the connection (`start_stack_credential`).
 */
-#[test]
-fn a_relaunch_after_the_move_keeps_the_ai_connection_and_skips_setup() {
-    let base_url = "http://127.0.0.1:4010/v1";
-    let scv1 = test_support::temp_root("scv1-relaunch-earlier");
-    let native = test_support::temp_root("scv1-relaunch-native");
+fn relaunch_after_the_move(
+    label: &str,
+    native_start: impl FnOnce(&Path, &ModelCredential),
+) -> serde_json::Value {
+    let scv1 = test_support::temp_root(&format!("{label}-earlier"));
+    let native = test_support::temp_root(&format!("{label}-native"));
     fs::create_dir_all(&scv1).unwrap();
     fs::create_dir_all(&native).unwrap();
 
     // scv1's own Start, on the endpoint: settings in `.env`, the key in its credential store.
     let earlier = ModelCredential::Compatible {
-        base_url: base_url.into(),
+        base_url: BASE_URL.into(),
         container_base_url: None,
         api_key: "sk-synthetic-endpoint".into(),
         model: "gpt-4o".into(),
@@ -56,7 +57,7 @@ fn a_relaunch_after_the_move_keeps_the_ai_connection_and_skips_setup() {
 
     // Native Start, up to launching its processes.
     let credential = start_stack_credential(&native, chosen).unwrap();
-    persist_native_model_choice(&native, &credential).unwrap();
+    native_start(&native, &credential);
 
     // The move removes the earlier OpenBot.
     fs::remove_dir_all(&scv1).unwrap();
@@ -66,33 +67,85 @@ fn a_relaunch_after_the_move_keeps_the_ai_connection_and_skips_setup() {
     native_resume(&mut configured, Some("native-installation".into()));
     let read = serde_json::to_value(&configured).unwrap();
     println!(
-        "relaunch after the move reads: {}",
+        "relaunch after the move ({label}) reads: {}",
         serde_json::to_string(&read).unwrap()
     );
-
-    if std::env::var_os("OPENBOT_WRITE_SCV1_RELAUNCH_FIXTURE").is_some() {
-        fs::write(
-            fixture(),
-            format!("{}\n", serde_json::to_string_pretty(&read).unwrap()),
-        )
-        .unwrap();
-    }
-
-    assert!(read["installation"].is_object(), "no installation: {read}");
-    assert!(read["launch"].is_object(), "no launch: {read}");
-    assert_eq!(read["localEval"]["connected"], true, "{read}");
-    assert_eq!(read["values"]["OPENAI_BASE_URL"], base_url, "{read}");
-    assert_eq!(read["values"]["BOT_MODEL"], "gpt-4o", "{read}");
-    assert_eq!(read["saved"]["model"], "compatible-endpoint", "{read}");
-    assert_eq!(read["saved"]["modelApiKeys"]["compatible"], true, "{read}");
     // The key itself never reaches the window.
     assert!(
         !read.to_string().contains("sk-synthetic-endpoint"),
         "{read}"
     );
-    // And the window's test reads exactly this.
-    let kept: serde_json::Value = serde_json::from_slice(&fs::read(fixture()).unwrap()).unwrap();
-    assert_eq!(read, kept, "the window test's fixture is out of date");
-
     let _ = fs::remove_dir_all(&native);
+    read
+}
+
+/// The window test's copy of `read`: written with `OPENBOT_WRITE_SCV1_RELAUNCH_FIXTURE=1`, and
+/// otherwise held to it.
+fn matches_fixture(name: &str, read: &serde_json::Value) {
+    if std::env::var_os("OPENBOT_WRITE_SCV1_RELAUNCH_FIXTURE").is_some() {
+        fs::write(
+            fixture(name),
+            format!("{}\n", serde_json::to_string_pretty(read).unwrap()),
+        )
+        .unwrap();
+    }
+    let kept: serde_json::Value =
+        serde_json::from_slice(&fs::read(fixture(name)).unwrap()).unwrap();
+    assert_eq!(
+        read, &kept,
+        "the window test's fixture {name} is out of date"
+    );
+}
+
+/**
+Native Start as it is: the relaunch finds everything it needs to start again by itself on the
+carried connection: the installation, the launch, and the endpoint's address, model and saved key.
+Before K18 it found none of them, so setup ran again from its first screen and the AI step was empty.
+*/
+#[test]
+fn a_relaunch_after_the_move_keeps_the_ai_connection_and_skips_setup() {
+    let read = relaunch_after_the_move("scv1-relaunch", |native, credential| {
+        persist_native_model_choice(native, credential).unwrap();
+    });
+    matches_fixture("scv1MovedRelaunch.fixture.json", &read);
+
+    assert!(read["installation"].is_object(), "no installation: {read}");
+    assert!(read["launch"].is_object(), "no launch: {read}");
+    assert_eq!(read["localEval"]["connected"], true, "{read}");
+    assert_eq!(read["values"]["OPENAI_BASE_URL"], BASE_URL, "{read}");
+    assert_eq!(read["values"]["BOT_MODEL"], "gpt-4o", "{read}");
+    assert_eq!(read["saved"]["model"], "compatible-endpoint", "{read}");
+    assert_eq!(read["saved"]["modelApiKeys"]["compatible"], true, "{read}");
+}
+
+/**
+The installation's native Start ran before Desktop kept the endpoint's address and model (as the
+Windows proof install did): only the key and the choice were kept (`persist_model_choice`, all a
+native Start then wrote). The relaunch must not start on a connection it can't name: seen on Windows,
+it skipped the AI step and Start failed with "Enter a valid http:// or https:// address for your model
+endpoint". It goes to the AI step instead, with no chooser, the address it still knows filled in and
+its saved key offered, so the person gives only the model.
+*/
+#[test]
+fn a_relaunch_with_no_usable_connection_goes_to_the_ai_step() {
+    let read = relaunch_after_the_move("scv1-relaunch-before", |native, credential| {
+        let (_, secrets) =
+            openbot_desktop_lib::vault::split(openbot_env::model_settings(credential, 0));
+        openbot_desktop_lib::saved_intent::persist_model_choice(native, &secrets, credential)
+            .unwrap();
+    });
+    matches_fixture("scv1MovedRelaunchNoAddress.fixture.json", &read);
+
+    // No chooser: the installation is there.
+    assert!(read["installation"].is_object(), "no installation: {read}");
+    assert_eq!(read["localEval"]["connected"], true, "{read}");
+    // No Start by itself, and no saved choice to start on: the AI step.
+    assert!(
+        read["launch"].is_null(),
+        "a launch with no usable connection: {read}"
+    );
+    assert!(read["saved"]["model"].is_null(), "{read}");
+    // What it still knows, filled in.
+    assert_eq!(read["values"]["OPENAI_BASE_URL"], BASE_URL, "{read}");
+    assert_eq!(read["saved"]["modelApiKeys"]["compatible"], true, "{read}");
 }
