@@ -9,7 +9,7 @@ export interface Licence {
   /** trial: a free licence for a limited time, for a company trying an OpenBot it runs itself. paid: any other licence issued to a company. evaluation: the free licence for one person trying OpenBot on their own computer, which they renew themselves. none: there is no licence to tell of. A later OpenBot may add a kind; read one you don't know as paid. */
   kind: string;
   /**
-   * When the licence ends, as the signed licence says. In the past once it has ended. Null when kind is none.
+   * When the licence ends, as the signed licence says. In the past once it has ended. Null when kind is none. On a paid licence this is the end of the key in use, and the plan can run longer: a key is usually issued for 30 days at a time. renewsItself says whether the next one arrives by itself.
    * @nullable
    */
   expiresAt: string | null;
@@ -24,6 +24,8 @@ export interface Licence {
    * @nullable
    */
   warnFrom?: string | null;
+  /** Whether a paid licence is known to be renewing by itself here, so its administrators have nothing to do: this OpenBot is connected for managed updates, was told within the last two hours that its licence stands, and everything a Bot needs to answer takes the renewed key. False whenever any of that is unknown, old or refused, from warnFrom on, once the licence has ended, and on any other kind. A client shows expiresAt as the end of the key in use on every paid licence, and only where this is true, and only until warnFrom, says that nothing is needed. Absent from a server older than this field: read it as false. */
+  renewsItself?: boolean;
   /** Whether this licence requires OpenBot to report to OpenBot by CopilotKit, so none of it can be turned off: check-ins, health, usage and token counts, and a bug report only when a person sends one, with what they wrote and any files they attached. Never conversations or any other file. True on a trial, and once that trial becomes a paid licence, until OpenBot next starts. */
   sharingRequired: boolean;
   /** Whether requestLicenceExtension takes a request here. True on a trial and on a paid licence, before and after it ends. */
