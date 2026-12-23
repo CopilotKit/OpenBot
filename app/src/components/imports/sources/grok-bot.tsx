@@ -42,7 +42,7 @@ Write one JSON document with exactly this shape, then save it as grok-bot-export
          "skills": ["names of skills this routine uses"],
          "trigger_details": "for event triggers: channel, repository, phrase, senders, etc."}
       ],
-      "apps": [{"name": "connected app or MCP server name", "mcp_url": "remote MCP URL if any, else empty"}]
+      "apps": [{"name": "connected service or MCP server name", "mcp_url": "remote MCP URL if any, else empty"}]
     }
   ]
 }
@@ -89,8 +89,8 @@ export function GrokBotSourceSteps() {
         </p>
         <p>Files you made for Hermes, MausBot or Rakazo upload here too.</p>
         <p>
-          Routines arrive turned off. Keys and passwords never come over, so you
-          connect each app again here.
+          Routines arrive turned off. Keys and passwords never come over, so
+          you’ll connect your accounts again here.
         </p>
       </div>
     </div>

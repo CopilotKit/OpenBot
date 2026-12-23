@@ -34,7 +34,7 @@ import { primitive } from "@/lib/primitives";
  * Settings, Notifications, and people who looked for it didn't find it.
  *
  * The primary entries are what a person makes and comes back to. The sidebar groups Skills and
- * Apps under Plugins. The command palette can open either page directly. Settings holds shared
+ * Connectors under Plugins. The command palette can open either page directly. Settings holds shared
  * defaults, and an individual Bot's settings are on its own page
  * (`docs/how-openbot-works.md`).
  */
@@ -53,6 +53,7 @@ export type NavigationItem =
         | "admin"
         | "settings";
       label: string;
+      searchAliases?: readonly string[];
       to:
         | "/chief-of-staff"
         | "/artifacts"
@@ -183,6 +184,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
   {
     id: "connections",
     label: primitive("apps").label,
+    searchAliases: ["apps", "connections"],
     to: "/connections",
     icon: IconPlug,
     section: "primary",

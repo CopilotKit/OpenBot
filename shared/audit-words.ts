@@ -96,40 +96,41 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "agent.question_answered": "Answer a Bot's question",
   "agent.question_dismissed": "Answer a Bot's question",
   "mcp.tools_discovered": "Choose tools for a run",
-  "mcp.call_succeeded": "Use an app",
-  "mcp.call_rejected": "Use an app",
-  "mcp.call_failed": "Use an app",
-  "mcp.callback_refused": "Use an app",
+  "mcp.call_succeeded": "Use a connector",
+  "mcp.call_rejected": "Use a connector",
+  "mcp.call_failed": "Use a connector",
+  "mcp.callback_refused": "Use a connector",
   // A change a Bot admin's test of a routine counted as done without sending it.
-  "mcp.call_simulated": "Try an app in a routine test",
+  "mcp.call_simulated": "Try a connector in a routine test",
   // Said as what it is for: an app's sign-in, set up or read back. Admin hovers for the stored name.
-  "mcp.oauth_client_registered": "Set up an app's sign-in",
-  "mcp.oauth_client_read_failed": "Check an app's sign-in",
+  "mcp.oauth_client_registered": "Set up a connector's sign-in",
+  "mcp.oauth_client_read_failed": "Check a connector's sign-in",
   "mcp.connection_verified": "Check a connection",
   "mcp.account_connected": "Connect an account",
   "mcp.authorization_unreconciled": "Finish connecting an account",
   "mcp.account_disconnected": "Disconnect an account",
   "mcp.authorization_cancelled": "Cancel connecting an account",
   "mcp.cancelled_grant_left_live": "Cancel connecting an account",
-  "mcp.account_mode_changed": "Change whose account an app uses",
+  "mcp.account_mode_changed": "Change whose account a connector uses",
   "shared_use.requested": "Ask to use a shared account",
   "shared_use.approved": "Approve a shared account",
   "shared_use.declined": "Decline a shared account",
   "shared_use.owner_approved": "Approve a shared account",
   "shared_use.owner_withdrawn": "Withdraw a shared account",
-  "app_access.requested": "Ask for an app",
-  "app_access.cancelled": "Cancel a request for an app",
-  "app_access.approved": "Approve a request for an app",
-  "app_access.dismissed": "Dismiss a request for an app",
-  "app_access.superseded": "Close a request for an app nobody needs to answer",
-  "app_access.refused": "Ask for an app",
+  "app_access.requested": "Ask for a connector",
+  "app_access.cancelled": "Cancel a request for a connector",
+  "app_access.approved": "Approve a request for a connector",
+  "app_access.dismissed": "Dismiss a request for a connector",
+  "app_access.superseded":
+    "Close a request for a connector nobody needs to answer",
+  "app_access.refused": "Ask for a connector",
   // A Bot's owner switching an app on or off for their own Bot: nothing is shared with anybody.
-  "app_access.owner_granted": "Give a Bot an app",
-  "app_access.owner_revoked": "Take an app from a Bot",
+  "app_access.owner_granted": "Give a Bot a connector",
+  "app_access.owner_revoked": "Take a connector from a Bot",
   "plugin.grants_translated": "Choose a Bot's actions from a description",
-  "plugin.grants_changed": "Change a Bot's actions in an app",
+  "plugin.grants_changed": "Change a Bot's actions in a connector",
   // Bot admin's levels for an app's actions on one Bot: Allowed, Ask first or Off.
-  "bot.action_levels_changed": "Change what a Bot may do in an app",
+  "bot.action_levels_changed": "Change what a Bot may do in a connector",
   "computer.action_allowed": "Use the computer",
   "computer.action_refused": "Use the computer",
   "computer.action_failed": "Use the computer",
@@ -241,7 +242,8 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "bot_admin.routine_drafted": "Draft a Bot's routine",
   "bot_admin.routine_changed": "Change a Bot's routine",
   "bot_admin.routine_tested": "Test a Bot's routine",
-  "bot_admin.routine_trigger_made": "Start a Bot's routine from an app event",
+  "bot_admin.routine_trigger_made":
+    "Start a Bot's routine from a connector event",
   // A Bot's monthly spend limit, set, changed or removed by an admin.
   "bot.spend_limit_changed": "Change a Bot's spend limit",
   // Bot Admin sharing: a Bot's Share conversations and Share learning, and one person's or team's level.
@@ -428,7 +430,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "memory.declined": "Turn down a memory",
   "memory.updated": "Change a memory",
   "memory.forgotten": "Forget a memory",
-  "memory.imported": "Read memories in from an app",
+  "memory.imported": "Read memories in from a connector",
 };
 
 /**
@@ -483,8 +485,8 @@ export function auditChangeWords(
 }
 
 const CHANGES: Readonly<Record<string, string>> = {
-  mcp_server_added: "Turn on an app",
-  mcp_server_removed: "Turn off an app",
+  mcp_server_added: "Turn on a connector",
+  mcp_server_removed: "Turn off a connector",
   skill_installed: "Save a skill",
   skill_uninstalled: "Delete a skill",
   // A person's folders on their own computer, from Settings > Computer; see host-access/routes.ts.
@@ -583,7 +585,7 @@ export function auditEventWords(eventType: string): string {
     ? (AUDIT_EVENT_WORDS[eventType] as string)
     : humanise(
         eventType
-          .replace(/^mcp\./, "app.")
+          .replace(/^mcp\./, "connector.")
           .replace(/^agent\./, "bot.")
           .replace(/\./g, " "),
       );
@@ -645,9 +647,9 @@ const TYPE_WORDS: Record<string, string> = {
   "computer.action_refused": "Computer actions, blocked",
   "computer.action_failed": "Computer actions, failed",
   "computer.action_stopped": "Computer actions, stopped",
-  "mcp.call_succeeded": "App calls, done",
-  "mcp.call_rejected": "App calls, blocked",
-  "mcp.call_failed": "App calls, failed",
+  "mcp.call_succeeded": "Connector calls, done",
+  "mcp.call_rejected": "Connector calls, blocked",
+  "mcp.call_failed": "Connector calls, failed",
   "computer.windows_left_behind": "Left-behind Windows VM removals, failed",
   "computer.windows_left_behind_removed":
     "Left-behind Windows VM removals, done",

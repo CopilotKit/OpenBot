@@ -361,7 +361,7 @@ test("When something happens offers only the sources the server sends a goal eve
     {
       edition: "team",
       goalEventSources: ["github", "connector"],
-      offered: ["GitHub", "Connected app"],
+      offered: ["GitHub", "Connector"],
     },
   ] as const;
   for (const { edition, goalEventSources, offered } of cases) {

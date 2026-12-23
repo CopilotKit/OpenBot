@@ -620,11 +620,11 @@ function AppConnectionPage({
 
   const back = backToList
     ? {
-        label: "Your apps to reconnect",
+        label: "Connectors to reconnect",
         linkProps: { to: "/reconnect" as const },
       }
     : {
-        label: "Apps",
+        label: "Connectors",
         linkProps: { to: "/connections" as const },
       };
 
@@ -668,7 +668,7 @@ function AppConnectionPage({
         <p className="mt-12 text-destructive text-sm" role="alert">
           {loadFailure(
             [plugins.error, catalogue.error, setup.error],
-            "Couldn't load this app. Try again in a moment, or ask an admin if it keeps happening.",
+            "Couldn't load this connector. Try again in a moment, or ask an admin if it keeps happening.",
           )}
         </p>
       </PageShell>
@@ -779,7 +779,7 @@ function AppConnectionPage({
     return (
       <PageShell
         backButton={back}
-        description="You don't connect this app yourself."
+        description="This connector is managed for your organization."
         title={server.title}
       >
         <PageEmpty icon={IconUsers} title="Shared account only">
@@ -949,16 +949,16 @@ function AppConnectionPage({
     return (
       <PageShell
         backButton={back}
-        description="You don't connect this app yourself."
+        description="This connector is managed for your organization."
         title={app?.title ?? key}
       >
         <PageEmpty
           icon={app ? IconUsers : IconAppsOff}
-          title={app ? "Shared account" : "App not found"}
+          title={app ? "Shared account" : "Connector not found"}
         >
           {app
-            ? "Bots use one shared account for this app, the same for everybody."
-            : "OpenBot has no app by that name."}
+            ? "Bots use one shared account for this connector."
+            : "OpenBot has no connector by that name."}
         </PageEmpty>
         {switchSection}
       </PageShell>
@@ -999,7 +999,7 @@ function AppConnectionPage({
                         admins,
                       )
                     : withdrawn
-                      ? `Your ${app.title} connection needs reconnecting.`
+                      ? `Your ${app.title} account needs reconnecting.`
                       : connection
                         ? "Bots you allow use this as you, and see only what you can see."
                         : disconnect.data?.revocationRequested === false

@@ -244,9 +244,9 @@ test("a description fills the rules, shows their reading and check, replays them
     ),
   ).toBeTruthy();
   // The rows, as fields that stay editable.
-  expect((view.getByLabelText("Tool or app") as HTMLInputElement).value).toBe(
-    "composio-salesforce/SALESFORCE_UPDATE_OPPORTUNITY*",
-  );
+  expect(
+    (view.getByLabelText("Tool or connector") as HTMLInputElement).value,
+  ).toBe("composio-salesforce/SALESFORCE_UPDATE_OPPORTUNITY*");
   // Replayed as soon as they rest, and the asks a person denied are counted.
   expect(
     await view.findByText(
@@ -285,7 +285,7 @@ test("an edit after the rules were written is called out, checked as it stands, 
   expect(view.queryByText(/You've changed the rules/)).toBeNull();
 
   const user = userEvent.setup({ document: view.container.ownerDocument });
-  const tool = view.getByLabelText("Tool or app") as HTMLInputElement;
+  const tool = view.getByLabelText("Tool or connector") as HTMLInputElement;
   await user.clear(tool);
   await user.type(tool, "mcp/salesforce/*");
 

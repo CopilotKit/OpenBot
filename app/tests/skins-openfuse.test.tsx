@@ -750,16 +750,16 @@ describe("the frame", () => {
     expect(
       tabs.getByRole("link", { name: "Routines" }).getAttribute("aria-current"),
     ).toBe("page");
-    expect(tabs.getByRole("link", { name: "Apps" }).getAttribute("href")).toBe(
-      "/connections",
-    );
+    expect(
+      tabs.getByRole("link", { name: "Connectors" }).getAttribute("href"),
+    ).toBe("/connections");
   });
 
   test.each([
     ["/s/activity", "Activity"],
     ["/s/ideas", "Ideas"],
     ["/s/goals", "Routines"],
-    ["/connections", "Apps"],
+    ["/connections", "Connectors"],
     ["/channel/c-fuse", "Chat"],
     ["/routines", null],
     ["/settings/approvals", null],

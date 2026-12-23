@@ -53,7 +53,7 @@ import { declares, undeclaredElsewhere } from "@/lib/skills/form";
  * so the dialog changes the form's value and nothing else.
  */
 
-/** One group of choices: an app, web research, or refs no app here offers. */
+/** One group of choices: an app, web research, or refs no connector here offers. */
 type ToolGroup = {
   key: string;
   title: string;
@@ -69,7 +69,7 @@ type ToolGroup = {
     /** Whether the dialog's search finds it. */
     matches: (typed: string) => boolean;
   }[];
-  /** Refs no app here offers: shown so they can be removed, never offered for adding. */
+  /** Refs no connector here offers: shown so they can be removed, never offered for adding. */
   unavailable?: boolean;
 };
 
@@ -79,7 +79,7 @@ export function toolTitle(name: string): string {
   return words ? words[0]?.toUpperCase() + words.slice(1) : name;
 }
 
-/** A ref no app here offers, `acme-crm/find_contact`, by its tool: "Find contact". */
+/** A ref no connector here offers, `acme-crm/find_contact`, by its tool: "Find contact". */
 function elsewhereName(ref: string): string {
   const split = ref.indexOf("/");
   return split === -1
@@ -87,7 +87,7 @@ function elsewhereName(ref: string): string {
     : toolName(ref.slice(0, split), ref.slice(split + 1));
 }
 
-/** The app a ref no app here offers names, `acme-crm/find_contact`, as "Acme crm". */
+/** The app a ref no connector here offers names, `acme-crm/find_contact`, as "Acme crm". */
 function elsewhereApp(ref: string): string {
   const split = ref.indexOf("/");
   return toolTitle(split === -1 ? ref : ref.slice(0, split));
@@ -184,7 +184,7 @@ export function SkillTools({
       tools: RESEARCH_ROLES.map((role) => ({
         ref: role.ref,
         title: role.label,
-        description: "Uses whichever research app the Bot has.",
+        description: "Uses whichever research connector the Bot can use.",
         writes: false,
         matches: (typed: string) =>
           role.label.toLowerCase().includes(typed.toLowerCase()),
@@ -201,7 +201,7 @@ export function SkillTools({
               ref,
               // Named from the ref, as the skill's own page names it: "Find contact", from Acme crm.
               title: elsewhereName(ref),
-              description: `${elsewhereApp(ref)}: no app here offers this.`,
+              description: `${elsewhereApp(ref)}: no connector here offers this.`,
               writes: false,
               matches: (typed: string) =>
                 ref.toLowerCase().includes(typed.toLowerCase()),
@@ -242,7 +242,7 @@ export function SkillTools({
                   <ItemTitle>{group.title}</ItemTitle>
                   <ItemDescription>
                     {group.unavailable
-                      ? "This skill asks for these, but no app here offers them."
+                      ? "This skill asks for these, but no connector here offers them."
                       : count > 0
                         ? group.tools
                             .filter((tool) => held.has(tool.ref))
@@ -279,8 +279,8 @@ export function SkillTools({
               <DialogDescription>
                 {current.unavailable
                   ? appsOpen
-                    ? "These do nothing until the app is added. Untick one to remove it from the skill."
-                    : "These do nothing until an admin adds the app. Untick one to remove it from the skill."
+                    ? "These do nothing until the connector is added. Untick one to remove it from the skill."
+                    : "These do nothing until an admin adds the connector. Untick one to remove it from the skill."
                   : "Using this skill loads the tools you tick for that reply."}
               </DialogDescription>
             </DialogHeader>

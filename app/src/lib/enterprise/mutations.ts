@@ -318,7 +318,7 @@ export function setAppsLockedDownMutationOptions(queryClient: QueryClient) {
         organizationId(),
         variables,
         { "Idempotency-Key": idempotencyKey() },
-        { fallback: "Couldn't change how apps are given. Try again." },
+        { fallback: "Couldn't change how connectors are given. Try again." },
       ),
     /*
      * What every Bot may use moves with it: each app's page and Bots, and a Bot's own app list, are

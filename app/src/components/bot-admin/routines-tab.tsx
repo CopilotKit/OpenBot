@@ -27,7 +27,7 @@ export function BotAdminRoutinesTab({ agent }: { agent: AgentProfile }) {
         </div>
       </PageSection>
       <PageSection
-        description="It watches the apps you connected and tells you when something needs you."
+        description="It watches activity from your connected accounts and tells you when something needs you."
         title="Proactivity"
       >
         <ProactivityTab agent={agent} />

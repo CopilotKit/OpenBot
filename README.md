@@ -391,10 +391,10 @@ A Bot is any endpoint speaking [AG-UI](https://github.com/ag-ui-protocol/ag-ui),
 
 ## Main surfaces
 
-A Bot has eight things, always listed in this order: Conversations, Routines, Memory, Skills, Apps,
+A Bot has eight things, always listed in this order: Conversations, Routines, Memory, Skills, Connectors,
 Computer, Approvals and Activity. [How OpenBot works](docs/how-openbot-works.md) explains each one.
 Each is set in at most three places: for one Bot on its page, for every Bot in the main menu
-(Routines, Memory, Skills, Apps) or Settings (the rest), and, in the team edition, for
+(Routines, Memory, Skills, Connectors) or Settings (the rest), and, in the team edition, for
 everyone in Admin.
 
 | | One Bot | Every Bot | Everyone (Admin) |
@@ -403,7 +403,7 @@ everyone in Admin.
 | Routines | `/bots/:id/routines` | `/routines` | `/admin/proactive` (Proactivity) |
 | Memory | `/bots/:id/memory` | `/memory` | |
 | Skills | `/bots/:id/skills` | `/skills` | `/admin/skills`, `/admin/learning` |
-| Apps | `/bots/:id/apps` | `/connections` | `/admin/plugins`, `/admin/components`, `/admin/playground` |
+| Connectors | `/bots/:id/apps` | `/connections` | `/admin/plugins`, `/admin/components`, `/admin/playground` |
 | Computer | `/bots/:id/computer` | `/settings/computer` | `/admin/computers` |
 | Approvals | `/bots/:id/approvals` | `/settings/approvals` | `/admin/approvals`, `/admin/boundaries`, `/admin/what-if` |
 | Activity | `/bots/:id/activity` | `/settings/activity` (personal edition) | `/admin/audit` |

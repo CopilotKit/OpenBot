@@ -32,6 +32,12 @@ export type LiveHandlers = {
   onCaughtUp(runId: string | null): void;
   /** The gateway says no run is in progress in the thread (`stream_idle`), as after a run ends. */
   onIdle?(): void;
+  /**
+   * The conversation's last run failed, and this is what the conversation said when it did. The messages hold no
+   * failure, and a run that ended before the socket joined isn't drawn, so a conversation opened again said nothing of
+   * a run its provider refused. Never called once the person has sent again or another run has started.
+   */
+  onLastRunFailed?(runId: string, message: string): void;
 };
 
 /** The socket answered nothing for this long: it is dead, and opened again. The gateway's own timeout. */
@@ -99,6 +105,8 @@ export type LiveDeps = {
   /** The conversation's join token (createConversationJoinToken); a refusal carries the HTTP status as `status`, and
    * the API's problem code as `code` when the server gave one. */
   joinToken(conversationId: string): Promise<ConversationJoinToken>;
+  /** Why a run failed, as the conversation said it when it did, or null when the server doesn't say. */
+  whyFailed?(conversationId: string, runId: string): Promise<string | null>;
   /** Opens a socket with headers on the upgrade, as React Native's WebSocket does: how the access token reaches it. */
   open(url: string, headers: Record<string, string>): LiveSocket;
   accessToken(): Promise<string | null>;
@@ -147,6 +155,21 @@ export function watchConversation(
   let beat: ReturnType<typeof setInterval> | undefined;
   let ref = 0;
   const joinSoon = deps.joinSoonMs ?? JOIN_SOON_MS;
+  // Counts what puts an old failure away: a run that starts, and a message sent.
+  let turns = 0;
+  // The runs already asked about: a socket opened again asks nothing more of them.
+  const explained = new Set<string>();
+  const explain = async ({ runId, lastRun }: ConversationJoinToken) => {
+    if (runId || lastRun?.outcome !== "failed" || explained.has(lastRun.id))
+      return;
+    explained.add(lastRun.id);
+    const at = turns;
+    const said = await deps
+      .whyFailed?.(conversationId, lastRun.id)
+      .catch(() => null);
+    if (said && !stopped && at === turns)
+      handlers.onLastRunFailed?.(lastRun.id, said);
+  };
   // How many times a "nothing to join yet" has been asked through since a message was sent: none until one is.
   let soon = joinSoon.length;
 
@@ -199,6 +222,7 @@ export function watchConversation(
       later();
       return;
     }
+    if (!stopped) void explain(token);
     // Stopped, opened again, or sent to the background on the way: a socket opened now would be left open behind it.
     if (stopped || socket || !deps.inFront()) return;
     const { url, ours } = socketAddress(token, deps.server);
@@ -249,6 +273,7 @@ export function watchConversation(
           drawn.add(id);
           lastSeen = id;
         }
+        if (live.type === "RUN_STARTED" && !replaying) turns += 1;
         handlers.onEvent(live, replaying);
         return;
       }
@@ -286,6 +311,7 @@ export function watchConversation(
       close();
     },
     reconnect() {
+      turns += 1;
       if (!socket) {
         tries = 0;
         soon = 0;
