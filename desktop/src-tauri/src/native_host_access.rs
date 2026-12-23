@@ -522,9 +522,11 @@ fn after_cancel(answer: Option<Value>, elapsed: Duration, limit: usize) -> HostA
     match answer {
         // The agent answers `canceled` only when the script had not started ("canceled before
         // start"); a started one answers with its result.
-        Some(answer) if answer["type"] == "error" && answer["code"] == "canceled" => Err(
-            HostAccessError::Runtime(format!("{NOT_STARTED}, so it was canceled and nothing ran.")),
-        ),
+        Some(answer) if answer["type"] == "error" && answer["code"] == "canceled" => {
+            Err(HostAccessError::Runtime(format!(
+                "{NOT_STARTED}, so it was canceled and nothing ran."
+            )))
+        }
         Some(answer) => ran_from(&answer, elapsed, limit),
         None => Err(HostAccessError::Runtime(format!(
             "{TIMED_OUT}, and {NOT_CONFIRMED}."

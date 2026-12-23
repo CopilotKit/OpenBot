@@ -1788,7 +1788,11 @@ fn an_update_check_is_not_skipped_by_starts_brief_lock_probe() {
     // Start's probe, as `cached` takes it: the same lock file, held for a moment. Held here a
     // little longer than a real probe, so the check is sure to reach its lock inside it.
     let probe = open_private(&fixture.store.directory.join(REFRESH_LOCK), true)
-        .and_then(|lock| lock.try_lock().map(|()| lock).map_err(std::io::Error::other))
+        .and_then(|lock| {
+            lock.try_lock()
+                .map(|()| lock)
+                .map_err(std::io::Error::other)
+        })
         .unwrap();
     let probe_ends = std::thread::spawn(move || {
         // exact-wait: a moment, as Start's probe

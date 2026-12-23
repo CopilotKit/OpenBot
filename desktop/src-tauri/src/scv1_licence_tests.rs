@@ -120,7 +120,12 @@ fn a_licence_that_cannot_carry_never_stops_the_move_or_replaces_scv2s() {
     fs::create_dir_all(&home).unwrap();
     let mut child = std::process::Command::new(std::env::current_exe().unwrap());
     child
-        .args(["the_carry_in_its_own_home", "--ignored", "--nocapture", "--test-threads=1"])
+        .args([
+            "the_carry_in_its_own_home",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
         .env("HOME", &home)
         .env(CARRY_HOME, &home)
         .env("OPENBOT_OPERATOR_BUN", &bun);
@@ -166,7 +171,10 @@ fn the_carry_in_its_own_home() {
         eprintln!("skipped: runs only in the process its parent test starts");
         return;
     };
-    assert_eq!(std::env::var_os("HOME"), Some(home.clone().into_os_string()));
+    assert_eq!(
+        std::env::var_os("HOME"),
+        Some(home.clone().into_os_string())
+    );
     let bun = bun().unwrap();
     let helper = home.join("helper.mjs");
     fs::write(
