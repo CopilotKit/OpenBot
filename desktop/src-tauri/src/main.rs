@@ -4447,13 +4447,59 @@ fn app_update_status<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> app_update
     // An offer closed before comes back once the company's OpenBot moves past this app.
     follow_company_release(app);
     let config = app.path().app_config_dir().ok();
-    app_update::status(
+    let mut status = app_update::status(
         &app.state::<Shell>().app_update,
         &app.package_info().version,
         config.as_deref(),
         app_update_feed(app).is_some(),
         this_app_place(app).needs_move(),
-    )
+    );
+    status.restart_to_update = native_restart_to_update(app);
+    status
+}
+
+/**
+Whether the OpenBot running here would apply a ready update on Restart (`native_update_to_apply`):
+the banner then offers Restart to update. A native update downloads beside the running one and is
+switched to by the next Start, so until now it waited, unsaid, for a Restart nobody was asked for.
+Never waits on a Start or a Stop that holds the native backend: the banner asks again in a minute.
+*/
+fn native_restart_to_update<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    {
+        let shell = app.state::<Shell>();
+        if !matches!(shell.local(), local_openbot::LocalOpenBot::Native { .. }) {
+            return false;
+        }
+        let running = shell
+            .native_intelligence
+            .try_lock()
+            .ok()
+            .and_then(|intelligence| intelligence.as_ref()?.openbot_connection())
+            .is_some();
+        // On a thread of its own: the parts store holds a blocking HTTP client, whose runtime must
+        // not be dropped on the async runtime the page's command runs on.
+        running
+            && native_host(app).ok().flatten().is_some_and(|host| {
+                std::thread::scope(|scope| {
+                    scope
+                        .spawn(|| native_lifecycle::update_waiting(host))
+                        .join()
+                        .unwrap_or(false)
+                })
+            })
+    }
+    #[cfg(not(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )))]
+    {
+        let _ = app;
+        false
+    }
 }
 
 /// Close the offer on `version` until a newer one comes out.

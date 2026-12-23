@@ -85,6 +85,12 @@ export type DesktopAppUpdate = {
    * dialog: it is open from its disk image. Absent from a desktop app older than the field.
    */
   movesFirst?: boolean;
+  /**
+   * True when the OpenBot running here has an update downloaded and ready, which its Restart
+   * applies (Self-Contained downloads its own updates in the background). Absent from a desktop
+   * app older than the field, and never true on one that runs OpenBot in containers.
+   */
+  restartToUpdate?: boolean;
 };
 
 /**

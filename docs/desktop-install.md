@@ -190,8 +190,10 @@ engine](using-openbot.md#set-up-openbot-desktop-with-no-container-engine).
   download belongs to Start. After that, it downloads a newer image beside the running Computer,
   and the next Start uses it. A newer backend runtime is downloaded the same way.
 - **Restart applies a ready update.** When a newer runtime or Computer image is ready (Desktop's
-  log says "Restart to update OpenBot"; the app shows no notice of it yet), **Restart** (Settings
-  → Computer, the Status window) stops OpenBot and starts it again, so Start switches to the new
+  log says "Restart to update OpenBot"), the bar at the top of OpenBot says "An OpenBot update is
+  ready." with **Restart to update** (`restartToUpdate` in the update offer,
+  `native_restart_to_update` in `main.rs`). That button, like **Restart** (Settings → Computer,
+  the Status window), stops OpenBot and starts it again, so Start switches to the new
   part, with its checks and its rollback. Its data stays; PostgreSQL itself stops and starts
   again, and a new runtime may migrate it, so this Restart takes longer than a plain one. With no
   update ready, Restart starts only the OpenBot server again (`restart_openbot_now` in
