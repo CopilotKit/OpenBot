@@ -769,8 +769,10 @@ impl LocalOpenBot {
                         base_url,
                         token,
                         crate::native_host_access::ComputerGuest::isolation(ports),
-                        // As Regular: the installation itself is never a folder a Bot can be given.
-                        vec![root.clone()],
+                        // As Regular: the installation itself is never a folder a Bot can be
+                        // given, nor are the native app's own folders beside it: the data folder
+                        // (the downloaded parts, the Computer's run folders) and the logs.
+                        native_own_folders(root),
                     )
                     // The token goes only to the server Desktop started.
                     .verified_by(peer),
@@ -779,6 +781,27 @@ impl LocalOpenBot {
             LocalOpenBot::None => Err(Problem::plain(NOT_RUNNING)),
         }
     }
+}
+
+/// The folders of the native installation at `root` that no Bot may be given: the installation,
+/// its logs, and this computer's whole native data and log folders.
+#[cfg_attr(
+    not(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )),
+    allow(dead_code)
+)]
+fn native_own_folders(root: &Path) -> Vec<PathBuf> {
+    let mut folders = vec![
+        root.to_path_buf(),
+        openbot_desktop_lib::native_dirs::logs_for(root),
+    ];
+    if let Some(layout) = openbot_desktop_lib::native_dirs::current() {
+        folders.push(layout.data.path());
+        folders.push(layout.logs);
+    }
+    folders
 }
 
 /// Start local folder access for the OpenBot running here, answering with `approval`'s dialogs,

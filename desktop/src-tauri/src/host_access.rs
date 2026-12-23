@@ -2840,6 +2840,8 @@ fn forbidden_paths_with_home(configured: &[PathBuf], home: Option<&Path>) -> For
             "Library/Application Support/BraveSoftware",
             "Library/Application Support/Firefox",
             "Library/Keychains",
+            // The native app's logs (macOS) and its data, parts and logs (Windows).
+            "Library/Logs/OpenBot",
             "AppData/Roaming/OpenBot",
             // Native Self-Contained's data (`native_dirs`): installation, parts, engine images.
             "AppData/Local/OpenBot",
@@ -3778,6 +3780,9 @@ mod tests {
             ".claude",
             ".codex",
             "AppData/Roaming/GitHub CLI",
+            // The native app's own folders: Windows data, parts and logs; macOS logs.
+            "AppData/Local/OpenBot",
+            "Library/Logs/OpenBot",
         ] {
             let directory = home.join(relative);
             let child = directory.join("nested");
