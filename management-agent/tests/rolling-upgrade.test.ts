@@ -19,6 +19,12 @@
  * server with none; scaled to zero, every pod goes. helm-controller, asked to reconcile the pinned
  * chart, applies the release (the server's image and identity, and its replicas as the chart
  * declares them) and reports Ready. The backup Job completes once created.
+ *
+ * AND ONE THAT STOPPED, THEN FINISHED WITHOUT THE AGENT, is recorded as accepted by itself, so that the
+ * upgrade after it goes through. helm-controller fails as v1.7.1 does with no retries
+ * (internal/reconcile/upgrade.go, atomic_release.go): a render that fails stores no Helm release, so it
+ * tries again by itself; an upgrade that was applied and then not waited out stores a failed one, and it
+ * tries no more until it is asked to reset.
  */
 import {
   afterAll,
@@ -60,6 +66,7 @@ const SERVER_LABELS = {
 const REPLICAS = 3;
 const FROM_CHART = `sha256:${"1".repeat(64)}`;
 const TO_CHART = `sha256:${"2".repeat(64)}`;
+const AFTER_CHART = `sha256:${"3".repeat(64)}`;
 
 /** v1.2.0 as published: no downtime, `rollbackCompatible: false`, recovery by restoring a backup. */
 const FROM = JSON.stringify(published);
@@ -73,6 +80,18 @@ function next(requiresDowntime: boolean) {
   manifest.compatibility.database.from = [published.compatibility.database.to];
   manifest.compatibility.database.to = "0188_audit_events_redacted_index";
   manifest.artifacts.images.openbot.reference = `ghcr.io/copilotkit/openbot@sha256:${"9".repeat(64)}`;
+  return manifest;
+}
+/** The release after that one, which upgrades from it alone. */
+function afterNext() {
+  const manifest = next(false);
+  manifest.version = "v1.2.2";
+  manifest.source.commit = "7".repeat(40);
+  manifest.upgrade.fromVersions = ["v1.2.1"];
+  manifest.compatibility.database.from = [
+    manifest.compatibility.database.to as never,
+  ];
+  manifest.artifacts.images.openbot.reference = `ghcr.io/copilotkit/openbot@sha256:${"a".repeat(64)}`;
   return manifest;
 }
 
@@ -300,45 +319,105 @@ async function cluster(candidate: ReturnType<typeof next>) {
     },
   });
 
-  /** helm-controller: the pinned chart's release goes on, as the chart declares it. */
-  const helm = (release: KubeObject, token: string) => {
-    const digest = api.object("OCIRepository", SYSTEM, "openbot")?.spec.ref
-      ?.digest;
-    if (digest === TO_CHART) {
-      seen.order.push("release");
-      const deployment = api.object("Deployment", PRODUCT, "openbot-server");
-      if (!deployment) throw new Error("no server Deployment");
-      const [repository = "", imageDigest = ""] =
-        candidate.artifacts.images.openbot.reference.split("@");
-      deployment.spec.replicas = REPLICAS;
-      deployment.spec.template.metadata.annotations = promotionValues(
-        parseReleaseManifest(structuredClone(candidate)),
-        { repository, tag: candidate.version, digest: imageDigest },
-      ).server.podAnnotations;
-      deployment.spec.template.spec.containers = [
-        {
-          name: "server",
-          image: `${repository}:${candidate.version}@${imageDigest}`,
-        },
-      ];
+  const charts = new Map<string, ReturnType<typeof next>>([
+    [TO_CHART, candidate],
+    [AFTER_CHART, afterNext()],
+  ]);
+  /** What helm-controller meets, and what it holds of its last attempt. */
+  const flux = {
+    /** The chart's render fails: nothing is applied and nothing stored. */
+    refuses: false,
+    /** Applied, and the servers come up only after Helm gave up waiting: a failed release is stored. */
+    givesUp: false,
+    stored: null as { digest: string; status: string } | null,
+    upgradeFailures: 0,
+    /** Helm upgrades run. */
+    attempts: 0,
+  };
+  /** The pinned chart's release goes on, as the chart declares it. */
+  const apply = (manifest: ReturnType<typeof next>) => {
+    seen.order.push("release");
+    const deployment = api.object("Deployment", PRODUCT, "openbot-server");
+    if (!deployment) throw new Error("no server Deployment");
+    const [repository = "", imageDigest = ""] =
+      manifest.artifacts.images.openbot.reference.split("@");
+    const template = JSON.stringify(deployment.spec.template);
+    deployment.spec.replicas = REPLICAS;
+    deployment.spec.template.metadata.annotations = promotionValues(
+      parseReleaseManifest(structuredClone(manifest)),
+      { repository, tag: manifest.version, digest: imageDigest },
+    ).server.podAnnotations;
+    deployment.spec.template.spec.containers = [
+      {
+        name: "server",
+        image: `${repository}:${manifest.version}@${imageDigest}`,
+      },
+    ];
+    if (JSON.stringify(deployment.spec.template) !== template)
       deployment.metadata.generation =
         (deployment.metadata.generation ?? 1) + 1;
-      seen.replicas.push(REPLICAS);
-      rollOut(deployment);
-    }
-    release.status = {
-      observedGeneration: release.metadata.generation,
-      lastHandledReconcileAt: token,
-      lastAttemptedRevisionDigest: digest,
-      conditions: [
-        {
-          type: "Ready",
-          status: "True",
-          reason: "UpgradeSucceeded",
-          message: "Helm upgrade succeeded",
-        },
-      ],
+    seen.replicas.push(REPLICAS);
+    rollOut(deployment);
+  };
+  /** One reconcile by helm-controller, asked for with `token` or its own. */
+  const helm = (release: KubeObject, token?: string, reset?: string) => {
+    const digest: string | undefined = api.object(
+      "OCIRepository",
+      SYSTEM,
+      "openbot",
+    )?.spec.ref?.digest;
+    const manifest = charts.get(digest ?? "");
+    const say = (status: string, reason: string, message: string) => {
+      release.status = {
+        ...release.status,
+        observedGeneration: release.metadata.generation,
+        ...(token ? { lastHandledReconcileAt: token } : {}),
+        lastAttemptedRevisionDigest: digest,
+        upgradeFailures: flux.upgradeFailures,
+        history: flux.stored
+          ? [{ status: flux.stored.status, ociDigest: flux.stored.digest }]
+          : [],
+        conditions: [{ type: "Ready", status, reason, message }],
+      };
     };
+    // Another chart, or a reset asked for, and the failures counted before no longer count.
+    if (reset || release.status?.lastAttemptedRevisionDigest !== digest)
+      flux.upgradeFailures = 0;
+    if (flux.stored?.digest === digest && flux.stored?.status === "deployed")
+      return say("True", "UpgradeSucceeded", "Helm upgrade succeeded");
+    if (flux.upgradeFailures > 0)
+      return say(
+        "False",
+        "UpgradeFailed",
+        "Helm upgrade failed: context deadline exceeded",
+      );
+    flux.attempts++;
+    if (manifest && flux.refuses)
+      return say(
+        "False",
+        "UpgradeFailed",
+        "Helm upgrade failed: execution error at (openbot/templates/validation.yaml): upgrade the openbot-agent release first",
+      );
+    if (manifest) apply(manifest);
+    const failed = manifest !== undefined && flux.givesUp;
+    if (failed) flux.upgradeFailures++;
+    flux.stored = {
+      digest: digest ?? "",
+      status: failed ? "failed" : "deployed",
+    };
+    return failed
+      ? say(
+          "False",
+          "UpgradeFailed",
+          "Helm upgrade failed: context deadline exceeded",
+        )
+      : say("True", "UpgradeSucceeded", "Helm upgrade succeeded");
+  };
+  /** helm-controller's own next look at the release, with nobody asking. */
+  const fluxLooksAgain = () => {
+    const release = api.object("HelmRelease", SYSTEM, "openbot");
+    if (!release) throw new Error("no HelmRelease");
+    helm(release);
   };
 
   api.onWrite = (object) => {
@@ -358,30 +437,44 @@ async function cluster(candidate: ReturnType<typeof next>) {
       const token =
         object.metadata.annotations?.["reconcile.fluxcd.io/requestedAt"];
       if (token && object.status?.lastHandledReconcileAt !== token)
-        helm(object, token);
+        helm(
+          object,
+          token,
+          object.metadata.annotations?.["reconcile.fluxcd.io/resetAt"] === token
+            ? token
+            : undefined,
+        );
     }
   };
-  return { api, kube: new Kube(api.kubeConfig()), seen };
+  return { api, kube: new Kube(api.kubeConfig()), seen, flux, fluxLooksAgain };
 }
 
-async function upgradeTo(candidate: ReturnType<typeof next>) {
-  const c = await cluster(candidate);
+/** `candidate` as the management service names it, on chart `digest`. */
+async function named(candidate: ReturnType<typeof next>, digest: string) {
   const manifest = JSON.stringify(candidate);
-  fleet.desired = {
+  return {
     version: candidate.version,
     releaseManifestSha256: await releaseManifestDigest(manifest),
     releaseManifest: manifest,
     charts: {
-      openbot: {
-        ref: "oci://registry.example.test/charts/openbot",
-        digest: TO_CHART,
-      },
+      openbot: { ref: "oci://registry.example.test/charts/openbot", digest },
       bundle: {
         ref: "oci://registry.example.test/charts/openbot-bundle",
-        digest: TO_CHART,
+        digest,
       },
     },
   };
+}
+/** What the agent keeps, as it stands. */
+function kept(api: FakeKubeApi) {
+  const data = api.object("ConfigMap", SYSTEM, "openbot-agent-state")?.data;
+  return {
+    journal: JSON.parse(data?.["journal.json"] ?? "null"),
+    state: JSON.parse(data?.["state.json"] ?? "{}"),
+  };
+}
+/** An agent on that cluster; `checksIn` is one heartbeat and whatever it starts, to its end. */
+function agentOn(c: Awaited<ReturnType<typeof cluster>>) {
   const ready = agent();
   const logs: { message: string; fields?: Record<string, unknown> }[] = [];
   const management = new ManagementAgent(
@@ -390,14 +483,26 @@ async function upgradeTo(candidate: ReturnType<typeof next>) {
     new ManagementClient(url, ready.credentials),
     (message, fields) => logs.push({ message, fields }),
   );
-  await management.tick();
-  await management.settle();
+  return {
+    logs,
+    checksIn: async () => {
+      await management.tick();
+      await management.settle();
+    },
+  };
+}
+
+async function upgradeTo(candidate: ReturnType<typeof next>) {
+  const c = await cluster(candidate);
+  fleet.desired = await named(candidate, TO_CHART);
+  const { logs, checksIn } = agentOn(c);
+  await checksIn();
   fleet.desired = null;
-  const state = c.api.object("ConfigMap", SYSTEM, "openbot-agent-state")?.data;
+  const { journal, state } = kept(c.api);
   return {
     ...c,
-    journal: JSON.parse(state?.["journal.json"] ?? "{}"),
-    accepted: JSON.parse(state?.["state.json"] ?? "{}").accepted,
+    journal: journal ?? {},
+    accepted: state.accepted,
     phases: logs
       .filter((entry) => entry.message === "promotion")
       .map((entry) => entry.fields?.phase),
@@ -452,6 +557,214 @@ describe("an upgrade whose release migrates the database", () => {
       );
       expect(server?.spec.replicas).toBe(REPLICAS);
       expect(serverPods(upgrade.api)).toHaveLength(REPLICAS);
+    },
+    TEST_TIMEOUT_MS,
+  );
+});
+
+describe("an upgrade that stopped and then finished without the agent", () => {
+  afterEach(() => {
+    fleet.desired = null;
+    fleet.signedDesired = undefined;
+    fleet.paused = false;
+  });
+
+  /** v1.2.1's chart refused at render, then taken by Flux's own next try: running, Ready, not recorded. */
+  async function finishedByFlux() {
+    const candidate = next(false);
+    const c = await cluster(candidate);
+    fleet.desired = await named(candidate, TO_CHART);
+    c.flux.refuses = true;
+    await agentOn(c).checksIn();
+    expect(kept(c.api).journal.phase).toBe("recovery-required");
+    expect(c.flux.stored).toBeNull();
+    c.flux.refuses = false;
+    c.fluxLooksAgain();
+    expect(
+      c.api.object("HelmRelease", SYSTEM, "openbot")?.status.conditions[0]
+        .status,
+    ).toBe("True");
+    return c;
+  }
+  const status = () => fleet.heartbeats.at(-1)?.upgrade;
+
+  for (const cleared of [false, true])
+    test(
+      `is recorded as accepted after two healthy check-ins, and the next upgrade goes through${cleared ? ", where a person had removed journal.json" : ""}`,
+      async () => {
+        const c = await finishedByFlux();
+        const backup = kept(c.api).journal.backupReference;
+        if (cleared)
+          delete c.api.object("ConfigMap", SYSTEM, "openbot-agent-state")?.data[
+            "journal.json"
+          ];
+        // The agent's own release upgraded: a new agent. All it writes meanwhile is its own record.
+        const { checksIn, logs } = agentOn(c);
+        const written: string[] = [];
+        c.api.intercept = (request) => {
+          if (!["get", "list", "watch"].includes(request.verb))
+            written.push(`${request.kind}/${request.name}`);
+          return undefined;
+        };
+        await checksIn();
+        expect(kept(c.api).state.accepted.version).toBe("v1.2.0");
+        await checksIn();
+        const { state, journal } = kept(c.api);
+        expect(state.accepted.version).toBe("v1.2.1");
+        // As any accepted upgrade leaves it.
+        expect(state.previous.version).toBe("v1.2.0");
+        expect(state.rolledBackFrom).toBeNull();
+        expect(journal.phase).toBe("accepted");
+        expect(journal.backupReference).toBe(cleared ? "none" : backup);
+        expect([...new Set(written)]).toEqual([
+          "ConfigMap/openbot-agent-state",
+        ]);
+        // And told apart from one: in the log, and in what the console shows.
+        expect(logs.map((entry) => entry.message)).toContain(
+          "recorded a release that was already running as accepted",
+        );
+        await checksIn();
+        expect(status()?.state).toBe("idle");
+        expect(status()?.journal).toContain(
+          "v1.2.1 was already running and healthy, so the agent recorded it as accepted",
+        );
+
+        fleet.desired = await named(afterNext(), AFTER_CHART);
+        await checksIn();
+        expect(kept(c.api).state.accepted.version).toBe("v1.2.2");
+        expect(kept(c.api).state.previous.version).toBe("v1.2.1");
+        expect(kept(c.api).journal.phase).toBe("accepted");
+      },
+      TEST_TIMEOUT_MS,
+    );
+
+  type Cluster = Awaited<ReturnType<typeof finishedByFlux>>;
+  const server = (c: Cluster) => {
+    const deployment = c.api.object("Deployment", PRODUCT, "openbot-server");
+    if (!deployment) throw new Error("no server Deployment");
+    return deployment;
+  };
+  const changeState = (c: Cluster, change: Record<string, unknown>) => {
+    const data = c.api.object("ConfigMap", SYSTEM, "openbot-agent-state")?.data;
+    data["state.json"] = JSON.stringify({
+      ...JSON.parse(data["state.json"]),
+      ...change,
+    });
+  };
+  const NOT_TAKEN: {
+    what: string;
+    make: (c: Cluster) => unknown;
+    says?: string;
+  }[] = [
+    {
+      what: "another image digest",
+      make: (c) => {
+        server(c).spec.template.spec.containers[0].image =
+          `ghcr.io/copilotkit/openbot:v1.2.1@sha256:${"b".repeat(64)}`;
+      },
+      says: "Server Deployment image does not match the declared release artifact",
+    },
+    {
+      what: "a release nobody signed",
+      make: () => {
+        fleet.signedDesired = null;
+      },
+      says: "the reply carries no signed desired state",
+    },
+    {
+      what: "a release a newer signed one has replaced",
+      make: async () => {
+        fleet.desired = await named(afterNext(), AFTER_CHART);
+      },
+      says: "Flux isn't on v1.2.2",
+    },
+    {
+      what: "a paused agent",
+      make: (c) => changeState(c, { paused: true }),
+    },
+    {
+      what: "a pause in the signed desired state",
+      make: () => {
+        fleet.paused = true;
+      },
+    },
+    {
+      what: "a HelmRelease a person suspended",
+      make: (c) => {
+        const release = c.api.object("HelmRelease", SYSTEM, "openbot");
+        if (release) release.spec.suspend = true;
+      },
+    },
+    {
+      what: "a rollout still going",
+      make: (c) => {
+        server(c).status.updatedReplicas = 1;
+      },
+      says: "the server's rollout isn't finished",
+    },
+    {
+      what: "a release rolled back from",
+      make: (c) => changeState(c, { rolledBackFrom: "v1.2.1" }),
+    },
+    {
+      what: "a release Flux doesn't call Ready",
+      make: (c) => {
+        const release = c.api.object("HelmRelease", SYSTEM, "openbot");
+        if (release) release.status.conditions[0].status = "Unknown";
+      },
+      says: "Flux doesn't say it is Ready",
+    },
+    {
+      what: "a Flux that can't be read",
+      make: (c) => {
+        c.api.intercept = (request) =>
+          request.kind === "HelmRelease"
+            ? Response.json(
+                {
+                  kind: "Status",
+                  apiVersion: "v1",
+                  status: "Failure",
+                  message: "etcdserver: request timed out",
+                  reason: "InternalError",
+                  code: 500,
+                },
+                { status: 500 },
+              )
+            : undefined;
+      },
+      says: "could not be read from Flux",
+    },
+  ];
+  for (const { what, make, says } of NOT_TAKEN)
+    test(
+      `is not recorded: ${what}`,
+      async () => {
+        const c = await finishedByFlux();
+        await make(c);
+        const { checksIn } = agentOn(c);
+        for (let i = 0; i < 4; i++) await checksIn();
+        const { state, journal } = kept(c.api);
+        expect(state.accepted.version).toBe("v1.2.0");
+        expect(journal.phase).toBe("recovery-required");
+        expect(status()?.state).toBe("recovery-required");
+        if (says) expect(status()?.journal).toContain(says);
+      },
+      TEST_TIMEOUT_MS,
+    );
+
+  test(
+    "is not recorded on two healthy check-ins with an unhealthy one between them",
+    async () => {
+      const c = await finishedByFlux();
+      const { checksIn } = agentOn(c);
+      await checksIn();
+      server(c).status.availableReplicas = 0;
+      await checksIn();
+      server(c).status.availableReplicas = REPLICAS;
+      await checksIn();
+      expect(kept(c.api).state.accepted.version).toBe("v1.2.0");
+      await checksIn();
+      expect(kept(c.api).state.accepted.version).toBe("v1.2.1");
     },
     TEST_TIMEOUT_MS,
   );
