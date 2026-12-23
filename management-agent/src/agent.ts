@@ -763,11 +763,20 @@ export class ManagementAgent {
       this.notTaken = why;
       return true;
     }
-    const note = `${release.version} was already running and healthy, so the agent recorded it as accepted without upgrading anything${journal?.error && stopped ? `. The upgrade had stopped: ${journal.error}` : ""}`;
-    const { error: _stoppedOn, ...rest } =
-      journal && stopped
-        ? journal
-        : this.newJournal(from.version, release.version);
+    // The stopped upgrade's own journal goes on only when it was to this release: a person can have
+    // moved Flux on to another one since, and that one's record must not name this one.
+    const own =
+      journal &&
+      stopped &&
+      journal.fromVersion === from.version &&
+      journal.toVersion === release.version;
+    const stoppedOn = stopped
+      ? `. The upgrade${own ? "" : ` to ${journal?.toVersion}`} had stopped: ${journal?.error ?? "no reason was kept"}`
+      : "";
+    const note = `${release.version} was already running and healthy, so the agent recorded it as accepted without upgrading anything${stoppedOn}`;
+    const { error: _stoppedOn, ...rest } = own
+      ? journal
+      : this.newJournal(from.version, release.version);
     // The journal first: stopped between the two, the next check-ins find the same and finish it.
     await this.store.saveJournal({
       ...rest,

@@ -678,6 +678,50 @@ describe("an upgrade that stopped and then finished without the agent", () => {
       TEST_TIMEOUT_MS,
     );
 
+  test(
+    "is recorded in a journal of its own when the upgrade that stopped was to another release",
+    async () => {
+      const candidate = next(false);
+      const c = await cluster(candidate);
+      fleet.desired = await named(candidate, TO_CHART);
+      c.flux.refuses = true;
+      await agentOn(c).checksIn();
+      const stopped = kept(c.api).journal;
+      expect(stopped.toVersion).toBe("v1.2.1");
+      // A person moves Flux on to v1.2.2, which upgrades from v1.2.0 too, and it is signed for now.
+      const later = afterNext();
+      later.upgrade.fromVersions = ["v1.2.0", "v1.2.1"];
+      later.compatibility.database.from = [
+        published.compatibility.database.to as never,
+        candidate.compatibility.database.to as never,
+      ];
+      fleet.desired = await named(later, AFTER_CHART);
+      c.flux.refuses = false;
+      const source = c.api.object("OCIRepository", SYSTEM, "openbot");
+      if (source) source.spec.ref.digest = AFTER_CHART;
+      c.fluxLooksAgain();
+      const { checksIn } = agentOn(c);
+      for (let i = 0; i < 3; i++) await checksIn();
+      const { state, journal } = kept(c.api);
+      expect(state.accepted.version).toBe("v1.2.2");
+      expect(state.previous.version).toBe("v1.2.0");
+      expect(journal).toMatchObject({
+        phase: "accepted",
+        fromVersion: "v1.2.0",
+        toVersion: "v1.2.2",
+        backupReference: "none",
+      });
+      expect(journal.operation).not.toBe(stopped.operation);
+      expect(journal.error).toBeUndefined();
+      // What stopped is still told, and named.
+      expect(status()?.journal).toContain(
+        "The upgrade to v1.2.1 had stopped: ",
+      );
+      expect(status()?.journal).toContain("execution error");
+    },
+    TEST_TIMEOUT_MS,
+  );
+
   type Cluster = Awaited<ReturnType<typeof finishedByFlux>>;
   const server = (c: Cluster) => {
     const deployment = c.api.object("Deployment", PRODUCT, "openbot-server");
