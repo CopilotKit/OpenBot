@@ -389,8 +389,9 @@ fn ensure_part_sources(
     Ok((runtime, guest))
 }
 
-/// `kind`'s store under `~/OpenBot-native/parts/`, with the policy's own HTTPS client (which adds
-/// the proof root only in a proof build's policy). `~/OpenBot-native` must already exist.
+/// `kind`'s store under `parts/` in the native data folder (`native_dirs`), with the policy's own
+/// HTTPS client (which adds the proof root only in a proof build's policy). The data folder must
+/// already exist.
 pub(super) fn part_store(host: &NativeHost, kind: PartKind) -> Result<PartStore, Problem> {
     let policy = host.policy();
     let client = policy
