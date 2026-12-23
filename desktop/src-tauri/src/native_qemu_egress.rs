@@ -6,6 +6,8 @@
 //! Windows it links over a loopback TCP port the carrier reports on its readiness line, and the
 //! carrier keeps only the connection the kernel attributes to the registered QEMU PID.
 
+#[cfg(windows)]
+use std::sync::mpsc;
 #[cfg(unix)]
 use std::{
     fs,
@@ -14,8 +16,6 @@ use std::{
         unix::fs::{FileTypeExt, MetadataExt},
     },
 };
-#[cfg(windows)]
-use std::sync::mpsc;
 use std::{
     io::{self, Read, Write},
     path::Path,

@@ -6,18 +6,18 @@ pub(super) use self::windows_host::random_hex;
 pub(crate) use self::windows_host::RecorderEndpoint;
 #[cfg(windows)]
 use self::windows_host::{credential, free_port, pair, run, GuestRecorderRelay, GUEST_PORT};
+#[cfg(unix)]
+use crate::native_intelligence::{
+    credential, free_port, pair, random_hex,
+    recorder::{GuestRecorderRelay, RecorderEndpoint, GUEST_PORT},
+    run,
+};
 use crate::{
     native_host_access::{self, GuestPorts, PortStream},
     native_lifecycle::{create_private, make_active, part_store, parts_problem, private_record},
     native_qemu_egress::{self, EgressCarrier},
     native_qemu_guest_ready::GuestReadiness,
     native_vnext::{NativeHost, Runtime},
-};
-#[cfg(unix)]
-use crate::native_intelligence::{
-    credential, free_port, pair, random_hex,
-    recorder::{GuestRecorderRelay, RecorderEndpoint, GUEST_PORT},
-    run,
 };
 use openbot_desktop_lib::{
     early_downloads::Progress,
