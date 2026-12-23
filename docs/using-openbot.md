@@ -829,6 +829,80 @@ out, the bar waits until it's done.
 In OpenBot Desktop, when the app itself has an update, its own bar shows instead. Its **Update and
 restart** brings the new version of both.
 
+## When your company's OpenBot license ends
+
+An OpenBot your company runs itself works under a license with an end date, a trial or a paid one.
+Only its admins are told about it. OpenBot Cloud has no license to renew, and OpenBot Desktop renews
+its own (below).
+
+**See when it ends.** Open **Admin settings**, then **License**. It says whether you're on a trial or
+a paid license, the day it ends and how many days are left. A bar at the top of OpenBot says the same:
+every day on a trial, and on a paid license from two weeks before the end, or from 30 days before
+where it was issued for more than 90 days. A paid license that's renewed before then never shows it.
+Close the bar with its **×** and it stays closed for the rest of the day, for you only.
+
+**On a paid license, the date is the key's, not the plan's.** A paid license works by keys, usually
+issued for 30 days at a time, so the License page says **This key ends on**. Your plan may run longer.
+
+- Where the page says **Renewal: Automatic**, the license renews by itself. There's nothing you need to
+  do: a new key arrives before this one ends.
+- Where it doesn't, put in a new key before that day, as below. **Automatic** can be missing for a while
+  after a restart, or when CopilotKit can't be reached, and it comes back by itself.
+
+**It renews by itself where OpenBot is connected.** If **Admin settings**, then **Managed updates**, says
+this OpenBot is connected to CopilotKit, a renewed license or more time on a trial arrives by itself,
+usually within the hour. The new end date shows on the License page with no restart, and there's no key
+to put in. An OpenBot that isn't connected keeps the key it has: put the new one in by hand, as below.
+
+**What happens at the end.** If no renewal came, OpenBot and its Bots keep working, but OpenBot won't
+start again after its next restart until a new key is in. So put one in before then. Nothing is lost
+if you're late. Need more time, or want to buy? Email
+[sales@copilotkit.ai](mailto:sales@copilotkit.ai) for a new key.
+
+**Ask for more time.** Press **Ask for more time** in the bar or on the License page, add a message if
+you want to, and press **Send request**. It sends your name and email address to OpenBot by
+CopilotKit, which answers you by email. If you're given more time, a connected OpenBot picks it up by
+itself; otherwise your license stays as it is until you put in the new key. If the request can't be
+sent, OpenBot says who to write to instead.
+
+**Put in a new key.** The License page has the steps, with each command to copy:
+
+1. Get the key with `npx --yes copilotkit@latest license --print`, or from
+   [the license key page](https://dashboard.operations.copilotkit.ai/openbot/license) in your browser,
+   or use the key you were sent. Once the license has ended, neither has a new key for you until you
+   have more time or a new plan: email [sales@copilotkit.ai](mailto:sales@copilotkit.ai).
+2. Replace `licenseToken` in `~/openbot-secrets.yaml` with it. It takes only the key, the part after
+   `COPILOTKIT_LICENSE_TOKEN=`.
+3. Upgrade OpenBot with the same values files you installed it with, keeping the version you run now,
+   so only the key changes:
+
+   ```sh
+   helm upgrade openbot oci://ghcr.io/copilotkit/charts/openbot-bundle \
+     --version <the version installed now> \
+     --namespace openbot \
+     --values ~/openbot-values.yaml \
+     --values ~/openbot-secrets.yaml \
+     --timeout 15m &&
+   kubectl --namespace openbot rollout restart deployment/openbot-intelligence-app-api
+   ```
+
+   OpenBot restarts with the new key, and nothing is lost. This also works after the old key has ended.
+   The last line restarts the backend too: until it restarts it stays on the old key, and some memory
+   goes missing once that key has ended.
+
+   - **Your backend is installed separately** (a self-hosted Intelligence of its own): leave out
+     the `&&` and the last line, give the backend the new key and restart it.
+   - **CopilotKit runs your upgrades:** put the new key in the Secret that holds your values instead of
+     running the upgrade. OpenBot then restarts by itself, which can take about 10 minutes. Once it
+     has, run the last line ([more](managed-upgrades.md#letting-copilotkit-run-your-upgrades)).
+
+The install guide has these steps in full:
+[When the trial is ending](https://open.bot/resources/enterprise-agent-guide#when-the-trial-is-ending).
+
+**Ask your Bot.** An admin can ask any Bot "when does our license run out?" or "ask for more time on
+our license". The request asks you first, with exactly what is sent. A Bot can't do either for anybody
+who isn't an admin, and says so.
+
 ## When OpenBot Desktop's license can't renew
 
 OpenBot Desktop, running on your computer, uses a free license that lasts 30 days. Two weeks before

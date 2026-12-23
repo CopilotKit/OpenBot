@@ -379,6 +379,9 @@
     "_authed/admin/learning.tsx": {
       "screen": "admin_learning"
     },
+    "_authed/admin/license.tsx": {
+      "screen": "admin_license"
+    },
     "_authed/admin/management.tsx": {
       "screen": "admin_managed_updates"
     },

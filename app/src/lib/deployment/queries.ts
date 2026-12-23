@@ -56,6 +56,11 @@ export type DeploymentCapabilities = {
    */
   openbotUpdates?: boolean;
   /**
+   * Whether this OpenBot runs on a license its admins can read (`lib/licence/queries.ts`): one a
+   * company runs itself. Absent from a server older than it, which reads as false: nothing is asked.
+   */
+  licenceStatus?: boolean;
+  /**
    * Whether this app counts its loads with OpenBot by CopilotKit's usage pixel (Scarf,
    * `lib/usage-pixel`): true only on OpenBot Cloud and the OpenBot that OpenBot Desktop runs, as the
    * server decides. Absent from an older server, and from every OpenBot a company runs itself, which
@@ -769,6 +774,7 @@ export function deploymentCapabilitiesQueryOptions() {
         generativeUi: body.generativeUi === true,
         selfHostBanner: body.selfHostBanner === true,
         openbotUpdates: body.openbotUpdates === true,
+        licenceStatus: body.licenceStatus === true,
         usagePixel: body.usagePixel === true,
         ...notSetUpOf(body.notSetUp),
         localEvaluation: body.localEvaluation === true,

@@ -714,6 +714,11 @@ const CHANGE_OUTCOME_WORDS: Readonly<Record<string, string>> = {
   unknown: "Outcome unknown",
 };
 
+/** A `configuration.changed` row whose change set nothing, in place of "Configuration changed". */
+const CHANGE_DECISIONS: Readonly<Record<string, string>> = {
+  licence_extension_requested: "Sent",
+};
+
 export function decisionText(event: AuditEvent, storedNames = true): string {
   const payload = event.payload ?? {};
   if (event.eventType === "capability.changed")
@@ -755,6 +760,10 @@ export function decisionText(event: AuditEvent, storedNames = true): string {
     // A subtask its turn's stop ended is stopped, as its row in the conversation says: not a failure.
     (event.eventType === "agent.subagent_failed" && payload.reason === "stopped"
       ? "Stopped"
+      : undefined) ??
+    (event.eventType === "configuration.changed" &&
+    typeof payload.change === "string"
+      ? CHANGE_DECISIONS[payload.change]
       : undefined) ??
     (legacy ? undefined : DECISIONS[event.eventType]) ??
     (outcome === "refused"

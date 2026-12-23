@@ -80,6 +80,8 @@ export type ConversationServer = {
   reset: () => void;
   /** Whether a new conversation's first run may go with the request that makes it, from here on. */
   firstRunInCreate: (on: boolean) => void;
+  /** Whether this OpenBot has a license of its own (`licenceStatus`), from here on. No to begin with. */
+  ownLicence: (on: boolean) => void;
   stop: () => Promise<void>;
 };
 
@@ -101,6 +103,7 @@ export async function startConversationServer({
   also?: (request: Request) => Promise<Response | undefined>;
 }): Promise<ConversationServer> {
   let firstRunInCreate = false;
+  let licenceStatus = false;
   let scene = freshScene();
   let origin = "";
   let minted = 0;
@@ -286,6 +289,7 @@ export async function startConversationServer({
         localEvaluation: false,
         edition: "team",
         firstRunInCreate,
+        licenceStatus,
         authProviders: [],
         ssoConfigured: false,
         ssoRequired: false,
@@ -392,6 +396,9 @@ export async function startConversationServer({
     },
     firstRunInCreate: (on) => {
       firstRunInCreate = on;
+    },
+    ownLicence: (on) => {
+      licenceStatus = on;
     },
     stop: () => server.stop(true),
   };

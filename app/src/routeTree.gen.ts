@@ -50,6 +50,7 @@ import { Route as AuthedAdminHistorySyncRouteImport } from './routes/_authed/adm
 import { Route as AuthedAdminIdentityProvidersRouteImport } from './routes/_authed/admin/identity-providers'
 import { Route as AuthedAdminInstructionsRouteImport } from './routes/_authed/admin/instructions'
 import { Route as AuthedAdminLearningRouteImport } from './routes/_authed/admin/learning'
+import { Route as AuthedAdminLicenseRouteImport } from './routes/_authed/admin/license'
 import { Route as AuthedAdminManagementRouteImport } from './routes/_authed/admin/management'
 import { Route as AuthedAdminPeopleRouteImport } from './routes/_authed/admin/people'
 import { Route as AuthedAdminPermissionsRouteImport } from './routes/_authed/admin/permissions'
@@ -412,6 +413,11 @@ const AuthedAdminInstructionsRoute = AuthedAdminInstructionsRouteImport.update({
 const AuthedAdminLearningRoute = AuthedAdminLearningRouteImport.update({
   id: '/learning',
   path: '/learning',
+  getParentRoute: () => AuthedAdminRouteRoute,
+} as any)
+const AuthedAdminLicenseRoute = AuthedAdminLicenseRouteImport.update({
+  id: '/license',
+  path: '/license',
   getParentRoute: () => AuthedAdminRouteRoute,
 } as any)
 const AuthedAdminManagementRoute = AuthedAdminManagementRouteImport.update({
@@ -1339,6 +1345,7 @@ export interface FileRoutesByFullPath {
   '/admin/identity-providers': typeof AuthedAdminIdentityProvidersRoute
   '/admin/instructions': typeof AuthedAdminInstructionsRoute
   '/admin/learning': typeof AuthedAdminLearningRoute
+  '/admin/license': typeof AuthedAdminLicenseRoute
   '/admin/management': typeof AuthedAdminManagementRoute
   '/admin/people': typeof AuthedAdminPeopleRoute
   '/admin/permissions': typeof AuthedAdminPermissionsRoute
@@ -1533,6 +1540,7 @@ export interface FileRoutesByTo {
   '/admin/identity-providers': typeof AuthedAdminIdentityProvidersRoute
   '/admin/instructions': typeof AuthedAdminInstructionsRoute
   '/admin/learning': typeof AuthedAdminLearningRoute
+  '/admin/license': typeof AuthedAdminLicenseRoute
   '/admin/management': typeof AuthedAdminManagementRoute
   '/admin/people': typeof AuthedAdminPeopleRoute
   '/admin/permissions': typeof AuthedAdminPermissionsRoute
@@ -1731,6 +1739,7 @@ export interface FileRoutesById {
   '/_authed/admin/identity-providers': typeof AuthedAdminIdentityProvidersRoute
   '/_authed/admin/instructions': typeof AuthedAdminInstructionsRoute
   '/_authed/admin/learning': typeof AuthedAdminLearningRoute
+  '/_authed/admin/license': typeof AuthedAdminLicenseRoute
   '/_authed/admin/management': typeof AuthedAdminManagementRoute
   '/_authed/admin/people': typeof AuthedAdminPeopleRoute
   '/_authed/admin/permissions': typeof AuthedAdminPermissionsRoute
@@ -1932,6 +1941,7 @@ export interface FileRouteTypes {
     | '/admin/identity-providers'
     | '/admin/instructions'
     | '/admin/learning'
+    | '/admin/license'
     | '/admin/management'
     | '/admin/people'
     | '/admin/permissions'
@@ -2126,6 +2136,7 @@ export interface FileRouteTypes {
     | '/admin/identity-providers'
     | '/admin/instructions'
     | '/admin/learning'
+    | '/admin/license'
     | '/admin/management'
     | '/admin/people'
     | '/admin/permissions'
@@ -2323,6 +2334,7 @@ export interface FileRouteTypes {
     | '/_authed/admin/identity-providers'
     | '/_authed/admin/instructions'
     | '/_authed/admin/learning'
+    | '/_authed/admin/license'
     | '/_authed/admin/management'
     | '/_authed/admin/people'
     | '/_authed/admin/permissions'
@@ -2782,6 +2794,13 @@ declare module '@tanstack/react-router' {
       path: '/learning'
       fullPath: '/admin/learning'
       preLoaderRoute: typeof AuthedAdminLearningRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
+    '/_authed/admin/license': {
+      id: '/_authed/admin/license'
+      path: '/license'
+      fullPath: '/admin/license'
+      preLoaderRoute: typeof AuthedAdminLicenseRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
     '/_authed/admin/management': {
@@ -3898,6 +3917,7 @@ interface AuthedAdminRouteRouteChildren {
   AuthedAdminIdentityProvidersRoute: typeof AuthedAdminIdentityProvidersRoute
   AuthedAdminInstructionsRoute: typeof AuthedAdminInstructionsRoute
   AuthedAdminLearningRoute: typeof AuthedAdminLearningRoute
+  AuthedAdminLicenseRoute: typeof AuthedAdminLicenseRoute
   AuthedAdminManagementRoute: typeof AuthedAdminManagementRoute
   AuthedAdminPeopleRoute: typeof AuthedAdminPeopleRoute
   AuthedAdminPermissionsRoute: typeof AuthedAdminPermissionsRoute
@@ -3949,6 +3969,7 @@ const AuthedAdminRouteRouteChildren: AuthedAdminRouteRouteChildren = {
   AuthedAdminIdentityProvidersRoute: AuthedAdminIdentityProvidersRoute,
   AuthedAdminInstructionsRoute: AuthedAdminInstructionsRoute,
   AuthedAdminLearningRoute: AuthedAdminLearningRoute,
+  AuthedAdminLicenseRoute: AuthedAdminLicenseRoute,
   AuthedAdminManagementRoute: AuthedAdminManagementRoute,
   AuthedAdminPeopleRoute: AuthedAdminPeopleRoute,
   AuthedAdminPermissionsRoute: AuthedAdminPermissionsRoute,

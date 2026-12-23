@@ -2,16 +2,19 @@
 
 > **On Kubernetes, a team install connects to CopilotKit by default.** Separately from the usage
 > events on this page, the `openbot` and `openbot-bundle` charts install a management agent that
-> connects the install to CopilotKit's management service with its team licence, with no step from
+> connects the install to CopilotKit's management service with its team license, with no step from
 > you. Every minute it sends a heartbeat: OpenBot's version, chart and image digests, the last
 > database migration, pod readiness counts, and upgrade state. It sends no conversations,
 > messages, files, prompts, names, secrets or logs, and by default it upgrades nothing. It never
-> runs on OpenBot Desktop, on the personal edition, on OpenBot Cloud, or without a team licence.
+> runs on OpenBot Desktop, on the personal edition, on OpenBot Cloud, or without a team license.
 >
-> To turn it off, set `management.enabled=false` on the `openbot` chart
+> On a trial license it also sends health metrics, and usage and token counts, and none of it can be
+> turned off: see [what a trial shares](managed-upgrades.md#on-a-trial-license). A trial connects
+> with nobody approving it.
+>
+> With a paid license, to turn it off, set `management.enabled=false` on the `openbot` chart
 > (`openbot.management.enabled=false` on `openbot-bundle`), or press Disconnect on Admin → Managed
-> updates. [CopilotKit management on Kubernetes](managed-upgrades.md) lists every field that
-> leaves your cluster.
+> updates. [CopilotKit management on Kubernetes](managed-upgrades.md) lists what is sent.
 
 > **An OpenBot your company runs checks GitHub for a newer release.** Once a day the server reads
 > the newest release of the repository it was built from, and that release's signed security floor,
@@ -30,7 +33,7 @@ Set `OPENBOT_PRODUCT_TELEMETRY=1` to opt in on self-hosted, organization-hosted 
 
 `deployment_id` uses the existing `DEPLOYMENT_ID`, then `CPK_TELEMETRY_ID`, then `openbot-cloud` on OpenBot Cloud, or the literal `unknown`. `user_id` is an HMAC of authenticated actor and deployment scope using the server's already-required `KEY_ENCRYPTION_KEY`; the key and raw actor ID are never exported. Changing that key or deployment identifier changes the pseudonym. Unknown deployment scope is reported separately, not presented as a known deployment or globally unique person. API-key ownership does not establish the identity of an end user.
 
-CopilotKit's own runtime events always carry `app_id=openbot`, and carry this deployment's `deployment_id` only while product telemetry is on. OpenBot adds current execution context at its authenticated run boundary; it does not invent Intelligence project/tenant attribution. Intelligence must independently validate, persist and export matching context before cross-repository joins can be claimed complete.
+CopilotKit's own runtime, the library OpenBot runs its Bots with, sends events of its own whether or not product telemetry is on: OpenBot started, a run was asked for, started, ended or failed, and which agent framework a Bot uses. With a team license they carry an id from the license key, so CopilotKit can tell which customer's license they came from; [every field is listed here](managed-upgrades.md#events-from-copilotkits-runtime). `OPENBOT_PRODUCT_TELEMETRY=0` doesn't stop them; `COPILOTKIT_TELEMETRY_DISABLED=1` or `DO_NOT_TRACK=1` does. They always carry `app_id=openbot`, and carry this deployment's `deployment_id` only while product telemetry is on. OpenBot adds current execution context at its authenticated run boundary; it does not invent Intelligence project/tenant attribution. Intelligence must independently validate, persist and export matching context before cross-repository joins can be claimed complete.
 
 ## Intelligence run context
 
