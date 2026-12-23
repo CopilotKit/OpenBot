@@ -2268,10 +2268,12 @@ mod tests {
         use windows::core::{HSTRING, PWSTR};
         use windows::Win32::Foundation::{LocalFree, ERROR_SUCCESS, HLOCAL};
         use windows::Win32::Security::Authorization::{
-            ConvertSecurityDescriptorToStringSecurityDescriptorW, GetNamedSecurityInfoW,
-            SDDL_REVISION_1, SE_FILE_OBJECT,
+            ConvertSecurityDescriptorToStringSecurityDescriptorW, ConvertStringSidToSidW,
+            GetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT,
         };
-        use windows::Win32::Security::{DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR};
+        use windows::Win32::Security::{
+            EqualSid, DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
+        };
 
         fn dacl(path: &Path) -> String {
             let mut descriptor = PSECURITY_DESCRIPTOR::default();
@@ -2307,6 +2309,19 @@ mod tests {
             sddl
         }
 
+        // Whether two SIDs in SDDL, either by a short name or in full, are one account.
+        fn same_account(a: &str, b: &str) -> bool {
+            let (mut first, mut second) = (PSID::default(), PSID::default());
+            unsafe {
+                ConvertStringSidToSidW(&HSTRING::from(a), &mut first).unwrap();
+                ConvertStringSidToSidW(&HSTRING::from(b), &mut second).unwrap();
+                let same = EqualSid(first, second).is_ok();
+                LocalFree(Some(HLOCAL(first.0)));
+                LocalFree(Some(HLOCAL(second.0)));
+                same
+            }
+        }
+
         let sid = owner_only_acl::current_user_sid().unwrap();
         let root = temp_root("owner-only-acl");
         write_plan_store(
@@ -2327,17 +2342,19 @@ mod tests {
                 .collect()
         };
         let alone = |sddl: &str| {
-            let mut who: Vec<_> = entries(sddl)
+            let who: Vec<_> = entries(sddl)
                 .into_iter()
                 .map(|(kind, rights, trustee)| {
                     assert_eq!((kind.as_str(), rights.as_str()), ("A", "FA"), "{sddl}");
                     trustee
                 })
                 .collect();
-            who.sort();
-            let mut want = vec![sid.clone(), "SY".to_string()];
-            want.sort();
-            assert_eq!(who, want, "{sddl}");
+            // Windows writes some accounts by a short name (the built-in Administrator as `LA`),
+            // so the person's entry is compared as an account, not as text.
+            let person: Vec<_> = who.iter().filter(|trustee| *trustee != "SY").collect();
+            assert_eq!(who.len(), 2, "{sddl}");
+            assert_eq!(person.len(), 1, "{sddl}");
+            assert!(same_account(person[0], &sid), "{sddl}");
         };
         let record = root.join(CHATGPT_STORE_FILE);
         let sddl = dacl(&record);
