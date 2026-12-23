@@ -461,8 +461,8 @@ impl PartsPolicy {
         !self.keys.is_empty()
     }
 
-    /// The HTTPS client for every part request: HTTPS only, no redirects, no proxy, with the proof
-    /// root added only when the policy carries one (proof builds).
+    /// The HTTPS client for every part request: HTTPS only, no redirects, the early downloads'
+    /// proxy, with the proof root added only when the policy carries one (proof builds).
     pub fn client(&self) -> Result<Client, DeliveryError> {
         let mut builder = early_downloads::immutable_client();
         if let Some(pem) = self.proof_root_ca() {
