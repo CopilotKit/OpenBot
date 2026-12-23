@@ -577,8 +577,11 @@ describe("Admin's License page", () => {
     ).toBe(
       "https://open.bot/resources/enterprise-agent-guide#when-the-trial-is-ending",
     );
-    expect(view.container.textContent).toContain(
-      "helm upgrade openbot oci://ghcr.io/copilotkit/charts/openbot-bundle",
+    // FOUND 23 DEC 2026, on a real install: the upgrade alone left the backend on the old key, and
+    // some memory missing. So one block upgrades and then restarts it, only if the upgrade went through.
+    const upgrade = view.getByText(/^helm upgrade openbot oci:/).textContent;
+    expect(upgrade).toMatch(
+      /^helm upgrade openbot oci:\/\/ghcr\.io\/copilotkit\/charts\/openbot-bundle [\s\S]* &&\nkubectl --namespace openbot rollout restart deployment\/openbot-intelligence-app-api$/,
     );
   });
 

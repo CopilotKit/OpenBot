@@ -136,7 +136,9 @@ restart, and starts on it from then on, though `COPILOTKIT_LICENSE_TOKEN` still 
 The renewal is kept in OpenBot's database, encrypted with `KEY_ENCRYPTION_KEY`, and is checked as the
 first license is: signed by CopilotKit, the same license, the same organization, and a later end. The
 server gives it to the self-hosted Intelligence it runs on too. One too old to take it stays on the
-first license, and then OpenBot goes on showing the first end date and its log says what to upgrade.
+first license. Once that one has ended, OpenBot and its Bots go on working, but memories only
+Intelligence holds don't show, and a memory is found by its words and not by its meaning. OpenBot's log
+says so, with what to do.
 
 A server that isn't connected keeps the license it was given. It keeps running past the end and
 refuses to start after its next restart, so OpenBot tells its admins before then, with a way to ask for

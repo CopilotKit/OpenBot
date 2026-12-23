@@ -383,7 +383,10 @@ hand (`helm upgrade openbot-agent oci://ghcr.io/copilotkit/charts/openbot-agent 
 
 1. **Your product values in a Secret.** Flux installs your release from these values, not from the
    ones Helm keeps, so put the values you install OpenBot with in a Secret in `openbot-system`
-   (default name `openbot-values`, key `values.yaml`).
+   (default name `openbot-values`, key `values.yaml`). From then on a new license key goes there too, in
+   place of the old one, and OpenBot restarts with it. Then restart the backend
+   (`kubectl --namespace openbot rollout restart deployment/openbot-intelligence-app-api`): until it
+   restarts it stays on the old key, and some memory goes missing once that key has ended.
 2. **How your database is backed up** before an upgrade that migrates it: `backup.kind`
    (`rds-snapshot`, `aurora-snapshot`, `azure-pg-backup`, `cloudsql-backup`, `alloydb-backup` or
    `command`) with its values, and the backup Job's cloud identity. Without it the agent refuses

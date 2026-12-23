@@ -57,12 +57,14 @@ const KEY_PAGE_URL =
   "https://dashboard.operations.copilotkit.ai/openbot/license";
 const KEY_COMMAND = "npx --yes copilotkit@latest license --print";
 const SIGN_IN_COMMAND = "npx --yes copilotkit@latest login --mode openbot";
+/** The chart restarts OpenBot on a new key, and not the backend, so one paste does both. */
 const UPGRADE_COMMAND = `helm upgrade openbot oci://ghcr.io/copilotkit/charts/openbot-bundle \\
   --version <the version installed now> \\
   --namespace openbot \\
   --values ~/openbot-values.yaml \\
   --values ~/openbot-secrets.yaml \\
-  --timeout 15m`;
+  --timeout 15m &&
+kubectl --namespace openbot rollout restart deployment/openbot-intelligence-app-api`;
 
 /**
  * Admin, License: the license an OpenBot a company runs itself works under. What kind it is, the day
@@ -250,7 +252,18 @@ function NewKeySteps({ ended }: { ended: boolean }) {
             <Command label="Copy the upgrade command" text={UPGRADE_COMMAND} />
             <p>
               OpenBot restarts with the new key, and nothing is lost. This also
-              works after the old key has ended.
+              works after the old key has ended. The last line restarts the
+              backend too: until it restarts it stays on the old key, and some
+              memory goes missing once that key has ended.
+            </p>
+            <p>
+              Is your backend installed separately? Leave the last line out,
+              give the backend the new key and restart it.
+            </p>
+            <p>
+              Does OpenBot by CopilotKit run your upgrades? Put the new key in
+              the Secret that holds your values instead of running the upgrade.
+              Once OpenBot has restarted, run the last line.
             </p>
           </Step>
         </ol>

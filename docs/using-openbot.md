@@ -845,9 +845,9 @@ this OpenBot is connected to CopilotKit, a renewed license or more time on a tri
 usually within the hour. The new end date shows on the License page with no restart, and there's no key
 to put in. An OpenBot that isn't connected keeps the key it has: put the new one in by hand, as below.
 
-**What happens at the end.** If no renewal came, OpenBot keeps running, but Bots can stop answering,
-and it won't start again after its next restart until a new key is in. So put one in before then.
-Nothing is lost if you're late. Need more time, or want to buy? Email
+**What happens at the end.** If no renewal came, OpenBot and its Bots keep working, but OpenBot won't
+start again after its next restart until a new key is in. So put one in before then. Nothing is lost
+if you're late. Need more time, or want to buy? Email
 [sales@copilotkit.ai](mailto:sales@copilotkit.ai) for a new key.
 
 **Ask for more time.** Press **Ask for more time** in the bar or on the License page, add a message if
@@ -864,8 +864,28 @@ sent, OpenBot says who to write to instead.
    have more time or a new plan: email [sales@copilotkit.ai](mailto:sales@copilotkit.ai).
 2. Replace `licenseToken` in `~/openbot-secrets.yaml` with it. It takes only the key, the part after
    `COPILOTKIT_LICENSE_TOKEN=`.
-3. Upgrade OpenBot with the same `helm upgrade` you installed it with, keeping the version you run
-   now, so only the key changes. OpenBot restarts with the new key.
+3. Upgrade OpenBot with the same values files you installed it with, keeping the version you run now,
+   so only the key changes:
+
+   ```sh
+   helm upgrade openbot oci://ghcr.io/copilotkit/charts/openbot-bundle \
+     --version <the version installed now> \
+     --namespace openbot \
+     --values ~/openbot-values.yaml \
+     --values ~/openbot-secrets.yaml \
+     --timeout 15m &&
+   kubectl --namespace openbot rollout restart deployment/openbot-intelligence-app-api
+   ```
+
+   OpenBot restarts with the new key, and nothing is lost. This also works after the old key has ended.
+   The last line restarts the backend too: until it restarts it stays on the old key, and some memory
+   goes missing once that key has ended.
+
+   - **Your backend is installed separately** (a self-hosted Intelligence of its own): leave the last
+     line out, give the backend the new key and restart it.
+   - **CopilotKit runs your upgrades:** put the new key in the Secret that holds your values instead of
+     running the upgrade. Once OpenBot has restarted, run the last line
+     ([more](managed-upgrades.md#letting-copilotkit-run-your-upgrades)).
 
 The install guide has these steps in full:
 [When the trial is ending](https://open.bot/resources/enterprise-agent-guide#when-the-trial-is-ending).
