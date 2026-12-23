@@ -2346,19 +2346,50 @@ fn start_native_openbot(
     };
     let mut stored_front = shell.native_front.lock().unwrap();
     if stored_front.is_none() {
-        let front = openbot_desktop_lib::native_owned_front::NativeOwnedFront::reserve().map_err(
-            |error| {
-                Problem::with(
-                    "Could not reserve the native OpenBot address.",
-                    error.to_string(),
-                )
-            },
-        )?;
+        let front = reserve_native_front(root)?;
         *stored_front = Some(std::sync::Arc::new(front));
     }
     let front = stored_front.as_ref().unwrap().clone();
     drop(stored_front);
     intelligence.start_openbot(root, connection, front)
+}
+
+/**
+The native front, with its artifacts host on the installation's `ARTIFACTS_PORT`, as Regular
+publishes its artifacts host (`env::Ports`, 3011 until a Start records another), and the port it got
+recorded there for the next launch. Every artifact's link (a share link among them) is on that host:
+on a port of the system's each launch, a link copied before a relaunch no longer opened. A port the
+last run recorded is waited for while it lets go, as Regular's Start waits (`Ports::for_start`).
+*/
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn reserve_native_front(
+    root: &Path,
+) -> Result<openbot_desktop_lib::native_owned_front::NativeOwnedFront, Problem> {
+    let artifacts = openbot_env::Ports::read(root).unwrap_or_default().artifacts;
+    if openbot_env::Ports::recorded(root).is_ok_and(|own| own.contains(&artifacts)) {
+        openbot_env::wait_for_own_ports(vec![artifacts], openbot_env::OWN_PORTS_PATIENCE);
+    }
+    let front = openbot_desktop_lib::native_owned_front::NativeOwnedFront::reserve_at(artifacts)
+        .map_err(|error| {
+            Problem::with(
+                "Could not reserve the native OpenBot address.",
+                error.to_string(),
+            )
+        })?;
+    let port = std::collections::BTreeMap::from([(
+        "ARTIFACTS_PORT".to_owned(),
+        front.artifacts_port().to_string(),
+    )]);
+    openbot_env::write(&root.join(".env"), &port, &Default::default()).map_err(|error| {
+        Problem::with(
+            "OpenBot could not record the artifacts address for its next start.",
+            error.to_string(),
+        )
+    })?;
+    Ok(front)
 }
 
 /**

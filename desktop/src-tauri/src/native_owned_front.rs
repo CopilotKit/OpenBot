@@ -85,8 +85,25 @@ struct Entry {
 
 impl NativeOwnedFront {
     pub fn reserve() -> io::Result<Self> {
-        let (accepting, reservation, host) = loopback_port()?;
-        let (artifacts_accepting, artifacts_reservation, artifacts) = loopback_port()?;
+        Self::reserve_at(0)
+    }
+
+    /**
+    [`NativeOwnedFront::reserve`], with the artifacts host on `artifacts` when it is free, as
+    Regular publishes it on its recorded `ARTIFACTS_PORT` (`env::Ports`): every artifact's link is on
+    that host, so a link copied before a relaunch still opens after it. A port something else holds
+    (or 0) gives way to one of the system's, which the caller records for the next launch, as
+    Regular's Start records the port it moved to.
+    */
+    pub fn reserve_at(artifacts: u16) -> io::Result<Self> {
+        let (accepting, reservation, host) = loopback_port(0)?;
+        let preferred = (artifacts != 0 && !crate::env::something_listens(artifacts))
+            .then(|| loopback_port(artifacts).ok())
+            .flatten();
+        let (artifacts_accepting, artifacts_reservation, artifacts) = match preferred {
+            Some(reserved) => reserved,
+            None => loopback_port(0)?,
+        };
         let origin = reqwest::Url::parse(&format!("http://{}", host.to_str().unwrap()))
             .map_err(io::Error::other)?;
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -128,6 +145,13 @@ impl NativeOwnedFront {
     /// The artifacts host, `127.0.0.1:<port>`, as the server is told it (`ARTIFACTS_PUBLIC_HOST`).
     pub fn artifacts_host(&self) -> &str {
         self.shared.artifacts.to_str().unwrap()
+    }
+
+    /// The artifacts host's port, as `ARTIFACTS_PORT` records it for the next launch.
+    pub fn artifacts_port(&self) -> u16 {
+        self._artifacts_reservation
+            .local_addr()
+            .map_or(0, |address| address.port())
     }
 
     pub fn attach(&self, child: Arc<Mutex<OwnedChild>>, install_token: &str) -> io::Result<()> {
@@ -272,12 +296,13 @@ impl Run {
     }
 }
 
-/// A loopback port of this process's own, listening: the socket the runtime accepts on, a
-/// duplicate that keeps the port reserved, and the port as a `Host` names it (`127.0.0.1:<port>`).
-fn loopback_port() -> io::Result<(TcpListener, TcpListener, HeaderValue)> {
+/// A loopback port of this process's own, listening (`port`, or one of the system's for 0): the
+/// socket the runtime accepts on, a duplicate that keeps the port reserved, and the port as a
+/// `Host` names it (`127.0.0.1:<port>`).
+fn loopback_port(port: u16) -> io::Result<(TcpListener, TcpListener, HeaderValue)> {
     // std's SO_REUSEADDR would allow a duplicate loopback bind on macOS.
     let socket = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP))?;
-    socket.bind(&SocketAddr::from((Ipv4Addr::LOCALHOST, 0)).into())?;
+    socket.bind(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)).into())?;
     socket.listen(64)?;
     socket.set_nonblocking(true)?;
     let accepting = TcpListener::from(socket);
