@@ -6887,6 +6887,29 @@ mod seam {
         assert_eq!(fs::read_to_string(&outside).unwrap(), "shared\n");
     }
 
+    /// A file replaced by an approved change keeps its permission bits only: never set-user-id,
+    /// set-group-id or sticky.
+    #[cfg(unix)]
+    #[test]
+    fn an_approved_file_change_keeps_only_the_permission_bits() {
+        use std::os::unix::fs::PermissionsExt;
+        let broker = Broker::new();
+        let file = broker.root.join("tool.sh");
+        fs::write(&file, "#!/bin/sh\n").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o4755)).unwrap();
+        assert_eq!(
+            fs::metadata(&file).unwrap().permissions().mode() & 0o7777,
+            0o4755
+        );
+        let mut operation =
+            Broker::operation(HostOperationKind::WriteFile, Some("tool.sh"), None, true);
+        operation.content = Some("#!/bin/sh\necho changed\n".into());
+        let answer = broker.answer(&operation);
+        assert!(answer.is_ok(), "{answer:?}");
+        let mode = fs::metadata(&file).unwrap().permissions().mode() & 0o7777;
+        assert_eq!(mode, 0o755, "landed as {mode:o}");
+    }
+
     /// A command that may not write is handed a read-only folder; only one the Bot asked to be
     /// writable gets it writable.
     #[test]

@@ -485,7 +485,9 @@ pub fn write_file_pinned(
     let mut mode = 0o644;
     let backed_up = match open_file(parent, &name, dotl::RDONLY) {
         Ok(existing) => {
-            mode = fstat_file(&existing)?.mode & 0o7777;
+            // The permission bits only, as a change of mode from the guest: never set-user-id,
+            // set-group-id or sticky.
+            mode = fstat_file(&existing)?.mode & 0o777;
             let mut old = Vec::new();
             (&*existing as &File).read_to_end(&mut old)?;
             let folder = component(BACKUP_FOLDER.as_bytes()).map_err(refused(b"backups"))?;
