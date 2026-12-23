@@ -90,7 +90,7 @@ pub(super) fn account_step_licence(
     accepted: Option<&local_eval::EulaVersion>,
     attempt: &str,
 ) -> Result<Obtained, Problem> {
-    supersede_background_renewal();
+    supersede_background_renewal(root);
     // Renew any held evaluation licence, whatever is left of it: Ops renews one it issued
     // even after it has expired.
     let previous = verifier
@@ -106,35 +106,74 @@ pub(super) fn account_step_licence(
     )
 }
 
-/// The attempt of the renewal running beside Start, while it runs.
-static BACKGROUND_RENEWAL: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+/// A renewal running beside Start: its installation, its attempt, and whether the account step of
+/// that installation superseded it.
+/// Only native Start (`native_intelligence`, built for macOS aarch64 and Windows x86_64 alone)
+/// makes one; elsewhere none is ever running.
+#[cfg_attr(
+    not(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )),
+    allow(dead_code)
+)]
+struct BackgroundRenewal {
+    root: PathBuf,
+    attempt: String,
+    superseded: bool,
+}
 
-/// A new attempt for the renewal beside Start, which the account step can cancel.
-pub(super) fn begin_background_renewal() -> String {
-    let attempt = format!("native-start-licence-renewal-{}", uuid::Uuid::new_v4());
-    *BACKGROUND_RENEWAL
+/// The renewals running beside Start, each for its own installation.
+static BACKGROUND_RENEWALS: std::sync::Mutex<Vec<BackgroundRenewal>> =
+    std::sync::Mutex::new(Vec::new());
+
+fn background_renewals() -> std::sync::MutexGuard<'static, Vec<BackgroundRenewal>> {
+    BACKGROUND_RENEWALS
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(attempt.clone());
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// A new attempt for the renewal beside Start of the installation at `root`, which that
+/// installation's account step can cancel. Only native Start (`native_intelligence`, built for
+/// these two targets alone) begins one.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+pub(super) fn begin_background_renewal(root: &Path) -> String {
+    let attempt = format!("native-start-licence-renewal-{}", uuid::Uuid::new_v4());
+    background_renewals().push(BackgroundRenewal {
+        root: root.to_path_buf(),
+        attempt: attempt.clone(),
+        superseded: false,
+    });
     attempt
 }
 
-pub(super) fn end_background_renewal(attempt: &str) {
-    let mut running = BACKGROUND_RENEWAL
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if running.as_deref() == Some(attempt) {
-        *running = None;
+/// The renewal `attempt` ended: whether the account step superseded it.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+pub(super) fn end_background_renewal(attempt: &str) -> bool {
+    let mut running = background_renewals();
+    match running
+        .iter()
+        .position(|renewal| renewal.attempt == attempt)
+    {
+        Some(index) => running.remove(index).superseded,
+        None => false,
     }
 }
 
-fn supersede_background_renewal() {
-    let running = BACKGROUND_RENEWAL
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone();
-    if let Some(attempt) = running {
+/// The account step of the installation at `root` goes first: it cancels that installation's
+/// renewal beside Start, and no other's.
+fn supersede_background_renewal(root: &Path) {
+    let mut running = background_renewals();
+    for renewal in running.iter_mut().filter(|renewal| renewal.root == root) {
         log::info!("[licence] the account step supersedes the renewal running beside Start");
-        local_eval::cancel(&attempt);
+        renewal.superseded = true;
+        local_eval::cancel(&renewal.attempt);
     }
 }
 
@@ -153,7 +192,15 @@ pub(super) enum Obtained {
 pub(super) enum Keep {
     /// The account step's, and the scv1 move's carry: always.
     Always,
-    /// A renewal of the held licence: only while the store still holds it.
+    /// A renewal of the held licence: only while the store still holds it. Only native Start
+    /// (`native_intelligence`, built for macOS aarch64 and Windows x86_64 alone) renews.
+    #[cfg_attr(
+        not(any(
+            all(target_os = "macos", target_arch = "aarch64"),
+            all(target_os = "windows", target_arch = "x86_64")
+        )),
+        allow(dead_code)
+    )]
     IfStillHeld,
 }
 
@@ -175,6 +222,50 @@ fn hold_licence_store() -> LicenceStore {
     )
 }
 
+/// The exchange folders of the licence writes running in this process.
+static LIVE_EXCHANGES: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+fn live_exchanges() -> std::sync::MutexGuard<'static, Vec<PathBuf>> {
+    LIVE_EXCHANGES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/**
+Remove what earlier licence writes left in `parent` and no running write holds (`live`): a Desktop
+killed during the CLI's call (up to its 10-minute renewal limit) left its folder, with plain copies
+of the licence tokens in it, and an earlier build kept its files in `parent` itself. Desktop runs
+once at a time (the single-instance plugin), so a folder no write in this process holds belongs to
+no running write.
+*/
+fn sweep_stale_exchanges(parent: &Path, live: &[PathBuf]) {
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return;
+    };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if live.contains(&path) {
+            continue;
+        }
+        let gone = match entry.file_type() {
+            Ok(kind) if kind.is_dir() => std::fs::remove_dir_all(&path),
+            _ => std::fs::remove_file(&path),
+        };
+        match gone {
+            Ok(()) => removed += 1,
+            Err(error) => {
+                log::warn!(
+                    "[licence] could not remove a licence exchange an earlier run left: {error}"
+                )
+            }
+        }
+    }
+    if removed > 0 {
+        log::info!("[licence] removed {removed} licence exchange(s) an earlier run left");
+    }
+}
+
 /**
 Ask the bundled CLI for an evaluation licence (`local native-license`), renewing `previous` when
 given, and import what it wrote, as `keep` says. The licence passes through a private folder of this
@@ -192,13 +283,24 @@ pub(super) fn obtain_evaluation_license(
     let parent = root.join(".evaluation-license");
     native_lifecycle::create_private(&parent, true)?;
     let exchange = parent.join(uuid::Uuid::new_v4().simple().to_string());
-    native_lifecycle::create_private(&exchange, false)?;
+    {
+        let mut live = live_exchanges();
+        sweep_stale_exchanges(&parent, &live);
+        native_lifecycle::create_private(&exchange, false)?;
+        live.push(exchange.clone());
+    }
     let license_file = exchange.join("license");
     let previous_file = exchange.join("previous");
+    // The whole folder, whatever else the CLI left in it: it holds copies of licence tokens.
     let clear = || {
-        let _ = std::fs::remove_file(&license_file);
-        let _ = std::fs::remove_file(&previous_file);
-        let _ = std::fs::remove_dir(&exchange);
+        match std::fs::remove_dir_all(&exchange) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => log::warn!(
+                "[licence] could not remove this licence write's exchange folder: {error}"
+            ),
+        }
+        live_exchanges().retain(|held| held != &exchange);
     };
     let result = (|| {
         if let Some(previous) = previous {
