@@ -101,6 +101,14 @@ mod native_parts_bin_tests;
 mod native_preflight_tests;
 #[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
 mod scv1_licence_tests;
+#[cfg(all(
+    test,
+    any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )
+))]
+mod scv1_relaunch_tests;
 #[cfg(test)]
 mod test_support;
 
@@ -13487,6 +13495,10 @@ fn already_configured<R: tauri::Runtime>(
     let setup_root = stack::root_from(&root);
     let preflight = native_preflight(&app, Some(&setup_root))?;
     let mut configured = already_configured_for_root(root);
+    if let Some(host) = native_host(&app)? {
+        let installation = native_lifecycle::installation_id(&setup_root, host, None)?;
+        native_resume(&mut configured, installation);
+    }
     if cfg!(all(target_os = "macos", target_arch = "aarch64")) && preflight.is_some() {
         if let Some(host) =
             native_host(&app)?.filter(|host| host.provider_name() == "embedded-postgres")
@@ -13501,6 +13513,8 @@ fn already_configured<R: tauri::Runtime>(
         .load(std::sync::atomic::Ordering::SeqCst);
     Ok(configured)
 }
+
+fn native_resume(_configured: &mut AlreadyConfigured, _installation: Option<String>) {}
 
 fn already_configured_for_root(root: String) -> AlreadyConfigured {
     let root = stack::root_from(&root);
