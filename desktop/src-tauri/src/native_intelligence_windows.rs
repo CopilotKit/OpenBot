@@ -85,6 +85,11 @@ pub(crate) struct Postgres {
 impl Postgres {
     pub(crate) fn start(profile: &Runtime, root: &Path, psql: &Path) -> Result<Self, Problem> {
         let program = profile.verified_resource("database/bin/postgres.exe", true)?;
+        Self::start_program(&program, root, psql)
+    }
+
+    fn start_program(program: &Path, root: &Path, psql: &Path) -> Result<Self, Problem> {
+        let program = program.to_path_buf();
         let admin = vault::recall(root, WINDOWS_CLUSTER_PASSWORD)?
             .map(Zeroizing::new)
             .ok_or_else(|| lifecycle("The native PostgreSQL owner credential is missing."))?;
@@ -145,7 +150,7 @@ impl Postgres {
             }
             let connection = pg.url(&pg.user, "", "postgres")?;
             match quiet::output_within(
-                command(psql).args(["-d", connection.as_str(), "-XAt", "-c", "SELECT 1"]),
+                super::database(&mut command(psql), &connection)?.args(["-XAt", "-c", "SELECT 1"]),
                 Duration::from_secs(2),
             ) {
                 Ok(output) if output.status.success() && trimmed(&output.stdout) == "1" => {
@@ -395,6 +400,9 @@ struct Steps<'a> {
     root: &'a Path,
     path: OsString,
     owner: &'a str,
+    /// The owner's address for psql's `-d`, without the password, which psql gets in `PGPASSWORD`.
+    owner_url: reqwest::Url,
+    owner_password: Option<Zeroizing<String>>,
     psql: PathBuf,
     bun: PathBuf,
 }
@@ -416,11 +424,19 @@ impl Steps<'_> {
         command
     }
 
-    fn psql(&self, pgoptions: &str) -> Command {
+    /// psql as the owner: the password in its environment, never on its command line.
+    fn owner_psql(&self) -> Command {
         let mut command = self.base(&self.psql);
+        if let Some(password) = &self.owner_password {
+            command.env("PGPASSWORD", &**password);
+        }
+        command.args(["-d", self.owner_url.as_str()]);
         command
-            .env("PGOPTIONS", pgoptions)
-            .args(["-d", self.owner, "-X"]);
+    }
+
+    fn psql(&self, pgoptions: &str) -> Command {
+        let mut command = self.owner_psql();
+        command.env("PGOPTIONS", pgoptions).arg("-X");
         command
     }
 
@@ -447,6 +463,34 @@ impl Steps<'_> {
         command.args(["--no-env-file", script]);
         command
     }
+
+    /// A bundled script that runs psql as the owner from `PSQL_DATABASE_URL`. The scripts pass
+    /// that address to psql as an argument, so it carries no password: psql inherits
+    /// `PGPASSWORD`.
+    fn owner_script(&self, script: &str) -> Command {
+        let mut command = self.bun(script);
+        if let Some(password) = &self.owner_password {
+            command.env("PGPASSWORD", &**password);
+        }
+        command.env("PSQL_DATABASE_URL", self.owner_url.as_str());
+        command
+    }
+
+    /// `check-applied-migrations`: every applied committed migration still matches its file.
+    fn check_applied_migrations(&self) -> Command {
+        let mut command = self.owner_script("./check-applied-migrations.mjs");
+        command.arg("migrations/committed");
+        command
+    }
+
+    /// `provision-runtime-login`: the runtime role and its unprivileged login.
+    fn provision_runtime_login(&self, runtime: &str) -> Command {
+        let mut command = self.owner_script("./provision-runtime-login.js");
+        command
+            .env("RUNTIME_DATABASE_URL", runtime)
+            .env("RUNTIME_ROLE", super::PLATFORM_ROLE);
+        command
+    }
 }
 
 /// `migrate.sh` step by step, then the runtime login and `bootstrap-self-hosted.sh`'s SQL.
@@ -467,12 +511,16 @@ pub(super) fn prepare_database(
     let bun = profile.verified_resource(super::BUN, true)?;
     let psql = profile.verified_resource(super::PSQL, true)?;
     profile.verified_resource("intelligence/bin/graphile-migrate.exe", true)?;
+    let (owner_url, owner_password) =
+        super::without_password(&reqwest::Url::parse(owner).map_err(lifecycle)?)?;
     let steps = Steps {
         migrations: &migrations,
         scratch,
         root,
         path: search_path(bun.parent().unwrap())?,
         owner,
+        owner_url,
+        owner_password,
         psql,
         bun: bun.clone(),
     };
@@ -508,10 +556,7 @@ pub(super) fn prepare_database(
 
     // Step 0: every applied committed migration still matches its file.
     run(
-        steps
-            .bun("./check-applied-migrations.mjs")
-            .arg("migrations/committed")
-            .env("PSQL_DATABASE_URL", owner),
+        &mut steps.check_applied_migrations(),
         "Check applied backend migrations",
     )?;
 
@@ -646,10 +691,7 @@ pub(super) fn prepare_database(
 
     // Step 1b: the same check after migrating.
     run(
-        steps
-            .bun("./check-applied-migrations.mjs")
-            .arg("migrations/committed")
-            .env("PSQL_DATABASE_URL", owner),
+        &mut steps.check_applied_migrations(),
         "Check applied backend migrations",
     )?;
 
@@ -666,9 +708,8 @@ pub(super) fn prepare_database(
     for sql in current {
         run(
             steps
-                .base(&steps.psql)
+                .owner_psql()
                 .env("PGOPTIONS", &pgoptions)
-                .args(["-d", owner])
                 .args(["-v", "ON_ERROR_STOP=1", "-f"])
                 .arg(plain(&sql)),
             "Apply a current backend migration",
@@ -721,11 +762,7 @@ pub(super) fn prepare_database(
         "Migrate the Learning queue",
     )?;
     run(
-        steps
-            .bun("./provision-runtime-login.js")
-            .env("PSQL_DATABASE_URL", owner)
-            .env("RUNTIME_DATABASE_URL", runtime)
-            .env("RUNTIME_ROLE", super::PLATFORM_ROLE),
+        &mut steps.provision_runtime_login(runtime),
         "Provision an unprivileged backend database login",
     )?;
     bootstrap_self_hosted(&steps, &migrations, scratch, key, org, config_b64)
@@ -817,8 +854,7 @@ fn bootstrap_self_hosted(
         .map_err(lifecycle)?;
     let result = run(
         steps
-            .base(&steps.psql)
-            .args(["-d", steps.owner])
+            .owner_psql()
             .args(["-v", "ON_ERROR_STOP=1", "-v"])
             .arg(format!("bootstrap_json={bootstrap}"))
             .arg("-v")
@@ -837,4 +873,216 @@ fn meets_pgvector_floor(version: &str) -> bool {
         .map(|part| part.parse().unwrap_or(0))
         .collect();
     parts.as_slice() >= [0, 8, 0].as_slice()
+}
+
+#[cfg(test)]
+mod credential_tests {
+    use super::*;
+    use openbot_desktop_lib::native_log::Part;
+
+    /// A fresh cluster under a new installation root, as Prepare leaves it: the owner's password
+    /// in the vault and SCRAM on every rule. `OPENBOT_TEST_POSTGRES_BIN`: a folder with
+    /// PostgreSQL 18's `initdb.exe`, `postgres.exe` and `psql.exe`.
+    fn cluster() -> (PathBuf, PathBuf) {
+        let bin = PathBuf::from(std::env::var("OPENBOT_TEST_POSTGRES_BIN").unwrap());
+        let root = std::env::temp_dir().join(format!("ob-dbcred-{}", Uuid::new_v4().simple()));
+        create_private(&root, false).unwrap();
+        let password = super::super::random_hex();
+        vault::remember(&root, WINDOWS_CLUSTER_PASSWORD, &password).unwrap();
+        let file = root.join("initdb-password");
+        private_record(&file)
+            .unwrap()
+            .write_all(password.as_bytes())
+            .unwrap();
+        let made = command(&bin.join("initdb.exe"))
+            .arg("-D")
+            .arg(plain(&root.join("postgres")))
+            .args([
+                "-U",
+                WINDOWS_CLUSTER_OWNER,
+                "-A",
+                "scram-sha-256",
+                "-E",
+                "UTF8",
+            ])
+            .arg("--pwfile")
+            .arg(plain(&file))
+            .arg("--no-sync")
+            .output()
+            .unwrap();
+        fs::remove_file(&file).unwrap();
+        assert!(
+            made.status.success(),
+            "{}",
+            String::from_utf8_lossy(&made.stderr)
+        );
+        (bin, root)
+    }
+
+    /**
+    Start probes the owned PostgreSQL with psql until it answers, as the cluster owner. The owner's
+    password reaches psql in its environment: another process can read a command line (Task
+    Manager, `Get-CimInstance Win32_Process`), not a child's environment. The probes still log in.
+
+    Each psql's command line is checked from outside the test, by the process creation records
+    Windows keeps (event 4688 with command lines) and a `Win32_Process` sampler.
+    */
+    #[test]
+    #[ignore = "needs a PostgreSQL: OPENBOT_TEST_POSTGRES_BIN"]
+    fn start_logs_in_with_the_owner_password_outside_the_command_line() {
+        let (bin, root) = cluster();
+        let started =
+            Postgres::start_program(&bin.join("postgres.exe"), &root, &bin.join("psql.exe"));
+        let mut postgres = started.unwrap();
+        postgres.stop().unwrap();
+        drop(postgres);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /**
+    Start lets the OpenBot login in with its password while its migrations run. When that
+    statement fails (here the database allows only read-only transactions), PostgreSQL's log, which
+    Desktop keeps, must not hold the password. The password set by the next try still logs in.
+    */
+    #[test]
+    #[ignore = "needs a PostgreSQL: OPENBOT_TEST_POSTGRES_BIN"]
+    fn a_failed_password_change_leaves_the_password_out_of_the_log() {
+        let (bin, root) = cluster();
+        let psql = bin.join("psql.exe");
+        let mut postgres =
+            Postgres::start_program(&bin.join("postgres.exe"), &root, &psql).unwrap();
+        let login = crate::native_intelligence::OPENBOT_LOGIN;
+        let database = crate::native_intelligence::OPENBOT_DATABASE;
+        postgres
+            .admin_query(&psql, "postgres", &format!("CREATE ROLE {login} NOLOGIN;"))
+            .unwrap();
+        postgres
+            .admin_query(
+                &psql,
+                "postgres",
+                &format!("CREATE DATABASE {database} OWNER {login};"),
+            )
+            .unwrap();
+        postgres
+            .admin_query(
+                &psql,
+                "postgres",
+                "ALTER DATABASE postgres SET default_transaction_read_only = on;",
+            )
+            .unwrap();
+        let password = super::super::random_hex();
+        let sql = crate::native_openbot::elevation_sql(&password).unwrap();
+        let refused = postgres.admin_query(&psql, "postgres", &sql);
+        assert!(
+            refused.is_err(),
+            "the read-only database took the password change"
+        );
+        // The server's log reaches its file through Desktop's reader.
+        thread::sleep(Duration::from_secs(2));
+        let text = native_log::text(&root, Part::Postgres, 1 << 20).unwrap_or_default();
+        assert!(
+            text.contains("read-only transaction"),
+            "the password change did not fail as expected: {text}"
+        );
+        assert!(
+            !text.contains(&password),
+            "PostgreSQL's log holds the OpenBot login's password"
+        );
+
+        postgres
+            .admin_query(
+                &psql,
+                database,
+                "ALTER DATABASE postgres RESET default_transaction_read_only;",
+            )
+            .unwrap();
+        postgres.admin_query(&psql, "postgres", &sql).unwrap();
+        let answer = command(&psql)
+            .env("PGHOST", "127.0.0.1")
+            .env("PGPORT", postgres.port.to_string())
+            .env("PGUSER", login)
+            .env("PGPASSWORD", &password)
+            .env("PGDATABASE", database)
+            .args(["-wXAt", "-c", "SELECT 1"])
+            .output()
+            .unwrap();
+        thread::sleep(Duration::from_secs(2));
+        let text = native_log::text(&root, Part::Postgres, 1 << 20).unwrap_or_default();
+        postgres.stop().unwrap();
+        drop(postgres);
+        let _ = fs::remove_dir_all(&root);
+        assert_eq!(
+            trimmed(&answer.stdout),
+            "1",
+            "{}",
+            String::from_utf8_lossy(&answer.stderr)
+        );
+        assert!(
+            !text.contains(&password),
+            "PostgreSQL's log holds the OpenBot login's password"
+        );
+    }
+
+    /**
+    Start's bundled migration scripts (the applied-migration check and the runtime login) run psql
+    as the owner. They log in with the owner's password, and no command line holds it, as with
+    Desktop's own psql calls.
+
+    `OPENBOT_TEST_POSTGRES_BIN` also holds `bun.exe`, as the bundle's `intelligence/bin` does.
+    `OPENBOT_TEST_MIGRATIONS`: the staged `app-db-migrations` folder with its dependencies.
+    */
+    #[test]
+    #[ignore = "needs PostgreSQL, bun and the migration scripts: OPENBOT_TEST_POSTGRES_BIN, OPENBOT_TEST_MIGRATIONS"]
+    fn the_migration_scripts_log_in_with_the_owner_password_outside_the_command_line() {
+        let (bin, root) = cluster();
+        let migrations = PathBuf::from(std::env::var("OPENBOT_TEST_MIGRATIONS").unwrap());
+        let psql = bin.join("psql.exe");
+        let mut postgres =
+            Postgres::start_program(&bin.join("postgres.exe"), &root, &psql).unwrap();
+        postgres
+            .admin_query(
+                &psql,
+                "postgres",
+                &format!(
+                    "CREATE SCHEMA cpki AUTHORIZATION {owner}; CREATE SCHEMA learning_queue AUTHORIZATION {owner};",
+                    owner = postgres.user
+                ),
+            )
+            .unwrap();
+        let owner = postgres.url(&postgres.user, "", "postgres").unwrap();
+        let runtime = postgres
+            .url(
+                "openbot_runtime_check",
+                &super::super::random_hex(),
+                "postgres",
+            )
+            .unwrap();
+        let (owner_url, owner_password) = super::super::without_password(&owner).unwrap();
+        let scratch = root.join("scratch");
+        create_private(&scratch, false).unwrap();
+        let steps = Steps {
+            migrations: &migrations,
+            scratch: &scratch,
+            root: &root,
+            path: search_path(&bin).unwrap(),
+            owner: owner.as_str(),
+            owner_url,
+            owner_password,
+            psql: psql.clone(),
+            bun: bin.join("bun.exe"),
+        };
+        let checked = run(
+            &mut steps.check_applied_migrations(),
+            "Check applied backend migrations",
+        );
+        let provisioned = run(
+            &mut steps.provision_runtime_login(runtime.as_str()),
+            "Provision an unprivileged backend database login",
+        );
+        postgres.stop().unwrap();
+        drop(postgres);
+        let _ = fs::remove_dir_all(&root);
+        checked.unwrap();
+        provisioned.unwrap();
+    }
 }

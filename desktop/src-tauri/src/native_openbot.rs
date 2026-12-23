@@ -3,8 +3,8 @@
 use crate::{
     native_computer_vm::ManagedComputer,
     native_intelligence::{
-        clean, credential, free_port, pair, random_hex, recorder::RecorderEndpoint, run, Postgres,
-        BUN, PSQL,
+        clean, credential, free_port, pair, random_hex, recorder::RecorderEndpoint, run,
+        set_password_sql, Postgres, BUN, PSQL,
     },
     native_lifecycle::create_private,
     native_vnext::Runtime,
@@ -595,6 +595,11 @@ fn plan_environment(credential: &ModelCredential, root: &Path) -> BTreeMap<Strin
     }
 }
 
+/// The SQL that lets the OpenBot login in, with `password`, while its migrations run.
+pub(crate) fn elevation_sql(password: &str) -> Result<Zeroizing<String>, Problem> {
+    set_password_sql(&format!("{LOGIN} LOGIN SUPERUSER"), password)
+}
+
 fn migrate(
     root: &Path,
     postgres: &mut Postgres,
@@ -631,10 +636,7 @@ fn migrate(
         "postgres",
         &format!("REVOKE CONNECT ON DATABASE {DB} FROM PUBLIC;"),
     )?;
-    let elevation = Zeroizing::new(format!(
-        "ALTER ROLE {LOGIN} LOGIN SUPERUSER PASSWORD '{}';",
-        *password
-    ));
+    let elevation = elevation_sql(&password)?;
     let url = Zeroizing::new(format!(
         "postgres://{LOGIN}:{}@127.0.0.1:{port}/{DB}",
         *password

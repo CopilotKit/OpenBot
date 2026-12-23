@@ -485,7 +485,7 @@ impl Intelligence {
         let owner = postgres.url(&postgres.user, "", DB)?;
         let owner_admin = postgres.url(&postgres.user, "", "postgres")?;
         if run(
-            clean(&psql).args(database(&owner_admin)).args([
+            database(&mut clean(&psql), &owner_admin)?.args([
                 "-XAt",
                 "-c",
                 &format!("SELECT 1 FROM pg_database WHERE datname = '{DB}'"),
@@ -496,7 +496,7 @@ impl Intelligence {
         .is_empty()
         {
             run(
-                clean(&psql).args(database(&owner_admin)).args([
+                database(&mut clean(&psql), &owner_admin)?.args([
                     "-X",
                     "-v",
                     "ON_ERROR_STOP=1",
@@ -1198,7 +1198,7 @@ impl Postgres {
                     "Invalid native PostgreSQL administrator credential.",
                 ));
             }
-            let sql = Zeroizing::new(format!("ALTER ROLE CURRENT_USER PASSWORD '{}';", *password));
+            let sql = set_password_sql("CURRENT_USER", &password)?;
             self.admin_query(psql, "postgres", &sql)?;
             let replacement = self
                 .socket
@@ -1357,14 +1357,81 @@ fn private_file(path: &Path, metadata: &fs::Metadata) -> bool {
     metadata.is_file() && private_owner(path, metadata)
 }
 
-/// psql's database argument. Windows psql stops reading options at the first positional
-/// argument, so there the address goes after `-d`.
-pub(super) fn database(url: &reqwest::Url) -> Vec<&str> {
-    if cfg!(windows) {
-        vec!["-d", url.as_str()]
-    } else {
-        vec![url.as_str()]
+/// psql's database argument, with no password in it: another process can read a command line, not
+/// a child's environment, so the password goes to the child's `PGPASSWORD`. Windows psql stops
+/// reading options at the first positional argument, so there the address goes after `-d`.
+pub(super) fn database<'c>(
+    command: &'c mut Command,
+    url: &reqwest::Url,
+) -> Result<&'c mut Command, Problem> {
+    let (url, password) = without_password(url)?;
+    if let Some(password) = password {
+        command.env("PGPASSWORD", &*password);
     }
+    if cfg!(windows) {
+        command.arg("-d");
+    }
+    Ok(command.arg(url.as_str()))
+}
+
+/// `url` without its password, and the password. Every native password is hex, which an address
+/// carries as it is.
+pub(super) fn without_password(
+    url: &reqwest::Url,
+) -> Result<(reqwest::Url, Option<Zeroizing<String>>), Problem> {
+    let mut url = url.clone();
+    let password = url
+        .password()
+        .map(|password| Zeroizing::new(password.to_owned()));
+    if let Some(password) = &password {
+        if !password.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+            return Err(lifecycle("Invalid private database credentials."));
+        }
+        url.set_password(None)
+            .map_err(|()| lifecycle("Invalid private database credentials."))?;
+    }
+    Ok((url, password))
+}
+
+/// The SQL that sets `role`'s password (`role` may carry other `ALTER ROLE` options), as the SCRAM
+/// verifier PostgreSQL would store for it: the server never sees the password itself, so neither
+/// its log nor an error can repeat it. The session also logs none of its statements.
+pub(super) fn set_password_sql(role: &str, password: &str) -> Result<Zeroizing<String>, Problem> {
+    let verifier = scram_verifier(password, &rand::random::<[u8; 16]>())?;
+    Ok(Zeroizing::new(format!(
+        "SET log_statement = 'none';\nSET log_min_error_statement = panic;\nALTER ROLE {role} PASSWORD '{verifier}';\n"
+    )))
+}
+
+/// PostgreSQL's SCRAM-SHA-256 verifier for `password` (RFC 5802, RFC 7677), as its own
+/// `pg_be_scram_build_secret` builds it: 4096 iterations of PBKDF2-HMAC-SHA-256 over `salt`, then
+/// `SCRAM-SHA-256$<iterations>:<salt>$<StoredKey>:<ServerKey>`, each part base64. PostgreSQL first
+/// normalizes a password with SASLprep, which leaves printable ASCII as it is: only such
+/// passwords are accepted here.
+pub(super) fn scram_verifier(password: &str, salt: &[u8]) -> Result<String, Problem> {
+    use ring::{digest, hmac, pbkdf2};
+    const ITERATIONS: u32 = 4096;
+    if password.is_empty() || !password.bytes().all(|byte| byte.is_ascii_graphic()) {
+        return Err(lifecycle("Invalid private database credentials."));
+    }
+    let mut salted = Zeroizing::new([0u8; 32]);
+    pbkdf2::derive(
+        pbkdf2::PBKDF2_HMAC_SHA256,
+        std::num::NonZeroU32::new(ITERATIONS).unwrap(),
+        salt,
+        password.as_bytes(),
+        &mut *salted,
+    );
+    let key = hmac::Key::new(hmac::HMAC_SHA256, &*salted);
+    let client = hmac::sign(&key, b"Client Key");
+    let stored = digest::digest(&digest::SHA256, client.as_ref());
+    let server = hmac::sign(&key, b"Server Key");
+    Ok(format!(
+        "SCRAM-SHA-256${ITERATIONS}:{}${}:{}",
+        STANDARD.encode(salt),
+        STANDARD.encode(stored.as_ref()),
+        STANDARD.encode(server.as_ref())
+    ))
 }
 
 /// Windows programs take plain paths, never `\\?\` ones.
@@ -2284,5 +2351,203 @@ mod database_name_tests {
              host all platform 127.0.0.1/32 reject\n\
              host all all 127.0.0.1/32 scram-sha-256\n"
         );
+    }
+}
+
+#[cfg(test)]
+mod scram_verifier_tests {
+    use super::*;
+    use ring::{digest, hmac};
+
+    /// The verifier for RFC 7677's example exchange (user "user", password "pencil", its salt, 4096
+    /// iterations) proves that exchange's client proof and gives its server signature: what a
+    /// PostgreSQL that stores it checks at login.
+    #[test]
+    fn the_verifier_checks_rfc_7677s_example_login() {
+        let salt = STANDARD.decode("W22ZaJ0SNY7soEsUEjb6gQ==").unwrap();
+        let verifier = scram_verifier("pencil", &salt).unwrap();
+        let (head, keys) = verifier.split_once('$').unwrap().1.split_once('$').unwrap();
+        assert_eq!(head, "4096:W22ZaJ0SNY7soEsUEjb6gQ==");
+        assert!(verifier.starts_with("SCRAM-SHA-256$4096:"));
+        let (stored, server) = keys.split_once(':').unwrap();
+        let stored = STANDARD.decode(stored).unwrap();
+        let server = STANDARD.decode(server).unwrap();
+        let nonce = "rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0";
+        let auth = format!(
+            "n=user,r=rOprNGfwEbeRWgbNEkqO,r={nonce},s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096,c=biws,r={nonce}"
+        );
+        let signature = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, &server), auth.as_bytes());
+        assert_eq!(
+            STANDARD.encode(signature.as_ref()),
+            "6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4="
+        );
+        let client_signature =
+            hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, &stored), auth.as_bytes());
+        let proof = STANDARD
+            .decode("dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ=")
+            .unwrap();
+        let client_key: Vec<u8> = proof
+            .iter()
+            .zip(client_signature.as_ref())
+            .map(|(a, b)| a ^ b)
+            .collect();
+        assert_eq!(
+            digest::digest(&digest::SHA256, &client_key).as_ref(),
+            &stored[..]
+        );
+    }
+
+    /// The statement that sets a password carries only the verifier, never the password.
+    #[test]
+    fn the_password_statement_never_holds_the_password() {
+        let password = random_hex();
+        let sql = set_password_sql("CURRENT_USER", &password).unwrap();
+        assert!(!sql.contains(&password));
+        assert!(sql.contains("ALTER ROLE CURRENT_USER PASSWORD 'SCRAM-SHA-256$4096:"));
+        assert!(
+            sql.starts_with("SET log_statement = 'none';\nSET log_min_error_statement = panic;\n")
+        );
+    }
+}
+
+#[cfg(all(test, unix))]
+mod password_log_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    fn private_dir(path: &Path) {
+        fs::create_dir_all(path).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    fn postgres(bin: &Path, data: &Path, socket: &Path, log: &Path, extra: &[&str]) -> Postgres {
+        let log = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log)
+            .unwrap();
+        let child = Command::new(bin.join("postgres"))
+            .env_clear()
+            .env("LC_ALL", "C")
+            .arg("-D")
+            .arg(data)
+            .arg("-k")
+            .arg(socket)
+            .args(["-c", "listen_addresses=", "-c"])
+            .arg(format!("hba_file={}", socket.join("pg_hba.conf").display()))
+            .args(extra)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(log)
+            .spawn()
+            .unwrap();
+        let user = String::from_utf8(Command::new("id").arg("-un").output().unwrap().stdout)
+            .unwrap()
+            .trim()
+            .to_owned();
+        let pg = Postgres {
+            child,
+            socket: PrivateSocket(socket.to_path_buf()),
+            user,
+            admin: None,
+        };
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !socket.join(".s.PGSQL.5432").exists() {
+            assert!(Instant::now() < deadline, "PostgreSQL did not start");
+            thread::sleep(Duration::from_millis(50));
+        }
+        thread::sleep(Duration::from_millis(300));
+        pg
+    }
+
+    /**
+    Start gives the cluster owner its password with `ALTER ROLE`. When that statement fails (here
+    the server allows only read-only transactions), PostgreSQL's log, which Desktop keeps, must not
+    hold the password. The password set by the next Start still logs in.
+
+    `OPENBOT_TEST_POSTGRES_BIN`: a folder with `initdb`, `postgres` and `psql` (PostgreSQL 18).
+    */
+    #[test]
+    #[ignore = "needs a PostgreSQL: OPENBOT_TEST_POSTGRES_BIN"]
+    fn a_failed_password_change_leaves_the_password_out_of_the_log() {
+        let bin = PathBuf::from(std::env::var("OPENBOT_TEST_POSTGRES_BIN").unwrap());
+        let psql = bin.join("psql");
+        // Short: a Unix socket's path has a ~100-byte limit.
+        let root = Path::new("/tmp").join(format!("ob-pwlog-{}", Uuid::new_v4().simple()));
+        private_dir(&root);
+        let data = root.join("postgres");
+        let log = root.join("postgres.log");
+        let made = Command::new(bin.join("initdb"))
+            .arg("-D")
+            .arg(&data)
+            .args(["-A", "trust", "-E", "UTF8", "--no-sync"])
+            .output()
+            .unwrap();
+        assert!(
+            made.status.success(),
+            "{}",
+            String::from_utf8_lossy(&made.stderr)
+        );
+        let rules = |socket: &Path| {
+            private_dir(socket);
+            fs::write(socket.join("pg_hba.conf"), "local all all trust\n").unwrap();
+        };
+
+        let socket = root.join("s1");
+        rules(&socket);
+        let mut pg = postgres(
+            &bin,
+            &data,
+            &socket,
+            &log,
+            &["-c", "default_transaction_read_only=on"],
+        );
+        let refused = pg.seal_for_openbot(&root, &psql);
+        pg.stop().unwrap();
+        drop(pg);
+        assert!(
+            refused.is_err(),
+            "the read-only server took the password change"
+        );
+        let password = vault::recall(&root, "NATIVE_POSTGRES_ADMIN_PASSWORD")
+            .unwrap()
+            .unwrap();
+        let text = fs::read_to_string(&log).unwrap();
+        assert!(
+            text.contains("read-only transaction"),
+            "the password change did not fail as expected: {text}"
+        );
+        assert!(
+            !text.contains(&password),
+            "PostgreSQL's log holds the owner's password"
+        );
+
+        let socket = root.join("s2");
+        rules(&socket);
+        let mut pg = postgres(&bin, &data, &socket, &log, &[]);
+        pg.seal_for_openbot(&root, &psql).unwrap();
+        let login = Command::new(&psql)
+            .env_clear()
+            .env("PGHOST", &socket)
+            .env("PGUSER", &pg.user)
+            .env("PGDATABASE", "postgres")
+            .env("PGPASSWORD", &password)
+            .args(["-wXAt", "-c", "SELECT 1"])
+            .output()
+            .unwrap();
+        pg.stop().unwrap();
+        drop(pg);
+        assert_eq!(
+            String::from_utf8_lossy(&login.stdout).trim(),
+            "1",
+            "{}",
+            String::from_utf8_lossy(&login.stderr)
+        );
+        let text = fs::read_to_string(&log).unwrap();
+        assert!(
+            !text.contains(&password),
+            "PostgreSQL's log holds the owner's password"
+        );
+        let _ = fs::remove_dir_all(&root);
     }
 }
