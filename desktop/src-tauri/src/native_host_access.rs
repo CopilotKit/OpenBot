@@ -390,15 +390,7 @@ impl SandboxBackend for ComputerGuest {
         }
         let answer = control.answer(name, ANSWER_GRACE);
         control.end(name);
-        match answer {
-            Some(answer) if answer["type"] == "error" && answer["code"] == "canceled" => Err(
-                HostAccessError::Runtime(format!("{TIMED_OUT} and was stopped.")),
-            ),
-            Some(answer) => ran_from(&answer, started.elapsed(), config.output_limit),
-            None => Err(HostAccessError::Runtime(format!(
-                "{TIMED_OUT}, and {NOT_CONFIRMED}."
-            ))),
-        }
+        after_cancel(answer, started.elapsed(), config.output_limit)
     }
 
     fn remove(&self, name: &str) -> HostAccessResult<()> {
@@ -513,6 +505,19 @@ fn memory_bytes(limit: &str) -> u64 {
         _ => 1,
     };
     number.trim().parse::<u64>().unwrap_or(512) * scale
+}
+
+/// `run` past its deadline: the guest's answer to Desktop's `cancel`, if any.
+fn after_cancel(answer: Option<Value>, elapsed: Duration, limit: usize) -> HostAccessResult<Ran> {
+    match answer {
+        Some(answer) if answer["type"] == "error" && answer["code"] == "canceled" => Err(
+            HostAccessError::Runtime(format!("{TIMED_OUT} and was stopped.")),
+        ),
+        Some(answer) => ran_from(&answer, elapsed, limit),
+        None => Err(HostAccessError::Runtime(format!(
+            "{TIMED_OUT}, and {NOT_CONFIRMED}."
+        ))),
+    }
 }
 
 /// The guest's answer as the broker's `Ran`: stdout then stderr, the last `limit` bytes.
@@ -868,12 +873,32 @@ mod tests {
         for lost in [
             json!({"type": "restarted"}),
             json!({"type": "connection_lost"}),
+            // `remove` while the operation is still in flight (`Control::abandon`).
+            json!({"type": "abandoned"}),
         ] {
             let Err(HostAccessError::Runtime(raw)) = ran_from(&lost, Duration::ZERO, 4) else {
                 panic!("{lost}");
             };
-            assert!(said(raw).contains("may have run in part"));
+            assert!(said(raw).contains("may have run in part"), "{lost}");
         }
+    }
+
+    /// Past the deadline, the agent answers `canceled` only when the script had not started:
+    /// nothing ran, so the Bot does not hear the timeout sentence (which says it ran too long).
+    #[test]
+    fn a_cancel_before_the_script_started_tells_the_bot_nothing_ran() {
+        let guest = ComputerGuest::new(None);
+        let config = config();
+        let said = |raw: String| guest.public_failure(&raw, &config);
+        let canceled = json!({"type": "error", "id": "op", "code": "canceled",
+            "message": "canceled before start"});
+        let Err(HostAccessError::Runtime(raw)) = after_cancel(Some(canceled), Duration::ZERO, 4)
+        else {
+            panic!("a canceled operation is an error");
+        };
+        let heard = said(raw);
+        assert!(heard.starts_with("Nothing ran"), "{heard}");
+        assert_ne!(heard, timed_out_sentence(&config));
     }
 
     /// An agent that starts after Desktop said hello several times (a booting guest holds the

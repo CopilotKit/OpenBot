@@ -107,6 +107,7 @@ fn a_licence_that_cannot_carry_never_stops_the_move_or_replaces_scv2s() {
         eprintln!("skipped: no bun on PATH and no OPENBOT_OPERATOR_BUN");
         return;
     };
+    let home_before = std::env::var_os("HOME");
     // The CLI as a test build finds it: none (no developer CLI named).
     for name in [
         "OPENBOT_DEV_LOCAL_EVAL_PROGRAM",
@@ -182,5 +183,10 @@ fn a_licence_that_cannot_carry_never_stops_the_move_or_replaces_scv2s() {
     assert!(
         matches!(fresh_status, Ok(Status::Missing)),
         "{fresh_status:?}"
+    );
+    assert_eq!(
+        std::env::var_os("HOME"),
+        home_before,
+        "the test left HOME pointing at its deleted folder for every other test in the process"
     );
 }
