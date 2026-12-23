@@ -29,7 +29,7 @@ use std::{
     collections::{HashMap, HashSet},
     io::{self, BufRead, BufReader, Read, Write},
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Condvar, Mutex,
     },
     thread,
@@ -62,6 +62,9 @@ const HELLO_REPEAT: Duration = Duration::from_secs(2);
 /// After `timeout_ms`, how long Desktop waits for an answer, then after a cancel (protocol §3.6).
 const ANSWER_GRACE: Duration = Duration::from_secs(5);
 const UNPLUG_WAIT: Duration = Duration::from_secs(5);
+/// How often a share's server looks up from a quiet connection to see whether its operation
+/// was removed.
+const SHARE_WAKE: Duration = Duration::from_millis(200);
 
 // What a Runtime failure from this backend starts with or says, so `public_failure` can tell the
 // Bot what happened and what to do.
@@ -124,7 +127,36 @@ struct Operation {
     script: String,
     /// The share's connection, shut down to end its server.
     stream: PortStream,
+    /// Set when the operation is removed, so the server ends though the connection stays open.
+    stopped: Arc<AtomicBool>,
     server: Option<thread::JoinHandle<()>>,
+}
+
+/// The share server's side of its connection. On Windows a shutdown does not wake a read that is
+/// already waiting, and QEMU's chardev-remove leaves the connection open, so `remove` once waited
+/// for Windows to drop the connection itself (2 minutes, FOUND ON THE WINDOWS HOST). Reads wake
+/// every `SHARE_WAKE`; once the operation is removed, the connection reads as ended.
+struct ShareInput {
+    stream: PortStream,
+    stopped: Arc<AtomicBool>,
+}
+
+impl Read for ShareInput {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        loop {
+            if self.stopped.load(Ordering::SeqCst) {
+                return Ok(0);
+            }
+            match self.stream.read(buffer) {
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                    ) => {}
+                read => return read,
+            }
+        }
+    }
 }
 
 static NEXT_SHARE: AtomicU64 = AtomicU64::new(1);
@@ -275,8 +307,19 @@ impl SandboxBackend for ComputerGuest {
             let stream = ports.plug(&id).map_err(|error| {
                 HostAccessError::Runtime(format!("Could not add the folder share chardev: {error}"))
             })?;
-            let (input, output) = match (stream.try_clone(), stream.try_clone()) {
-                (Ok(input), Ok(output)) => (input, output),
+            let stopped = Arc::new(AtomicBool::new(false));
+            let input = stream.try_clone().and_then(|input| {
+                input.set_read_timeout(Some(SHARE_WAKE))?;
+                Ok(input)
+            });
+            let (input, output) = match (input, stream.try_clone()) {
+                (Ok(input), Ok(output)) => (
+                    ShareInput {
+                        stream: input,
+                        stopped: Arc::clone(&stopped),
+                    },
+                    output,
+                ),
                 (Err(error), _) | (_, Err(error)) => {
                     let _ = ports.qmp("chardev-remove", json!({"id": id}));
                     return Err(HostAccessError::Runtime(format!(
@@ -307,6 +350,7 @@ impl SandboxBackend for ComputerGuest {
                     writable: job.writable,
                     script: job.script.to_owned(),
                     stream,
+                    stopped,
                     server: Some(server),
                 },
             );
@@ -396,6 +440,7 @@ impl SandboxBackend for ComputerGuest {
             }
         }
         let unplugged = self.unplug(operation.number);
+        operation.stopped.store(true, Ordering::SeqCst);
         let _ = operation.stream.shutdown(std::net::Shutdown::Both);
         if let Some(server) = operation.server.take() {
             let _ = server.join();
@@ -890,6 +935,75 @@ mod tests {
         let answer = control.answer("op", Duration::from_secs(5)).unwrap();
         assert_eq!(answer["type"], "result", "{answer}");
         agent.join().unwrap();
+    }
+
+    /// A guest whose share connection QEMU keeps open after the port and chardev are removed (as
+    /// QEMU on Windows does): the far end of each plugged connection is held here, never closed.
+    struct HeldOpenPorts {
+        far_ends: Mutex<Vec<PortStream>>,
+        agent: Mutex<Option<Arc<Control>>>,
+    }
+
+    impl GuestPorts for HeldOpenPorts {
+        fn qmp(&self, command: &str, _: Value) -> io::Result<Value> {
+            // No device is left in the guest once removed; every other command succeeds.
+            Ok(match command {
+                "qom-list" | "query-chardev" => json!([]),
+                _ => json!({}),
+            })
+        }
+
+        fn plug(&self, _: &str) -> io::Result<PortStream> {
+            #[cfg(unix)]
+            let (near, far) = PortStream::pair()?;
+            #[cfg(windows)]
+            let (near, far) = {
+                let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+                let near = PortStream::connect(listener.local_addr()?)?;
+                (near, listener.accept()?.0)
+            };
+            self.far_ends.lock().unwrap().push(far);
+            Ok(near)
+        }
+
+        fn control(&self) -> io::Result<PortStream> {
+            Err(io::ErrorKind::NotConnected.into())
+        }
+
+        fn agent_slot(&self) -> &Mutex<Option<Arc<Control>>> {
+            &self.agent
+        }
+    }
+
+    /// FOUND ON THE WINDOWS HOST: each folder operation took 2 minutes, because removing it
+    /// waited for its share server, whose read a shutdown does not wake on Windows, until Windows
+    /// dropped the connection QEMU kept open. Removing an operation ends its server at once.
+    #[test]
+    fn removing_an_operation_ends_its_share_though_the_guest_keeps_the_connection_open() {
+        let folder = std::env::temp_dir().join(format!("openbot-held-open-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let ports = Arc::new(HeldOpenPorts {
+            far_ends: Mutex::new(Vec::new()),
+            agent: Mutex::new(None),
+        });
+        let guest = ComputerGuest::new(Some(ports.clone() as Arc<dyn GuestPorts>));
+        let job = SandboxJob {
+            name: "op-held-open",
+            instance_label: "label",
+            root: &folder,
+            writable: false,
+            script: "true",
+        };
+        guest.create(&config(), &job).unwrap();
+        // The share is serving: the guest's side is connected and quiet, as after an unmount.
+        thread::sleep(Duration::from_millis(300));
+        let started = Instant::now();
+        guest.remove("op-held-open").unwrap();
+        let took = started.elapsed();
+        assert!(took < Duration::from_secs(3), "remove took {took:?}");
+        guest.verify_none_left("label").unwrap();
+        assert_eq!(ports.far_ends.lock().unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]
