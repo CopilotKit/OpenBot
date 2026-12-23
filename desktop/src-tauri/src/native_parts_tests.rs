@@ -1629,6 +1629,122 @@ fn a_download_reports_its_download_check_and_install_to_the_end() {
     let _ = remove_tree(&tls);
 }
 
+/// Names the loopback proxy to `a_part_download_goes_through_the_proxy`'s own process.
+#[cfg(unix)]
+const PROXY_FIXTURE: &str = "OPENBOT_PARTS_PROXY_FIXTURE";
+
+/// A part download behind a proxy goes through it, as the early downloads do. The download runs in
+/// a process of its own (this test binary, running only `a_part_download_under_a_proxy`) with
+/// `HTTPS_PROXY` naming a loopback CONNECT proxy run here, which logs each tunnel it opens: this
+/// process's environment is never changed, as other tests here build clients at the same time.
+#[test]
+#[cfg(unix)]
+fn a_part_download_goes_through_the_proxy() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let proxy = format!("http://{}", listener.local_addr().unwrap());
+    let tunnels = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let log = tunnels.clone();
+    std::thread::spawn(move || {
+        for client in listener.incoming() {
+            let Ok(mut client) = client else { return };
+            let log = log.clone();
+            std::thread::spawn(move || {
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    if client.read(&mut byte).unwrap_or(0) == 0 {
+                        return;
+                    }
+                    head.push(byte[0]);
+                }
+                let line = String::from_utf8_lossy(&head)
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned();
+                log.lock().unwrap().push(line.clone());
+                let mut words = line.split_whitespace();
+                let (Some("CONNECT"), Some(target)) = (words.next(), words.next()) else {
+                    let _ = client.write_all(b"HTTP/1.1 405 Method Not Allowed\r\n\r\n");
+                    return;
+                };
+                let Ok(upstream) = std::net::TcpStream::connect(target) else {
+                    let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\n\r\n");
+                    return;
+                };
+                client
+                    .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                    .unwrap();
+                let (mut up_read, mut up_write) = (upstream.try_clone().unwrap(), upstream);
+                let (mut down_read, mut down_write) = (client.try_clone().unwrap(), client);
+                std::thread::spawn(move || {
+                    let _ = std::io::copy(&mut down_read, &mut up_write);
+                    let _ = up_write.shutdown(std::net::Shutdown::Write);
+                });
+                let _ = std::io::copy(&mut up_read, &mut down_write);
+                let _ = down_write.shutdown(std::net::Shutdown::Write);
+            });
+        }
+    });
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+    child
+        .args([
+            "a_part_download_under_a_proxy",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(PROXY_FIXTURE, "1")
+        .env("HTTPS_PROXY", &proxy)
+        .env("https_proxy", &proxy);
+    for name in ["NO_PROXY", "no_proxy", "ALL_PROXY", "all_proxy"] {
+        child.env_remove(name);
+    }
+    let ran = child.output().unwrap();
+    let stdout = String::from_utf8_lossy(&ran.stdout);
+    println!("{stdout}{}", String::from_utf8_lossy(&ran.stderr));
+    let tunnels = tunnels.lock().unwrap().clone();
+    println!("proxy log: {tunnels:?}");
+    assert!(ran.status.success(), "the proxied download failed");
+    assert!(
+        stdout.contains("1 passed"),
+        "the download did not run in its own process"
+    );
+    assert!(
+        tunnels
+            .iter()
+            .any(|line| line.starts_with("CONNECT 127.0.0.1:")),
+        "the part download did not go through HTTPS_PROXY: {tunnels:?}"
+    );
+}
+
+/// `a_part_download_goes_through_the_proxy`'s download, in its own process with the proxy named.
+#[test]
+#[cfg(unix)]
+#[ignore = "run by a_part_download_goes_through_the_proxy in its own process"]
+fn a_part_download_under_a_proxy() {
+    if std::env::var_os(PROXY_FIXTURE).is_none() {
+        return;
+    }
+    let (fixture, tls, origin, served) = served_store_with_a_damaged_active("proxied-download");
+    let (three, three_manifest) = fixture.version("three");
+    let asset = sha(&three);
+    let mut payload = runtime_payload(3, &three_manifest, &asset, three.len() as u64);
+    payload["asset"]["uri"] = format!("{origin}/objects/{asset}.tar.zst").into();
+    {
+        let mut served = served.lock().unwrap();
+        served.insert(
+            "/runtime/descriptor.json".into(),
+            http_ok(&signed(&fixture.key, &payload)),
+        );
+        served.insert(format!("/objects/{asset}.tar.zst"), http_ok(&three));
+    }
+    // Downloaded whole and held to its signed digest, through the proxy.
+    let selected = fixture.store.select(&VERIFY, &Stages::default()).unwrap();
+    assert_eq!(selected.sequence, 3);
+    let _ = remove_tree(&tls);
+}
+
 /// Holds a download once its first bytes are on disk, until the test lets it go: the update
 /// check's download still running when the person presses Start.
 #[cfg(unix)]
