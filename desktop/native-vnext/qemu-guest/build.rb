@@ -71,7 +71,31 @@ def guest_policy_dropin(recorder_ports, split_data)
         "Slice=openbotvnext.slice",
         "BindReadOnlyPaths=#{ASSET_DIR}/resolv.conf:/etc/resolv.conf",
         "BindReadOnlyPaths=#{GUEST_ROOT}/app/bin/openbot-computer:/app/bin/openbot-computer",
-        "CapabilityBoundingSet=~CAP_MKNOD CAP_NET_RAW CAP_BPF CAP_NET_ADMIN CAP_SYS_ADMIN CAP_SYS_PTRACE"
+        # As in Regular, whose s6 `computer` service starts it with `s6-setuidgid pwuser env -i ...`:
+        # the Computer, and so every Bot's shell, runs as pwuser (uid 1001 in the stock root), never
+        # root, and reaches root only through `sudo openbot-apt`, the one command the stock root's
+        # sudoers allows it. systemd resolves it in the guest's own user database, so
+        # computer.sysusers gives the guest the same uid and gid.
+        "User=1001",
+        "Group=1001",
+        # The environment Regular's `env -i` hands the Computer: the image's variables a shell needs,
+        # then the app's managed.env. The empty line drops the unit's own list (image.env with it).
+        "EnvironmentFile=",
+        "EnvironmentFile=/etc/openbot-computer/managed.env",
+        "Environment=PATH=/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin",
+        "Environment=BUN_INSTALL=/usr/local PLAYWRIGHT_BROWSERS_PATH=/ms-playwright NODE_PATH=/usr/local/lib/node_modules",
+        "Environment=HOME=/home/pwuser WORKSPACE_DIR=/workspace PROFILES_DIR=/profiles",
+        # Only what `sudo openbot-apt` needs as root: sudo (setuid, setgid, audit_write), dpkg's
+        # unpacking (chown, fowner, fsetid), and dac_override for apt's own folders, which it keeps
+        # owned by _apt with mode 0700 (lists/partial, archives/partial). Without dac_override,
+        # `sudo openbot-apt update` failed on a recipe-built guest (23 Dec 2026, a local archive):
+        # "Problem unlinking the file /var/lib/apt/lists/partial/... (13: Permission denied)", and
+        # every install after it found no package. Regular's supervisor grants the same
+        # (supervisor/src/docker.ts, PACKAGE_CAPABILITIES). The empty line drops the unit's own,
+        # longer list. The Computer itself, as pwuser, holds none. No NoNewPrivileges: it would
+        # stop sudo.
+        "CapabilityBoundingSet=",
+        "CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_FSETID CAP_SETUID CAP_SETGID CAP_AUDIT_WRITE"
     ])
     if split_data
         lines << "BindPaths=/run/openbot-vnext-guest-data/data/workspace:/workspace"
@@ -146,7 +170,9 @@ Dir.mktmpdir(".openbot-guest-", File.dirname(output)) do |temporary|
         install(root, "#{ASSET_DIR}/host-share-agent.py", File.binread(File.join(__dir__, "host-share-agent.py")), mode: 0o755)
         install(root, "/etc/systemd/system/#{HOST_SHARE_SERVICE}", File.binread(File.join(__dir__, "host-share.service")))
         install(root, "/usr/lib/sysusers.d/openbot-host-share.conf", File.binread(File.join(__dir__, "host-share.sysusers")))
+        install(root, "/usr/lib/modules-load.d/openbot-host-share.conf", "9pnet_fd\n9p\n")
     end
+    install(root, "/usr/lib/sysusers.d/openbot-computer.conf", File.binread(File.join(__dir__, "computer.sysusers")))
     install(root, "/etc/systemd/system/#{SERVICE}.d/20-vnext-guest-policy.conf", guest_policy_dropin(recorder_ports, split_data))
     assets = Dir.glob("**/*", base: root).sort.select { |path| File.file?(File.join(root, path)) }
     manifest = {
