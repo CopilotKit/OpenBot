@@ -1573,7 +1573,7 @@ function LiveCheckIn({ refused = false }: { refused?: boolean }) {
       <span className="min-w-0 font-medium">
         {refused
           ? "Couldn't look for what needs you."
-          : "Looking across your apps and Bots for what needs you."}
+          : "Looking across your connectors and Bots for what needs you."}
       </span>
     </div>
   );
@@ -1726,7 +1726,7 @@ function carriedOnLine(origin: Extract<TurnOrigin, { kind: "carried-on" }>): {
   switch (origin.why) {
     case "app-ready":
       return {
-        label: `${origin.app ?? "The app"} is ready for this Bot.`,
+        label: `${origin.app ?? "The connector"} is ready for this Bot.`,
         text: "The task carries on from the step that needed it.",
       };
     case "handed-back":

@@ -179,7 +179,7 @@ test("Activity names a skill by its title, an app's sign-in in words, and an app
   const view = await renderAs("personal");
   expect(drawn(view.container)).toEqual([
     {
-      what: "Let a Bot use an app",
+      what: "Let a Bot use a connector",
       on: "Notion",
       startedBy: "Started by a person",
       decision: "Allowed automatically",
@@ -203,7 +203,7 @@ test("Activity names a skill by its title, an app's sign-in in words, and an app
       decision: "Configuration changed",
     },
     {
-      what: "Set up an app's sign-in",
+      what: "Set up a connector's sign-in",
       on: "Notion",
       startedBy: "Started by a person",
       decision: "Allowed",
@@ -223,7 +223,7 @@ test("Activity names a skill by its title, an app's sign-in in words, and an app
 test("Admin keeps an admin's one-press approval as an approval", async () => {
   const view = await renderAs("team");
   expect(drawn(view.container)[0]).toMatchObject({
-    what: "Approve a request for an app",
+    what: "Approve a request for a connector",
     on: "notion",
     decision: "Allowed",
   });

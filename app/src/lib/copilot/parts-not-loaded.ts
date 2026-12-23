@@ -34,7 +34,7 @@ const PART_WORDS: Record<PartNotLoadedRead["part"], string> = {
   instructions: "your instructions",
   memory: "your memory",
   skills: "its skills",
-  apps: "its apps",
+  apps: "its connectors",
   computer: "its computer",
   profile: "what it knows about you",
   tools: "some of its tools",
@@ -90,7 +90,7 @@ const FIXES: Partial<Record<PartNotLoadedRead["part"], PartFix>> = {
   profile: { label: "Open Settings", to: "/settings" },
   memory: { label: "Open Memory", to: "/memory" },
   skills: { label: "Open Skills", to: "/skills" },
-  apps: { label: "Open Apps", to: "/connections" },
+  apps: { label: "Open Connectors", to: "/connections" },
   computer: { label: "Open Computer", to: "/settings/computer" },
 };
 

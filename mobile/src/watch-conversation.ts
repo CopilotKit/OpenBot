@@ -3,7 +3,10 @@
  */
 import { AppState } from "react-native";
 import { ORGANIZATION_ID } from "./api";
-import { createConversationJoinToken } from "./api/generated/conversations/conversations";
+import {
+  createConversationJoinToken,
+  getConversationRun,
+} from "./api/generated/conversations/conversations";
 import { authClient, serverUrl } from "./auth";
 import {
   type LiveHandlers,
@@ -31,6 +34,9 @@ export function watchConversationLive(
 ) {
   return watchConversation(conversationId, handlers, {
     joinToken: (id) => createConversationJoinToken(ORGANIZATION_ID, id),
+    whyFailed: async (id, runId) =>
+      (await getConversationRun(ORGANIZATION_ID, id, runId)).run.failure
+        ?.message ?? null,
     open: (url, headers) => new NativeSocket(url, null, { headers }),
     accessToken: () => authClient.getAccessToken(),
     clientHeaders,

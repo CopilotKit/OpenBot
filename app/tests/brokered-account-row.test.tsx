@@ -1108,7 +1108,7 @@ test("a key app nobody has connected keeps the screen's own reassurance", async 
   ).toBeTruthy();
   // And the row above it no longer says there is nothing to paste.
   expect(view.queryByText(/There is no token to paste/)).toBeNull();
-  expect(view.getByText(/with a key from the app/)).toBeTruthy();
+  expect(view.getByText(/with a key from the connector/)).toBeTruthy();
   /*
    * And the half of the screen's line that survives it. Replacing the whole line took away the one
    * thing an administrator reading this row needs to know — that the connector is finished whether
@@ -1319,9 +1319,7 @@ test("a typed scheme this screen does not know is refused, not navigated to unde
      * this deployment's own origin, having been told nothing.
      */
     await waitFor(() =>
-      expect(
-        view.queryByText(/connects with a key, not a sign-in page/),
-      ).toBeTruthy(),
+      expect(view.queryByText(/This connector needs a key/)).toBeTruthy(),
     );
     // The defect in its plainest form: before the fix this array held the one string "undefined".
     expect(watched.navigations).toEqual([]);
@@ -1622,7 +1620,8 @@ test("an app with nothing to check a key against says that about the app", () =>
   expect(
     view.getByText(/At the time, Gmail had no safe way to check a key/),
   ).toBeTruthy();
-  expect(view.getByText(/about the app, not your key/)).toBeTruthy();
+  expect(view.getByText(/about the connector, not your key/)).toBeTruthy();
+  expect(view.queryByRole("button", { name: "Re-check" })).toBeNull();
   // The one thing this state must never read as: a verdict on the key.
   expect(view.queryByText(/rejected/)).toBeNull();
 });

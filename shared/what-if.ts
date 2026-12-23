@@ -346,12 +346,13 @@ export function missingFrom(
     return "Choose what starts the run.";
   if (action.surface === "app") {
     const app = vocabulary.apps.find((entry) => entry.id === action.app);
-    if (!app) return "Choose an app.";
+    if (!app) return "Choose a connector.";
     if (!app.tools.some((tool) => tool.name === action.tool))
-      return "Choose one of the app's tools.";
+      return "Choose one of the connector's tools.";
     return null;
   }
-  if (action.surface !== "computer") return "Choose an app or the computer.";
+  if (action.surface !== "computer")
+    return "Choose a connector or the computer.";
   if (!(WHAT_IF_INTENTS as readonly string[]).includes(action.intent))
     return "Choose what the Bot does on its computer.";
   if (action.host && !hostIn(action.host))

@@ -195,6 +195,7 @@ import {
   unansweredToolCalls,
   withStoredAnswers,
 } from "@/lib/copilot/repair-history";
+import { askRunFailure } from "@/lib/copilot/run-failure";
 import { holdPartOfHistory } from "@/lib/copilot/run-parts";
 import { useRunUnheard } from "@/lib/copilot/run-truth";
 import { releaseServerOwnedInterrupts } from "@/lib/copilot/server-owned-interrupts";
@@ -1552,15 +1553,29 @@ export function ChannelChat({
           turnsRef.current === 0 &&
           !carriedByServerRef.current
         ) {
-          // A run that was stopped is said as a stop, never as one cut off (`RunEnding`).
-          saidStopped =
-            ending === "cancelled"
-              ? ({ message: TURN_STOPPED, ending: "stopped" } as TurnEnding)
-              : {
-                  message:
-                    keptEnded === "over" ? RUN_ENDED_UNHEARD : RUN_UNREACHABLE,
-                };
-          setRunError(saidStopped);
+          // One that failed is said in the words the server keeps for it (`run-failure.ts`).
+          const why =
+            ending === "stopped" && keptRunId !== null
+              ? await askRunFailure(channel.id, keptRunId)
+              : null;
+          if (
+            why !== "refused" &&
+            current &&
+            turnsRef.current === 0 &&
+            !carriedByServerRef.current
+          ) {
+            // A run that was stopped is said as a stop, never as one cut off (`RunEnding`).
+            saidStopped =
+              ending === "cancelled"
+                ? ({ message: TURN_STOPPED, ending: "stopped" } as TurnEnding)
+                : (why ?? {
+                    message:
+                      keptEnded === "over"
+                        ? RUN_ENDED_UNHEARD
+                        : RUN_UNREACHABLE,
+                  });
+            setRunError(saidStopped);
+          }
         }
       }
       /*
@@ -1715,7 +1730,8 @@ export function ChannelChat({
        * So when the join did not finish, the server is asked how the thread's last run ended
        * (`lastRun` on the join token, as a thread's status says whether its last run failed). A last
        * run that failed is said again: in its own words where this page heard them (the replay, or
-       * the kept agent), otherwise as a turn that stopped part way, with Continue. A server from
+       * the kept agent) or the server keeps them (`run-failure.ts`), otherwise as a turn that
+       * stopped part way, with Continue. A server from
        * before `lastRun` is asked about the run the kept agent heard fail. Asked after the history
        * is in, so the conversation is never held for it.
        */
@@ -1759,6 +1775,7 @@ export function ChannelChat({
               return [];
             }
           },
+          why: askRunFailure,
         });
         if (
           said !== null &&
@@ -1816,15 +1833,18 @@ export function ChannelChat({
          */
         if (followed !== null && saidStopped !== null && current) {
           const said = saidStopped;
-          const whole = endedWhole(await askRunEnding(channel.id, followed));
-          if (whole) setRunError((shown) => (shown === said ? null : shown));
-          else if (
-            following &&
-            current &&
-            turnsRef.current === 0 &&
-            (heardRuns(agent)?.ending() ?? null) === null
-          )
-            setRunError((shown) => shown ?? said);
+          const how = await askRunEnding(channel.id, followed);
+          if (endedWhole(how))
+            setRunError((shown) => (shown === said ? null : shown));
+          else if (following && (heardRuns(agent)?.ending() ?? null) === null) {
+            // Why the run followed failed, not the one before it.
+            const why =
+              how === "stopped"
+                ? await askRunFailure(channel.id, followed)
+                : null;
+            if (why !== "refused" && current && turnsRef.current === 0)
+              setRunError((shown) => shown ?? why ?? said);
+          }
         }
       }
     })();
@@ -2855,7 +2875,12 @@ export function ChannelChat({
     void askRunEnding(channel.id, last).then((ending) => {
       if (current && endedWhole(ending))
         setRunError((shown) =>
-          shown !== null && carriesOn(shown.message) ? null : shown,
+          shown !== null &&
+          // Or an earlier run's reason, read back: the turn went on past it.
+          (carriesOn(shown.message) ||
+            ("ofRun" in shown && shown.ofRun !== last))
+            ? null
+            : shown,
         );
     });
     return () => {
@@ -3439,6 +3464,8 @@ export function ChannelChat({
           let lostTouch = false;
           // Whether the server keeps the run as stopped (`cancelled`), by the person or on the server.
           let cancelledOnServer = false;
+          // The run the server says failed, to ask why where nothing here heard it.
+          let failedOnServer: string | null = null;
           // What the thread holds is what was saved: read back when the runtime can be asked.
           if (ended === "over" || silent) {
             // A run still going has no ending yet: it is asked for once the run is followed to it.
@@ -3531,6 +3558,7 @@ export function ChannelChat({
               // Stopped, not cut off: said as a stop (`RunEnding`).
               cancelledOnServer = ending === "cancelled";
             }
+            if (ending === "stopped") failedOnServer = endingOf;
             let whole = await readBackFromThread(target, existingMessageIds);
             /*
              * A STORED COPY BEHIND THE SCREEN IS NOT A RUN THAT STOPPED. Found by the nightly soak
@@ -3630,6 +3658,17 @@ export function ChannelChat({
               });
             break;
           }
+          // One whose end nothing here heard is said in the words the server keeps for it.
+          const why =
+            failedOnServer !== null && ended !== "unreachable" && !lostTouch
+              ? await askRunFailure(channel.id, failedOnServer)
+              : null;
+          if (why === "refused") {
+            void queryClient.invalidateQueries({
+              queryKey: channelKeys.refusedTurns(channel.id),
+            });
+            break;
+          }
           /*
            * A run this browser lost touch with is not said to have stopped unless the server says it
            * did: OpenBot lost touch with it, which is what happened.
@@ -3637,12 +3676,12 @@ export function ChannelChat({
           setRunError(
             cancelledOnServer && ended !== "unreachable" && !lostTouch
               ? ({ message: TURN_STOPPED, ending: "stopped" } as TurnEnding)
-              : {
+              : (why ?? {
                   message:
                     ended === "unreachable" || lostTouch
                       ? RUN_UNREACHABLE
                       : RUN_ENDED_UNHEARD,
-                },
+                }),
           );
           break;
         }

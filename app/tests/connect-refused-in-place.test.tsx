@@ -299,7 +299,7 @@ test("Apps: an older callback's bare connected=failed still says it failed, as i
   const { view } = drawConnections("/connections?connected=failed");
   expect(await view.findByText(/Couldn't connect that account/)).toBeTruthy();
   expect(refusedNotice(view)?.getAttribute("role")).toBe("alert");
-  await view.findByRole("searchbox", { name: "Search apps" });
+  await view.findByRole("searchbox", { name: "Search connectors" });
   expect(view.queryByRole("button", { name: "Connect again" })).toBeNull();
 });
 
@@ -308,7 +308,7 @@ test("Apps: a key no app here has offers nothing to press", async () => {
     "/connections?connected=failed&app=toString&reason=refused&code=access_denied",
   );
   expect(await view.findByRole("alert")).toBeTruthy();
-  await view.findByRole("searchbox", { name: "Search apps" });
+  await view.findByRole("searchbox", { name: "Search connectors" });
   await settleReactWork();
   expect(view.queryByRole("button", { name: "Connect again" })).toBeNull();
 });
@@ -338,7 +338,7 @@ test("Apps: once the app is connected, the failure that came back is no longer s
   const { view } = drawConnections(
     "/connections?connected=failed&app=notion&reason=refused&code=access_denied",
   );
-  await view.findByRole("searchbox", { name: "Search apps" });
+  await view.findByRole("searchbox", { name: "Search connectors" });
   await settleReactWork();
   await waitFor(() => expect(refusedNotice(view)).toBeNull());
   expect(view.queryByRole("button", { name: "Connect again" })).toBeNull();
@@ -348,7 +348,7 @@ test("Apps: an app and a reason without connected=failed say nothing", async () 
   const { view, router } = drawConnections(
     "/connections?app=notion&reason=refused&code=access_denied",
   );
-  await view.findByRole("searchbox", { name: "Search apps" });
+  await view.findByRole("searchbox", { name: "Search connectors" });
   await waitFor(() => expect(router.state.location.href).toBe("/connections"));
   await settleReactWork();
   expect(refusedNotice(view)).toBeNull();
