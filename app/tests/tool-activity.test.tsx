@@ -214,7 +214,7 @@ test("apps and tools used together say 'used' once", () => {
       step("connector", "Slack"),
       step("tool"),
     ]),
-  ).toBe("Used 2 apps and 1 tool");
+  ).toBe("Used 2 connectors and 1 tool");
   expect(summarise([step("connector", "Gmail"), step("tool")])).toBe(
     "Used Gmail and 1 tool",
   );
@@ -311,7 +311,7 @@ test("the app-access card stays out of a group, even before its answer arrives",
 
 test("show_app_access is named in words in a step's details too, and keeps its words to the model out", () => {
   const running = stepDetails(call("card", "show_app_access", { app: "x" }));
-  expect(running.label).toBe("Checking app access");
+  expect(running.label).toBe("Checking connector access");
   const done = stepDetails(
     call(
       "card",
@@ -322,7 +322,7 @@ test("show_app_access is named in words in a step's details too, and keeps its w
       ),
     ),
   );
-  expect(done.label).toBe("Checked app access");
+  expect(done.label).toBe("Checked connector access");
   expect(done.output).toBeUndefined();
 });
 
@@ -343,7 +343,7 @@ test("the summary says what was done, never which provider searched", () => {
         call("n", "mcp__notion__search", {}, '"x"'),
       ].map(stepDetails),
     ),
-  ).toBe("Used 2 apps");
+  ).toBe("Used 2 connectors");
   expect(
     summarise(
       [call("d", "mcp__google-drive__search_files", {}, '"x"')].map(

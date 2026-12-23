@@ -302,7 +302,7 @@ function BriefAndApps({ off }: { off: string | null }) {
         </Section>
       ) : null}
       {apps ? (
-        <Section title="Your apps it reads">
+        <Section title="Connectors it reads from">
           <Text tone="muted" className="px-1 text-sm">
             It only reads them, to catch what no one Bot is watching. Anything
             it suggests asks you first.
@@ -316,7 +316,7 @@ function BriefAndApps({ off }: { off: string | null }) {
                   title={app.name}
                   description={
                     app.needsReconnect
-                      ? "Connect it again in Connections for it to read it."
+                      ? "Reconnect your account under Connectors in Account."
                       : undefined
                   }
                   trailing={
@@ -342,7 +342,8 @@ function BriefAndApps({ off }: { off: string | null }) {
             </Rows>
           ) : (
             <Text tone="muted" className="px-1 text-sm">
-              Connect an app in Connections and it can read it here.
+              Connect an account under Connectors in Account so your Chief of
+              Staff can read from it.
             </Text>
           )}
         </Section>

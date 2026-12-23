@@ -150,10 +150,12 @@ test("for apps it asks which Bot's apps, the artifact's Bot first", async () => 
     />,
   );
   await person.click(view.getByRole("button", { name: "Ask" }));
-  await view.findByRole("dialog", { name: "Let this page use your apps?" });
+  await view.findByRole("dialog", {
+    name: "Let this page use your connectors?",
+  });
   await waitFor(() =>
     expect(
-      view.getByRole("button", { name: "Use the apps of" }).textContent,
+      view.getByRole("button", { name: "Use the connectors of" }).textContent,
     ).toContain("Atlas"),
   );
   await person.click(view.getByRole("button", { name: "Allow" }));
@@ -172,9 +174,11 @@ test("with hundreds of Bots it never reads the whole list, and another Bot past 
     />,
   );
   await person.click(view.getByRole("button", { name: "Ask" }));
-  await view.findByRole("dialog", { name: "Let this page use your apps?" });
+  await view.findByRole("dialog", {
+    name: "Let this page use your connectors?",
+  });
   // The artifact's Bot first, read by id though it is past the first page.
-  const choice = view.getByRole("button", { name: "Use the apps of" });
+  const choice = view.getByRole("button", { name: "Use the connectors of" });
   await waitFor(() => expect(choice.textContent).toContain("Atlas"));
 
   await person.click(choice);
@@ -185,7 +189,7 @@ test("with hundreds of Bots it never reads the whole list, and another Bot past 
   );
   await waitFor(() =>
     expect(
-      view.getByRole("button", { name: "Use the apps of" }).textContent,
+      view.getByRole("button", { name: "Use the connectors of" }).textContent,
     ).toContain("Zephyr"),
   );
   await person.click(view.getByRole("button", { name: "Allow" }));
@@ -224,7 +228,7 @@ test("Page permissions says each answer, and Ask again forgets one", async () =>
   server.available.user = false;
   const { view, person } = draw(<PagePermissions artifactId="art_1" />);
   expect(await view.findByText("Allowed.")).toBeTruthy();
-  expect(view.getByText("Allowed, with Atlas's apps.")).toBeTruthy();
+  expect(view.getByText("Allowed, with Atlas's connectors.")).toBeTruthy();
   expect(view.getByText("Not allowed.")).toBeTruthy();
   expect(view.getByText("Not available here.")).toBeTruthy();
   const again = view.getAllByRole("button", { name: "Ask again" });

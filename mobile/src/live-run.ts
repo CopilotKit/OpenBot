@@ -475,6 +475,23 @@ export function sentAgain(runs: LiveRuns): LiveRuns {
   return runs.filter((run) => !run.ended);
 }
 
+/**
+ * The runs with one that failed before the socket joined, saying why as it did when it failed. One already drawn keeps
+ * what it said; while another run is going, nothing older is said.
+ */
+export function failedBefore(
+  runs: LiveRuns,
+  runId: string,
+  error: string,
+): LiveRuns {
+  if (runs.some((run) => !run.ended || (run.id === runId && run.error)))
+    return runs;
+  return [
+    ...runs.filter((run) => run.id !== runId),
+    { ...fresh(runId), ended: true, error },
+  ];
+}
+
 /** What asMessages needs of the messages read, made once for each list it is handed. */
 type ReadIndex = {
   ids: Set<string>;

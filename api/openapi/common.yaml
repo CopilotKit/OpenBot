@@ -514,6 +514,7 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/tool-permissions: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1tool-permissions' }
   /api/v2/organizations/{organizationId}/people/{personId}/tool-permissions/{appId}/{toolName}: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1tool-permissions~1{appId}~1{toolName}' }
   /api/v2/organizations/{organizationId}/people/{personId}/approval-modes/{conversationId}: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1approval-modes~1{conversationId}' }
+  /api/v2/organizations/{organizationId}/people/{personId}/bot-approval-modes/{botId}: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1bot-approval-modes~1{botId}' }
   /api/v2/organizations/{organizationId}/people/{personId}/computer-steps: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1computer-steps' }
   /api/v2/organizations/{organizationId}/approval-settings: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1approval-settings' }
   /api/v2/organizations/{organizationId}/tool-permissions: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1tool-permissions' }

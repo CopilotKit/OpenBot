@@ -199,7 +199,7 @@ const PAGES = [
   { from: "/memory", name: "Memory", heading: "Memory" },
   { from: "/skills", name: "Skills", heading: "Plugins" },
   { from: "/artifacts", name: "Artifacts", heading: "Artifacts" },
-  { from: "/connections", name: "Apps", heading: "Plugins" },
+  { from: "/connections", name: "Connectors", heading: "Connectors" },
 ] as const;
 
 describe.concurrent.skipIf(!asked)("New conversation from every page", () => {
@@ -310,18 +310,21 @@ test.skipIf(!asked)(
     const page = await open("/skills");
     try {
       await page.emulateMedia({ reducedMotion: "no-preference" });
-      const heading = page.getByRole("heading", { name: "Plugins", level: 1 });
       const skillsSearch = page.getByRole("searchbox", {
         name: "Search skills",
       });
-      const appsSearch = page.getByRole("searchbox", { name: "Search apps" });
+      const appsSearch = page.getByRole("searchbox", {
+        name: "Search connectors",
+      });
       const tabs = page.getByRole("tablist", { name: "Plugins" });
-      const apps = page.getByRole("tab", { name: "Apps", exact: true });
-      const measure = async (search: typeof skillsSearch) => {
+      const apps = page.getByRole("tab", { name: "Connectors", exact: true });
+      const measure = async (search: typeof skillsSearch, title: string) => {
+        const heading = page.getByRole("heading", { name: title, level: 1 });
         await heading.waitFor();
         await style(page);
+        const box = await steadyBox(heading);
         return {
-          heading: await steadyBox(heading),
+          heading: box && { x: box.x, y: box.y, height: box.height },
           search: await steadyBox(search),
           tabs: await steadyBox(tabs),
           gutter: await heading.evaluate((element) => {
@@ -339,10 +342,12 @@ test.skipIf(!asked)(
       };
 
       await skillsSearch.fill("notion");
-      const skills = await measure(skillsSearch);
+      const skills = await measure(skillsSearch, "Plugins");
       const arrival = await page.locator(".page-arrival").elementHandle();
       await apps.click();
-      await page.getByRole("tab", { name: "Apps", selected: true }).waitFor();
+      await page
+        .getByRole("tab", { name: "Connectors", selected: true })
+        .waitFor();
       expect(await arrival.evaluate((element) => element.isConnected)).toBe(
         true,
       );
@@ -352,7 +357,7 @@ test.skipIf(!asked)(
       expect(skills.search).not.toBeNull();
       expect(skills.gutter).toBe("stable both-edges");
       expect(skills.tabs?.x ?? 0).toBeGreaterThan(skills.heading?.x ?? 0);
-      expect(await measure(appsSearch)).toEqual(skills);
+      expect(await measure(appsSearch, "Connectors")).toEqual(skills);
 
       await tabs.getByRole("tab", { name: "Skills", exact: true }).click();
       await tabs.getByRole("tab", { name: "Skills", selected: true }).waitFor();

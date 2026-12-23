@@ -7258,7 +7258,7 @@ function settingsAsk(tool, args, target) {
       const key = args && typeof args === "object" ? args.app : undefined;
       const app = typeof key === "string" && key.trim() ? appName(key) : "";
       if (tool === "add_bot_connector")
-        return `add ${app || "an app"} to ${bot || "a Bot"}`;
+        return `add ${app || "a connector"} to ${bot || "a Bot"}`;
       const what = `change what ${bot || "a Bot"} can do`;
       return app ? `${what} in ${app}` : what;
     }
@@ -7269,12 +7269,12 @@ function settingsAsk(tool, args, target) {
       const key = args && typeof args === "object" ? args.app : undefined;
       const app = typeof key === "string" && key.trim() ? appName(key) : "";
       const verb = tool === "approve_bot_app_request" ? "approve" : "decline";
-      return `${verb} the request for ${app || "an app"} on ${bot || "a Bot"}`;
+      return `${verb} the request for ${app || "a connector"} on ${bot || "a Bot"}`;
     }
     case "add_custom_mcp": {
       const change = target && typeof target === "object" ? target.change : undefined;
       const app = typeof change?.app?.name === "string" ? change.app.name.trim() : "";
-      return app ? `add ${app} as an app` : "add an MCP server as an app";
+      return app ? `add ${app} as a connector` : "add an MCP server as a connector";
     }
     case "create_bot":
       return createBotAsk(args, target);
@@ -7382,7 +7382,7 @@ function settingsAsk(tool, args, target) {
         update: "change a memory",
         turn_off: "turn off a memory",
         turn_on: "turn on a memory",
-        add_source: `let ${bot || "a Bot"} learn from an app`,
+        add_source: `let ${bot || "a Bot"} learn from a connector`,
         sync_source: "read a memory source now",
         remove_source: "remove a memory source",
         bring_over: "bring your memory over from another assistant"
@@ -7390,7 +7390,9 @@ function settingsAsk(tool, args, target) {
     }
     case "manage_approval_rules": {
       const organization = args && typeof args === "object" ? args.scope === "organization" : false;
+      const skip = args && typeof args === "object" ? args.skip : undefined;
       return {
+        skip_approvals: skip?.on === true ? "turn on Skip approvals" : skip?.on === false ? "turn off Skip approvals" : "change Skip approvals",
         add: organization ? "add organization approval rules" : "add an approval rule",
         remove: organization ? "remove an organization approval rule" : "remove an approval rule",
         settings: "change your organization's approval settings",
@@ -7417,7 +7419,7 @@ function settingsAsk(tool, args, target) {
         return name ? `reset ${name}'s browser` : "reset a Bot's browser";
       }
       return {
-        disconnect_app: "disconnect one of your apps",
+        disconnect_app: "disconnect one of your connectors",
         disconnect_account: "disconnect one of your accounts",
         default_account: "change which account your Bots use",
         remove_ai: "remove your own AI",
@@ -7429,7 +7431,7 @@ function settingsAsk(tool, args, target) {
         revoke_folder: "take a folder back from a Bot",
         stop_folders: "stop every Bot reading your folders",
         clear_my_browser: "clear your OpenBot browser",
-        check_key: "check that an app's key still works"
+        check_key: "check that a connector's key still works"
       }[String(asked)] ?? "change what you've connected";
     }
     case "manage_my_membership":
@@ -7485,7 +7487,7 @@ function settingsAsk(tool, args, target) {
       const bot = botNamed(target) || "a Bot";
       return {
         draft: `draft a routine for ${bot}`,
-        from_event: `draft a trigger for ${bot} from an app event`,
+        from_event: `draft a trigger for ${bot} from a connector event`,
         change: `change a routine on ${bot}`,
         test: `test a routine on ${bot}`
       }[String(asked)] ?? `change ${bot}'s routines`;
@@ -7520,18 +7522,18 @@ function settingsAsk(tool, args, target) {
       }[String(asked)] ?? "change a shared conversation";
     case "manage_app_for_org":
       return {
-        approve_request: "approve a request for an app",
-        dismiss_request: "dismiss a request for an app",
-        withdraw_request: "withdraw your request for an app",
-        owner_grants: "change who can give an app to a Bot",
-        every_bot: "change whether every Bot gets an app",
-        account_mode: "change whose account an app uses",
-        turn_off: "turn an app off for everyone",
+        approve_request: "approve a request for a connector",
+        dismiss_request: "dismiss a request for a connector",
+        withdraw_request: "withdraw your request for a connector",
+        owner_grants: "change who can give a connector to a Bot",
+        every_bot: "change whether every Bot gets a connector",
+        account_mode: "change whose account a connector uses",
+        turn_off: "turn a connector off for everyone",
         component_bots: "change which Bots can display a component",
         save_component: "save a draft of a component",
         publish_component: "publish or unpublish a component",
-        team_grants: "change which teams get an app"
-      }[String(asked)] ?? "change your organization's apps";
+        team_grants: "change which teams get a connector"
+      }[String(asked)] ?? "change your organization's connectors";
     case "manage_organization":
       return {
         rename: "rename your organization",
@@ -8004,8 +8006,8 @@ function goalTools(names) {
 }
 var OWN_TOOLS = {
   [SHOW_APP_ACCESS_TOOL]: {
-    running: "Checking app access",
-    done: "Checked app access",
+    running: "Checking connector access",
+    done: "Checked connector access",
     answersTheModel: true
   },
   [CURRENT_TIME_TOOL]: {
@@ -8035,8 +8037,8 @@ var OWN_TOOLS = {
     answersTheModel: true
   },
   openbot_find_tools_to_add: {
-    running: "Looking for an app to add",
-    done: "Looked for an app to add",
+    running: "Looking for a connector to add",
+    done: "Looked for a connector to add",
     answersTheModel: true
   },
   openbot_deferred_placeholder: {
@@ -8792,7 +8794,7 @@ function eventName(from, eventType, published) {
   if (TRIGGER_SLUG.test(type))
     return appEvent(origin, type, published ?? undefined);
   if (!origin)
-    return !type || type === "*" ? "Any event from a connected app" : "An event from a connected app";
+    return !type || type === "*" ? "Any event from a connector" : "An event from a connector";
   const source = squashed(origin);
   const name = SOURCES[source] ?? vendorName(origin);
   if (!type || type === "*")
@@ -8881,7 +8883,7 @@ function eventPhrase(event) {
 function lookWakeSentence(look) {
   const { wake } = look;
   if (look.kind === "event_check")
-    return wake.event ? `Checked ${eventPhrase(wake.event)}.` : "Checked an event in one of your apps.";
+    return wake.event ? `Checked ${eventPhrase(wake.event)}.` : "Checked an event in one of your connectors.";
   switch (wake.source) {
     case "schedule":
       return "Looked on its schedule.";
@@ -8890,7 +8892,7 @@ function lookWakeSentence(look) {
     case "run_now":
       return `Looked because you pressed ${pressed(look)}.`;
     case "event":
-      return wake.event ? `Looked for ${eventPhrase(wake.event)}.` : "Looked for an event in one of your apps.";
+      return wake.event ? `Looked for ${eventPhrase(wake.event)}.` : "Looked for an event in one of your connectors.";
     case "bot_report": {
       const names = (wake.fromBots ?? []).map((bot) => bot.name);
       return names.length > 0 ? `Looked because ${namesWords(names)} reported something.` : "Looked because a Bot reported something.";

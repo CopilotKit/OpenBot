@@ -6,6 +6,7 @@ import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import type { RealtimeTrouble } from "./realtime-trouble";
 import { onServerSaysNoRun, runUnheard } from "./run-truth";
+import type { TurnEnding } from "./stopped-turn";
 
 /**
  * A run that has gone quiet, and whether it is still a run.
@@ -443,8 +444,9 @@ const REFUSED_WITH_RUN_MS = 120_000;
  *
  * Read from the server (`lastRun` on the join token: the thread's last run and how it ended, as a
  * thread's status in LangGraph's threads API says whether its last run failed). A failed run is
- * said in its own words where this page heard them (`heardFailure`, for `heardRun`), and otherwise as
- * a turn that stopped part way, with Continue. A turn the server refused (`refusedAt`) is drawn under
+ * said in its own words where this page heard them (`heardFailure`, for `heardRun`), otherwise in the
+ * words the server keeps for it (`why`), and only where it has none as a turn that stopped part way,
+ * with Continue. A turn the server refused (`refusedAt`) is drawn under
  * its own message, so its run is not said again here. From a server before `lastRun`, only a failure
  * the kept agent heard itself is said, once the server says that run did not finish.
  */
@@ -457,6 +459,7 @@ export async function lastRunFailure({
   refusedAt,
   ask = askRunGoing,
   ending = askRunEnding,
+  why,
 }: {
   conversationId: string;
   /** Whether what was heard was heard by the agent kept from before, not by this join. */
@@ -468,11 +471,12 @@ export async function lastRunFailure({
   refusedAt: () => Promise<string[]>;
   ask?: typeof askRunGoing;
   ending?: (conversationId: string, runId: string) => Promise<RunEnding>;
-}): Promise<{
-  message: string;
-  code?: string;
-  ending?: "stopped";
-} | null> {
+  /** Why the server says a run failed (`askRunFailure`). */
+  why: (
+    conversationId: string,
+    runId: string,
+  ) => Promise<TurnEnding | "refused" | null>;
+}): Promise<TurnEnding | null> {
   const stopped = { message: TURN_STOPPED, ending: "stopped" as const };
   const heard =
     heardFailure === null
@@ -500,7 +504,9 @@ export async function lastRunFailure({
     });
     if (refused) return null;
   }
-  return { message: RUN_ENDED_UNHEARD };
+  const reason = await why(conversationId, last.id);
+  if (reason === "refused") return null;
+  return reason ?? { message: RUN_ENDED_UNHEARD };
 }
 
 /**

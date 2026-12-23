@@ -40,7 +40,7 @@ export const BACK_TO_SETTINGS = {
 
 /** The page's one sentence, under its title. */
 export const CHIEF_OF_STAFF_SENTENCE =
-  "Looks across your Bots and apps and tells you what needs you.";
+  "Looks across your Bots and connectors and tells you what needs you.";
 
 type Configured = NonNullable<ChiefOfStaffAnswer["chiefOfStaff"]>;
 
@@ -92,7 +92,7 @@ export function statusLine(
         ? `Next at ${clockTime(chief.nextSweepAt, clock)}`
         : null,
     seesApps(chief)
-      ? `${bots}, ${chief.apps} ${chief.apps === 1 ? "app" : "apps"}`
+      ? `${bots}, ${chief.apps} ${chief.apps === 1 ? "connector" : "connectors"}`
       : bots,
   ]
     .filter(Boolean)

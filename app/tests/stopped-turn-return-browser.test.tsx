@@ -9,10 +9,10 @@ import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { RUN_ENDED_UNHEARD } from "@/lib/copilot/quiet-run";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * A turn that ended in an error says so, with Continue, however the person comes back to it: in a
@@ -65,6 +65,12 @@ const TOOL = "GOOGLECALENDAR_FREE_BUSY_QUERY";
 /** The server's sentence for a model connection that dropped part way (provider-refusal.ts). */
 const DROPPED = "The connection to OpenAI dropped. Ask the Bot to carry on.";
 
+/** Its sentence for a request the provider refuses every time (provider-refusal.ts). */
+const REFUSED =
+  "Claude couldn't read this conversation. Start a new conversation to keep going.";
+/** And for a model that declined to answer. */
+const DECLINED = "Claude declined to answer this.";
+
 const BOT = {
   ...getGetBotResponseMock().bot,
   id: BOT_ID,
@@ -91,6 +97,10 @@ type Scene = {
   breaksAfterMs: number;
   /** Whether the server names the thread's last run on a join token (`lastRun`), as one from 1.2.12 does. */
   saysLastRun: boolean;
+  /** Whether it says why a run failed (getConversationRun's `failure`), as one from 1.3.3 does. */
+  saysWhy: boolean;
+  /** What the run's RUN_ERROR says of its refusal (`metadata.refusalKind`), if anything. */
+  refusalKind: string | null;
   /** The last run, as the server keeps it. */
   last: { id: string; outcome: "failed" | "cancelled" } | null;
 };
@@ -102,6 +112,8 @@ const fresh = (over: Partial<Scene> = {}): Scene => ({
   replayAfterMs: 0,
   breaksAfterMs: 0,
   saysLastRun: true,
+  saysWhy: true,
+  refusalKind: null,
   last: null,
   ...over,
 });
@@ -199,7 +211,13 @@ function run(input: {
           runId,
           outcome: { type: "cancelled" },
         }
-      : { type: "RUN_ERROR", message: scene.ending },
+      : {
+          type: "RUN_ERROR",
+          message: scene.ending,
+          ...(scene.refusalKind
+            ? { metadata: { refusalKind: scene.refusalKind } }
+            : {}),
+        },
   ];
   scene.recorded.push(...events);
   scene.last = {
@@ -347,6 +365,10 @@ async function answer(request: Request): Promise<Response | undefined> {
         id: decodeURIComponent(ran[1] ?? ""),
         outcome: scene.last?.outcome ?? "failed",
         endedAt: new Date().toISOString(),
+        // Why it failed, from a server that says it.
+        ...(scene.saysWhy && scene.last?.outcome === "failed"
+          ? { failure: { message: scene.ending, code: scene.refusalKind } }
+          : {}),
       },
     });
   if (/\/threads\/[^/]+\/messages$/.test(path))
@@ -607,14 +629,14 @@ describe.skipIf(!asked)("a turn that ended in an error", () => {
             });
 
             // Opened again from nothing on a slow link, the replay past the join's deadline: the
-            // server says the last run failed, and the turn says it stopped part way.
+            // server says the last run failed and why, and the turn says the same again.
             scene.replayAfterMs = 2_500;
             await page.goto(`${origin}${HERE}?quietMs=400&theme=${theme}`);
             await settled(page);
             await shoot(page, name("3-reloaded-slow"));
             expect(await notice(page)).toEqual({
               count: 1,
-              said: RUN_ENDED_UNHEARD,
+              said: DROPPED,
               carryOn: 1,
             });
           } finally {
@@ -623,17 +645,94 @@ describe.skipIf(!asked)("a turn that ended in an error", () => {
         }, 120_000);
 
   /** A page for the checks below, which hold at any size: phone width, light. */
-  async function phone(engine: string) {
+  async function phone(engine: string, theme: "light" | "dark" = "light") {
     const browser = browsers.get(engine);
     if (!browser) throw new Error(`no ${engine}`);
     const page = await browser.newPage({
       viewport: { width: 390, height: 844 },
-      colorScheme: "light",
+      colorScheme: theme,
       reducedMotion: "reduce",
     });
     page.on("pageerror", (error) => console.error(error));
     return page;
   }
+
+  /*
+   * FOUND ON OPENBOT CLOUD, 22 DEC 2026. The provider refused each of a conversation's runs. Live, the
+   * turn said why. Opened again on a slow link, it said only "The Bot stopped before it finished",
+   * with Continue, which sent the same conversation to be refused again. The same turn reads the
+   * same live, after a reload, and after a reload on a slow link.
+   */
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      for (const [kind, ending, refusalKind, drawn] of [
+        ["refused", REFUSED, "malformed", "failed"],
+        ["declined", DECLINED, "declined", "declined"],
+      ] as const)
+        test(`a run its provider ${kind} says why, live and after a slow reload, in ${engine}, ${theme}`, async () => {
+          scene = fresh({ ending, refusalKind });
+          const page = await phone(engine, theme);
+          const shown = async () => ({
+            ...(await notice(page)),
+            ending: (await quietStop(page)).ending,
+            // The way on its sentence asks for, where it asks for one.
+            newConversation: await page
+              .getByTestId("transcript-stopped")
+              .getByRole("link", { name: "New conversation" })
+              .count(),
+          });
+          const why = {
+            count: 1,
+            said: ending,
+            carryOn: 0,
+            ending: drawn,
+            newConversation: kind === "refused" ? 1 : 0,
+          };
+          try {
+            await page.goto(`${origin}${HERE}?quietMs=400&theme=${theme}`);
+            await send(page, ASKED);
+            await settled(page);
+            await shoot(page, `run-says-why-${kind}-1-live-${engine}-${theme}`);
+            expect(await shown()).toEqual(why);
+            for (const [step, replayAfterMs] of [
+              ["2-reloaded", 0],
+              ["3-reloaded-slow", 2_500],
+            ] as const) {
+              scene.replayAfterMs = replayAfterMs;
+              await page.goto(`${origin}${HERE}?quietMs=400&theme=${theme}`);
+              await settled(page);
+              await shoot(
+                page,
+                `run-says-why-${kind}-${step}-${engine}-${theme}`,
+              );
+              expect(await shown()).toEqual(why);
+            }
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
+
+  /* A server from before it said why a run failed: the turn says it stopped part way, as before. */
+  for (const engine of engines)
+    test(`against a server that doesn't say why, a slow reload says the turn stopped part way, in ${engine}`, async () => {
+      scene = fresh({ saysWhy: false });
+      const page = await phone(engine);
+      try {
+        await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
+        await send(page, ASKED);
+        await settled(page);
+        scene.replayAfterMs = 2_500;
+        await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
+        await settled(page);
+        expect(await notice(page)).toEqual({
+          count: 1,
+          said: RUN_ENDED_UNHEARD,
+          carryOn: 1,
+        });
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
 
   /*
    * A run stopped on the server ends the turn stopped, and says so once, quietly: a status, never an

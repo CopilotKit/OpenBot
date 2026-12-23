@@ -212,7 +212,7 @@ test("after a reload, a conversation already moved reads as moved", async () => 
   const view = draw(answered(OFFER));
   expect(await view.findByText("Moved to Sales Bot")).toBeTruthy();
   expect(card(view).textContent).toContain(
-    "It answers from here on with its own instructions, apps and memory.",
+    "It answers from here on with its own instructions, connectors and memory.",
   );
 });
 

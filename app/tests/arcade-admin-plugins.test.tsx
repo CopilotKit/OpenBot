@@ -44,22 +44,22 @@ test("no sentence names either broker", () => {
 
 test("a Composio deployment's words are OpenBot's", () => {
   expect(providerVocabulary("composio")).toEqual({
-    directoryLabel: "Browse apps",
+    directoryLabel: "Browse connectors",
     envVar: "COMPOSIO_API_KEY",
   });
   expect(moreAppsSectionDescription("composio")).toBe(
-    "More apps people can connect through OpenBot. Nobody here has reviewed them.",
+    "More connectors people can connect through OpenBot. Nobody here has reviewed them.",
   );
   expect(moreAppsRow("composio", true)).toEqual({
-    title: "Browse apps",
+    title: "Browse connectors",
     description:
-      "Apps nobody here has reviewed. Each person connects their own account.",
+      "Connectors nobody here has reviewed. Each person connects their own account.",
     linked: true,
   });
   expect(moreAppsRow("composio", false)).toEqual({
-    title: "Browse apps",
+    title: "Browse connectors",
     description:
-      "Not set up. Set COMPOSIO_API_KEY on this deployment to browse its apps.",
+      "Not set up. Set COMPOSIO_API_KEY on this deployment to browse its connectors.",
     linked: false,
   });
   expect(brokeredConnectionDescription("composio")).toBe(
@@ -67,7 +67,7 @@ test("a Composio deployment's words are OpenBot's", () => {
   );
   expect(brokeredReach("composio")).toEqual({
     description:
-      "This deployment holds one key for every app like this. Each person connects their own account, and a Bot sees only what that person can see. There is no token to paste.",
+      "This deployment holds one key for every connector like this. Each person connects their own account, and a Bot sees only what that person can see. There is no token to paste.",
     badge: "Through OpenBot",
   });
   expect(brokeredDisconnectNote("composio")).toBe(
@@ -90,10 +90,10 @@ test("the variable an admin sets follows the provider rather than being hard-cod
  */
 test("a configured deployment links to its own directory, whichever provider it is", () => {
   expect(moreAppsRow("arcade", true)).toEqual({
-    title: "Browse apps",
+    title: "Browse connectors",
     // No app count, on either provider: nobody here counts the directory, and it keeps growing.
     description:
-      "Apps nobody here has reviewed. Each person connects their own account.",
+      "Connectors nobody here has reviewed. Each person connects their own account.",
     linked: true,
   });
   expect(moreAppsRow("composio", true).linked).toBe(true);

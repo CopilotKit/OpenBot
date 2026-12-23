@@ -263,20 +263,20 @@ function Layout() {
             />
             <Stack.Screen
               name="browse-apps"
-              options={{ title: "Browse apps" }}
+              options={{ title: "Browse connectors" }}
             />
             <Stack.Screen name="vault" options={{ title: "Vault" }} />
             <Stack.Screen
               name="add-server"
               options={{
-                title: "Add custom MCP",
+                title: "Add custom MCP connector",
                 ...SHEET,
                 sheetAllowedDetents: [SHEET_FULL],
               }}
             />
             <Stack.Screen
               name="connections"
-              options={{ title: "Connections" }}
+              options={{ title: "Connectors" }}
             />
             <Stack.Screen
               name="delete-account"
@@ -311,7 +311,7 @@ function Layout() {
               name="organizations"
               options={{ title: "Organizations" }}
             />
-            <Stack.Screen name="plugins" options={{ title: "Apps" }} />
+            <Stack.Screen name="plugins" options={{ title: "Connectors" }} />
             <Stack.Screen name="bot-setup" options={{ title: "Setup" }} />
             <Stack.Screen name="bot-sharing" options={{ title: "Sharing" }} />
             <Stack.Screen name="bot-activity" options={{ title: "Activity" }} />

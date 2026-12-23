@@ -129,7 +129,9 @@ describe("Add custom MCP, for a member", () => {
       view.getByLabelText("Server address"),
       "https://mcp.figma.com/mcp",
     );
-    await person.click(view.getByRole("button", { name: "Add custom MCP" }));
+    await person.click(
+      view.getByRole("button", { name: "Add custom MCP connector" }),
+    );
     await waitFor(() =>
       expect(added).toEqual([
         {
@@ -150,7 +152,9 @@ describe("Add custom MCP, for a member", () => {
     lockedDown = true;
     const { view } = draw();
     const said = await view.findByTestId("add-server-admin-only");
-    expect(said.textContent).toContain("Only an admin can add a server");
+    expect(said.textContent).toContain(
+      "Only an admin can add a custom MCP connector",
+    );
     expect(view.queryByLabelText("Name")).toBeNull();
     expect(added).toEqual([]);
   });

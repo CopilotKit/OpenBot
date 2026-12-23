@@ -113,9 +113,9 @@ Learning: a Bot those settings left out is taken back in at the next start, or i
 
 | | Personal edition |
 | --- | --- |
-| Use Bots, cloud browser, network and computer, local computer access (folders, in OpenBot Desktop), custom rules, password manager, apps a Bot uses as you, proactivity | On |
+| Use Bots, cloud browser, network and computer, local computer access (folders, in OpenBot Desktop), custom rules, password manager, connectors a Bot uses as you, proactivity | On |
 | Slack and Teams, Team Bots, Isolated Bots | Off |
-| Ask before | Risky changes for anybody who has not chosen Every change. Paying, and deleting, sending, sharing or posting in your apps and on websites, ask anyway, as does every edit or command in a folder on this computer. A Bot's own computer is its scratch space. See [Approvals](approvals.md) |
+| Ask before | Risky changes for anybody who has not chosen Every change. Paying, and deleting, sending, sharing or posting in your connectors and on websites, ask anyway, as does every edit or command in a folder on this computer. A Bot's own computer is its scratch space. See [Approvals](approvals.md) |
 | Stop idle computers | Never: there is one |
 | Looks per person per day | 24 for each Bot that looks, and 24 more for Run now, as in the team edition. A Chief of Staff's round counts once. |
 | SSO, action recording, model and MCP allowlists, skill sharing | Off |
@@ -164,33 +164,33 @@ browser runs there instead.
 
 ## What the app shows
 
-The main menu is **Bots**, **Routines**, **Skills**, **Artifacts** and **Apps**. Under your name are
+The main menu is **Bots**, **Routines**, **Skills**, **Artifacts** and **Connectors**. Under your name are
 **OpenBot for Business** and **Settings**, and Admin is reached from Settings, by the **Admin** side
 of the switch at the top of its sidebar. Each of the eight things a Bot has is set in two
 places, for one Bot on its page and for every Bot in the main menu or Settings. See
 [How OpenBot works](how-openbot-works.md).
 
-**Apps** (`/connections`) is every way a Bot signs in to something, because adding an app and
+**Connectors** (`/connections`) is every way a Bot signs in to something, because adding a connector and
 connecting your account are the same decision when one person makes both:
 
-- In **Plugins → Apps**, the search filters the current view. **Your apps** lists every app you
-  added, connected or not (**Not connected** with **Connect** until you sign in), and your GitHub account. **Browse apps**
-  lists the apps you haven't added: **Connect** adds the app and goes straight
-  to signing in (an app with no account is just turned on), and **Set up** opens the page of an app
-  that needs a key or an OAuth client typed first. In the **Add app** menu, **Add custom MCP** adds a
-  server by its address. It is under **Your apps** from then on, whatever its state: **Connect** until you sign in to
+- In **Plugins → Connectors**, the search filters the current view. **Your connectors** lists every connector you
+  added, connected or not (**Not connected** with **Connect** until you sign in), and your GitHub account. **Browse connectors**
+  lists the connectors you haven't added: **Connect** adds the connector and goes straight
+  to signing in (a connector with no account is just turned on), and **Set up** opens the page of a connector
+  that needs a key or an OAuth client typed first. In the **Add connector** menu, **Add custom MCP connector** adds a
+  server by its address. It is under **Your connectors** from then on, whatever its state: **Connect** until you sign in to
   it, **Needs attention** if it couldn't be reached ([MCP servers added by URL](plugins/mcp-by-url.md#where-it-shows-up)).
   It asks nothing about who the server is for, since you are the only person. Its page has a
   **Delete** button in place of an on and off switch, which asks first; to use the server again
   after deleting it, add it again ([Deleting it](plugins/mcp-by-url.md#deleting-it)).
   Routines is not listed: it is on for every Bot and has its own page in the main menu.
-- Connecting an app gives **every Bot every tool** it lists, including the ones that change things.
+- Connecting a connector gives **every Bot every tool** it lists, including the ones that change things.
   Ordinary changes just happen. Deleting, sending, sharing, posting and paying ask first in the
   conversation, where you can allow each once, for the conversation, or always. Turn on **Ask before
   making changes** in Settings → Approvals to be asked about every change. See
-  [Approvals](approvals.md). An app can't be taken from one Bot; turning it off takes it from all of
+  [Approvals](approvals.md). A connector can't be taken from one Bot; turning it off takes it from all of
   them.
-- A connected tile opens `/connections/<app>`: its tools, your account, and turning it off.
+- A connected tile opens `/connections/<connector>`: its tools, your account, and turning it off.
 - **Vault**, below the grid, opens Settings → Vault, where your saved website logins and API keys
   are.
 - **Routines is always on**, here as in the team edition: every Bot has all of its tools, and it
@@ -198,20 +198,20 @@ connecting your account are the same decision when one person makes both:
 - **Web search is on from the start**, and runs in the background, out of the list. See
   [Web search is on from the start](#web-search-is-on-from-the-start).
 
-**In a conversation**, when a Bot needs an app that isn't connected, it shows a card. For an app
-you sign in to, **Connect** turns the app on and opens its sign-in in a new tab, and the
-conversation carries on once it is connected. An app with nothing to sign in to, or whose sign-in
+**In a conversation**, when a Bot needs a connector that isn't connected, it shows a card. For a connector
+you sign in to, **Connect** turns the connector on and opens its sign-in in a new tab, and the
+conversation carries on once it is connected. A connector with nothing to sign in to, or whose sign-in
 isn't known until it is on, shows **Turn on**, and one that takes a key shows **Set up**, which
-opens its page under Apps. The Bot is told which button the card shows, so it names that one.
+opens its page under Connectors. The Bot is told which button the card shows, so it names that one.
 
 **Bots** lists your Bots and, under **What your Bots learn**, a link to Skills. A Bot's own page
 shows what it is working on and what waits for you, with its Activity beside them, then its settings
-in this order: **Routines** (its routines, goals and proactive checks in one list), **Skills**, **Apps**,
+in this order: **Routines** (its routines, goals and proactive checks in one list), **Skills**, **Connectors**,
 **Computer** (its folders and its browser), **Approvals** and **Setup** (its name, instructions and
 who it hands work to). There is no Memory row, because the personal edition does not offer memory
 yet.
 
-The main menu has **Bots**, **Routines**, **Skills**, **Artifacts** and **Apps**. **Teach a Bot**
+The main menu has **Bots**, **Routines**, **Skills**, **Artifacts** and **Connectors**. **Teach a Bot**
 opens from the Skills page. **Settings** is in three
 groups: **You** (General, Notifications, Vault, Usage where the server counts tokens, and API keys),
 **Every Bot** (AI providers, Computer, Approvals and Activity) and **OpenBot** (Setup and the
@@ -240,7 +240,7 @@ yourself. **Your recordings** on Teach a Bot lists what you have recorded, which
 ### Admin
 
 Admin is in every edition. Here you are its admin: single-user mode signs you in as one. Every Admin
-page opens at its own address. Skills, Apps, and the Vault, Computer and Activity pages under
+page opens at its own address. Skills, Connectors, and the Vault, Computer and Activity pages under
 Settings stay where they are, so some pages can be reached both ways.
 
 A page or section that sets something only a team has keeps its place, and says "This applies when
@@ -251,7 +251,7 @@ because the server reads no value saved for it here:
 | --- | --- |
 | Proactivity | How proactivity went shows. The admin's proactivity switch and daily limit are for a team. Your own proactivity switch is in your Chief of Staff's settings and works here. |
 | Automatic learning | For a team. You review what OpenBot learns on **Skills**. |
-| Apps | Works. The MCP server allowlist is for a team. |
+| Connectors | Works. The MCP server allowlist is for a team. |
 | Computers | Works. Idle computers and Network are for a team. |
 | Approvals, with Describe team rules and Guidance for auto-review | For a team. Your own approvals are in Settings → Approvals. |
 | Activity | Works. Recording and export is for a team. |
@@ -269,8 +269,8 @@ their proactivity went (`GET /api/v2/organizations/{organizationId}/check-in-usa
 The first time the server starts, it turns on the free web search that needs no key, **Parallel
 Search**, **Exa Search** and **Firecrawl**, so every Bot can search the web and read pages with
 nothing set up. Every Bot gets their search and fetch tools, including Bots made later. Here they
-run in the background: they are kept out of Apps, a Bot's apps and every other list, and still
-work. The team edition turns on the same three, and lists them in Admin → Apps.
+run in the background: they are kept out of Connectors, a Bot's connectors and every other list, and still
+work. The team edition turns on the same three, and lists them in Admin → Connectors.
 
 What a Bot searches for goes to the provider it uses: the search queries and the addresses of the
 pages it asks to read, and, for Parallel, a session identifier for the conversation. Full
@@ -278,5 +278,5 @@ conversations are not sent. See [Public-web research](web-research.md#choice-and
 
 Each is turned on once: the server writes down that it turned it on (`personal_default_apps` in
 `enterprise_settings`) and never does it again, so one removed stays off. Starting offline doesn't
-stop the server. An app is turned on without its tools, and the server asks for them again in the
+stop the server. A connector is turned on without its tools, and the server asks for them again in the
 background, and on every start, until the provider answers, so nobody has to press Refresh.

@@ -648,7 +648,7 @@ export function MemoryRow({
           <ItemDescription className="line-clamp-none">
             {source
               ? `Read in by ${botName} from ${source.title}`
-              : `Read in from ${memory.sourceApp ?? "an app"}`}
+              : `Read in from ${memory.sourceApp ?? "a connector"}`}
             {memory.sourceLink && (
               <>
                 {" · "}

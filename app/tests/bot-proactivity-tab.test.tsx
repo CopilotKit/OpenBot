@@ -618,7 +618,7 @@ test("Add event's test says which of the last few real events would have woken i
   serving();
   const { view } = await draw(null, `/bots/${BOT}/proactivity/events/new`);
   const user = userEvent.setup({ document, delay: null });
-  await user.click(await view.findByRole("combobox", { name: "App" }));
+  await user.click(await view.findByRole("combobox", { name: "Event source" }));
   await user.click(await view.findByRole("option", { name: "Gmail" }));
   await user.click(await view.findByRole("combobox", { name: "Event" }));
   await user.click(
@@ -678,7 +678,7 @@ test("Add event's test on a webhook, which has no past events, says how to send 
   serving();
   const { view } = await draw(null, `/bots/${BOT}/proactivity/events/new`);
   const user = userEvent.setup({ document, delay: null });
-  await user.click(await view.findByRole("combobox", { name: "App" }));
+  await user.click(await view.findByRole("combobox", { name: "Event source" }));
   await user.click(await view.findByRole("option", { name: "Webhook" }));
   await user.click(view.getByRole("button", { name: "Test" }));
   const said = await view.findByRole("status");

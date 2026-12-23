@@ -287,7 +287,7 @@ export function setAppAccessRequestRouteMutationOptions(
             }
           : { routing: { appAccessRequest: route } },
         { "Idempotency-Key": idempotencyKey() },
-        { fallback: "Could not save where you hear about app requests" },
+        { fallback: "Could not save where you hear about connector requests" },
       );
     },
     ...routingWrite(
