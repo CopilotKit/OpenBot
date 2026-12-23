@@ -2,13 +2,14 @@
 // tests/folder_share.rs. It connects to a Unix socket, runs one scenario, and prints one JSON line
 // per step: {"step":..., "errno":N, "value":...}. errno 0 means the step succeeded.
 //
-// Usage: ninep-client <socket> ro|rw
+// Usage: ninep-client <socket> ro|rw|setid|fifo|fids
 package main
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"sort"
@@ -100,9 +101,54 @@ func openFor(root p9.File, flags p9.OpenFlags, names ...string) error {
 	return err
 }
 
+// setMode sets a node's permissions the way the guest's chmod does: Tsetattr on a walked fid that
+// is not open.
+func setMode(root p9.File, mode p9.FileMode, names ...string) error {
+	file, err := walk(root, names...)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	return file.SetAttr(p9.SetAttrMask{Permissions: true}, p9.SetAttr{Permissions: mode})
+}
+
+// holdFids walks to sub/inner.txt and opens it again and again, keeping every fid, as a guest
+// that never clunks could. It reports how many it holds and the first refusal, then keeps them
+// until stdin closes, so the host can be checked while they are held.
+func holdFids(root p9.File) {
+	held := []p9.File{}
+	var refused error
+	for len(held) < 4096 {
+		file, err := walk(root, "sub", "inner.txt")
+		if err == nil {
+			_, _, err = file.Open(p9.ReadOnly)
+			if err != nil {
+				file.Close()
+			}
+		}
+		if err != nil {
+			refused = err
+			break
+		}
+		held = append(held, file)
+	}
+	say("hold fids", len(held), refused)
+	if refused != nil {
+		// A refused step carries no value; say the count again on its own line.
+		say("held", len(held), nil)
+	}
+	_, _ = io.Copy(io.Discard, os.Stdin)
+	for _, file := range held {
+		file.Close()
+	}
+	// Once the fids are let go, the share answers again.
+	text, err := read(root, "notes.txt")
+	say("read notes.txt after", text, err)
+}
+
 func main() {
 	if len(os.Args) != 3 {
-		fmt.Fprintln(os.Stderr, "usage: ninep-client <socket> ro|rw")
+		fmt.Fprintln(os.Stderr, "usage: ninep-client <socket> ro|rw|setid|fifo|fids")
 		os.Exit(2)
 	}
 	conn, err := net.Dial("unix", os.Args[1])
@@ -122,6 +168,20 @@ func main() {
 		os.Exit(1)
 	}
 	say("version", client.Version(), nil)
+
+	switch os.Args[2] {
+	case "setid":
+		say("chmod notes.txt 7755", nil, setMode(root, 0o7755, "notes.txt"))
+		say("chmod sub 3777", nil, setMode(root, 0o3777, "sub"))
+		return
+	case "fifo":
+		say("chmod pipe", nil, setMode(root, 0o644, "pipe"))
+		say("chmod notes.txt after", nil, setMode(root, 0o640, "notes.txt"))
+		return
+	case "fids":
+		holdFids(root)
+		return
+	}
 
 	names, err := list(root)
 	say("list", names, err)
