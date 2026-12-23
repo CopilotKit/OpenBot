@@ -154,14 +154,33 @@ on as an orphan holding `data`'s `postmaster.pid`; every later Start then fails 
 
 Only that one process is stopped, and only when it is ours, judged the way PostgreSQL itself judges
 its lock (`CreateLockFile`) and then more strictly: `postmaster.pid`'s first line names a live
-process; its second line, the data folder that postmaster runs on, is `data` itself; and that
-process runs a program named `postgres` (`process_image`). The data folder is private to this user
-(`create_private`), so no other user's PostgreSQL could hold it. It is asked to stop as `Postgres::stop`
-asks (fast, then immediate shutdown), and ended only if it does not.
+process; its second line, the data folder that postmaster runs on, is `data` itself; that process
+runs a program named `postgres` (`process_image`); and the process itself shows it runs on `data`
+(`process_data_folder`), not only the lock's text. A stale lock (a crash, a power loss) can name a pid
+that now belongs to another PostgreSQL of this user, on another folder (Homebrew, Postgres.app, a
+second install): that one is never stopped, and the Start reports the lock instead. The data folder
+is private to this user (`create_private`), so no other user's PostgreSQL could hold it. Ours is asked
+to stop as `Postgres::stop` asks (fast, then immediate shutdown), and ended only if it does not.
 */
 pub(super) fn stop_leftover_postmaster(data: &Path, program: &Path) -> Result<(), Problem> {
-    let Some(pid) = leftover_postmaster(data, program) else {
-        return Ok(());
+    let pid = match leftover_postmaster(data, program) {
+        None => return Ok(()),
+        Some(Leftover::Ours(pid)) => pid,
+        Some(Leftover::Unproven(pid)) => {
+            log::warn!(
+                "[database] postmaster.pid names a running PostgreSQL ({pid}) not shown to run on this database; leaving it running"
+            );
+            return Err(Problem::with(
+                "OpenBot's database is locked by another PostgreSQL on this computer. Quit that \
+                 PostgreSQL, or restart the computer, then Start again.",
+                format!(
+                    "The lock file \"postmaster.pid\" already exists in {}: it names a running \
+                     PostgreSQL ({pid}) that does not run on this database folder, so OpenBot did \
+                     not stop it.",
+                    data.display()
+                ),
+            ));
+        }
     };
     log::warn!(
         "[database] a PostgreSQL an earlier OpenBot left running ({pid}) holds the database; stopping it"
@@ -176,8 +195,17 @@ pub(super) fn stop_leftover_postmaster(data: &Path, program: &Path) -> Result<()
     }
 }
 
-/// The pid of a live postmaster on `data` that is ours (`stop_leftover_postmaster`), if any.
-fn leftover_postmaster(data: &Path, program: &Path) -> Option<u32> {
+/// A live PostgreSQL that `data`'s `postmaster.pid` names (`stop_leftover_postmaster`).
+#[derive(Debug, PartialEq)]
+enum Leftover {
+    /// Ours: the process itself runs on `data`. Stopped.
+    Ours(u32),
+    /// Not shown to run on `data`: never stopped.
+    Unproven(u32),
+}
+
+/// The live PostgreSQL that `data`'s `postmaster.pid` names, if any (`stop_leftover_postmaster`).
+fn leftover_postmaster(data: &Path, program: &Path) -> Option<Leftover> {
     let text = fs::read_to_string(data.join("postmaster.pid")).ok()?;
     let mut lines = text.lines();
     let pid = lines
@@ -202,7 +230,81 @@ fn leftover_postmaster(data: &Path, program: &Path) -> Option<u32> {
         path.file_stem()
             .map(|stem| stem.to_string_lossy().to_ascii_lowercase())
     };
-    (name(&image)? == "postgres" && name(program)? == "postgres").then_some(pid)
+    if name(&image)? != "postgres" || name(program)? != "postgres" {
+        return None;
+    }
+    let runs_on_data = process_data_folder(pid)
+        .and_then(|folder| fs::canonicalize(folder).ok())
+        .zip(fs::canonicalize(data).ok())
+        .is_some_and(|(folder, data)| folder == data);
+    Some(if runs_on_data {
+        Leftover::Ours(pid)
+    } else {
+        Leftover::Unproven(pid)
+    })
+}
+
+/// The data folder live `pid` runs on, read from the process, or None when it cannot be read. A
+/// postmaster changes into its data folder as it starts (`ChangeToDataDir`), so on the Mac and Linux
+/// that is its working folder.
+#[cfg(target_os = "macos")]
+fn process_data_folder(pid: u32) -> Option<PathBuf> {
+    let mut info: libc::proc_vnodepathinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_vnodepathinfo>() as libc::c_int;
+    let read = unsafe {
+        libc::proc_pidinfo(
+            pid as libc::c_int,
+            libc::PROC_PIDVNODEPATHINFO,
+            0,
+            (&mut info as *mut libc::proc_vnodepathinfo).cast(),
+            size,
+        )
+    };
+    if read != size {
+        return None;
+    }
+    let path: Vec<u8> = info
+        .pvi_cdir
+        .vip_path
+        .iter()
+        .flatten()
+        .map(|byte| *byte as u8)
+        .take_while(|byte| *byte != 0)
+        .collect();
+    (!path.is_empty()).then(|| PathBuf::from(OsString::from_vec(path)))
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn process_data_folder(pid: u32) -> Option<PathBuf> {
+    fs::read_link(format!("/proc/{pid}/cwd")).ok()
+}
+
+/// On Windows, the absolute `-D` (or `--pgdata=`) of its command line, as `Postgres::start` passes it.
+#[cfg(windows)]
+fn process_data_folder(pid: u32) -> Option<PathBuf> {
+    let arguments = openbot_desktop_lib::native_vnext_process::process_arguments(pid).ok()?;
+    data_folder_argument(&arguments)
+}
+
+/// The absolute data folder a postmaster's arguments name, if exactly one.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn data_folder_argument(arguments: &[OsString]) -> Option<PathBuf> {
+    let mut named = Vec::new();
+    let mut rest = arguments.iter().skip(1);
+    while let Some(argument) = rest.next() {
+        let text = argument.to_string_lossy();
+        if text == "-D" {
+            named.push(PathBuf::from(rest.next()?));
+        } else if let Some(folder) = text.strip_prefix("--pgdata=") {
+            named.push(PathBuf::from(folder));
+        } else if let Some(folder) = text.strip_prefix("-D").filter(|folder| !folder.is_empty()) {
+            named.push(PathBuf::from(folder));
+        }
+    }
+    match named.as_slice() {
+        [folder] if folder.is_absolute() => Some(folder.clone()),
+        _ => None,
+    }
 }
 
 /// The program a live process of this user runs, or None when there is no such process.
@@ -1580,7 +1682,10 @@ mod leftover_postmaster_tests {
         );
         assert!(alive(pid));
 
-        assert_eq!(leftover_postmaster(&data, &program), Some(pid));
+        assert_eq!(
+            leftover_postmaster(&data, &program),
+            Some(Leftover::Ours(pid))
+        );
         stop_leftover_postmaster(&data, &program).unwrap();
         assert!(!alive(pid));
 
@@ -1593,6 +1698,146 @@ mod leftover_postmaster_tests {
         unsafe { libc::kill(next.id() as libc::pid_t, libc::SIGINT) };
         next.wait().unwrap();
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    /**
+    A stale `postmaster.pid` (a crash, a power loss) whose pid now belongs to another PostgreSQL of
+    this user, on another data folder (Homebrew, Postgres.app, a second install), is not ours. That
+    server keeps running, and the Start reports the lock instead of stopping it.
+
+    `OPENBOT_TEST_POSTGRES_BIN`: a folder with `initdb` and `postgres` (PostgreSQL 18).
+    */
+    #[test]
+    #[ignore = "needs a PostgreSQL: OPENBOT_TEST_POSTGRES_BIN"]
+    fn a_stale_lock_naming_another_folders_postgres_leaves_it_running() {
+        let bin = PathBuf::from(std::env::var("OPENBOT_TEST_POSTGRES_BIN").unwrap());
+        let program = bin.join("postgres");
+        let root = temp("ours");
+        let data = root.join("postgres");
+        let elsewhere = temp("elsewhere");
+        let theirs = elsewhere.join("postgres");
+        let socket = elsewhere.join("s");
+        fs::create_dir_all(&socket).unwrap();
+        assert!(Command::new(bin.join("initdb"))
+            .args([
+                "-D".as_ref(),
+                theirs.as_os_str(),
+                "-A".as_ref(),
+                "trust".as_ref()
+            ])
+            .arg("--no-sync")
+            .output()
+            .unwrap()
+            .status
+            .success());
+        // The other server, no child of this process (a child that is stopped stays a zombie that
+        // still answers `kill(pid, 0)`), started through a shell that exits at once.
+        let detached = Command::new("sh")
+            .arg("-c")
+            .arg("\"$0\" \"$@\" > /dev/null 2>&1 < /dev/null &")
+            .arg(&program)
+            .arg("-D")
+            .arg(&theirs)
+            .args(["-c", "listen_addresses=", "-k"])
+            .arg(&socket)
+            .status()
+            .unwrap();
+        assert!(detached.success());
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let pid: u32 = loop {
+            if let Ok(text) = fs::read_to_string(theirs.join("postmaster.pid")) {
+                if let Some(pid) = text
+                    .lines()
+                    .next()
+                    .and_then(|line| line.trim().parse().ok())
+                {
+                    break pid;
+                }
+            }
+            assert!(Instant::now() < deadline, "no postmaster.pid");
+            thread::sleep(Duration::from_millis(50));
+        };
+
+        // Our folder's stale lock, as PostgreSQL writes it, naming that server's pid.
+        fs::write(
+            data.join("postmaster.pid"),
+            format!("{pid}\n{}\n1766400000\n5432\n\n\n", data.display()),
+        )
+        .unwrap();
+
+        let result = stop_leftover_postmaster(&data, &program);
+        let alive_after = alive(pid);
+        // Only the server this test started is stopped, by its exact pid.
+        unsafe { libc::kill(pid as libc::pid_t, libc::SIGINT) };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while alive(pid) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(50));
+        }
+        fs::remove_dir_all(&root).unwrap();
+        fs::remove_dir_all(&elsewhere).unwrap();
+
+        assert!(
+            alive_after,
+            "the other folder's PostgreSQL ({pid}) was stopped: {result:?}"
+        );
+        assert!(
+            !alive(pid),
+            "the test's own PostgreSQL ({pid}) did not stop"
+        );
+        let problem = result.expect_err("the Start reports the lock it cannot clear");
+        let detail = problem.detail.clone().unwrap_or_default();
+        assert!(detail.contains("postmaster.pid"), "{problem:?}");
+        assert!(detail.contains(&pid.to_string()), "{problem:?}");
+    }
+}
+
+#[cfg(test)]
+mod data_folder_argument_tests {
+    use super::*;
+
+    /// A postmaster's data folder on Windows comes from its command line, as `Postgres::start`
+    /// writes it (`-D <folder>`), or `-D<folder>` and `--pgdata=<folder>`. A relative folder, none,
+    /// or two are not proof, and the leftover is then left running.
+    #[test]
+    fn the_command_lines_one_absolute_data_folder_is_the_proof() {
+        let folder = std::env::temp_dir().join("openbot").join("postgres");
+        let line = |arguments: &[&OsStr]| {
+            let mut all = vec![OsString::from("postgres.exe")];
+            all.extend(arguments.iter().map(|argument| argument.to_os_string()));
+            data_folder_argument(&all)
+        };
+        let joined = |prefix: &str| {
+            let mut text = OsString::from(prefix);
+            text.push(folder.as_os_str());
+            text
+        };
+        assert_eq!(
+            line(&[
+                "-D".as_ref(),
+                folder.as_os_str(),
+                "-p".as_ref(),
+                "5432".as_ref()
+            ]),
+            Some(folder.clone())
+        );
+        assert_eq!(line(&[joined("-D").as_os_str()]), Some(folder.clone()));
+        assert_eq!(
+            line(&[joined("--pgdata=").as_os_str()]),
+            Some(folder.clone())
+        );
+        assert_eq!(line(&["-D".as_ref(), "postgres".as_ref()]), None);
+        assert_eq!(line(&["-p".as_ref(), "5432".as_ref()]), None);
+        assert_eq!(line(&["-D".as_ref()]), None);
+        assert_eq!(
+            line(&[
+                "-D".as_ref(),
+                folder.as_os_str(),
+                joined("--pgdata=").as_os_str()
+            ]),
+            None
+        );
+        // The program's own name is not an argument.
+        assert_eq!(data_folder_argument(&[joined("-D")]), None);
     }
 }
 
