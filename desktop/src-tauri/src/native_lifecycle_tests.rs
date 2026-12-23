@@ -1744,6 +1744,9 @@ fn a_newer_windows_build_repins_the_installation_an_older_build_prepared() {
     let home = test_support::temp_root("native-update-repin");
     fs::create_dir_all(&home).unwrap();
     std::env::set_var("HOME", &home);
+    std::env::set_var("USERPROFILE", &home);
+    // The installation lives in this test's own `%LOCALAPPDATA%`, never the machine's.
+    std::env::set_var("LOCALAPPDATA", home.join("AppData/Local"));
     // The smallest file the package check reads as an x64 Windows executable.
     let mut executable = vec![0u8; 70];
     executable[..2].copy_from_slice(b"MZ");
@@ -1782,6 +1785,8 @@ fn a_newer_windows_build_repins_the_installation_an_older_build_prepared() {
     let (old, new) = (Some(old_pin.as_str()), Some(new_pin.as_str()));
 
     // Runtime A's prepared installation, in owner-only folders the way Prepare makes them.
+    // `%LOCALAPPDATA%\OpenBot\`, as the per-user install leaves it.
+    fs::create_dir_all(home.join("AppData/Local/OpenBot")).unwrap();
     let root = host.root(None).unwrap();
     native_lifecycle::create_private(root.parent().unwrap(), true).unwrap();
     native_lifecycle::create_private(&root, false).unwrap();
