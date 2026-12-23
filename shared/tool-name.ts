@@ -644,8 +644,18 @@ export function settingsAsk(
         args && typeof args === "object"
           ? (args as { scope?: unknown }).scope === "organization"
           : false;
+      const skip =
+        args && typeof args === "object"
+          ? (args as { skip?: { on?: unknown } | null }).skip
+          : undefined;
       return (
         {
+          skip_approvals:
+            skip?.on === true
+              ? "turn on Skip approvals"
+              : skip?.on === false
+                ? "turn off Skip approvals"
+                : "change Skip approvals",
           add: organization
             ? "add organization approval rules"
             : "add an approval rule",

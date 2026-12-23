@@ -18,6 +18,7 @@ import {
 } from "@/components/channels/transcript-messages";
 import { newConversationBot } from "@/lib/agents/default-agent";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { setConversationSkip } from "@/lib/approvals";
 import { factsFor } from "@/lib/copilot/bot-offer";
 import { buildFirstRun, holdFirstRunAnswer } from "@/lib/copilot/first-run";
 import {
@@ -163,12 +164,15 @@ export async function startGroupWith(input: {
   agentIds: string[];
   text: string;
   create: (agentIds: string[]) => Promise<{ id: string }>;
+  /** Saves what was picked for the conversation before its first message, when something was. */
+  prepare?: (() => Promise<unknown>) | undefined;
   send: (channelId: string, text: string) => Promise<void>;
   discard: (channelId: string) => Promise<void>;
   open: (channelId: string) => Promise<void>;
 }): Promise<void> {
   const group = await input.create(input.agentIds);
   try {
+    await input.prepare?.();
     await input.send(group.id, input.text);
   } catch (error) {
     await input.discard(group.id).catch(() => undefined);
@@ -230,6 +234,11 @@ export async function startWithModel(input: {
   pick: ConversationModelInput | null;
   create: () => Promise<{ id: string }>;
   save: (channelId: string, pick: ConversationModelInput) => Promise<unknown>;
+  /**
+   * Saves how the conversation asks, when the person picked that before it existed. First, and before
+   * it opens: its first message must not run asking less, or more, than they chose.
+   */
+  prepare?: (() => Promise<unknown>) | undefined;
   /** Sends the files held for the first message to the new channel. Absent when there are none. */
   upload?: (channelId: string) => Promise<void>;
   discard: (channelId: string) => Promise<void>;
@@ -238,6 +247,7 @@ export async function startWithModel(input: {
   const channel = await input.create();
   const { pick } = input;
   try {
+    await input.prepare?.();
     if (pick && (pick.model !== null || pick.effort !== null)) {
       await input.save(channel.id, pick);
     }
@@ -283,6 +293,11 @@ export function useStartChannel(
    * the message while the conversation is being made, and lets it go once the conversation has it.
    */
   sentFrom?: string,
+  /**
+   * Skip approvals as picked in that box: true or false for this conversation, null or nothing to
+   * follow the Bot's own setting.
+   */
+  skipApprovals: boolean | null = null,
 ) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -348,8 +363,9 @@ export function useStartChannel(
     /*
      * THE FIRST RUN GOES WITH THE REQUEST THAT MAKES THE CONVERSATION, where the server takes it
      * (`lib/copilot/first-run.ts`): built here, started by the server as it makes the conversation,
-     * and answered to the screen's own first run. Not with a model pick to save or files to upload
-     * first, which the run must not leave without: those start as before.
+     * and answered to the screen's own first run. Not with a model pick or a choice about
+     * approvals to save, or files to upload, first, which the run must not leave without: those start
+     * as before.
      *
      * ONLY WHERE THE SCREEN JOINS RUNS THROUGH THE THREAD'S GATEWAY (Intelligence mode). Where the
      * runtime streams each run on its own request (`sse`, OpenBot run on this computer), the server
@@ -365,9 +381,11 @@ export function useStartChannel(
         deploymentKeys.capabilities(),
       )?.firstRunInCreate === true &&
       files.length === 0 &&
+      skipApprovals === null &&
       !(pick && (pick.model !== null || pick.effort !== null));
     /** The first message's id, once its run started with the conversation. */
     let firstId: string | undefined;
+    let threadId = "";
     /*
      * What the first run is offered is read about its Bot while the conversation is made, not after:
      * the run waits for whatever of it was never read, and on a new conversation that was a round trip
@@ -400,8 +418,13 @@ export function useStartChannel(
           firstId = id;
         }
         queryClient.setQueryData(channelKeys.detail(channel.id), channel);
+        threadId = channel.threadId;
         return channel;
       },
+      prepare:
+        skipApprovals === null
+          ? undefined
+          : () => setConversationSkip(threadId, skipApprovals),
       save: saveConversationModel,
       ...(files.length > 0
         ? {
@@ -441,15 +464,21 @@ export function useStartChannel(
     text: string,
     /** The one Bot the first message is addressed to with `@`, or null for every Bot in turn. */
     agentId: string | null = null,
-  ) =>
-    startGroupWith({
+  ) => {
+    let threadId = "";
+    return startGroupWith({
       agentIds,
       text,
       create: async (ids) => {
         const channel = await createGroup.mutateAsync(ids);
         queryClient.setQueryData(channelKeys.detail(channel.id), channel);
+        threadId = channel.threadId;
         return channel;
       },
+      prepare:
+        skipApprovals === null
+          ? undefined
+          : () => setConversationSkip(threadId, skipApprovals),
       // The group's id only exists once it is made, so the send's factory is bound here, per
       // group, and run through an observer rather than a hook created ahead of time.
       send: (channelId, message) =>
@@ -477,6 +506,7 @@ export function useStartChannel(
         });
       },
     });
+  };
 
   /** Bots and people: a shared conversation, whose first message names the Bots named in it. */
   const startShared = (

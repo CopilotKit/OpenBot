@@ -737,6 +737,15 @@ withdrawal again reaches only as far as Composio: their keys stay live at the ve
 told to rotate one, because nobody here is looking at the screen. Re-adding the connector afterwards starts empty
 rather than silently restoring everybody who had connected before.
 
+On a server with several organizations that share one Composio key, that config is shared: every
+organization that enables the connector connects through the same one, unless it uses its own OAuth
+client. So removing the connector in one organization keeps the shared config while another
+organization still has the connector, and the last organization to remove it deletes it. A config
+made on an organization's own OAuth client is that organization's alone and always goes with the
+connector. Where each organization has its own Composio project (OpenBot Cloud), removing the
+connector deletes that organization's configs. Deleting an organization follows the same rule: its
+own configs go, and a shared one stays while another organization still has the connector.
+
 **Removing the person** revokes each of their brokered connections at Composio before clearing the
 rows, and reports what was revoked. The `brokered_connections` table has no key to the user record
 and outlives it for exactly this reason, so offboarding can still find the connection after the

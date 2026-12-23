@@ -106,7 +106,9 @@ changes happen, or be asked about each one. The Bot shows what it is about to do
 or not. In Auto mode (on by default, except on an enterprise plan), OpenBot's safety check gives
 the go-ahead for safe sends and posts instead,
 and you can set one connector action to always allow, always ask or never run (see
-[Approvals](approvals.md#approval-mode-manual-or-auto)).
+[Approvals](approvals.md#approval-mode-manual-or-auto)). For work you don't want to be stopped for, you
+can let one conversation or one Bot [skip approvals](approvals.md#skip-approvals). The conversation
+says so the whole time, and the most serious actions still ask.
 
 ### 8. It is all on the record
 
@@ -407,7 +409,7 @@ there:
 | Skills | Skills you wrote, skills you taught, skills OpenBot proposed and their review | Plugins → Skills | Skills | Learning, What it can do, Skills and access |
 | Connectors | Connected accounts and their tools | Plugins → Connectors | Connectors | Connections, connected accounts |
 | Computer | Browser, files, commands, and folders on your machine where OpenBot Desktop runs OpenBot on it (not on a server, or OpenBot Desktop connected to one) | Settings → Computer | Computer | Browsers, This computer |
-| Approvals | What always asks, your rules, auto-review | Settings → Approvals | Approvals | Approval rules, "Ask before making changes" |
+| Approvals | What always asks, your rules, auto-review, Skip approvals | Settings → Approvals | Approvals | Approval rules, "Ask before making changes" |
 | Activity | Everything allowed, refused and failed | Settings → Activity, or Admin → Activity for a team | The Bot's page | Audit |
 
 The names in the last column may stay as labels inside a page, and "goal" and "proactive check" stay as

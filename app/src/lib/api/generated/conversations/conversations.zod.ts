@@ -1632,7 +1632,7 @@ export const DecideConversationApprovalResponse = zod
               .string()
               .min(decideConversationApprovalResponseActionPolicySourceMin)
               .describe(
-                "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).",
+                "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool), link (a web address that reached the conversation from fetched content rather than from the person) or skip_approvals (it ran without asking, because the person turned on Skip approvals).",
               ),
             reason: zod.string(),
             kind: zod
@@ -2265,7 +2265,7 @@ export const ListConversationWaitsResponse = zod.object({
                           listConversationWaitsResponseWaitsItemApprovalActionPolicySourceMin,
                         )
                         .describe(
-                          "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).",
+                          "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool), link (a web address that reached the conversation from fetched content rather than from the person) or skip_approvals (it ran without asking, because the person turned on Skip approvals).",
                         ),
                       reason: zod.string(),
                       kind: zod
