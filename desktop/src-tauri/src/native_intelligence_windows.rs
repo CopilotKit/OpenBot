@@ -21,7 +21,7 @@ use std::{
     fs::{self, File},
     io::{Read, Write},
     path::{Path, PathBuf},
-    process::{Child, Command, Output, Stdio},
+    process::{Command, Output},
     thread,
     time::{Duration, Instant},
 };
@@ -75,7 +75,7 @@ pub(super) fn private_owner(path: &Path, _: &fs::Metadata) -> bool {
 }
 
 pub(crate) struct Postgres {
-    child: Child,
+    child: native_vnext_process::JobProcess,
     pub(super) socket: PrivateSocket,
     port: u16,
     pub(super) user: String,
@@ -100,27 +100,34 @@ impl Postgres {
         // Its own log under the installation, as every native process's is (`native_log`).
         let log = native_log::Log::open(root, native_log::Part::Postgres).map_err(lifecycle)?;
         let log_path = log.path();
-        let mut postgres = command(&program);
-        postgres
-            .env("PATH", search_path(program.parent().unwrap())?)
-            .env("LC_ALL", "C")
-            .current_dir(plain(root))
-            .arg("-D")
-            .arg(plain(&root.join("postgres")))
-            .args([
-                "-p",
-                &port.to_string(),
-                "-c",
-                "listen_addresses=127.0.0.1",
-                "-c",
-            ])
-            .arg(format!("hba_file={}", plain(&hba).display()))
-            .args(super::DATABASE_SETTINGS)
-            .stdin(Stdio::null());
-        native_log::output_to(&mut postgres, Some(&log));
-        let mut child = postgres.spawn().map_err(lifecycle)?;
-        native_log::follow(Some(&log), &mut child);
-        let mut pg = Self {
+        let data = root.join("postgres");
+        // A PostgreSQL left running on this data folder by an earlier Desktop holds its lock.
+        super::stop_leftover_postmaster(&data, &program)?;
+        let mut args: Vec<OsString> = vec![
+            "-D".into(),
+            plain(&data).into_os_string(),
+            "-p".into(),
+            port.to_string().into(),
+            "-c".into(),
+            "listen_addresses=127.0.0.1".into(),
+            "-c".into(),
+            format!("hba_file={}", plain(&hba).display()).into(),
+        ];
+        args.extend(super::DATABASE_SETTINGS.iter().map(OsString::from));
+        let mut env = host_environment();
+        env.push(("PATH".into(), search_path(program.parent().unwrap())?));
+        env.push(("LC_ALL".into(), "C".into()));
+        // In a kill-on-close job, so it ends with Desktop, and without administrator rights,
+        // which PostgreSQL refuses to run with (`JobProcess`).
+        let child = native_vnext_process::JobProcess::spawn(
+            &plain(&program),
+            &args,
+            &env,
+            &plain(root),
+            Some(&log),
+        )
+        .map_err(lifecycle)?;
+        let pg = Self {
             child,
             socket,
             port,
@@ -255,11 +262,49 @@ impl Postgres {
             }
         }
         let _ = self.child.kill();
-        if self.child.wait().is_ok() {
+        if self
+            .child
+            .wait_for(Duration::from_secs(10))
+            .is_ok_and(|code| code.is_some())
+        {
             return Ok(());
         }
         Err(lifecycle("The owned PostgreSQL child did not stop."))
     }
+}
+
+/// Stop the leftover postmaster `pid` (`stop_leftover_postmaster`) as `Postgres::stop` stops its own:
+/// fast shutdown, then immediate, on its `pgsignal` pipe, and only then end the process. Whether it
+/// is gone.
+pub(super) fn stop_postmaster(pid: u32) -> bool {
+    use ::windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+    use ::windows::Win32::System::Threading::{
+        OpenProcess, TerminateProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+    };
+    let Ok(process) = (unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, false, pid) })
+    else {
+        // Gone already, or not this user's to stop.
+        return super::process_image(pid).is_none();
+    };
+    let gone = |millis: u32| unsafe { WaitForSingleObject(process, millis) } == WAIT_OBJECT_0;
+    let mut stopped = gone(0);
+    for signal in [2u8, 3u8] {
+        if stopped {
+            break;
+        }
+        let pipe = format!(r"\\.\pipe\pgsignal_{pid}");
+        if let Ok(mut pipe) = fs::OpenOptions::new().read(true).write(true).open(pipe) {
+            let _ = pipe.write_all(&[signal]);
+            let _ = pipe.read(&mut [0u8; 1]);
+        }
+        stopped = gone(10_000);
+    }
+    if !stopped {
+        let _ = unsafe { TerminateProcess(process, 1) };
+        stopped = gone(5_000);
+    }
+    let _ = unsafe { CloseHandle(process) };
+    stopped
 }
 
 impl Drop for Postgres {

@@ -88,6 +88,8 @@ use std::{
     process::{Child, Stdio},
     thread,
 };
+#[cfg(target_os = "macos")]
+use std::os::unix::ffi::OsStringExt as _;
 use uuid::Uuid;
 #[cfg(windows)]
 pub(super) use windows::Postgres;
@@ -141,6 +143,133 @@ The embedded PostgreSQL's settings for one person's computer, on every platform.
 */
 pub(super) const DATABASE_SETTINGS: [&str; 4] =
     ["-c", "io_method=sync", "-c", "max_connections=80"];
+
+/**
+Stop a PostgreSQL an earlier Desktop left running on `data`, before this Start starts its own.
+
+A Desktop that is killed (Force Quit, Task Manager, a crash) cannot stop its PostgreSQL, which runs
+on as an orphan holding `data`'s `postmaster.pid`; every later Start then fails with "lock file
+"postmaster.pid" already exists". On Windows the job PostgreSQL now runs in ends it with Desktop
+(`JobProcess`), but one left by an earlier build, and any on the Mac, are still there.
+
+Only that one process is stopped, and only when it is ours, judged the way PostgreSQL itself judges
+its lock (`CreateLockFile`) and then more strictly: `postmaster.pid`'s first line names a live
+process; its second line, the data folder that postmaster runs on, is `data` itself; and that
+process runs a program named `postgres` (`process_image`). The data folder is private to this user
+(`create_private`), so no other user's PostgreSQL could hold it. It is asked to stop as `Postgres::stop`
+asks (fast, then immediate shutdown), and ended only if it does not.
+*/
+pub(super) fn stop_leftover_postmaster(data: &Path, program: &Path) -> Result<(), Problem> {
+    let Some(pid) = leftover_postmaster(data, program) else {
+        return Ok(());
+    };
+    log::warn!(
+        "[database] a PostgreSQL an earlier OpenBot left running ({pid}) holds the database; stopping it"
+    );
+    if stop_process(pid) {
+        log::info!("[database] the PostgreSQL left running ({pid}) stopped");
+        Ok(())
+    } else {
+        Err(lifecycle(format!(
+            "A PostgreSQL left running by an earlier OpenBot ({pid}) did not stop."
+        )))
+    }
+}
+
+/// The pid of a live postmaster on `data` that is ours (`stop_leftover_postmaster`), if any.
+fn leftover_postmaster(data: &Path, program: &Path) -> Option<u32> {
+    let text = fs::read_to_string(data.join("postmaster.pid")).ok()?;
+    let mut lines = text.lines();
+    let pid = lines
+        .next()?
+        .trim()
+        .parse::<i64>()
+        .ok()
+        .filter(|pid| *pid > 0 && *pid <= u32::MAX as i64)? as u32;
+    if pid == std::process::id() {
+        return None;
+    }
+    let named = lines.next()?.trim();
+    let same_folder = match (fs::canonicalize(named), fs::canonicalize(data)) {
+        (Ok(named), Ok(data)) => named == data,
+        _ => false,
+    };
+    if !same_folder {
+        return None;
+    }
+    let image = process_image(pid)?;
+    let name = |path: &Path| {
+        path.file_stem()
+            .map(|stem| stem.to_string_lossy().to_ascii_lowercase())
+    };
+    (name(&image)? == "postgres" && name(program)? == "postgres").then_some(pid)
+}
+
+/// The program a live process of this user runs, or None when there is no such process.
+#[cfg(target_os = "macos")]
+fn process_image(pid: u32) -> Option<PathBuf> {
+    let mut buffer = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    let length = unsafe {
+        libc::proc_pidpath(
+            pid as libc::c_int,
+            buffer.as_mut_ptr().cast(),
+            buffer.len() as u32,
+        )
+    };
+    if length <= 0 || unsafe { libc::kill(pid as libc::pid_t, 0) } != 0 {
+        return None;
+    }
+    buffer.truncate(length as usize);
+    Some(PathBuf::from(OsString::from_vec(buffer)))
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn process_image(pid: u32) -> Option<PathBuf> {
+    if unsafe { libc::kill(pid as libc::pid_t, 0) } != 0 {
+        return None;
+    }
+    fs::read_link(format!("/proc/{pid}/exe")).ok()
+}
+
+#[cfg(windows)]
+fn process_image(pid: u32) -> Option<PathBuf> {
+    openbot_desktop_lib::native_vnext_process::process_image(pid).ok()
+}
+
+/// Ask `pid` to stop as PostgreSQL takes signals (fast, then immediate shutdown), and end it if it
+/// does not. Whether it is gone.
+#[cfg(unix)]
+fn stop_process(pid: u32) -> bool {
+    let gone = |within: Duration| {
+        let deadline = Instant::now() + within;
+        loop {
+            if unsafe { libc::kill(pid as libc::pid_t, 0) } != 0 {
+                return true;
+            }
+            if Instant::now() >= deadline {
+                return false;
+            }
+            // exact-wait: waits for the one leftover PostgreSQL named in postmaster.pid.
+            thread::sleep(Duration::from_millis(50));
+        }
+    };
+    for (signal, within) in [
+        (libc::SIGINT, Duration::from_secs(10)),
+        (libc::SIGQUIT, Duration::from_secs(5)),
+        (libc::SIGKILL, Duration::from_secs(5)),
+    ] {
+        unsafe { libc::kill(pid as libc::pid_t, signal) };
+        if gone(within) {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(windows)]
+fn stop_process(pid: u32) -> bool {
+    windows::stop_postmaster(pid)
+}
 /// The backend's database connections: Regular's pools (Intelligence `app-database-pool.ts`: the
 /// API's 10, trajectory capture's own, the inline worker queue's own 4), so nothing waits on a pool
 /// that Regular never waits on. Each pool opens a connection only when it has to and, here, closes
@@ -786,7 +915,10 @@ impl Postgres {
         // Postgres logs to its stderr (`log_destination` stays `stderr`), which goes to its log,
         // capped as every native process's is: `database_health` reads its crashes there.
         let log = native_log::Log::open(root, native_log::Part::Postgres).map_err(lifecycle)?;
-        let mut command = Command::new(program);
+        // A PostgreSQL left running on this data folder by an earlier Desktop holds its lock: a
+        // killed Mac app's PostgreSQL runs on, as no parent's exit ends it here.
+        stop_leftover_postmaster(&root.join("postgres"), &program)?;
+        let mut command = Command::new(&program);
         command
             .env_clear()
             .env("LC_ALL", "C")
@@ -1086,6 +1218,145 @@ fn lifecycle(detail: impl std::fmt::Display) -> Problem {
         "OpenBot could not complete that action.",
         detail.to_string(),
     )
+}
+
+#[cfg(all(test, unix))]
+mod leftover_postmaster_tests {
+    use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("openbot-leftover-{name}-{}", Uuid::new_v4()));
+        fs::create_dir_all(root.join("postgres")).unwrap();
+        root
+    }
+
+    fn alive(pid: u32) -> bool {
+        unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
+    }
+
+    /// A `postmaster.pid` naming a live process that is not PostgreSQL, or a PostgreSQL on another
+    /// folder, is left alone: only our own leftover postmaster is ever stopped.
+    #[test]
+    fn only_a_postgres_on_this_data_folder_is_stopped() {
+        let root = temp("not-ours");
+        let data = root.join("postgres");
+        let other = temp("other");
+        let mut sleeper = Command::new("sleep").arg("60").spawn().unwrap();
+        let program = Path::new("/opt/runtime/bin/postgres");
+
+        // A live process, on this folder, that is not PostgreSQL.
+        fs::write(
+            data.join("postmaster.pid"),
+            format!("{}\n{}\n", sleeper.id(), data.display()),
+        )
+        .unwrap();
+        assert_eq!(leftover_postmaster(&data, program), None);
+        stop_leftover_postmaster(&data, program).unwrap();
+        assert!(alive(sleeper.id()));
+
+        // Another folder's lock.
+        fs::write(
+            data.join("postmaster.pid"),
+            format!("{}\n{}\n", sleeper.id(), other.join("postgres").display()),
+        )
+        .unwrap();
+        assert_eq!(leftover_postmaster(&data, program), None);
+
+        // No lock, an unreadable one, a dead pid.
+        fs::remove_file(data.join("postmaster.pid")).unwrap();
+        assert_eq!(leftover_postmaster(&data, program), None);
+        fs::write(data.join("postmaster.pid"), "not a pid\n").unwrap();
+        assert_eq!(leftover_postmaster(&data, program), None);
+        sleeper.kill().unwrap();
+        sleeper.wait().unwrap();
+        fs::write(
+            data.join("postmaster.pid"),
+            format!("{}\n{}\n", sleeper.id(), data.display()),
+        )
+        .unwrap();
+        assert_eq!(leftover_postmaster(&data, program), None);
+        fs::remove_dir_all(&root).unwrap();
+        fs::remove_dir_all(&other).unwrap();
+    }
+
+    /**
+    A real PostgreSQL left running on the data folder, as a killed Desktop leaves it, holds the lock
+    that refuses the next Start's PostgreSQL ("lock file "postmaster.pid" already exists"). The
+    Start stops that one postmaster, and its own then runs on the folder.
+
+    `OPENBOT_TEST_POSTGRES_BIN`: a folder with `initdb` and `postgres` (PostgreSQL 18).
+    */
+    #[test]
+    #[ignore = "needs a PostgreSQL: OPENBOT_TEST_POSTGRES_BIN"]
+    fn a_postgres_left_running_is_stopped_and_the_next_one_starts() {
+        let bin = PathBuf::from(std::env::var("OPENBOT_TEST_POSTGRES_BIN").unwrap());
+        let program = bin.join("postgres");
+        let root = temp("real");
+        let data = root.join("postgres");
+        let socket = root.join("s");
+        fs::create_dir_all(&socket).unwrap();
+        assert!(Command::new(bin.join("initdb"))
+            .args(["-D".as_ref(), data.as_os_str(), "-A".as_ref(), "trust".as_ref()])
+            .arg("--no-sync")
+            .output()
+            .unwrap()
+            .status
+            .success());
+        let start = || {
+            Command::new(&program)
+                .arg("-D")
+                .arg(&data)
+                .args(["-c", "listen_addresses=", "-k"])
+                .arg(&socket)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap()
+        };
+        let lock = || {
+            let deadline = Instant::now() + Duration::from_secs(30);
+            loop {
+                if let Ok(text) = fs::read_to_string(data.join("postmaster.pid")) {
+                    if let Some(pid) = text.lines().next().and_then(|line| line.trim().parse().ok()) {
+                        return pid;
+                    }
+                }
+                assert!(Instant::now() < deadline, "no postmaster.pid");
+                thread::sleep(Duration::from_millis(50));
+            }
+        };
+
+        // The leftover: a postmaster nothing of this Start owns.
+        let leftover = start();
+        let pid: u32 = lock();
+        assert_eq!(pid, leftover.id());
+        std::mem::forget(leftover);
+
+        // Without the stop, the next PostgreSQL is refused by the lock.
+        let refused = start().wait_with_output().unwrap();
+        assert!(!refused.status.success());
+        assert!(
+            String::from_utf8_lossy(&refused.stderr).contains("postmaster.pid"),
+            "{}",
+            String::from_utf8_lossy(&refused.stderr)
+        );
+        assert!(alive(pid));
+
+        assert_eq!(leftover_postmaster(&data, &program), Some(pid));
+        stop_leftover_postmaster(&data, &program).unwrap();
+        assert!(!alive(pid));
+
+        // The next one runs on the folder.
+        let mut next = start();
+        let now: u32 = lock();
+        assert_eq!(now, next.id());
+        thread::sleep(Duration::from_secs(1));
+        assert!(next.try_wait().unwrap().is_none(), "the next PostgreSQL stopped");
+        unsafe { libc::kill(next.id() as libc::pid_t, libc::SIGINT) };
+        next.wait().unwrap();
+        fs::remove_dir_all(&root).unwrap();
+    }
 }
 
 #[cfg(test)]
