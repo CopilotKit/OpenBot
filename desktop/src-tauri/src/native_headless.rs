@@ -804,7 +804,12 @@ fn edge_as_expected(output: &str) -> bool {
         && output
             .lines()
             .filter(|line| line.starts_with("make[") || line.starts_with("rename-to["))
-            .all(|line| line.contains("=fail: ") && line.contains("Invalid argument"))
+            // EINVAL; mv says it its own way when rename(2) returns it.
+            .all(|line| {
+                line.contains("=fail: ")
+                    && (line.contains("Invalid argument")
+                        || line.contains("a subdirectory of itself"))
+            })
 }
 
 fn print_probe(step: &str, ok: bool, detail: serde_json::Value) {
