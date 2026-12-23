@@ -1,6 +1,8 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { compile } from "tailwindcss";
+import { badgeVariants } from "../src/components/ui/badge";
 import { classes, offences, type Rule } from "./ui-look-rules";
 
 // It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
@@ -374,6 +376,23 @@ describe("the primitives keep the look", () => {
     expect(
       all.filter((name) => /(^|:)ring-(ring|destructive)\/\d+$/.test(name)),
     ).toEqual([]);
+  });
+
+  test("a badge transitions only its state styles and respects reduced motion", async () => {
+    const compiler = await compile("@tailwind utilities;");
+    const css = compiler.build(badgeVariants().split(/\s+/));
+
+    expect(
+      [...css.matchAll(/transition-property:\s*([^;]+);/g)].map((match) =>
+        match[1].split(",").map((property) => property.trim()),
+      ),
+    ).toEqual([
+      ["color", "background-color", "border-color", "box-shadow", "opacity"],
+      ["none"],
+    ]);
+    expect(css).toMatch(
+      /@media \(prefers-reduced-motion: reduce\)\s*\{[^{}]*\{\s*transition-property: none;/,
+    );
   });
 
   /*

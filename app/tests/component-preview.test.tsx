@@ -119,10 +119,10 @@ test("admin previews asynchronously loaded published source with saved samples i
       agent: null,
       message: null,
       content: {
-        // Whole, so drawn with the frame's policy first (lib/copilot/sandboxed-frame.tsx).
+        // Whole, so drawn with the frame's policy first, then the focus rule (lib/copilot/sandboxed-frame.tsx).
         html: [
           expect.stringMatching(
-            /^<html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; [^"]*img-src http:\/\/localhost[^"]* data: blob:; media-src [^"]*; connect-src 'none'"><\/head><body><p id="title">Published<\/p><\/body><\/html>$/,
+            /^<html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; [^"]*img-src http:\/\/localhost[^"]* data: blob:; media-src [^"]*; connect-src 'none'"><script>\(function[^<]*document\.hasFocus\(\)[^<]*<\/script><\/head><body><p id="title">Published<\/p><\/body><\/html>$/,
           ),
         ],
         css: PUBLISHED.publishedCss,

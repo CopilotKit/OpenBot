@@ -20,6 +20,8 @@
       "!shared/fixtures/context-room-cases.json",
       "!app/src/typeset.css",
       "!.claude/skills/impeccable/scripts",
+      "!.claude/skills/viewport-audit/measure.js",
+      "!.claude/skills/viewport-audit/sweep.mjs",
       "!**/*.md",
       "!**/*.yaml",
       "!**/*.yml"

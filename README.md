@@ -25,7 +25,7 @@ Choose your models. Bring your agents. Own your infrastructure.
 <a href="https://go.copilotkit.ai/openbot-iphone#gh-dark-mode-only"><img src="docs/assets/readme/platform-iphone-dark.svg" alt="Get OpenBot Mobile for iOS on the App Store" height="48"></a>
 <a href="https://go.copilotkit.ai/openbot-android#gh-dark-mode-only"><img src="docs/assets/readme/platform-android-dark.svg" alt="Get OpenBot Mobile for Android on Google Play" height="48"></a>
 
-[Website](https://go.open.bot/openbot-website) · [Docs](docs/README.md) · [**OpenBot for Business →**](https://go.open.bot/openbot-business) · [Kubernetes](#deploy-on-kubernetes) · [Run from source](#run-from-source)
+[Website](https://go.open.bot/openbot-website) · [Docs](docs/README.md) · [**OpenBot for Business →**](https://go.open.bot/openbot-business) · [**Self-hosting guide →**](https://open.bot/resources/enterprise-agent-guide) · [Kubernetes](#deploy-on-kubernetes) · [Run from source](#run-from-source)
 
 <a href="https://github.com/CopilotKit/OpenBot/releases/latest"><img src="https://img.shields.io/github/v/release/CopilotKit/OpenBot?style=flat-square&amp;label=latest&amp;labelColor=18181B&amp;color=3F3F46" alt="Latest release"></a>
 
@@ -51,6 +51,8 @@ The easiest way to get started is with the fully self-contained app that runs on
 ### For your team
 
 **OpenBot for Business** brings your agents into one workspace with company sign-in, tool permissions, approvals, and audit. Deploy on your infrastructure or work with our engineers on hosting and customization.
+
+**Hosting it yourself?** Start with the [**self-hosted install guide →**](https://open.bot/resources/enterprise-agent-guide). Give it to your coding agent, and the agent installs OpenBot on Kubernetes in your own AWS, Google Cloud, or Azure account, with your company's single sign-on. You need a CopilotKit license, and the guide shows how to get one.
 
 [**Get early access to OpenBot for Business →**](https://dashboard.operations.copilotkit.ai/early-access/openbot?platform=business&ref=github&utm_source=github&utm_medium=readme&utm_campaign=openbot-early-access) · [**Talk to an engineer**](https://open.bot/business) · [**Kubernetes setup**](#deploy-on-kubernetes)
 
@@ -131,7 +133,7 @@ Deploy OpenBot on **AWS EKS, Azure AKS, Google GKE, or your own Kubernetes clust
 
 For a first evaluation, you need a cluster with a **default StorageClass**, `kubectl`, Helm, a **trial or production license**, and a model key. The install requests about 3.15 vCPU while it runs, plus about 0.4 vCPU while its install Jobs run; on EKS that is three t3.large nodes, not two. The commands below use an OpenAI key. For Anthropic, a model router, your own database, or OpenBot against an Intelligence you already run, use the Helm guide that comes with each chart (`helm show readme` on the chart).
 
-> **Setting up with an AI assistant?** Give it this README and the Helm guide (`helm show readme` on the chart below). The guide covers cloud-specific values, storage, secrets, sign-in, networking, upgrades, and troubleshooting. Use the evaluation below only through a local port-forward; configure sign-in and TLS before sharing a deployment.
+> **Setting up with an AI assistant?** Give it the [**self-hosted install guide**](https://open.bot/resources/enterprise-agent-guide) first. It has your assistant ask you what it needs to know, then install OpenBot with sign-in and HTTPS. For more detail, add this README and the Helm guide (`helm show readme` on the chart below). The Helm guide covers cloud-specific values, storage, secrets, sign-in, networking, upgrades, and troubleshooting. Use the evaluation below only through a local port-forward; configure sign-in and TLS before sharing a deployment.
 
 1. **Create `openbot-values.yaml` locally.** Replace the placeholders with your license and model key. Keep this file out of source control.
 
