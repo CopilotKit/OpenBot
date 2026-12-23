@@ -33,7 +33,7 @@ export const GetLicenceResponse = zod
       .datetime({ offset: true })
       .nullable()
       .describe(
-        "When the licence ends, as the signed licence says. In the past once it has ended. Null when kind is none.",
+        "When the licence ends, as the signed licence says. In the past once it has ended. Null when kind is none. On a paid licence this is the end of the key in use, and the plan can run longer: a key is usually issued for 30 days at a time. renewsItself says whether the next one arrives by itself.",
       ),
     daysLeft: zod
       .int()
@@ -47,6 +47,12 @@ export const GetLicenceResponse = zod
       .nullish()
       .describe(
         "The moment from which to warn administrators that the licence ends: warn whenever it is now or in the past, and go on once the licence has ended. It comes from how long the licence was issued for, so one renewed every month isn't always about to end. A trial: when it was issued, so on every day of it. A paid licence issued for more than 90 days: 30 days before it ends; one issued for 90 days or less: 14 days before. An evaluation: 14 days before, when OpenBot Desktop starts renewing it. Null means never, as when kind is none. Absent from a server older than this field: then warn on a trial at once, and on any other licence from 14 days before expiresAt.",
+      ),
+    renewsItself: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a paid licence is known to be renewing by itself here, so its administrators have nothing to do: this OpenBot is connected for managed updates, was told within the last two hours that its licence stands, and everything a Bot needs to answer takes the renewed key. False whenever any of that is unknown, old or refused, from warnFrom on, once the licence has ended, and on any other kind. A client shows expiresAt as the end of the key in use on every paid licence, and only where this is true, and only until warnFrom, says that nothing is needed. Absent from a server older than this field: read it as false.",
       ),
     sharingRequired: zod
       .boolean()

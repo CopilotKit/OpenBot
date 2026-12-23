@@ -67588,7 +67588,7 @@ components:
             - string
             - 'null'
           format: date-time
-          description: When the licence ends, as the signed licence says. In the past once it has ended. Null when kind is none.
+          description: 'When the licence ends, as the signed licence says. In the past once it has ended. Null when kind is none. On a paid licence this is the end of the key in use, and the plan can run longer: a key is usually issued for 30 days at a time. renewsItself says whether the next one arrives by itself.'
         daysLeft:
           type:
             - integer
@@ -67601,6 +67601,9 @@ components:
             - 'null'
           format: date-time
           description: 'The moment from which to warn administrators that the licence ends: warn whenever it is now or in the past, and go on once the licence has ended. It comes from how long the licence was issued for, so one renewed every month isn''t always about to end. A trial: when it was issued, so on every day of it. A paid licence issued for more than 90 days: 30 days before it ends; one issued for 90 days or less: 14 days before. An evaluation: 14 days before, when OpenBot Desktop starts renewing it. Null means never, as when kind is none. Absent from a server older than this field: then warn on a trial at once, and on any other licence from 14 days before expiresAt.'
+        renewsItself:
+          type: boolean
+          description: 'Whether a paid licence is known to be renewing by itself here, so its administrators have nothing to do: this OpenBot is connected for managed updates, was told within the last two hours that its licence stands, and everything a Bot needs to answer takes the renewed key. False whenever any of that is unknown, old or refused, from warnFrom on, once the licence has ended, and on any other kind. A client shows expiresAt as the end of the key in use on every paid licence, and only where this is true, and only until warnFrom, says that nothing is needed. Absent from a server older than this field: read it as false.'
         sharingRequired:
           type: boolean
           description: 'Whether this licence requires OpenBot to report to OpenBot by CopilotKit, so none of it can be turned off: check-ins, health, usage and token counts, and a bug report only when a person sends one, with what they wrote and any files they attached. Never conversations or any other file. True on a trial, and once that trial becomes a paid licence, until OpenBot next starts.'
@@ -90810,15 +90813,17 @@ components:
         expiresAt: '2027-01-21T17:00:00.000Z'
         daysLeft: 12
         warnFrom: '2026-12-22T17:00:00.000Z'
+        renewsItself: false
         sharingRequired: true
         canRequestMoreTime: true
     LicencePaidExample:
-      summary: A paid licence.
+      summary: A paid licence that renews by itself.
       value:
         kind: paid
-        expiresAt: '2027-12-22T17:00:00.000Z'
-        daysLeft: 347
-        warnFrom: '2027-11-22T17:00:00.000Z'
+        expiresAt: '2027-01-21T17:00:00.000Z'
+        daysLeft: 29
+        warnFrom: '2027-01-07T17:00:00.000Z'
+        renewsItself: true
         sharingRequired: false
         canRequestMoreTime: true
     LicenceEvaluationExample:
@@ -90828,6 +90833,7 @@ components:
         expiresAt: '2027-01-21T17:00:00.000Z'
         daysLeft: 12
         warnFrom: '2027-01-07T17:00:00.000Z'
+        renewsItself: false
         sharingRequired: false
         canRequestMoreTime: false
     LicenceNoneExample:
@@ -90837,6 +90843,7 @@ components:
         expiresAt: null
         daysLeft: null
         warnFrom: null
+        renewsItself: false
         sharingRequired: false
         canRequestMoreTime: false
     AttachmentUploadStartExample:
