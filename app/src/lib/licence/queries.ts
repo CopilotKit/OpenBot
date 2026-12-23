@@ -19,10 +19,10 @@ export const licenceKeys = {
 };
 
 /**
- * Whether to ask at all: only where the server says there is a license to read (`licenceStatus` on
- * the deployment), only for an admin, and only in the organization `default`, the one it is answered
- * in. So a member, OpenBot Cloud and the OpenBot that OpenBot Desktop runs send no request, and nor
- * does an app on a server older than the field.
+ * Whether to ask at all: only where the server says the company has a license of its own
+ * (`licenceStatus` on the deployment), only for an admin, and only in the organization `default`, the
+ * one it is answered in. So a member, OpenBot Cloud and the OpenBot that OpenBot Desktop runs send no
+ * request, and nor does an app on a server older than the field.
  */
 export function asksForLicence(
   capabilities: { licenceStatus?: boolean } | undefined,

@@ -74,8 +74,9 @@ kubectl --namespace openbot rollout restart deployment/openbot-intelligence-app-
  * On a paid license the day is its key's. Where the server knows the next key comes by itself, that is
  * said first; anywhere else, that the plan may run longer and a new key is needed before then.
  *
- * Where there is no license to read (OpenBot Cloud, the OpenBot that OpenBot Desktop runs, an older
- * server) nothing is asked and the page says so; Admin doesn't list it there.
+ * Where the company has no license of its own (OpenBot Cloud, the OpenBot that OpenBot Desktop runs,
+ * one started on a project key, an older server) nothing is asked and the page says so; Admin doesn't
+ * list it there.
  */
 export function LicensePage() {
   const user = useQuery(currentUserQueryOptions()).data;
@@ -103,7 +104,8 @@ export function LicensePage() {
     return (
       <PageShell title={LICENSE_TITLE}>
         <PageEmpty icon={IconKey} title="Not available here">
-          Only an OpenBot your company runs itself has a license to show.
+          Only an OpenBot your company runs on a license of its own has one to
+          show.
         </PageEmpty>
       </PageShell>
     );

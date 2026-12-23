@@ -418,7 +418,8 @@ describe("once a license has ended, only OpenBot's own bar speaks of it", () => 
 describe("where nobody is told, nothing is asked", () => {
   test.each([
     ["a member", { as: "member" }],
-    ["OpenBot Cloud", { says: false }],
+    // OpenBot Cloud, a project key, an evaluation: the server says so of each (`licenceStatus`).
+    ["an OpenBot with no license of its own", { says: false }],
     ["a server older than the field", { says: undefined }],
     ["another organization", { in: "org_other" }],
   ] as [string, { as?: "member"; says?: boolean | undefined; in?: string }][])(
@@ -437,6 +438,9 @@ describe("where nobody is told, nothing is asked", () => {
       cleanup();
       const page = show("/admin/license");
       await page.findByText("Not available here");
+      await page.findByText(
+        "Only an OpenBot your company runs on a license of its own has one to show.",
+      );
       expect(reads).toBe(0);
     },
   );
