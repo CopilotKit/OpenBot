@@ -113,6 +113,40 @@ test("turning on Windows Hypervisor Platform starts by itself and hands over to 
   ]);
 });
 
+test("native's virtualization screens name its own virtual machine, never WSL; Regular's still name WSL 2", () => {
+  for (const [blocker, heading] of [
+    ["virtualization-disabled", "Turn on virtualization"],
+    ["nested-virtualization-unavailable", "Turn on nested virtualization"],
+  ] as const) {
+    const native = render(
+      <WindowsBlocker
+        blocker={blocker}
+        instruction="Turn it on in the host."
+        onRestartNeeded={() => {}}
+        regular={false}
+      />,
+    );
+    expect(native.getByRole("heading", { name: heading })).toBeTruthy();
+    expect(native.queryByText(/Subsystem for Linux|WSL/)).toBeNull();
+    expect(
+      native.getByText(/OpenBot runs its own|run its own virtual machine/),
+    ).toBeTruthy();
+    cleanup();
+    const regular = render(
+      <WindowsBlocker
+        blocker={blocker}
+        instruction="Turn it on in the host."
+        onRestartNeeded={() => {}}
+        regular
+      />,
+    );
+    expect(regular.getByText(/WSL 2/)).toBeTruthy();
+    cleanup();
+  }
+  // Neither has a fix to run: nothing is invoked.
+  expect(invokeCalls).toEqual([]);
+});
+
 test("a fix with no restart checks the machine again, with no click", async () => {
   let cleared = false;
   answer = async () => "done";

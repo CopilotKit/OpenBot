@@ -99,6 +99,14 @@ const SCREENS: Record<
   },
 };
 
+/** Native Self-Contained runs no WSL: there, it is OpenBot's own virtual machine that needs these. */
+const NATIVE_WHY: Partial<Record<Blocker, string>> = {
+  "virtualization-disabled":
+    "OpenBot runs its own small virtual machine, and virtualization is turned off in this computer's firmware. OpenBot cannot change that setting.",
+  "nested-virtualization-unavailable":
+    "This Windows runs in a virtual machine, and its host does not pass virtualization through to it. OpenBot needs it to run its own virtual machine, and nothing inside this virtual machine can turn it on.",
+};
+
 /** Whether OpenBot clears this one itself, and so comes back to it after the restart it costs. */
 export function fixesItself(blocker: Blocker): boolean {
   return SCREENS[blocker].fix !== undefined;
@@ -131,6 +139,7 @@ export function WindowsBlocker({
   onRestartNeeded,
   onCleared = () => window.location.reload(),
   beforePromptMs = BEFORE_PROMPT_MS,
+  regular = REGULAR,
 }: {
   blocker: Blocker;
   /** The native instruction; only the commands in it are shown. */
@@ -140,8 +149,11 @@ export function WindowsBlocker({
   /** The fix ran and nothing else is needed: check the machine again. */
   onCleared?: () => void;
   beforePromptMs?: number;
+  /** Regular's build (WSL) or native Self-Contained's (its own QEMU on WHPX). */
+  regular?: boolean;
 }) {
   const screen = SCREENS[blocker];
+  const why = (!regular && NATIVE_WHY[blocker]) || screen.why;
   const commands = commandsIn(instruction);
   const [fixing, setFixing] = useState(false);
   const [declined, setDeclined] = useState(false);
@@ -240,7 +252,7 @@ export function WindowsBlocker({
   return (
     <SetupPage
       heading={screen.title}
-      lede={screen.why}
+      lede={why}
       footer={
         screen.fix &&
         (declined || failure) && (

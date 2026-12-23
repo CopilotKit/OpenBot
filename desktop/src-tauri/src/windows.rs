@@ -53,7 +53,8 @@ pub enum Blocker {
     /// Virtualization is off in firmware. Only the person, in their BIOS, can fix this.
     VirtualizationDisabled,
     /// This Windows is itself a virtual machine whose host does not pass virtualization through,
-    /// so WSL 2 cannot start one. Only the host can fix this.
+    /// so WSL 2 (or, in native Self-Contained, OpenBot's own QEMU on WHPX) cannot start one. Only
+    /// the host can fix this.
     NestedVirtualizationUnavailable,
     /// The account cannot elevate.
     NotAdministrator,
@@ -95,6 +96,13 @@ impl Blocker {
                 "Virtualization is switched off in this machine's firmware. It has to be turned on \
                  there, which OpenBot cannot do: restart, open the firmware settings, and enable \
                  Intel VT-x or AMD-V."
+            }
+            // Native Self-Contained runs no WSL: its own virtual machine is what cannot start.
+            Blocker::NestedVirtualizationUnavailable if cfg!(openbot_native) => {
+                "This Windows runs in a virtual machine whose host does not pass virtualization \
+                 through to it, so OpenBot cannot start its own virtual machine. Turn on nested \
+                 virtualization for this virtual machine in its host, then start it and OpenBot \
+                 again."
             }
             Blocker::NestedVirtualizationUnavailable => {
                 "This Windows runs in a virtual machine whose host does not pass virtualization \
@@ -618,9 +626,52 @@ fn virtualization_blocker(ask: &mut Ask<'_>) -> Result<Option<Blocker>, Problem>
 }
 
 /**
+Whether this Windows is a virtual machine whose host passes no virtualization through, asked without
+WSL (Regular asks WSL itself: `nested_virtualization_blocker`).
+
+`HypervisorPresent` reads True in every guest, so `virtualization_blocker` lets one through whether
+or not it could run a VM. What tells them apart, measured on EC2 Windows Server 2025 guests on
+Dec 23, 2026, as the signed-in standard user:
+
+- nested virtualization off: hypervisor True, firmware False, Windows's own hypervisor not started
+  this boot;
+- nested virtualization on, nothing turned on yet: firmware True (VT-x reaches Windows);
+- Windows's own hypervisor running (Windows Hypervisor Platform on, or Hyper-V, or VBS, on a PC or a
+  nested guest): firmware False, and its "Hypervisor successfully started" event (Id 1) this boot.
+
+So only all three of "a hypervisor, no VT-x, and not Windows's own" is the blocker. A System log
+that cannot be read is no evidence, and blocks nothing.
+*/
+const NESTED_PROBE: &str = "$ErrorActionPreference = 'Stop'; \
+     'hypervisor=' + (Get-CimInstance Win32_ComputerSystem).HypervisorPresent; \
+     'firmware=' + ((Get-CimInstance Win32_Processor | \
+       ForEach-Object { $_.VirtualizationFirmwareEnabled }) -contains $true); \
+     $boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime; \
+     'windows=' + $(try { [bool](Get-WinEvent -FilterHashtable @{ LogName = 'System'; \
+       ProviderName = 'Microsoft-Windows-Hyper-V-Hypervisor'; Id = 1; StartTime = $boot } \
+       -MaxEvents 1 -ErrorAction Stop) } catch { \
+       if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { 'False' } else { 'unknown' } })";
+
+/// `NESTED_PROBE`'s answer: whether it says this is a guest with no virtualization passed through.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn nested_unavailable(operation: &str, said: &str) -> Result<bool, Problem> {
+    let value = |key: &str| {
+        said.lines()
+            .find_map(|line| line.trim().strip_prefix(key))
+            .ok_or_else(|| detection_failed(operation, format!("Missing {key} result: {said}")))
+    };
+    let hypervisor = probe_bool(operation, value("hypervisor=")?)?;
+    let firmware = probe_bool(operation, value("firmware=")?)?;
+    let windows = value("windows=")?;
+    Ok(hypervisor && !firmware && windows == "False")
+}
+
+/**
 What is in the way of native Self-Contained on this Windows, which needs no WSL: its Computer is
-QEMU with `accel=whpx` and no fallback (`native_computer_vm`), so the one Windows feature it needs
-is Windows Hypervisor Platform. Virtualization first, as `blocker_with` asks it; then that feature.
+QEMU with `accel=whpx` and no fallback (`native_computer_vm`), so it needs virtualization that
+reaches this Windows, and the Windows Hypervisor Platform feature. Virtualization first, as
+`blocker_with` asks it; then whether a guest gets any (`NESTED_PROBE`), before turning on a feature
+and restarting for nothing; then that feature.
 No WSL, Virtual Machine Platform or kernel question, and no administrator question: Windows's own
 prompt asks a standard account for an administrator's password, as it does for every fix.
 */
@@ -635,6 +686,16 @@ fn native_blocker_with(
     };
     if let Some(blocker) = virtualization_blocker(&mut ask)? {
         return Ok(Some(blocker));
+    }
+    let nested = "whether virtualization reaches this Windows (powershell)";
+    if let Some(said) = ask(
+        nested,
+        "powershell",
+        &["-NoProfile", "-NonInteractive", "-Command", NESTED_PROBE],
+    )? {
+        if nested_unavailable(nested, &said)? {
+            return Ok(Some(Blocker::NestedVirtualizationUnavailable));
+        }
     }
     let whpx_feature = "the Windows Hypervisor Platform feature state (powershell)";
     let enabled = ask(
@@ -3357,16 +3418,27 @@ mod tests {
         assert_eq!(Blocker::NestedVirtualizationUnavailable.fix(), None);
     }
 
-    /// Native Self-Contained's check, against what Windows answers: virtualization, then Windows
-    /// Hypervisor Platform's state, and nothing about WSL, Virtual Machine Platform or a kernel.
+    /// What an EC2 Windows Server 2025 guest answered `NESTED_PROBE` on Dec 23, 2026, as the
+    /// signed-in standard user (`whpx-gate-logs/round5`): nested virtualization off, and on.
+    const GUEST_WITHOUT_NESTED: &str = "hypervisor=True\nfirmware=False\nwindows=False";
+    const GUEST_WITH_NESTED: &str = "hypervisor=True\nfirmware=True\nwindows=False";
+    /// Windows's own hypervisor running (WHPX on, measured Dec 22 on a nested guest): VT-x reads off.
+    const OWN_HYPERVISOR_RUNNING: &str = "hypervisor=True\nfirmware=False\nwindows=True";
+
+    /// Native Self-Contained's check, against what Windows answers: virtualization, whether it
+    /// reaches this Windows, then Windows Hypervisor Platform's state, and nothing about WSL,
+    /// Virtual Machine Platform or a kernel.
     fn native_check_where(
         hypervisor_present: &str,
+        nested: &str,
         whpx_state: &str,
     ) -> (Result<Option<Blocker>, Problem>, Vec<String>) {
         let mut asked = Vec::new();
         let found = native_blocker_with(|program, args| {
             asked.push(format!("{program} {}", args.join(" ")));
-            let stdout = if args.iter().any(|arg| arg.contains("Win32_ComputerSystem")) {
+            let stdout = if args.iter().any(|arg| arg.contains("Hyper-V-Hypervisor")) {
+                nested.to_string()
+            } else if args.iter().any(|arg| arg.contains("Win32_ComputerSystem")) {
                 format!("hypervisor={hypervisor_present}\nfirmware=False")
             } else if args
                 .iter()
@@ -3388,23 +3460,66 @@ mod tests {
             ("3", Some(Blocker::HypervisorPlatformDisabled)),
             ("1", None),
         ] {
-            let (found, asked) = native_check_where("True", whpx_state);
-            assert_eq!(found.unwrap(), expected, "InstallState {whpx_state}");
-            assert_eq!(asked.len(), 2, "{asked:?}");
-            assert!(
-                !asked.iter().any(|said| said.contains("wsl")
-                    || said.contains("Subsystem-Linux")
-                    || said.contains("VirtualMachinePlatform")
-                    || said.contains("S-1-5-32-544")),
-                "{asked:?}"
-            );
+            for nested in [GUEST_WITH_NESTED, OWN_HYPERVISOR_RUNNING] {
+                let (found, asked) = native_check_where("True", nested, whpx_state);
+                assert_eq!(
+                    found.unwrap(),
+                    expected,
+                    "InstallState {whpx_state}, {nested}"
+                );
+                assert_eq!(asked.len(), 3, "{asked:?}");
+                assert!(
+                    !asked.iter().any(|said| said.contains("wsl")
+                        || said.contains("Subsystem-Linux")
+                        || said.contains("VirtualMachinePlatform")
+                        || said.contains("S-1-5-32-544")),
+                    "{asked:?}"
+                );
+            }
         }
-        let (found, asked) = native_check_where("False", "2");
+        let (found, asked) = native_check_where("False", GUEST_WITH_NESTED, "2");
         assert_eq!(found.unwrap(), Some(Blocker::VirtualizationDisabled));
         assert_eq!(asked.len(), 1, "firmware first: {asked:?}");
         assert!(
-            native_check_where("True", "4").0.is_err(),
+            native_check_where("True", GUEST_WITH_NESTED, "4")
+                .0
+                .is_err(),
             "Unknown is not Disabled"
+        );
+    }
+
+    /// A guest whose host passes no virtualization through stops at its own screen, before
+    /// Windows Hypervisor Platform is turned on and Windows restarted for a VM that cannot start
+    /// (the Dec 23 RED: 1f9c005ff turned it on, restarted, read Ready, and QEMU failed at Start).
+    #[test]
+    fn native_stops_a_guest_without_nested_virtualization_before_turning_anything_on() {
+        for whpx_state in ["2", "1"] {
+            let (found, asked) = native_check_where("True", GUEST_WITHOUT_NESTED, whpx_state);
+            assert_eq!(
+                found.unwrap(),
+                Some(Blocker::NestedVirtualizationUnavailable),
+                "InstallState {whpx_state}"
+            );
+            assert_eq!(asked.len(), 2, "never asks the feature: {asked:?}");
+        }
+        // A System log it cannot read is no evidence, and blocks nothing.
+        let (found, _) = native_check_where(
+            "True",
+            "hypervisor=True\nfirmware=False\nwindows=unknown",
+            "1",
+        );
+        assert_eq!(found.unwrap(), None);
+        // No answer at all is an error, not Ready.
+        assert!(native_check_where("True", "hypervisor=True", "1")
+            .0
+            .is_err());
+        assert!(!Blocker::NestedVirtualizationUnavailable.ours_to_fix());
+        // Native runs no WSL, so its instruction names none; Regular's still does.
+        let said = Blocker::NestedVirtualizationUnavailable.instruction();
+        assert_eq!(
+            said.contains("Windows Subsystem for Linux"),
+            !cfg!(openbot_native),
+            "{said}"
         );
     }
 

@@ -2510,28 +2510,53 @@ async fn windows_blocker_from<R: tauri::Runtime>(
         ))
     });
     if cfg!(target_os = "windows") {
-        use telemetry::WindowsStageOutcome as Outcome;
-        let outcome = match &result {
-            Ok(None) => Some(Outcome::Ready),
-            Ok(Some(win::Blocker::WslAbsent)) => Some(Outcome::WslAbsent),
-            Ok(Some(win::Blocker::WslNoKernel)) => Some(Outcome::WslNoKernel),
-            Ok(Some(win::Blocker::VirtualMachinePlatformDisabled)) => {
-                Some(Outcome::VirtualMachinePlatformDisabled)
-            }
-            Ok(Some(win::Blocker::VirtualizationDisabled)) => Some(Outcome::VirtualizationDisabled),
-            Ok(Some(win::Blocker::NestedVirtualizationUnavailable)) => {
-                Some(Outcome::NestedVirtualizationUnavailable)
-            }
-            Ok(Some(win::Blocker::NotAdministrator)) => Some(Outcome::NotAdministrator),
-            // Not in the usage-data contract yet: not sent rather than sent as something else.
-            Ok(Some(win::Blocker::HypervisorPlatformDisabled)) => None,
-            Err(_) => Some(Outcome::CheckFailed),
-        };
-        if let Some(outcome) = outcome {
-            desktop_telemetry::record(&app, telemetry::EventData::WindowsStage { outcome });
+        if let Some(event) = windows_stage_event(cfg!(openbot_native), &result) {
+            desktop_telemetry::record(&app, event);
         }
     }
     result
+}
+
+/// The usage-data event for what the Windows check found. Native Self-Contained's check is its own
+/// stage (`native_windows_stage`), so Regular's WSL funnel (`windows_stage`) counts only Regular.
+/// A blocker the other check never reports sends nothing rather than something else.
+fn windows_stage_event(
+    native: bool,
+    result: &Result<Option<win::Blocker>, Problem>,
+) -> Option<telemetry::EventData> {
+    use win::Blocker as B;
+    if native {
+        use telemetry::NativeWindowsStageOutcome as Outcome;
+        let outcome = match result {
+            Ok(None) => Outcome::Ready,
+            Ok(Some(B::VirtualizationDisabled)) => Outcome::VirtualizationDisabled,
+            Ok(Some(B::NestedVirtualizationUnavailable)) => {
+                Outcome::NestedVirtualizationUnavailable
+            }
+            Ok(Some(B::HypervisorPlatformDisabled)) => Outcome::HypervisorPlatformDisabled,
+            Ok(Some(
+                B::WslAbsent
+                | B::WslNoKernel
+                | B::VirtualMachinePlatformDisabled
+                | B::NotAdministrator,
+            )) => return None,
+            Err(_) => Outcome::CheckFailed,
+        };
+        return Some(telemetry::EventData::NativeWindowsStage { outcome });
+    }
+    use telemetry::WindowsStageOutcome as Outcome;
+    let outcome = match result {
+        Ok(None) => Outcome::Ready,
+        Ok(Some(B::WslAbsent)) => Outcome::WslAbsent,
+        Ok(Some(B::WslNoKernel)) => Outcome::WslNoKernel,
+        Ok(Some(B::VirtualMachinePlatformDisabled)) => Outcome::VirtualMachinePlatformDisabled,
+        Ok(Some(B::VirtualizationDisabled)) => Outcome::VirtualizationDisabled,
+        Ok(Some(B::NestedVirtualizationUnavailable)) => Outcome::NestedVirtualizationUnavailable,
+        Ok(Some(B::NotAdministrator)) => Outcome::NotAdministrator,
+        Ok(Some(B::HypervisorPlatformDisabled)) => return None,
+        Err(_) => Outcome::CheckFailed,
+    };
+    Some(telemetry::EventData::WindowsStage { outcome })
 }
 
 #[tauri::command]
@@ -26406,6 +26431,61 @@ mod tests {
                 "probe": "wsl_feature",
                 "outcome": "timed_out",
                 "duration_ms": 30_004
+            })
+        );
+    }
+
+    /// Native Self-Contained's Windows check is its own usage-data stage, so its Ready never counts
+    /// in Regular's WSL funnel, and each check sends only the outcomes it can find.
+    #[test]
+    fn native_windows_outcomes_are_their_own_stage() {
+        use telemetry::{
+            EventData, NativeWindowsStageOutcome as Native, WindowsStageOutcome as Regular,
+        };
+        let nested = Ok(Some(win::Blocker::NestedVirtualizationUnavailable));
+        assert_eq!(
+            windows_stage_event(true, &Ok(None)),
+            Some(EventData::NativeWindowsStage {
+                outcome: Native::Ready
+            })
+        );
+        assert_eq!(
+            windows_stage_event(true, &nested),
+            Some(EventData::NativeWindowsStage {
+                outcome: Native::NestedVirtualizationUnavailable
+            })
+        );
+        assert_eq!(
+            windows_stage_event(true, &Ok(Some(win::Blocker::HypervisorPlatformDisabled))),
+            Some(EventData::NativeWindowsStage {
+                outcome: Native::HypervisorPlatformDisabled
+            })
+        );
+        assert_eq!(
+            windows_stage_event(true, &Ok(Some(win::Blocker::WslAbsent))),
+            None
+        );
+        assert_eq!(
+            windows_stage_event(false, &Ok(None)),
+            Some(EventData::WindowsStage {
+                outcome: Regular::Ready
+            })
+        );
+        assert_eq!(
+            windows_stage_event(false, &nested),
+            Some(EventData::WindowsStage {
+                outcome: Regular::NestedVirtualizationUnavailable
+            })
+        );
+        assert_eq!(
+            windows_stage_event(false, &Ok(Some(win::Blocker::HypervisorPlatformDisabled))),
+            None
+        );
+        assert_eq!(
+            serde_json::to_value(windows_stage_event(true, &nested).unwrap()).unwrap(),
+            serde_json::json!({
+                "kind": "native_windows_stage",
+                "outcome": "nested_virtualization_unavailable"
             })
         );
     }
