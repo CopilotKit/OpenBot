@@ -1779,6 +1779,35 @@ pub(crate) fn owner_only_sddl(user_sid: &str, inherit: bool) -> String {
     format!("D:P(A;{flags};FA;;;{user_sid})(A;{flags};FA;;;SY)")
 }
 
+/**
+Whether a DACL read back from a file or folder, in SDDL, is the owner-only one: present, protected
+(`P`, nothing inherited from above), and exactly two entries, full control (`FA`) for the person by
+their SID and for SYSTEM (`SY`). Anything else is not private: no DACL (exFAT and FAT32 keep none,
+and Windows still reports setting one as done), an empty answer, a third entry, or other rights.
+*/
+#[cfg(any(windows, test))]
+pub(crate) fn owner_only_kept(sddl: &str, user_sid: &str) -> bool {
+    let Some(dacl) = sddl.split_once("D:").map(|(_, dacl)| dacl) else {
+        return false;
+    };
+    let (flags, entries) = dacl.split_once('(').unwrap_or((dacl, ""));
+    if !flags.contains('P') || flags.contains("NO_ACCESS_CONTROL") {
+        return false;
+    }
+    let mut who = Vec::new();
+    for entry in entries.split('(') {
+        let fields: Vec<&str> = entry.trim_end_matches(')').split(';').collect();
+        if fields.len() != 6 || fields[0] != "A" || fields[2] != "FA" || fields[1].contains("ID") {
+            return false;
+        }
+        who.push(fields[5]);
+    }
+    who.sort_unstable();
+    let mut want = vec![user_sid, "SY"];
+    want.sort_unstable();
+    user_sid != "SY" && user_sid != "S-1-5-18" && who == want
+}
+
 /// Setting `owner_only_sddl`'s ACL on a path, as the person this app runs as.
 #[cfg(windows)]
 pub(crate) mod owner_only_acl {
@@ -1787,7 +1816,8 @@ pub(crate) mod owner_only_acl {
     use windows::core::{BOOL, HSTRING, PWSTR};
     use windows::Win32::Foundation::{CloseHandle, LocalFree, ERROR_SUCCESS, HANDLE, HLOCAL};
     use windows::Win32::Security::Authorization::{
-        ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+        ConvertSecurityDescriptorToStringSecurityDescriptorW, ConvertSidToStringSidW,
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, GetNamedSecurityInfoW,
         SetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT,
     };
     use windows::Win32::Security::{
@@ -1838,9 +1868,70 @@ pub(crate) mod owner_only_acl {
         sid
     }
 
-    /// Replace the DACL of `path` with `owner_only_sddl`'s, inheriting nothing from above it.
+    /// Replace the DACL of `path` with `owner_only_sddl`'s, inheriting nothing from above it, then
+    /// check that Windows kept it: read back from the path itself (`owner_only_kept`). A drive that
+    /// keeps no permissions (exFAT, FAT32, some network drives) reports the set as done; the read-back
+    /// is what fails there.
     pub(crate) fn protect(path: &Path, inherit: bool) -> std::io::Result<()> {
-        let sddl = HSTRING::from(super::owner_only_sddl(&current_user_sid()?, inherit));
+        let sid = current_user_sid()?;
+        set(path, &sid, inherit)?;
+        if super::owner_only_kept(&dacl_sddl(path)?, &sid) {
+            Ok(())
+        } else {
+            Err(std::io::Error::other(
+                "Windows did not keep the permissions on this file or folder",
+            ))
+        }
+    }
+
+    /// The DACL of `path` as Windows reads it back, in SDDL. Empty where it has none.
+    pub(crate) fn dacl_sddl(path: &Path) -> std::io::Result<String> {
+        let mut descriptor = PSECURITY_DESCRIPTOR::default();
+        // SAFETY: a valid path; `descriptor` is allocated by the call and freed below.
+        let status = unsafe {
+            GetNamedSecurityInfoW(
+                &HSTRING::from(path.as_os_str()),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                None,
+                None,
+                None,
+                None,
+                &mut descriptor,
+            )
+        };
+        if status != ERROR_SUCCESS {
+            return Err(std::io::Error::from_raw_os_error(status.0 as i32));
+        }
+        if descriptor.0.is_null() {
+            return Ok(String::new());
+        }
+        let mut text = PWSTR::null();
+        // SAFETY: the descriptor read above; `text` is allocated by the call and freed below.
+        let converted = unsafe {
+            ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                descriptor,
+                SDDL_REVISION_1,
+                DACL_SECURITY_INFORMATION,
+                &mut text,
+                None,
+            )
+        }
+        .map_err(io);
+        let sddl = converted.and_then(|()| {
+            // SAFETY: the NUL-terminated string the call made.
+            unsafe { text.to_string() }.map_err(std::io::Error::other)
+        });
+        // SAFETY: both allocated by the calls above with LocalAlloc; freeing null is a no-op.
+        unsafe {
+            LocalFree(Some(HLOCAL(text.0.cast())));
+            LocalFree(Some(HLOCAL(descriptor.0)));
+        }
+        sddl
+    }
+
+    fn set(path: &Path, sid: &str, inherit: bool) -> std::io::Result<()> {
+        let sddl = HSTRING::from(super::owner_only_sddl(sid, inherit));
         let mut descriptor = PSECURITY_DESCRIPTOR::default();
         // SAFETY: a valid SDDL string; `descriptor` is allocated by the call and freed below.
         unsafe {
@@ -2104,6 +2195,37 @@ mod tests {
             owner_only_sddl(sid, true),
             "D:P(A;OICI;FA;;;S-1-5-21-1004336348-1177238915-682003330-1001)(A;OICI;FA;;;SY)"
         );
+    }
+
+    /// Check that Windows kept the permissions on the sign-in files: what it reads back counts as
+    /// private only when it is the owner-only DACL itself. As read back on Windows Server 2025
+    /// (OpenBot issue 4383): an NTFS record and folder, and an exFAT drive, which keeps none.
+    #[test]
+    fn only_the_owner_only_dacl_read_back_counts_as_private() {
+        let sid = "S-1-5-21-1004336348-1177238915-682003330-1001";
+        let kept = |sddl: &str| owner_only_kept(sddl, sid);
+        assert!(kept(&format!("D:PAI(A;;FA;;;{sid})(A;;FA;;;SY)")));
+        assert!(kept(&format!("D:PAI(A;OICI;FA;;;{sid})(A;OICI;FA;;;SY)")));
+        assert!(kept(&owner_only_sddl(sid, false)));
+        // exFAT and FAT32: no DACL at all, or an empty answer.
+        assert!(!kept(""));
+        assert!(!kept("D:NO_ACCESS_CONTROL"));
+        assert!(!kept("D:P"));
+        // Inheritance on, or what an ordinary NTFS folder hands down.
+        assert!(!kept(&format!("D:AI(A;;FA;;;{sid})(A;;FA;;;SY)")));
+        assert!(!kept(&format!("D:PAI(A;ID;FA;;;{sid})(A;ID;FA;;;SY)")));
+        assert!(!kept(
+            "D:AI(A;ID;0x1301bf;;;BU)(A;ID;FA;;;SY)(A;ID;FA;;;BA)"
+        ));
+        // Any other entry, a missing one, or less than full control.
+        assert!(!kept(&format!(
+            "D:PAI(A;;FA;;;{sid})(A;;FA;;;SY)(A;;FA;;;BA)"
+        )));
+        assert!(!kept(&format!("D:PAI(A;;FA;;;{sid})")));
+        assert!(!kept(&format!("D:PAI(A;;FR;;;{sid})(A;;FA;;;SY)")));
+        assert!(!kept(&format!("D:PAI(D;;FA;;;{sid})(A;;FA;;;SY)")));
+        assert!(!kept("D:PAI(A;;FA;;;SY)(A;;FA;;;SY)"));
+        assert!(!owner_only_kept("D:PAI(A;;FA;;;SY)(A;;FA;;;SY)", "SY"));
     }
 
     /// What Windows itself says the plan's record and a file the server later makes beside it
