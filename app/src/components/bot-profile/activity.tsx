@@ -542,13 +542,30 @@ function EntryRow({
  * and check-ins are under Recurring, which ends on a row to the Bot's Routines, where they are
  * changed.
  */
+/** Nothing listed yet, under a heading of its own where the page around it has other sections. */
+function EmptyActivity({ title }: { title: string | undefined }) {
+  const empty = (
+    <PageEmpty icon={IconHistory} title="No activity yet">
+      Tasks, routines and proactive checks show up here once this Bot starts
+      them.
+    </PageEmpty>
+  );
+  return title ? <PageSection title={title}>{empty}</PageSection> : empty;
+}
+
 export function BotActivitySections({
   agentId,
   boardAbove = false,
+  emptyTitle,
 }: {
   agentId: string;
   /** The Needs you board sits above, so tasks and what the Bot asked are not listed twice. */
   boardAbove?: boolean;
+  /**
+   * A heading for the empty state, where it follows other sections (Bot admin's Activity tab, under
+   * the audit log) and would otherwise read as part of the one above.
+   */
+  emptyTitle?: string;
 }) {
   const more = useMoreFinished(
     agentId,
@@ -603,10 +620,7 @@ export function BotActivitySections({
         </p>
       ) : null}
       {groups.length === 0 && !taskList.error ? (
-        <PageEmpty icon={IconHistory} title="No activity yet">
-          Tasks, routines and proactive checks show up here once this Bot starts
-          them.
-        </PageEmpty>
+        <EmptyActivity title={emptyTitle} />
       ) : null}
       {groups.map((group) => (
         <PageSection key={group.id} title={group.title}>
@@ -836,8 +850,8 @@ function BotActionsSection({ agentId }: { agentId: string }) {
           <ItemContent>
             <ItemTitle>Every action this Bot took</ItemTitle>
             <ItemDescription>
-              See the files, pages and apps it used, and which were allowed,
-              blocked or didn't happen.
+              See the files, pages and connectors it used, and which were
+              allowed, blocked or didn't happen.
             </ItemDescription>
           </ItemContent>
           <ItemActions>

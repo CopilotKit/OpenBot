@@ -1,11 +1,11 @@
 {
   "cli": "https://pkg.pr.new/CopilotKit/Intelligence/copilotkit@c18d337",
   "node": {
-    "version": "26.13.0",
+    "version": "26.15.1",
     "sha256": {
-      "darwin-arm64": "d38bd5e5a2ddce6bbb5ce45e46e208337da4d51fffe611e567fd32073d6439f6",
-      "darwin-x64": "525c9b29bb0263d687de60a4cec0e2a6db876a8eb032369e5795eca71e7c358e",
-      "win32-x64": "14319838b3f355e0398c13569a90270bce4fc68f25189f58c59b03dadae0e6d5"
+      "darwin-arm64": "61736b6519adcc3142aba5a7cffe0763cd750f96b58a27ea4c95f109d9fe6515",
+      "darwin-x64": "e03baed9ebdf74d98987bff133984d3546458ace517fe6669c6e995ff0c61a32",
+      "win32-x64": "b1ace379282a421fdd144e7b4b6870bec23daba268f8919e3405b307d7c5500e"
     }
   }
 }

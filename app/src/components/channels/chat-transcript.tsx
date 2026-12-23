@@ -83,6 +83,7 @@ import {
   IconShieldExclamation,
   IconX,
 } from "@/components/icons";
+import { ItemMessage } from "@/components/items/item-page";
 import { AddCardButton } from "@/components/plan/add-card-button";
 import {
   SettingsToolCall,
@@ -155,6 +156,7 @@ import {
   landOn,
   useShowInChat,
 } from "@/lib/channels/show-in-chat";
+import { checkInItemQueryOptions } from "@/lib/check-in-items/queries";
 import { readOutcome } from "@/lib/computers/activity";
 import {
   fileSize,
@@ -166,11 +168,10 @@ import type { CardPlace } from "@/lib/copilot/carry-on";
 import { foreignCodingCall } from "@/lib/copilot/coding-calls";
 import { useFittedArguments } from "@/lib/copilot/fitted-arguments";
 import { onReadBack, readBackCount } from "@/lib/copilot/live-window";
+import type { ModelFallback } from "@/lib/copilot/model-fallback";
+import type { PartsNotLoaded } from "@/lib/copilot/parts-not-loaded";
 import {
-  type ModelFallback,
-  modelFallbackLine,
-} from "@/lib/copilot/model-fallback";
-import {
+  continuesAtLine,
   type Retrying,
   retryingAnnouncement,
   useRetryingLine,
@@ -197,7 +198,7 @@ import {
   replyRemarkPluginsFor,
   SentFilesContext,
 } from "@/lib/markdown";
-import { modelCatalogueQueryOptions } from "@/lib/models/queries";
+import { messageTime, messageTimeInFull } from "@/lib/message-time";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { ownStepBody } from "@/lib/plugins/own-step-words";
 import {
@@ -247,6 +248,7 @@ import {
   RENDER_UI_TOOL,
   type SentAttachment,
   toVisibleChatItems,
+  type VisibleChatItem,
 } from "./chat-messages";
 import { splitChatOrigin } from "./chat-origin";
 import { ChatReportAction } from "./chat-report-action";
@@ -267,10 +269,12 @@ import {
   untilThePersonMoves,
 } from "./opening-place";
 import { usePacedReveal } from "./paced-reveal";
+import { PartsNotLoadedNotice } from "./parts-not-loaded-notice";
 import { latestPlanPerTurn } from "./plan-turns";
 import { ProgressLine } from "./progress-line";
 import { recoveredSteps } from "./recovered-steps";
 import { ResearchResults } from "./research-results";
+import { ModelFallbackNotice, RunStatusLine } from "./run-status";
 import { AttachedDiffButton } from "./sent-file-card";
 import { StoppedRowContext, type StoppedRowSlot } from "./stopped-row";
 import { TeamBotConsentCard } from "./team-bot-consent";
@@ -422,6 +426,11 @@ type ChatTranscriptProps = {
    */
   onCarryOn?: () => void;
   /**
+   * Stop a turn that goes on by itself at a usage limit's reset (`TurnEnding.resumesAt` on
+   * `stopped`), before it does: drawn as Stop beside the time it goes on.
+   */
+  onStopResume?: (resumesAt: number) => void;
+  /**
    * Continue work OpenBot stopped at a limit (`isRunGuardNotice`), drawn as Continue on the note when
    * it is the conversation's last word. Absent where nothing can be sent.
    */
@@ -441,7 +450,7 @@ type ChatTranscriptProps = {
   onDismissStopped?: () => void;
   /**
    * Work this conversation is waiting on that is not this tab's run: a Bot it asked, a routine.
-   * Drawn in the same slot as `Thinking`, under the last thing said, because that is where the
+   * Drawn in the same slot as `RunStatusLine`, under the last thing said, because that is where the
    * answer will appear.
    */
   working?: React.ReactNode;
@@ -457,9 +466,15 @@ type ChatTranscriptProps = {
    * by the ids of what it said after the switch: a notice says so above the first of them.
    */
   modelFallbacks?: ReadonlyMap<string, ModelFallback>;
+  /**
+   * Parts of the Bot that didn't load as a run started (`usePartsNotLoaded`), by the ids of what it
+   * said next: a note says which above the first of them.
+   */
+  partsNotLoaded?: ReadonlyMap<string, PartsNotLoaded>;
 };
 
 const NO_FALLBACKS: ReadonlyMap<string, ModelFallback> = new Map();
+const NO_PARTS_NOT_LOADED: ReadonlyMap<string, PartsNotLoaded> = new Map();
 
 /** One shared empty array, so a screen without a queue does not hand down a new one per render. */
 /** A long conversation's older messages, read a page at a time as the person scrolls back. */
@@ -675,53 +690,6 @@ export function RestoringTranscript() {
 }
 
 /**
- * The Bot has the turn and has produced nothing yet.
- *
- * THE GAP THIS FILLS IS THE WORST ONE IN THE CONVERSATION. Between pressing send and the first token
- * there was `aria-busy` and nothing else: announced to a screen reader, invisible to everybody else.
- * A person who has just asked something watches their own message sit there, and a Bot that is
- * thinking is indistinguishable from a Bot that failed silently — which this app has shipped before.
- *
- * It borrows the shimmer a running tool line uses, so "working on it" reads the same whether the
- * work is a tool call or a model that has not spoken yet.
- *
- * While the Bot waits to ask its model again, the same line counts the wait down, "Retrying in 8s ·
- * attempt 2/10" (`reconnecting` on the transcript, `retryingLine`). Same line and same shimmer: the
- * Bot is still on it, and the person sees how long until it tries. Only if the tries run out does
- * the turn's notice say so.
- */
-function Thinking({
-  saying = "Thinking",
-  announced,
-}: {
-  saying?: string;
-  /**
-   * What a screen reader is told instead of `saying`, where `saying` ticks: a retry's countdown is
-   * told once per attempt (`retryingAnnouncement`), not every second.
-   */
-  announced?: string;
-}) {
-  return (
-    <p
-      // Even figures, so the countdown's seconds don't shift the words after them as they change.
-      className="tool-line-running text-muted-foreground text-sm tabular-nums"
-      // `status` rather than `alert`: this is progress, not something that interrupts what somebody
-      // is doing. The text says it, so a screen reader is told the same thing the shimmer implies.
-      role="status"
-    >
-      {announced === undefined ? (
-        saying
-      ) : (
-        <>
-          <span aria-hidden="true">{saying}</span>
-          <span className="sr-only">{announced}</span>
-        </>
-      )}
-    </p>
-  );
-}
-
-/**
  * Whether the whole conversation is in view (`conversationFitsInView`), measured again whenever the
  * view's size changes or a row is drawn, grows or goes, at most once a frame. A streamed reply
  * changes its text many times a second; the frame keeps that to one measure per paint.
@@ -771,7 +739,7 @@ function useAllInView(
 /**
  * The turn ended and no answer came.
  *
- * In the same slot as `Thinking`, and for the same reason it is there: the person is looking at the
+ * In the same slot as `RunStatusLine`, and for the same reason it is there: the person is looking at the
  * bottom of the transcript, immediately under their own message, because that is where the answer
  * was going to appear. Saying so above the composer put the explanation in a different part of the
  * screen from the gap it explains, and left the last thing in the conversation looking unfinished.
@@ -790,6 +758,7 @@ function Stopped({
   messageId,
   reason,
   onCarryOn,
+  onStopResume,
   onDismiss,
   notice,
   history = false,
@@ -797,6 +766,8 @@ function Stopped({
   reason: Failure;
   threadId?: string;
   messageId?: string;
+  /** Stops a turn that goes on by itself at a usage limit's reset. See the transcript's. */
+  onStopResume?: (resumesAt: number) => void;
   /**
    * A later turn got past it: said, with nothing to press. Its way on (Sign in again, Add a model
    * key, Add a card) fixed something that is already fixed. See `gotPast` in the transcript.
@@ -815,14 +786,33 @@ function Stopped({
    */
   const held = isHeld(reason);
   /*
+   * A TURN THAT GOES ON BY ITSELF AT A USAGE LIMIT'S RESET says when, as Claude Code does ("Usage
+   * limit reached · Continuing automatically at 3:45pm", code.claude.com/docs/en/interactive-mode):
+   * a clock in muted ink, nothing to carry on by hand, and Stop for a person who doesn't want it to.
+   * Past that time it is said as the limit it was, until the turn the server takes up replaces it.
+   */
+  const resumesAt = (reason as TurnEnding).resumesAt;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (resumesAt === undefined) return;
+    const left = resumesAt - Date.now();
+    if (left <= 0) return;
+    const timer = setTimeout(() => setNow(Date.now()), left);
+    return () => clearTimeout(timer);
+  }, [resumesAt]);
+  const resumes =
+    !held && !history && resumesAt !== undefined && resumesAt > now;
+  /*
    * WHAT KIND OF ENDING IT WAS, said the same way for every Bot: the run failed, the model declined
    * to answer, or the run was stopped. A refusal reads as the model declining, never as a fault in
    * OpenBot; a stop is no failure at all, so it is said quietly, as a status, with no warning.
    */
-  const ending: "failed" | "declined" | "stopped" | "held" = held
+  const ending: "failed" | "declined" | "stopped" | "held" | "resumes" = held
     ? "held"
-    : ((reason as TurnEnding).ending ?? "failed");
-  const quiet = ending === "held" || ending === "stopped";
+    : resumes
+      ? "resumes"
+      : ((reason as TurnEnding).ending ?? "failed");
+  const quiet = ending === "held" || ending === "stopped" || resumes;
   /*
    * A card under the row that says the row's own sentence, with its way on, takes the row's place
    * while it is drawn (stopped-row.tsx): the stopped AI connection's card is the refusal itself.
@@ -866,7 +856,7 @@ function Stopped({
       variant="outline"
     >
       <ItemMedia variant="icon">
-        {ending === "held" ? (
+        {ending === "held" || ending === "resumes" ? (
           <IconClock className="text-muted-foreground" />
         ) : ending === "stopped" ? (
           <IconPlayerStop className="text-muted-foreground" />
@@ -881,15 +871,47 @@ function Stopped({
           className="line-clamp-none text-foreground text-sm"
           role={quiet ? "status" : "alert"}
         >
-          {failureSaid(reason)}
+          {resumes && resumesAt !== undefined
+            ? continuesAtLine(resumesAt, now)
+            : failureSaid(reason)}
         </ItemDescription>
+        {/*
+         * WHAT THE BOT ITSELF SAID, collapsed under OpenBot's sentence (`RunFailure.details`). The
+         * sentence names the Bot and says what happened; a Bot's own message may be the Bot talking
+         * to the person, so it is kept, behind "Details", as the transcript keeps a goal's whole
+         * message.
+         */}
+        {(reason as TurnEnding).details ? (
+          <details className="group" data-testid="transcript-stopped-details">
+            <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-md text-muted-foreground text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+              Details
+              <IconChevronDown
+                aria-hidden
+                className="size-3 transition-transform group-open:rotate-180 motion-reduce:transition-none"
+              />
+            </summary>
+            <p className="mt-1 whitespace-pre-wrap break-words text-muted-foreground text-xs">
+              {(reason as TurnEnding).details}
+            </p>
+          </details>
+        ) : null}
       </ItemContent>
       {/*
        * Nothing drawn when there is no way on: the actions below render nothing then. On a phone
        * the way on drops to a line of its own, after Dismiss, which stays beside the sentence.
        */}
       <ItemActions className="empty:hidden max-sm:order-last max-sm:basis-full">
-        {held || history ? null : onCarryOn ? (
+        {held || history ? null : resumes ? (
+          onStopResume && resumesAt !== undefined ? (
+            <Button
+              onClick={() => onStopResume(resumesAt)}
+              size="sm"
+              variant="outline"
+            >
+              Stop
+            </Button>
+          ) : null
+        ) : onCarryOn ? (
           <>
             <Button onClick={onCarryOn} size="sm" variant="outline">
               Continue
@@ -1002,42 +1024,37 @@ function RunGuardNotice({
 }
 
 /**
- * OpenBot's note above an answer the Bot gave on another model, because the model it runs on
- * declined the turn (`lib/copilot/model-fallback.ts`): "Claude Opus 5.5 couldn't answer this, so
- * Claude Opus 4.8 answered instead." Claude Code shows the same notice in its transcript when it
- * switches a declined request to Anthropic's recommended fallback model
- * (https://code.claude.com/docs/en/model-config#automatic-model-fallback).
- *
- * The app's notice, as `RunGuardNotice` draws it: one outlined row, its icon in the media tile, the
- * sentence in the foreground. Muted ink, not a warning: nothing failed, and the answer is below it.
- *
- * A model its provider retired is said as retired: "OpenAI retired GPT-5 Mini, so GPT-6.1 Terra
- * answered instead." Both models are named as the model picker names them, from the same catalogue
- * (already read for the picker, so no new request), and by the catalogue's own rule for a model it
- * no longer offers.
+ * Where each thing a run said before the Bot spoke (a model switch, parts that didn't load) is drawn:
+ * above the first row that came after it, a turn's words or its first call. One note per thing said,
+ * though its ids name both a message and the calls in it.
  */
-function ModelFallbackNotice({ fallback }: { fallback: ModelFallback }) {
-  const { data: catalogue } = useQuery(modelCatalogueQueryOptions());
-  return (
-    <Item
-      aria-label="Note from OpenBot"
-      className="w-full bg-card"
-      data-row="model-fallback"
-      data-testid="model-fallback-notice"
-      role="note"
-      size="sm"
-      variant="outline"
-    >
-      <ItemMedia variant="icon">
-        <IconArrowsExchange className="text-muted-foreground" />
-      </ItemMedia>
-      <ItemContent className="min-w-0">
-        <ItemDescription className="line-clamp-none text-foreground text-sm">
-          {modelFallbackLine(fallback, catalogue)}
-        </ItemDescription>
-      </ItemContent>
-    </Item>
-  );
+function placedAbove<T extends object>(
+  items: readonly TranscriptItem[],
+  saidBy: ReadonlyMap<string, T>,
+): Map<string, T> {
+  const above = new Map<string, T>();
+  if (saidBy.size === 0) return above;
+  const placed = new Set<T>();
+  const said = (id: string | undefined) =>
+    id === undefined ? undefined : saidBy.get(id);
+  for (const item of items) {
+    const step =
+      item.kind === "tools"
+        ? item.steps[0]
+        : item.kind === "tool"
+          ? item
+          : undefined;
+    const note =
+      item.kind === "text" && item.role === "assistant"
+        ? said(item.id)
+        : step
+          ? (said(step.toolCall.id) ?? said(step.messageId))
+          : undefined;
+    if (!note || placed.has(note)) continue;
+    placed.add(note);
+    above.set(item.id, note);
+  }
+  return above;
 }
 
 /**
@@ -1556,8 +1573,50 @@ function LiveCheckIn({ refused = false }: { refused?: boolean }) {
       <span className="min-w-0 font-medium">
         {refused
           ? "Couldn't look for what needs you."
-          : "Looking across your apps and Bots for what needs you."}
+          : "Looking across your connectors and Bots for what needs you."}
       </span>
+    </div>
+  );
+}
+
+/**
+ * A conversation begun from the person's reply on an item's own page (docs/proactivity.md, "Your
+ * Tasks list"): it opens as the page did, with the item as its Bot's message, then the reply in the
+ * person's own words, which they typed or picked there. The item is read again by its id; until it
+ * arrives, its title stands in for its words.
+ */
+function ItemReplyOrigin({
+  origin,
+}: {
+  origin: Extract<TurnOrigin, { kind: "item" }>;
+}) {
+  const item = useQuery(checkInItemQueryOptions(origin.itemId));
+  const roster = useQuery(agentListQueryOptions());
+  const botId = item.data ? (item.data.replyBotId ?? item.data.botId) : null;
+  const name =
+    (botId &&
+      (roster.data?.find((bot) => bot.id === botId)?.name ??
+        item.data?.originBots?.find((bot) => bot.id === botId)?.name)) ||
+    "Your Bot";
+  return (
+    <div
+      className="flex flex-col gap-3"
+      data-kind="item"
+      data-slot="turn-origin"
+    >
+      {item.data ? (
+        <ItemMessage item={item.data} name={name} />
+      ) : (
+        <p className="text-muted-foreground text-sm">{origin.title}</p>
+      )}
+      <div className="flex justify-end">
+        <p
+          className="max-w-[80%] rounded-xl bg-muted px-3 py-2 text-sm [overflow-wrap:anywhere]"
+          data-slot="turn-origin-reply"
+        >
+          {origin.reply}
+        </p>
+      </div>
     </div>
   );
 }
@@ -1577,6 +1636,8 @@ function TurnOriginLine({ origin }: { origin: TurnOrigin }) {
     case "routine":
       return <RoutineFiring instruction={origin.instruction} />;
     case "item":
+      // Begun from the person's reply on the item's own page: the item as the page showed it.
+      if (origin.reply) return <ItemReplyOrigin origin={origin} />;
       return (
         <OriginWithChip
           icon={IconRadar}
@@ -1665,7 +1726,7 @@ function carriedOnLine(origin: Extract<TurnOrigin, { kind: "carried-on" }>): {
   switch (origin.why) {
     case "app-ready":
       return {
-        label: `${origin.app ?? "The app"} is ready for this Bot.`,
+        label: `${origin.app ?? "The connector"} is ready for this Bot.`,
         text: "The task carries on from the step that needed it.",
       };
     case "handed-back":
@@ -1835,6 +1896,7 @@ function ReplyActions({
   newestReply,
   settled,
   threadId,
+  writtenAt,
 }: {
   /** The reply's words, as `replyCopies` joins them. */
   copy: string;
@@ -1843,22 +1905,61 @@ function ReplyActions({
   newestReply: boolean;
   settled: boolean;
   threadId: string | undefined;
+  /** When the reply was written (`useWrittenAt`), beside its Copy. */
+  writtenAt?: Date;
 }) {
   return (
     <div
       aria-hidden={settled ? undefined : true}
-      className={cn("mt-3", !settled && "invisible", !newestReply && ON_HOVER)}
+      className={cn(
+        "mt-3 flex items-center gap-2.5",
+        !settled && "invisible",
+        !newestReply && ON_HOVER,
+      )}
       data-reply-actions=""
       inert={!settled}
     >
       <ReplyToolbar messageId={messageId} text={copy} threadId={threadId} />
+      {writtenAt ? <WrittenAt at={writtenAt} /> : null}
     </div>
+  );
+}
+
+/**
+ * When a message was written: the history store's time when it has one (`createdAt`, which
+ * Intelligence gives every stored message from 16 Dec 2026), or, for a message that arrived while
+ * the conversation was open, the moment it first drew here. A message from a store that gives no
+ * time shows none rather than a guess.
+ */
+function useWrittenAt(createdAt: string | undefined, live: boolean) {
+  const [arrived] = useState(() => (live ? new Date() : undefined));
+  return createdAt ? new Date(createdAt) : arrived;
+}
+
+/**
+ * A message's time, beside its Copy, shown on hover as T3 Code shows one: "2:34 PM" today, the day
+ * too before that, the whole date in its tooltip. On hover of its own even under the newest reply,
+ * whose Copy always shows, so a conversation is not a column of times.
+ */
+function WrittenAt({ at }: { at: Date }) {
+  return (
+    <time
+      className={cn(
+        "whitespace-nowrap text-muted-foreground text-xs",
+        ON_HOVER,
+      )}
+      dateTime={at.toISOString()}
+      title={messageTimeInFull(at)}
+    >
+      {messageTime(at)}
+    </time>
   );
 }
 
 const TranscriptMessage = memo(function TranscriptMessage({
   commandLabels = "",
   copy,
+  createdAt,
   newestReply = false,
   role,
   slackNames = NO_SLACK_NAMES,
@@ -1876,6 +1977,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
    * them. See `replyCopies`.
    */
   copy?: string;
+  /** When the message was written, as the history store says. See `useWrittenAt`. */
+  createdAt?: string;
   /**
    * This is the conversation's latest reply: its Copy is always shown. An earlier reply's shows on
    * hover, so a long conversation isn't a column of Copy buttons (Atai, 2026-11-25).
@@ -1898,6 +2001,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   const isUser = role === "user";
   const live = useArrivedLive();
   const [mode] = useState(() => messageMode(live, streaming));
+  const writtenAt = useWrittenAt(createdAt, live);
   // A person's message arrives whole; only a Bot's reply is paced.
   const revealed = usePacedReveal(text, {
     live: live && !isUser,
@@ -2088,9 +2192,13 @@ const TranscriptMessage = memo(function TranscriptMessage({
           {isUser && said.trim() !== "" ? (
             <div
               // As wide as its button and pushed right: the SDK's toolbar fills what it is given.
-              className={cn("mt-1 ml-auto w-fit", ON_HOVER)}
+              className={cn(
+                "mt-1 ml-auto flex w-fit items-center gap-2.5",
+                ON_HOVER,
+              )}
               data-slot="own-message-copy"
             >
+              {writtenAt ? <WrittenAt at={writtenAt} /> : null}
               <ReplyToolbar messageId={messageId} text={said} />
             </div>
           ) : null}
@@ -2114,6 +2222,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
               newestReply={newestReply}
               settled={settled}
               threadId={threadId}
+              writtenAt={writtenAt}
             />
           ) : null}
           {isUser && threadId ? (
@@ -2912,7 +3021,9 @@ type ToolRowProps = {
   folds?: boolean;
   /**
    * A lone step drawn as the folded line of work rather than as its own line: a send that delivered
-   * nothing and that its reply made good (`mendedSends`).
+   * nothing and that its reply made good (`mendedSends`), or any card or line of a call that didn't
+   * work and that its turn got past (`recoveredSteps`): a settings card that read "Couldn't be read"
+   * above the retry that worked.
    */
   workAlone?: boolean;
   /** The steps that didn't work and that their finished turn got past (`recoveredSteps`). */
@@ -3711,6 +3822,7 @@ export function ChatTranscript({
   refusals = NO_REFUSALS,
   stoppedNotice,
   onCarryOn,
+  onStopResume,
   onContinueStopped,
   onMakeArtifact,
   stoppedDismissed = false,
@@ -3718,6 +3830,7 @@ export function ChatTranscript({
   working,
   reconnecting = null,
   modelFallbacks = NO_FALLBACKS,
+  partsNotLoaded = NO_PARTS_NOT_LOADED,
 }: ChatTranscriptProps) {
   // Drawn again when a step's result cut short here has been read back whole (`live-window.ts`).
   useSyncExternalStore(onReadBack, readBackCount);
@@ -3838,6 +3951,17 @@ export function ChatTranscript({
   );
   // The latest reply's Copy stays shown; earlier ones show on hover (`TranscriptMessage`).
   const newestReply = [...replies.keys()].at(-1);
+  /*
+   * When a reply whose actions are drawn away from it (under a line of steps, or a card) was written,
+   * by the history store's time, so its time stays beside its Copy wherever that is drawn.
+   */
+  const storedTime = (id: string) => {
+    const said = items.find(
+      (one): one is Extract<VisibleChatItem, { kind: "text" }> =>
+        one.kind === "text" && one.id === id,
+    );
+    return said?.createdAt ? new Date(said.createdAt) : undefined;
+  };
   // A reply whose turn ends on a line of steps has its actions under that line, not its words.
   const actionsAfter = actionsAfterSteps(items, replies, folds);
   // And one whose turn ends on a card after its words has them under the card (`actionsAfterCards`).
@@ -4510,29 +4634,9 @@ export function ChatTranscript({
    * Where each model switch is said: above the first row that came after it, a turn's words or its
    * first call. One notice per switch, though its ids name both a message and the calls in it.
    */
-  const fallbackAbove = new Map<string, ModelFallback>();
-  if (modelFallbacks.size > 0) {
-    const placed = new Set<ModelFallback>();
-    const said = (id: string | undefined) =>
-      id === undefined ? undefined : modelFallbacks.get(id);
-    for (const item of items) {
-      const step =
-        item.kind === "tools"
-          ? item.steps[0]
-          : item.kind === "tool"
-            ? item
-            : undefined;
-      const fallback =
-        item.kind === "text" && item.role === "assistant"
-          ? said(item.id)
-          : step
-            ? (said(step.toolCall.id) ?? said(step.messageId))
-            : undefined;
-      if (!fallback || placed.has(fallback)) continue;
-      placed.add(fallback);
-      fallbackAbove.set(item.id, fallback);
-    }
-  }
+  const fallbackAbove = placedAbove(items, modelFallbacks);
+  // Where each run's note of parts that didn't load is said: the same way, above what came next.
+  const partsAbove = placedAbove(items, partsNotLoaded);
 
   const rowContent = (
     item: TranscriptItem,
@@ -4540,10 +4644,12 @@ export function ChatTranscript({
     expanded = false,
   ) => {
     const fallback = fallbackAbove.get(item.id);
+    const parts = partsAbove.get(item.id);
     const body = rowBody(item, index, expanded);
-    return fallback ? (
+    return fallback || parts ? (
       <div className="flex w-full flex-col gap-3">
-        <ModelFallbackNotice fallback={fallback} />
+        {parts ? <PartsNotLoadedNotice parts={parts} /> : null}
+        {fallback ? <ModelFallbackNotice fallback={fallback} /> : null}
         {body}
       </div>
     ) : (
@@ -4574,9 +4680,13 @@ export function ChatTranscript({
           spokeAfter={lastBotWords > index}
           steps={item.kind === "tools" ? item.steps : [item]}
           recovered={recovered}
-          workAlone={mended.has(
-            item.kind === "tools" ? (item.steps[0]?.id ?? "") : item.id,
-          )}
+          workAlone={
+            mended.has(
+              item.kind === "tools" ? (item.steps[0]?.id ?? "") : item.id,
+            ) ||
+            // A lone call's card that didn't work and that its turn got past is the line of work.
+            (item.kind === "tool" && recovered.has(item.toolCall.id))
+          }
           {...(thinkingInLine && index === items.length - 1
             ? { thinking: thinkingInLine }
             : {})}
@@ -4600,6 +4710,7 @@ export function ChatTranscript({
         threadId={threadId}
         messageId={item.id}
         copy={actionsMoved.has(item.id) ? undefined : replies.get(item.id)}
+        createdAt={item.createdAt}
         newestReply={item.id === newestReply}
         settled={!busy || index < turnStart}
         commandLabels={commandLabels}
@@ -4711,6 +4822,7 @@ export function ChatTranscript({
               newestReply={replyEnded === newestReply}
               settled={!busy || index < turnStart}
               threadId={threadId}
+              writtenAt={storedTime(replyEnded)}
             />
           ) : null}
         </MessageScrollerItem>
@@ -4766,6 +4878,7 @@ export function ChatTranscript({
               newestReply={cardEnded === newestReply}
               settled={!busy || index < turnStart}
               threadId={threadId}
+              writtenAt={storedTime(cardEnded)}
             />
           </SpeakerIndent>
         ) : null}
@@ -4927,6 +5040,7 @@ export function ChatTranscript({
                                   : undefined
                               }
                               onCarryOn={onCarryOn}
+                              onStopResume={onStopResume}
                               onDismiss={onDismissStopped}
                               reason={stopped}
                             />
@@ -4939,7 +5053,7 @@ export function ChatTranscript({
                             lastItem !== undefined &&
                             taskWork.folds.inside.has(lastItem.id)
                           ) ? (
-                          <Thinking
+                          <RunStatusLine
                             saying={retryingWords ?? "Thinking"}
                             {...(retryingWords !== null && reconnecting
                               ? {

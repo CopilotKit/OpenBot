@@ -1844,7 +1844,7 @@ components:
                 type: https://open.bot/errors/app-directory-unavailable
                 title: The app directory isn't available here.
                 status: 503
-                detail: Apps from the directory aren't set up on this OpenBot. Ask an admin.
+                detail: Connecting apps isn't available on this OpenBot yet, so nothing was asked.
                 code: APP_DIRECTORY_UNAVAILABLE
                 category: dependency
                 retryable: false
@@ -2147,7 +2147,7 @@ components:
                 type: https://open.bot/errors/app-directory-unavailable
                 title: The app directory isn't available here.
                 status: 503
-                detail: Apps from the directory aren't set up on this OpenBot. Ask an admin.
+                detail: Connecting apps isn't available on this OpenBot yet, so nothing was asked.
                 code: APP_DIRECTORY_UNAVAILABLE
                 category: dependency
                 retryable: false

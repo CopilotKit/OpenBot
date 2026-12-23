@@ -1,6 +1,5 @@
 import { formatDate } from "@openbot/shared/time-text";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { Fragment, type ReactNode } from "react";
 import { CHAT_CARD, ChatFold } from "@/components/gallery/fold";
 import { IconCheck, IconPencil, IconSun } from "@/components/icons";
@@ -10,10 +9,13 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { MorningBriefEntry } from "@/lib/api/generated/model";
+import { useItemConversations } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { groupBrief } from "@/lib/tasks-list/groups";
+import { type EntryPlace, entryPlace } from "@/lib/tasks-list/place";
 import { morningBriefQueryOptions } from "@/lib/tasks-list/queries";
 import { EntryBots, OpenTasksButton } from "./parts";
+import { PlaceLink } from "./place-link";
 
 /**
  * The morning brief, as the Chief of Staff posts it in its conversation: its read of the day, what
@@ -304,9 +306,36 @@ function Outcome({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   );
 }
 
+/**
+ * Where an entry of a brief or a look's card opens: where it stands on the Tasks list now, by the one
+ * rule every surface that lists it uses (lib/tasks-list/place.ts). Nowhere once it has left the list.
+ */
+function placeOf(entry: MorningBriefEntry, itemPages: boolean): EntryPlace {
+  return entry.current ? entryPlace(entry.current, { itemPages }) : null;
+}
+
+/** An entry's words: a link to where it opens, or plain words when it opens nowhere. */
+function EntryTitle({
+  entry,
+  place,
+}: {
+  entry: MorningBriefEntry;
+  place: EntryPlace;
+}) {
+  const title = entry.current?.title ?? entry.title;
+  return place ? (
+    <PlaceLink className="hover:underline" place={place}>
+      {title}
+    </PlaceLink>
+  ) : (
+    title
+  );
+}
+
 /** One that still needs the person: Now first, the step drafted for review, and Open. */
 export function NeedsYouEntry({ entry }: { entry: MorningBriefEntry }) {
   const now = entry.current;
+  const place = placeOf(entry, useItemConversations());
   return (
     <div
       className="flex flex-col gap-1.5 px-4 py-3"
@@ -316,7 +345,7 @@ export function NeedsYouEntry({ entry }: { entry: MorningBriefEntry }) {
     >
       <div className="flex min-w-0 items-start gap-2">
         <p className="min-w-0 flex-1 font-medium text-sm [overflow-wrap:anywhere]">
-          {now?.title ?? entry.title}
+          <EntryTitle entry={entry} place={place} />
         </p>
         {(now?.speed ?? entry.speed) === "now" ? (
           <Badge variant="warning">Now</Badge>
@@ -334,16 +363,10 @@ export function NeedsYouEntry({ entry }: { entry: MorningBriefEntry }) {
           </p>
         </div>
       ) : null}
-      {now?.conversationId ? (
+      {place ? (
         <div className="flex flex-wrap gap-2 pt-0.5">
           <Button
-            render={(props) => (
-              <Link
-                params={{ channelId: now.conversationId as string }}
-                to="/channel/$channelId"
-                {...props}
-              />
-            )}
+            render={(props) => <PlaceLink place={place} {...props} />}
             size="sm"
             variant="outline"
           >
@@ -366,7 +389,7 @@ export function HandledEntry({ entry }: { entry: MorningBriefEntry }) {
       data-state="being_handled"
     >
       <p className="text-sm [overflow-wrap:anywhere]">
-        {now?.title ?? entry.title}
+        <EntryTitle entry={entry} place={placeOf(entry, false)} />
       </p>
       <EntryBots bots={now?.bots ?? entry.bots} />
     </div>
@@ -384,7 +407,7 @@ export function DoneEntry({ entry }: { entry: MorningBriefEntry }) {
       data-state={now ? "done" : "cleared"}
     >
       <p className="text-muted-foreground text-sm [overflow-wrap:anywhere]">
-        {now?.title ?? entry.title}
+        <EntryTitle entry={entry} place={placeOf(entry, false)} />
       </p>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <EntryBots bots={now?.bots ?? entry.bots} />

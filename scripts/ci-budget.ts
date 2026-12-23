@@ -1332,9 +1332,11 @@ export function configOf(
 
 /**
  * The directory holding a commit's .github, to read what its run was held to: `root` itself when the
- * commit's .github is the checkout's, else a copy of the commit's own, fetched by commit without its
- * files (the token as actions/checkout passes it: a header, never in the command line or a remote),
- * read as data and never run. Undefined when the commit cannot be fetched.
+ * commit's .github is the checkout's, else a copy of the commit's own, fetched by commit, that commit
+ * alone with its files (the token as actions/checkout passes it: a header, never in the command line
+ * or a remote), read as data and never run. Never a partial fetch: `git archive` would then fetch
+ * each file it lacks, one connection at a time (scripts/no-partial-clones.test.ts). Undefined when
+ * the commit cannot be fetched.
  */
 export function treeAt(
   root: string,
@@ -1362,11 +1364,11 @@ export function treeAt(
   if (
     git(["cat-file", "-e", `${sha}^{commit}`]).exitCode !== 0 &&
     git([
+      // not a download: an optional read; a commit out of reach leaves treeAt undefined, which its callers handle
       "fetch",
       "--quiet",
       "--no-tags",
       "--depth=1",
-      "--filter=blob:none",
       "origin",
       sha,
     ]).exitCode !== 0
@@ -1565,7 +1567,13 @@ export function measure(
 ): Measured[] {
   const ledger = recorded
     .filter(({ run }) => run.name === workflow && timed(run))
-    .sort((a, b) => a.run.created_at.localeCompare(b.run.created_at))
+    // Oldest first: by creation, then id, as scripts/run-order.ts orders runs. Inline, not imported:
+    // a repository that shares this file may check it out alone, without its neighbours.
+    .sort(
+      (a, b) =>
+        Date.parse(a.run.created_at) - Date.parse(b.run.created_at) ||
+        a.run.id - b.run.id,
+    )
     .reduce<Ledger>(
       (so, { run, jobs }) => fold(so, run, jobs, ownOf?.(run), current),
       { jobs: {} },

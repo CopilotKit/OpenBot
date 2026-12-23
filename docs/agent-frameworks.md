@@ -132,6 +132,17 @@ request, as Claude Code stops auto-compacting when it thrashes, and tells the pe
 and what to do: ask for smaller pieces, turn off apps the Bot doesn't need, or choose a model with
 more room. No retry follows it.
 
+If your endpoint calls its model through OpenBot's model gateway (the address and token in
+`forwardedProps.openbotModelRoute`), the gateway compacts a long conversation near the model's
+window, on Chat Completions as on Anthropic's Messages API (and OpenAI's models on the Responses
+API, the way Codex does). On Chat Completions and the Messages API it asks the same model for a
+summary on the request itself, the way Claude Code does, then sends the summary and the newest
+messages word for word, and every later request only adds to that. Your endpoint keeps sending its whole
+history; nothing about it changes. Where the provider refuses a request as too long, the gateway
+compacts and sends it again once. If that compaction fails, the call ends with an error that starts
+`Prompt is too long · automatic compaction failed:` and names the cause, as Claude Code ends a turn;
+nothing is cut out of the conversation instead.
+
 ### Tools that load by name
 
 OpenBot sends your endpoint a small set of its own tools on every request: `search_tools`,
@@ -294,7 +305,9 @@ completes. The waits back off from 2 seconds to 32, at random within each step.
 
 If your agent's own model client retries (the Anthropic and OpenAI SDKs, LangChain, Claude Code), send
 `retryCount` when it gives up, and the provider's wait as `retryAfterMs` where it gave one. OpenBot's
-own engines do.
+own engines do. The SDKs retry only until a reply starts streaming. If your agent hands on a failure
+it didn't retry, such as a server error part way through a reply, send `retryCount: 0`: OpenBot then
+runs your agent again even while somebody watches, rather than leaving the retry to your agent.
 
 ## If your Bot fails
 
@@ -333,8 +346,8 @@ stream open, so they never count.
 
 An admin sets the limit with `AGENT_STALL_TIMEOUT_MS`; `0` turns the watch off (see
 [Configuration](configuration.md)). OpenBot's own engines are watched only past their model's own
-silence limit (`BOT_MODEL_SILENCE_SECONDS`), twice over and a minute more, so a model that goes quiet
-is reported as the model's.
+silence limit (`BOT_MODEL_SILENCE_SECONDS`), twice over and a minute more, so a model that goes quiet,
+or never begins its reply, is reported as the model's.
 
 ## Everything OpenBot sends and reads
 
@@ -384,6 +397,7 @@ the same, and your Bot's calls start the same way.
 | `openbotModel` | To an engine this deployment runs, and to a connected Bot that declared `openbot.modelGateway` and an admin let use OpenBot's models | The model OpenBot chose for the run. |
 | `openbotModelRoute` | The same | How the run reaches that model: `via`, `token`, `refresh`, `policy`, and for a connected Bot `url`, the gateway's address. |
 | `openbotOrganization` | Only to an engine this deployment runs | The organization the run is in. |
+| `openbotHarnessProfile` | Only to OpenBot's own engine, for a built-in Bot | Which of the engine's per-model setups the run uses: `claude`, `gpt` or `default`. A connected Bot runs its own harness and is never sent it. |
 | `openbotUnattended` | Only to an engine this deployment runs | `true` when nobody watches the run, such as a routine or a task. |
 
 OpenBot sets each of these itself. A value a request carries under any of these names is replaced or

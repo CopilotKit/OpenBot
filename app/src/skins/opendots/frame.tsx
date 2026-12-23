@@ -28,6 +28,7 @@ import { ConnectionBanner } from "@/components/layout/connection-banner";
 import { LicenceBanner } from "@/components/layout/licence-banner";
 import { OpenBotVersion } from "@/components/layout/openbot-version";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
+import { SupportSessionBanner } from "@/components/layout/support-session-banner";
 import { UpdateBanner } from "@/components/layout/update-banner";
 import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
 import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
@@ -65,7 +66,11 @@ import { botLifecycleQueryOptions } from "@/lib/bot-lifecycle/queries";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { appConfig } from "@/lib/generated/application-config";
 import { failureSaid, failureToastType } from "@/lib/load-failure";
-import { type NavigationItem, useNavigationItems } from "@/lib/navigation";
+import {
+  type NavigationItem,
+  sidebarNavigation,
+  useNavigationItems,
+} from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import { ComputerPane } from "./computer-pane";
@@ -210,7 +215,7 @@ function Rail({
 }) {
   // OpenDots draws Routines itself, as its own screen just above, and Memories in its sidebar. The
   // shared list's Routines and Memory are left out.
-  const navigation = useNavigationItems().filter(
+  const navigation = sidebarNavigation(useNavigationItems()).filter(
     (item) => item.id !== "routines" && item.id !== "memory",
   );
   return (
@@ -286,7 +291,7 @@ function Rail({
         ))}
       <div className="mt-auto flex flex-col items-center gap-3">
         {navigation
-          .filter((item) => item.section === "account")
+          .filter((item) => item.section !== "primary")
           .map((item) => (
             <RailDestination item={item} key={item.id} showBadge={false} />
           ))}
@@ -558,6 +563,7 @@ export function OpenDotsFrame({ children }: { children: ReactNode }) {
           onToggleNav={() => setNavCollapsed((collapsed) => !collapsed)}
           place={place}
         />
+        <SupportSessionBanner />
         <ConnectionBanner />
         <MovedAppsBanner />
         <MovedBotKeysBanner />

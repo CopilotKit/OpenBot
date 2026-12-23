@@ -1,19 +1,19 @@
 # MCP servers added by URL
 
 Any remote MCP server OpenBot doesn't list (Figma's, Fireflies', your own) can be added by its
-address from **Connections → Add custom MCP**, or by an admin from **Admin → Apps → Add custom
-MCP**, and given to Bots like any other app. A Bot can do the same when asked ("add a custom MCP
+address from **Plugins → Connectors → Add connector → Add custom MCP connector**, or by an admin from **Admin → Connectors → Add custom MCP
+connector**, and given to Bots like any other connector. A Bot can do the same when asked ("add a custom MCP
 server at https://example.com/mcp"): its `add_custom_mcp` tool runs the same checks, and the person
 approves it on a card first.
 
-In the team edition anybody may add one while the organization's apps are open, and only an admin
+In the team edition anybody may add one while the organization's connectors are open, and only an admin
 once an admin has locked them down.
 
 ## Who it's for
 
-In the team edition, **Add custom MCP** asks who the server is for:
+In the team edition, **Add custom MCP connector** asks who the server is for:
 
-- **Just me** (the default): only you and your Bots can use it. Nobody else sees it under Apps,
+- **Just me** (the default): only you and your Bots can use it. Nobody else sees it under Connectors,
   admins included.
 - **Everyone in** your organization: everyone can connect it, and Bots can be given its tools.
 
@@ -25,7 +25,7 @@ personal edition has one person, so it asks nothing.
 The server's page has a **Who it's for** row, and the right people can change it there:
 
 - **Everyone → Just me**: the person who added it can, and so can any admin. While the organization's
-  apps are locked down, only an admin can. It asks first, because everyone else loses it: their
+  connectors are locked down, only an admin can. It asks first, because everyone else loses it: their
   connections to it end, and it's taken from every Bot you don't own. You and your Bots keep it.
 - **Just me → Everyone**: only an admin.
 
@@ -36,9 +36,9 @@ Changing who it's for never deletes the server.
 A server added by its address has a **Delete** button on its page, in both editions. It asks first,
 and the question says who loses it: just you and your Bots for a server that is just yours, or
 everyone in the organization for one that is everyone's. A server that is just yours is yours to
-delete, whether apps are open or locked down. One that is everyone's can be deleted by an admin, or,
-while apps are open, by the member who added it. A deleted server isn't kept anywhere, so to use it
-again, add it again with **Add custom MCP**. Apps from the catalogue and the directory keep their
+delete, whether connectors are open or locked down. One that is everyone's can be deleted by an admin, or,
+while connectors are open, by the member who added it. A deleted server isn't kept anywhere, so to use it
+again, add it again with **Add custom MCP connector**. Connectors from the catalogue and the directory keep their
 on and off switch, because turning one back on brings it back.
 
 OpenBot asks the server, with no credential, how it is reached:
@@ -56,8 +56,8 @@ its MCP address on that host (`https://mcp.example.com/mcp`), that address is ad
 
 ## Where it shows up
 
-Every server added by its address is under **Apps → Your apps** for everyone it is for (just you, or
-everyone in the organization), whatever state it is in, and never under **Browse apps** (which is the
+Every server added by its address is under **Connectors → Your connectors** for everyone it is for (just you, or
+everyone in the organization), whatever state it is in, and never under **Browse connectors** (which is the
 directory, where there is one). Its line is its host. One that signs each person in reads **Not
 connected** with **Connect** until you sign in, then **Connected**; one press of its tile opens its
 page with the sign-in started. One with no account reads **On**. One that couldn't be reached reads
@@ -89,7 +89,7 @@ Each person's token set (access token, refresh token, expiry) is encrypted in th
 `mcp_user_token`, like the catalogue's OAuth apps. The access token is used until it is about to
 expire, then refreshed. A server that stops honouring the refresh token, or turns a sign-in down,
 asks the person to reconnect: the Bot's card offers **Reconnect**, and once the person has signed in
-again the card says the app is ready and the conversation carries on by itself, with no need to ask
+again the card says the connector is ready and the conversation carries on by itself, with no need to ask
 again.
 
 ## When its tools change
@@ -103,7 +103,7 @@ grants on the tools it already had stay as they were. Claude Code does the same 
 that changes its tools without saying so keeps its old list until somebody presses **Refresh tools**
 on its page.
 
-Registration happens when the server is added, so a server that only accepts apps it has approved
+Registration happens when the server is added, so a server that only accepts clients it has approved
 says so on the form, and nothing is left behind. Figma's remote server is one: it only accepts the
 clients in its own catalogue, and refuses OpenBot's registration with `403`.
 
@@ -124,14 +124,14 @@ Leave it unset anywhere people use OpenBot.
 
 ## The MCP allowlist (team edition)
 
-With **Admin → Apps → Connectors → Only approved connectors** on, a server can only be added by its
+With **Admin → Connectors → Approved connectors → Only approved connectors** on, a server can only be added by its
 address once an admin has approved that address there (**Approve a connector by its address**). An
 admin adding one is offered **Approve and add** on the form. A server added at an approved address is
 approved by the same entry, so its calls go through. The personal edition has no allowlist.
 
-Turning the allowlist on approves every app already added, so nothing in use is cut off; the admin
-then turns off the ones they don't want. While it is on, an app an admin adds, connects or gives a
+Turning the allowlist on approves every connector already added, so nothing in use is cut off; the admin
+then turns off the ones they don't want. While it is on, a connector an admin adds, connects or gives a
 Bot (from the directory, the chat card, or by approving a request) is approved in the same press. A
-member's request approves nothing until an admin approves it. With it off, each app's switch reads on
-and can't be changed, because every app can be used. Routines and OpenBot settings are always on and
+member's request approves nothing until an admin approves it. With it off, each connector's switch reads on
+and can't be changed, because every connector can be used. Routines and OpenBot settings are always on and
 are never held back.

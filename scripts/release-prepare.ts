@@ -249,7 +249,9 @@ export function prepareRelease(
 
   return {
     version,
-    base: kind === "stable" ? "main" : releaseBranch(version),
+    // Every release PR goes into its own release branch, a stable release's too: nothing is ever
+    // released from main (docs/releasing.md, "Release branches").
+    base: releaseBranch(version),
     notes,
     collected,
   };

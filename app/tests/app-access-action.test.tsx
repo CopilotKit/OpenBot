@@ -296,7 +296,7 @@ const COPY: [string, Partial<AppAccess>, RegExp][] = [
   [
     "reconnect",
     { state: "reconnect" },
-    /^Your Gmail connection needs reconnecting\.$/,
+    /^Your Gmail account needs reconnecting\.$/,
   ],
   [
     "reconnect, on the owner's account",
@@ -326,7 +326,8 @@ const COPY: [string, Partial<AppAccess>, RegExp][] = [
   [
     "disabled, with no directory set up",
     { state: "disabled", unavailable: "directory_unavailable" },
-    /^Gmail isn't set up yet\. An admin has to turn it on\.$/,
+    // Not set up where OpenBot runs: no admin's switch turns it on, so nobody is sent to one.
+    /^Connecting Gmail isn't available on this OpenBot yet\.$/,
   ],
   ...(
     ["scheme_unreadable", "oauth_client_missing", "token_missing"] as const
@@ -576,7 +577,7 @@ test.each([
     );
     const working = await view.findByText("Opening sign-in…");
     expect(working.closest("button")?.hasAttribute("disabled")).toBe(true);
-    expect(view.getByText(/connection needs reconnecting/)).toBeTruthy();
+    expect(view.getByText(/account needs reconnecting/)).toBeTruthy();
     release();
     await waitFor(() => expect(opened).toEqual(["https://gmail.test/consent"]));
     // The screen stays: the sign-in is in the tab that opened.
@@ -638,7 +639,7 @@ test("Reconnect stays on the screen it was pressed on, saying so, until the app'
   const working = await view.findByText("Connecting…");
   expect(working.closest("button")?.hasAttribute("disabled")).toBe(true);
   expect(view.queryByTestId("app-page")).toBeNull();
-  expect(view.getByText(/connection needs reconnecting/)).toBeTruthy();
+  expect(view.getByText(/account needs reconnecting/)).toBeTruthy();
   release();
   expect((await view.findByTestId("app-page")).textContent).toBe(
     "/connections/composio-fireflies?connect=true",

@@ -3,17 +3,19 @@ import { equalJitter } from "@openbot/shared/retry-wait";
 import type { QueryClient } from "@tanstack/react-query";
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { LastConversationProvider } from "@/lib/sections";
 import { BotLookProvider } from "../components/agents/bot-look";
 import { AppOpenedReport } from "../components/auth/app-opened";
-import { UsagePixel } from "../components/auth/usage-pixel";
 import { BeingDeletedGate } from "../components/auth/being-deleted-page";
 import { HeldOutGate } from "../components/auth/company-sign-in-page";
 import { SignedOutWatch } from "../components/auth/signed-out-watch";
+import { UsagePixel } from "../components/auth/usage-pixel";
 import { WebPushKeeper } from "../components/delivery/web-push-keeper";
 import { OpenFromApp } from "../components/desktop/open-from-app";
 import { TeamFeaturesDialog } from "../components/edition/team-features-dialog";
 import { AppFrameSkeleton } from "../components/layout/app-frame-skeleton";
 import { ConnectionBanner } from "../components/layout/connection-banner";
+import { SupportSessionLayer } from "../components/layout/support-session-banner";
 import { CommandMenu } from "../components/navigation/command-menu";
 import { NewOrganizationDialog } from "../components/organizations/new-organization-dialog";
 import { OrganizationBoundary } from "../components/organizations/organization-boundary";
@@ -69,6 +71,12 @@ import { restorePersistedReads } from "../lib/persisted-reads";
 import { heldConnectReturn } from "../lib/plugins/connect-return";
 import { learnShortenedToolNames } from "../lib/plugins/tool-names";
 import { serviceTermsRequired } from "../lib/service-terms/queries";
+import {
+  forgetSupportSession,
+  isSupportEntry,
+  noteSupportEntry,
+  supportSessionMemory,
+} from "../lib/support-access/session-memory";
 import { SkinAccountSync } from "../skins/account-sync";
 import { useActiveSkin } from "../skins/registry";
 
@@ -134,18 +142,24 @@ export const Route = createFileRoute("/_authed")({
     refusedForNotBeingItsApp(props.error) ? (
       <OpenFromApp />
     ) : (
-      <ReportedErrorComponent {...props} />
+      // A support session's bar over the error page too: a refusal is where staff most need Exit.
+      <SupportSessionLayer>
+        <ReportedErrorComponent {...props} />
+      </SupportSessionLayer>
     ),
   // Mounted INSIDE the authed boundary, not at the root: the runtime endpoint requires a session, so
   // a provider above the sign-in gate would open a run for a visitor who has not signed in yet.
   component: () => (
-    // The being-deleted page in place of all of it, from the moment the account is found to be being deleted.
-    <BeingDeletedGate>
-      {/* The held page in place of all of it, the moment the organization holds the person out while it is open. */}
-      <HeldOutGate>
-        <AuthedApp />
-      </HeldOutGate>
-    </BeingDeletedGate>
+    // A support session's bar on every page under here, from this one place.
+    <SupportSessionLayer>
+      {/* The being-deleted page in place of all of it, from the moment the account is found to be being deleted. */}
+      <BeingDeletedGate>
+        {/* The held page in place of all of it, the moment the organization holds the person out while it is open. */}
+        <HeldOutGate>
+          <AuthedApp />
+        </HeldOutGate>
+      </BeingDeletedGate>
+    </SupportSessionLayer>
   ),
 });
 
@@ -157,6 +171,8 @@ async function guard({ context, location, preload }: GuardArgs) {
    */
   if (embedConfig() && embeddedSignedOut())
     throw refused(SIGNED_OUT, location.href);
+  // Support's entry lands with `?support=entered`: this tab asks for its support session from now on.
+  if (!preload && isSupportEntry(location.search)) noteSupportEntry();
   /*
    * Nobody signed in only when OpenBot says so, in its own words (lib/auth/signed-out.ts): a network
    * that dropped waits for OpenBot under the connection line ({@link whoIsSignedIn}). Embedded, it is
@@ -188,8 +204,18 @@ async function guard({ context, location, preload }: GuardArgs) {
     if (!user) throw refused(EMBED_NO_SESSION, location.href);
   }
   if (!user) {
+    /*
+     * A support session ends with its cookie: turned off, run out, or left. A tab that was in one is
+     * shown that it ended, never OpenBot's sign-in screen, which isn't the support staff member's.
+     * Every way it ends comes here (`SignedOutWatch` finds the session gone and loads the page again).
+     */
+    if (!preload && supportSessionMemory() === "live") {
+      forgetSupportSession();
+      throw redirect({ to: "/support-ended" });
+    }
     // A hover on a link must not leave the invitation behind; only the visit does.
     if (!preload) {
+      forgetSupportSession();
       // Nobody is signed in any more, so the next visit must not draw the app's frame before the sign-in screen.
       forgetSignedIn();
       // An invitation's link is kept while they sign in, and home hands them on to it.
@@ -432,7 +458,9 @@ function AuthedApp() {
           <ResumeAccountDeletion />
           {/* A link into an organization the person isn't in says so, with the way home, wherever it opens. */}
           <OtherOrganizationGate>
-            <Outlet />
+            <LastConversationProvider>
+              <Outlet />
+            </LastConversationProvider>
           </OtherOrganizationGate>
         </SkinBotLook>
       </CopilotProvider>

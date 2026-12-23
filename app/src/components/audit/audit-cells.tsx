@@ -256,7 +256,8 @@ export function whatName(event: AuditEvent): string {
  * was nobody's approval (see {@link givenWithoutAsking}).
  */
 export function whatText(event: AuditEvent, storedNames = true): string {
-  if (!storedNames && givenWithoutAsking(event)) return "Let a Bot use an app";
+  if (!storedNames && givenWithoutAsking(event))
+    return "Let a Bot use a connector";
   const action = actionOf(event);
   if (action) return auditActionWords(action);
   const change =
@@ -872,10 +873,10 @@ function notConnectedLine(prompt: ConnectPrompt, storedNames: boolean): string {
       ? `The Bot needed more of ${prompt.title} to ${prompt.need.replace(/^to\s+/i, "").replace(/[\s.]+$/, "")}.`
       : `The Bot needed more of ${prompt.title} than it was given.`;
   if (prompt.reason === "reconnect")
-    return `${prompt.title} is no longer connected. Reconnect it in Apps.`;
+    return `${prompt.title} is no longer connected. Reconnect it in Connectors in the sidebar.`;
   if (prompt.reason === "shared")
     return `${prompt.title} uses a shared account nobody has connected yet. Ask an admin to connect it.`;
-  return `${prompt.title} isn't connected. Connect it in Apps.`;
+  return `${prompt.title} isn't connected. Connect it in Connectors in the sidebar.`;
 }
 
 /**
@@ -896,6 +897,13 @@ function approvalText(event: AuditEvent): string | undefined {
     // Allowed by the person's own answer earlier in the conversation, not by a rule.
     if (outcome?.source === "conversation" && outcome.behaviour === "allow")
       return "Allowed for this conversation";
+    // Auto mode's safety check, a person's setting for the action, or a link from fetched content.
+    const bySource =
+      typeof outcome?.source === "string" &&
+      typeof outcome.behaviour === "string"
+        ? SOURCE_DECISIONS[`${outcome.source}:${outcome.behaviour}`]
+        : undefined;
+    if (bySource) return bySource;
     const behaviour = outcome?.behaviour;
     return typeof behaviour === "string"
       ? GATE_DECISIONS[behaviour]
@@ -931,6 +939,20 @@ const PERSON_DECISIONS: Record<string, string> = {
   allow_always: "Always allowed by a person",
   deny: "Denied by a person",
   handled: "Done by a person",
+};
+
+/**
+ * What the gate decided, where who decided it is the point: auto mode's safety check in place of a
+ * person, what a person set for one app action, or a link that came from a page the Bot read. By
+ * `source:behaviour`; any other pair reads as GATE_DECISIONS says.
+ */
+const SOURCE_DECISIONS: Record<string, string> = {
+  "auto_mode:allow": "Allowed by auto mode",
+  "auto_mode:deny": "Held back by auto mode",
+  "tool_permission:allow": "Always allowed for this action",
+  "tool_permission:ask": "Asked a person first: set to always ask",
+  "tool_permission:deny": "Blocked for this action",
+  "link:ask": "Asked a person first: a link from a page",
 };
 
 const GATE_DECISIONS: Record<string, string> = {

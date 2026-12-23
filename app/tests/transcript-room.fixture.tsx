@@ -12,12 +12,14 @@ import { WatchedQueryClient } from "./watched-query-client";
  * to bundle and load in Chromium. It opens with its history, as a channel does once history is in.
  * The test then plays the part of the channel while a turn runs: `window.__say(turn, busy)` puts the
  * turn's messages after the history, the person's message first and then the Bot's reply as it
- * arrives, with `busy` true until the turn is over.
+ * arrives, with `busy` true until the turn is over. `window.__history(messages)` puts other history
+ * before the turn, as when the conversation above it is drawn again while the Bot works.
  *
  * `?theme=dark` draws it in the dark theme.
  */
 type Page = Window & {
   __say: (turn: Message[], busy: boolean) => void;
+  __history: (messages: Message[]) => void;
 };
 const page = window as unknown as Page;
 
@@ -45,11 +47,13 @@ function Conversation() {
     turn: [],
     busy: false,
   });
+  const [history, setHistory] = useState<Message[]>(HISTORY);
   page.__say = (turn, busy) => setSaid({ turn, busy });
+  page.__history = setHistory;
   return (
     <ChatTranscript
       busy={said.busy}
-      messages={[...HISTORY, ...said.turn]}
+      messages={[...history, ...said.turn]}
       restoring={false}
     />
   );

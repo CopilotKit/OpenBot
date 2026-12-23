@@ -155,6 +155,28 @@ export function writeSavedDraft(key: string, draft: SavedDraft | undefined) {
   }
 }
 
+/** The name a conversation's box keeps its unsent message under. */
+export function conversationDraftKey(conversationId: string): string {
+  return `conversation:${conversationId}`;
+}
+
+/**
+ * Put `words` in the box kept under `draftKey`, unsent, for the next time it opens: a link's `?ask=`
+ * for a conversation, as Home's box takes it. They take the place of what was kept there, as Home's
+ * box takes a link's words in place of its own. False when the person isn't known yet.
+ */
+export function putWordsInBox(draftKey: string, words: string): boolean {
+  const key = savedDraftKey(draftKey);
+  if (!key) return false;
+  writeSavedDraft(key, {
+    segments: [{ type: "text", text: words }],
+    staged: [],
+    heldFiles: 0,
+    savedAt: Date.now(),
+  });
+  return true;
+}
+
 /** Forget the draft a box keeps under `draftKey` (the composer's own name for it). */
 export function forgetSavedDraft(draftKey: string) {
   const key = savedDraftKey(draftKey);
@@ -402,8 +424,8 @@ keptByThePage(forgetHeldFilesInMemory);
 /*
  * WHAT WAS TYPED WHILE A CONVERSATION WAS BEING MADE, HANDED ON TO THAT CONVERSATION'S BOX.
  *
- * A message sent from home opens the "Picking a Bot" placeholder, and a message sent from a new
- * conversation keeps that screen up, while OpenBot picks the Bot and makes the conversation. Both
+ * A message sent from home opens the placeholder (`/start`), and a message sent from a new
+ * conversation keeps that screen up, while the conversation is made. Both
  * boxes used to drop what was typed in that moment: the placeholder's was switched off, and the new
  * conversation's kept its words only in the box, which went with the screen. ChatGPT and Claude Code
  * keep the box live while the answer comes, and a message typed there waits in the box until the

@@ -239,7 +239,7 @@ test("a member adds a rule with one of the four behaviours", async () => {
   const user = userEvent.setup({ document });
   await user.click(view.getByRole("button", { name: /Add a rule/ }));
   await user.type(
-    await view.findByRole("textbox", { name: "Tool or app" }),
+    await view.findByRole("textbox", { name: "Tool or connector" }),
     "mcp/slack/*",
   );
   // Rules here apply to every Bot, so there is no Bot to name.
@@ -271,7 +271,7 @@ test("a rule that is not saved keeps the dialog open, with what was typed and wh
   const user = userEvent.setup({ document });
   await user.click(view.getByRole("button", { name: /Add a rule/ }));
   await user.type(
-    await view.findByRole("textbox", { name: "Tool or app" }),
+    await view.findByRole("textbox", { name: "Tool or connector" }),
     "mcp/nowhere/*",
   );
   await user.click(view.getByRole("button", { name: "Save rule" }));
@@ -282,7 +282,7 @@ test("a rule that is not saved keeps the dialog open, with what was typed and wh
   expect(
     (
       within(dialog).getByRole("textbox", {
-        name: "Tool or app",
+        name: "Tool or connector",
       }) as HTMLInputElement
     ).value,
   ).toBe("mcp/nowhere/*");
@@ -573,11 +573,10 @@ test.each(["team", "personal"] as const)(
     await view.findByText("Rules for every Bot");
     const said = view.container.textContent ?? "";
     for (const sentence of [
-      "Bots ask for your approval before deleting, sending, sharing, posting, or paying in your apps or on websites. You can allow each one once, for a conversation, or always.",
+      "Bots ask for your approval before deleting, sending, sharing, posting, or paying through your connectors or on websites. You can allow each one once, for a conversation, or always.",
       "They also ask before every edit or command in a folder on your own computer.",
       "Bots leave changing a password on a website for you to do yourself.",
       "Bots can create, edit, and delete files in their own workspace without asking, unless your settings or rules say so.",
-      "Bots always ask before risky changes. Choose Every change to approve routine edits and updates to your apps, websites, and files too.",
     ])
       expect(said.replace(/\s+/g, " ")).toContain(sentence);
     expect(said).not.toContain(
@@ -585,6 +584,49 @@ test.each(["team", "personal"] as const)(
     );
   },
 );
+
+/*
+ * FOUND IN TESTING (16 Dec 2026): Ask before said "Choose Every change to approve routine edits", and
+ * Approval mode named only sending and posting, so with Auto on a tester read Auto as a way round
+ * Every change. Ask before sets what would ask and the approval mode decides who answers (the
+ * server, approvals/auto-mode.ts `liftable`). Each select is described by its row's sentence, and
+ * that sentence says who answers: Ask before names both modes, and Auto names the routine edits it
+ * answers and what still comes to the person.
+ */
+test("Ask before and Approval mode each say who answers what would ask, in Manual and in Auto", async () => {
+  inboxOverride = {
+    preferences: {
+      enabled: true,
+      autoReview: false,
+      hostCommands: "allow",
+      mode: "auto",
+      effectiveMode: "auto",
+    },
+    team: {
+      enforceAutoReview: false,
+      customRulesEnabled: true,
+      autoModeAvailable: true,
+      defaultMode: "auto",
+    },
+  };
+  const view = draw(<ApprovalSettings />);
+  const describedBy = (select: HTMLElement) =>
+    (
+      document.getElementById(select.getAttribute("aria-describedby") ?? "")
+        ?.textContent ?? ""
+    ).replace(/\s+/g, " ");
+  const askBefore = describedBy(
+    await view.findByRole("combobox", { name: "Ask before" }),
+  );
+  expect(askBefore).toMatch(/you in Manual/);
+  expect(askBefore).toMatch(/safety check in Auto/);
+  expect(askBefore).not.toMatch(/approve routine edits/);
+  const mode = describedBy(
+    view.getByRole("combobox", { name: "Approval mode" }),
+  );
+  expect(mode).toMatch(/In Auto, .*safety check answers.*routine edits/);
+  expect(mode).toMatch(/Deleting, sharing, paying, sign-in details/);
+});
 
 /*
  * FOUND IN THE 1.0 RC1 MAC PASS: a rule saved from an approval card's "Always allow for this Bot" was

@@ -216,6 +216,29 @@ export type Continuation = {
   readonly verified: boolean;
 };
 
+/**
+ * A model request that never starts answering, or whose stream goes quiet part way, on a route that
+ * opts in (`stall` on its row; a row without one keeps the gateway's plain silence limit):
+ * - `first_event_seconds`: how long the gateway waits for the first event of a streamed answer
+ *   (the Responses API's `response.created`, sent as soon as the provider takes the request) before
+ *   it abandons the request and sends it again on a fresh connection, plus
+ *   `first_event_seconds_per_32kb` for each 32 KB of request (Claude Code's allowance for sending it);
+ * - `idle_seconds`: how long a stream may then send nothing before it counts as stalled;
+ * - `retries`: how many times a request that never started is sent again, with full-jitter backoff;
+ * - `fresh_connection`: each try after a stall goes out on a new connection, over HTTP, never the
+ *   socket or pooled connection that went quiet.
+ */
+export type StallPolicy = {
+  readonly first_event_seconds: number;
+  /** Added to the first-event window per 32 KB of request, for the time a large body takes to send. */
+  readonly first_event_seconds_per_32kb: number;
+  readonly idle_seconds: number;
+  readonly retries: number;
+  readonly fresh_connection: boolean;
+  readonly verified: boolean;
+  readonly sources: readonly string[];
+};
+
 export type PriceCliff = {
   readonly model: string;
   readonly above_input_tokens: number;
@@ -249,6 +272,8 @@ export type RoutePolicy = {
     readonly native_compaction: NativeCompaction | null;
   };
   readonly continuation: Continuation | null;
+  /** How a request that never starts answering, or stalls part way, is abandoned and sent again. */
+  readonly stall?: StallPolicy | null;
   readonly speed_tier: {
     readonly field: string;
     readonly value: string;
@@ -713,6 +738,48 @@ function requireCacheCharges(row: JsonObject, where: string): void {
   }
 }
 
+/**
+ * A route's stall rule: windows in whole seconds, the first well under the idle one (a first event
+ * that may take as long as the silence it guards against guards nothing), a bounded number of tries.
+ */
+function requireStall(value: Json, where: string): void {
+  const at = `${where}.stall`;
+  if (!isObject(value)) fail(`${at} must be an object, or null.`);
+  for (const key of ["first_event_seconds", "idle_seconds"] as const) {
+    const seconds = value[key];
+    if (
+      typeof seconds !== "number" ||
+      !Number.isInteger(seconds) ||
+      seconds < 1
+    )
+      fail(`${at}.${key} must be a whole number of seconds, at least 1.`);
+  }
+  if ((value.first_event_seconds as number) >= (value.idle_seconds as number))
+    fail(`${at}.first_event_seconds must be shorter than idle_seconds.`);
+  const per32kb = value.first_event_seconds_per_32kb;
+  if (typeof per32kb !== "number" || !(per32kb >= 0))
+    fail(
+      `${at}.first_event_seconds_per_32kb must be a number of seconds, 0 or more.`,
+    );
+  const retries = value.retries;
+  if (
+    typeof retries !== "number" ||
+    !Number.isInteger(retries) ||
+    retries < 0 ||
+    retries > 10
+  )
+    fail(`${at}.retries must be a whole number from 0 to 10.`);
+  for (const key of ["fresh_connection", "verified"] as const)
+    if (typeof value[key] !== "boolean")
+      fail(`${at}.${key} must be true or false.`);
+  if (!isNames(value.sources)) fail(`${at}.sources must list its sources.`);
+}
+
+/** A route's stall rule, or undefined where the row takes none or it is not verified. */
+export function stallPolicyOf(route: RoutePolicy): StallPolicy | undefined {
+  return route.stall?.verified ? route.stall : undefined;
+}
+
 /** A route's refusal shapes, each one a shape `refusalIn` can read. */
 function requireRefusals(value: Json, where: string): void {
   if (!isObject(value)) fail(`${where}.refusals must be an object.`);
@@ -951,6 +1018,8 @@ function readPolicy(): {
     for (const [index, host] of hosts.entries())
       requirePattern(host, `${where}.hosts[${index}]`);
     if (row.refusals !== undefined) requireRefusals(row.refusals, where);
+    if (row.stall !== undefined && row.stall !== null)
+      requireStall(row.stall, where);
     routes[id] = { ...(row as unknown as RoutePolicy), id };
   }
 
@@ -1249,18 +1318,71 @@ export const SUMMARY_PIECE_CHARS_PER_TOKEN: number =
   ROOM.chars_per_token_summary_piece;
 
 /**
- * THE WIRE A CALLER SPEAKS TO OPENBOT'S MODEL GATEWAY FOR IT TO COMPACT A `compact` RULE'S WAY.
- * The gateway compacts with a summary asked on the same prefix only on a Messages API request, and
- * with OpenAI's own compaction item only on a Responses API request; a request on any other wire
- * (Chat Completions, which carries Gemini, Grok's Chat Completions, Bedrock's other models and every
- * OpenAI-compatible address) is sent as it came. So an engine behind the gateway steps aside for its
- * compaction only on these wires, and on any other keeps its room's hard cap, the last resort that
- * keeps every request under the model's window.
+ * THE WIRE EACH WAY OF COMPACTING IS ASKED ON IN ITS OWN SHAPE: a summary asked on the same prefix
+ * on a Messages API request, OpenAI's own compaction item on a Responses API request. Every wire the
+ * model gateway compacts on, and how, is {@link GATEWAY_COMPACTION_ON}.
  */
 export const GATEWAY_COMPACTS_ON: Readonly<Record<Compaction, string>> = {
   same_prefix_summary: "anthropic.messages",
   openai_server: "openai.responses",
 };
+
+/**
+ * EVERY WIRE A CALLER SPEAKS TO OPENBOT'S MODEL GATEWAY ON WHICH IT COMPACTS A `compact` RULE, AND
+ * HOW, by the rule's own `compaction`.
+ *
+ * On OpenAI's Chat Completions (which carries Gemini, Grok, Groq, Mistral, DeepSeek, Bedrock's other
+ * models, every OpenAI-compatible address, and any stock AG-UI Bot whose framework speaks it), every
+ * `compact` rule compacts with a summary asked on the same prefix, Claude Code's way: the request
+ * itself, the summarization instruction its last user message, then the summary and the newest
+ * messages word for word. OpenAI's own compaction item exists only on the Responses API, so a GPT
+ * model spoken to on Chat Completions is summarized the same way, as Codex itself compacts on a
+ * provider that has no remote compaction (the summarization prompt appended to the same history and
+ * sent to the same model, codex-rs/core/src/compact.rs). FOUND IN THE HARNESS ROUND, 17 Dec 2026:
+ * the gateway compacted only on the Messages and Responses APIs, so a Bot on Chat Completions had no
+ * compaction near the window and none on a provider's "too long" refusal.
+ *
+ * On the Responses API a rule that summarizes compacts with the same summary, in the Responses API's
+ * shape: Grok on xAI's Responses API (the `xai-api` row, Claude Code's rule) and any caller speaking
+ * it for a model whose rule summarizes. xAI offers a compaction endpoint of its own
+ * (`/v1/responses/compact`, docs.grok.com, read 17 Dec 2026), but Codex turns remote compaction on
+ * only for OpenAI and Azure and summarizes on every other provider, xAI included
+ * (codex-rs/model-provider/src/capabilities.rs, read 17 Dec 2026), and Claude Code and opencode always
+ * summarize. FOUND IN THE HARNESS ROUND, 17 Dec 2026: Grok on xAI's Responses API was the last route
+ * the gateway didn't compact, so its run kept the room's hard cap.
+ *
+ * A wire not named here (Gemini's or Bedrock's own) is sent as it came: an engine behind the gateway
+ * keeps its room's hard cap there, the last resort that keeps every request under the model's window.
+ */
+export const GATEWAY_COMPACTION_ON: Readonly<
+  Record<Compaction, Readonly<Partial<Record<Wire, Compaction>>>>
+> = {
+  same_prefix_summary: {
+    "anthropic.messages": "same_prefix_summary",
+    "openai.chat": "same_prefix_summary",
+    "openai.responses": "same_prefix_summary",
+  },
+  openai_server: {
+    "openai.responses": "openai_server",
+    "openai.chat": "same_prefix_summary",
+  },
+};
+
+/**
+ * How the model gateway compacts this route's rule for a caller speaking `wire` to it
+ * ({@link GATEWAY_COMPACTION_ON}), or undefined where it doesn't.
+ */
+export function gatewayCompactionOn(
+  route: Pick<RoutePolicy, "context"> | undefined,
+  wire: string,
+  model?: string,
+): Compaction | undefined {
+  const rule = roomRuleOf(route, model);
+  if (rule.kind !== "compact") return undefined;
+  const on: Readonly<Record<string, Compaction>> =
+    GATEWAY_COMPACTION_ON[rule.compaction];
+  return Object.hasOwn(on, wire) ? on[wire] : undefined;
+}
 
 /** Whether the model gateway compacts this route's rule for a caller speaking `wire` to it. */
 export function gatewayCompactsOn(
@@ -1268,10 +1390,7 @@ export function gatewayCompactsOn(
   wire: string,
   model?: string,
 ): boolean {
-  const rule = roomRuleOf(route, model);
-  return (
-    rule.kind === "compact" && GATEWAY_COMPACTS_ON[rule.compaction] === wire
-  );
+  return gatewayCompactionOn(route, wire, model) !== undefined;
 }
 
 /**

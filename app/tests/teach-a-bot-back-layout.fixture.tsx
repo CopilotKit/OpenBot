@@ -13,7 +13,7 @@ import { queryClient } from "@/query-client";
 
 /**
  * Teach a Bot as the app draws it in its pane, as a page of its own for teach-a-bot-back-layout.test.tsx to bundle and
- * load in a browser: the real `BrowserPage` at `/browser`, and a stand-in Skills at `/skills` for its Back to land on.
+ * load in a browser: the real `BrowserPage` at `/browser`, and a stand-in Plugins page at `/skills` for its Back to land on.
  * What the server answers (the person's browser, their recordings) comes from the test's routes.
  *
  * The page has no sign-in in front of it, so it starts in `default`, the organization those routes answer for.
@@ -38,7 +38,7 @@ const router = createRouter({
     createRoute({
       getParentRoute: () => root,
       path: "/skills",
-      component: () => <h1>Skills</h1>,
+      component: () => <h1>Plugins</h1>,
     }),
   ]),
 });

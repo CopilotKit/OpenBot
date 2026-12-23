@@ -63,7 +63,7 @@ import {
   approvalCard,
   approvalChoices,
   approvalTitle,
-  DECISION_WORDS,
+  decisionDescription,
   decisionLabel,
   type PhoneDecision,
 } from "../src/approval-words";
@@ -132,6 +132,7 @@ import {
   arriving,
   asMessages,
   caughtUp,
+  failedBefore,
   type Held,
   idle,
   type LiveRuns,
@@ -154,7 +155,7 @@ import { savedCards } from "../src/shared-conversation/line-draws";
 import { StepCard } from "../src/step-card";
 import { KINDS, queries } from "../src/queries";
 import { queryClient, readAgain } from "../src/query-client";
-import { withRefusedTurns } from "../src/refused-turns";
+import { unlessRefused, withRefusedTurns } from "../src/refused-turns";
 import {
   CONTINUE_STOPPED,
   continueOn,
@@ -758,6 +759,9 @@ function PlainConversation({
     setDelivered(null);
     setAwaiting(null);
     setStopAsked(new Set());
+    // A group has no one thread to join, so it isn't asked for. Before the conversation is read it may be one: it is
+    // asked for then, so a chat with one Bot is live no later, and the watch gives up on a group's refusal.
+    if (isGroup) return;
     const held = (): Held => ({
       read: lastRead.current.read,
       afterEnd: lastRead.current.at > runEnded.current,
@@ -838,7 +842,19 @@ function PlainConversation({
           ).length > 0
         )
           readAgain([...KINDS.conversations, channelId]);
-        store.changeNow(() => settle(caughtUp(replayed, runId, drawn), held()));
+        // Why the last run failed can come while the thread is replayed: it stays drawn.
+        const late = store
+          .heard()
+          .filter((run) => run.error && !drawn.has(run.id));
+        store.changeNow(() =>
+          late.reduce(
+            (runs, run) => failedBefore(runs, run.id, run.error ?? ""),
+            settle(caughtUp(replayed, runId, drawn), held()),
+          ),
+        );
+      },
+      onLastRunFailed(runId, message) {
+        store.changeNow((runs) => failedBefore(runs, runId, message));
       },
       onIdle() {
         // Nothing is running here: a run still drawn as live ended without its end reaching the phone.
@@ -855,7 +871,7 @@ function PlainConversation({
       for (const timer of settling) clearTimeout(timer);
       watch.stop();
     };
-  }, [channelId, person, store, calls]);
+  }, [channelId, person, isGroup, store, calls]);
   // Each read of the newest page: a run that ended goes once the messages hold what it wrote.
   useEffect(() => {
     if (newest)
@@ -1664,11 +1680,11 @@ const Transcript = memo(function Transcript({
           (row) => !(row.kind === "message" && stale.has(row.message.id)),
         )
       : readRows;
-    const live = asMessages(runs, newest);
+    const live = unlessRefused(asMessages(runs, newest), refusals);
     // A run's steps join the newest steps read only when nothing of the person's comes between them.
     if (mineItems.length) return { live: liveRowsOf(live, []).live, read };
     return liveRowsOf(live, read);
-  }, [runs, newest, sending, readRows, mineItems.length]);
+  }, [runs, newest, sending, readRows, mineItems.length, refusals]);
   /*
    * What a Bot's computer here waits on the person for (../src/browser-wait.ts): read from the computer, so it is here
    * until the request is answered, the conversation opened again included. An open one is a card where the person is
@@ -1968,7 +1984,7 @@ const MessageLine = memo(function MessageLine({
     return (
       <MessageEvent
         icon={IconRadar}
-        text="Looking across your apps and Bots for what needs you."
+        text="Looking across your connectors and Bots for what needs you."
       />
     );
   if (message.role === "person")
@@ -2201,11 +2217,13 @@ const ApprovalHere = memo(function ApprovalHere({
       caption={card.caption}
       busy={busy}
       error={error}
-      options={approvalChoices(request.action).map((choice) => ({
-        value: choice,
-        label: decisionLabel(request.action, choice),
-        description: DECISION_WORDS[choice].description,
-      }))}
+      options={approvalChoices(request.action, request.allowedDecisions).map(
+        (choice) => ({
+          value: choice,
+          label: decisionLabel(request.action, choice),
+          description: decisionDescription(request.action, choice),
+        }),
+      )}
       onSubmit={(choice) => void onDecide(request.id, choice as PhoneDecision)}
     >
       <ApprovalLines card={card} />
@@ -2248,6 +2266,21 @@ function ConnectAi({ reasons }: { reasons: (string | null | undefined)[] }) {
   const route = reasons
     .map((reason) => connectAiRouteFor(reason))
     .find((found) => found !== null);
+  // A conversation the provider won't take again: the sentence asks for a new one, as the web app's button does.
+  if (
+    !route &&
+    reasons.some((reason) => /\bstart a new conversation\b/i.test(reason ?? ""))
+  )
+    return (
+      <Button
+        size="sm"
+        variant="outline"
+        className="self-start"
+        onPress={() => router.push("/new-conversation")}
+      >
+        New conversation
+      </Button>
+    );
   if (!route) return null;
   return (
     <Button

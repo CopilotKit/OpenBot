@@ -19,6 +19,7 @@ import type {
   ConversationFilePage,
   ConversationJoinToken,
   ConversationMemberPage,
+  ConversationMessage,
   ConversationMessagePage,
   ConversationPage,
   ConversationPresencePage,
@@ -49,6 +50,7 @@ import type {
   SendConversationMessageRequest,
   SendMidTurnMessageRequest,
   SentConversationMessage,
+  SharePrivateAnswerRequest,
   Transcription,
   TranscriptionUpload,
   UpdateConversationRequest,
@@ -56,6 +58,54 @@ import type {
 } from "../model";
 
 import { apiRequest } from "../../request";
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
+
+const jsonRequestOptions = <Method extends string>(
+  method: Method,
+  body: unknown,
+  headers: globalThis.Parameters<typeof getHeaders>[number],
+) => ({
+  method,
+  headers: getHeaders({ "Content-Type": "application/json" }, headers),
+  body: JSON.stringify(body),
+});
 
 export const getCreateConversationJoinTokenUrl = (
   organizationId: string,
@@ -74,37 +124,15 @@ export const createConversationJoinToken = async (
   createConversationJoinTokenRequest?: CreateConversationJoinTokenRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ConversationJoinToken> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ConversationJoinToken>(
     getCreateConversationJoinTokenUrl(organizationId, conversationId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(createConversationJoinTokenRequest),
+      ...jsonRequestOptions(
+        "POST",
+        createConversationJoinTokenRequest,
+        options?.headers,
+      ),
     },
   );
 };
@@ -159,37 +187,15 @@ export const createConversation = async (
   createConversationRequest: CreateConversationRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<CreatedConversation> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<CreatedConversation>(
     getCreateConversationUrl(organizationId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(createConversationRequest),
+      ...jsonRequestOptions(
+        "POST",
+        createConversationRequest,
+        options?.headers,
+      ),
     },
   );
 };
@@ -207,37 +213,11 @@ export const routeConversationMessage = async (
   routeMessageRequest: RouteMessageRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<RoutedMessage> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<RoutedMessage>(
     getRouteConversationMessageUrl(organizationId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(routeMessageRequest),
+      ...jsonRequestOptions("POST", routeMessageRequest, options?.headers),
     },
   );
 };
@@ -284,37 +264,15 @@ export const updateConversation = async (
   updateConversationRequest: UpdateConversationRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<UpdatedConversation> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<UpdatedConversation>(
     getUpdateConversationUrl(organizationId, conversationId),
     {
       ...options,
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(updateConversationRequest),
+      ...jsonRequestOptions(
+        "PATCH",
+        updateConversationRequest,
+        options?.headers,
+      ),
     },
   );
 };
@@ -375,37 +333,15 @@ export const markConversationRead = async (
   markConversationReadRequest?: MarkConversationReadRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getMarkConversationReadUrl(organizationId, conversationId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(markConversationReadRequest),
+      ...jsonRequestOptions(
+        "POST",
+        markConversationReadRequest,
+        options?.headers,
+      ),
     },
   );
 };
@@ -427,37 +363,11 @@ export const recordConversationActivity = async (
   conversationActivity: ConversationActivity,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getRecordConversationActivityUrl(organizationId, conversationId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(conversationActivity),
+      ...jsonRequestOptions("POST", conversationActivity, options?.headers),
     },
   );
 };
@@ -479,37 +389,11 @@ export const signalConversationBusy = async (
   conversationBusy: ConversationBusy,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getSignalConversationBusyUrl(organizationId, conversationId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(conversationBusy),
+      ...jsonRequestOptions("POST", conversationBusy, options?.headers),
     },
   );
 };
@@ -570,37 +454,15 @@ export const addConversationMember = async (
   addConversationMemberRequest: AddConversationMemberRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AddedConversationMember> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AddedConversationMember>(
     getAddConversationMemberUrl(organizationId, conversationId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(addConversationMemberRequest),
+      ...jsonRequestOptions(
+        "POST",
+        addConversationMemberRequest,
+        options?.headers,
+      ),
     },
   );
 };
@@ -651,27 +513,6 @@ export const decideConversationApproval = async (
   decideConversationApprovalRequest: DecideConversationApprovalRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Approval> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<Approval>(
     getDecideConversationApprovalUrl(
       organizationId,
@@ -680,12 +521,11 @@ export const decideConversationApproval = async (
     ),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(decideConversationApprovalRequest),
+      ...jsonRequestOptions(
+        "POST",
+        decideConversationApprovalRequest,
+        options?.headers,
+      ),
     },
   );
 };
@@ -709,27 +549,6 @@ export const respondToConversationQuestion = async (
   respondToConversationQuestionRequest: RespondToConversationQuestionRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<QuestionAnswer> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<QuestionAnswer>(
     getRespondToConversationQuestionUrl(
       organizationId,
@@ -738,12 +557,11 @@ export const respondToConversationQuestion = async (
     ),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(respondToConversationQuestionRequest),
+      ...jsonRequestOptions(
+        "POST",
+        respondToConversationQuestionRequest,
+        options?.headers,
+      ),
     },
   );
 };
@@ -945,37 +763,15 @@ export const addConversationBot = async (
   addConversationBotRequest: AddConversationBotRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AddedConversationBot> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AddedConversationBot>(
     getAddConversationBotUrl(organizationId, conversationId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(addConversationBotRequest),
+      ...jsonRequestOptions(
+        "POST",
+        addConversationBotRequest,
+        options?.headers,
+      ),
     },
   );
 };
@@ -1003,6 +799,38 @@ export const stopConversationTurn = async (
     {
       ...options,
       method: "POST",
+    },
+  );
+};
+
+export const getSharePrivateAnswerUrl = (
+  organizationId: string,
+  conversationId: string,
+  messageId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/messages/${encodeURIComponent(String(messageId))}/share`;
+};
+
+/**
+ * Share with the conversation a Bot's answer worked out with the asker's own apps (a reply whose private is set), or keep it to them. Only the person whose answer it is may decide: anyone else in the conversation is refused with 403 CONVERSATION_ONLY_ASKER. A kept answer can still be shared; a shared one stays shared, and sharing it again changes nothing. Only once the answer is finished: one the Bot is still working out is refused with 409 PRIVATE_ANSWER_NOT_FINISHED. A line that isn't a private answer is not found. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found. Where the organization doesn't have Bot admin, refused with 403 BOT_ADMIN_OFF.
+ * @summary Share a private answer with the conversation, or keep it
+ */
+export const sharePrivateAnswer = async (
+  organizationId: string,
+  conversationId: string,
+  messageId: string,
+  sharePrivateAnswerRequest: SharePrivateAnswerRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationMessage> => {
+  return apiRequest<ConversationMessage>(
+    getSharePrivateAnswerUrl(organizationId, conversationId, messageId),
+    {
+      ...options,
+      ...jsonRequestOptions(
+        "POST",
+        sharePrivateAnswerRequest,
+        options?.headers,
+      ),
     },
   );
 };
@@ -1063,37 +891,15 @@ export const sendConversationMessage = async (
   sendConversationMessageRequest: SendConversationMessageRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<SentConversationMessage> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<SentConversationMessage>(
     getSendConversationMessageUrl(organizationId, conversationId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(sendConversationMessageRequest),
+      ...jsonRequestOptions(
+        "POST",
+        sendConversationMessageRequest,
+        options?.headers,
+      ),
     },
   );
 };
@@ -1119,7 +925,7 @@ export const getListRefusedTurnsUrl = (
 };
 
 /**
- * Return one page of the caller's own turns in the conversation that were refused before they ran, newest first: a model they may not run (MODEL_NOT_ALLOWED), a permission they don't have (CAPABILITY_REQUIRED), no OpenBot plan (PLAN_REQUIRED), an AI connection that can't run now or no default connection to run on (AI_CONNECTION_STOPPED; getModelChoice's stopped says which), a Bot whose engine couldn't take the run (BOT_ENGINE_UNAVAILABLE), or an organization OpenBot's access to was removed, which an admin's next sign-in restores where the deployment can (ORGANIZATION_UNAVAILABLE). Each says what the turn was for (the person's message, or what a routine or a task asked) and why it was refused, in the words the refusal said. Nothing of a refused turn reaches the conversation's thread, so a client draws these into the transcript itself: each after the newest of afterMessageIds its thread holds (see RefusedTurn), or after the message named by afterMessageId from a server that doesn't say afterMessageIds, or after the thread's messages where neither names a message the thread holds. BOT_ENGINE_UNAVAILABLE is the exception: its run started, so the person's message is in the thread, and the run ended in a RUN_ERROR carrying the same code and words; a client draws the refusal under that message, once, and not as how the run ended. botId narrows the list to one Bot's. A missing cursor starts at the newest page and nextCursor null ends the list.
+ * Return one page of the caller's own turns in the conversation that were refused before they ran, newest first: a model they may not run (MODEL_NOT_ALLOWED), a permission they don't have (CAPABILITY_REQUIRED), no OpenBot plan (PLAN_REQUIRED), an AI connection that can't run now or no default connection to run on (AI_CONNECTION_STOPPED; getModelChoice's stopped says which), a Bot whose engine couldn't take the run (BOT_ENGINE_UNAVAILABLE), a Bot past its monthly spend limit in Bot Admin, until the limit resets or an admin raises it (BOT_SPEND_LIMIT_REACHED), or an organization OpenBot's access to was removed, which an admin's next sign-in restores where the deployment can (ORGANIZATION_UNAVAILABLE). Each says what the turn was for (the person's message, or what a routine or a task asked) and why it was refused, in the words the refusal said. Nothing of a refused turn reaches the conversation's thread, so a client draws these into the transcript itself: each after the newest of afterMessageIds its thread holds (see RefusedTurn), or after the message named by afterMessageId from a server that doesn't say afterMessageIds, or after the thread's messages where neither names a message the thread holds. BOT_ENGINE_UNAVAILABLE is the exception: its run started, so the person's message is in the thread, and the run ended in a RUN_ERROR carrying the same code and words; a client draws the refusal under that message, once, and not as how the run ended. botId narrows the list to one Bot's. A missing cursor starts at the newest page and nextCursor null ends the list.
  * @summary List the caller's turns in a conversation that were refused
  */
 export const listRefusedTurns = async (
@@ -1346,7 +1152,7 @@ export const getGetConversationRunUrl = (
 };
 
 /**
- * Say how one of a Bot's runs in the conversation ended, as the run's own last event said: it finished, it stopped to ask a person, it was stopped, or it failed. The run is named by the runId its events carry (RUN_STARTED on the threadStream channel of api/asyncapi.yaml). A client that stopped hearing a run before its end asks this, once createConversationJoinToken says the conversation has no run going, to tell a run that finished from one that stopped part way. outcome is null while the run is going, and for a run that ended without saying how (its server stopped under it). A run this server keeps no record of, or one of another conversation, is not found. Only a person in the conversation may ask, about the thread they see there.
+ * Say how one of a Bot's runs in the conversation ended, as the run's own last event said: it finished, it stopped to ask a person, it was stopped, or it failed. The run is named by the runId its events carry (RUN_STARTED on the threadStream channel of api/asyncapi.yaml). A client that stopped hearing a run before its end asks this, once createConversationJoinToken says the conversation has no run going, to tell a run that finished from one that stopped part way. outcome is null while the run is going, and for a run that ended without saying how (its server stopped under it). A run that failed says why in failure, where the reason can be read. A run this server keeps no record of, or one of another conversation, is not found. Only a person in the conversation may ask, about the thread they see there.
  * @summary See how a Bot's run in a conversation ended
  */
 export const getConversationRun = async (
@@ -1408,37 +1214,15 @@ export const carryOnConversation = async (
   carryOnConversationRequest: CarryOnConversationRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<CarriedOnConversation> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<CarriedOnConversation>(
     getCarryOnConversationUrl(organizationId, conversationId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(carryOnConversationRequest),
+      ...jsonRequestOptions(
+        "POST",
+        carryOnConversationRequest,
+        options?.headers,
+      ),
     },
   );
 };
@@ -1460,37 +1244,15 @@ export const sendMidTurnMessage = async (
   sendMidTurnMessageRequest: SendMidTurnMessageRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<MidTurnMessageResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<MidTurnMessageResponse>(
     getSendMidTurnMessageUrl(organizationId, conversationId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(sendMidTurnMessageRequest),
+      ...jsonRequestOptions(
+        "POST",
+        sendMidTurnMessageRequest,
+        options?.headers,
+      ),
     },
   );
 };
@@ -1543,37 +1305,11 @@ export const createAttachmentUpload = async (
   attachmentUploadStart: AttachmentUploadStart,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AttachmentUploadSession> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AttachmentUploadSession>(
     getCreateAttachmentUploadUrl(organizationId, conversationId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(attachmentUploadStart),
+      ...jsonRequestOptions("POST", attachmentUploadStart, options?.headers),
     },
   );
 };
@@ -1622,36 +1358,15 @@ export const uploadAttachmentPart = async (
   uploadAttachmentPartBody: Blob,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AttachmentUploadPart> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AttachmentUploadPart>(
     getUploadAttachmentPartUrl(organizationId, uploadId, partNumber),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/octet-stream",
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/octet-stream" },
+        options?.headers,
+      ),
       body: uploadAttachmentPartBody,
     },
   );

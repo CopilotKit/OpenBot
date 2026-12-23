@@ -22,12 +22,19 @@
  *    Thinking and a call's half-written arguments cannot be carried on; the step is asked again for
  *    those, and a run whose try broke mid-call ends with a MESSAGES_SNAPSHOT that holds only the
  *    calls the step finally made (run.ts, `brokeMidCall`).
- *  - No call is ever run twice: this engine runs no tools of its own but the recall, which reads
- *    memory, and every other call goes back to the caller only once the step is whole.
+ *  - No call is ever run twice. A call is closed for the caller to run as soon as it is written
+ *    (run.ts `streamStep`), so an answer that broke after it finished a call is never asked again:
+ *    the step ends with its words and the calls it finished, the half-written one left out, and the
+ *    turn goes on from their results, as Claude Code's does (run.ts `endsAtFinishedCalls`). One that
+ *    broke before it finished any call is asked again here, mid-answer included.
  *
- * ONE OWNER OF RETRIES. The model client's own (LangChain's, the vendor SDK's) are off (`models.ts`),
- * so a failure is asked again here and nowhere else. A run the server retries itself
- * (`openbotSendOnce`) is asked once, as before.
+ * ONE OWNER OF RETRIES: THIS ENGINE, for every model call it makes, before its answer begins and part
+ * way through it. The model client's own (LangChain's, the vendor SDK's) are off (`models.ts`). Every
+ * call says so to OpenBot's model gateway (`x-openbot-retries: own`), which then passes every answer
+ * through as it came, and never asks a provider again once a byte of an answer went on, for any caller
+ * (server model-gateway/retry.ts). The server's carry-on, which runs a whole turn again, reads the
+ * tries made from `retryCount` on the run's RUN_ERROR (retry-details.ts) and never stacks its own on
+ * them while a person watches. A run the server retries itself (`openbotSendOnce`) is asked once.
  *
  * WHAT THE PERSON SEES: while a step waits to be asked again, the run sends AG-UI's own CUSTOM event
  * `openbot.reconnecting` (`{ attempt, attempts, retryInMs }`), and `openbot.reconnected` once the

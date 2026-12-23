@@ -241,12 +241,12 @@ export const THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01";
 
 /**
  * The Claude models with preserved thinking, as Anthropic lists them: Fable 5.1 and 5.2, Mythos 5.1
- * and 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5. Matched by id after a `provider:` or `anthropic/`
- * prefix, in a gateway's dotted spelling, with a date or version after it, but never a later minor
- * version. The same rule as the TypeScript engine's `thinking-binding.ts`.
+ * and 5.2, Opus 5.5 and 5.6, Sonnet 5.5 and 5.6, and Haiku 5.5. Matched by id after a `provider:`
+ * or `anthropic/` prefix, in a gateway's dotted spelling, with a date or version after it, but never
+ * a later minor version. The same rule as the TypeScript engine's `thinking-binding.ts`.
  */
 const PRESERVES_THINKING =
-  /(?:^|[^a-z0-9])claude-(?:fable-5-[12]|mythos-5-[12]|opus-5-5|sonnet-5-5|haiku-5-5)(?!-\d{1,2}(?:\D|$))(?![a-z0-9.])/;
+  /(?:^|[^a-z0-9])claude-(?:fable-5-[12]|mythos-5-[12]|opus-5-[56]|sonnet-5-[56]|haiku-5-5)(?!-\d{1,2}(?:\D|$))(?![a-z0-9.])/;
 
 /** Whether this Claude model checks each thinking block sent back against what came before it. */
 export function preservesThinking(model: string): boolean {

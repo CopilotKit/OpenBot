@@ -3,35 +3,14 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
 
-/**
- * The account menu lists Settings once, for an admin too, and Admin is reached through Settings.
- *
- * Asked for in #openbot-dogfooding (Atai, 2026-12-09, approved by David): Settings has a Personal
- * and Admin switch at the top of its sidebar, so the account menu listing Admin and Settings side by
- * side said the same thing twice. Notion and Linear do the same: one Settings in the menu, with the
- * workspace's admin pages inside it.
- *
- * The whole app, as main.tsx mounts it on app/src/routeTree.gen.ts, against a stand-in team-edition
- * server (single-settings-account-menu.fixture.tsx), in a real Chromium and WebKit (the engine
- * OpenBot Desktop's Mac window draws with), light and dark:
- *
- * - An admin opens the account menu and finds one Settings and no Admin. Settings opens on Personal,
- *   and the switch at the top of its sidebar goes to Admin, at /admin, in one press.
- * - A member's menu has Settings and no Admin, as it always had, and their Settings has no switch.
- *
- *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/single-settings-account-menu-browser.test.tsx
- *
- * With OPENBOT_APP_SHOTS=<dir> it saves the open menu as
- * single-settings-menu-<role>-<engine>-<theme>.png, taken before anything is asserted, so a run
- * against the code before the change saves how it looked.
- */
+/** The account menu and the settings rail offer distinct destinations in the actual frames. */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
 
@@ -206,8 +185,7 @@ async function openAccountMenu(
   await account.click();
   const menu = page.getByRole("menu");
   await menu.waitFor();
-  // Settings is in every person's menu, before and after the change: the menu has its rows.
-  await menu.getByRole("menuitem", { name: "Settings" }).waitFor();
+  await menu.getByRole("menuitem", { name: "Help" }).waitFor();
   await settled(page);
   if (shots) {
     mkdirSync(shots, { recursive: true });
@@ -218,69 +196,41 @@ async function openAccountMenu(
   return menu;
 }
 
-describe.skipIf(!asked)("one Settings in the account menu", () => {
+describe.skipIf(!asked)("Settings are on the rail", () => {
   for (const engine of selectedEngines(process.env.OPENBOT_APP_ENGINES))
-    for (const theme of THEMES) {
-      test(`an admin finds one Settings and no Admin, and reaches Admin through Settings' switch, in ${engine}, ${theme}`, async () => {
-        const page = await open(engine, "admin", theme);
-        try {
-          const menu = await openAccountMenu(page, "admin", engine, theme);
-          await expectSettled(() =>
-            menu.getByRole("menuitem", { name: "Settings" }).count(),
-          ).toBe(1);
-          await expectSettled(() =>
-            menu.getByRole("menuitem", { name: "Admin" }).count(),
-          ).toBe(0);
-          await expectSettled(() =>
-            menu.locator('a[href="/admin"]').count(),
-          ).toBe(0);
-
-          await menu.getByRole("menuitem", { name: "Settings" }).click();
-          await page.waitForURL(`${ORIGIN}/settings`);
-          const switcher = page.getByRole("navigation", {
-            name: "Settings or Admin",
-          });
-          const personal = switcher.getByRole("tab", { name: "Personal" });
-          const admin = switcher.getByRole("tab", { name: "Admin" });
-          await admin.waitFor();
-          await expectSettled(() =>
-            personal.getAttribute("aria-selected"),
-          ).toBe("true");
-
-          await admin.click();
-          await page.waitForURL(`${ORIGIN}/admin`);
-          await page
-            .getByRole("tab", { name: "Admin", selected: true })
-            .waitFor();
-        } finally {
-          await page.close();
-        }
-      }, 120_000);
-
-      test(`a member's menu has Settings and no Admin, and their Settings has no switch, in ${engine}, ${theme}`, async () => {
-        const page = await open(engine, "member", theme);
-        try {
-          const menu = await openAccountMenu(page, "member", engine, theme);
-          await expectSettled(() =>
-            menu.getByRole("menuitem", { name: "Settings" }).count(),
-          ).toBe(1);
-          await expectSettled(() =>
-            menu.getByRole("menuitem", { name: "Admin" }).count(),
-          ).toBe(0);
-
-          await menu.getByRole("menuitem", { name: "Settings" }).click();
-          await page.waitForURL(`${ORIGIN}/settings`);
-          await page.getByRole("link", { name: "Back to app" }).waitFor();
-          await settled(page);
-          await expectSettled(() =>
-            page.getByRole("navigation", { name: "Settings or Admin" }).count(),
-          ).toBe(0);
-          await expectSettled(() =>
-            page.getByRole("tab", { name: "Admin" }).count(),
-          ).toBe(0);
-        } finally {
-          await page.close();
-        }
-      }, 120_000);
-    }
+    for (const theme of THEMES)
+      for (const role of ["admin", "member"] as const) {
+        test(`${role} opens Settings from the rail, in ${engine}, ${theme}`, async () => {
+          const page = await open(engine, role, theme);
+          try {
+            const menu = await openAccountMenu(page, role, engine, theme);
+            await expectSettled(() =>
+              menu.locator('a[href="/settings"], a[href="/admin"]').count(),
+            ).toBe(0);
+            await page.keyboard.press("Escape");
+            await menu.waitFor({ state: "hidden" });
+            const gear = page.getByRole("link", {
+              name: "Settings",
+              exact: true,
+            });
+            const shield = page.getByRole("link", { name: "Admin settings" });
+            await gear.click();
+            await page.waitForURL(`${ORIGIN}/settings`);
+            await expectSettled(() => gear.getAttribute("aria-current")).toBe(
+              "page",
+            );
+            if (role === "admin") {
+              await shield.click();
+              await page.waitForURL(`${ORIGIN}/admin`);
+              await expectSettled(() =>
+                shield.getAttribute("aria-current"),
+              ).toBe("page");
+            } else {
+              await expectSettled(() => shield.count()).toBe(0);
+            }
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
+      }
 });

@@ -138,6 +138,24 @@ if (import.meta.main) {
     );
     process.exit(1);
   }
+  // A stable release cut straight from main onto its release branch, with no candidate, has nothing
+  // to be compared with: it ships the green main commit the branch was cut from, and Publish
+  // release's own gate holds it to green CI on its tree (scripts/release-ci-gate.ts). Only once a
+  // candidate of this version exists must the final be that candidate plus the version.
+  const anyCandidate = git(
+    "tag",
+    "--list",
+    `v${version}-rc.*`,
+    `v${version}-beta.*`,
+  )
+    .split("\n")
+    .filter(Boolean);
+  if (candidateAt(anyCandidate, version) === null) {
+    console.log(
+      `No candidate of ${version} was cut, so v${version} is a stable cut from its release branch and has no candidate to match.`,
+    );
+    process.exit(0);
+  }
   const parent = `${sha}^1`;
   const tags = git("tag", "--points-at", parent).split("\n").filter(Boolean);
   const candidate = candidateAt(tags, version);

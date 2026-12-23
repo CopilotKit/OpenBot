@@ -168,12 +168,14 @@ test("the requests list reads as Apps' Requests, and an approval says who gets w
   ).toBeTruthy();
   expect(list?.getByText("You asked: “For the dispatch board.”")).toBeTruthy();
   expect(list?.getByText("3 waiting")).toBeTruthy();
-  expect(list?.getByText("Open Apps")).toBeTruthy();
+  expect(
+    list?.getByRole("link", { name: "Open Admin → Connectors" }),
+  ).toBeTruthy();
   // The approval made: the request it answered, then who it reaches.
   expect(approved?.getByText("Approve: Give Gmail to Scout")).toBeTruthy();
   expect(approved?.getByText("Changed")).toBeTruthy();
   expect(approved?.getByText("The request")).toBeTruthy();
-  expect(approved?.getByText("Northwind Freight · Apps")).toBeTruthy();
+  expect(approved?.getByText("Northwind Freight · Connectors")).toBeTruthy();
   // A refusal says why, in the server's words.
   expect(
     refused?.getByText(
@@ -300,9 +302,11 @@ test("the organization's lists read as AI providers, Keys, Computers and Setup d
   expect(setup?.getByText("Not checked")).toBeTruthy();
   expect(setup?.getByText("Required")).toBeTruthy();
   // The screen that fixes a gap, linked as Setup links it.
-  expect(setup?.getByRole("link", { name: "Apps" }).getAttribute("href")).toBe(
-    "/admin/plugins",
-  );
+  expect(
+    setup
+      ?.getByRole("link", { name: "Admin → Connectors" })
+      .getAttribute("href"),
+  ).toBe("/admin/plugins");
   expect(setup?.getByText(/1 optional feature isn't set up yet/)).toBeTruthy();
 });
 

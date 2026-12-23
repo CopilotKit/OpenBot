@@ -44,11 +44,11 @@ from progress_update import is_progress_line  # noqa: E402
 log = logging.getLogger(__name__)
 
 # The models that write progress updates between tool calls (thinking#progress-updates), by their
-# API ids: claude-opus-5-5, claude-sonnet-5-5, claude-fable-5, claude-fable-5-1, claude-fable-5-2,
-# claude-mythos-5, claude-mythos-5-1, claude-mythos-5-2. A dated id and Claude Code's `[1m]` suffix
-# name the same model.
+# API ids: claude-opus-5-5, claude-opus-5-6, claude-sonnet-5-5, claude-sonnet-5-6, claude-fable-5,
+# claude-fable-5-1, claude-fable-5-2, claude-mythos-5, claude-mythos-5-1, claude-mythos-5-2. A dated
+# id and Claude Code's `[1m]` suffix name the same model.
 _WRITES_UPDATES = re.compile(
-    r"claude-(?:opus-5-5|sonnet-5-5|fable-5(?:-[12])?|mythos-5(?:-[12])?)(?:-\d{8})?(?:\[1m\])?"
+    r"claude-(?:opus-5-[56]|sonnet-5-[56]|fable-5(?:-[12])?|mythos-5(?:-[12])?)(?:-\d{8})?(?:\[1m\])?"
 )
 
 

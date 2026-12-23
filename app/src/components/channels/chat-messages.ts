@@ -15,6 +15,10 @@ import {
   readTaskReport,
 } from "@openbot/shared/orchestration";
 import { personsOwnContent } from "@openbot/shared/persons-words";
+import {
+  readSubagentDone,
+  readSubagentLaunched,
+} from "@openbot/shared/subagent";
 import { leftOutOfTranscript } from "@openbot/shared/tool-steps";
 import { classifyAttachment } from "@/lib/channels/attachments";
 import { readBack } from "@/lib/copilot/live-window";
@@ -26,7 +30,17 @@ import { isEmptyCanvasSurface } from "./drawn-answers";
  */
 
 export type VisibleChatItem =
-  | { kind: "text"; id: string; role: "user" | "assistant"; text: string }
+  | {
+      kind: "text";
+      id: string;
+      role: "user" | "assistant";
+      text: string;
+      /**
+       * When the message was written, as the history store says (`createdAt`, an ISO time). Absent
+       * on a message still arriving, and on history from a store that does not say.
+       */
+      createdAt?: string;
+    }
   | {
       kind: "tool";
       id: string;
@@ -513,6 +527,20 @@ function isToolResult(
   return message.role === "tool" && "toolCallId" in message;
 }
 
+/**
+ * The time a stored message says it was written, when it says one that reads as a date.
+ *
+ * Not part of AG-UI's message: the history store adds it to each message it hands back, and the
+ * reader keeps the stored object whole (`readableTurns` in `lib/copilot/thread-messages.ts`), so it
+ * arrives here as an extra field. Checked rather than trusted, like everything else on a turn.
+ */
+function writtenAt(message: Readonly<Message>): { createdAt?: string } {
+  const createdAt: unknown = (message as { createdAt?: unknown }).createdAt;
+  return typeof createdAt === "string" && Number.isFinite(Date.parse(createdAt))
+    ? { createdAt }
+    : {};
+}
+
 export function toVisibleChatItems(
   messages: ReadonlyArray<Readonly<Message>>,
   /**
@@ -527,12 +555,24 @@ export function toVisibleChatItems(
     // Both passes over this array are guarded, not just this one: a guard on only the first would
     // move the throw into the flatMap below rather than remove it.
     if (!isReadableMessage(message)) continue;
-    if (isToolResult(message))
-      results.set(
-        message.toolCallId,
-        // A result cut short here and read back whole as its step was opened (`live-window.ts`).
-        readBack(message.toolCallId) ?? toolResultText(message.content),
-      );
+    /*
+     * A HELPER STARTED IN THE BACKGROUND (shared/subagent.ts `SubagentLaunched`): its call was
+     * answered at once, and its result comes later in a message of its own. The call is drawn as
+     * still working until that message is here, and then from the result it holds, as a helper that
+     * ran in place is drawn from its call's answer.
+     */
+    const done = readSubagentDone(message);
+    if (done) {
+      results.set(done.toolCallId, JSON.stringify(done.result));
+      continue;
+    }
+    if (isToolResult(message)) {
+      // A result cut short here and read back whole as its step was opened (`live-window.ts`).
+      const text =
+        readBack(message.toolCallId) ?? toolResultText(message.content);
+      if (text !== undefined && readSubagentLaunched(text)) continue;
+      results.set(message.toolCallId, text);
+    }
   }
   // A read the server answered with a pointer to an earlier call is drawn from that call's answer.
   resolvePointers(results);
@@ -591,7 +631,13 @@ export function toVisibleChatItems(
           message.content,
         );
         if (text)
-          items.push({ kind: "text", id: message.id, role: "assistant", text });
+          items.push({
+            kind: "text",
+            id: message.id,
+            role: "assistant",
+            text,
+            ...writtenAt(message),
+          });
         if (attachments.length > 0)
           items.push({
             kind: "files",
@@ -670,6 +716,8 @@ export function toVisibleChatItems(
      * bail below meant the turn rendered as silence.
      */
     if (message.role === "activity") {
+      // A background helper's result is drawn on the call that started it, never as a row of its own.
+      if (readSubagentDone(message)) return [];
       // A canvas surface with nothing in it yet (no root): no card that would open an empty canvas.
       if (isEmptyCanvasSurface(message)) return [];
       return [{ kind: "activity", id: message.id, message }];
@@ -733,7 +781,14 @@ export function toVisibleChatItems(
         attachments,
       });
     }
-    if (text) items.push({ kind: "text", id: message.id, role: "user", text });
+    if (text)
+      items.push({
+        kind: "text",
+        id: message.id,
+        role: "user",
+        text,
+        ...writtenAt(message),
+      });
     return items;
   }
 }

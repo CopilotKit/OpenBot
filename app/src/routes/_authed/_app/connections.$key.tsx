@@ -24,6 +24,7 @@ import {
   PageShell,
 } from "@/components/layout/page-shell";
 import { AddedServerRows } from "@/components/manage/added-server-rows";
+import { AppToolRows } from "@/components/manage/app-tool-rows";
 import { OrganizationAppSwitch } from "@/components/manage/organization-app-switch";
 import { PluginPage } from "@/components/manage/plugin-page";
 import {
@@ -619,11 +620,11 @@ function AppConnectionPage({
 
   const back = backToList
     ? {
-        label: "Your apps to reconnect",
+        label: "Connectors to reconnect",
         linkProps: { to: "/reconnect" as const },
       }
     : {
-        label: "Apps",
+        label: "Connectors",
         linkProps: { to: "/connections" as const },
       };
 
@@ -667,7 +668,7 @@ function AppConnectionPage({
         <p className="mt-12 text-destructive text-sm" role="alert">
           {loadFailure(
             [plugins.error, catalogue.error, setup.error],
-            "Couldn't load this app. Try again in a moment, or ask an admin if it keeps happening.",
+            "Couldn't load this connector. Try again in a moment, or ask an admin if it keeps happening.",
           )}
         </p>
       </PageShell>
@@ -755,6 +756,7 @@ function AppConnectionPage({
             shared
           />
         ) : null}
+        <YourActions appId={key} server={server} />
       </PageShell>
     );
   }
@@ -777,7 +779,7 @@ function AppConnectionPage({
     return (
       <PageShell
         backButton={back}
-        description="You don't connect this app yourself."
+        description="This connector is managed for your organization."
         title={server.title}
       >
         <PageEmpty icon={IconUsers} title="Shared account only">
@@ -881,6 +883,7 @@ function AppConnectionPage({
             serverId={key}
           />
         ) : null}
+        <YourActions appId={key} server={server} />
       </PageShell>
     );
   }
@@ -937,6 +940,7 @@ function AppConnectionPage({
           </PageEmpty>
         )}
         {switchSection}
+        <YourActions appId={key} server={server} />
       </PageShell>
     );
   }
@@ -945,16 +949,16 @@ function AppConnectionPage({
     return (
       <PageShell
         backButton={back}
-        description="You don't connect this app yourself."
+        description="This connector is managed for your organization."
         title={app?.title ?? key}
       >
         <PageEmpty
           icon={app ? IconUsers : IconAppsOff}
-          title={app ? "Shared account" : "App not found"}
+          title={app ? "Shared account" : "Connector not found"}
         >
           {app
-            ? "Bots use one shared account for this app, the same for everybody."
-            : "OpenBot has no app by that name."}
+            ? "Bots use one shared account for this connector."
+            : "OpenBot has no connector by that name."}
         </PageEmpty>
         {switchSection}
       </PageShell>
@@ -995,7 +999,7 @@ function AppConnectionPage({
                         admins,
                       )
                     : withdrawn
-                      ? `Your ${app.title} connection needs reconnecting.`
+                      ? `Your ${app.title} account needs reconnecting.`
                       : connection
                         ? "Bots you allow use this as you, and see only what you can see."
                         : disconnect.data?.revocationRequested === false
@@ -1146,7 +1150,30 @@ function AppConnectionPage({
           </PageRows>
         </PageSection>
       ) : null}
+      <YourActions appId={key} server={server} />
     </PageShell>
+  );
+}
+
+/**
+ * The app's actions, each with what the person set it to for every one of their Bots: Always allow,
+ * Needs approval, Always ask or Blocked. An action an admin set for everybody shows the admin's level,
+ * locked and named as theirs. As Claude's connectors list each tool for a member, within what an
+ * Owner allows on Team and Enterprise plans (claude.com/docs, Personal connectors, read 15 Dec 2026).
+ * Before, only the personal edition and the admin page had this list, so a member couldn't set one.
+ */
+function YourActions({
+  appId,
+  server,
+}: {
+  appId: string;
+  server: PluginServer | undefined;
+}) {
+  if (!server || server.tools.length === 0) return null;
+  return (
+    <PageSection title="Actions">
+      <AppToolRows appId={appId} levelsFor="me" listed={[]} personal={false} />
+    </PageSection>
   );
 }
 

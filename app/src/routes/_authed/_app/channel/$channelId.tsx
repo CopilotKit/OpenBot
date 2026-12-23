@@ -18,6 +18,7 @@ import {
   artifactPanelSearch,
 } from "@/components/artifacts/artifact-panel";
 import { ArtifactPanelTitle } from "@/components/artifacts/viewer/artifact-viewer";
+import { ConversationPrivacy } from "@/components/bot-admin/sharing/conversation-privacy";
 import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import {
@@ -27,6 +28,10 @@ import {
 } from "@/components/channels/canvas";
 import { CanvasPanel } from "@/components/channels/canvas-panel";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import {
+  conversationDraftKey,
+  putWordsInBox,
+} from "@/components/channels/composer/saved-draft";
 import { ConversationActions } from "@/components/channels/conversation-actions";
 import {
   FILES_AND_LINKS,
@@ -55,6 +60,7 @@ import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { TaskDetails } from "@/components/tasks/task-details";
 import { Button } from "@/components/ui/button";
 import { agentQueryOptions } from "@/lib/agents/queries";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
@@ -93,6 +99,12 @@ const chatSearchSchema = z.object({
   canvas: z.boolean().optional(),
   /** Opens the conversation's Files and links beside it (conversation-files.tsx). */
   files: z.boolean().optional(),
+  /**
+   * Words to put in the conversation's box, unsent, as Home's `?ask=` puts them in Home's: a link's
+   * message for a Bot ("Chief of Staff, plan my week with me…"), sent only when the person sends it.
+   * Taken off the address once in the box, so going back or reloading doesn't put them there again.
+   */
+  ask: z.string().max(2000).optional(),
   ...artifactPanelSearch,
 });
 
@@ -122,8 +134,23 @@ export const Route = createFileRoute("/_authed/_app/channel/$channelId")({
 
 function RouteComponent() {
   const { channelId } = Route.useParams();
-  const { settings, watch, details, canvas, files, artifact, artifactVersion } =
-    Route.useSearch();
+  const {
+    settings,
+    watch,
+    details,
+    canvas,
+    files,
+    artifact,
+    artifactVersion,
+    ask,
+  } = Route.useSearch();
+  /*
+   * A link's words go in the box before the box reads what it keeps (`putWordsInBox`): this renders
+   * before the conversation's box mounts, and the box reads its kept words once, as it mounts.
+   */
+  useState(() =>
+    ask ? putWordsInBox(conversationDraftKey(channelId), ask) : false,
+  );
   const channel = useQuery(channelQueryOptions(channelId));
   /*
    * While the conversation's own read is on its way, it is named from the sidebar's list when the
@@ -133,6 +160,8 @@ function RouteComponent() {
   const named = channel.data ?? listed;
   // Add people, for a person the server offers shared conversations to.
   const sharedOffered = useSharedConversations();
+  // Bot Admin: the private marker beside the name.
+  const botAdmin = useBotAdmin();
   // The connection line says why nothing loads; the pane says only that the conversation will show.
   const { lost } = useConnectionLost();
   // Named in a failure only for somebody with another organization the conversation could be in.
@@ -162,6 +191,13 @@ function RouteComponent() {
   // The Chief of Staff's own conversation is its page: it adds what it has to this one.
   const chief = useIsChiefOfStaffConversation(channelId);
   const navigate = Route.useNavigate();
+  useEffect(() => {
+    if (ask === undefined) return;
+    void navigate({
+      replace: true,
+      search: (previous) => ({ ...previous, ask: undefined }),
+    });
+  }, [ask, navigate]);
   const opensFromHere = useOpensFromHere();
   const isSettingsOpen = settings === true;
   const prefersReducedMotion = useReducedMotion();
@@ -368,7 +404,7 @@ function RouteComponent() {
           <div className="flex flex-col">
             <div
               // A container, so what sits beside the name can give way to it when the header is narrow.
-              className="@container/conversation-header min-h-12 border-b border-border sticky top-0 flex flex-row items-center justify-between px-3 py-2 gap-2"
+              className="@container/conversation-header sticky top-0 flex flex-row justify-between gap-2 min-h-12 items-center px-3 py-2 md:min-h-14 md:px-5"
               data-slot="conversation-header"
             >
               {/* Keyed on the displayed name so cold channel loads animate the resolved name, not the id. */}
@@ -386,7 +422,7 @@ function RouteComponent() {
                 >
                   <ChannelAvatar
                     participantIds={named?.agentIds ?? []}
-                    size={22}
+                    size={24}
                   />
                 </motion.div>
                 <motion.span
@@ -395,7 +431,7 @@ function RouteComponent() {
                       ? { opacity: 1 }
                       : { opacity: 1, transform: "translateY(0px)" }
                   }
-                  className="min-w-0 text-sm tracking-tight truncate"
+                  className="min-w-0 truncate font-medium text-sm"
                   title={named?.name}
                   initial={
                     !headingEnters
@@ -421,6 +457,15 @@ function RouteComponent() {
                   <ImportedFromBadge importedFrom={channel.data.importedFrom} />
                 ) : null}
                 {chief ? <ChiefOfStaffLinks /> : null}
+                {/* Bot Admin: a chat no Bot shares says it is private. */}
+                {botAdmin && channel.data?.audience?.private ? (
+                  <ConversationPrivacy
+                    audience={channel.data.audience}
+                    botName={named?.name ?? ""}
+                    conversationId={channelId}
+                    starter={false}
+                  />
+                ) : null}
               </div>
               <div className="flex shrink-0 flex-row gap-1.5">
                 {chief ? <ChiefOfStaffActions /> : null}

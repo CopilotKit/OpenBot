@@ -36,6 +36,8 @@ export type DecisionAnswer = {
 export const OTHER = "__other__";
 
 const COLLAPSE_SECONDS = 0.22;
+const CHOICE_ROW =
+  "flex w-full items-center gap-2.5 rounded-md border border-transparent px-2.5 py-1.5 transition-colors duration-150 has-[:focus-visible]:border-ring has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50 data-picked:border-border data-picked:bg-accent";
 
 /**
  * A card that waits on a person's answer: a Bot's question, a Bot asking for approval, or OpenBot
@@ -85,7 +87,7 @@ export function DecisionCard({
   submitting?: boolean;
   /** Why the last answer didn't go, kept whole so a hold is drawn calmly (lib/load-failure.tsx). */
   error?: Failure | null;
-  /** The button's word, where it isn't the picked answer's (onboarding's first task: "Continue"). */
+  /** The button's label when it shouldn't echo the picked answer. */
   submitLabel?: string;
   /** Laid over the card's own classes, for a place that sets its width (onboarding's first task). */
   className?: string;
@@ -152,12 +154,12 @@ export function DecisionCard({
       ref={card}
       {...CHAT_CARD}
       className={cn(
-        "my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-card",
+        "my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border border-t-border-lit bg-card",
         className,
       )}
       data-slot="decision-card"
     >
-      <figcaption className="flex items-start gap-4 px-4 pt-3 pb-2">
+      <figcaption className="flex items-start gap-2 px-3 pt-3 pb-2">
         <div className="min-w-0 flex-1">
           <p className="font-medium text-sm">{title}</p>
           {caption ? (
@@ -200,8 +202,8 @@ export function DecisionCard({
              * a dozen long answers stood taller than the window. The button that sends stays under
              * the fold, always in view, and names the answer picked.
              */}
-            <ChatFold controlsClassName="px-4 pt-1.5">
-              {children ? <div className="px-4 pb-3">{children}</div> : null}
+            <ChatFold controlsClassName="px-3 pt-1.5">
+              {children ? <div className="px-3 pb-2.5">{children}</div> : null}
               {/*
                * Native radios, one group per card, styled as rows: the browser gives them the radio
                * group's keys (Tab to the picked row, Up and Down to move) and screen readers name
@@ -210,7 +212,7 @@ export function DecisionCard({
               {/* A fieldset is as wide as its longest word unless told otherwise, which clipped a long link. */}
               <fieldset
                 aria-label={title}
-                className="min-w-0 border-border border-t"
+                className="grid min-w-0 gap-1 border-border border-t px-3 py-2"
               >
                 {/*
                  * ONLY A CLICK OR A KEY PICKS, AND ONLY THE PICKED ROW LOOKS PICKED. A row under the
@@ -220,10 +222,7 @@ export function DecisionCard({
                  */}
                 {options.map((option, index) => (
                   <label
-                    className={cn(
-                      "group flex w-full cursor-pointer items-start gap-3 border-border border-b px-4 py-2.5 transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50 has-[:focus-visible]:ring-inset",
-                      picked === option.value && "bg-primary/[0.06]",
-                    )}
+                    className={cn(CHOICE_ROW, "group cursor-pointer")}
                     data-picked={picked === option.value ? "" : undefined}
                     key={option.value}
                   >
@@ -243,12 +242,12 @@ export function DecisionCard({
                     />
                     <Dot on={picked === option.value} />
                     <span className="min-w-0 flex-1">
-                      <span className="block font-medium text-sm">
+                      <span className="block font-medium text-sm leading-snug">
                         {option.label}
                       </span>
                       {option.description ? (
                         <span
-                          className="mt-0.5 block break-words text-muted-foreground text-xs"
+                          className="block break-words text-muted-foreground text-xs"
                           id={`${id}-${index}`}
                         >
                           {option.description}
@@ -260,10 +259,8 @@ export function DecisionCard({
                 ))}
                 {other ? (
                   <div
-                    className={cn(
-                      "flex w-full items-center gap-3 border-border border-b px-4 py-2.5 transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50 has-[:focus-visible]:ring-inset",
-                      picked === OTHER && "bg-primary/[0.06]",
-                    )}
+                    className={CHOICE_ROW}
+                    data-picked={picked === OTHER ? "" : undefined}
                   >
                     <input
                       aria-label={other.placeholder}
@@ -298,16 +295,17 @@ export function DecisionCard({
               </fieldset>
             </ChatFold>
             {error ? (
-              <p className="px-4 pt-2 text-destructive text-sm" role="alert">
+              <p className="px-3 pb-2 text-destructive text-sm" role="alert">
                 {failureSaid(error)}
               </p>
             ) : null}
-            <div className="flex justify-end gap-2 px-4 py-2.5">
+            <div className="flex flex-wrap justify-end gap-2 border-border border-t px-3 py-2">
               {secondary}
               <Button
                 aria-busy={submitting || undefined}
                 disabled={!canSend}
                 onClick={send}
+                size="sm"
               >
                 {submitting
                   ? "Sending…"
@@ -329,7 +327,7 @@ export function DecisionCard({
             style={{ overflow: "hidden" }}
             transition={{ ...fold, delay: reduceMotion ? 0 : 0.06 }}
           >
-            <p className="flex min-w-0 items-center gap-2 border-border border-t px-4 py-2.5 text-sm">
+            <p className="flex min-w-0 items-center gap-2 border-border border-t px-3 py-2 text-sm">
               {answer.unchosen ? null : (
                 <IconCheck
                   aria-hidden
@@ -363,7 +361,7 @@ function Dot({ on }: { on: boolean }) {
     <span
       aria-hidden
       className={cn(
-        "mt-0.5 size-3.5 shrink-0 rounded-full border transition-[border-width,border-color] duration-150",
+        "size-3.5 shrink-0 rounded-full border transition-[border-width,border-color] duration-150",
         on
           ? "border-4 border-primary"
           : "border-muted-foreground group-hover:border-foreground",

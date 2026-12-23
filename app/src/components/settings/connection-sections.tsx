@@ -286,7 +286,7 @@ function MoveToCloudRow() {
                 },
                 {
                   icon: IconPlug,
-                  said: "Apps connected with a key come across connected. You'll sign in to the rest again in OpenBot Cloud.",
+                  said: "Connectors set up with a key stay connected. You’ll sign in to the other accounts again in OpenBot Cloud.",
                 },
                 {
                   icon: IconShieldCheck,

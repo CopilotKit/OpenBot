@@ -278,8 +278,9 @@ describe.skipIf(!asked)("the settings read cards", () => {
               Decisions: "Push, Slack",
               "Something needs you": "Only in OpenBot",
               // As the Notifications screen names them, never the server's keys.
-              "Requests for apps": "Email, Slack",
-              "Extra vigilant": "On",
+              "Requests for connectors": "Email, Slack",
+              // Settings → Approvals' own row and choice (shared/approval-settings-words.ts).
+              "Ask before": "Every change",
               "Auto-review": "Off",
               "Commands on your computer": "Ask every time",
             });
@@ -497,7 +498,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
               state: "done",
               title: "Let a Bot use an app nobody has turned on",
               caption: "Here's how to do it yourself.",
-              links: [{ text: "Open Connections", href: "/connections" }],
+              links: [{ text: "Open Connectors", href: "/connections" }],
             });
             expect(member?.text).toContain(
               "Only an admin can turn on an app for everyone.",
@@ -592,7 +593,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
               // The same answer with a later server's note after it.
               "Open Scout's Apps",
               "Open Scout's Approvals",
-              "Open Connections",
+              "Open Connectors",
               "Open AI connection",
               "Open Bots",
             ]);

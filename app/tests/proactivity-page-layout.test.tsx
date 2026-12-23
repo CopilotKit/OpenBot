@@ -316,9 +316,9 @@ async function sectionStart(page: Page) {
 
 /** Add event: Gmail, its one event, the person's words, then Test. */
 async function testAnEvent(page: Page) {
-  await page.getByRole("combobox", { name: "App" }).click();
+  await page.getByRole("combobox", { name: "Event source" }).click();
   await page.getByRole("option", { name: "Gmail" }).click();
-  await page.getByRole("combobox", { name: "Event" }).click();
+  await page.getByRole("combobox", { name: "Event", exact: true }).click();
   await page
     .getByRole("option", { name: "A new email arrives in Gmail" })
     .click();

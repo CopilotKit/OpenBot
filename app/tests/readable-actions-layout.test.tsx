@@ -4,13 +4,14 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import type { Bot } from "@/lib/api/generated/model";
-import { ME_PATH, meResponse } from "./accounts-api";
+import { answerAccountMenu, ME_PATH, meResponse } from "./accounts-api";
 import {
   DEPLOYMENT_PATH,
   deploymentResponse,
   overviewResponse,
 } from "./admin-settings-api";
 import { type AppsFixture, answerAppsApi } from "./apps-api";
+import { approvalInboxResponse, TODAY_INBOX } from "./approvals-api";
 import {
   APP_ACCESS_REQUESTS_PATH,
   appAccessRequestsResponse,
@@ -295,7 +296,9 @@ function answer(
   return (
     overviewResponse(path, { groups: [], capabilities: [], network: [] }) ??
     answerBotsList(url.href, { method }, { visible: BOTS, hidden: [] }) ??
-    answerAppsApi(url.href, { method }, APPS)
+    answerAppsApi(url.href, { method }, APPS) ??
+    // An app's Tools list reads the person's approvals to offer each action's level.
+    approvalInboxResponse(url.href, TODAY_INBOX)
   );
 }
 
@@ -533,8 +536,11 @@ async function open(
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
-      const response = answer(request.method(), url, request.postData());
-      if (!response) unanswered.push(`${request.method()} ${path}`);
+      const method = request.method();
+      const response =
+        answer(method, url, request.postData()) ??
+        answerAccountMenu(method, path);
+      if (!response) unanswered.push(`${method} ${path}`);
       return response
         ? route.fulfill({
             status: response.status,

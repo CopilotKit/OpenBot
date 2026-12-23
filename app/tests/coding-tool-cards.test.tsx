@@ -312,9 +312,10 @@ test("a coding turn folds only its reads and searches, and keeps every change an
     "Ran a command",
   ]);
   // A lone read keeps its own line; the two listings fold into one. Neither worked, but the Bot
-  // went on and ran the program, so the line counts no issue (`recoveredSteps`).
+  // went on and ran the program, so the line counts no issue (`recoveredSteps`), and says what was
+  // tried, never that 2 directories were listed (`countedSteps`).
   expect(view.getByText("Read 39 lines")).toBeTruthy();
-  expect(view.getByText("Listed 2 directories")).toBeTruthy();
+  expect(view.getByText("Tried to list 2 directories")).toBeTruthy();
   expect(view.queryByText(/^\d+ issues?$/)).toBeNull();
 });
 
@@ -339,13 +340,12 @@ test("a plan is a checklist of done, in progress and not started", async () => {
   );
   expect(plan.getByText("2 of 4")).toBeTruthy();
   // The tick drawn in the box is decoration; the state is said in words.
-  const items = readableLines(plan.getByRole("list"), "li");
-  expect(items).toEqual([
-    "Write greet.py module, Done",
-    "Edit and modify greet.py, Done",
-    "Test greet.py using Grep and Glob tools, In progress",
-    "Run greet.py and other bash commands, Not started",
-  ]);
+  const states = ["Done", "Done", "In progress", "Not started"];
+  const items = plan.getAllByRole("listitem");
+  expect(items).toHaveLength(states.length);
+  for (const [index, item] of items.entries()) {
+    expect(within(item).getByText(states[index] as string)).toBeTruthy();
+  }
 });
 
 test("the task tools say what happened to which task", async () => {

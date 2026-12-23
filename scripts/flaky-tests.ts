@@ -596,7 +596,8 @@ export function excuses(
 /**
  * The test's file and its runs without a pass, from its issue's state block. A state that keeps
  * `dry` gives it; one from before that shows a pass by a run in a row passed first time (`streak`),
- * or a last failure that passed on its retry; with neither, `dry` is left out.
+ * or a last failure that passed on its retry; with neither, its last run is the one known without a
+ * pass, so `dry` is 1 (the watch counts on from there, scripts/flaky-tests-watch.ts).
  */
 export function recordOf(
   body: string | null | undefined,
@@ -619,7 +620,7 @@ export function recordOf(
   if (typeof state.dry === "number") return { ...file, dry: state.dry };
   if ((state.streak ?? 0) > 0) return { ...file, dry: 0 };
   if (state.last?.outcome !== "quarantined-failed") return { ...file, dry: 0 };
-  return file;
+  return { ...file, dry: 1 };
 }
 
 /** The next page's address from GitHub's `Link` header (docs.github.com, "Using pagination"). */

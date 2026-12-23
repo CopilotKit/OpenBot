@@ -6,6 +6,8 @@ import {
   useState,
 } from "react";
 import { IconDots } from "@/components/icons";
+import { MetaLine } from "@/components/meta-line";
+import { PlaceLink } from "@/components/tasks-list/place-link";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -13,6 +15,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { statusFill } from "@/components/ui/status-tint";
+import type { EntryPlace } from "@/lib/tasks-list/place";
 import { cn } from "@/lib/utils";
 
 /**
@@ -43,6 +46,12 @@ export type SecondaryAction = {
  * `secondary` are the actions that matter least (Mark done, Open beside a task's answers). They are
  * buttons on the row while its line has room for them, and move into a "More actions" menu when it
  * does not, measured on the row as drawn.
+ *
+ * ONLY WHAT GOES SOMEWHERE LOOKS AS IF IT DOES. Given a `place` (lib/tasks-list/place.ts), the words
+ * are a link to it. Otherwise they are pressable only when a press shows something: what opens under
+ * the row (`more`), what `onSelect` opens, or words cut short at the row's width, measured as drawn.
+ * Found in dogfooding (18 Dec 2026): every title took a link's pointer and most went nowhere, since a
+ * press only unfolded words that were already whole.
  */
 export function BoardRow({
   icon,
@@ -58,6 +67,7 @@ export function BoardRow({
   wholeDetail = false,
   readDetail = false,
   onSelect,
+  place = null,
   actionsBeside = false,
   quiet = false,
   actionsOnHover = false,
@@ -69,7 +79,7 @@ export function BoardRow({
   waiting?: boolean;
   title: ReactNode;
   detail?: string | null;
-  /** Small pieces of where and when, joined with a dot. */
+  /** Small pieces of where and when, joined with a dot (MetaLine); a missing one is left out. */
   meta?: ReactNode[];
   /**
    * The row's answers. Given as a function, it is handed the folded secondary actions' menu items
@@ -95,6 +105,11 @@ export function BoardRow({
   /** A click on the text does this instead of opening the row in place. */
   onSelect?: () => void;
   /**
+   * Where the row's words open (lib/tasks-list/place.ts `entryPlace`): they are a link to it. Not with
+   * `onSelect` or `more`, which open in place.
+   */
+  place?: EntryPlace;
+  /**
    * The answers stay on the right of the words at every width, as in the Needs you sheet, where the
    * row is short (no detail) and a line of buttons under each row made the list twice as long.
    */
@@ -112,9 +127,23 @@ export function BoardRow({
 }) {
   const [opened, setOpened] = useState(false);
   const open = opened || openFromParent === true;
-  const opens = Boolean(onSelect || (detail && !wholeDetail) || more || title);
-  const shownMeta = meta.filter(Boolean);
+  const goes = onSelect || more ? null : place;
+  const { words, cut } = useCut(!goes && !onSelect && !more && !open);
+  // Pressing it shows something: what opens in place, or the rest of words cut short (and folds back).
+  const opens = Boolean(onSelect || more || cut || opened);
   const { content, actionLine, folded } = useFolding(secondary.length > 0);
+  // The words, measured where they are drawn whichever way they are pressed (`useCut`).
+  const text = (
+    <span className="block min-w-0" ref={words}>
+      <RowText
+        detail={detail}
+        open={open || wholeDetail || readDetail}
+        quiet={quiet}
+        title={title}
+        whole={wholeDetail}
+      />
+    </span>
+  );
   const hasActions = Boolean(actions) || secondary.length > 0;
   const menuItems = secondary.map((action) => (
     <Fragment key={action.key}>{action.menuItem}</Fragment>
@@ -144,41 +173,24 @@ export function BoardRow({
           {icon}
         </span>
         <div className="min-w-0 flex-1" data-slot="item-content" ref={content}>
-          {opens ? (
+          {goes ? (
+            <PlaceLink className="block w-full min-w-0 text-left" place={goes}>
+              {text}
+            </PlaceLink>
+          ) : opens ? (
             <button
               aria-expanded={open}
               className="block w-full min-w-0 cursor-pointer text-left"
               onClick={() => (onSelect ? onSelect() : setOpened(!opened))}
               type="button"
             >
-              <RowText
-                detail={detail}
-                open={open || wholeDetail || readDetail}
-                quiet={quiet}
-                title={title}
-                whole={wholeDetail}
-              />
+              {text}
             </button>
           ) : (
-            <RowText
-              detail={detail}
-              open={open || wholeDetail || readDetail}
-              quiet={quiet}
-              title={title}
-              whole={wholeDetail}
-            />
+            text
           )}
-          {shownMeta.length ? (
-            <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-muted-foreground text-xs">
-              {shownMeta.map((piece, index) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: the pieces are fixed per row.
-                <Fragment key={index}>
-                  {index > 0 ? <span aria-hidden>·</span> : null}
-                  {piece}
-                </Fragment>
-              ))}
-            </div>
-          ) : null}
+          {/* Joined by MetaLine, so a wrapped line never starts or ends with a "·". */}
+          <MetaLine className="mt-1 text-xs" parts={meta} />
         </div>
         {hasActions ? (
           <div
@@ -223,7 +235,10 @@ export function BoardRow({
           </div>
         ) : null}
       </div>
-      {open && more ? <div className="pl-10">{more}</div> : null}
+      {/* Lined up with the words: past the icon and its gap, which the sheet's quiet row draws smaller. */}
+      {open && more ? (
+        <div className={quiet ? "pl-8" : "pl-10"}>{more}</div>
+      ) : null}
     </div>
   );
 }
@@ -334,6 +349,35 @@ function useFolding(enabled: boolean) {
     };
   }, [enabled]);
   return { content, actionLine, folded };
+}
+
+/**
+ * Whether the row's words are cut short as drawn (a title or a detail clamped to its lines), so a
+ * press has the rest to show. Measured on the words as the browser lays them out, again whenever
+ * they change size; while `measuring` is off (the row open, or its words a link) the last answer
+ * stands. Where nothing is laid out (no ResizeObserver), nothing is cut.
+ */
+function useCut(measuring: boolean) {
+  const words = useRef<HTMLSpanElement>(null);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const shown = words.current;
+    if (!measuring || !shown || typeof ResizeObserver === "undefined") return;
+    const check = () =>
+      setCut(
+        [...shown.children].some(
+          (part) =>
+            part.scrollHeight > part.clientHeight + 1 ||
+            part.scrollWidth > part.clientWidth + 1,
+        ),
+      );
+    const sizes = new ResizeObserver(check);
+    sizes.observe(shown);
+    for (const part of shown.children) sizes.observe(part);
+    check();
+    return () => sizes.disconnect();
+  }, [measuring]);
+  return { words, cut };
 }
 
 function RowText({

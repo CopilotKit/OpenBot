@@ -239,7 +239,7 @@ function ConversationMove({ offer }: { offer: Offer }) {
     return (
       <SettingsReadCard
         caption={captionOf(
-          "It answers from here on with its own instructions, apps and memory.",
+          "It answers from here on with its own instructions, connectors and memory.",
           routines,
           true,
         )}
@@ -368,7 +368,7 @@ function ConversationMove({ offer }: { offer: Offer }) {
                   ? current
                     ? `You can move it once ${from.name} finishes this reply.`
                     : `You can move it once ${from.name} finishes its work there.`
-                  : "Only you can move it. The Bot you choose answers with its own instructions, apps and memory."}
+                  : "Only you can move it. The Bot you choose answers with its own instructions, connectors and memory."}
         </p>
       </div>
     </SettingsReadCard>

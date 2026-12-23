@@ -1,11 +1,23 @@
-import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
-import { IconPlus, IconSearch } from "@/components/icons";
-import { Button } from "@/components/ui/button";
+import { Link, useLocation } from "@tanstack/react-router";
+import { type ReactNode, useState } from "react";
+import { IconSearch } from "@/components/icons";
 import { InputGroupAddon } from "@/components/ui/input-group";
 import { SearchInput } from "@/components/ui/search-input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PluginsProvider } from "@/lib/plugins/provider-vocabulary";
+
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    appsSearch?: string;
+  }
+}
+
+export function useAppsSearch() {
+  const fromApps = useLocation({
+    select: (location) => location.state.appsSearch,
+  });
+  return useState(fromApps ?? "");
+}
 
 export function browseAppsLink(provider: PluginsProvider | null) {
   if (!provider)
@@ -21,27 +33,25 @@ export function browseAppsLink(provider: PluginsProvider | null) {
   };
 }
 
-/**
- * The Apps pages' tabs, Your apps and Browse apps, with Add custom MCP at the row's end when the
- * person may add one: beside the pages, as the way to an app neither of them lists. Where there are
- * no tabs to draw, the search row keeps it (`AppsToolbar`'s `mayAdd`).
- */
+/** The views within the Apps tab. */
 export function AppsNavigation({
   provider,
   browsing,
-  mayAdd = false,
+  count,
+  search,
 }: {
   provider: PluginsProvider | null;
   browsing?: boolean;
-  mayAdd?: boolean;
+  count?: number;
+  search?: string;
 }) {
   return (
     <nav
-      aria-label="App pages"
+      aria-label="Connector pages"
       className="flex items-center justify-between gap-2"
     >
       <Tabs value={browsing ? "browse" : "yours"}>
-        <TabsList variant="line">
+        <TabsList>
           <TabsTrigger
             nativeButton={false}
             render={
@@ -50,11 +60,12 @@ export function AppsNavigation({
                 aria-current={!browsing ? "page" : undefined}
                 to="/connections"
                 search={{}}
+                state={{ appsSearch: search }}
               />
             }
             value="yours"
           >
-            Your apps
+            Your connectors
           </TabsTrigger>
           <TabsTrigger
             data-testid="account-browse"
@@ -63,47 +74,39 @@ export function AppsNavigation({
               <Link
                 aria-current={browsing ? "page" : undefined}
                 {...browseAppsLink(provider)}
+                state={{ appsSearch: search }}
               />
             }
             value="browse"
           >
-            Browse apps
+            Browse connectors
           </TabsTrigger>
         </TabsList>
       </Tabs>
-      {mayAdd ? <AddCustomMcp /> : null}
+      {count !== undefined && (
+        <span className="text-muted-foreground text-xs tabular-nums">
+          {count} {count === 1 ? "connector" : "connectors"}
+        </span>
+      )}
     </nav>
-  );
-}
-
-/** The way to an MCP server OpenBot doesn't list: added by its address. */
-function AddCustomMcp() {
-  return (
-    <Button render={<Link to="/connections/new" />}>
-      <IconPlus />
-      Add custom MCP
-    </Button>
   );
 }
 
 /**
  * A list's search row, stuck to the top as the list scrolls under it, with a count of what it
- * shows and, beneath, any filters. The Apps pages draw it, and so does the Bots page's Templates
- * tab, so a library's search reads the same wherever it is.
+ * shows and any filters beneath it.
  */
 export function AppsToolbar({
   search,
   onSearch,
-  mayAdd,
   ref,
   count,
-  label = "Search apps",
-  placeholder = "Search apps",
+  label = "Search connectors",
+  placeholder = "Search connectors",
   children,
 }: {
   search: string;
   onSearch: (value: string) => void;
-  mayAdd: boolean;
   ref?: React.Ref<HTMLDivElement>;
   count?: string;
   /** What the search box is called to a screen reader. */
@@ -130,7 +133,6 @@ export function AppsToolbar({
             {count}
           </span>
         )}
-        {mayAdd && <AddCustomMcp />}
       </div>
       {children}
     </div>

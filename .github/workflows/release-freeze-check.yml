@@ -1,18 +1,27 @@
 name: Release freeze check
 
-# The check "release freeze" on every pull request into main (scripts/release-freeze.ts): it passes
-# while no release is in progress, and while one is, from its cut until it is Latest, only for that
-# release's own pull requests. Required by a ruleset on main with nobody on its bypass list, so not
-# even an admin merge gets past it. Release freeze (release-freeze.yml) runs it again on each open
-# pull request when the freeze goes on or off.
+# The check "release freeze" on every pull request into main or a release branch. Main is never
+# frozen, so on any other pull request it passes at once (scripts/release-freeze.ts). Its work is the
+# release PR's: that PR goes into its release/X.Y branch, and this check holds it until what it
+# publishes is there (below). Required by a ruleset on main with nobody on its bypass list.
 #
-# It reads the pull request's branch name and labels through the API, and runs only this script.
 # (A pull request's own workflows run from its branch, so one could change this file; holding that
 # too needs the check to come from a GitHub App instead, the follow-up to this.)
 on:
   pull_request:
-    branches: [main]
-    types: [opened, reopened, synchronize, labeled, unlabeled, ready_for_review, edited]
+    # The release PR goes into its release branch; `release/publish/*` are the release PRs' own
+    # branches, never a base.
+    branches: [main, "release/**", "!release/publish/**"]
+    types:
+      [
+        opened,
+        reopened,
+        synchronize,
+        labeled,
+        unlabeled,
+        ready_for_review,
+        edited,
+      ]
   # By hand, on a branch with its pull request's number. A ruleset never counts a dispatched run: a
   # bot's pull request gets this check by being opened with the CI App's token
   # (scripts/bot-prs.test.ts).
@@ -40,9 +49,9 @@ concurrency:
 # what it releases is published: the OpenBot server, computer and supervisor images at the tag
 # backend-images.env names, and their signed release files, exactly as Publish release reads them.
 # Merging it is the publish, and the publish stops without them. This check is required with nobody
-# on its bypass list, so the release PR cannot merge before them, by hand or by auto-merge, and
-# auto-merge merges it the moment they are there (docs/releasing.md). It waits up to 25 minutes;
-# past that it fails, and Release freeze's sweep runs it again once they are published.
+# on its bypass list on main; on a release branch, `bash scripts/release-cut.sh` merges the release
+# PR only once this check has passed on it (docs/releasing.md). It waits up to 25 minutes; past that
+# it fails, and Release freeze's sweep runs it again once they are published.
 # Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
 # `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
 defaults:
@@ -62,26 +71,55 @@ jobs:
       # The rule as it is on main now, never as the pull request's branch or merge ref has it: a fix
       # on main reaches every open pull request at its next run, a re-run included (a re-run replays
       # its event's commit, so a checkout of that commit would replay the old rule). Nothing of the
-      # pull request's is checked out; the release PR's pin is read as data below.
+      # pull request's is checked out; the release PR's pin is read as data below. This file is the
+      # pull request's, though, and main moves: a list of files written here would be the pull
+      # request's list for main's scripts, and a script on main that imports a new file would die
+      # on "Cannot find module" in every pull request behind it (as a check did on 17 Dec 2026).
+      # So the list comes from main too, from the same commit as the files:
+      # .github/fetched-by-other-repos.json (scripts/workflow-script-commit.test.ts).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &check-checkout
           ref: main
           persist-credentials: false
-          sparse-checkout: |
-            scripts/release-freeze.ts
-            scripts/release-images.ts
-            scripts/fetch-retry.ts
-            scripts/release-files.sh
-            scripts/pull-image.sh
-            scripts/retry.sh
-            scripts/gh.ts
-            scripts/gh.sh
-            docs/cosign.pub
+          sparse-checkout: .github/fetched-by-other-repos.json
           sparse-checkout-cone-mode: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
-          no-cache: true
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *check-checkout
+      # Added with git to the same checkout, so at the same commit. A sparse checkout is a partial
+      # clone: the files come from GitHub as they are added.
+      - name: The files main lists for the release freeze check
+        run: |
+          set -euo pipefail
+          files=$(jq -r '.fetches[] | select(.name == "release-freeze") | .files[]' .github/fetched-by-other-repos.json)
+          if [ -z "$files" ]; then
+            echo "::error::.github/fetched-by-other-repos.json on main lists no files for release-freeze."
+            exit 1
+          fi
+          for try in 1 2 3; do
+            if printf '%s\n' "$files" | git sparse-checkout add --stdin; then break; fi
+            if [ "$try" = 3 ]; then exit 1; fi
+            echo "::warning::Fetching main's files failed (try $try of 3); trying again."
+            sleep $((RANDOM % (try * 5) + 1))
+          done
+          echo "main $(git rev-parse HEAD): $(tr '\n' ' ' <<< "$files")"
+      - uses: $/.github/actions/setup-bun
       - name: Is this pull request part of a release in progress
         env:
           GH_TOKEN: ${{ github.token }}

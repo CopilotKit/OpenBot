@@ -63,6 +63,13 @@ export type DeploymentCapabilities = {
    */
   usagePixel?: boolean;
   /**
+   * The features this OpenBot doesn't have set up where it runs, and who sets them up: `openbot` on
+   * OpenBot Cloud, where nobody in an organization can, `admin` elsewhere. Read through the one rule
+   * for every gate (`lib/feature-gates`). Absent from a server older than it: each gate then reads
+   * its feature where it did before.
+   */
+  notSetUp?: { features: string[]; setUpBy: "admin" | "openbot" };
+  /**
    * Whether this is somebody trying OpenBot on their own machine rather than an organization's
    * deployment: single-user mode on the server, which only a local, unreachable install can be in.
    */
@@ -96,6 +103,12 @@ export type DeploymentCapabilities = {
    * Proactivity tab offers no Wakes when.
    */
   eventWakeUps?: boolean;
+  /**
+   * Whether something a Bot found opens on a page of its own, where the person's first reply starts
+   * its conversation (workOnCheckInItem's `reply`). Absent from a server older than it, and false
+   * where Work on it makes tasks: an item then opens where it did before.
+   */
+  itemConversations?: boolean;
   /**
    * Whether the audit trail's list and export take `search`, so the Activity page's search box asks
    * the server over the whole trail and Export CSV holds what the table shows. Absent from a server
@@ -198,6 +211,12 @@ export type DeploymentCapabilities = {
    */
   runHistoryByReference?: boolean;
   /**
+   * Whether a new conversation's first run may go with the request that makes it (createConversation's
+   * `run`), so the Bot starts answering without a second round trip (`lib/channels/first-run.ts`).
+   * False from a server that doesn't say, which refuses `run`: the screen posts the first run itself.
+   */
+  firstRunInCreate?: boolean;
+  /**
    * Whether this OpenBot keeps the Windows computers it makes for people (`listWindowsComputers`),
    * even while it can't make one right now. False from a server that doesn't say, where those
    * operations answer 404: a screen shows nothing about them and doesn't ask.
@@ -216,6 +235,12 @@ export type DeploymentCapabilities = {
    * report, so a newer app never asks an older server for one.
    */
   tokenUsage?: boolean;
+  /**
+   * Whether an organization's admins can write instructions every Bot in it follows
+   * (`getOrganizationInstructions`): Admin's screen for them, and the person's own instructions
+   * showing them, are drawn only then. False from a server that doesn't say, which answers 404.
+   */
+  organizationInstructions?: boolean;
   /**
    * Whether a person can report a bug, which goes to CopilotKit. False only where whoever runs this
    * OpenBot switched bug reporting off: then no screen offers Report a bug. A server that doesn't
@@ -429,6 +454,8 @@ export const deploymentKeys = {
   attachmentLimits: () => ["deployment", "attachment-limits"] as const,
   sharedConversations: (organizationId: string | undefined) =>
     ["deployment", "shared-conversations", organizationId ?? null] as const,
+  botAdmin: (organizationId: string | undefined) =>
+    ["deployment", "bot-admin", organizationId ?? null] as const,
   desktopSignIns: () => ["deployment", "desktop-sign-ins"] as const,
   servedPage: () => ["deployment", "served-page"] as const,
   compatibility: (app: CompatibleApp) =>
@@ -533,6 +560,29 @@ export function sharedConversationsQueryOptions() {
  */
 export function useSharedConversations(): boolean {
   return useQuery(sharedConversationsQueryOptions()).data === true;
+}
+
+/**
+ * Whether the server offers Bot Admin to the person signed in (`botAdmin` on getDeployment): roles
+ * on a Bot, its Sharing tab and the Bot access API. Its own read for the reason shared conversations
+ * have one: it is the organization's, offered to named organizations only, and can be switched off
+ * while the tab stays open. Absent is no.
+ */
+export function botAdminQueryOptions() {
+  const organization = currentOrganizationId();
+  return queryOptions({
+    queryKey: deploymentKeys.botAdmin(organization),
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    enabled: organization !== undefined,
+    queryFn: async ({ signal }): Promise<boolean> =>
+      (
+        await readDeployment({
+          signal,
+          fallback: "Couldn't load what OpenBot offers you.",
+        })
+      ).botAdmin === true,
+  });
 }
 
 /**
@@ -654,6 +704,25 @@ function webOriginOf(address: unknown): string | undefined {
   }
 }
 
+/**
+ * The server's `notSetUp`, read tolerantly: ids kept as strings (an id this app doesn't know is a
+ * feature it doesn't offer), and anything but `openbot` read as `admin`. Left out where the server
+ * doesn't say, so every gate reads its feature where it did before.
+ */
+function notSetUpOf(
+  value: Deployment["notSetUp"],
+): Pick<DeploymentCapabilities, "notSetUp"> {
+  if (!value || !Array.isArray(value.features)) return {};
+  return {
+    notSetUp: {
+      features: value.features.filter(
+        (feature): feature is string => typeof feature === "string",
+      ),
+      setUpBy: value.setUpBy === "openbot" ? "openbot" : "admin",
+    },
+  };
+}
+
 /** The artifacts host's and the web app's origins, where the server names them. */
 function originsOf(body: Pick<Deployment, "artifactsUrl" | "appUrl">): {
   artifactsOrigin?: string;
@@ -701,6 +770,7 @@ export function deploymentCapabilitiesQueryOptions() {
         selfHostBanner: body.selfHostBanner === true,
         openbotUpdates: body.openbotUpdates === true,
         usagePixel: body.usagePixel === true,
+        ...notSetUpOf(body.notSetUp),
         localEvaluation: body.localEvaluation === true,
         edition: body.edition === "personal" ? "personal" : "team",
         transcription: body.transcription === true,
@@ -721,15 +791,18 @@ export function deploymentCapabilitiesQueryOptions() {
         runHistoryByReference:
           body.runPartsByReference === true &&
           body.runHistoryByReference === true,
+        firstRunInCreate: body.firstRunInCreate === true,
         managedWindowsComputers: body.managedWindowsComputers === true,
         windowsComputerSelfService: body.windowsComputerSelfService === true,
         windowConnections: body.windowConnections === true,
         hostTokenApps: body.hostTokenApps === true,
         midTurnMessages: body.midTurnMessages === true,
         eventWakeUps: body.eventWakeUps === true,
+        itemConversations: body.itemConversations === true,
         auditSearch: body.auditSearch === true,
         auditFacets: body.auditFacets === true,
         tokenUsage: body.tokenUsage === true,
+        organizationInstructions: body.organizationInstructions === true,
         // Like botComputers: a server that doesn't say takes reports.
         bugReports: body.bugReports !== false,
         conversationBotChange: body.conversationBotChange === true,
@@ -933,6 +1006,15 @@ export function useMidTurnMessages(): boolean {
 export function useEventWakeUps(): boolean {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   return capabilities.data?.eventWakeUps === true;
+}
+
+/**
+ * Whether something a Bot found opens on its own page here: true only once the server has said so,
+ * so an older server is never sent a reply it doesn't take.
+ */
+export function useItemConversations(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.itemConversations === true;
 }
 
 /** {@link offersMemory} for a route guard, which has the query client and no component. */

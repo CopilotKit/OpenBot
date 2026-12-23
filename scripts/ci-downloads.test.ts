@@ -38,6 +38,7 @@ import {
 } from "bun:test";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -122,7 +123,8 @@ export const ACTIONS: Record<string, string> = {
     "@actions/tool-cache downloadTool: 3 tries (tool-cache.ts maxAttempts)",
   "actions/setup-python":
     "@actions/tool-cache downloadTool: 3 tries (tool-cache.ts maxAttempts)",
-  "actions/github-script": "downloads nothing",
+  "actions/github-script":
+    "downloads nothing, and may not call GitHub's API (githubScriptProblems): its client tries nothing again",
   "oven-sh/setup-bun":
     "@actions/tool-cache downloadTool: 3 tries (src/action.ts)",
   "azure/login": "downloads nothing (signs in to Azure)",
@@ -165,6 +167,7 @@ const REFUSED: Record<string, string> = {
  *   workflow): gh refuses to run in Actions without one, and an unauthenticated call has the
  *   smallest rate limit;
  * - a curl to GitHub's API sends a token (an Authorization header);
+ * - an actions/github-script step calls no API (githubScriptProblems, below);
  * - zizmor runs through scripts/zizmor.sh, or with its online audits off.
  */
 const GH_API = String.raw`gh (api|pr|issue|run|workflow|search|cache|variable|secret|label|repo|release|attestation|gist|ruleset|project)\b`;
@@ -231,6 +234,119 @@ function tokenProblems(path: string, text: string): string[] {
   return found;
 }
 
+/**
+ * actions/github-script's client (`github`, or one from `getOctokit`) tries no request again unless
+ * a step sets `retries`, and then through @octokit/plugin-retry: a fixed 1, 4, 9 s with no jitter,
+ * no wait for `retry-after`, and never a 403, so a secondary rate limit fails at once
+ * (https://github.com/actions/github-script, @octokit/plugin-retry 8.1.1, read 17 Dec 2026). On
+ * 17 Dec 2026 Publish release's classify (run 50128164068) died on one connect timeout in such a
+ * step. So no github-script step calls GitHub's API: it runs as a step through scripts/gh.sh, or a
+ * script on scripts/fetch-retry.ts. A file of this repository a step requires is read as a call
+ * too, since what it does with `github` can't be seen from here. A github-script step may still do
+ * what needs no request (ci.yml copies the runner's ACTIONS_* values into the job's environment,
+ * and a step may require node's own modules).
+ */
+const GITHUB_SCRIPT_CALL =
+  /\bgithub\s*\.\s*(rest|request|graphql|paginate|hook)\b|\bgetOctokit\b|\boctokit\b|(^|[^.\w])fetch\(|\brequire\(\s*["'`]\.\.?\//i;
+
+function githubScriptProblems(path: string, text: string): string[] {
+  if (!/^\.github\/.+\.ya?ml$/.test(path)) return [];
+  let parsed: { jobs?: Record<string, Job>; runs?: { steps?: Step[] } };
+  try {
+    parsed = Bun.YAML.parse(text) as typeof parsed;
+  } catch {
+    return [];
+  }
+  if (!parsed || typeof parsed !== "object") return [];
+  type ScriptStep = Step & { uses?: unknown; with?: Record<string, unknown> };
+  const steps: ScriptStep[] = [
+    ...Object.values(parsed.jobs ?? {}).flatMap((job) => job?.steps ?? []),
+    ...(parsed.runs?.steps ?? []),
+  ];
+  return steps
+    .filter(
+      (step) =>
+        typeof step?.uses === "string" &&
+        step.uses.startsWith("actions/github-script@") &&
+        GITHUB_SCRIPT_CALL.test(String(step.with?.script ?? "")),
+    )
+    .map(
+      (step) =>
+        `${path}: github-script step "${String(step.name ?? step.uses)}" calls GitHub's API with a client that tries nothing again; call it from a step through scripts/gh.sh, or a script on scripts/fetch-retry.ts`,
+    );
+}
+
+/**
+ * EVERY GITHUB API CALL GOES THROUGH ONE OF THE TWO RETRIES: scripts/gh.sh (GH in scripts/gh.ts)
+ * for `gh`, scripts/fetch-retry.ts for HTTP. On 17 Dec 2026 a Guards sweep that shares these rules
+ * died on "gh api graphql failed: unexpected end of JSON input": GitHub cut a GraphQL answer short,
+ * and the sweep's own loop around gh.sh tried only a 5xx or a timeout. The rules above
+ * let a gh call pass on a `# retried:` or `# not a download:` line, or a generic `retry`, none of
+ * which knows a rate limit's wait or an answer cut short; and they read only CI's own folders. So,
+ * in every workflow, action and script outside the product's sources (tests and their fakes
+ * excepted), with no mark excusing it:
+ * - a gh call to the API runs through scripts/gh.sh, never `gh` itself (not as a fallback either);
+ * - no curl, wget or PowerShell request goes to api.github.com: `bash scripts/gh.sh api` instead;
+ * - no fetch() goes to api.github.com: fetchWithRetry;
+ * - no Octokit client outside github-script (whose steps githubScriptProblems holds to no call).
+ * The only gh calls written out by hand are the marked copies of gh.sh, where it can't run (a job
+ * with no checkout, the Windows signing runner), each held to its words below.
+ */
+const API_SCANNED =
+  /^(\.github\/|scripts\/|desktop\/scripts\/|server\/scripts\/|e2e\/|tests\/|[^/]+$).*\.(sh|[cm]?[jt]s|ya?ml|ps1)$/;
+const API_NOT_SCANNED =
+  /\.test\.[cm]?[jt]s$|(^|\/)fixtures?\/|\.fixtures?\b|fakes?\.ts$|(^|\/)fake-|stand-in|(^|\/)node_modules\//;
+const GH_COPY = "scripts/ci-downloads.test.ts holds this copy to its words";
+const GH_SHELL_CALL = new RegExp(String.raw`(^|[\s"'\`(|;&$/[])${GH_API}`);
+const GH_TS_CALL =
+  /(^|[[(,\s])["'`]gh["'`]\s*(,|\])(?!\s*["'`]auth["'`])|\$`gh\s/;
+const VIA_GH_SH = /gh\.sh\b|\$\{?GH_SH\b|\.\.\.GH\b/;
+const GITHUB_API =
+  /api\.github\.com|\$\{?GITHUB_API_URL\b|env\.GITHUB_API_URL\b/;
+
+export function githubApiProblems(path: string, text: string): string[] {
+  if (text.includes(GH_COPY)) return [];
+  const found: string[] = [];
+  const isScript = /\.[cm]?[jt]s$/.test(path);
+  for (const { text: line, at } of commands(text)) {
+    if (comment(line)) continue;
+    const where = `${path}:${at}`;
+    if (PERSON_RUN.test(where)) continue;
+    const gh = isScript ? GH_TS_CALL.test(line) : GH_SHELL_CALL.test(line);
+    if (
+      gh &&
+      !VIA_GH_SH.test(line) &&
+      !/\bgh release (download|list)\b/.test(line)
+    )
+      found.push(
+        `${where}: a GitHub API call that goes around scripts/gh.sh (GH in scripts/gh.ts), the one retry that rides out a 5xx, a cut-short answer and a rate limit`,
+      );
+    if (
+      GITHUB_API.test(line) &&
+      /(^|[\s"'`(|;&$])(curl|wget)\s|Invoke-(WebRequest|RestMethod)\b/.test(
+        line,
+      )
+    )
+      found.push(
+        `${where}: a request to GitHub's API by hand; call it through scripts/gh.sh api`,
+      );
+    if (isScript && GITHUB_API.test(line) && /(^|[^.\w])fetch\(/.test(line))
+      found.push(
+        `${where}: a fetch() of GitHub's API; use fetchWithRetry (scripts/fetch-retry.ts)`,
+      );
+    if (
+      !/\.ya?ml$/.test(path) &&
+      /\bnew Octokit\b|\bgetOctokit\(|["']@octokit\/(rest|core|request|graphql)["']/.test(
+        line,
+      )
+    )
+      found.push(
+        `${where}: an Octokit client; call GitHub through scripts/gh.sh or fetchWithRetry`,
+      );
+  }
+  return found;
+}
+
 /** Rules that need the whole file: k3d pulls its own helper images unless the file did first. */
 function fileProblems(path: string, text: string): string[] {
   const found: string[] = [];
@@ -260,7 +376,33 @@ function fileProblems(path: string, text: string): string[] {
 /** A TypeScript argument list read as the command it runs: `["git", "fetch"` as `git fetch`. */
 const asCommand = (line: string) => line.replace(/["'`],\s*["'`]/g, " ");
 
-function fetchProblems(where: string, raw: string, before: string): string[] {
+/**
+ * A git call written one argument to a line, as a formatter leaves a long one: `git(\n  root,\n
+ * "fetch",` or `["bash", retry, "git",\n  "fetch",`. Line by line, the `"fetch",` line looks like
+ * nothing, and support-window.ts's tag fetch went past this guard that way until it turned main red
+ * on 18 Dec 2026 with one try. The call starts on the nearest line above that names git; it is
+ * retried when scripts/retry.sh (or a `retried:` mark) is there or just before.
+ */
+function splitGitFetch(
+  raw: string,
+  lead: string,
+): "retried" | "unretried" | undefined {
+  if (!/^\s*["'](fetch|clone|ls-remote)["'],?\s*$/.test(raw)) return undefined;
+  const lines = lead.split("\n");
+  let start = lines.length - 1;
+  while (start >= 0 && !/["']git["']|\bgit\(/.test(lines[start] as string))
+    start--;
+  if (start < 0) return undefined;
+  const call = lines.slice(Math.max(0, start - 2)).join("\n");
+  return RETRIED.test(call) || RETRY_MARK.test(call) ? "retried" : "unretried";
+}
+
+function fetchProblems(
+  where: string,
+  raw: string,
+  before: string,
+  lead = before,
+): string[] {
   const found: string[] = [];
   const line = asCommand(raw);
   const start = String.raw`(^|[\s"'\`(\[|;&$])`;
@@ -310,12 +452,17 @@ function fetchProblems(where: string, raw: string, before: string): string[] {
   )
     found.push(`${where}: a chart fetched without scripts/retry.sh`);
   if (
-    !retried &&
-    at(
-      String.raw`git( -C \S+)?( -c \S+)* (fetch|clone|ls-remote|pull|submodule update)\b`,
-    )
+    (!retried &&
+      (at(
+        String.raw`git( -C \S+)?( -c \S+)* (fetch|clone|ls-remote|pull|submodule update)\b`,
+      ) ||
+        // A script's own git helper, its arguments on one line: `git(["fetch", ...])`.
+        /\bgit\(\s*\[?\s*["'](fetch|clone|ls-remote|pull)\b/.test(raw))) ||
+    splitGitFetch(raw, lead) === "unretried"
   )
-    found.push(`${where}: a git fetch without scripts/retry.sh`);
+    found.push(
+      `${where}: a git fetch without scripts/retry.sh (fetchRefs in scripts/git-file.ts, for a script's tags and commits)`,
+    );
   if (
     !retried &&
     at(
@@ -377,7 +524,8 @@ function tracked(): string[] {
   return listed.stdout.toString().split("\n").filter(Boolean);
 }
 
-type Line = { text: string; at: number; before: string };
+/** `lead`: the lines above, up to 8, for a call written one argument to a line (splitGitFetch). */
+type Line = { text: string; at: number; before: string; lead: string };
 
 /** The file's commands, a line continued with a trailing backslash joined to the next. */
 function commands(text: string): Line[] {
@@ -389,7 +537,8 @@ function commands(text: string): Line[] {
     let line = raw[i] as string;
     while (/\\\s*$/.test(line) && i + 1 < raw.length)
       line = `${line.replace(/\\\s*$/, " ")}${raw[++i]}`;
-    out.push({ text: line, at, before });
+    const lead = raw.slice(Math.max(0, at - 9), at - 1).join("\n");
+    out.push({ text: line, at, before, lead });
   }
   return out;
 }
@@ -399,7 +548,7 @@ const comment = (line: string) => /^\s*(#|\/\/|\*|\/\*)/.test(line);
 export function problems(path: string, text: string): string[] {
   const found: string[] = [];
   const isTs = path.endsWith(".ts");
-  for (const { text: line, at, before } of commands(text)) {
+  for (const { text: line, at, before, lead } of commands(text)) {
     if (comment(line)) continue;
     const where = `${path}:${at}`;
     const marked = MARK.test(before) || MARK.test(line);
@@ -409,7 +558,7 @@ export function problems(path: string, text: string): string[] {
       );
     if (marked) continue;
     if (!PERSON_RUN.test(where))
-      found.push(...fetchProblems(where, line, before));
+      found.push(...fetchProblems(where, line, before, lead));
     for (const match of line.matchAll(/(^|[\s"'`(|;&$])curl\s[^|;]*/g)) {
       const command = match[0];
       if (LOCAL.test(command)) continue;
@@ -444,7 +593,12 @@ export function problems(path: string, text: string): string[] {
         `${where}: a bare fetch(); use fetchWithRetry (scripts/fetch-retry.ts)`,
       );
   }
-  return [...found, ...fileProblems(path, text), ...tokenProblems(path, text)];
+  return [
+    ...found,
+    ...fileProblems(path, text),
+    ...tokenProblems(path, text),
+    ...githubScriptProblems(path, text),
+  ];
 }
 
 describe("a release's file, read from git (scripts/git-file.ts)", () => {
@@ -514,6 +668,80 @@ describe("a release's file, read from git (scripts/git-file.ts)", () => {
 
   test("a tag that is nowhere fails after its tries, saying so", () => {
     expect(() => fetchRefs(["v9"], gitIn(shallow), noWait)).toThrow(/No v9/);
+  });
+
+  test("a connection github.com drops is tried again, as the support window's tag fetch now is (main, 18 Dec 2026)", () => {
+    // The real fetch, through a stand-in for the far end that drops the first connection the way
+    // "The 12-month support window holds" saw it (SSL connection timeout), then serves.
+    const count = join(shallow, "..", `${shallow.split("/").pop()}-count`);
+    const wrapper = join(
+      shallow,
+      "..",
+      `${shallow.split("/").pop()}-upload-pack.sh`,
+    );
+    writeFileSync(
+      wrapper,
+      `#!/bin/sh
+n=$(( $(cat "${count}" 2>/dev/null || echo 0) + 1 ))
+echo "$n" > "${count}"
+if [ "$n" -eq 1 ]; then
+  echo "fatal: unable to access 'https://github.com/': SSL connection timeout" >&2
+  exit 128
+fi
+exec git-upload-pack "$@"
+`,
+      { mode: 0o755 },
+    );
+    run(shallow, "config", "remote.origin.uploadpack", wrapper);
+    const git = gitIn(shallow);
+    // One try, as support-window.ts had it: the dropped connection fails the job.
+    expect(
+      git([
+        "fetch",
+        "--no-tags",
+        "--depth=1",
+        "origin",
+        "+refs/tags/v1:refs/tags/v1",
+      ]).exitCode,
+    ).not.toBe(0);
+    rmSync(count, { force: true });
+    // fetchRefs, as it has it now: the second try reads the release's spec.
+    fetchRefs(["refs/tags/v1"], git, noWait);
+    expect(readFileSync(count, "utf8").trim()).toBe("2");
+    expect(fileAt("v1", "api/openapi.yaml", git)).toBe("openapi: 3.1.0 # v1\n");
+  });
+
+  test("a connection that stalls is stopped and tried again, not waited out (main's API spec, 19 Dec 2026)", () => {
+    // One try stalled for curl's 300 s and the step was cancelled before a second. Here the far end
+    // answers nothing on the first connection: the try is stopped at its limit and the next reads it.
+    const count = join(
+      shallow,
+      "..",
+      `${shallow.split("/").pop()}-stall-count`,
+    );
+    const wrapper = join(
+      shallow,
+      "..",
+      `${shallow.split("/").pop()}-stall-upload-pack.sh`,
+    );
+    writeFileSync(
+      wrapper,
+      `#!/bin/sh
+n=$(( $(cat "${count}" 2>/dev/null || echo 0) + 1 ))
+echo "$n" > "${count}"
+if [ "$n" -eq 1 ]; then
+  exec sleep 30
+fi
+exec git-upload-pack "$@"
+`,
+      { mode: 0o755 },
+    );
+    run(shallow, "config", "remote.origin.uploadpack", wrapper);
+    const git = gitIn(shallow);
+    // Without a limit this test would wait out the stall and fail on its own time limit.
+    fetchRefs(["refs/tags/v1"], git, noWait, Math.random, 2);
+    expect(readFileSync(count, "utf8").trim()).toBe("2");
+    expect(fileAt("v1", "api/openapi.yaml", git)).toBe("openapi: 3.1.0 # v1\n");
   });
 });
 
@@ -609,7 +837,8 @@ esac`,
     } finally {
       server.stop(true);
     }
-    // A port nothing listens on refuses every connection: five tries, then the error.
+    // A port nothing listens on refuses every connection: five tries, each said, then the error
+    // itself (scripts/release-classify.test.ts holds the rest of the policy to GitHub's answers).
     const closed = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -618,20 +847,23 @@ esac`,
     const port = closed.port;
     closed.stop(true);
     let tries = 0;
+    const said: string[] = [];
     await expect(
       fetchWithRetry(
         `http://127.0.0.1:${port}/`,
         {},
         {
           wait: noWait,
+          log: (line) => said.push(line),
           fetcher: (input, init) => {
             tries++;
             return fetch(input, init);
           },
         },
       ),
-    ).rejects.toThrow(/5 times in a row/);
+    ).rejects.toThrow();
     expect(tries).toBe(5);
+    expect(said.at(-1)).toContain("5 times in a row");
   });
 });
 
@@ -739,6 +971,11 @@ ${before.replace("docker run --rm", "docker run --rm --pull=never")}`;
       "crane pull ghcr.io/x/y:1 y.tar",
       "apt-get -o Acquire::Retries=0 install -y jq",
       '  run(["git", "fetch", "origin", sha]);',
+      // support-window.ts's tag fetch through its own git helper, one argument to a line (main, 18
+      // Dec 2026, "The 12-month support window holds": SSL connection timeout, one try).
+      '    git(\n      "fetch",',
+      'const done = Bun.spawnSync([\n  "git",\n  "-C",\n  dir,\n  "clone",',
+      '    git(["fetch", "--quiet", "--depth=100", "origin", "main"]);',
       '    : exec(["docker", "pull", "--quiet", imageOf(harness, tag)]);',
       "      - uses: some-org/some-action@0123456789abcdef0123456789abcdef01234567 # v1",
     ];
@@ -754,6 +991,10 @@ ${before.replace("docker run --rm", "docker run --rm --pull=never")}`;
       'bash scripts/retry.sh helm pull oci://ghcr.io/x/charts/y --version "$v" -d "$dir"',
       'helm install x "$dir/y-1.tgz"',
       "bash scripts/retry.sh git fetch --tags --quiet origin",
+      "fetchRefs([tag], gitIn(root));",
+      'run([\n  "bash",\n  join(import.meta.dir, "retry.sh"),\n  "git",\n  "fetch",',
+      // A list of names, not a git call.
+      'export const KINDS = [\n  "fetch",\n  "sleep",',
       "bash scripts/retry.sh brew install minisign",
       "# retried: three tries over two registries, this loop\ndocker pull -q x",
       "apt-get install -y jq",
@@ -852,6 +1093,150 @@ ${env}        run: bash scripts/gh.sh api repos/x/y
         workflow(`        env:\n          GH_TOKEN: \${{ github.token }}\n`),
       ),
     ).toEqual([]);
+  });
+
+  test("the rule catches a github-script step that calls GitHub's API: Publish release's classify, and its kin", () => {
+    const step = (script: string, name = "Decide") => `name: x
+on: push
+jobs:
+  metadata:
+    runs-on: depot-ubuntu-24.04-4
+    steps:
+      - id: release
+        name: ${name}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+${script
+  .split("\n")
+  .map((line) => `            ${line}`)
+  .join("\n")}
+`;
+    // publish-release.yml's classify as it was on main when run 50128164068 died in it.
+    const classify = `const { owner, repo } = context.repo;
+const { data: pulls } =
+  await github.rest.repos.listPullRequestsAssociatedWithCommit({
+    owner, repo, commit_sha: context.sha,
+  });`;
+    expect(
+      problems(".github/workflows/publish-release.yml", step(classify)),
+    ).toEqual([
+      `.github/workflows/publish-release.yml: github-script step "Decide" calls GitHub's API with a client that tries nothing again; call it from a step through scripts/gh.sh, or a script on scripts/fetch-retry.ts`,
+    ]);
+    for (const script of [
+      'const { data: pulls } = await github.rest.pulls.list({ owner, repo, state: "open" });',
+      "await github.request('GET /repos/{owner}/{repo}', context.repo);",
+      "const all = await github.paginate(github.rest.issues.listLabelsForRepo, context.repo);",
+      'await github.graphql("query { viewer { login } }");',
+      "const gh = getOctokit(process.env.TOKEN);",
+      "const r = await fetch('https://api.github.com/repos/x/y');",
+      "const run = require('./scripts/ask-github.js');",
+    ])
+      expect(
+        problems(".github/actions/x/action.yml", step(script)),
+      ).toHaveLength(1);
+    // ci.yml's step copies the runner's values into the job's environment: no request.
+    const exports = `for (const [name, value] of Object.entries(process.env)) {
+  if (!name.startsWith("ACTIONS_") || !value) continue;
+  if (name.endsWith("_TOKEN")) core.setSecret(value);
+  core.exportVariable(name, value);
+}`;
+    expect(problems(".github/workflows/ci.yml", step(exports))).toEqual([]);
+    // Node's own modules ask nothing of GitHub.
+    const local = `const fs = require("node:fs");
+fs.writeFileSync(process.env.RUNNER_TEMP + "/x.env", "x=1\\n");`;
+    expect(problems(".github/workflows/ci.yml", step(local))).toEqual([]);
+  });
+
+  test("every GitHub API call goes through scripts/gh.sh or fetchWithRetry, with no mark excusing one", () => {
+    const found = files
+      .filter((path) => API_SCANNED.test(path) && !API_NOT_SCANNED.test(path))
+      .filter((path) => existsSync(join(ROOT, path)))
+      .flatMap((path) =>
+        githubApiProblems(path, readFileSync(join(ROOT, path), "utf8")),
+      );
+    expect(found).toEqual([]);
+  });
+
+  test("the GitHub API rule catches the calls that went around the retries on main, 17 Dec 2026, and their kin", () => {
+    const red: [string, string][] = [
+      // scripts/guards-on-tip.ts, the gh it fell back to.
+      ["scripts/guards-on-tip.ts", '  : ["gh"];'],
+      // .github/workflows/internal-build.yml: a generic retry around a bare gh, excused by a mark.
+      // (It listed the run's artifacts; the path is $LIST here, since scripts/ci-diagnostic-steps.test.ts
+      // reads this file for workflows that name it, and would take the path for theirs.)
+      [
+        ".github/workflows/internal-build.yml",
+        `          # retried: scripts/ci-diagnostic.sh's --tries 5
+          bash scripts/ci-diagnostic.sh --tries 5 --within 60 "Installer links" -- \\
+            bash -c 'gh api "$LIST" --paginate \\
+              > "$RUNNER_TEMP/installers.tsv"'`,
+      ],
+      // gh in a loop of its own, excused by a mark.
+      [
+        "scripts/x.ts",
+        `    // retried: this loop, a 5xx three times and a rate limit waited out within its budget.
+    const result = Bun.spawnSync(["gh", "api", path], {`,
+      ],
+      // A live check's own fetch of GitHub's API.
+      [
+        "scripts/x.ts",
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: a line of TypeScript, as the rule reads it.
+        "  const response = await fetch(`https://api.github.com${path}`, {",
+      ],
+      [
+        "scripts/x.sh",
+        'curl -fsSL --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/advisories"',
+      ],
+      [
+        "scripts/x.sh",
+        'retry gh api "repos/$REPOSITORY/actions/runs" --jq .total_count',
+      ],
+      ["scripts/x.ts", 'import { Octokit } from "@octokit/rest";'],
+      [
+        "scripts/x.ps1",
+        'Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases"',
+      ],
+    ];
+    for (const [path, text] of red)
+      expect([text, githubApiProblems(path, text).length]).toEqual([text, 1]);
+    const fine: [string, string][] = [
+      [
+        "scripts/x.ts",
+        '  const result = Bun.spawnSync([...GH, "api", path], {',
+      ],
+      [
+        "scripts/x.ts",
+        '  Bun.spawnSync(["gh", "auth", "token"]).stdout.toString().trim();',
+      ],
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a line of TypeScript, as the rule reads it.
+      ["scripts/x.ts", "throw new Error(`gh api ${path} failed`);"],
+      [
+        "scripts/x.ts",
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: a line of TypeScript, as the rule reads it.
+        "const response = await fetchWithRetry(`${api}/repos/${repo}/pulls`);",
+      ],
+      [
+        "scripts/x.ts",
+        'const api = process.env.GITHUB_API_URL ?? "https://api.github.com";',
+      ],
+      [
+        "scripts/x.sh",
+        'bash scripts/gh.sh api "repos/$GITHUB_REPOSITORY/actions/runs" --paginate',
+      ],
+      [
+        "scripts/x.sh",
+        'bash scripts/retry.sh gh release download "$tag" --dir d',
+      ],
+      // A copy of gh.sh's loop where gh.sh can't run, held to its words by the test below.
+      [
+        ".github/workflows/stop-run.yml",
+        `# scripts/ci-downloads.test.ts holds this copy to its words
+info=$(retry gh api "repos/$REPOSITORY/actions/runs/$RUN_ID")`,
+      ],
+    ];
+    for (const [path, text] of fine)
+      expect([text, githubApiProblems(path, text)]).toEqual([text, []]);
   });
 
   test("every copy of scripts/gh.sh's words for a blip is the script's own", () => {
@@ -1059,4 +1444,308 @@ echo '{"ok":true}'`,
       expect(missing.stderr.toString()).toContain("HTTP 404");
       expect(calls()).toHaveLength(4);
     }));
+});
+
+/**
+ * A checkout actions/checkout cannot retry by itself is tried once more.
+ *
+ * actions/checkout v7.0.1 retries its fetch (3 tries, 10 to 20 s apart) and nothing else: its
+ * `git checkout` and `git submodule update` run once (src/git-command-manager.ts; its own fix,
+ * actions/checkout#2392, is unreleased). A partial clone (`sparse-checkout`, or a `filter`) fetches
+ * its files inside that `git checkout`, in one more connection to github.com; on 18 Dec 2026 that
+ * connection stalled for curl's 300 s and failed "watched workflows" on a pull request (#4330,
+ * "SSL connection timeout", "could not fetch <sha> from promisor remote"). A submodule's fetch is the
+ * same single try, and a step limit shorter than one stall stops even the retried fetch before its
+ * retry. So each such checkout is followed by the same checkout again, run only when the first
+ * failed, as GitLab (GET_SOURCES_ATTEMPTS) and Buildkite (the agent's checkout retries) try a whole
+ * source step again. Between the two, a step clears the first try's `.git`: a try cut off mid-fetch
+ * can leave a half-made repository, which actions/checkout would reuse (on 19 Dec 2026 a second try
+ * stopped at once on "Unable to find current revision in submodule path"); with no `.git` it empties
+ * the folder and starts clean, as Buildkite's agent wipes a failed checkout before it tries again. A
+ * first try that runs after a failure needs a status function in what follows it, or the failed job
+ * skips them.
+ */
+type CheckoutStep = {
+  id?: string;
+  name?: string;
+  if?: string;
+  uses?: string;
+  run?: string;
+  env?: Record<string, string>;
+  with?: Record<string, unknown>;
+  "continue-on-error"?: unknown;
+  "timeout-minutes"?: unknown;
+};
+const isCheckout = (step: CheckoutStep | undefined) =>
+  typeof step?.uses === "string" && step.uses.startsWith("actions/checkout@");
+const afterFailure = (step: CheckoutStep | undefined) =>
+  /\b(failure|always|cancelled)\(\)/.test(String(step?.if ?? ""));
+const afterFirst = (step: CheckoutStep | undefined, id: string | undefined) =>
+  id !== undefined &&
+  [
+    `steps.${id}.outcome == 'failure'`,
+    `always() && steps.${id}.outcome == 'failure'`,
+  ].includes(String(step?.if ?? "").trim());
+// The folder comes from `${{ github.workspace }}`, which only the runner fills in, never from
+// $GITHUB_WORKSPACE: tests run workflow steps' scripts with the job's environment, and in CI that
+// names this very checkout. Anywhere else the folder is empty or unset, and `:?` stops the command.
+const WORKSPACE = ["$", "{{ github.workspace }}"].join("");
+const CLEAR = ['rm -rf "$', '{FIRST_TRY:?}/.git"'].join("");
+const clearing = (first: CheckoutStep) =>
+  `${WORKSPACE}${first.with?.path ? `/${String(first.with.path)}` : ""}`;
+const clears = (
+  step: CheckoutStep | undefined,
+  first: CheckoutStep | undefined,
+) =>
+  first !== undefined &&
+  afterFirst(step, first.id) &&
+  String(step?.run ?? "").trim() === CLEAR &&
+  step?.env?.FIRST_TRY === clearing(first);
+const secondTry = (step: CheckoutStep | undefined, id: string | undefined) =>
+  isCheckout(step) && afterFirst(step, id);
+function needsSecondTry(step: CheckoutStep): string | undefined {
+  if (!isCheckout(step)) return undefined;
+  if (step.with?.["sparse-checkout"] || step.with?.filter)
+    return "a partial checkout";
+  if (["true", "recursive"].includes(String(step.with?.submodules ?? false)))
+    return "a checkout with submodules";
+  if (step["timeout-minutes"] !== undefined)
+    return "a checkout with a step limit";
+  return undefined;
+}
+
+export function checkoutProblems(where: string, text: string): string[] {
+  const doc = (Bun.YAML.parse(text) ?? {}) as {
+    jobs?: Record<string, { steps?: CheckoutStep[] }>;
+    runs?: { steps?: CheckoutStep[] };
+  };
+  const lists: [string, CheckoutStep[]][] = Object.entries(doc.jobs ?? {}).map(
+    ([name, job]) => [name, job?.steps ?? []],
+  );
+  if (Array.isArray(doc.runs?.steps)) lists.push(["runs", doc.runs.steps]);
+  const found: string[] = [];
+  for (const [job, steps] of lists)
+    steps.forEach((step, i) => {
+      const what = needsSecondTry(step);
+      if (!what) return;
+      // The second try itself, after the first and the step that clears it.
+      const before = steps[i - 2];
+      if (
+        isCheckout(before) &&
+        secondTry(step, before?.id) &&
+        clears(steps[i - 1], before)
+      )
+        return;
+      const at = `${where} ${job} step ${i + 1}`;
+      const id = step.id ?? "<id>";
+      if (!step.id) found.push(`${at}: ${what} has no id`);
+      if (step["continue-on-error"] !== true)
+        found.push(`${at}: ${what} without continue-on-error: true`);
+      const clear = steps[i + 1];
+      if (!clears(clear, step)) {
+        found.push(
+          `${at}: not followed by a step clearing it for the second try (if: steps.${id}.outcome == 'failure', FIRST_TRY: ${clearing(step).replace(WORKSPACE, "<workspace>")})`,
+        );
+        return;
+      }
+      const next = steps[i + 2];
+      if (!secondTry(next, step.id)) {
+        found.push(
+          `${at}: not followed by actions/checkout with if: steps.${id}.outcome == 'failure'`,
+        );
+        return;
+      }
+      if (afterFailure(step) && !(afterFailure(clear) && afterFailure(next)))
+        found.push(
+          `${at}: runs after a failure, but its second try's if has no status function, so a failed job skips it`,
+        );
+      if (next?.uses !== step.uses)
+        found.push(`${at}: the second try is another version (${next?.uses})`);
+      if (JSON.stringify(next?.with) !== JSON.stringify(step.with))
+        found.push(`${at}: the second try's inputs differ from the first's`);
+      if (next?.["timeout-minutes"] !== step["timeout-minutes"])
+        found.push(`${at}: the second try's timeout differs from the first's`);
+    });
+  return found;
+}
+
+describe("a checkout actions/checkout cannot retry is tried again", () => {
+  test("every partial or submodule checkout, and every checkout with a step limit, in every workflow and composite action, has its second try", () => {
+    const files = tracked().filter((path) =>
+      /^\.github\/(workflows|actions)\/.+\.ya?ml$/.test(path),
+    );
+    expect(files.length).toBeGreaterThan(10);
+    let partial = 0;
+    const found = files.flatMap((path) => {
+      const text = readFileSync(join(ROOT, path), "utf8");
+      partial += (text.match(/^\s+(sparse-checkout|filter): /gm) ?? []).length;
+      return checkoutProblems(path, text);
+    });
+    expect(found).toEqual([]);
+    // The rule saw them: there are dozens.
+    expect(partial).toBeGreaterThan(20);
+  });
+
+  test("a clearing step run anywhere but on the runner deletes nothing, though $GITHUB_WORKSPACE names a checkout", () => {
+    // Tests that run workflow steps' scripts pass on the job's environment, where $GITHUB_WORKSPACE
+    // is this very checkout: a step reading its folder from there would delete it mid-suite.
+    const work = mkdtempSync(join(tmpdir(), "clearing-step-"));
+    try {
+      const repo = join(work, "repo");
+      mkdirSync(join(repo, ".git", "objects"), { recursive: true });
+      const sub = join(repo, "ci");
+      mkdirSync(join(sub, ".git"), { recursive: true });
+      const steps = tracked()
+        .filter((path) =>
+          /^\.github\/(workflows|actions)\/.+\.ya?ml$/.test(path),
+        )
+        .flatMap((path) => {
+          const doc = (Bun.YAML.parse(readFileSync(join(ROOT, path), "utf8")) ??
+            {}) as {
+            jobs?: Record<string, { steps?: CheckoutStep[] }>;
+            runs?: { steps?: CheckoutStep[] };
+          };
+          return [
+            ...Object.values(doc.jobs ?? {}).flatMap((job) => job?.steps ?? []),
+            ...(doc.runs?.steps ?? []),
+          ].filter((step) => step.name === "Clear the first try's checkout");
+        });
+      expect(steps.length).toBeGreaterThan(20);
+      const run = (script: string, env: Record<string, string>) =>
+        Bun.spawnSync(["bash", "-c", script], {
+          cwd: repo,
+          env: { ...process.env, GITHUB_WORKSPACE: repo, ...env },
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+      for (const step of steps) {
+        const script = String(step.run);
+        // The step's env as written, as expanded with nothing for the expression, and left out.
+        const literal = step.env ?? {};
+        const blank = Object.fromEntries(
+          Object.entries(literal).map(([key, value]) => [
+            key,
+            value.replace(/\$\{\{[^}]*\}\}/g, ""),
+          ]),
+        );
+        for (const env of [literal, blank, {}]) run(script, env);
+        expect(existsSync(join(repo, ".git", "objects"))).toBe(true);
+        expect(existsSync(join(sub, ".git"))).toBe(true);
+      }
+      // The control: a step reading $GITHUB_WORKSPACE deletes the checkout.
+      run('rm -rf "$GITHUB_WORKSPACE/.git"', {});
+      expect(existsSync(join(repo, ".git"))).toBe(false);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+
+  test("the rule catches the checkout that failed watched workflows (#4330), and its kin", () => {
+    const watched = `
+jobs:
+  watched:
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/watched-on-pull.ts
+          sparse-checkout-cone-mode: false
+`;
+    expect(checkoutProblems("ci.yml", watched)).toEqual([
+      "ci.yml watched step 1: a partial checkout has no id",
+      "ci.yml watched step 1: a partial checkout without continue-on-error: true",
+      "ci.yml watched step 1: not followed by a step clearing it for the second try (if: steps.<id>.outcome == 'failure', FIRST_TRY: <workspace>)",
+    ]);
+    const kin = `
+jobs:
+  verify:
+    steps:
+      - if: failure()
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: &v
+          sparse-checkout: scripts/cancelled-by.ts
+      - if: always() && steps.checkout.outcome == 'failure'
+        env:
+          FIRST_TRY: \${{ github.workspace }}
+        run: rm -rf "\${FIRST_TRY:?}/.git"
+      - if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *v
+      - id: sub
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+      - if: steps.sub.outcome == 'failure'
+        env:
+          FIRST_TRY: \${{ github.workspace }}
+        run: rm -rf "\${FIRST_TRY:?}/.git"
+      - if: steps.sub.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+      # The second try straight after the first, over the half-made repository the first left
+      # (19 Dec 2026: "Unable to find current revision in submodule path"), and a clearing of the
+      # wrong folder.
+      - id: bare
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: &b
+          submodules: true
+      - if: steps.bare.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *b
+      - id: pipeline
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: &p
+          path: pipeline
+          sparse-checkout: scripts/gh.sh
+      - if: steps.pipeline.outcome == 'failure'
+        env:
+          FIRST_TRY: \${{ github.workspace }}
+        run: rm -rf "\${FIRST_TRY:?}/.git"
+      - if: steps.pipeline.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *p
+`;
+    expect(checkoutProblems("ci.yml", kin)).toEqual([
+      "ci.yml verify step 1: runs after a failure, but its second try's if has no status function, so a failed job skips it",
+      "ci.yml verify step 4: the second try's inputs differ from the first's",
+      "ci.yml verify step 4: the second try's timeout differs from the first's",
+      "ci.yml verify step 7: not followed by a step clearing it for the second try (if: steps.bare.outcome == 'failure', FIRST_TRY: <workspace>)",
+      "ci.yml verify step 8: a checkout with submodules has no id",
+      "ci.yml verify step 8: a checkout with submodules without continue-on-error: true",
+      "ci.yml verify step 8: not followed by a step clearing it for the second try (if: steps.<id>.outcome == 'failure', FIRST_TRY: <workspace>)",
+      "ci.yml verify step 9: not followed by a step clearing it for the second try (if: steps.pipeline.outcome == 'failure', FIRST_TRY: <workspace>/pipeline)",
+      "ci.yml verify step 11: a partial checkout has no id",
+      "ci.yml verify step 11: a partial checkout without continue-on-error: true",
+      "ci.yml verify step 11: not followed by a step clearing it for the second try (if: steps.<id>.outcome == 'failure', FIRST_TRY: <workspace>/pipeline)",
+    ]);
+    const fixed = `
+jobs:
+  watched:
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
+        with: &watched-checkout
+          sparse-checkout: scripts/watched-on-pull.ts
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        shell: bash
+        env:
+          FIRST_TRY: \${{ github.workspace }}
+        run: rm -rf "\${FIRST_TRY:?}/.git"
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *watched-checkout
+`;
+    expect(checkoutProblems("ci.yml", fixed)).toEqual([]);
+  });
 });

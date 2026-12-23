@@ -31,7 +31,7 @@ import { settleReactWork } from "./settle-react-work";
 /**
  * Your first task, drawn as a conversation inside the app's frame: the starter Bot in the header,
  * "Welcome! Let's create your first task" as its words, up to three suggestions in our decision
- * card ("Continue") and the conversation's own box ("Describe a new task"). Continue, or what was
+ * card ("Start task") and the conversation's own box ("What would you like me to do?"). Start task, or what was
  * typed, finishes onboarding and hands the words to home, which sends them to that Bot as it sends
  * a starter task, once. Router state, never the address: a link can't start a task.
  */
@@ -117,12 +117,12 @@ const found = (view: OnboardingView, selector: string) => {
 /** The suggestions' card, once it's on the page. */
 const card = (view: OnboardingView) =>
   waitFor(() => found(view, "[data-first-task]"), { timeout: 3_000 });
-const continueIn = (view: OnboardingView) =>
+const startTask = (view: OnboardingView) =>
   waitFor(
     () => {
-      const button = view.getByRole("button", { name: "Continue" });
+      const button = view.getByRole("button", { name: "Start task" });
       if (!button.closest("[data-first-task]"))
-        throw new Error("Continue isn't the card's");
+        throw new Error("Start task isn't the card's");
       return button as HTMLButtonElement;
     },
     { timeout: 3_000 },
@@ -137,10 +137,10 @@ test("the starter Bot's own name and the greeting", async () => {
   serveOnboarding("desktop");
   const view = openOnboarding("/onboarding?step=task");
   expect(await whoSaid(view)).toBe("Personal Assistant");
-  await view.findByLabelText("Welcome! Let's create your first task");
+  await view.findByLabelText("You're all set, Maya.");
   await waitFor(() =>
     expect(found(view, "[data-first-task-box]").innerHTML).toContain(
-      "Describe a new task",
+      "What would you like me to do?",
     ),
   );
 });
@@ -168,20 +168,26 @@ test("inside the app's frame as it draws while it loads, still rather than pulsi
   expect(frame.className).toContain("[&_[data-slot=skeleton]]:animate-none");
 });
 
-test("the suggestions are our decision card: one row each, the connected app's first, and Continue", async () => {
+test("the suggestions are our decision card: one row each, the connected app's first, and Start task", async () => {
   serveOnboarding("cloud-member", { connected: ["composio-gmail"] });
   const view = openOnboarding("/onboarding?step=task");
   const suggestions = await card(view);
+  const recap = view.container.querySelector("[data-setup-recap]");
+  expect(recap?.compareDocumentPosition(suggestions) ?? 0).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
   expect(suggestions.querySelector("[data-slot=decision-card]")).not.toBeNull();
   expect(suggestions.textContent).toContain("Pick your first task");
-  expect(suggestions.textContent).toContain("Or describe a new task below.");
+  expect(suggestions.textContent).toContain(
+    "Or write a task of your own below.",
+  );
   const rows = [
     ...suggestions.querySelectorAll<HTMLInputElement>("input[type=radio]"),
   ];
   expect(rows).toHaveLength(3);
   expect(rows[0].getAttribute("aria-label")).toBe("Triage my inbox");
   expect(rows[0].checked).toBe(true);
-  await continueIn(view);
+  await startTask(view);
 });
 
 test("with motion, the suggestions and the box are on the page from the start and can't be reached before their turn", async () => {
@@ -232,7 +238,7 @@ test("the Bot in the conversation's header, the greeting in its column, the box 
   ).not.toBeNull();
 });
 
-test("Continue finishes onboarding once and hands the picked task's words to home", async () => {
+test("Start task finishes onboarding once and hands the picked task's words to home", async () => {
   const server = serveOnboarding("cloud-member", {
     connected: ["composio-gmail"],
   });
@@ -241,7 +247,7 @@ test("Continue finishes onboarding once and hands the picked task's words to hom
   const second =
     suggestions.querySelectorAll<HTMLInputElement>("input[type=radio]")[1];
   fireEvent.click(second);
-  const button = await continueIn(view);
+  const button = await startTask(view);
   fireEvent.click(button);
   fireEvent.click(button);
   await home(view);
@@ -265,19 +271,38 @@ test("what was typed in the box goes the same way", async () => {
   expect(handedTo(view)).toBe("Find me a dentist");
 });
 
-test("a completion that fails says so, and Continue still works", async () => {
+test("a completion that fails says so, and Start task still works", async () => {
   const server = serveOnboarding("cloud-member");
   server.failing.add("complete");
   const view = openOnboarding("/onboarding?step=task");
-  const button = await continueIn(view);
+  const button = await startTask(view);
   fireEvent.click(button);
   await view.findByRole("alert");
   expect(view.router.state.location.pathname).toBe("/onboarding");
+  expect(view.router.state.location.state).not.toHaveProperty("firstTaskRun");
+  expect(
+    server.onboardingEvents.some(
+      ({ body }) => body.step === "task" && body.action === "left",
+    ),
+  ).toBe(false);
+  const submitted = () =>
+    server.onboardingEvents
+      .filter(({ body }) => body.step === "task" && body.action === "sent")
+      .map(({ body }) => body.properties as Record<string, unknown>);
+  await waitFor(() => expect(submitted()).toHaveLength(1));
+  const [failed] = submitted();
   server.failing.delete("complete");
   await waitFor(() => expect(button.disabled).toBe(false));
   fireEvent.click(button);
   await home(view);
   expect(server.completions).toBe(1);
+  await waitFor(() => expect(submitted()).toHaveLength(2));
+  const [, retried] = submitted();
+  expect(retried?.onboardingAttemptId).toBe(failed?.onboardingAttemptId);
+  expect(retried?.runId).not.toBe(failed?.runId);
+  expect(view.router.state.location.state).toMatchObject({
+    firstTaskRun: { runId: retried?.runId },
+  });
 });
 
 describe("home's hand-off", () => {

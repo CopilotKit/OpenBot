@@ -46,11 +46,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -114,10 +148,21 @@ export const getListEventWakeUpsQueryKey = (
   checkInId: string,
   params?: ListEventWakeUpsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/check-ins/${checkInId}/event-wake-ups`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listEventWakeUps>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | EventWakeUpNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListEventWakeUpsQueryOptions = <
@@ -172,7 +217,13 @@ export const getListEventWakeUpsQueryOptions = <
     Awaited<ReturnType<typeof listEventWakeUps>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listEventWakeUps>>,
+      TError
+    >;
+  };
 };
 
 export type ListEventWakeUpsQueryResult = NonNullable<
@@ -187,6 +238,10 @@ export type ListEventWakeUpsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the events that wake one of the caller's check-ins, oldest first, each with its condition, where its sender sends to, and when an event last arrived and last woke the Bot. A check-in has at most 20, so one page holds them all unless `limit` is smaller.
+ * @summary List a check-in's event wake-ups
+ */
 export function useListEventWakeUps<
   TData = Awaited<ReturnType<typeof listEventWakeUps>>,
   TError =
@@ -221,8 +276,16 @@ export function useListEventWakeUps<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listEventWakeUps>>,
+    TError
+  >;
 };
+/**
+ * Return the events that wake one of the caller's check-ins, oldest first, each with its condition, where its sender sends to, and when an event last arrived and last woke the Bot. A check-in has at most 20, so one page holds them all unless `limit` is smaller.
+ * @summary List a check-in's event wake-ups
+ */
 export function useListEventWakeUps<
   TData = Awaited<ReturnType<typeof listEventWakeUps>>,
   TError =
@@ -257,40 +320,16 @@ export function useListEventWakeUps<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListEventWakeUps<
-  TData = Awaited<ReturnType<typeof listEventWakeUps>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | EventWakeUpNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  checkInId: string,
-  params?: ListEventWakeUpsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listEventWakeUps>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listEventWakeUps>>,
+    TError
+  >;
 };
 /**
+ * Return the events that wake one of the caller's check-ins, oldest first, each with its condition, where its sender sends to, and when an event last arrived and last woke the Bot. A check-in has at most 20, so one page holds them all unless `limit` is smaller.
  * @summary List a check-in's event wake-ups
  */
-
 export function useListEventWakeUps<
   TData = Awaited<ReturnType<typeof listEventWakeUps>>,
   TError =
@@ -317,7 +356,47 @@ export function useListEventWakeUps<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listEventWakeUps>>,
+    TError
+  >;
+};
+/**
+ * Return the events that wake one of the caller's check-ins, oldest first, each with its condition, where its sender sends to, and when an event last arrived and last woke the Bot. A check-in has at most 20, so one page holds them all unless `limit` is smaller.
+ * @summary List a check-in's event wake-ups
+ */
+export function useListEventWakeUps<
+  TData = Awaited<ReturnType<typeof listEventWakeUps>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | EventWakeUpNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  checkInId: string,
+  params?: ListEventWakeUpsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listEventWakeUps>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listEventWakeUps>>,
+    TError
+  >;
 } {
   const queryOptions = getListEventWakeUpsQueryOptions(
     organizationId,
@@ -329,7 +408,13 @@ export function useListEventWakeUps<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listEventWakeUps>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -352,37 +437,16 @@ export const createEventWakeUp = async (
   headers: CreateEventWakeUpHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<EventWakeUpResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<EventWakeUpResponse>(
     getCreateEventWakeUpUrl(organizationId, checkInId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(createEventWakeUpRequest),
     },
   );
@@ -464,6 +528,7 @@ export type CreateEventWakeUpMutationVariables = {
 };
 
 /**
+ * Have an event from an app wake one of the caller's check-ins, with an optional condition in plain words. For an app the caller connected under Apps (`source` app), the event is listened for on the caller's own connected account. For GitHub, a generic webhook, Linear, Sentry or PagerDuty, the answer gives the address to paste into the sender, and for GitHub and a generic webhook the signing secret, once. Linear, Sentry and PagerDuty make their own secret: paste it here as `secret`, now or later with updateEventWakeUp. Refused for a source listEventWakeUpSources says is not available, and past 20 on one check-in. A repeated request with the same Idempotency-Key and body returns the first result.
  * @summary Wake a check-in on an event
  */
 export const useCreateEventWakeUp = <
@@ -516,37 +581,16 @@ export const updateEventWakeUp = async (
   headers: UpdateEventWakeUpHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<EventWakeUpResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<EventWakeUpResponse>(
     getUpdateEventWakeUpUrl(organizationId, checkInId, eventWakeUpId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateEventWakeUpRequest),
     },
   );
@@ -631,6 +675,7 @@ export type UpdateEventWakeUpMutationVariables = {
 };
 
 /**
+ * Change one of the caller's event wake-ups: its condition (null for none, so every event of its type wakes the Bot), whether it is on, or the signing secret Linear, Sentry or PagerDuty made for it. Only the fields sent change.
  * @summary Change an event wake-up
  */
 export const useUpdateEventWakeUp = <
@@ -682,33 +727,12 @@ export const deleteEventWakeUp = async (
   headers: DeleteEventWakeUpHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getDeleteEventWakeUpUrl(organizationId, checkInId, eventWakeUpId),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -789,6 +813,7 @@ export type DeleteEventWakeUpMutationVariables = {
 };
 
 /**
+ * Stop an event waking the check-in. Its sender's address stops answering, and for an app connected under Apps OpenBot stops listening on the caller's account unless something else of theirs still waits on that event. What it already woke stays in the check-in's history.
  * @summary Remove an event wake-up
  */
 export const useDeleteEventWakeUp = <
@@ -839,37 +864,16 @@ export const testEventWakeUp = async (
   headers: TestEventWakeUpHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<EventWakeUpTest> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<EventWakeUpTest>(
     getTestEventWakeUpUrl(organizationId, checkInId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(testEventWakeUpRequest),
     },
   );
@@ -948,6 +952,7 @@ export type TestEventWakeUpMutationVariables = {
 };
 
 /**
+ * Try a draft event and condition against the last few real events of that kind that reached OpenBot for the caller, up to five, newest first, and say which of them would have woken the Bot and why. When none has reached OpenBot yet, the last few real items of that kind are read just now from the caller's own connected account instead (their latest mail, Slack messages, calendar events, issues or pull requests), with reads only, and `readFrom` names the app. The same check runs as for a saved wake-up, so each event with a condition costs one small model call and no look. With no condition, every event of the type would wake it. Saves nothing and keeps nothing it read. When there is nothing to test against, such as for a plain webhook, `events` is empty and `note` says why and how to send a test event.
  * @summary Test an event wake-up before saving it
  */
 export const useTestEventWakeUp = <
@@ -1001,9 +1006,20 @@ export const listEventWakeUpSources = async (
 };
 
 export const getListEventWakeUpSourcesQueryKey = (organizationId: string) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/event-wake-up-sources`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listEventWakeUpSources>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListEventWakeUpSourcesQueryOptions = <
@@ -1048,7 +1064,13 @@ export const getListEventWakeUpSourcesQueryOptions = <
     Awaited<ReturnType<typeof listEventWakeUpSources>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listEventWakeUpSources>>,
+      TError
+    >;
+  };
 };
 
 export type ListEventWakeUpSourcesQueryResult = NonNullable<
@@ -1063,6 +1085,10 @@ export type ListEventWakeUpSourcesQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return every source the caller can pick an event from, and only those: each of OpenBot's own senders, with whether it works here and why not, and each app the caller connected under Apps that sends events, with its events and whether they arrive in real time or are polled. A screen offers only what this lists, so it never offers a source nothing sends.
+ * @summary List what can wake a check-in
+ */
 export function useListEventWakeUpSources<
   TData = Awaited<ReturnType<typeof listEventWakeUpSources>>,
   TError =
@@ -1095,8 +1121,16 @@ export function useListEventWakeUpSources<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listEventWakeUpSources>>,
+    TError
+  >;
 };
+/**
+ * Return every source the caller can pick an event from, and only those: each of OpenBot's own senders, with whether it works here and why not, and each app the caller connected under Apps that sends events, with its events and whether they arrive in real time or are polled. A screen offers only what this lists, so it never offers a source nothing sends.
+ * @summary List what can wake a check-in
+ */
 export function useListEventWakeUpSources<
   TData = Awaited<ReturnType<typeof listEventWakeUpSources>>,
   TError =
@@ -1129,38 +1163,16 @@ export function useListEventWakeUpSources<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListEventWakeUpSources<
-  TData = Awaited<ReturnType<typeof listEventWakeUpSources>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listEventWakeUpSources>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listEventWakeUpSources>>,
+    TError
+  >;
 };
 /**
+ * Return every source the caller can pick an event from, and only those: each of OpenBot's own senders, with whether it works here and why not, and each app the caller connected under Apps that sends events, with its events and whether they arrive in real time or are polled. A screen offers only what this lists, so it never offers a source nothing sends.
  * @summary List what can wake a check-in
  */
-
 export function useListEventWakeUpSources<
   TData = Awaited<ReturnType<typeof listEventWakeUpSources>>,
   TError =
@@ -1185,7 +1197,45 @@ export function useListEventWakeUpSources<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listEventWakeUpSources>>,
+    TError
+  >;
+};
+/**
+ * Return every source the caller can pick an event from, and only those: each of OpenBot's own senders, with whether it works here and why not, and each app the caller connected under Apps that sends events, with its events and whether they arrive in real time or are polled. A screen offers only what this lists, so it never offers a source nothing sends.
+ * @summary List what can wake a check-in
+ */
+export function useListEventWakeUpSources<
+  TData = Awaited<ReturnType<typeof listEventWakeUpSources>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listEventWakeUpSources>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listEventWakeUpSources>>,
+    TError
+  >;
 } {
   const queryOptions = getListEventWakeUpSourcesQueryOptions(
     organizationId,
@@ -1195,7 +1245,13 @@ export function useListEventWakeUpSources<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listEventWakeUpSources>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1241,10 +1297,21 @@ export const getListEventWakeUpChecksQueryKey = (
   organizationId: string,
   params?: ListEventWakeUpChecksParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/event-wake-up-checks`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listEventWakeUpChecks>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListEventWakeUpChecksQueryOptions = <
@@ -1294,7 +1361,13 @@ export const getListEventWakeUpChecksQueryOptions = <
     Awaited<ReturnType<typeof listEventWakeUpChecks>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listEventWakeUpChecks>>,
+      TError
+    >;
+  };
 };
 
 export type ListEventWakeUpChecksQueryResult = NonNullable<
@@ -1309,6 +1382,10 @@ export type ListEventWakeUpChecksQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the events that reached the caller's check-ins, newest first, each with what was decided: it woke the Bot, it joined a look another event had already woken, it didn't match the condition, the hourly or daily event limit was reached, the check-in was off, or the check failed. Each says what it cost in looks: one for an event that started a look, none for the rest. The activity log reads these to show an event checked and not woken.
+ * @summary List the events checked for the caller's check-ins
+ */
 export function useListEventWakeUpChecks<
   TData = Awaited<ReturnType<typeof listEventWakeUpChecks>>,
   TError =
@@ -1342,8 +1419,16 @@ export function useListEventWakeUpChecks<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listEventWakeUpChecks>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the events that reached the caller's check-ins, newest first, each with what was decided: it woke the Bot, it joined a look another event had already woken, it didn't match the condition, the hourly or daily event limit was reached, the check-in was off, or the check failed. Each says what it cost in looks: one for an event that started a look, none for the rest. The activity log reads these to show an event checked and not woken.
+ * @summary List the events checked for the caller's check-ins
+ */
 export function useListEventWakeUpChecks<
   TData = Awaited<ReturnType<typeof listEventWakeUpChecks>>,
   TError =
@@ -1377,39 +1462,16 @@ export function useListEventWakeUpChecks<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListEventWakeUpChecks<
-  TData = Awaited<ReturnType<typeof listEventWakeUpChecks>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListEventWakeUpChecksParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listEventWakeUpChecks>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listEventWakeUpChecks>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the events that reached the caller's check-ins, newest first, each with what was decided: it woke the Bot, it joined a look another event had already woken, it didn't match the condition, the hourly or daily event limit was reached, the check-in was off, or the check failed. Each says what it cost in looks: one for an event that started a look, none for the rest. The activity log reads these to show an event checked and not woken.
  * @summary List the events checked for the caller's check-ins
  */
-
 export function useListEventWakeUpChecks<
   TData = Awaited<ReturnType<typeof listEventWakeUpChecks>>,
   TError =
@@ -1435,7 +1497,46 @@ export function useListEventWakeUpChecks<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listEventWakeUpChecks>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the events that reached the caller's check-ins, newest first, each with what was decided: it woke the Bot, it joined a look another event had already woken, it didn't match the condition, the hourly or daily event limit was reached, the check-in was off, or the check failed. Each says what it cost in looks: one for an event that started a look, none for the rest. The activity log reads these to show an event checked and not woken.
+ * @summary List the events checked for the caller's check-ins
+ */
+export function useListEventWakeUpChecks<
+  TData = Awaited<ReturnType<typeof listEventWakeUpChecks>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListEventWakeUpChecksParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listEventWakeUpChecks>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listEventWakeUpChecks>>,
+    TError
+  >;
 } {
   const queryOptions = getListEventWakeUpChecksQueryOptions(
     organizationId,
@@ -1446,7 +1547,13 @@ export function useListEventWakeUpChecks<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listEventWakeUpChecks>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

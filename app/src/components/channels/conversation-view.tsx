@@ -23,6 +23,7 @@ import {
   type CommandOption,
   Composer,
   type ComposerDraft,
+  type ComposerProps,
   type DroppedAttachments,
   type QueueAction,
   type QueuedMessage,
@@ -43,6 +44,7 @@ import {
   notifyPromptAnswered,
 } from "@/components/notifications/notify-prompt";
 import { StarPrompt } from "@/components/star-prompt/star-prompt";
+import { Card } from "@/components/ui/card";
 import { deleteAttachment } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { refreshConversationFiles } from "@/lib/channels/conversation-files";
@@ -58,6 +60,7 @@ import {
   turnsGoingAway,
 } from "@/lib/channels/turns-finished-away";
 import type { ModelFallback } from "@/lib/copilot/model-fallback";
+import type { PartsNotLoaded } from "@/lib/copilot/parts-not-loaded";
 import type { Retrying } from "@/lib/copilot/reconnecting";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
 import type { Failure } from "@/lib/load-failure";
@@ -91,6 +94,7 @@ export function ConversationView({
   busy = false,
   notice,
   attached,
+  answerPrompt,
   composerPrompt,
   agents = [],
   commands,
@@ -107,12 +111,14 @@ export function ConversationView({
   refusals,
   stoppedNotice,
   carryOn,
+  onStopResume,
   continueStopped,
   stoppedDismissed,
   onDismissStopped,
   working,
   reconnecting = null,
   modelFallbacks,
+  partsNotLoaded,
   stoppable,
   queueWhileBusy = false,
   queueKey,
@@ -139,13 +145,14 @@ export function ConversationView({
   /** Shown above the composer. An error, or why this conversation is read-only. */
   notice?: ReactNode;
   /**
-   * A drawer on the composer's top edge, for what the next message answers: a little narrower than
-   * the composer, and tucked under it, so the two read as one control.
+   * A questionnaire that sits just above the composer while a Bot waits for its answer.
    */
   attached?: ReactNode;
+  /** A question answered directly in the composer. */
+  answerPrompt?: ComposerProps["answerPrompt"];
   /**
    * What the empty box says, and what a screen reader calls it, when the next message is not a new
-   * request: an answer to the question in `attached`. Absent, the composer's own "Ask anything".
+   * request: an answer to a Bot's question. Absent, the composer's own "Ask anything".
    */
   composerPrompt?: { placeholder: string; label: string };
   agents?: readonly AgentOption[];
@@ -198,6 +205,11 @@ export function ConversationView({
    */
   carryOn?: string;
   /**
+   * Stops a turn that goes on by itself at a usage limit's reset, before it does (the transcript's
+   * `onStopResume`), given when it would have.
+   */
+  onStopResume?: (resumesAt: number) => void;
+  /**
    * What Continue says for the person under OpenBot's note on work it stopped at a limit (the
    * transcript's `onContinueStopped`). Sent as Continue is.
    */
@@ -212,6 +224,8 @@ export function ConversationView({
   reconnecting?: Retrying | null;
   /** Answers given on another model after a refusal; see the transcript's `modelFallbacks`. */
   modelFallbacks?: ReadonlyMap<string, ModelFallback>;
+  /** Parts of the Bot a run went on without; see the transcript's `partsNotLoaded`. */
+  partsNotLoaded?: ReadonlyMap<string, PartsNotLoaded>;
   /**
    * There is a run for Stop to abort, which is a narrower fact than `pending` and is the honest one
    * to draw a Stop button from. Defaults to `pending` for a caller with no gap between the two.
@@ -294,7 +308,7 @@ export function ConversationView({
    */
   composerOpening?: number;
   /**
-   * The conversation is still being made: the "Picking a Bot" placeholder. Its box is live, and what
+   * The conversation is still being made: the placeholder (`/start`). Its box is live, and what
    * is typed there goes on to the conversation's box (`draftKey`, `handDraftOn`); nothing about the
    * conversation itself, such as the ask to star OpenBot, is offered until it exists.
    */
@@ -1041,22 +1055,16 @@ export function ConversationView({
           {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
           {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
           {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
+          {...(stopped && onStopResume && !readOnly ? { onStopResume } : {})}
           working={working}
           reconnecting={reconnecting}
           {...(modelFallbacks ? { modelFallbacks } : {})}
+          {...(partsNotLoaded ? { partsNotLoaded } : {})}
         />
       </div>
       {/* The composer's column, shared with a group conversation; see `ComposerColumn`. */}
       <ComposerColumn>
         {notice}
-        {/*
-         * Notifications are offered once this person has started a task: a Bot is working for them,
-         * so what a notification is for is plain. Read off the transcript, so the conversation a
-         * first message from home opens offers it too.
-         */}
-        {messages.some((message) => message.role === "user") ? (
-          <NotifyPrompt />
-        ) : null}
         {/*
          * The ask to star OpenBot on GitHub, when the server says it is due (`StarPrompt`), and never
          * beside the notifications offer: one card above the composer at a time, and the offer that
@@ -1067,10 +1075,12 @@ export function ConversationView({
          * every time, mostly empty, so its presence says nothing. It also waits while OpenBot Desktop has not yet
          * said whether notifications are on (`checking`), or the card could draw, be counted as
          * shown, and vanish when the answer is "not asked yet". And never in a conversation that
-         * cannot take a message yet or at all: the brief "Picking a Bot" screen, or one whose Bot was
+         * cannot take a message yet or at all: the brief placeholder (`/start`), or one whose Bot was
          * deleted.
          */}
-        {disabled ||
+        {attached ||
+        answerPrompt ||
+        disabled ||
         starting ||
         stopped ||
         // A turn refused here is said under its message, and counts as an error the same way.
@@ -1080,29 +1090,24 @@ export function ConversationView({
           !notifyPromptAnswered()) ? null : (
           <StarPrompt />
         )}
-        {/*
-         * THE DRAWER IS THE LAST THING ABOVE THE COMPOSER, AND THE STARTER TASKS STEP ASIDE FOR IT.
-         *
-         * It is tucked under the composer (`-mb-4`, no bottom border), so anything drawn between the
-         * two lands on its open bottom edge. The starter tasks and the notifications offer used to
-         * sit there, and the question the Bot was waiting on read as cut off behind them.
-         *
-         * The starter tasks give way rather than move above the drawer: while the Bot waits on an
-         * answer they cannot start anything (`channel-chat.tsx` disables them), they look the same
-         * disabled, and in the Desktop's default window the room belongs to the question. They come
-         * back when it is answered or dismissed.
-         */}
+        {/* Give the waiting question the space above the composer until it is answered or dismissed. */}
         {attached ? (
-          <div
-            className="mx-5 -mb-4 rounded-t-xl border border-border border-b-0 bg-muted pb-4"
-            data-slot="composer-drawer"
-          >
+          <Card className="mb-2 rounded-xl" data-slot="composer-drawer">
             {attached}
-          </div>
-        ) : (
+          </Card>
+        ) : answerPrompt ? null : (
           starterSuggestions
         )}
         <Composer
+          answerPrompt={answerPrompt}
+          // Offer notifications after a first message, and give a pending question priority.
+          header={
+            !attached &&
+            !answerPrompt &&
+            messages.some((message) => message.role === "user") ? (
+              <NotifyPrompt />
+            ) : undefined
+          }
           key={composerOpening}
           modelPicker={modelPicker}
           {...(composerPrompt ?? {})}

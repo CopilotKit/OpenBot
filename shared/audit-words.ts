@@ -59,6 +59,12 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "ai_connection.signed_in": "Sign in to an AI provider for everyone",
   "personal_ai_connection.default_changed": "Change your default AI",
   "service_terms.accepted": "Agree to the terms",
+  "support_access.turned_on": "Turn on support access",
+  "support_access.changed": "Change how long support access lasts",
+  "support_access.turned_off": "Turn off support access",
+  "support_session.entered": "Enter as support",
+  "support_session.exited": "Leave a support session",
+  "support_session.refused": "Try something support can't do",
   "configuration.changed": "Change a setting",
   "credential.created": "Save a credential",
   "credential.rotated": "Replace a credential",
@@ -90,36 +96,41 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "agent.question_answered": "Answer a Bot's question",
   "agent.question_dismissed": "Answer a Bot's question",
   "mcp.tools_discovered": "Choose tools for a run",
-  "mcp.call_succeeded": "Use an app",
-  "mcp.call_rejected": "Use an app",
-  "mcp.call_failed": "Use an app",
-  "mcp.callback_refused": "Use an app",
+  "mcp.call_succeeded": "Use a connector",
+  "mcp.call_rejected": "Use a connector",
+  "mcp.call_failed": "Use a connector",
+  "mcp.callback_refused": "Use a connector",
+  // A change a Bot admin's test of a routine counted as done without sending it.
+  "mcp.call_simulated": "Try a connector in a routine test",
   // Said as what it is for: an app's sign-in, set up or read back. Admin hovers for the stored name.
-  "mcp.oauth_client_registered": "Set up an app's sign-in",
-  "mcp.oauth_client_read_failed": "Check an app's sign-in",
+  "mcp.oauth_client_registered": "Set up a connector's sign-in",
+  "mcp.oauth_client_read_failed": "Check a connector's sign-in",
   "mcp.connection_verified": "Check a connection",
   "mcp.account_connected": "Connect an account",
   "mcp.authorization_unreconciled": "Finish connecting an account",
   "mcp.account_disconnected": "Disconnect an account",
   "mcp.authorization_cancelled": "Cancel connecting an account",
   "mcp.cancelled_grant_left_live": "Cancel connecting an account",
-  "mcp.account_mode_changed": "Change whose account an app uses",
+  "mcp.account_mode_changed": "Change whose account a connector uses",
   "shared_use.requested": "Ask to use a shared account",
   "shared_use.approved": "Approve a shared account",
   "shared_use.declined": "Decline a shared account",
   "shared_use.owner_approved": "Approve a shared account",
   "shared_use.owner_withdrawn": "Withdraw a shared account",
-  "app_access.requested": "Ask for an app",
-  "app_access.cancelled": "Cancel a request for an app",
-  "app_access.approved": "Approve a request for an app",
-  "app_access.dismissed": "Dismiss a request for an app",
-  "app_access.superseded": "Close a request for an app nobody needs to answer",
-  "app_access.refused": "Ask for an app",
+  "app_access.requested": "Ask for a connector",
+  "app_access.cancelled": "Cancel a request for a connector",
+  "app_access.approved": "Approve a request for a connector",
+  "app_access.dismissed": "Dismiss a request for a connector",
+  "app_access.superseded":
+    "Close a request for a connector nobody needs to answer",
+  "app_access.refused": "Ask for a connector",
   // A Bot's owner switching an app on or off for their own Bot: nothing is shared with anybody.
-  "app_access.owner_granted": "Give a Bot an app",
-  "app_access.owner_revoked": "Take an app from a Bot",
+  "app_access.owner_granted": "Give a Bot a connector",
+  "app_access.owner_revoked": "Take a connector from a Bot",
   "plugin.grants_translated": "Choose a Bot's actions from a description",
-  "plugin.grants_changed": "Change a Bot's actions in an app",
+  "plugin.grants_changed": "Change a Bot's actions in a connector",
+  // Bot admin's levels for an app's actions on one Bot: Allowed, Ask first or Off.
+  "bot.action_levels_changed": "Change what a Bot may do in a connector",
   "computer.action_allowed": "Use the computer",
   "computer.action_refused": "Use the computer",
   "computer.action_failed": "Use the computer",
@@ -146,6 +157,17 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "computer.windows_removed": "Remove a Windows computer",
   "computer.windows_slept": "Put a Windows computer to sleep",
   "computer.windows_woken": "Wake a Windows computer",
+  // Both are the removal of a Windows VM the cloud would not delete the first time: the first is
+  // written when that removal first fails (the VM is still in the cloud), the second for every
+  // successful removal, even one that worked on the first try, and for a VM found gone only after
+  // an earlier removal had failed. The sweep and organization deletion both write it. Said as the
+  // action asked for, as every phrase here is, so they share words and the Decision beside a row
+  // says how it ended. The type filter shows one entry per type, so the two get their own filter
+  // words in TYPE_WORDS below.
+  "computer.windows_left_behind":
+    "Remove a Windows VM left behind in the cloud",
+  "computer.windows_left_behind_removed":
+    "Remove a Windows VM left behind in the cloud",
   "computer.secret_requested": "Ask a person to fill in a field",
   "computer.secret_supplied": "Fill in a field for a Bot",
   "computer.sign_in_requested": "Ask a person to sign in",
@@ -189,12 +211,18 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "bot.deleted": "Delete a Bot",
   "bot.callback_token_issued": "Issue a Bot's callback token",
   "bot.callback_token_revoked": "Revoke a Bot's callback token",
+  "bot_folder.created": "Create a folder of Bots",
+  "bot_folder.updated": "Rename or move a folder of Bots",
+  "bot_folder.deleted": "Delete a folder of Bots",
+  "bot.placed": "Move a Bot to a folder",
   "bot_agent.created": "Add an agent",
   "bot_agent.updated": "Change an agent",
   "bot_agent.deleted": "Delete an agent",
   "bot_agent.callback_token_issued": "Issue an agent's callback token",
   "bot_agent.callback_token_revoked": "Revoke an agent's callback token",
   "bot.delegation_changed": "Change how a Bot hands out work",
+  // Bot Admin: its owner or an admin gave it to someone else, or its owner left and an admin took it.
+  "bot.owner_transferred": "Give a Bot a new owner",
   "bot.isolation_refused": "Give a Bot its own computer",
   // A member opening a Bot that runs on their own server to everyone, which only an admin may do.
   "bot.share_refused": "Share a Bot with everyone",
@@ -205,6 +233,28 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "bot.follow_up_scheduled": "Schedule a follow-up",
   "bot.follow_up_cancelled": "Cancel a follow-up",
   "bot.handoff_stopped": "Stop handing work on",
+  "bot.access_granted": "Share a Bot",
+  "bot.access_revoked": "Stop sharing a Bot",
+  "bot_admin.routine_paused": "Pause a Bot's routine or trigger",
+  "bot_admin.routine_resumed": "Resume a Bot's routine or trigger",
+  // Bot admin's routine builder: a routine drafted from a description, changed, tested now, or made
+  // to start from an app event.
+  "bot_admin.routine_drafted": "Draft a Bot's routine",
+  "bot_admin.routine_changed": "Change a Bot's routine",
+  "bot_admin.routine_tested": "Test a Bot's routine",
+  "bot_admin.routine_trigger_made":
+    "Start a Bot's routine from a connector event",
+  // A Bot's monthly spend limit, set, changed or removed by an admin.
+  "bot.spend_limit_changed": "Change a Bot's spend limit",
+  // Bot Admin sharing: a Bot's Share conversations and Share learning, and one person's or team's level.
+  "bot.sharing_changed": "Change what a Bot shares",
+  "bot.principal_sharing_changed": "Change what a Bot shares with someone",
+  // An admin's change that gave them access to the Bot's conversations, told to the people affected.
+  "bot.conversation_access_self_granted":
+    "Give yourself access to a Bot's conversations",
+  // Bot Admin's audit log and traces: an admin exporting one run's trace, or a Bot's compliance file.
+  "bot.trace_exported": "Export a run's trace",
+  "bot.compliance_exported": "Export a Bot's compliance file",
   // A Bot working a task thread for the person, from their conversation.
   "task.delegated": "Start a task",
   "task.followed_up": "Tell a task more",
@@ -331,6 +381,11 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "conversation.renamed": "Rename a conversation",
   "conversation.member_added": "Add a person to a conversation",
   "conversation.member_removed": "Remove a person from a conversation",
+  "conversation.member_joined": "Join a conversation a Bot shares",
+  "conversation.member_access_changed":
+    "Change what a person may do in a conversation",
+  "conversation.audience_changed":
+    "Keep a conversation private, or share it again",
   "conversation.model_changed": "Choose a conversation's model",
   "conversation.bot_changed": "Choose which Bot carries a conversation on",
   "conversation.bot_added": "Add a Bot to a conversation",
@@ -350,6 +405,10 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "learning.skill_closed": "Close a skill review",
   "learning.sharing_requested": "Ask to share a learned skill",
   "learning.sharing_decided": "Answer a request to share a learned skill",
+  // A skill in a Bot's learned folder, from Bot admin: edited, forgotten, or kept as the Bot's own.
+  "learning.learned_skill_edited": "Edit a learned skill",
+  "learning.learned_skill_forgotten": "Forget a learned skill",
+  "learning.learned_skill_moved": "Keep a learned skill as a Bot's own",
   "artifact.shared": "Share an artifact",
   "artifact.unshared": "Stop sharing an artifact",
   "artifact.visibility_changed": "Change who an artifact is open to",
@@ -371,7 +430,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "memory.declined": "Turn down a memory",
   "memory.updated": "Change a memory",
   "memory.forgotten": "Forget a memory",
-  "memory.imported": "Read memories in from an app",
+  "memory.imported": "Read memories in from a connector",
 };
 
 /**
@@ -426,8 +485,8 @@ export function auditChangeWords(
 }
 
 const CHANGES: Readonly<Record<string, string>> = {
-  mcp_server_added: "Turn on an app",
-  mcp_server_removed: "Turn off an app",
+  mcp_server_added: "Turn on a connector",
+  mcp_server_removed: "Turn off a connector",
   skill_installed: "Save a skill",
   skill_uninstalled: "Delete a skill",
   // A person's folders on their own computer, from Settings > Computer; see host-access/routes.ts.
@@ -526,7 +585,7 @@ export function auditEventWords(eventType: string): string {
     ? (AUDIT_EVENT_WORDS[eventType] as string)
     : humanise(
         eventType
-          .replace(/^mcp\./, "app.")
+          .replace(/^mcp\./, "connector.")
           .replace(/^agent\./, "bot.")
           .replace(/\./g, " "),
       );
@@ -588,12 +647,114 @@ const TYPE_WORDS: Record<string, string> = {
   "computer.action_refused": "Computer actions, blocked",
   "computer.action_failed": "Computer actions, failed",
   "computer.action_stopped": "Computer actions, stopped",
-  "mcp.call_succeeded": "App calls, done",
-  "mcp.call_rejected": "App calls, blocked",
-  "mcp.call_failed": "App calls, failed",
+  "mcp.call_succeeded": "Connector calls, done",
+  "mcp.call_rejected": "Connector calls, blocked",
+  "mcp.call_failed": "Connector calls, failed",
+  "computer.windows_left_behind": "Left-behind Windows VM removals, failed",
+  "computer.windows_left_behind_removed":
+    "Left-behind Windows VM removals, done",
 };
 
 /** One event type as a filter names it: a kind of row, then how it ended where that matters. */
 export function auditTypeWords(type: string): string {
   return TYPE_WORDS[type] ?? auditEventWords(type);
+}
+
+/**
+ * BOT ADMIN'S AUDIT LOG, in the prototype's words: what follows the actor's name on one row of a
+ * Bot's audit log ("Maya Chen changed RevOps from User to Bot admin"). Past tense, because a row of
+ * a Bot's log says what happened, where the trail's rows above say what was asked for beside how it
+ * ended. The server's Bot tool and the app say each row the same way from these.
+ *
+ * NEVER WHAT ANYBODY WROTE. A conversation event names who and whose conversation, never its title
+ * or opening message: the leaders' audit logs keep message text out of every entry (Claude's audit
+ * log and Compliance API activity feed, Microsoft Purview's Copilot records).
+ */
+export type BotAuditSentenceEntry = {
+  eventType: string;
+  conversation?: { ownerName: string | null } | null;
+  details?: Record<string, unknown>;
+};
+
+/** The conversation events of a Bot's audit log, which the server reads from the Bot's runs. */
+export const BOT_CONVERSATION_EVENT_TYPES = [
+  "bot_conversation.started",
+  "bot_conversation.replied",
+  "bot_conversation.routine_started",
+] as const;
+
+/** A role on a Bot in words (Bot Admin's access model). */
+export function botRoleWords(role: unknown): string {
+  if (role === "owner") return "Owner";
+  if (role === "bot_admin") return "Bot admin";
+  if (role === "user") return "User";
+  return typeof role === "string" && role ? humanise(role) : "no role";
+}
+
+/** A trace export's format in words. */
+export function traceFormatWords(format: unknown): string {
+  if (format === "opentelemetry") return "OpenTelemetry";
+  if (format === "transcript") return "a readable transcript";
+  return "JSON";
+}
+
+const BOT_LOG_WORDS: Readonly<Record<string, string>> = {
+  "bot_conversation.started": "started a conversation",
+  "bot_conversation.routine_started": "started a conversation",
+  "bot.created": "created the Bot",
+  "bot.updated": "changed the Bot's settings",
+  "bot.duplicated": "duplicated the Bot",
+  "bot.hidden": "hid the Bot",
+  "bot.unhidden": "showed the Bot again",
+  "bot.pinned": "pinned the Bot",
+  "bot.unpinned": "unpinned the Bot",
+  "bot.paused": "paused the Bot",
+  "bot.resumed": "resumed the Bot",
+  "bot.reset": "reset the Bot",
+  "bot.deleted": "deleted the Bot",
+  "bot.notifications_changed": "changed the Bot's notifications",
+  "bot.delegation_changed": "changed how the Bot hands out work",
+  "bot.owner_transferred": "changed the Bot's owner",
+  "bot.callback_token_issued": "issued the Bot's callback token",
+  "bot.callback_token_revoked": "revoked the Bot's callback token",
+  "bot.compliance_exported": "exported the Bot's compliance file",
+  "routine.created": "added a routine",
+  "routine.updated": "changed a routine",
+  "routine.deleted": "deleted a routine",
+  "routine.enabled_changed": "turned a routine on or off",
+  "team_bot.published": "published the Bot to the team",
+  "team_bot.unpublished": "unpublished the Bot",
+};
+
+/** The name a change's details give for whom it was about, or a plain word for them. */
+function principalWords(details: Record<string, unknown>): string {
+  const name = details.principalName;
+  if (typeof name === "string" && name.trim()) return name;
+  return details.principalType === "team" ? "a team" : "someone";
+}
+
+/** What follows the actor's name on a row of a Bot's audit log. */
+export function botAuditSentence(entry: BotAuditSentenceEntry): string {
+  const details = entry.details ?? {};
+  switch (entry.eventType) {
+    case "bot_conversation.replied": {
+      const owner = entry.conversation?.ownerName;
+      return owner
+        ? `replied in ${owner}’s conversation`
+        : "replied in a shared conversation";
+    }
+    case "bot.access_granted": {
+      const who = principalWords(details);
+      return details.before
+        ? `changed ${who} from ${botRoleWords(details.before)} to ${botRoleWords(details.after)}`
+        : `shared the Bot with ${who} as ${botRoleWords(details.after)}`;
+    }
+    case "bot.access_revoked":
+      return `stopped sharing the Bot with ${principalWords(details)}`;
+    case "bot.trace_exported":
+      return `exported a run’s trace as ${traceFormatWords(details.format)}`;
+  }
+  const known = BOT_LOG_WORDS[entry.eventType];
+  if (known) return known;
+  return `made a change: ${lowerFirst(auditEventWords(entry.eventType))}`;
 }

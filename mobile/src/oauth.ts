@@ -12,6 +12,7 @@
  * This file is only the protocol: what to ask, and how to read the answers. It imports nothing that needs a phone, so
  * it can be tested. ./auth.ts drives it with the phone's browser, crypto and secure store.
  */
+import { notAvailableSentence } from "./shared-copy/feature-gates";
 
 /** The client the server keeps for this app. */
 export const CLIENT_ID = "openbot-mobile";
@@ -203,7 +204,8 @@ export function endSessionUrl(metadata: Metadata): string | undefined {
 function refusedSentence(code: string): string {
   if (code === "access_denied") return "Sign-in was cancelled.";
   if (code === "invalid_redirect" || code === "invalid_client")
-    return "OpenBot Mobile isn't turned on for this OpenBot yet. Ask an admin to turn it on.";
+    // Set up where OpenBot runs, not by any admin's switch: said as the one rule says it (shared/feature-gates.ts).
+    return notAvailableSentence("OpenBot Mobile");
   return "Sign-in didn't finish. Try again.";
 }
 

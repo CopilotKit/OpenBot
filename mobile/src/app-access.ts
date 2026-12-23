@@ -17,6 +17,7 @@
  * Nothing here draws: it is the part the tests read. ./components/app-access-card.tsx draws it.
  */
 import type { BotApp } from "./api/generated/model";
+import { notAvailableText } from "./shared-copy/feature-gates";
 import {
   type AnotherAccountPrompt,
   type ConnectPrompt,
@@ -229,7 +230,7 @@ export type Edition = "team" | "personal";
 
 /** The web app's `SHARED_BOT_APPS` (app/src/lib/app-access/restriction.ts). */
 export const SHARED_BOT_APPS =
-  "This is a shared Bot. Apps given to it reach everyone who uses it, so an admin gives them.";
+  "This is a shared Bot. Connectors given to it reach everyone who uses it, so an admin gives them.";
 /** The web app's `YOUR_OWN_BOT_INSTEAD`. */
 export const YOUR_OWN_BOT_INSTEAD = "Add it to your own Bot instead.";
 
@@ -337,7 +338,7 @@ export function appAccessSentence(
     case "reconnect":
       return owners
         ? `This Bot uses its owner's ${name} account, which needs reconnecting. Only the Bot's owner can reconnect it.`
-        : `Your ${name} connection needs reconnecting.`;
+        : `Your ${name} account needs reconnecting.`;
     case "shared_not_connected":
       return withAdmins(
         `Your organization's ${name} account isn't connected yet. Only an admin can connect it.`,
@@ -416,12 +417,12 @@ function restrictedSentence(
       return notYoursToGive(access, bot);
     case "owner_apps_off":
       return withAdmins(
-        `This Bot hasn't been given ${name}. An admin turned off giving apps to your own Bots, so only an admin can give it.`,
+        `This Bot hasn't been given ${name}. An admin turned off giving your own Bots access to connectors, so only an admin can give it.`,
         admins,
       );
     case "app_not_approved":
       return withAdmins(
-        `Your organization uses only apps an admin approved, and ${name} isn't one yet. Only an admin can add it.`,
+        `Your organization uses only connectors an admin approved, and ${name} isn't one yet. Only an admin can add it.`,
         admins,
       );
     case "app_admins_only":
@@ -495,10 +496,8 @@ function disabledSentence(
       : `${name} isn't fully set up yet. Set it up to finish.`;
   switch (access.unavailable) {
     case "directory_unavailable":
-      return withAdmins(
-        `${name} isn't set up yet. An admin has to turn it on.`,
-        admins,
-      );
+      // Not set up where OpenBot runs, which no admin's switch turns on (shared/feature-gates.ts).
+      return notAvailableText("appDirectory", `Connecting ${name}`);
     case "scheme_unreadable":
     case "oauth_client_missing":
     case "token_missing":

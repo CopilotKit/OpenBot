@@ -60,7 +60,7 @@ describe("naming a tool call", () => {
     });
   });
 
-  test("a vendor that leads its tools with its own name is named once, as the app", () => {
+  test("a vendor that leads its tools with its own name is named once, as the connector", () => {
     expect(readToolName("mcp__notion__notion-fetch")).toEqual({
       label: "Fetch",
       detail: "Notion",
@@ -87,7 +87,7 @@ describe("naming a tool call", () => {
     });
   });
 
-  test("a goal's tools on the Routines app read as a goal's run reads them", () => {
+  test("a goal's tools on the Routines connector read as a goal's run reads them", () => {
     // Asked for a goal in a conversation, the step read "Create goal" beside "routines".
     expect(readToolName("mcp__routines__create_goal")).toEqual({
       label: "Created a goal",
@@ -174,7 +174,7 @@ describe("naming a tool call", () => {
     });
   });
 
-  test("a brokered app's action is named without any vendor's prefix", () => {
+  test("a brokered connector's action is named without any vendor's prefix", () => {
     // Composio is how this deployment reaches Gmail, which is plumbing: the reader asked their Bot
     // about their email, not about which broker holds the grant. Composio also prefixes every tool
     // with the app, so the app is dropped from the action and named once, beside it.
@@ -190,14 +190,14 @@ describe("naming a tool call", () => {
     ).toEqual({ label: "Create event", detail: "Google Calendar" });
   });
 
-  test("an action that does not lead with its app is kept whole, beside the app", () => {
+  test("an action that does not lead with its connector is kept whole, beside the connector", () => {
     expect(readToolName("mcp__composio-gmail__FETCH_EMAILS")).toEqual({
       label: "Fetch emails",
       detail: "Gmail",
     });
   });
 
-  test("an Arcade app is named as the app, never as arcade-", () => {
+  test("an Arcade connector is named as the connector, never as arcade-", () => {
     // Arcade already strips its toolkit from the action, so only the broker prefix is left to drop.
     expect(readToolName("mcp__arcade-Gmail__ListEmails")).toEqual({
       label: "List emails",
@@ -264,10 +264,10 @@ describe("naming a tool call", () => {
 describe("this deployment's own tools", () => {
   test("show_app_access is named for what it is doing, then for what it did", () => {
     expect(readToolName("show_app_access", true)).toEqual({
-      label: "Checking app access",
+      label: "Checking connector access",
     });
     expect(readToolName("show_app_access")).toEqual({
-      label: "Checked app access",
+      label: "Checked connector access",
     });
   });
 
@@ -289,7 +289,7 @@ describe("this deployment's own tools", () => {
  * computer it runs on.
  */
 describe("naming what an approval asks to do", () => {
-  test("an app's tool reads as the action in words, on the app by its name", () => {
+  test("a connector's tool reads as the action in words, on the connector by its name", () => {
     expect(
       approvalWords({ toolRef: "requests/get_request", scope: "requests" }),
     ).toEqual({ action: "get request", place: "requests" });
@@ -301,7 +301,7 @@ describe("naming what an approval asks to do", () => {
     ).toEqual({ action: "create file", place: "Google Drive" });
   });
 
-  test("a brokered app is named as the app, and its action without the app's prefix", () => {
+  test("a brokered connector is named as the connector, and its action without the connector's prefix", () => {
     expect(
       approvalWords({
         toolRef: "composio-gmail/GMAIL_SEND_EMAIL",
@@ -350,8 +350,19 @@ describe("naming what an approval asks to do", () => {
         args: { audience: "Pipeline Bot", recipients: 1 },
       }),
     ).toEqual({
-      action: "share private information with",
-      place: "Pipeline Bot",
+      action: "share your private information with",
+      place: "someone else's Bot “Pipeline Bot”",
+    });
+    // Named by whose Bot it is where the server says so, never by an id or as if it were OpenBot's.
+    expect(
+      approvalWords({
+        toolRef: "openbot/share_private_information",
+        scope: "handoff:usr_sam",
+        args: { audience: "Sam Rivera's Bot “LangGraph (TypeScript)”" },
+      }),
+    ).toEqual({
+      action: "share your private information with",
+      place: "Sam Rivera's Bot “LangGraph (TypeScript)”",
     });
     // A share named by its address alone says who in words, never the address.
     expect(

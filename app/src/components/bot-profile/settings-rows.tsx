@@ -45,7 +45,17 @@ import { teamBotsQueryOptions } from "@/lib/team-bots";
 import { connectorCount } from "./access";
 import { useBotPlugins } from "./use-bot-reads";
 
-type Row = {
+export type BotSettingsRow = {
+  id:
+    | "routines"
+    | "memory"
+    | "skills"
+    | "apps"
+    | "computer"
+    | "approvals"
+    | "setup"
+    | "sharing"
+    | "reach";
   to:
     | "/bots/$agentId/routines"
     | "/bots/$agentId/memory"
@@ -73,6 +83,39 @@ type Row = {
  * own for someone who may list computers, or the sites the person signed its browser in to).
  */
 export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
+  const rows = useBotSettingsRows(agent);
+  return (
+    // The Settings tab's one section: the tab names it, so it has no title of its own.
+    <PageSection>
+      <PageRows>
+        {rows.map(({ to, title, summary }, index) => (
+          <Fragment key={to}>
+            {index > 0 ? <Separator /> : null}
+            <Item
+              render={<Link params={{ agentId: agent.id }} to={to} />}
+              size="sm"
+            >
+              <ItemContent>
+                <ItemTitle>{title}</ItemTitle>
+                <ItemDescription>{summary}</ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <IconChevronRight className="size-4 text-muted-foreground" />
+              </ItemActions>
+            </Item>
+          </Fragment>
+        ))}
+      </PageRows>
+    </PageSection>
+  );
+}
+
+/**
+ * The rows a Bot's settings have, each with its current answer, for the Settings tab and for Bot
+ * Admin's Overview, which groups the same rows (`components/bot-admin/overview.tsx`). One list, so
+ * the two never disagree on which a Bot has or what each says.
+ */
+export function useBotSettingsRows(agent: AgentProfile): BotSettingsRow[] {
   const me = useQuery(currentUserQueryOptions()).data;
   const personal =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
@@ -122,16 +165,17 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
 
   const row = (
     id: "routines" | "memory" | "skills" | "apps" | "computer" | "approvals",
-    to: Row["to"],
+    to: BotSettingsRow["to"],
     summary: string,
-  ): Row => ({
+  ): BotSettingsRow => ({
+    id,
     to,
     title: primitive(id).label,
     icon: primitive(id).icon,
     summary,
   });
 
-  const rows: Row[] = [
+  return [
     row(
       "routines",
       "/bots/$agentId/routines",
@@ -178,7 +222,12 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
       "apps",
       "/bots/$agentId/apps",
       plugins.data
-        ? countLabel(connectorCount(plugins.data), "app", "apps", "No apps")
+        ? countLabel(
+            connectorCount(plugins.data),
+            "connector",
+            "connectors",
+            "No connectors",
+          )
         : "",
     ),
     ...(hasComputer
@@ -221,6 +270,7 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
         : "",
     ),
     {
+      id: "setup",
       to: "/bots/$agentId/setup",
       title: SETUP.label,
       icon: SETUP.icon,
@@ -230,6 +280,7 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
     ...(canShare
       ? [
           {
+            id: "sharing" as const,
             to: "/bots/$agentId/sharing" as const,
             title: "Sharing",
             icon: IconUsersGroup,
@@ -246,6 +297,7 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
       ? []
       : [
           {
+            id: "reach" as const,
             to: "/bots/$agentId/reach" as const,
             title: "Reaching you",
             icon: IconDeviceMobile,
@@ -259,29 +311,4 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
           },
         ]),
   ];
-
-  return (
-    // The Settings tab's one section: the tab names it, so it has no title of its own.
-    <PageSection>
-      <PageRows>
-        {rows.map(({ to, title, summary }, index) => (
-          <Fragment key={to}>
-            {index > 0 ? <Separator /> : null}
-            <Item
-              render={<Link params={{ agentId: agent.id }} to={to} />}
-              size="sm"
-            >
-              <ItemContent>
-                <ItemTitle>{title}</ItemTitle>
-                <ItemDescription>{summary}</ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                <IconChevronRight className="size-4 text-muted-foreground" />
-              </ItemActions>
-            </Item>
-          </Fragment>
-        ))}
-      </PageRows>
-    </PageSection>
-  );
 }

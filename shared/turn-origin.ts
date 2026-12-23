@@ -24,7 +24,9 @@ export const TURN_ORIGIN_ACTIVITY = "openbot-turn-origin";
 /**
  * What started the turn.
  *
- * - `item`: the person pressed Work on it on an item a Bot raised. `title` is the item's title.
+ * - `item`: the person pressed Work on it on an item a Bot raised, or replied on the item's own page.
+ *   `title` is the item's title, and `reply` what they wrote or picked there, when the turn began from
+ *   their reply (absent from Work on it, and from a server before it).
  * - `routine`: one of the person's routines ran. `instruction` is what they wrote for it.
  * - `task`: their Bot handed a piece of work out of their conversation into a task of its own.
  *   `title` is the task's title, and `taskId` the task, so the line names the Bot that sent it and
@@ -44,7 +46,7 @@ export const TURN_ORIGIN_ACTIVITY = "openbot-turn-origin";
  *   not to take it over) or `typed-secret` (they typed what it asked for into the page).
  */
 export type TurnOrigin =
-  | { kind: "item"; itemId: string; title: string }
+  | { kind: "item"; itemId: string; title: string; reply?: string }
   | { kind: "routine"; instruction: string }
   | { kind: "task"; title: string; taskId?: string }
   | { kind: "handoff"; from: string; task: string }
@@ -93,8 +95,14 @@ export function readTurnOrigin(content: unknown): TurnOrigin | null {
   switch (value.kind) {
     case "item": {
       const title = said("title");
+      const reply = said("reply");
       return typeof value.itemId === "string" && title
-        ? { kind: "item", itemId: value.itemId, title }
+        ? {
+            kind: "item",
+            itemId: value.itemId,
+            title,
+            ...(reply ? { reply } : {}),
+          }
         : null;
     }
     case "routine": {

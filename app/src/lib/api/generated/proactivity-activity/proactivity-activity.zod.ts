@@ -7,7 +7,9 @@ import * as zod from "zod";
  * Return one page of the person's proactive looks, newest first: each look one of their Bots or their Chief of Staff took, and each app event a Bot checked and did not wake for. Each says when, what woke it, what it read, how it ended and what it cost in looks. A Chief of Staff's look lists what it held back, each with whether the person raised it anyway. With botId, only that Bot's looks, which is what a Bot's Proactivity tab shows. With wake, only the looks one kind of wake-up started. The last 30 days. A missing cursor starts at the newest, and nextCursor null ends the list.
  * @summary List the looks Bots took for a person
  */
+export const listProactivityActivityPathOrganizationIdMin = 1;
 
+export const listProactivityActivityPathPersonIdMin = 1;
 export const listProactivityActivityPathPersonIdMax = 200;
 
 export const listProactivityActivityPathPersonIdRegExp = new RegExp("\\S");
@@ -15,13 +17,13 @@ export const listProactivityActivityPathPersonIdRegExp = new RegExp("\\S");
 export const ListProactivityActivityParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listProactivityActivityPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(listProactivityActivityPathPersonIdMin)
     .max(listProactivityActivityPathPersonIdMax)
     .regex(listProactivityActivityPathPersonIdRegExp)
     .describe(
@@ -29,12 +31,15 @@ export const ListProactivityActivityParams = zod.object({
     ),
 });
 
+export const listProactivityActivityQueryBotIdMin = 1;
 export const listProactivityActivityQueryBotIdMax = 128;
 
 export const listProactivityActivityQueryBotIdRegExp = new RegExp("\\S");
 export const listProactivityActivityQueryLimitDefault = 50;
+export const listProactivityActivityQueryLimitMin = 1;
 export const listProactivityActivityQueryLimitMax = 100;
 
+export const listProactivityActivityQueryCursorMin = 1;
 export const listProactivityActivityQueryCursorMax = 4096;
 
 export const listProactivityActivityQueryCursorRegExp = new RegExp(
@@ -44,7 +49,7 @@ export const listProactivityActivityQueryCursorRegExp = new RegExp(
 export const ListProactivityActivityQueryParams = zod.object({
   botId: zod
     .string()
-    .min(1)
+    .min(listProactivityActivityQueryBotIdMin)
     .max(listProactivityActivityQueryBotIdMax)
     .regex(listProactivityActivityQueryBotIdRegExp)
     .optional()
@@ -55,13 +60,13 @@ export const ListProactivityActivityQueryParams = zod.object({
     .describe("Only the looks this kind of wake-up started."),
   limit: zod
     .int()
-    .min(1)
+    .min(listProactivityActivityQueryLimitMin)
     .max(listProactivityActivityQueryLimitMax)
     .default(listProactivityActivityQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listProactivityActivityQueryCursorMin)
     .max(listProactivityActivityQueryCursorMax)
     .regex(listProactivityActivityQueryCursorRegExp)
     .optional()
@@ -71,6 +76,8 @@ export const ListProactivityActivityQueryParams = zod.object({
 });
 
 export const listProactivityActivityResponseLooksItemReadsTotalMin = 0;
+
+export const listProactivityActivityResponseLooksItemReadsAppsItemCountMin = 1;
 
 export const listProactivityActivityResponseLooksItemOutcomeRaisedMin = 0;
 
@@ -242,7 +249,12 @@ export const ListProactivityActivityResponse = zod.object({
                     app: zod
                       .string()
                       .describe("The app, by the name the person knows it by."),
-                    count: zod.int().min(1).describe("How many reads of it."),
+                    count: zod
+                      .int()
+                      .min(
+                        listProactivityActivityResponseLooksItemReadsAppsItemCountMin,
+                      )
+                      .describe("How many reads of it."),
                   }),
                 )
                 .describe(
@@ -354,7 +366,9 @@ export const ListProactivityActivityResponse = zod.object({
  * The allowance is the administrator's daily limit, per person: each Chief of Staff round, and each look a Bot takes on its own schedule, uses one look of its own allowance over any 24 hours. A round counts once, however many Bots look in it. Run now has an allowance of the same size beside it, so it never uses a scheduled look. A look an app event woke counts against the person's event limits, not the daily allowance.
  * @summary Read how many looks a person's Bots used
  */
+export const getProactivityUsagePathOrganizationIdMin = 1;
 
+export const getProactivityUsagePathPersonIdMin = 1;
 export const getProactivityUsagePathPersonIdMax = 200;
 
 export const getProactivityUsagePathPersonIdRegExp = new RegExp("\\S");
@@ -362,13 +376,13 @@ export const getProactivityUsagePathPersonIdRegExp = new RegExp("\\S");
 export const GetProactivityUsageParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getProactivityUsagePathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(getProactivityUsagePathPersonIdMin)
     .max(getProactivityUsagePathPersonIdMax)
     .regex(getProactivityUsagePathPersonIdRegExp)
     .describe(
@@ -376,10 +390,13 @@ export const GetProactivityUsageParams = zod.object({
     ),
 });
 
+export const getProactivityUsageResponseLooksPerDayMin = 1;
+
 export const getProactivityUsageResponseTimeZoneRegExp = new RegExp(
   "^[A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+)*$",
 );
 
+export const getProactivityUsageResponseTimeZoneMin = 1;
 export const getProactivityUsageResponseTimeZoneMax = 64;
 
 export const getProactivityUsageResponseTodayLooksMin = 0;
@@ -421,13 +438,13 @@ export const getProactivityUsageResponseWeekByWakeItemChecksMin = 0;
 export const GetProactivityUsageResponse = zod.object({
   looksPerDay: zod
     .int()
-    .min(1)
+    .min(getProactivityUsageResponseLooksPerDayMin)
     .describe(
       "The administrator's daily limit: how many looks each Chief of Staff round and each Bot on its own schedule may use over any 24 hours, and Run now beside it.",
     ),
   timeZone: zod
     .stringFormat("iana-time-zone", getProactivityUsageResponseTimeZoneRegExp)
-    .min(1)
+    .min(getProactivityUsageResponseTimeZoneMin)
     .max(getProactivityUsageResponseTimeZoneMax)
     .describe("The time zone today was counted in."),
   today: zod.object({
@@ -598,10 +615,13 @@ export const GetProactivityUsageResponse = zod.object({
  * Bring an item the Chief of Staff weighed and held back to the person after all: it becomes an item of the Chief of Staff's own, naming the Bot it came from, on the person's list as anything it raises is, and the Chief of Staff learns the person wanted it. Raising one already raised answers the item it became, and changes nothing. Costs no look.
  * @summary Raise an item the Chief of Staff held back
  */
+export const raiseHeldBackItemPathOrganizationIdMin = 1;
 
+export const raiseHeldBackItemPathPersonIdMin = 1;
 export const raiseHeldBackItemPathPersonIdMax = 200;
 
 export const raiseHeldBackItemPathPersonIdRegExp = new RegExp("\\S");
+export const raiseHeldBackItemPathItemIdMin = 1;
 export const raiseHeldBackItemPathItemIdMax = 128;
 
 export const raiseHeldBackItemPathItemIdRegExp = new RegExp("\\S");
@@ -609,13 +629,13 @@ export const raiseHeldBackItemPathItemIdRegExp = new RegExp("\\S");
 export const RaiseHeldBackItemParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(raiseHeldBackItemPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(raiseHeldBackItemPathPersonIdMin)
     .max(raiseHeldBackItemPathPersonIdMax)
     .regex(raiseHeldBackItemPathPersonIdRegExp)
     .describe(
@@ -623,18 +643,19 @@ export const RaiseHeldBackItemParams = zod.object({
     ),
   itemId: zod
     .string()
-    .min(1)
+    .min(raiseHeldBackItemPathItemIdMin)
     .max(raiseHeldBackItemPathItemIdMax)
     .regex(raiseHeldBackItemPathItemIdRegExp)
     .describe("The held-back item, as a look's heldBack lists it."),
 });
 
+export const raiseHeldBackItemHeaderIdempotencyKeyMin = 1;
 export const raiseHeldBackItemHeaderIdempotencyKeyMax = 128;
 
 export const RaiseHeldBackItemHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(raiseHeldBackItemHeaderIdempotencyKeyMin)
     .max(raiseHeldBackItemHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",

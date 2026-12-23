@@ -5,7 +5,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import type { Bot, BotOwner } from "@/lib/api/generated/model";
 import type { BotCheckInMetrics } from "@/lib/enterprise/queries";
-import { ME_PATH, meResponse } from "./accounts-api";
+import { answerAccountMenu, ME_PATH, meResponse } from "./accounts-api";
 import {
   APPS_SETTING_PATH,
   appsSettingResponse,
@@ -14,6 +14,7 @@ import {
   overviewResponse,
 } from "./admin-settings-api";
 import { answerAppsApi, type TodayServer } from "./apps-api";
+import { approvalInboxResponse, TODAY_INBOX } from "./approvals-api";
 import {
   APP_ACCESS_REQUESTS_PATH,
   appAccessRequestsResponse,
@@ -317,7 +318,10 @@ function answer(
         provider: "composio",
         authorizesPerAction: false,
       },
-    ) ?? answerBotsList(url.href, { method }, { visible: BOTS, hidden: [] })
+    ) ??
+    answerBotsList(url.href, { method }, { visible: BOTS, hidden: [] }) ??
+    // An app's Tools list reads the person's approvals to offer each action's level.
+    approvalInboxResponse(url.href, TODAY_INBOX)
   );
 }
 
@@ -411,7 +415,10 @@ const openCopies: Step[] = [
   (page) => copiesRow(page).waitFor(),
   async (page) => {
     await copiesRow(page).click();
-    await page.getByText("Dana Whitfield").first().waitFor();
+    await page
+      .locator('[data-bot="ga-me"]')
+      .getByText("Dana Whitfield", { exact: true })
+      .waitFor();
   },
 ];
 
@@ -536,8 +543,11 @@ async function open(
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
-      const response = answer(request.method(), url, request.postData());
-      if (!response) unanswered.push(`${request.method()} ${path}`);
+      const method = request.method();
+      const response =
+        answer(method, url, request.postData()) ??
+        answerAccountMenu(method, path);
+      if (!response) unanswered.push(`${method} ${path}`);
       return response
         ? route.fulfill({
             status: response.status,

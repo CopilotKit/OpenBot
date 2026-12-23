@@ -8,6 +8,11 @@
  * here and gets the API's answer.
  */
 
+import type {
+  InvitationPage,
+  OrganizationPage,
+} from "@/lib/api/generated/model";
+
 /**
  * The Response a real `fetch` returns. Read before any test registers happy-dom, as each test file
  * that needs it does at its top.
@@ -25,6 +30,36 @@ export const LINKED_ACCOUNTS_PATH = `${ME_PATH}/linked-accounts`;
 export const LINKED_ACCOUNT_PROVIDERS_PATH = `${ORGANIZATION}/linked-account-providers`;
 export const PEOPLE_PATH = `${ORGANIZATION}/people`;
 export const IDENTITY_PROVIDERS_PATH = `${ORGANIZATION}/identity-providers`;
+
+/** Account-menu reads for a hosted test with one organization and no invitations. */
+export function answerAccountMenu(
+  method: string,
+  pathname: string,
+): Response | undefined {
+  if (method !== "GET") return undefined;
+  if (pathname === "/api/v2/people/me/organizations") {
+    return NativeResponse.json({
+      organizations: [
+        {
+          id: "default",
+          slug: "northwind",
+          name: "Northwind Freight",
+          role: "admin",
+          active: true,
+          personal: false,
+        },
+      ],
+      canCreate: false,
+      nextCursor: null,
+    } satisfies OrganizationPage);
+  }
+  if (pathname === "/api/v2/people/me/invitations") {
+    return NativeResponse.json({
+      invitations: [],
+      nextCursor: null,
+    } satisfies InvitationPage);
+  }
+}
 
 /** The person as `/api/me` described them, which a test may give in part. */
 export type TodayUser = {

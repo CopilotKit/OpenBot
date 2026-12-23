@@ -8,7 +8,7 @@ import { Link, type LinkOptions } from "@tanstack/react-router";
 import * as React from "react";
 import {
   AppsNavigation,
-  AppsToolbar,
+  useAppsSearch,
 } from "@/components/connections/apps-toolbar";
 import { IconKey, IconPlug, IconSearch } from "@/components/icons";
 import {
@@ -20,6 +20,10 @@ import {
 import type { ConnectInNewTab } from "@/components/plugins/connect-in-new-tab";
 import { KeyVersionLine } from "@/components/plugins/key-version";
 import { AppInitial, LOGO_TILE } from "@/components/plugins/plugin-logo";
+import {
+  AddCustomMcpItem,
+  PluginsPage,
+} from "@/components/plugins/plugins-page";
 import { RefusalSaid } from "@/components/plugins/refusal-said";
 import {
   type DirectoryPressMode,
@@ -102,7 +106,7 @@ import { connectionsQueryOptions } from "@/lib/plugins/queries";
 /** Placeholder rows while the directory loads: enough to fill the view, not to suggest a count. */
 const LOADING_ROWS = ["a", "b", "c", "d", "e", "f"];
 
-/** The results' section on Browse apps, which a category or "Browse all apps" scrolls back to. */
+/** The results' section on Browse apps, which a category or "Browse all connectors" scrolls back to. */
 const RESULTS_ID = "directory-results";
 
 /** Where the directory was opened from: a person's Connections, or Admin's Apps. */
@@ -163,7 +167,7 @@ export function BrokerDirectory({
 }) {
   const paths = useManagePaths();
   const { directoryLabel } = providerVocabulary(provider);
-  const [search, setSearch] = React.useState("");
+  const [search, setSearch] = useAppsSearch();
   /*
    * Debounced, as on People, and for a stronger reason: every distinct term is a cache key of its
    * own and a request to the vendor, so typing a name un-debounced is a round trip per keystroke
@@ -321,60 +325,40 @@ export function BrokerDirectory({
           : "connect",
   );
 
-  return (
-    <PageShell
-      backButton={
-        discover
-          ? undefined
-          : { label: paths.pluginsLabel, linkProps: paths.plugins() }
-      }
-      description={description.page}
-      title={directoryLabel}
-    >
+  const content = (
+    <>
       {discover && (
         <>
-          <AppsNavigation
-            browsing
-            mayAdd={mode === "connect"}
-            provider={provider}
-          />
-          <AppsToolbar
-            ref={toolbar}
-            search={search}
-            onSearch={setSearch}
-            mayAdd={false}
-            placeholder="Search the app directory"
+          <AppsNavigation browsing search={search} provider={provider} />
+          <fieldset
+            className="mt-2 flex flex-wrap gap-1.5"
+            aria-label="Categories"
           >
-            {/*
-             * The chosen category is `secondary`, pressed: the filled main variant stays the
-             * tabs' Add custom MCP, the page's one filled button.
-             */}
-            <fieldset
-              className="mt-2 flex flex-wrap gap-1.5"
-              aria-label="Categories"
-            >
-              {categories.map((name) => (
-                <Button
-                  key={name}
-                  size="xs"
-                  variant={category === name ? "secondary" : "outline"}
-                  aria-pressed={category === name}
-                  onClick={() => choose(category === name ? null : name)}
-                >
-                  {name}
-                </Button>
-              ))}
+            {categories.map((name) => (
               <Button
+                key={name}
                 size="xs"
-                variant="outline"
-                render={
-                  <Link to="/connections" search={{ view: "catalogue" }} />
-                }
+                variant={category === name ? "secondary" : "outline"}
+                aria-pressed={category === name}
+                onClick={() => choose(category === name ? null : name)}
               >
-                Available here
+                {name}
               </Button>
-            </fieldset>
-          </AppsToolbar>
+            ))}
+            <Button
+              size="xs"
+              variant="outline"
+              render={
+                <Link
+                  to="/connections"
+                  search={{ view: "catalogue" }}
+                  state={{ appsSearch: search }}
+                />
+              }
+            >
+              Available here
+            </Button>
+          </fieldset>
         </>
       )}
       <PageSection
@@ -390,8 +374,8 @@ export function BrokerDirectory({
                       ? "match"
                       : "matches"
                     : total === 1
-                      ? "app"
-                      : "apps"}
+                      ? "connector"
+                      : "connectors"}
                 </span>
               )}
               <Button
@@ -399,7 +383,9 @@ export function BrokerDirectory({
                 variant="ghost"
                 onClick={() => choose(null, !all || !!category)}
               >
-                {all && !category ? "Show popular apps" : "Browse all apps"}
+                {all && !category
+                  ? "Show popular connectors"
+                  : "Browse all connectors"}
               </Button>
             </div>
           ) : undefined
@@ -412,9 +398,9 @@ export function BrokerDirectory({
               (query
                 ? "Search results"
                 : showFeatured
-                  ? "Popular apps"
-                  : "All apps"))
-            : "Apps"
+                  ? "Popular connectors"
+                  : "All connectors"))
+            : "Connectors"
         }
       >
         {press.error ? (
@@ -425,10 +411,10 @@ export function BrokerDirectory({
 
         {!discover && (
           <SearchInput
-            aria-label="Search apps"
+            aria-label="Search connectors"
             className="mt-4"
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search by app name"
+            placeholder="Search by connector name"
             value={search}
           />
         )}
@@ -440,7 +426,7 @@ export function BrokerDirectory({
          * page that fails keeps the rows already here and says so under them (`MoreWhenSeen`).
          */}
         {pending ? (
-          <div aria-busy="true" aria-label="Loading apps" role="status">
+          <div aria-busy="true" aria-label="Loading connectors" role="status">
             <PageRows>
               {LOADING_ROWS.map((key, index) => (
                 <React.Fragment key={key}>
@@ -474,13 +460,13 @@ export function BrokerDirectory({
         ) : listed.length === 0 ? (
           <PageEmpty
             icon={query ? IconSearch : IconPlug}
-            title={query || category ? "No matches" : "No apps"}
+            title={query || category ? "No matches" : "No connectors"}
           >
             {query
-              ? `No app matches "${query}". Clear the search to see them all.`
+              ? `No connector matches "${query}". Clear the search to see them all.`
               : category
-                ? `No apps in ${category} yet. Browse all apps to see the rest.`
-                : "No apps to show yet. Try again in a moment."}
+                ? `No connectors in ${category} yet. Browse all connectors to see the rest.`
+                : "No connectors to show yet. Try again in a moment."}
           </PageEmpty>
         ) : (
           <>
@@ -496,7 +482,7 @@ export function BrokerDirectory({
                     : `${total.toLocaleString()} ${total === 1 ? "match" : "matches"}`
                   : total === null
                     ? "Search by name to narrow them."
-                    : `${total.toLocaleString()} apps. Search by name to narrow them.`}
+                    : `${total.toLocaleString()} connectors. Search by name to narrow them.`}
               </p>
             )}
             <div className={discover ? "@container" : undefined}>
@@ -677,13 +663,32 @@ export function BrokerDirectory({
         {discover && (
           <p className="mt-4 text-xs text-muted-foreground">
             {personal
-              ? "OpenBot hasn’t reviewed these apps."
-              : "Nobody in your organization has reviewed these apps."}
+              ? "OpenBot hasn’t reviewed these connectors."
+              : "Nobody in your organization has reviewed these connectors."}
           </p>
         )}
       </PageSection>
       {/* OpenBot's step before a sign-in, in OpenBot Desktop's window. */}
       {tab.consentStep}
+    </>
+  );
+  return discover ? (
+    <PluginsPage
+      active="apps"
+      add={mode === "connect" ? <AddCustomMcpItem /> : undefined}
+      onSearch={setSearch}
+      search={search}
+      toolbarRef={toolbar}
+    >
+      {content}
+    </PluginsPage>
+  ) : (
+    <PageShell
+      backButton={{ label: paths.pluginsLabel, linkProps: paths.plugins() }}
+      description={description.page}
+      title={directoryLabel}
+    >
+      {content}
     </PageShell>
   );
 }

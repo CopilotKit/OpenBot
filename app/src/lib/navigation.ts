@@ -6,6 +6,7 @@ import {
   IconCompass,
   IconLayoutCollage,
   IconPlug,
+  IconPlugins,
   IconSettings,
   IconShieldLock,
 } from "@/components/icons";
@@ -24,20 +25,17 @@ import { primitive } from "@/lib/primitives";
  * added here reaches every frame at once. One left out of a frame's own copy would simply be
  * missing from that skin, with nothing failing to say so.
  *
- * `section` says where OpenBot's sidebar puts each entry: `primary` destinations sit in its footer,
- * `account` ones in the menu under the person's name, except Admin, which that menu reaches through
- * Settings' Personal and Admin switch (`StripAccount`). A skin may group them its own way.
+ * The rail shows primary destinations above its utility links. Account actions live in the avatar
+ * menu. Skins can place those same entries in their own navigation.
  *
  * The Chief of Staff comes first, above Bots: the person's front door to what needs them, one click
  * from anywhere, as the leaders put proactive work on a page of its own in the sidebar (Claude
  * Duet's Chat, Tasks and Make; Grok Bot's primary Bot). It used to be four clicks deep under
  * Settings, Notifications, and people who looked for it didn't find it.
  *
- * The primary entries are what a person makes and comes back to: their Bots, then the every-Bot
- * pages of Routines, Memory and Skills in the order of `lib/primitives.ts`, then what their Bots
- * made in conversations (Artifacts), and last Apps (at /connections: the apps a Bot reaches as
- * you). Each is somebody's own, so none is inside Admin. What is set once for every Bot (the
- * computer, approvals, activity) is in Settings, and a Bot's own is on its page
+ * The primary entries are what a person makes and comes back to. The sidebar groups Skills and
+ * Connectors under Plugins. The command palette can open either page directly. Settings holds shared
+ * defaults, and an individual Bot's settings are on its own page
  * (`docs/how-openbot-works.md`).
  */
 export type NavigationItem =
@@ -50,10 +48,12 @@ export type NavigationItem =
         | "routines"
         | "memory"
         | "skills"
+        | "plugins"
         | "connections"
         | "admin"
         | "settings";
       label: string;
+      searchAliases?: readonly string[];
       to:
         | "/chief-of-staff"
         | "/artifacts"
@@ -65,7 +65,7 @@ export type NavigationItem =
         | "/admin"
         | "/settings";
       icon: Icon;
-      section: "primary" | "account";
+      section: "primary" | "utility";
       /** Admin routes are guarded on the server; the entry is hidden from people who cannot open them. */
       adminOnly?: boolean;
       /** Shown only where OpenBot offers memory (see `offersMemory`). */
@@ -89,6 +89,25 @@ export type NavigationItem =
       icon: Icon;
       section: "account";
     };
+
+const PLUGINS: NavigationLink = {
+  id: "plugins",
+  label: "Plugins",
+  to: "/skills",
+  icon: IconPlugins,
+  section: "primary",
+};
+
+/** Show the shared destination in the sidebar while keeping both pages in the command palette. */
+export function sidebarNavigation(
+  items: readonly NavigationItem[],
+): NavigationItem[] {
+  return items.flatMap((item) => {
+    if (item.id === "skills") return [PLUGINS];
+    if (item.id === "connections") return [];
+    return [item];
+  });
+}
 
 /**
  * Whether OpenBot's own strip draws the entry as an icon: a primary destination that doesn't live in
@@ -165,6 +184,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
   {
     id: "connections",
     label: primitive("apps").label,
+    searchAliases: ["apps", "connections"],
     to: "/connections",
     icon: IconPlug,
     section: "primary",
@@ -174,7 +194,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     label: "Admin",
     to: "/admin",
     icon: IconShieldLock,
-    section: "account",
+    section: "utility",
     adminOnly: true,
   },
   {
@@ -182,7 +202,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     label: "Settings",
     to: "/settings",
     icon: IconSettings,
-    section: "account",
+    section: "utility",
   },
 ];
 

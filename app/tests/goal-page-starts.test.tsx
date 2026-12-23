@@ -356,6 +356,20 @@ test("a long goal is a page of sections, not a dialog, with nothing started by o
   expect(sent).toEqual([]);
 });
 
+/*
+ * FOUND IN DOGFOODING (18 Dec 2026), on Look now, and the same here: a goal's Run now greyed for the
+ * request and then said nothing, though the server had started it. Now it answers as a routine's Run
+ * now does: it started, and where to see it.
+ */
+test("Run now says the goal started, never nothing", async () => {
+  const view = open([routine()]);
+  await triggersLoaded();
+  expect(view.queryByRole("status")).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: /Run now/ }));
+  await waitFor(() => expect(sent.map((one) => one.method)).toContain("POST"));
+  expect(await view.findByRole("status")).toBeTruthy();
+});
+
 test("each schedule says how its last run went, and opens its history", async () => {
   const view = open([
     routine({ lastRun: { status: "failed", at: new Date().toISOString() } }),
@@ -479,7 +493,7 @@ test("an event nothing sends is not named as a start, and its row says what to d
   expect(await header(view)).toBe("Active · When a GitHub issue opens");
   await waitFor(() =>
     expect(neverStarting(view)).toEqual([
-      "Connected app gmail.new_message",
+      "Connector gmail.new_message",
       "Slack message",
     ]),
   );
@@ -571,8 +585,8 @@ test("a connected app's event named by the app starts the goal, and one named an
   );
   await waitFor(() =>
     expect(neverStarting(view)).toEqual([
-      "Connected app gmail.new_message",
-      "Connected app an email arrives in the uc3m inbox",
+      "Connector gmail.new_message",
+      "Connector an email arrives in the uc3m inbox",
     ]),
   );
   // The way out is the goal's conversation, which the page opens.

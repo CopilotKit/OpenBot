@@ -152,7 +152,8 @@ paths:
         createConversationJoinToken says the conversation has no run going,
         to tell a run that finished from one that stopped part way. outcome
         is null while the run is going, and for a run that ended without
-        saying how (its server stopped under it). A run this server keeps no
+        saying how (its server stopped under it). A run that failed says why
+        in failure, where the reason can be read. A run this server keeps no
         record of, or one of another conversation, is not found. Only a
         person in the conversation may ask, about the thread they see there.
       security:
@@ -174,6 +175,8 @@ paths:
               examples:
                 finished:
                   $ref: '#/components/examples/ConversationRunResponseExample'
+                failed:
+                  $ref: '#/components/examples/ConversationRunFailedExample'
         '400':
           $ref: './common.yaml#/components/responses/InvalidRequest'
         '401':
@@ -1352,6 +1355,72 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/messages/{messageId}/share:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/ConversationId'
+      - $ref: '#/components/parameters/MessageId'
+    post:
+      tags:
+        - Conversations
+      operationId: sharePrivateAnswer
+      summary: Share a private answer with the conversation, or keep it
+      description: >-
+        Share with the conversation a Bot's answer worked out with the asker's
+        own apps (a reply whose private is set), or keep it to them. Only the
+        person whose answer it is may decide: anyone else in the conversation
+        is refused with 403 CONVERSATION_ONLY_ASKER. A kept answer can still
+        be shared; a shared one stays shared, and sharing it again changes
+        nothing. Only once the answer is finished: one the Bot is still
+        working out is refused with 409 PRIVATE_ANSWER_NOT_FINISHED. A
+        line that isn't a private answer is not found. Only for a shared
+        conversation the caller is in, and only for
+        a request that names the shared-conversations capability; any other
+        conversation is not found. Where the organization doesn't have Bot
+        admin, refused with 403 BOT_ADMIN_OFF.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SharePrivateAnswerRequest'
+      responses:
+        '200':
+          description: The answer as everyone in the conversation now reads it, with its
+            new state.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationMessage'
+              examples:
+                shared:
+                  $ref: '#/components/examples/SharedPrivateAnswerExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '403':
+          $ref: '#/components/responses/SharedConversationRefused'
+        '404':
+          $ref: '#/components/responses/ConversationTurnNotFound'
+        '409':
+          $ref: '#/components/responses/PrivateAnswerNotFinished'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/bots:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -1869,7 +1938,9 @@ paths:
         (CAPABILITY_REQUIRED), no OpenBot plan (PLAN_REQUIRED), an AI
         connection that can't run now or no default connection to run on
         (AI_CONNECTION_STOPPED; getModelChoice's stopped says which), a
-        Bot whose engine couldn't take the run (BOT_ENGINE_UNAVAILABLE), or
+        Bot whose engine couldn't take the run (BOT_ENGINE_UNAVAILABLE), a
+        Bot past its monthly spend limit in Bot Admin, until the limit resets
+        or an admin raises it (BOT_SPEND_LIMIT_REACHED), or
         an organization OpenBot's access to was removed, which an admin's
         next sign-in restores where the deployment can (ORGANIZATION_UNAVAILABLE).
         Each says what
@@ -3514,6 +3585,117 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/attribution/first-touch:
+    post:
+      tags:
+        - Product events
+      operationId: recordFirstTouch
+      summary: Record which visit to OpenBot's website brought a new OpenBot Desktop installation
+      description: >-
+        Tell OpenBot Cloud which visit to OpenBot's website brought a new
+        OpenBot Desktop installation, so the installation's later sign-in to
+        OpenBot Cloud can be counted for the campaign that brought it. On its
+        first launch, while the person shares usage data, OpenBot Desktop
+        opens the website's welcome page once with the installation's random
+        usage-data id. The page sends that id here, with the first visit it
+        kept, only after the person accepts attribution on the website (no
+        choice yet counts as no): without that it sends nothing, and with
+        attribution accepted and no visit kept it sends the id alone, so an
+        installation is counted even when the website kept no visit for it
+        (which does not mean no campaign brought it). Nobody is signed in, so
+        the report names nobody: OpenBot
+        attaches no person and no organization to it. When the installation's
+        first sign-in to OpenBot Cloud reports the same id
+        (recordDesktopInstallation), OpenBot joins the two once and says so
+        with its product telemetry, whichever arrives second: OpenBot Desktop
+        reports the installation only when the person signs in, never when a
+        launch resumes a saved sign-in, so OpenBot Cloud keeps that sign-in
+        for 30 days, or, when a report still kept came before it, to the end
+        of that report's 30 days, and a report that arrives after it joins at
+        once. The
+        first report for an installation is
+        the one kept: a later one is accepted and changes nothing. A report
+        that never joins is deleted after 30 days, or sooner when a sign-in
+        still kept came before it: with that sign-in, when the sign-in's own 30 days end.
+        One that joined is then cut
+        down to the installation id, when it joined and the account's id, and
+        kept until the account is deleted, so a report or a sign-in after
+        that never counts the installation again. OpenBot Cloud only,
+        with its product telemetry on: anywhere else, and on OpenBot Cloud
+        with telemetry off, a valid report is accepted and dropped. It is best
+        effort: the page sends it once with keepalive, waits on nothing, and
+        shows nothing whatever the answer. Only the website's own origin may
+        send it from a browser: a browser on any other site is refused with
+        403, and the answer carries CORS headers for the website alone. A body
+        over 4 KiB (4,096 bytes of UTF-8 JSON) is refused with 413; the
+        website fits what it kept under that before it sends. OpenBot limits how many it takes
+        from one address and in all, per server, and answers 429 past either. The
+        Idempotency-Key is required as on every write, and the answer is
+        never kept.
+      security: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: >-
+            Made by the page for each report, 1 to 128 characters, as on every
+            write. Nothing is kept under it: the answer is never replayed, and
+            the same key with another body is no conflict. A report is told
+            from another by its installation, and the first report for an
+            installation is the one kept, so one sent twice changes nothing
+            while the first is kept: 30 days at most, or, once it joined, until
+            the account is deleted. One sent after an unjoined report was deleted
+            is kept as a new one.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FirstTouchReport'
+            examples:
+              fromACampaign:
+                $ref: '#/components/examples/FirstTouchFromACampaign'
+              noVisitRecorded:
+                $ref: '#/components/examples/FirstTouchNoVisitRecorded'
+      responses:
+        '204':
+          description: The report is accepted, including where it is dropped and where an earlier report for the installation is kept.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '403':
+          $ref: '#/components/responses/FirstTouchOriginRefused'
+        '413':
+          $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '429':
+          description: >-
+            More reports than this server takes: ten a minute from one address,
+            or 300 a minute from every address together. Nobody is signed in,
+            so the limits are by address and per server, and reports from other
+            addresses can fill the second. Try again after the seconds
+            Retry-After gives.
+          headers:
+            Retry-After:
+              description: Whole seconds to wait before trying again.
+              schema:
+                type: integer
+                minimum: 0
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yaml#/components/schemas/Problem'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/onboarding-events:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -3756,6 +3938,40 @@ components:
           type: [string, 'null']
           format: date-time
           description: When the run ended, or null while outcome is null.
+        failure:
+          $ref: '#/components/schemas/ConversationRunFailure'
+    ConversationRunFailure:
+      type: object
+      description: >-
+        Why a run failed, as the conversation said it when it did: for a client
+        that opens the conversation without hearing the run's RUN_ERROR.
+        getConversationRun gives it for a run whose outcome is failed. Absent
+        for any other run, where the reason can't be read, from
+        createConversationJoinToken's lastRun and stopConversationRun, and from
+        a server before it said this: say then only that the run stopped before
+        it finished.
+      required: [message, code]
+      properties:
+        message:
+          type: string
+          minLength: 1
+          description: >-
+            The sentence the run ended with, as everybody in the conversation
+            was shown it. Never more than they were shown: what a Bot itself
+            said as it failed is not here.
+          example: >-
+            OpenBot hit an error while sending this conversation to Claude.
+            This is a problem in OpenBot, and it has been reported. Start a new
+            conversation to keep going.
+        code:
+          type: [string, 'null']
+          description: >-
+            What kind of failure it was, in one word: the kind of refusal
+            where a model or its provider refused the run (declined,
+            usage_limit, malformed_request), otherwise the code its RUN_ERROR
+            carried (BOT_KEY_REFUSED). Null where the run named neither. More
+            words may come: read one you don't know as null.
+          example: malformed_request
     ConversationRunResponse:
       type: object
       required: [run]
@@ -3849,8 +4065,8 @@ components:
             keeps no record of a run in the thread. Absent from a server
             before it said this. A client that opens the conversation without
             replaying its runs to the end reads here whether the last one
-            failed, so it can say so and offer to carry on, as it would had it
-            heard the run's RUN_ERROR.
+            failed, so it can say so, as it would had it heard the run's
+            RUN_ERROR; getConversationRun says why it failed.
         realtime:
           type: object
           description: Where to use the token.
@@ -3933,6 +4149,10 @@ components:
             still read the conversation, and the Bot can't reply until its
             owner shares it with them again. Present when the conversation is
             read by its id, for a conversation with one Bot.
+        audience:
+          $ref: './bot-admin-sharing.yaml#/components/schemas/ConversationAudience'
+        access:
+          $ref: './bot-admin-sharing.yaml#/components/schemas/ConversationMemberAccess'
     ConversationWork:
       type: object
       description: 'Something still owed an answer in a conversation: another Bot
@@ -4107,6 +4327,10 @@ components:
             Present and true for a shared conversation: its Bots work for the
             conversation and every person in it reads every reply. Only sent
             to a request that names the shared-conversations capability.
+        audience:
+          $ref: './bot-admin-sharing.yaml#/components/schemas/ConversationAudience'
+        access:
+          $ref: './bot-admin-sharing.yaml#/components/schemas/ConversationMemberAccess'
     ConversationPage:
       type: object
       required:
@@ -4205,6 +4429,15 @@ components:
             the caller is in it and records it; one they are not in is not
             found. The conversation named is not changed. Read only with
             shared.
+        private:
+          type: boolean
+          default: false
+          description: >-
+            True keeps the new shared conversation private: none of its Bots
+            shares it with the people it is shared with, even a Bot whose
+            Share conversations is on (getBotSharing). Its starter can share
+            it later (setConversationAudience). Read only with shared, and
+            only where getDeployment says botAdmin.
     CreatedConversation:
       type: object
       required:
@@ -4683,6 +4916,172 @@ components:
             `deployment_id`. Desktop makes a new one when usage data is turned
             off and on again, or when the account it is tied to changes or
             signs out. Any other UUID version is refused.
+    FirstTouchReport:
+      type: object
+      description: >-
+        A new OpenBot Desktop installation and the first visit to OpenBot's
+        website that brought it, as the website kept it with the person's
+        consent. Names nothing about the computer or the person.
+      additionalProperties: false
+      required:
+        - installationId
+      properties:
+        installationId:
+          type: string
+          format: uuid
+          pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$'
+          description: >-
+            The random (version 4) UUID OpenBot Desktop sends its usage data
+            under, as it opened the welcome page with it: the same id its
+            first sign-in to OpenBot Cloud reports (recordDesktopInstallation).
+            Any other UUID version is refused.
+        downloadId:
+          type: string
+          format: uuid
+          pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$'
+          description: >-
+            The random (version 4) UUID the website made when the person
+            clicked to download OpenBot Desktop, if it kept one.
+        downloadedAt:
+          type: string
+          format: date-time
+          description: When the website saw that download click, if it kept one.
+        hutk:
+          type: string
+          pattern: '^[0-9a-fA-F]{32}$'
+          description: >-
+            Accepted and ignored: never kept and never forwarded. A link to
+            the welcome page can name any installation, so a visitor token
+            sent from a browser could tie one person's visits to someone
+            else's. Kept in the schema so a page that sends it is not
+            refused.
+        firstTouch:
+          $ref: '#/components/schemas/FirstTouch'
+    FirstTouch:
+      type: object
+      description: >-
+        The first visit to OpenBot's website that a campaign brought, or the
+        first visit at all when no campaign did: its campaign tags, ad click
+        ids, the page it landed on and the site it came from, each as the
+        visit's address or referrer said it. A field the visit did not have
+        is left out, never sent empty.
+      additionalProperties: false
+      properties:
+        utmSource:
+          type: string
+          minLength: 1
+          maxLength: 150
+          pattern: '^[^\x00-\x1F\x7F-\x9F]+$'
+          description: >-
+            The visit's `utm_source` as the visit sent it, case, spaces and
+            punctuation kept: at most 150 characters, with no control
+            characters (the website trims it, removes them and cuts it).
+        utmMedium:
+          type: string
+          minLength: 1
+          maxLength: 150
+          pattern: '^[^\x00-\x1F\x7F-\x9F]+$'
+          description: >-
+            The visit's `utm_medium` as the visit sent it, case, spaces and
+            punctuation kept: at most 150 characters, with no control
+            characters (the website trims it, removes them and cuts it).
+        utmCampaign:
+          type: string
+          minLength: 1
+          maxLength: 150
+          pattern: '^[^\x00-\x1F\x7F-\x9F]+$'
+          description: >-
+            The visit's `utm_campaign` as the visit sent it, case, spaces and
+            punctuation kept: at most 150 characters, with no control
+            characters (the website trims it, removes them and cuts it).
+        utmTerm:
+          type: string
+          minLength: 1
+          maxLength: 150
+          pattern: '^[^\x00-\x1F\x7F-\x9F]+$'
+          description: >-
+            The visit's `utm_term` as the visit sent it, case, spaces and
+            punctuation kept: at most 150 characters, with no control
+            characters (the website trims it, removes them and cuts it).
+        utmContent:
+          type: string
+          minLength: 1
+          maxLength: 150
+          pattern: '^[^\x00-\x1F\x7F-\x9F]+$'
+          description: >-
+            The visit's `utm_content` as the visit sent it, case, spaces and
+            punctuation kept: at most 150 characters, with no control
+            characters (the website trims it, removes them and cuts it).
+        gclid:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: '^[A-Za-z0-9._~-]+$'
+          description: >-
+            Google Ads' click id, `gclid`, as the visit's address had it: at most 256 letters,
+            digits and `._~-` (the website keeps no other).
+        gbraid:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: '^[A-Za-z0-9._~-]+$'
+          description: >-
+            Google Ads' app click id, `gbraid`, as the visit's address had it: at most 256 letters,
+            digits and `._~-` (the website keeps no other).
+        wbraid:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: '^[A-Za-z0-9._~-]+$'
+          description: >-
+            Google Ads' web click id, `wbraid`, as the visit's address had it: at most 256 letters,
+            digits and `._~-` (the website keeps no other).
+        fbclid:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: '^[A-Za-z0-9._~-]+$'
+          description: >-
+            Meta's click id, `fbclid`, as the visit's address had it: at most 256 letters,
+            digits and `._~-` (the website keeps no other).
+        liFatId:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: '^[A-Za-z0-9._~-]+$'
+          description: >-
+            LinkedIn's click id, `li_fat_id`, as the visit's address had it: at most 256 letters,
+            digits and `._~-` (the website keeps no other).
+        rdtCid:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: '^[A-Za-z0-9._~-]+$'
+          description: >-
+            Reddit's click id, `rdt_cid`, as the visit's address had it: at most 256 letters,
+            digits and `._~-` (the website keeps no other).
+        landingPath:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: '^/(?:[A-Za-z0-9._~!$&''()*+,;=:/-]|%(?!40)[0-9A-Fa-f]{2})*$'
+          description: >-
+            The path of the page the visit landed on, starting with `/`,
+            without its query or fragment: at most 256 characters of a URL
+            path's own, never an `@` (plain or as `%40`), so no address
+            rides in it (the website keeps no other).
+        referrerHost:
+          type: string
+          minLength: 1
+          maxLength: 253
+          pattern: '^[A-Za-z0-9.-]+$'
+          description: >-
+            The host name of the site the visit came from, if any: letters,
+            digits, `.` and `-` only, never a path, port or address.
+        firstSeenAt:
+          type: string
+          format: date-time
+          description: When the website first saw the visit.
     AppError:
       type: object
       description: An error the app hit and did not handle, as the app saw it.
@@ -4866,6 +5265,8 @@ components:
           type: boolean
           description: 'For a person: whether they started the group, and so may take
             others out of it.'
+        access:
+          $ref: './bot-admin-sharing.yaml#/components/schemas/ConversationMemberAccess'
     ConversationMemberPage:
       type: object
       required:
@@ -5041,6 +5442,74 @@ components:
             in order, each with what it was given and what it answered.
           items:
             $ref: '#/components/schemas/ConversationStep'
+        private:
+          $ref: '#/components/schemas/PrivateAnswer'
+    PrivateAnswer:
+      type: object
+      description: >-
+        On a Bot's reply in a shared conversation, an answer the Bot worked
+        out with the asker's own apps (their own Gmail, say), in a session
+        only they reach. Only that person reads it until they share it with
+        the conversation: for anyone else text is empty and steps, runId and
+        connectApp are absent, until state is shared. Absent on every other
+        reply, and where the organization doesn't have Bot admin.
+      required:
+        - personId
+        - state
+      properties:
+        personId:
+          type: string
+          description: Whose own apps the Bot used, and the only person who reads the
+            answer until it is shared.
+        state:
+          type: string
+          x-extensible-enum:
+            - held
+            - kept
+            - shared
+          description: >-
+            held is waiting for that person to share it or keep it to
+            themselves; kept they kept it to themselves; shared everyone in
+            the conversation reads it. Shared is final.
+        apps:
+          type: array
+          maxItems: 20
+          description: The names of the person's own apps the Bot used for it, as their
+            app list names them.
+          items:
+            type: string
+        connectApp:
+          $ref: '#/components/schemas/PrivateAnswerConnect'
+    PrivateAnswerConnect:
+      type: object
+      description: >-
+        For the person whose answer it is only: one of their own apps the Bot
+        needed and they haven't connected, so they can connect it and ask
+        again.
+      required:
+        - appId
+        - title
+      properties:
+        appId:
+          type: string
+          description: The app's id, as listApps names it.
+        title:
+          type: string
+          description: The app's name.
+    SharePrivateAnswerRequest:
+      type: object
+      description: Whether the asker shares a private answer with the conversation.
+      additionalProperties: false
+      required:
+        - decision
+      properties:
+        decision:
+          type: string
+          enum:
+            - share
+            - keep
+          description: share shows the answer to everyone in the conversation, and the
+            conversation's Bots read it from then on; keep keeps it to the asker.
     TurnOrigin:
       type: object
       description: >-
@@ -5065,7 +5534,8 @@ components:
             - passed-on
             - carried-on
           description: >-
-            item, the person pressed Work on it on an item; routine, one of
+            item, the person pressed Work on it on an item, or replied on its
+            own page; routine, one of
             their routines ran; task, their Bot handed a piece of work out of
             their conversation into a task; handoff, another Bot asked this one
             for something on their behalf; follow-up, a follow-up the Bot
@@ -5079,6 +5549,12 @@ components:
         title:
           type: string
           description: For an item, the item's title. For a task, the task's title.
+        reply:
+          type: string
+          description: >-
+            For an item, what the person replied on the item's own page, which
+            an app draws as their own words. Absent when the turn began from
+            Work on it, and from a server older than it.
         taskId:
           type: string
           description: >-
@@ -5237,7 +5713,7 @@ components:
         code:
           type: string
           x-extensible-enum:
-            [MODEL_NOT_ALLOWED, CAPABILITY_REQUIRED, PLAN_REQUIRED, AI_CONNECTION_STOPPED, BOT_ENGINE_UNAVAILABLE, ORGANIZATION_UNAVAILABLE]
+            [MODEL_NOT_ALLOWED, CAPABILITY_REQUIRED, PLAN_REQUIRED, AI_CONNECTION_STOPPED, BOT_ENGINE_UNAVAILABLE, ORGANIZATION_UNAVAILABLE, BOT_SPEND_LIMIT_REACHED]
           description: Why it was refused, as the refusal's problem code.
         detail:
           type: string
@@ -6230,12 +6706,14 @@ components:
             - bot_added
             - bot_removed
             - started_from
+            - joined
           description: >-
             added, actorId added personId; removed, actorId took personId out;
             left, actorId left; bot_added and bot_removed, actorId added or
             took out botId; started_from, the conversation was started from
-            startedFrom. A client reads an action it doesn't know by the
-            line's text.
+            startedFrom; joined, actorId joined a conversation its Bot shares
+            with them (joinSharedConversation). A client reads an action it
+            doesn't know by the line's text.
         actorId:
           type: string
           description: The person who made the change.
@@ -6389,9 +6867,13 @@ components:
             sees the wait and is refused with 403 CONVERSATION_ONLY_ASKER.
         question:
           description: With kind question, the question, as listQuestions gives it.
+            Absent for anyone but askedFor when the Bot is working privately
+            with their own apps (a reply whose private is set).
           $ref: './approvals.yaml#/components/schemas/Question'
         approval:
           description: With kind approval, the approval, as listApprovals gives it.
+            Absent for anyone but askedFor when the Bot is working privately
+            with their own apps (a reply whose private is set).
           $ref: './approvals.yaml#/components/schemas/Approval'
     ConversationWaitPage:
       type: object
@@ -6437,6 +6919,30 @@ components:
             - deny
           description: Allow the one action, or refuse it. A shared conversation offers no standing answer.
   responses:
+    FirstTouchOriginRefused:
+      description: >-
+        The request came from a browser on a site other than OpenBot's
+        website (PERMISSION_DENIED). Nothing in it was read or kept. A
+        request with no Origin (no browser) is not refused for this.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            anotherSite:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only OpenBot's website may send this from a browser.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     ConversationNotJoinable:
       description: >-
         The conversation has nothing to join: no Bot has run in it yet, or it
@@ -6949,6 +7455,29 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    PrivateAnswerNotFinished:
+      description: >-
+        The Bot is still working out the private answer, so there is nothing
+        to share or keep yet.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            notFinished:
+              value:
+                type: https://open.bot/errors/private-answer-not-finished
+                title: Not finished yet.
+                status: 409
+                detail: The Bot is still working on that answer.
+                code: PRIVATE_ANSWER_NOT_FINISHED
+                category: conflict
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
     ConversationBotLimit:
       description: >-
         The conversation already holds as many Bots as a conversation may.
@@ -7020,9 +7549,14 @@ components:
         Shared conversations aren't offered to the caller: this OpenBot's
         configuration doesn't name them, or their organization switched shared
         conversations off (SHARED_CONVERSATIONS_OFF). Or only the person who
-        asked the Bot may stop its turn, answer its question or decide its
-        approval (CONVERSATION_ONLY_ASKER). Or the caller holds no role here,
-        or may not do this (PERMISSION_DENIED), as Forbidden says.
+        asked the Bot may stop its turn, answer its question, decide its
+        approval, or share or keep its private answer
+        (CONVERSATION_ONLY_ASKER). Or the caller is in it read only, where
+        getDeployment says botAdmin, and may read it but not post, reply, add
+        anyone or answer a Bot there (CONVERSATION_READ_ONLY). Or the
+        organization doesn't have Bot admin, for an operation only Bot admin
+        serves (BOT_ADMIN_OFF). Or the caller holds no role here, or may not
+        do this (PERMISSION_DENIED), as Forbidden says.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -7049,6 +7583,17 @@ components:
                 status: 403
                 detail: Only the person who asked can do that.
                 code: CONVERSATION_ONLY_ASKER
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            readOnly:
+              value:
+                type: https://open.bot/errors/conversation-read-only
+                title: You can only read this conversation.
+                status: 403
+                detail: You can read this conversation, but not post in it.
+                code: CONVERSATION_READ_ONLY
                 category: permission
                 retryable: false
                 requestId: req_example
@@ -7199,6 +7744,19 @@ components:
           id: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
           outcome: succeeded
           endedAt: '2026-11-14T12:04:10.000Z'
+    ConversationRunFailedExample:
+      summary: A run its model's provider refused
+      value:
+        run:
+          id: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          outcome: failed
+          endedAt: '2026-11-14T12:04:10.000Z'
+          failure:
+            message: >-
+              OpenBot hit an error while sending this conversation to Claude.
+              This is a problem in OpenBot, and it has been reported. Start a
+              new conversation to keep going.
+            code: malformed_request
     ConversationRunStoppingExample:
       summary: A run being stopped
       value:
@@ -7247,6 +7805,9 @@ components:
     SentConversationMessageExample:
       summary: "A message waiting for its answer."
       value: {"id": "m1", "queued": true}
+    SharedPrivateAnswerExample:
+      summary: "An answer from the asker's own Gmail, now shared with the conversation."
+      value: {"id": "m2", "role": "bot", "personId": "usr_9b1c6f0e", "botId": "general-assistant", "text": "You have two unread emails from Acme about the renewal.", "status": "completed", "createdAt": "2026-11-14T12:00:20.000Z", "private": {"personId": "usr_9b1c6f0e", "state": "shared", "apps": ["Gmail"]}}
     CarryOnConversationRequestExample:
       summary: "Slack was connected from the Bot's card."
       value: {"botId": "general-assistant", "apps": ["Slack"], "toolCallIds": ["call_7Qm2"]}
@@ -7298,6 +7859,12 @@ components:
     ProductEventViewed:
       summary: "An answer the caller saw in the web app."
       value: {"kind": "result_viewed", "threadId": "6f3d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a", "messageId": "msg_0b1c6f0e", "surface": "web"}
+    FirstTouchFromACampaign:
+      summary: "A new installation a campaign brought, downloaded from the website."
+      value: {"installationId": "3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88", "downloadId": "9b1d4c2e-6f3a-4e8b-b7c5-2a9e1f0d3c47", "downloadedAt": "2026-12-14T10:02:11Z", "firstTouch": {"utmSource": "newsletter", "utmMedium": "email", "utmCampaign": "launch", "landingPath": "/", "firstSeenAt": "2026-12-14T10:00:05Z"}}
+    FirstTouchNoVisitRecorded:
+      summary: "A new installation the website kept no visit for (attribution accepted, nothing recorded): the id alone. An ad may still have brought it."
+      value: {"installationId": "3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88"}
     DesktopInstallationSignedIn:
       summary: "The caller signed in to OpenBot Cloud from OpenBot Desktop."
       value: {"installationId": "3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88"}

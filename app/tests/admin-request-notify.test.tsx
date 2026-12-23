@@ -153,16 +153,16 @@ test("an admin chooses where they hear about requests for apps, from the ways Op
   const today: TodayReachability = { appAccessRequestChannels: CHANNELS };
   const sent = serving(today, () => []);
   const { view } = draw(<AppRequestRoutingSection />);
-  expect(await view.findByText("Requests for apps")).toBeTruthy();
+  expect(await view.findByText("Requests for connectors")).toBeTruthy();
   // Every way on until they choose.
   for (const channel of CHANNELS) {
     const toggle = await view.findByRole("switch", {
-      name: `Someone asks for an app by ${channel.title}`,
+      name: `Someone requests a connector by ${channel.title}`,
     });
     expect(toggle.getAttribute("aria-checked")).toBe("true");
   }
   fireEvent.click(
-    view.getByRole("switch", { name: "Someone asks for an app by Email" }),
+    view.getByRole("switch", { name: "Someone requests a connector by Email" }),
   );
   await waitFor(() =>
     expect(sent.filter((each) => each.request.startsWith("PATCH"))).toEqual([
@@ -178,18 +178,18 @@ test("an admin chooses where they hear about requests for apps, from the ways Op
   await waitFor(() =>
     expect(
       view
-        .getByRole("switch", { name: "Someone asks for an app by Email" })
+        .getByRole("switch", { name: "Someone requests a connector by Email" })
         .getAttribute("aria-checked"),
     ).toBe("false"),
   );
   expect(
     view
-      .getByRole("switch", { name: "Someone asks for an app by Push" })
+      .getByRole("switch", { name: "Someone requests a connector by Push" })
       .getAttribute("aria-checked"),
   ).toBe("true");
   // Switched back on, every way is every way again: `all`, which takes in a way set up later.
   fireEvent.click(
-    view.getByRole("switch", { name: "Someone asks for an app by Email" }),
+    view.getByRole("switch", { name: "Someone requests a connector by Email" }),
   );
   await waitFor(() =>
     expect(
@@ -212,12 +212,12 @@ test("an admin's earlier choice shows as they made it", async () => {
   );
   const { view } = draw(<AppRequestRoutingSection />);
   const email = await view.findByRole("switch", {
-    name: "Someone asks for an app by Email",
+    name: "Someone requests a connector by Email",
   });
   expect(email.getAttribute("aria-checked")).toBe("true");
   expect(
     view
-      .getByRole("switch", { name: "Someone asks for an app by Push" })
+      .getByRole("switch", { name: "Someone requests a connector by Push" })
       .getAttribute("aria-checked"),
   ).toBe("false");
 });
@@ -239,7 +239,7 @@ test("a member, whom nobody asks, never sees it; nor does the one person of a pe
     const sent = serving({ appAccessRequestChannels: CHANNELS }, () => []);
     const { view } = draw(<AppRequestRoutingSection />);
     await settleReactWork();
-    expect(view.queryByText("Requests for apps")).toBeNull();
+    expect(view.queryByText("Requests for connectors")).toBeNull();
     expect(view.queryAllByRole("switch")).toHaveLength(0);
     expect(sent).toEqual([]);
     cleanup();
@@ -263,8 +263,8 @@ test("Admin's Apps shows how many requests are waiting, and says so to a screen 
   );
   // The count's words are in the link, so a screen reader reads them with its name.
   const apps = await waitFor(() => {
-    const link = view.getByRole("link", { name: /^Apps/ });
-    expect(link.textContent).toBe("Apps, 3 requests waiting");
+    const link = view.getByRole("link", { name: /^Connectors/ });
+    expect(link.textContent).toBe("Connectors, 3 requests waiting");
     return link;
   });
   expect(apps.getAttribute("href")).toBe("/admin/plugins");
@@ -283,9 +283,9 @@ test("with nothing waiting, Admin's Apps has no count", async () => {
       <AdminSidebar />
     </SidebarProvider>,
   );
-  const apps = await view.findByRole("link", { name: /^Apps/ });
+  const apps = await view.findByRole("link", { name: /^Connectors/ });
   await settleReactWork();
-  expect(apps.textContent).toBe("Apps");
+  expect(apps.textContent).toBe("Connectors");
   expect(view.container.querySelector("[data-sidebar=menu-badge]")).toBeNull();
 });
 

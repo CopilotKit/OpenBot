@@ -20,8 +20,17 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { forgetFirstLooks } from "@/components/chief-of-staff/sees-more";
+import { forgetFollowedLooks } from "@/components/proactivity/look-answer";
+import { Toaster } from "@/components/ui/toast";
 import type { ProactivityLook } from "@/lib/api/generated/model";
 import { authKeys } from "@/lib/auth/queries";
 import {
@@ -131,13 +140,18 @@ type LastRun = {
   outcome: string;
   itemsRaised: number;
   why: string | null;
+  trigger?: string;
+  skipReason?: string | null;
+  finishedAt?: string | null;
 } | null;
 
-/** What the server holds: the Chief of Staff, its last look, and its Activity log. */
+/** What the server holds: the Chief of Staff, its last look, its Activity log, and Run now's answer. */
 const server = {
   lastRun: null as LastRun,
   hasLooked: false,
   looks: [] as ProactivityLook[],
+  run: { queued: true } as Record<string, unknown>,
+  ran: 0,
 };
 
 const look = (state: "running" | "quiet"): ProactivityLook =>
@@ -208,6 +222,14 @@ const serve = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const schedules = answerScheduleLists(input, init, {});
   if (schedules) return schedules;
   if (path === BASE) return NativeResponse.json(state());
+  // Look now: queued, as the server answers when no look is under way or ran minutes ago.
+  if (
+    path === `${ORGANIZATION_PATH}/check-ins/chk_cos/run` &&
+    init?.method === "POST"
+  ) {
+    server.ran += 1;
+    return NativeResponse.json(server.run);
+  }
   // The first look, started as the page opens: the server answers with it under way.
   if (path === `${BASE}/set-up`) {
     server.hasLooked = true;
@@ -269,6 +291,8 @@ beforeEach(() => {
   server.lastRun = null;
   server.hasLooked = false;
   server.looks = [];
+  server.run = { queued: true };
+  server.ran = 0;
   ServerSocket.opened = [];
   queryClient.setQueryData(authKeys.currentUser(), {
     id: "alice",
@@ -279,6 +303,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  forgetFollowedLooks();
   queryClient.clear();
   noteKindsSent([]);
   globalThis.fetch = originalFetch;
@@ -319,12 +344,13 @@ async function drawn(at: string) {
   const view = render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router as never} />
+      <Toaster />
     </QueryClientProvider>,
   );
   await waitFor(() => expect(ServerSocket.opened).toHaveLength(1));
   const socket = ServerSocket.opened[0] as ServerSocket;
   act(() => socket.onopen?.(new Event("open")));
-  return { view, socket };
+  return { view, socket, router };
 }
 
 /** The look ends on the server, which says so on the socket: what it now sends for every look. */
@@ -371,6 +397,130 @@ test("the Activity log moves with the look too, with no reload", async () => {
   await act(settleReactWork);
   lookEnds(socket);
   await waitFor(() => expect(outcomes()).toEqual(["quiet"]));
+});
+
+/*
+ * FOUND IN DOGFOODING (18 Dec 2026): "Look now: I click that button and it just goes grey, but never
+ * does anything." The server queued the look and answered `queued`; the app said nothing for a queued
+ * look, so the button greyed for the request, came back as it was, and the look ran unseen. Now the
+ * press reads as working until the look it queued ends, and what that look found is said, wherever
+ * the person went meanwhile.
+ */
+const earlier = new Date(Date.now() - 3 * 3_600_000).toISOString();
+
+/** The header's Look now on All tasks, once the page knows its Chief of Staff. */
+async function lookNow(view: ReturnType<typeof render>) {
+  return waitFor(() => {
+    const button =
+      view.container.querySelector<HTMLButtonElement>("[data-look-now]");
+    if (!button || button.disabled) throw new Error("not ready yet");
+    return button;
+  });
+}
+
+/** The server runs the look Look now queued and ends it as `ended`, saying so on the socket each time. */
+function lookRunsThenEnds(socket: ServerSocket, ended: Partial<LastRun>) {
+  const now = new Date().toISOString();
+  server.lastRun = {
+    startedAt: now,
+    outcome: "running",
+    trigger: "run_now",
+    itemsRaised: 0,
+    why: null,
+    finishedAt: null,
+  };
+  act(() =>
+    socket.say({ changed: ["activity"], organizationId: ORG, botId: "cos" }),
+  );
+  return () => {
+    server.lastRun = {
+      ...(server.lastRun as NonNullable<LastRun>),
+      finishedAt: now,
+      ...ended,
+    };
+    act(() =>
+      socket.say({
+        changed: ["activity", "needsYou"],
+        organizationId: ORG,
+        botId: "cos",
+      }),
+    );
+  };
+}
+
+const toasts = () => [...document.querySelectorAll("[data-slot=toast]")];
+
+test("Look now that queues a look reads as working until it ends, then says what it found, wherever you went", async () => {
+  server.hasLooked = true;
+  server.lastRun = {
+    startedAt: earlier,
+    outcome: "quiet",
+    trigger: "schedule",
+    itemsRaised: 0,
+    why: null,
+    finishedAt: earlier,
+  };
+  const { view, socket, router } = await drawn("/chief-of-staff/tasks");
+  const look = await lookNow(view);
+  expect(look.getAttribute("aria-busy")).toBe("false");
+  fireEvent.click(look);
+  await waitFor(() => expect(server.ran).toBe(1));
+  // Queued: the request is done and the page has read its state again, and it still reads as working.
+  await act(settleReactWork);
+  expect(look.getAttribute("aria-busy")).toBe("true");
+  expect(toasts()).toHaveLength(0);
+
+  const ends = lookRunsThenEnds(socket, { outcome: "raised", itemsRaised: 2 });
+  await act(settleReactWork);
+  expect(look.getAttribute("aria-busy")).toBe("true");
+  // The person goes elsewhere while it looks: the answer still comes.
+  await act(() => router.navigate({ to: "/chief-of-staff/settings" }));
+  ends();
+  const said = await waitFor(() => {
+    const [one] = toasts();
+    if (!one) throw new Error("nothing said yet");
+    return one as HTMLElement;
+  });
+  // Open goes where what it found is: All tasks.
+  fireEvent.click(within(said).getByRole("button", { name: "Open" }));
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/chief-of-staff/tasks"),
+  );
+  // Ended: Look now can be pressed for a new look again.
+  const again = await lookNow(view);
+  await waitFor(() => expect(again.getAttribute("aria-busy")).toBe("false"));
+  expect(server.ran).toBe(1);
+});
+
+test("a look Look now queued that couldn't look says why, never nothing", async () => {
+  server.hasLooked = true;
+  server.lastRun = {
+    startedAt: earlier,
+    outcome: "quiet",
+    trigger: "schedule",
+    itemsRaised: 0,
+    why: null,
+    finishedAt: earlier,
+  };
+  const why = "Gmail didn't answer.";
+  const { view, socket } = await drawn("/chief-of-staff/tasks");
+  fireEvent.click(await lookNow(view));
+  await waitFor(() => expect(server.ran).toBe(1));
+  lookRunsThenEnds(socket, { outcome: "failed", why })();
+  const said = await waitFor(() => {
+    const [one] = toasts();
+    if (!one) throw new Error("nothing said yet");
+    return one as HTMLElement;
+  });
+  // The server's sentence is what is under test here: why it couldn't look.
+  expect(said.textContent).toContain(why);
+  await waitFor(() =>
+    expect(
+      view.container
+        .querySelector("[data-look-now]")
+        ?.getAttribute("aria-busy"),
+    ).toBe("false"),
+  );
 });
 
 /** Whether a hint of `kind` about Bot `b1` marks this read stale, as it sits in the cache. */

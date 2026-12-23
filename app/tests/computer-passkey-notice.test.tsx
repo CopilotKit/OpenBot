@@ -20,7 +20,8 @@ import { settleReactWork } from "./settle-react-work";
 /**
  * A page in a Bot's computer that asks for a passkey is said plainly where the person is looking at the computer: the
  * card in the conversation and the full-size view they work in. A passkey kept on their own device can't be used in
- * the Bot's computer, and the way through is the page's own Try another way.
+ * the Bot's computer, and the way through is whichever other way the page offers: never a button named here, which the
+ * page may not have (Gusto's passkey page has none).
  */
 
 class SocketDouble {
@@ -138,6 +139,10 @@ async function settle() {
   });
 }
 
+/** What both sentences start with. */
+const ASKED = "This page asked for a passkey.";
+/** A button's name on some site's page, or being told to press one. */
+const NAMES_A_BUTTON = /try another way|\b(?:choose|click|press|select)\b/i;
 const PASSKEY = { host: "accounts.google.com", askedAt: AT };
 
 test("a person holding the wheel is told the page wants a passkey, and the way through, on the card and in the full-size view", async () => {
@@ -149,7 +154,7 @@ test("a person holding the wheel is told the page wants a passkey, and the way t
   expect(
     await view.findByText((text) => text.includes(PASSKEY_NOTICE)),
   ).toBeTruthy();
-  expect(PASSKEY_NOTICE).toContain("Try another way");
+  expect(PASSKEY_NOTICE).not.toMatch(NAMES_A_BUTTON);
 
   // The full-size view the person works in.
   fireEvent.click(view.getByLabelText("Open the Bot's screen full size"));
@@ -178,13 +183,11 @@ test("a request the computer raised for a passkey asks the person in its own wor
   );
   expect(await view.findByText("The Bot needs you.")).toBeTruthy();
   // Said once: the request's own reason already is the passkey's.
-  const said = view.getAllByText((text) =>
-    text.includes("asking for a passkey"),
-  );
+  const said = view.getAllByText((text) => text.includes(ASKED));
   expect(said.length).toBeGreaterThan(0);
   for (const element of said)
-    expect(element.textContent?.split("asking for a passkey").length).toBe(2);
-  expect(PASSKEY_REASON).toContain("Try another way");
+    expect(element.textContent?.split(ASKED).length).toBe(2);
+  expect(PASSKEY_REASON).not.toMatch(NAMES_A_BUTTON);
 });
 
 test("a page that asked for nothing says nothing about passkeys", async () => {
@@ -194,7 +197,5 @@ test("a page that asked for nothing says nothing about passkeys", async () => {
   );
   await view.findByText("You have control.");
   await settle();
-  expect(
-    view.queryByText((text) => text.includes("asking for a passkey")),
-  ).toBeNull();
+  expect(view.queryByText((text) => text.includes(ASKED))).toBeNull();
 });
