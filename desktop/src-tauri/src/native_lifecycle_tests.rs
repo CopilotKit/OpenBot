@@ -475,11 +475,11 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
     native_vnext::testing::remove_home(&home);
     assert_eq!(
         setup.unwrap_err()["said"],
-        "Sign in to CopilotKit for a license before starting this native installation."
+        "Sign in to your OpenBot account for a license before starting this native installation."
     );
     assert_eq!(
         start.unwrap_err()["said"],
-        "Sign in to CopilotKit for a license before starting this native installation."
+        "Sign in to your OpenBot account for a license before starting this native installation."
     );
 }
 
@@ -1526,7 +1526,7 @@ fn prepare_downloads_the_runtime_from_the_parts_feed() {
     println!("FEED Start before a license: {started:?}");
     assert_eq!(
         started.unwrap_err()["said"],
-        "Sign in to CopilotKit for a license before starting this native installation."
+        "Sign in to your OpenBot account for a license before starting this native installation."
     );
     assert!(!command_log.exists(), "a container tool ran");
     assert!(!home.join("OpenBot").exists());

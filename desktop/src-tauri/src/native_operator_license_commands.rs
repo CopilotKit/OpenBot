@@ -440,8 +440,8 @@ pub(super) fn carry_scv1_licence(
                 Ok(Obtained::Superseded) => Ok(None),
                 Ok(Obtained::Blocked(reason)) => {
                     log::warn!(
-                        "[scv1 move] CopilotKit didn't renew the previous OpenBot's licence \
-                         ({reason}); the account step asks"
+                        "[scv1 move] the licence service didn't renew the previous OpenBot's \
+                         licence ({reason}); the account step asks"
                     );
                     Ok(None)
                 }

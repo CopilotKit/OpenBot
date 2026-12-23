@@ -296,7 +296,7 @@ pub(super) fn enrollment_blocker(host: &NativeHost, selected: &Path) -> Problem 
     match prepared {
         Ok(false) => Problem::refusal("Prepare the native installation before getting a license."),
         Ok(true) => Problem::refusal(
-            "Sign in to CopilotKit for a license before starting this native installation.",
+            "Sign in to your OpenBot account for a license before starting this native installation.",
         ),
         Err(problem) => problem,
     }
