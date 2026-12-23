@@ -880,24 +880,18 @@ describe.skipIf(!asked)("a press answers at once", () => {
     );
 
     test(
-      `Approve new skills automatically moves when pressed and is solid on the server's answer, in ${engine}`,
+      `Approve new skills automatically dims when pressed and moves on the server's answer, in ${engine}`,
       withPage("skills", async (page, server) => {
         server.writes = deferred();
         server.reads = deferred();
+        // Dimmed at once, and where it was until the server saved it.
         expect(
           await pressUntil(
             page,
             { switchOf: AUTO_APPROVE },
-            { switchOf: AUTO_APPROVE, checked: true },
+            { switchOf: AUTO_APPROVE, checked: false, disabled: true },
           ),
         ).toBeLessThan(AT_ONCE_MS);
-        expect(
-          await shows(
-            page,
-            { switchOf: AUTO_APPROVE, checked: true, disabled: true },
-            0,
-          ),
-        ).toBe(true);
         server.writes.release();
         expect(
           await shows(page, {
@@ -922,14 +916,14 @@ describe.skipIf(!asked)("a press answers at once", () => {
     );
 
     test(
-      `Approve new skills automatically the server refuses goes back and says why, in ${engine}`,
+      `Approve new skills automatically the server refuses stays where it was and says why, in ${engine}`,
       withPage("skills", async (page, server) => {
         server.writes = deferred();
         server.refuse = "Only an admin can change who approves.";
         await pressUntil(
           page,
           { switchOf: AUTO_APPROVE },
-          { switchOf: AUTO_APPROVE, checked: true },
+          { switchOf: AUTO_APPROVE, checked: false, disabled: true },
         );
         server.writes.release();
         expect(
