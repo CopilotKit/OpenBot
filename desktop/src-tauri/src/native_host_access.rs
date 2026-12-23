@@ -22,8 +22,11 @@
 //!    memory limits, unmounts, and answers. Desktop then removes the port and ends the share: the
 //!    guest holds nothing of the folder between operations.
 //!
-//! A guest without that agent never answers its control port's hello, so `ensure_ready` refuses
-//! and nothing runs: there is no fallback to running anything on this computer outside the guest.
+//! An agent that does not answer its control port's hello, or a control port that cannot be
+//! reached yet, is "not up yet" (`NOT_UP`, from `ensure_ready`): the Bot is told to try again
+//! shortly. Only a Computer with no managed guest, or an agent that refuses this protocol, is
+//! "no agent" (`NO_AGENT`): the Bot is told to update. Either way nothing runs: there is no
+//! fallback to running anything on this computer outside the guest.
 // Windows plugs no share yet (see `create`), so the plugging half is unused there.
 #![cfg_attr(windows, allow(dead_code))]
 
@@ -77,6 +80,8 @@ const NOT_ON_WINDOWS: &str = "The Computer cannot open folders on Windows yet";
 /// Desktop's own deadline passed with no answer from the guest.
 const TIMED_OUT: &str = "Host operation timed out";
 const NOT_CONFIRMED: &str = "the guest did not confirm it stopped";
+/// Past Desktop's deadline the guest had not started the script yet, so it canceled it: nothing ran.
+const NOT_STARTED: &str = "The guest had not started the operation by its deadline";
 /// The guest lost the operation after it may have started.
 const MAY_HAVE_RUN: &str = "so the operation may have run in part";
 
@@ -462,6 +467,11 @@ impl SandboxBackend for ComputerGuest {
                     the person that OpenBot cannot open their folders on this computer yet."
                 .into();
         }
+        if raw.starts_with(NOT_STARTED) {
+            return "Nothing ran: the Computer did not start the command in time. Try again; if it \
+                    keeps failing, ask the person to restart OpenBot."
+                .into();
+        }
         if raw.starts_with(TIMED_OUT) {
             if raw.contains(NOT_CONFIRMED) {
                 return format!(
@@ -510,8 +520,10 @@ fn memory_bytes(limit: &str) -> u64 {
 /// `run` past its deadline: the guest's answer to Desktop's `cancel`, if any.
 fn after_cancel(answer: Option<Value>, elapsed: Duration, limit: usize) -> HostAccessResult<Ran> {
     match answer {
+        // The agent answers `canceled` only when the script had not started ("canceled before
+        // start"); a started one answers with its result.
         Some(answer) if answer["type"] == "error" && answer["code"] == "canceled" => Err(
-            HostAccessError::Runtime(format!("{TIMED_OUT} and was stopped.")),
+            HostAccessError::Runtime(format!("{NOT_STARTED}, so it was canceled and nothing ran.")),
         ),
         Some(answer) => ran_from(&answer, elapsed, limit),
         None => Err(HostAccessError::Runtime(format!(
@@ -563,10 +575,10 @@ fn ran_from(answer: &Value, elapsed: Duration, limit: usize) -> HostAccessResult
             "The control connection to the guest's folder-share agent closed during the \
              operation, {MAY_HAVE_RUN}."
         ))),
-        Some("abandoned") => Err(HostAccessError::Runtime(
-            "The folder share was removed during the operation, so Desktop stopped waiting for it."
-                .into(),
-        )),
+        Some("abandoned") => Err(HostAccessError::Runtime(format!(
+            "The folder share was removed during the operation, so Desktop stopped waiting for \
+             it, {MAY_HAVE_RUN}."
+        ))),
         _ => Err(HostAccessError::Runtime(format!(
             "The guest's folder-share agent restarted, {MAY_HAVE_RUN}."
         ))),
@@ -1069,10 +1081,9 @@ mod tests {
             guest.remove(&name).unwrap();
             match ran {
                 Ok(ran) => break Ok(ran),
-                // The agent is not answering its control port yet (not a restart, not a run).
-                Err(HostAccessError::Runtime(raw))
-                    if raw.contains("folder-share agent") && !raw.contains("restarted") =>
-                {
+                // The agent is not answering its control port yet (not a restart, not a run, not
+                // an operation lost on a dropped connection: those fail the test).
+                Err(HostAccessError::Runtime(raw)) if raw.starts_with(NOT_UP) => {
                     let said = guest.public_failure(&raw, &config);
                     eprintln!(
                         "[{:>5.1} s] attempt {attempt}: not up yet: {raw}\n    Bot hears: {said}",

@@ -101,26 +101,73 @@ licence store, Bun running a helper with the real helper's stdin/stdout contract
 verdict from the token instead of checking a signature), and the real CLI lookup, which finds no CLI
 in a test build: the same failure as a computer that is offline or whose CLI fails.
 */
+///
+/// The CLI's folders live under HOME, so the carry runs in a process of its own (this test binary,
+/// running only `the_carry_in_its_own_home`) with its own HOME and no developer CLI named. This
+/// process's environment is never changed: other tests here read HOME at the same time.
 #[test]
 fn a_licence_that_cannot_carry_never_stops_the_move_or_replaces_scv2s() {
     let Some(bun) = bun() else {
         eprintln!("skipped: no bun on PATH and no OPENBOT_OPERATOR_BUN");
         return;
     };
-    let home_before = std::env::var_os("HOME");
-    // The CLI as a test build finds it: none (no developer CLI named).
-    for name in [
-        "OPENBOT_DEV_LOCAL_EVAL_PROGRAM",
-        "OPENBOT_DEV_LOCAL_EVAL_PROGRAM_SHA256",
-        "OPENBOT_DEV_LOCAL_EVAL_ENTRY",
-        "OPENBOT_DEV_LOCAL_EVAL_ENTRY_SHA256",
-    ] {
-        std::env::remove_var(name);
-    }
+    let environment_before: Vec<_> = ["HOME"]
+        .into_iter()
+        .chain(DEV_CLI)
+        .map(|name| (name, std::env::var_os(name)))
+        .collect();
     let home = std::env::temp_dir().join(format!("scv1-carry-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&home).unwrap();
-    // The CLI's folders live under HOME; this test sets it for itself.
-    std::env::set_var("HOME", &home);
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+    child
+        .args(["the_carry_in_its_own_home", "--ignored", "--nocapture", "--test-threads=1"])
+        .env("HOME", &home)
+        .env(CARRY_HOME, &home)
+        .env("OPENBOT_OPERATOR_BUN", &bun);
+    // The CLI as a test build finds it: none (no developer CLI named).
+    for name in DEV_CLI {
+        child.env_remove(name);
+    }
+    let ran = child.output().unwrap();
+    let _ = fs::remove_dir_all(&home);
+    let stdout = String::from_utf8_lossy(&ran.stdout);
+    println!("{stdout}{}", String::from_utf8_lossy(&ran.stderr));
+    assert!(ran.status.success(), "the carry failed in its own process");
+    assert!(
+        stdout.contains("1 passed"),
+        "the carry did not run in its own process"
+    );
+    let environment_after: Vec<_> = environment_before
+        .iter()
+        .map(|(name, _)| (*name, std::env::var_os(name)))
+        .collect();
+    assert_eq!(
+        environment_after, environment_before,
+        "this process's environment stays as it was"
+    );
+}
+
+/// The developer CLI's variables, which the carry's CLI lookup reads.
+const DEV_CLI: [&str; 4] = [
+    "OPENBOT_DEV_LOCAL_EVAL_PROGRAM",
+    "OPENBOT_DEV_LOCAL_EVAL_PROGRAM_SHA256",
+    "OPENBOT_DEV_LOCAL_EVAL_ENTRY",
+    "OPENBOT_DEV_LOCAL_EVAL_ENTRY_SHA256",
+];
+/// Set only in the process `a_licence_that_cannot_carry...` starts: that process's own HOME.
+const CARRY_HOME: &str = "OPENBOT_TEST_SCV1_CARRY_HOME";
+
+/// The body of `a_licence_that_cannot_carry_never_stops_the_move_or_replaces_scv2s`, in the process
+/// it starts. Run alone it does nothing.
+#[test]
+#[ignore = "run by a_licence_that_cannot_carry_never_stops_the_move_or_replaces_scv2s, in a process of its own"]
+fn the_carry_in_its_own_home() {
+    let Some(home) = std::env::var_os(CARRY_HOME).map(PathBuf::from) else {
+        eprintln!("skipped: runs only in the process its parent test starts");
+        return;
+    };
+    assert_eq!(std::env::var_os("HOME"), Some(home.clone().into_os_string()));
+    let bun = bun().unwrap();
     let helper = home.join("helper.mjs");
     fs::write(
         &helper,
@@ -172,7 +219,6 @@ fn a_licence_that_cannot_carry_never_stops_the_move_or_replaces_scv2s() {
     let expired = native_operator_license_commands::carry_scv1_licence(&fresh, &verifier, &scv1);
     println!("expired scv1 licence, no CLI: {expired:?}");
     let fresh_status = verifier.status(&fresh, None);
-    let _ = fs::remove_dir_all(&home);
 
     assert!(carried.is_ok(), "{carried:?}");
     assert_eq!(kept.trim(), scv2s, "the licence scv2 held stays");
@@ -183,10 +229,5 @@ fn a_licence_that_cannot_carry_never_stops_the_move_or_replaces_scv2s() {
     assert!(
         matches!(fresh_status, Ok(Status::Missing)),
         "{fresh_status:?}"
-    );
-    assert_eq!(
-        std::env::var_os("HOME"),
-        home_before,
-        "the test left HOME pointing at its deleted folder for every other test in the process"
     );
 }
