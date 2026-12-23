@@ -53,16 +53,8 @@ impl Shell {
             all(target_os = "macos", target_arch = "aarch64"),
             all(target_os = "windows", target_arch = "x86_64")
         ))]
-        if let Some(root) = self
-            .native_intelligence
-            .lock()
-            .unwrap()
-            .as_ref()
-            .and_then(|intelligence| intelligence.serving())
-        {
-            return LocalOpenBot::Native {
-                root: root.to_path_buf(),
-            };
+        if let Some(root) = self.native_serving() {
+            return LocalOpenBot::Native { root };
         }
         #[cfg(all(
             test,
@@ -77,6 +69,37 @@ impl Shell {
             };
         }
         LocalOpenBot::None
+    }
+
+    /**
+    Native: the installation whose OpenBot server runs now, never waiting for the backend's lock.
+    A Start holds that lock for minutes (`start_native`), and the Status window, Settings' AI model
+    row and a plan's sign-in ask this: they waited for the whole Start. While the lock is held, the
+    front the window shows answers instead (`LocalInstall::held` reads it the same way): its server
+    runs from this build's own installation.
+    */
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    fn native_serving(&self) -> Option<PathBuf> {
+        match self.native_intelligence.try_lock() {
+            Ok(owned) => owned
+                .as_ref()
+                .and_then(|intelligence| intelligence.serving())
+                .map(Path::to_path_buf),
+            Err(std::sync::TryLockError::Poisoned(owned)) => owned
+                .into_inner()
+                .as_ref()
+                .and_then(|intelligence| intelligence.serving())
+                .map(Path::to_path_buf),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                let front = self.native_front.lock().unwrap().clone();
+                front
+                    .filter(|front| front.owned_server_running())
+                    .and_then(|_| self.local_install().root())
+            }
+        }
     }
 }
 
@@ -118,6 +141,43 @@ impl LocalOpenBot {
     ) -> Result<Settlement, Problem> {
         let (root, installation) = self.installation(shell)?;
         ai_connection::settle(installation.as_ref(), root, change)
+    }
+
+    /**
+    The Claude plan was signed in to again, at `root`, where the connection already is the plan:
+    the server must take the new token. Regular's reads it from the hand-over file at once
+    (`ai_connection::signed_in_to_claude`). Native's holds it in its own environment, so it is
+    started again on it, as a change of connection starts it; it kept the refused token before.
+    */
+    pub(crate) fn take_claude_sign_in(
+        &self,
+        #[cfg_attr(
+            not(any(
+                all(target_os = "macos", target_arch = "aarch64"),
+                all(target_os = "windows", target_arch = "x86_64")
+            )),
+            allow(unused_variables)
+        )]
+        shell: &Shell,
+        #[cfg_attr(
+            not(any(
+                all(target_os = "macos", target_arch = "aarch64"),
+                all(target_os = "windows", target_arch = "x86_64")
+            )),
+            allow(unused_variables)
+        )]
+        root: &Path,
+    ) -> Result<(), Problem> {
+        match self {
+            #[cfg(any(
+                all(target_os = "macos", target_arch = "aarch64"),
+                all(target_os = "windows", target_arch = "x86_64")
+            ))]
+            LocalOpenBot::Native { root: serving } if serving == root => {
+                NativeServer { shell }.ready_for(root, "anthropic", "plan")
+            }
+            _ => Ok(()),
+        }
     }
 
     /// What runs OpenBot here, as an in-app change of connection reaches it.
@@ -269,21 +329,45 @@ impl NativeServer<'_> {
         model: Option<&str>,
     ) -> Result<bool, Problem> {
         let credential = ai_connection::kept_credential(root, provider, login, model)?;
-        let restarted = self
-            .shell
-            .native_intelligence
-            .lock()
-            .unwrap()
-            .as_mut()
-            .ok_or_else(|| Problem::plain(NOT_RUNNING))?
-            .run_openbot_on(crate::native_openbot::Connection::changed(
+        on_native_server(self.shell, |intelligence| {
+            intelligence.run_openbot_on(crate::native_openbot::Connection::changed(
                 credential, provider, login,
-            ))?;
-        if restarted {
-            follow_moved_server(self.shell);
-        }
-        Ok(restarted)
+            ))
+        })
     }
+}
+
+/**
+Run `work` on the native OpenBot server, then bring folder access to the port the server answers on
+now, whether `work` succeeded or not. Starting the server again always moves it to a new port, and
+a connection the server refuses still starts it again, on its earlier connection, on another port
+(`native_openbot::OpenBot::start_server_again`): the broker followed only a success, and polled the
+port of a server that was gone until the next Start.
+*/
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn on_native_server<T>(
+    shell: &Shell,
+    work: impl FnOnce(&mut crate::native_intelligence::Intelligence) -> Result<T, Problem>,
+) -> Result<T, Problem> {
+    let (done, moved) = {
+        let mut owned = shell.native_intelligence.lock().unwrap();
+        let intelligence = owned.as_mut().ok_or_else(|| Problem::plain(NOT_RUNNING))?;
+        let before = intelligence
+            .openbot_host_access()
+            .map(|(base_url, _)| base_url);
+        let done = work(intelligence);
+        let after = intelligence
+            .openbot_host_access()
+            .map(|(base_url, _)| base_url);
+        (done, after.filter(|after| Some(after) != before.as_ref()))
+    };
+    if let Some(base_url) = moved {
+        follow_moved_server(shell, base_url);
+    }
+    done
 }
 
 #[cfg(any(
@@ -344,17 +428,10 @@ impl LocalOpenBot {
             ))]
             LocalOpenBot::Native { .. } => {
                 use tauri::Manager as _;
-                let shell = app.state::<Shell>();
-                shell
-                    .native_intelligence
-                    .lock()
-                    .unwrap()
-                    .as_mut()
-                    .ok_or_else(|| Problem::plain(NOT_RUNNING))?
-                    .restart_openbot()?;
                 // The restarted server answers on a new port: folder access follows it there.
-                follow_moved_server(&shell);
-                Ok(())
+                on_native_server(&app.state::<Shell>(), |intelligence| {
+                    intelligence.restart_openbot()
+                })
             }
             LocalOpenBot::None => Err(Problem::plain(NOT_RUNNING)),
         }
@@ -728,25 +805,19 @@ pub(crate) fn start_host_access(
     Ok(())
 }
 
-/// The native server started again on another port (`native_openbot::OpenBot::run_on`): its
-/// folder access follows it there. A failure leaves folder access off until the next Start, and
-/// says why in the log.
+/// The native server started again on another port, `base_url` (`on_native_server`): its folder
+/// access follows it there. A failure leaves folder access off until the next Start, and says why
+/// in the log.
 #[cfg(any(
     all(target_os = "macos", target_arch = "aarch64"),
     all(target_os = "windows", target_arch = "x86_64")
 ))]
-fn follow_moved_server(shell: &Shell) {
-    let Some((base_url, _)) = shell
-        .native_intelligence
-        .lock()
-        .unwrap()
-        .as_ref()
-        .and_then(|intelligence| intelligence.openbot_host_access())
-    else {
-        return;
-    };
+fn follow_moved_server(shell: &Shell, base_url: String) {
     let mut slot = shell.host_access.lock().unwrap();
     let Some(broker) = slot.take() else {
+        log::info!(
+            "[host access] the server moved to another port with no folder access running, so there is none to follow it"
+        );
         return;
     };
     match broker.moved_to(base_url) {

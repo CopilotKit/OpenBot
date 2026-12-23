@@ -130,13 +130,17 @@ A Claude plan signed in to in the app: kept in the credential store, and, where 
 already the Claude plan (a sign-in again, after the plan refused the last one), handed to the server
 at once, so its next model call uses it with no restart. Otherwise `prepare` hands it over when the
 person connects the plan.
+
+True when the connection is the Claude plan. A server that reads no hand-over file (native's, which
+holds the sign-in in its own environment) must then be started again on the new token.
 */
-pub fn signed_in_to_claude(root: &Path, token: &str) -> Result<(), Problem> {
+pub fn signed_in_to_claude(root: &Path, token: &str) -> Result<bool, Problem> {
     crate::vault::remember(root, CLAUDE_PLAN_TOKEN, token)?;
-    if SavedIntent::read(root).model == Some(ModelIntent::ClaudePlan) {
+    let current = SavedIntent::read(root).model == Some(ModelIntent::ClaudePlan);
+    if current {
         hand_over_claude_sign_in(root, Some(token))?;
     }
-    Ok(())
+    Ok(current)
 }
 
 /**
