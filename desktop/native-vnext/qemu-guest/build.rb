@@ -146,6 +146,7 @@ Dir.mktmpdir(".openbot-guest-", File.dirname(output)) do |temporary|
         install(root, "#{ASSET_DIR}/host-share-agent.py", File.binread(File.join(__dir__, "host-share-agent.py")), mode: 0o755)
         install(root, "/etc/systemd/system/#{HOST_SHARE_SERVICE}", File.binread(File.join(__dir__, "host-share.service")))
         install(root, "/usr/lib/sysusers.d/openbot-host-share.conf", File.binread(File.join(__dir__, "host-share.sysusers")))
+        install(root, "/usr/lib/modules-load.d/openbot-host-share.conf", "9pnet_fd\n9p\n")
     end
     install(root, "/etc/systemd/system/#{SERVICE}.d/20-vnext-guest-policy.conf", guest_policy_dropin(recorder_ports, split_data))
     assets = Dir.glob("**/*", base: root).sort.select { |path| File.file?(File.join(root, path)) }
