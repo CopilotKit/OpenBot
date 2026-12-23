@@ -497,6 +497,8 @@ const CHANGES: Readonly<Record<string, string>> = {
   host_folder_restored: "Give a Bot its folder back",
   // OpenBot choosing the Learning space every Bot learns into, at its first start.
   default_container_assigned_automatically: "Set up Learning",
+  // An admin asking OpenBot by CopilotKit for longer, from Admin's License page, the bar or a Bot.
+  licence_extension_requested: "Ask for more time on the license",
 };
 
 /**
