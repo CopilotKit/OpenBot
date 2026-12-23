@@ -236,10 +236,6 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     when: "a person picks a Bot",
   },
   "app/src/skins/store.ts": { calls: 1, when: "a skin is chosen" },
-  "desktop/src/NativeEvaluationAccount.tsx": {
-    calls: 1,
-    when: "a person chooses their operator's license",
-  },
   "desktop/src/thisComputer.ts": {
     calls: 1,
     when: "a person chooses this computer",
