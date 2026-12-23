@@ -234,5 +234,7 @@ printf '%s\n' '{{"version":1,"command":"local native-license","status":"complete
         fs::read(&secret).unwrap() == before_connected,
         "connected cannot change a native license"
     );
-    println!("Native setup IPC got the evaluation license and refused connected and unprepared use.");
+    println!(
+        "Native setup IPC got the evaluation license and refused connected and unprepared use."
+    );
 }

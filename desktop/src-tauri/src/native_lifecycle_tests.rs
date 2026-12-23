@@ -221,12 +221,8 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         // The fixture licence goes into the native licence store, as the account step's
         // evaluation licence does; the status read verifies it.
         let license = zeroize::Zeroizing::new(fs::read_to_string(path).unwrap());
-        openbot_desktop_lib::vault::remember(
-            directory,
-            "NATIVE_OPERATOR_LICENSE",
-            license.trim(),
-        )
-        .unwrap();
+        openbot_desktop_lib::vault::remember(directory, "NATIVE_OPERATOR_LICENSE", license.trim())
+            .unwrap();
         assert_eq!(status().unwrap()["status"], "valid");
         let start_openbot = |aimock: &str| {
             invoke(
