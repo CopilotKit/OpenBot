@@ -49,6 +49,10 @@ export const MODE_LABELS = {
  */
 export const SKIP_APPROVALS_TITLE = "Skip approvals";
 
+/** What turning it on means, said before it is on. */
+export const SKIP_APPROVALS_MEANS =
+  "Bots send, post, share, and change things without asking you, and nothing checks them first.";
+
 /** What still asks while approvals are skipped (the server's rule, in one line). */
 export const SKIP_APPROVALS_STILL_ASKS =
   "Deleting, paying, sign-in details, security settings, and anything set to always ask still ask you.";

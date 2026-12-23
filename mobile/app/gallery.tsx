@@ -53,6 +53,7 @@ import {
   Section,
   Segmented,
   SheetTitle,
+  SkipApprovalsLine,
   StepsLine,
   SwipeCard,
   SwipeRow,
@@ -112,6 +113,8 @@ const BOTS = [
     seed: "general-assistant",
   },
 ];
+
+const GALLERY_SKIP = { forBot: false, available: true, saving: false };
 
 const GALLERY_MODELS = {
   source: "openai",
@@ -311,6 +314,7 @@ export default function Gallery() {
   const [choice, setChoice] = useState<"allow" | "ask" | "hand_off">("ask");
   const [draft, setDraft] = useState("");
   const [pinned, setPinned] = useState(false);
+  const [skipping, setSkipping] = useState(false);
   const [modelChoice, setModelChoice] = useState<ModelChoiceInput>({
     model: null,
     effort: null,
@@ -827,8 +831,20 @@ export default function Gallery() {
               ...chatModelOptions(GALLERY_MODELS, modelChoice),
               onPick: setModelChoice,
             }}
+            skip={{ ...GALLERY_SKIP, on: skipping, change: setSkipping }}
             onSpeak={() => {}}
             placeholder="Message Research"
+          />
+          <SkipApprovalsLine
+            skip={{ ...GALLERY_SKIP, on: true, change: () => {} }}
+          />
+          <SkipApprovalsLine
+            skip={{
+              ...GALLERY_SKIP,
+              on: true,
+              forBot: true,
+              change: () => {},
+            }}
           />
           <Composer
             value=""
