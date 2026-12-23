@@ -413,14 +413,26 @@ fn answer(front: &Front, response: Response<Incoming>, own_origin: bool) -> Resp
 }
 
 /// Where the person's own browser comes back to from an app's sign-in, as Regular's does: the
-/// server's callback, Arcade's verifier, and the page that hands the person back to the window with
-/// the files it loads. The vendor sends that browser here, so it has neither the window's session
-/// nor a same-origin request; the server ties each return to the sign-in that started it. Reads only,
-/// never a socket, and a file's path only as it is written, with no `..` or escape in it.
-const BROWSER_RETURNS: [&str; 3] = [
+/// server's own landings for it (`plugins/routes.ts`: the OAuth callback, Arcade's verifier,
+/// Composio's return and verifier), and the page that hands the person back to the window with the
+/// files it loads. The vendor sends that browser here, so it has neither the window's session nor a
+/// same-origin request. Each landing admits a browser without the install token only on this
+/// machine, for the one person, and ties the return to the sign-in that started it (its sealed state
+/// or start). Reads only, never a socket, and a file's path only as it is written, with no `..` or
+/// escape in it.
+const BROWSER_RETURNS: [&str; 5] = [
     "/api/plugins/oauth/callback",
     "/api/plugins/arcade/verify",
+    "/api/plugins/composio/return",
+    "/api/plugins/composio/verify",
     "/desktop-return",
+];
+
+/// The files outside `/assets/` that the app's page names in its `<head>` (`app/index.html`).
+const PAGE_FILES: [&str; 3] = [
+    "/favicon.ico",
+    "/apple-touch-icon.png",
+    "/manifest.webmanifest",
 ];
 
 fn browser_return(request: &Request<Incoming>) -> bool {
@@ -438,7 +450,7 @@ fn browser_return(request: &Request<Incoming>) -> bool {
     matches!(*request.method(), Method::GET | Method::HEAD)
         && !request.headers().contains_key(header::UPGRADE)
         && (BROWSER_RETURNS.contains(&path)
-            || path == "/favicon.ico"
+            || PAGE_FILES.contains(&path)
             || path.strip_prefix("/assets/").is_some_and(file))
 }
 
@@ -1539,15 +1551,24 @@ mod tests {
             .unwrap()
             .status()
             .as_u16();
-        let verified = navigate(Method::GET, "/api/plugins/arcade/verify?flow_id=f1")
-            .status()
-            .as_u16();
+        let verified = [
+            "/api/plugins/arcade/verify?flow_id=f1",
+            "/api/plugins/composio/return?start=s1",
+            "/api/plugins/composio/verify?session_uri=u1",
+            "/manifest.webmanifest",
+        ]
+        .into_iter()
+        .map(|path| navigate(Method::GET, path).status().as_u16())
+        .max()
+        .unwrap();
         // And nothing else, without the window's session.
         let refused: Vec<(String, u16)> = [
             (Method::GET, "/"),
             (Method::GET, "/connections"),
             (Method::GET, "/api/v2/organizations/default/people/me"),
             (Method::GET, "/api/plugins/oauth/callbackx"),
+            (Method::GET, "/sw.js"),
+            (Method::GET, "/api/plugins/call"),
             (
                 Method::GET,
                 "/assets/../api/v2/organizations/default/people/me",
@@ -1578,6 +1599,198 @@ mod tests {
         // As Regular's browser: no credential of the install's goes with it.
         assert_eq!(callback_install.as_deref(), Some("none"));
         assert_eq!((returned, asset, verified), (200, 200, 200));
+        assert!(
+            refused.iter().all(|(_, status)| *status == 403),
+            "{refused:?}"
+        );
+    }
+
+    /**
+    The same sign-in's way back, against the real OpenBot server behind the real front, started as
+    the native profile starts it (`native_openbot.rs`: personal edition, single user, the install
+    token, the front's origin as its address, the built app). Not run in CI: it needs the server's
+    source and a PostgreSQL. `OPENBOT_REAL_SERVER_DIR` is the server's `server/` folder (run with
+    `bun src/index.ts`), `OPENBOT_REAL_DATABASE_URL` its database, `OPENBOT_REAL_APP_DIST` the built
+    app, `OPENBOT_REAL_ROOT` a private folder for its home and log.
+
+    The person's browser, with no cookie of the window's, brings each landing back the way a vendor
+    sends it (cross-site), then loads `/desktop-return` and every file its page names. Each must
+    reach the server and be answered by it, never refused by the front; every other address still is.
+    */
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "needs the real OpenBot server and a database; see the doc comment"]
+    fn an_apps_sign_in_comes_back_through_the_front_to_the_real_server() {
+        use crate::native_vnext_process::Launch;
+        let named = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
+        let server = std::path::PathBuf::from(named("OPENBOT_REAL_SERVER_DIR"));
+        let root = std::path::PathBuf::from(named("OPENBOT_REAL_ROOT"));
+        let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let front = NativeOwnedFront::reserve().unwrap();
+        let origin = front.origin().to_owned();
+        let install_token = "a".repeat(64);
+        let env: Vec<(std::ffi::OsString, std::ffi::OsString)> = [
+            ("PATH", "/opt/homebrew/bin:/usr/bin:/bin".to_owned()),
+            ("HOME", root.display().to_string()),
+            ("DATABASE_URL", named("OPENBOT_REAL_DATABASE_URL")),
+            ("KEY_ENCRYPTION_KEY", STANDARD.encode([9u8; 32])),
+            ("OPENBOT_MANAGEMENT_ENABLED", "false".into()),
+            ("OPENBOT_EDITION", "personal".into()),
+            ("OPENBOT_SINGLE_USER", "true".into()),
+            ("OPENBOT_NATIVE_SELF_CONTAINED", "true".into()),
+            ("OPENBOT_INTELLIGENCE_PLATFORM_V2", "true".into()),
+            // Nothing answers there: no landing of a sign-in asks Intelligence or a computer.
+            ("INTELLIGENCE_API_URL", "http://127.0.0.1:9".into()),
+            ("INTELLIGENCE_GATEWAY_WS_URL", "ws://127.0.0.1:9".into()),
+            ("CPK_INTELLIGENCE_API_KEY", "cpk-unanswered".into()),
+            ("AGENT_COMPUTER_URL", "http://127.0.0.1:9".into()),
+            ("COMPUTER_TOKEN", "c".repeat(64)),
+            ("OPENBOT_DESKTOP_HOST_TOKEN", "d".repeat(64)),
+            ("OPENBOT_INSTALL_TOKEN", install_token.clone()),
+            ("OPENBOT_PUBLIC_URL", origin.clone()),
+            ("OPENBOT_APP_URL", origin.clone()),
+            ("TRUSTED_ORIGINS", origin.clone()),
+            ("OPENBOT_DEFAULT_BOT_ENGINE", "built-in".into()),
+            ("OPENBOT_MODEL_CAPABILITIES_URL", "off".into()),
+            ("APP_DIST_DIR", named("OPENBOT_REAL_APP_DIST")),
+            (
+                "TENANT_PACKAGE_DIR",
+                server
+                    .join("../openbot/examples/fintech")
+                    .display()
+                    .to_string(),
+            ),
+            ("OTEL_SDK_DISABLED", "true".into()),
+            ("PORT", port.to_string()),
+            ("SERVER_PORT", port.to_string()),
+        ]
+        .into_iter()
+        .map(|(key, value)| (key.into(), value.into()))
+        .collect();
+        let log = crate::native_log::Log::open(&root, crate::native_log::Part::OpenBot).unwrap();
+        println!("real server log: {}", log.path().display());
+        let child = OwnedChild::launch(Launch {
+            executable: &std::path::Path::new("/opt/homebrew/bin/bun")
+                .canonicalize()
+                .unwrap(),
+            // A private folder of its own, as the native profile's; the server is named in full.
+            directory: &root.canonicalize().unwrap(),
+            args: &[server.join("src/index.ts").into()],
+            env: &env,
+            port,
+            health_path: "/health",
+            timeout: Duration::from_secs(120),
+            log: Some(&log),
+        })
+        .unwrap();
+        let child = Arc::new(Mutex::new(child));
+        front.attach(child.clone(), &install_token).unwrap();
+        let browser = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(30))
+            .build()
+            .unwrap();
+        let navigate = |method: Method, path: &str| {
+            browser
+                .request(method, format!("{origin}{path}"))
+                .header("sec-fetch-site", "cross-site")
+                .header("sec-fetch-mode", "navigate")
+                .send()
+                .unwrap()
+        };
+        let landed = |path: &str| {
+            let answer = navigate(Method::GET, path);
+            let location = answer
+                .headers()
+                .get(header::LOCATION)
+                .map(|value| value.to_str().unwrap().to_owned());
+            (path.to_owned(), answer.status().as_u16(), location)
+        };
+        let landings = [
+            landed("/api/plugins/oauth/callback?code=ac.vendor&state=not-sealed-here"),
+            landed("/api/plugins/composio/return?start=unknown&status=success"),
+            landed("/api/plugins/composio/verify?session_uri=unknown"),
+            landed("/api/plugins/arcade/verify?flow_id=f1"),
+        ];
+        let page = navigate(Method::GET, "/desktop-return?app=gmail&status=success");
+        let page_status = page.status().as_u16();
+        let html = page.text().unwrap();
+        // Every file the page names by a path on this origin, as its <script>, <link> and <img>.
+        let files: Vec<String> = html
+            .split(['"', '\''])
+            .filter(|part| part.starts_with('/') && !part.starts_with("//"))
+            .filter(|part| {
+                let last = part.rsplit('/').next().unwrap_or_default();
+                last.contains('.') && !part.contains(' ')
+            })
+            .map(str::to_owned)
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let loaded: Vec<(String, u16)> = files
+            .iter()
+            .map(|file| {
+                let status = browser
+                    .get(format!("{origin}{file}"))
+                    .header("sec-fetch-site", "same-origin")
+                    .send()
+                    .unwrap()
+                    .status()
+                    .as_u16();
+                (file.clone(), status)
+            })
+            .collect();
+        let refused: Vec<(String, u16)> = [
+            (Method::GET, "/"),
+            (Method::GET, "/connections"),
+            (Method::GET, "/api/v2/organizations/default/people/me"),
+            (Method::GET, "/api/me"),
+            (Method::POST, "/api/plugins/oauth/callback?code=c&state=s"),
+        ]
+        .into_iter()
+        .map(|(method, path)| {
+            (
+                format!("{method} {path}"),
+                navigate(method, path).status().as_u16(),
+            )
+        })
+        .collect();
+        println!(
+            "real server behind the native front, the person's browser:\n  landings {landings:#?}\n  desktop-return {page_status}, names {} files: {loaded:?}\n  refused {refused:?}",
+            files.len()
+        );
+        // A person can look at the page in a real browser while it holds (bounded).
+        if let Ok(hold) = std::env::var("OPENBOT_REAL_HOLD_FILE") {
+            std::fs::write(&hold, &origin).unwrap();
+            let until = Instant::now() + Duration::from_secs(600);
+            while std::path::Path::new(&hold).exists() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        }
+        front.detach();
+        child.lock().unwrap().stop().unwrap();
+        for (path, status, location) in &landings {
+            assert!(
+                matches!(status, 302 | 303),
+                "{path} answered {status}, not the server's redirect"
+            );
+            let location = location.as_deref().unwrap_or_default();
+            assert!(
+                location.starts_with('/') || location.starts_with(&format!("{origin}/")),
+                "{path} went to {location}"
+            );
+        }
+        assert_eq!(page_status, 200);
+        assert!(!loaded.is_empty());
+        assert!(
+            loaded.iter().all(|(_, status)| *status == 200),
+            "{loaded:?}"
+        );
         assert!(
             refused.iter().all(|(_, status)| *status == 403),
             "{refused:?}"
