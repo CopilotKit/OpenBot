@@ -32,6 +32,11 @@ defaults:
 jobs:
   proof:
     name: native live (macOS arm64)
+    # The operator license lives in the native-live-license environment only (main branch only,
+    # required reviewers, admins held to the same rules), never as a repository secret. The environment's own
+    # branch rule holds whatever a branch's copy of this file says.
+    if: github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
+    environment: native-live-license
     runs-on: depot-macos-27
     timeout-minutes: 75
     permissions:
@@ -39,6 +44,12 @@ jobs:
       # The approved native input artifact.
       actions: read
     steps:
+      - name: Refuse any ref but main
+        run: |
+          if [[ "${GITHUB_REF:-}" != refs/heads/main ]]; then
+            echo "::error::This job reads the operator license and runs from refs/heads/main only, not '${GITHUB_REF:-}'" >&2
+            exit 1
+          fi
       # A real operator license: the approved runtime trusts only the production license key.
       - name: Secrets this job reads are set
         uses: $/.github/actions/secrets-preflight
@@ -170,6 +181,13 @@ jobs:
       # The app's packages, for the proof's web build: installed before the license is written.
       - uses: $/.github/actions/setup-bun
       - run: bun install --frozen-lockfile
+      # aimock, from its own lock (version and sha512 integrity), never `npx`: only pinned code runs
+      # as the user that can read the license file. Installed before the license is written.
+      - name: Install aimock
+        working-directory: scripts/aimock-install
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          echo "OPENBOT_AIMOCK_CLI=$PWD/node_modules/@copilotkit/aimock/dist/aimock-cli.js" >> "$GITHUB_ENV"
       - name: Write the test operator license
         env:
           LICENSE: ${{ secrets.OPENBOT_NATIVE_TEST_LICENSE }}

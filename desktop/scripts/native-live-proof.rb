@@ -206,7 +206,18 @@ File.write(path("aimock-fixtures.json"), JSON.generate({ "fixtures" => [
     { "match" => {}, "response" => { "content" => "Water when the top inch of soil feels dry, which is often every day or two on a hot, sunny balcony. Water thoroughly until excess drains out, then let the soil dry slightly before watering again." } },
 ] }))
 File.write(path("aimock.json"), JSON.generate({ "host" => "127.0.0.1", "port" => aimock_port, "llm" => { "fixtures" => path("aimock-fixtures.json") } }))
-aimock = Process.spawn("npx", "--yes", "@copilotkit/aimock", "-c", path("aimock.json"),
+# From scripts/aimock-install's lock (pinned version and integrity), never the newest npm release:
+# it runs as the user that can read the operator license.
+aimock_cli = ENV.fetch("OPENBOT_AIMOCK_CLI",
+    File.join(REPO, "scripts/aimock-install/node_modules/@copilotkit/aimock/dist/aimock-cli.js"))
+abort "aimock is not installed at #{aimock_cli}: run `bun install --frozen-lockfile --ignore-scripts` in " \
+    "scripts/aimock-install" unless File.file?(aimock_cli)
+aimock_runner = %w[node bun].lazy.filter_map do |name|
+    ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { |dir| File.join(dir, name) }
+        .find { |file| File.file?(file) && File.executable?(file) }
+end.first
+abort "aimock runs on Node.js (or Bun), and neither is on PATH" unless aimock_runner
+aimock = Process.spawn(aimock_runner, aimock_cli, "-c", path("aimock.json"),
     out: path("aimock.log"), err: [:child, :out], pgroup: true)
 status = nil
 test = nil
