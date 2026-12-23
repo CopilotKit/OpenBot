@@ -122,9 +122,9 @@ jobs:
         run: |
           umask 077
           printf '%s' "$LICENSE" > "$RUNNER_TEMP/operator-license"
-      # The proof serves its loopback feed with WEBrick, which Ruby 3 no longer ships.
-      - name: WEBrick for the proof feed
-        run: ruby -e 'require "webrick"' 2>/dev/null || gem install --user-install --no-document webrick
+      # The proof serves its loopback feed with WEBrick, which Ruby 3 no longer ships: the hypervisor
+      # runner's image carries the gem, as it carries QEMU. Nothing is installed here outside a
+      # lockfile; the proof stops at once, saying so, when the gem is missing.
       # The proof stages the export's tools itself (stage-native-export-tools.rb), as the runtime
       # publish does, and passes them to build-native-runtime.rb.
       - name: Native live lifecycle and artifacts proof
