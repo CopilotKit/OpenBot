@@ -926,6 +926,70 @@ pub fn process_image(pid: u32) -> io::Result<PathBuf> {
     )))
 }
 
+/// The arguments `pid` was started with, its own command line split as the C runtime splits it,
+/// when this user may ask.
+pub fn process_arguments(pid: u32) -> io::Result<Vec<OsString>> {
+    use windows::Wdk::System::Threading::{
+        NtQueryInformationProcess, ProcessCommandLineInformation,
+    };
+    use windows::Win32::Foundation::UNICODE_STRING;
+    use windows::Win32::UI::Shell::CommandLineToArgvW;
+
+    let process = own(
+        unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
+            .map_err(io::Error::other)?,
+    );
+    // A UNICODE_STRING and the text it points to, in one buffer the size the first call names.
+    let mut length = 0u32;
+    let _ = unsafe {
+        NtQueryInformationProcess(
+            handle(&process),
+            ProcessCommandLineInformation,
+            std::ptr::null_mut(),
+            0,
+            &mut length,
+        )
+    };
+    if (length as usize) < size_of::<UNICODE_STRING>() {
+        return Err(io::Error::other(
+            "The process's command line is unavailable.",
+        ));
+    }
+    let mut buffer = vec![0usize; (length as usize).div_ceil(size_of::<usize>())];
+    let status = unsafe {
+        NtQueryInformationProcess(
+            handle(&process),
+            ProcessCommandLineInformation,
+            buffer.as_mut_ptr().cast(),
+            (buffer.len() * size_of::<usize>()) as u32,
+            &mut length,
+        )
+    };
+    if status.0 < 0 {
+        return Err(io::Error::other(format!(
+            "The process's command line is unavailable ({:#x}).",
+            status.0
+        )));
+    }
+    let text = unsafe { &*(buffer.as_ptr() as *const UNICODE_STRING) };
+    let mut line: Vec<u16> = if text.Buffer.is_null() {
+        Vec::new()
+    } else {
+        unsafe { std::slice::from_raw_parts(text.Buffer.0, text.Length as usize / 2) }.to_vec()
+    };
+    line.push(0);
+    let mut count = 0i32;
+    let argv = unsafe { CommandLineToArgvW(PCWSTR(line.as_ptr()), &mut count) };
+    if argv.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    let arguments = (0..count.max(0) as usize)
+        .map(|index| OsString::from_wide(unsafe { (*argv.add(index)).as_wide() }))
+        .collect();
+    let _ = unsafe { LocalFree(Some(HLOCAL(argv.cast()))) };
+    Ok(arguments)
+}
+
 fn spawn_in_job(
     spec: &Launch<'_>,
     address: SocketAddrV4,
