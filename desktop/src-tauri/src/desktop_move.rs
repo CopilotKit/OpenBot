@@ -137,14 +137,64 @@ fn release<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> String {
 }
 
 /// The installation the OpenBot here runs from (`Shell::local`), or, when it doesn't run, the one
-/// this app last used.
+/// this build keeps (`Shell::local_install`): native's own folder, or the one Regular last used.
 fn root<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> PathBuf {
     let shell = app.state::<Shell>();
     shell
         .local()
         .root()
         .map(Path::to_path_buf)
+        .or_else(|| shell.local_install().root())
         .unwrap_or_else(|| crate::cleanup_root(&shell, &stack::default_root()))
+}
+
+/// In a native build, the parts native downloaded, beside its installation folder
+/// (`NativeHost::parts_root`), when that folder is there. `None` in a Regular build.
+fn native_parts<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<Vec<PathBuf>> {
+    let shell = app.state::<Shell>();
+    let install = shell.local_install();
+    match install {
+        crate::local_openbot::LocalInstall::Native { host, .. } => Some(
+            host.parts_root()
+                .ok()
+                .filter(|store| std::fs::symlink_metadata(store).is_ok())
+                .into_iter()
+                .collect(),
+        ),
+        _ => None,
+    }
+}
+
+/**
+Native Self-Contained removed from this computer, once stopped: its installation folder whole, which
+is OpenBot's alone (`uninstall::remove_native_installation`), and the parts it downloaded
+(`store`). A link is removed as a link. Regular's downloads, engine and the person's files stay.
+*/
+fn remove_native(root: &Path, store: &[PathBuf]) -> Vec<String> {
+    let mut left = Vec::new();
+    match uninstall::remove_native_installation(root, dirs::home_dir().as_deref()) {
+        Ok(()) => log::info!("[move] removed the native installation {}", root.display()),
+        Err(error) => {
+            log::warn!("[move] removing the native installation failed: {error}");
+            left.push("Couldn't remove all of OpenBot's files.".to_owned());
+        }
+    }
+    for part in store {
+        let removed = match std::fs::symlink_metadata(part) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+            Ok(found) if found.is_dir() => std::fs::remove_dir_all(part),
+            Ok(_) => std::fs::remove_file(part),
+        };
+        match removed {
+            Ok(()) => log::info!("[move] removed {}", part.display()),
+            Err(error) => {
+                log::warn!("[move] removing {} failed: {error}", part.display());
+                left.push("Couldn't remove all of OpenBot's software.".to_owned());
+            }
+        }
+    }
+    left
 }
 
 /// What the setup window is told when it is about to show OpenBot.
@@ -962,7 +1012,16 @@ from here, so they are not counted. Nor is the server's figure for its data (`st
 in one of those, and counting it would promise space the result can't measure.
 */
 fn parts<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Vec<PathBuf> {
-    parts_at(&root(app))
+    let root = root(app);
+    match native_parts(app) {
+        // Native: its own installation folder and the parts it downloaded, nothing of Regular's.
+        Some(store) => {
+            let mut parts = uninstall::installation_parts(&root, None);
+            parts.extend(store);
+            parts
+        }
+        None => parts_at(&root),
+    }
 }
 
 /// [`parts`] of the installation at `root`.
@@ -1056,6 +1115,12 @@ impl<R: tauri::Runtime> moving::Here for ThisComputer<R> {
         if let Err(detail) = crate::stop_everything(&self.app, &root).into_result() {
             log::warn!("[move] OpenBot didn't stop cleanly before removal: {detail}");
         }
+        // Native runs no engine, machine or Podman of OpenBot's: its installation and parts go.
+        if let Some(store) = native_parts(&self.app) {
+            left.extend(remove_native(&root, &store));
+            forget_root(&self.app, &root);
+            return left;
+        }
         left.extend(uninstall::stop_with(
             &mut crate::ThisComputerAtUninstall,
             &root,
@@ -1134,6 +1199,94 @@ mod native_server_tests {
             .root
             .clone();
         assert_eq!(root(app.handle()), native_root);
+    }
+
+    /// Move to Cloud on native: what it measures is the native installation itself, its database,
+    /// logs and keys, not only the Regular downloads folder.
+    #[test]
+    fn the_move_counts_the_native_installation() {
+        let (app, _server) = native_app("move-native-parts");
+        let native_root = app
+            .state::<Shell>()
+            .native_serving_for_test
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .root
+            .clone();
+        for entry in [
+            uninstall::NATIVE_RECORD,
+            "postgres/PG_VERSION",
+            "logs/openbot.log",
+            "intelligence-receipt-keys.json",
+        ] {
+            let path = native_root.join(entry);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "x").unwrap();
+        }
+        let counted = parts(app.handle());
+        for owned in [
+            "postgres",
+            "logs",
+            "intelligence-receipt-keys.json",
+            uninstall::NATIVE_RECORD,
+        ] {
+            assert!(
+                counted.contains(&native_root.join(owned)),
+                "{owned} not counted: {counted:?}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(native_root);
+    }
+
+    /// The move's removal on native: the installation folder whole and the parts store go; a file
+    /// of the person's beside them stays, and a link in the store's place is removed as a link.
+    #[test]
+    fn the_move_removes_the_native_installation_and_its_parts() {
+        let home = crate::test_support::temp_root("move-native-remove");
+        let data = home.join("Application Support");
+        let root = data.join("embedded-postgres");
+        let store = data.join("parts");
+        for path in [
+            root.join(uninstall::NATIVE_RECORD),
+            root.join("postgres/PG_VERSION"),
+            root.join("logs/openbot.log"),
+            root.join("intelligence-receipt-keys.json"),
+            store.join("runtime/abc/openbot/bin/openbot"),
+        ] {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "x").unwrap();
+        }
+        let beside = data.join("notes.txt");
+        std::fs::write(&beside, "mine").unwrap();
+
+        assert_eq!(
+            remove_native(&root, std::slice::from_ref(&store)),
+            [] as [String; 0]
+        );
+        assert!(!root.exists(), "{:?}", std::fs::read_dir(&root).ok());
+        assert!(!store.exists());
+        assert!(beside.exists());
+
+        // Never a folder that holds no native record: nothing in it goes.
+        let other = data.join("other");
+        std::fs::create_dir_all(other.join("postgres")).unwrap();
+        assert!(!remove_native(&other, &[]).is_empty());
+        assert!(other.join("postgres").exists());
+
+        // A link in place of the store goes as a link; what it points to stays.
+        #[cfg(unix)]
+        {
+            let kept = home.join("Keep");
+            std::fs::create_dir_all(&kept).unwrap();
+            std::fs::write(kept.join("mine.txt"), "mine").unwrap();
+            std::os::unix::fs::symlink(&kept, &store).unwrap();
+            let _ = remove_native(&other, std::slice::from_ref(&store));
+            assert!(std::fs::symlink_metadata(&store).is_err());
+            assert!(kept.join("mine.txt").exists());
+        }
+        let _ = std::fs::remove_dir_all(home);
     }
 }
 
