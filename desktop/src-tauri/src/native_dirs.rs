@@ -42,6 +42,32 @@ pub struct Layout {
     pub logs: PathBuf,
 }
 
+/// What a native installation owns in its layout, for one provider: what uninstalling it with its
+/// data removes (`owned_by`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Owned {
+    /// The provider's installation: its record, the database, the Computer's disks, the object
+    /// store, the license and the secrets.
+    pub installation: PathBuf,
+    /// The provider's logs.
+    pub logs: PathBuf,
+    /// The parts store: the downloaded runtime and Computer image.
+    pub parts: PathBuf,
+}
+
+impl Layout {
+    /// What the provider `provider` owns here. Each is inside this layout's own folders, so never
+    /// Regular OpenBot's folders or Tauri's.
+    pub fn owned_by(&self, provider: &str) -> Owned {
+        let data = self.data.path();
+        Owned {
+            installation: data.join(provider),
+            logs: self.logs.join(provider),
+            parts: crate::native_parts::parts_root(&data),
+        }
+    }
+}
+
 /// Which system's conventions to follow.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum System {
@@ -182,6 +208,61 @@ mod tests {
         assert!(!windows.data.path().to_string_lossy().contains("Roaming"));
         // No local application data folder: no layout, never a guess.
         assert_eq!(layout(System::Windows, home, None), None);
+    }
+
+    /// Uninstalling native with its data removes the provider's installation, its logs and the
+    /// parts, all in native's own folders: never Regular's `~\OpenBot` (an older OpenBot's
+    /// installation and downloads) or the folders Tauri keeps for the app.
+    #[test]
+    fn uninstalling_native_removes_only_its_own_folders() {
+        let home = Path::new(r"C:\Users\pat");
+        let local = home.join("AppData").join("Local");
+        let windows = layout(System::Windows, home, Some(&local)).unwrap();
+        let native = local.join("OpenBot").join("Self-Contained");
+        let owned = windows.owned_by("embedded-postgres");
+        assert_eq!(
+            owned,
+            Owned {
+                installation: native.join("embedded-postgres"),
+                logs: native.join("logs").join("embedded-postgres"),
+                parts: native.join("parts"),
+            }
+        );
+        // Another provider's installation and logs are its own.
+        let other = windows.owned_by("pglite");
+        assert_ne!(other.installation, owned.installation);
+        assert_ne!(other.logs, owned.logs);
+        for path in [&owned.installation, &owned.logs, &owned.parts] {
+            assert!(path.starts_with(&native), "{}", path.display());
+            assert!(
+                !path.starts_with(home.join("OpenBot")),
+                "{}",
+                path.display()
+            );
+            assert!(
+                !path.starts_with(local.join("ai.copilotkit.openbot.desktop")),
+                "{}",
+                path.display()
+            );
+            assert!(!path.to_string_lossy().contains("Roaming"));
+        }
+
+        let mac = layout(System::MacOs, Path::new("/Users/pat"), None).unwrap();
+        let owned = mac.owned_by("embedded-postgres");
+        assert_eq!(
+            owned.installation,
+            Path::new(
+                "/Users/pat/Library/Application Support/OpenBot/Self-Contained/embedded-postgres"
+            )
+        );
+        assert_eq!(
+            owned.logs,
+            Path::new("/Users/pat/Library/Logs/OpenBot/Self-Contained/embedded-postgres")
+        );
+        assert_eq!(
+            owned.parts,
+            Path::new("/Users/pat/Library/Application Support/OpenBot/Self-Contained/parts")
+        );
     }
 
     /// A provider folder in the data folder logs to the system's log folder; any other folder,
