@@ -2478,6 +2478,14 @@ components:
             check off (OPENBOT_UPDATE_CHECK=off), as an installation with no
             way out to the internet does. Absent from a server older than it:
             a client then asks nothing and shows nothing.
+        licenceStatus:
+          type: boolean
+          description: >-
+            Whether this OpenBot runs on a licence of its company's own, a trial
+            or a paid one, whose kind and end its administrators can read
+            (getLicence). False on OpenBot Cloud, on the personal edition, on a
+            project key and on an evaluation licence. Absent from a server older
+            than it: a client then asks nothing and shows nothing.
         usagePixel:
           type: boolean
           description: >-

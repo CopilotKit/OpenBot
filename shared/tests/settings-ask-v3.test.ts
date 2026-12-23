@@ -53,6 +53,7 @@ test("no settings MCP v3 change is named as a connector's tool on OpenBot settin
     ["manage_memory", "bring_over"],
     ["update_my_settings", "importReminder"],
     ["report_a_bug", "send"],
+    ["ask_for_more_time", "send"],
   ];
   for (const [tool, action] of changes)
     expect(asks(tool, { action })).not.toMatch(/OpenBot settings|_/);

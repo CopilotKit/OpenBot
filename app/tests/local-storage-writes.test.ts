@@ -71,6 +71,10 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     calls: 1,
     when: "a person dismisses a banner (sessionStorage)",
   },
+  "app/src/lib/licence/today.ts": {
+    calls: 1,
+    when: "a person dismisses a banner, or asks for more time",
+  },
   "app/src/components/layout/desktop-download-banner.tsx": {
     calls: 1,
     when: "a person dismisses a banner",
@@ -98,6 +102,10 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
   "app/src/lib/artifacts/comments/draft.ts": {
     calls: 1,
     when: "as the person types a comment, their own draft",
+  },
+  "app/src/lib/auth/hosted.ts": {
+    calls: 1,
+    when: "once, as OpenBot Cloud sends a visitor with an ad click too long to carry to sign in (sessionStorage)",
   },
   "app/src/lib/auth/kept-typing.ts": {
     calls: 1,

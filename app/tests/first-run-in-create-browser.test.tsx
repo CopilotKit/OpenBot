@@ -91,6 +91,16 @@ function sameRun(run: Record<string, unknown>) {
   };
 }
 
+/** The license's cards a run declares (`drawn-cards.ts`): both where OpenBot has its own, else none. */
+function licenceCards(run: Record<string, unknown>) {
+  const { openbotCards } = run.forwardedProps as {
+    openbotCards: { tools: string[] };
+  };
+  return openbotCards.tools.filter((tool) =>
+    ["get_license", "ask_for_more_time"].some((name) => tool.endsWith(name)),
+  );
+}
+
 /** Onboarding's first task as its step hands it to Home: the fixture's `FIRST_TASK_RUN`. */
 const FIRST_TASK_RUN = {
   runId: "4c50498e-fa83-4d97-8573-2979ec41318d",
@@ -127,7 +137,9 @@ describe.skipIf(!asked)("a new conversation's first run", () => {
       };
 
       // A server from before this: the conversation is made alone, and its screen posts the run.
+      // It has a license of its own, so the very first run says this app draws its cards.
       server.reset();
+      server.ownLicence(true);
       server.firstRunInCreate(false);
       const before = await open();
       try {
@@ -165,6 +177,10 @@ describe.skipIf(!asked)("a new conversation's first run", () => {
       // Every tool, the context, the generative UI envelope and the person's props, as the screen sent them.
       expect(sameRun(sent)).toEqual(sameRun(posted));
       expect((sent.tools as unknown[]).length).toBeGreaterThan(0);
+      expect(licenceCards(sent)).toEqual([
+        "openbot-settings/get_license",
+        "openbot-settings/ask_for_more_time",
+      ]);
       expect(said.filter((line) => line.includes("[first-run]"))).toEqual([]);
     }, 90_000);
 
@@ -283,6 +299,7 @@ describe.skipIf(!asked)("a new conversation's first run", () => {
       if (!browser) throw new Error(`no ${engine}`);
       const said: string[] = [];
       server.reset();
+      server.ownLicence(false);
       server.firstRunInCreate(true);
       const context = await browser.newContext({
         viewport: { width: 1280, height: 800 },
@@ -305,6 +322,8 @@ describe.skipIf(!asked)("a new conversation's first run", () => {
       expect(sent.forwardedProps).toMatchObject({
         openbotOnboarding: FIRST_TASK_RUN,
       });
+      // No license of its own here, so its cards are not declared.
+      expect(licenceCards(sent)).toEqual([]);
       expect(said.filter((line) => line.includes("[first-run]"))).toEqual([]);
     }, 90_000);
 });

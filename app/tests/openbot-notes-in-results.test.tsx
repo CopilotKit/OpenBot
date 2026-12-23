@@ -42,6 +42,7 @@ import { queryClient } from "@/query-client";
 import { CALLS as BOT_ADMIN_INSTRUCTIONS_CALLS } from "./bot-admin-instructions-cards.calls";
 import { BOT_FOLDERS_CALLS } from "./bot-folders-card.calls";
 import { perceivedText } from "./perceived-text";
+import { LICENCE_CALLS } from "./licence.calls";
 import { CALLS as ADMIN_CALLS } from "./settings-tool-cards-admin.calls";
 import { CALLS as AGENTS_CALLS } from "./settings-tool-cards-agents.calls";
 import { CALLS as AUTHORING_CALLS } from "./settings-tool-cards-authoring.calls";
@@ -815,6 +816,9 @@ const CARD_ANSWERS: { name: string; result: string }[] = [
     ...BOT_FOLDERS_CALLS,
     ...BOT_ADMIN_INSTRUCTIONS_CALLS,
     ...SUPPORT_CALLS,
+    ...LICENCE_CALLS.filter(
+      (call) => call.result && !call.result.startsWith("Refused"),
+    ).map((call) => ({ ...call, state: "done" })),
   ].flatMap((call) =>
     call.state === "done" && call.result
       ? [{ tool: call.tool as string, result: call.result }]

@@ -87,6 +87,8 @@ export type ConversationServer = {
    * with `null`, it hands out join tokens for the thread's gateway again (Intelligence mode).
    */
   streamed: (firstWords: Promise<void> | null) => void;
+  /** Whether this OpenBot has a license of its own (`licenceStatus`), from here on. No to begin with. */
+  ownLicence: (on: boolean) => void;
   stop: () => Promise<void>;
 };
 
@@ -110,6 +112,7 @@ export async function startConversationServer({
   let firstRunInCreate = false;
   /** What a streamed run's first words wait on; null while runs go through the gateway. */
   let streamedAfter: Promise<void> | null = null;
+  let licenceStatus = false;
   let scene = freshScene();
   let origin = "";
   let minted = 0;
@@ -355,6 +358,7 @@ export async function startConversationServer({
         localEvaluation: false,
         edition: "team",
         firstRunInCreate,
+        licenceStatus,
         authProviders: [],
         ssoConfigured: false,
         ssoRequired: false,
@@ -464,6 +468,9 @@ export async function startConversationServer({
     },
     streamed: (firstWords) => {
       streamedAfter = firstWords;
+    },
+    ownLicence: (on) => {
+      licenceStatus = on;
     },
     stop: () => server.stop(true),
   };
