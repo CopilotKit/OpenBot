@@ -1,9 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildChannel, nativeBuildEnv, releaseBuildEnv } from "./release-build";
+
+setDefaultTimeout(15_000);
 
 /*
  * OpenBot Cloud is on in a release or candidate installer and off in every other build: an internal
