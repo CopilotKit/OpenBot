@@ -1,5 +1,5 @@
 import { readSync } from "node:fs";
-import { verifyLicense } from "@copilotkit/license-verifier";
+import { isFeatureEnabled, verifyLicense } from "@copilotkit/license-verifier";
 
 const limit = 16_384;
 
@@ -43,6 +43,9 @@ function check() {
     orgId: license.owner.org_id,
     expiresAt: license.expires_at,
     evaluation,
+    // Whether the licence grants Learning: what SCv1's server gates Learning on (the runtime
+    // entitlement's `learning`), so Desktop turns the native Learning pipeline on the same way.
+    learning: isFeatureEnabled(license, "learning"),
   };
 }
 
