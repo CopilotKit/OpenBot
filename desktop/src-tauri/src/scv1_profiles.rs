@@ -75,7 +75,7 @@ fn plain_id(id: &str) -> bool {
 
 /// The profile records for `person`'s seats in a tar of the `/profiles` volume (its top folder,
 /// when the tar has one, is `profiles`), and the files and bytes they carry.
-pub fn records(tar: &[u8], person: &str) -> Result<(Vec<Value>, u64, u64), String> {
+pub fn records(tar: impl Read, person: &str) -> Result<(Vec<Value>, u64, u64), String> {
     let mut archive = tar::Archive::new(tar);
     let mut out = Vec::new();
     let (mut files, mut bytes) = (0u64, 0u64);
@@ -165,7 +165,7 @@ fn sha256(bytes: &[u8]) -> String {
 The manifest (part 1's bytes) with `tar`'s profiles for the bundle's person added, and the parts that
 carry them. None when there is no profile to carry, and the bundle goes as it is.
 */
-pub fn extend(manifest: &[u8], tar: &[u8]) -> Result<Option<Extended>, String> {
+pub fn extend(manifest: &[u8], tar: impl Read) -> Result<Option<Extended>, String> {
     let mut manifest: Value = serde_json::from_slice(manifest)
         .map_err(|error| format!("the export's manifest isn't readable: {error}"))?;
     let person = manifest["sourcePersonId"]
@@ -224,8 +224,9 @@ pub fn extend(manifest: &[u8], tar: &[u8]) -> Result<Option<Extended>, String> {
 
 /**
 scv1's export, with each Bot's browser profile added once it is ready (`extend`). `read` gives the
-tar of scv1's `/profiles`; it runs once, after the export, so the export finds scv1's computer as
-it left it. Every other part is scv1's own, downloaded and checked as exported.
+tar of scv1's `/profiles`, as a reader (`stack::ProfilesTar` reads it from a file); it runs once,
+after the export, so the export finds scv1's computer as it left it. Every other part is scv1's own,
+downloaded and checked as exported.
 */
 pub struct WithProfiles<L, R> {
     pub inner: L,
@@ -245,7 +246,7 @@ impl<L, R> WithProfiles<L, R> {
     }
 }
 
-impl<L: Local, R: FnMut() -> Result<Vec<u8>, String>> WithProfiles<L, R> {
+impl<L: Local, T: Read, R: FnMut() -> Result<T, String>> WithProfiles<L, R> {
     fn whole(&mut self, id: &str, part: &Part) -> Result<Vec<u8>, String> {
         let mut bytes = Vec::new();
         while (bytes.len() as u64) < part.bytes {
@@ -270,7 +271,7 @@ impl<L: Local, R: FnMut() -> Result<Vec<u8>, String>> WithProfiles<L, R> {
         let tar = (self.read)().map_err(|error| {
             format!("OpenBot couldn't read the earlier OpenBot's browser sign-ins: {error}")
         })?;
-        let Some(extended) = extend(&manifest, &tar)? else {
+        let Some(extended) = extend(&manifest, tar)? else {
             return Ok(unchanged);
         };
         let mut parts: Vec<Part> = export
@@ -302,7 +303,7 @@ impl<L: Local, R: FnMut() -> Result<Vec<u8>, String>> WithProfiles<L, R> {
     }
 }
 
-impl<L: Local, R: FnMut() -> Result<Vec<u8>, String>> Local for WithProfiles<L, R> {
+impl<L: Local, T: Read, R: FnMut() -> Result<T, String>> Local for WithProfiles<L, R> {
     fn estimate(&mut self) -> Result<crate::move_to_cloud::Estimate, String> {
         self.inner.estimate()
     }
@@ -435,7 +436,7 @@ mod tests {
         let mut reads = 0;
         let mut local = WithProfiles::new(scv1, || {
             reads += 1;
-            Ok(tar.clone())
+            Ok(std::io::Cursor::new(tar.clone()))
         });
 
         let export = local.export("e").unwrap();
@@ -497,6 +498,6 @@ mod tests {
     fn no_profile_leaves_the_bundle_as_scv1_exported_it() {
         let manifest = br#"{"sourcePersonId":"ada","counts":[],"dataParts":[]}"#;
         let tar = tar_of(&[("profiles/bo~bot1/Default/Cookies", b"x")]);
-        assert!(extend(manifest, &tar).unwrap().is_none());
+        assert!(extend(manifest, &tar[..]).unwrap().is_none());
     }
 }

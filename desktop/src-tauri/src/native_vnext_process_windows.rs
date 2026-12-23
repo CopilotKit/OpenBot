@@ -5,7 +5,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::mem::{offset_of, size_of, size_of_val};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream};
-use std::os::windows::ffi::OsStrExt;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Component, Path, PathBuf, Prefix};
@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 
 use windows::core::{BOOL, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
-    LocalFree, SetHandleInformation, ERROR_ALREADY_EXISTS, ERROR_INSUFFICIENT_BUFFER, GENERIC_READ,
+    LocalFree, SetHandleInformation, ERROR_ALREADY_EXISTS, ERROR_INSUFFICIENT_BUFFER, GENERIC_ALL,
+    GENERIC_READ,
     GENERIC_WRITE, HANDLE, HANDLE_FLAG_INHERIT, HLOCAL, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows::Win32::NetworkManagement::IpHelper::{
@@ -27,10 +28,15 @@ use windows::Win32::Security::Authorization::{
     SDDL_REVISION_1, SE_FILE_OBJECT,
 };
 use windows::Win32::Security::{
-    EqualSid, GetAce, GetSecurityDescriptorControl, GetTokenInformation, IsWellKnownSid, TokenUser,
-    WinBuiltinAdministratorsSid, WinLocalSystemSid, ACCESS_ALLOWED_ACE, ACE_HEADER, ACL,
-    DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
-    SECURITY_ATTRIBUTES, SE_DACL_PROTECTED, TOKEN_QUERY, TOKEN_USER,
+    AddAccessAllowedAceEx, AddAce, CreateRestrictedToken, CreateWellKnownSid, EqualSid, GetAce,
+    GetLengthSid, GetSecurityDescriptorControl, GetTokenInformation, InitializeAcl,
+    IsWellKnownSid, SetTokenInformation, TokenDefaultDacl, TokenOwner, TokenUser, ACE_FLAGS,
+    ACL_REVISION, TOKEN_DEFAULT_DACL,
+    WinBuiltinAdministratorsSid, WinBuiltinPowerUsersSid, WinLocalSystemSid, ACCESS_ALLOWED_ACE,
+    ACE_HEADER, ACL, DACL_SECURITY_INFORMATION, DISABLE_MAX_PRIVILEGE, OWNER_SECURITY_INFORMATION,
+    PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, SECURITY_MAX_SID_SIZE, SE_DACL_PROTECTED,
+    SID_AND_ATTRIBUTES, TOKEN_ADJUST_DEFAULT, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_OWNER,
+    TOKEN_QUERY, TOKEN_USER, WELL_KNOWN_SID_TYPE,
 };
 use windows::Win32::Storage::FileSystem::{
     CreateDirectoryW, CreateFileW, FileAttributeTagInfo, GetFileInformationByHandle,
@@ -46,12 +52,14 @@ use windows::Win32::System::JobObjects::{
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows::Win32::System::Threading::{
-    CreateProcessW, DeleteProcThreadAttributeList, GetCurrentProcess, GetProcessId,
-    InitializeProcThreadAttributeList, OpenProcessToken, ResumeThread, TerminateProcess,
+    CreateProcessAsUserW, CreateProcessW, DeleteProcThreadAttributeList, GetCurrentProcess,
+    GetExitCodeProcess, GetProcessId, InitializeProcThreadAttributeList, OpenProcess,
+    OpenProcessToken, QueryFullProcessImageNameW, ResumeThread, TerminateProcess,
     UpdateProcThreadAttribute, WaitForSingleObject, CREATE_NO_WINDOW, CREATE_SUSPENDED,
     CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT, LPPROC_THREAD_ATTRIBUTE_LIST,
-    PROCESS_INFORMATION, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_JOB_LIST,
-    STARTF_USESTDHANDLES, STARTUPINFOEXW,
+    PROCESS_INFORMATION, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_JOB_LIST, STARTF_USESTDHANDLES,
+    STARTUPINFOEXW,
 };
 
 const INTERVAL: Duration = Duration::from_millis(25);
@@ -557,76 +565,391 @@ impl Drop for JobAttribute {
     }
 }
 
+/// A process created suspended inside its own kill-on-close job, not yet running.
+struct Suspended {
+    job: OwnedHandle,
+    process: OwnedHandle,
+    thread: OwnedHandle,
+    pid: u32,
+}
+
+impl Suspended {
+    /// `executable` with `args`, `env` and `directory`, its output to `log`, created suspended in a
+    /// private Job Object that ends the whole tree when its last handle closes, as when Desktop
+    /// exits however it exits. With `token`, the process runs as that token (`restricted_token`).
+    fn create(
+        executable: &Path,
+        args: &[OsString],
+        env: &[(OsString, OsString)],
+        directory: &Path,
+        log: Option<&crate::native_log::Log>,
+        token: Option<HANDLE>,
+    ) -> io::Result<Self> {
+        let mut command = command_line(executable.as_os_str(), args)?;
+        let application = wide_z(executable.as_os_str())?;
+        let directory = wide_z(directory.as_os_str())?;
+        let env = environment(env)?;
+        let job =
+            own(unsafe { CreateJobObjectW(None, PCWSTR::null()) }.map_err(io::Error::other)?);
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        let job_handle = handle(&job);
+        unsafe {
+            SetInformationJobObject(
+                job_handle,
+                JobObjectExtendedLimitInformation,
+                (&limits as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
+                size_of_val(&limits) as u32,
+            )
+        }
+        .map_err(io::Error::other)?;
+        // Dropped once the process is created, so the log's reader ends when the child does.
+        let pipe = log.map(LogPipe::open).transpose()?;
+        let inherited = pipe
+            .as_ref()
+            .map(|pipe| vec![handle(&pipe.output), handle(&pipe.input)])
+            .unwrap_or_default();
+        let attributes = JobAttribute::new(&job_handle, &inherited)?;
+        let mut startup = STARTUPINFOEXW::default();
+        startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
+        startup.lpAttributeList = attributes.list;
+        if let Some(pipe) = &pipe {
+            startup.StartupInfo.dwFlags |= STARTF_USESTDHANDLES;
+            startup.StartupInfo.hStdInput = handle(&pipe.input);
+            startup.StartupInfo.hStdOutput = handle(&pipe.output);
+            startup.StartupInfo.hStdError = handle(&pipe.output);
+        }
+        let flags = CREATE_SUSPENDED
+            | CREATE_NO_WINDOW
+            | CREATE_UNICODE_ENVIRONMENT
+            | EXTENDED_STARTUPINFO_PRESENT;
+        let mut process = PROCESS_INFORMATION::default();
+        // Assignment at creation prevents an unowned suspended process surviving Desktop's exit.
+        // Only the log's handles are inherited, and only by this child (`JobAttribute`).
+        unsafe {
+            match token {
+                // A restricted version of this process's own token needs no extra privilege.
+                Some(token) => CreateProcessAsUserW(
+                    Some(token),
+                    PCWSTR(application.as_ptr()),
+                    Some(PWSTR(command.as_mut_ptr())),
+                    None,
+                    None,
+                    pipe.is_some(),
+                    flags,
+                    Some(env.as_ptr().cast()),
+                    PCWSTR(directory.as_ptr()),
+                    &startup.StartupInfo,
+                    &mut process,
+                ),
+                None => CreateProcessW(
+                    PCWSTR(application.as_ptr()),
+                    Some(PWSTR(command.as_mut_ptr())),
+                    None,
+                    None,
+                    pipe.is_some(),
+                    flags,
+                    Some(env.as_ptr().cast()),
+                    PCWSTR(directory.as_ptr()),
+                    &startup.StartupInfo,
+                    &mut process,
+                ),
+            }
+        }
+        .map_err(io::Error::other)?;
+        drop(pipe);
+        Ok(Self {
+            job,
+            process: own(process.hProcess),
+            thread: own(process.hThread),
+            pid: process.dwProcessId,
+        })
+    }
+
+    /// Whether the process really is in its job, checked before it may run.
+    fn in_job(&self) -> bool {
+        let mut assigned = BOOL(0);
+        let attached = unsafe {
+            IsProcessInJob(
+                handle(&self.process),
+                Some(handle(&self.job)),
+                &mut assigned,
+            )
+        };
+        attached.is_ok() && assigned.as_bool()
+    }
+}
+
+/**
+A program Desktop owns for as long as Desktop runs, with no health check of its own (PostgreSQL).
+
+Created suspended in a private kill-on-close Job Object, as `OwnedChild` is, so the process tree
+ends when Desktop does, however Desktop ends: a plain child outlived a killed Desktop and held its
+data folder's `postmaster.pid`, so the next Start could not start PostgreSQL. And run with
+administrator rights taken away (`restricted_token`): PostgreSQL refuses to start with them, which
+stopped every Start of an elevated Desktop.
+*/
+pub struct JobProcess {
+    process: OwnedHandle,
+    _job: OwnedHandle,
+    pid: u32,
+}
+
+impl JobProcess {
+    pub fn spawn(
+        executable: &Path,
+        args: &[OsString],
+        env: &[(OsString, OsString)],
+        directory: &Path,
+        log: Option<&crate::native_log::Log>,
+    ) -> io::Result<Self> {
+        let token = restricted_token()?;
+        let created = Suspended::create(
+            executable,
+            args,
+            env,
+            directory,
+            log,
+            Some(handle(&token)),
+        )?;
+        if !created.in_job() {
+            // Still suspended, and its handle held: it never ran.
+            let _ = unsafe { TerminateProcess(handle(&created.process), 1) };
+            return Err(io::Error::other(
+                "the process's job assignment could not be verified",
+            ));
+        }
+        if unsafe { ResumeThread(handle(&created.thread)) } != 1 {
+            let _ = unsafe { TerminateProcess(handle(&created.process), 1) };
+            return Err(io::Error::other("could not start the process in its job"));
+        }
+        Ok(Self {
+            process: created.process,
+            _job: created.job,
+            pid: created.pid,
+        })
+    }
+
+    pub fn id(&self) -> u32 {
+        self.pid
+    }
+
+    /// Its exit code once it has exited, or None while it runs.
+    pub fn try_wait(&self) -> io::Result<Option<u32>> {
+        self.wait_for(Duration::ZERO)
+    }
+
+    /// Wait at most `limit` for it to exit: its exit code, or None if it still runs.
+    pub fn wait_for(&self, limit: Duration) -> io::Result<Option<u32>> {
+        let millis = limit.as_millis().min(u32::MAX as u128 - 1) as u32;
+        match unsafe { WaitForSingleObject(handle(&self.process), millis) } {
+            WAIT_OBJECT_0 => {
+                let mut code = 0u32;
+                unsafe { GetExitCodeProcess(handle(&self.process), &mut code) }
+                    .map_err(io::Error::other)?;
+                Ok(Some(code))
+            }
+            WAIT_TIMEOUT => Ok(None),
+            _ => Err(io::Error::last_os_error()),
+        }
+    }
+
+    pub fn kill(&self) -> io::Result<()> {
+        unsafe { TerminateProcess(handle(&self.process), 1) }.map_err(io::Error::other)
+    }
+}
+
+/**
+This process's own token with administrator rights taken away, as PostgreSQL's own pg_ctl and
+initdb take them away before they start the server (`src/common/restricted_token.c`): every
+privilege but SeChangeNotify deleted (`DISABLE_MAX_PRIVILEGE`), and BUILTIN\Administrators and
+Power Users kept for deny only, so PostgreSQL's administrator check passes. The user stays the
+same, and so does the owner of what the process creates: the user, not Administrators, so the
+private folders' owner checks still hold.
+*/
+fn restricted_token() -> io::Result<OwnedHandle> {
+    let mut raw = HANDLE::default();
+    unsafe {
+        OpenProcessToken(
+            GetCurrentProcess(),
+            TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY | TOKEN_QUERY | TOKEN_ADJUST_DEFAULT,
+            &mut raw,
+        )
+    }
+    .map_err(io::Error::other)?;
+    let token = own(raw);
+    let mut administrators = well_known_sid(WinBuiltinAdministratorsSid)?;
+    let mut power_users = well_known_sid(WinBuiltinPowerUsersSid)?;
+    let disabled = [
+        SID_AND_ATTRIBUTES {
+            Sid: PSID(administrators.as_mut_ptr().cast()),
+            Attributes: 0,
+        },
+        SID_AND_ATTRIBUTES {
+            Sid: PSID(power_users.as_mut_ptr().cast()),
+            Attributes: 0,
+        },
+    ];
+    let mut restricted = HANDLE::default();
+    unsafe {
+        CreateRestrictedToken(
+            handle(&token),
+            DISABLE_MAX_PRIVILEGE,
+            Some(&disabled),
+            None,
+            None,
+            &mut restricted,
+        )
+    }
+    .map_err(io::Error::other)?;
+    let restricted = own(restricted);
+    // An elevated token makes Administrators the default owner; with that SID deny-only, name the
+    // user instead.
+    let user = current_user()?;
+    let owner = TOKEN_OWNER {
+        // The successful call initialized a TOKEN_USER with a SID in the held buffer.
+        Owner: unsafe { (*user.as_ptr().cast::<TOKEN_USER>()).User.Sid },
+    };
+    unsafe {
+        SetTokenInformation(
+            handle(&restricted),
+            TokenOwner,
+            (&owner as *const TOKEN_OWNER).cast(),
+            size_of::<TOKEN_OWNER>() as u32,
+        )
+    }
+    .map_err(io::Error::other)?;
+    // SAFETY as above: `user` holds the TOKEN_USER the owner's SID points into.
+    add_user_to_default_dacl(handle(&restricted), owner.Owner)?;
+    Ok(restricted)
+}
+
+/**
+Grant the user full access in `token`'s default DACL, as PostgreSQL's own `AddUserToTokenDacl`
+(`src/common/win32security.c`) does before pg_ctl starts the server. An elevated token's default
+DACL names Administrators and SYSTEM, not the user; with Administrators deny-only, the process could
+not open the objects it creates itself, and PostgreSQL started from an elevated Desktop hung before
+its first log line, with no child processes.
+*/
+fn add_user_to_default_dacl(token: HANDLE, user: PSID) -> io::Result<()> {
+    let mut length = 0;
+    let _ = unsafe { GetTokenInformation(token, TokenDefaultDacl, None, 0, &mut length) };
+    if (length as usize) < size_of::<TOKEN_DEFAULT_DACL>() {
+        return Err(io::Error::last_os_error());
+    }
+    let mut held = vec![0usize; (length as usize).div_ceil(size_of::<usize>())];
+    unsafe {
+        GetTokenInformation(
+            token,
+            TokenDefaultDacl,
+            Some(held.as_mut_ptr().cast()),
+            length,
+            &mut length,
+        )
+    }
+    .map_err(io::Error::other)?;
+    // The successful call initialized a TOKEN_DEFAULT_DACL whose ACL lives in `held`.
+    let old = unsafe { (*held.as_ptr().cast::<TOKEN_DEFAULT_DACL>()).DefaultDacl };
+    let count = if old.is_null() {
+        0
+    } else {
+        u32::from(unsafe { (*old).AceCount })
+    };
+    let mut first: *mut c_void = std::ptr::null_mut();
+    let mut aces = 0usize;
+    for index in 0..count {
+        let mut raw: *mut c_void = std::ptr::null_mut();
+        unsafe { GetAce(old, index, &mut raw) }.map_err(io::Error::other)?;
+        if index == 0 {
+            first = raw;
+        }
+        aces += usize::from(unsafe { &*raw.cast::<ACE_HEADER>() }.AceSize);
+    }
+    let added = size_of::<ACCESS_ALLOWED_ACE>() - size_of::<u32>()
+        + unsafe { GetLengthSid(user) } as usize;
+    let size = (size_of::<ACL>() + aces + added).next_multiple_of(size_of::<u32>());
+    let mut acl = vec![0usize; size.div_ceil(size_of::<usize>())];
+    let new = acl.as_mut_ptr().cast::<ACL>();
+    unsafe { InitializeAcl(new, size as u32, ACL_REVISION) }.map_err(io::Error::other)?;
+    if count > 0 {
+        // The old ACEs lie together after the ACL header: copied as one list.
+        unsafe { AddAce(new, ACL_REVISION, 0, first, aces as u32) }.map_err(io::Error::other)?;
+    }
+    unsafe { AddAccessAllowedAceEx(new, ACL_REVISION, ACE_FLAGS(0), GENERIC_ALL.0, user) }
+        .map_err(io::Error::other)?;
+    let dacl = TOKEN_DEFAULT_DACL { DefaultDacl: new };
+    unsafe {
+        SetTokenInformation(
+            token,
+            TokenDefaultDacl,
+            (&dacl as *const TOKEN_DEFAULT_DACL).cast(),
+            size_of::<TOKEN_DEFAULT_DACL>() as u32,
+        )
+    }
+    .map_err(io::Error::other)
+}
+
+fn well_known_sid(kind: WELL_KNOWN_SID_TYPE) -> io::Result<Vec<usize>> {
+    let mut length = SECURITY_MAX_SID_SIZE;
+    let mut sid = vec![0usize; (length as usize).div_ceil(size_of::<usize>())];
+    unsafe {
+        CreateWellKnownSid(
+            kind,
+            None,
+            Some(PSID(sid.as_mut_ptr().cast())),
+            &mut length,
+        )
+    }
+    .map_err(io::Error::other)?;
+    Ok(sid)
+}
+
+/// The full path of the program `pid` runs, when this user may ask.
+pub fn process_image(pid: u32) -> io::Result<PathBuf> {
+    let process = own(
+        unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
+            .map_err(io::Error::other)?,
+    );
+    let mut buffer = vec![0u16; 32_768];
+    let mut length = buffer.len() as u32;
+    unsafe {
+        QueryFullProcessImageNameW(
+            handle(&process),
+            PROCESS_NAME_WIN32,
+            PWSTR(buffer.as_mut_ptr()),
+            &mut length,
+        )
+    }
+    .map_err(io::Error::other)?;
+    Ok(PathBuf::from(OsString::from_wide(
+        &buffer[..length as usize],
+    )))
+}
+
 fn spawn_in_job(
     spec: &Launch<'_>,
     address: SocketAddrV4,
     deadline: Instant,
 ) -> io::Result<OwnedChild> {
-    let mut command = command_line(spec.executable.as_os_str(), spec.args)?;
-    let application = wide_z(spec.executable.as_os_str())?;
-    let directory = wide_z(spec.directory.as_os_str())?;
-    let env = environment(spec.env)?;
-    let job = own(unsafe { CreateJobObjectW(None, PCWSTR::null()) }.map_err(io::Error::other)?);
-    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    let job_handle = handle(&job);
-    unsafe {
-        SetInformationJobObject(
-            job_handle,
-            JobObjectExtendedLimitInformation,
-            (&limits as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
-            size_of_val(&limits) as u32,
-        )
-    }
-    .map_err(io::Error::other)?;
-    // Dropped once the process is created, so the log's reader ends when the child does.
-    let pipe = spec.log.map(LogPipe::open).transpose()?;
-    let inherited = pipe
-        .as_ref()
-        .map(|pipe| vec![handle(&pipe.output), handle(&pipe.input)])
-        .unwrap_or_default();
-    let attributes = JobAttribute::new(&job_handle, &inherited)?;
-    let mut startup = STARTUPINFOEXW::default();
-    startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
-    startup.lpAttributeList = attributes.list;
-    if let Some(pipe) = &pipe {
-        startup.StartupInfo.dwFlags |= STARTF_USESTDHANDLES;
-        startup.StartupInfo.hStdInput = handle(&pipe.input);
-        startup.StartupInfo.hStdOutput = handle(&pipe.output);
-        startup.StartupInfo.hStdError = handle(&pipe.output);
-    }
-    let mut process = PROCESS_INFORMATION::default();
     remaining(deadline)?;
-    // Assignment at creation prevents an unowned suspended process surviving Desktop's exit.
-    unsafe {
-        CreateProcessW(
-            PCWSTR(application.as_ptr()),
-            Some(PWSTR(command.as_mut_ptr())),
-            None,
-            None,
-            // Only the log's handles, and only to this child (`JobAttribute`).
-            pipe.is_some(),
-            CREATE_SUSPENDED
-                | CREATE_NO_WINDOW
-                | CREATE_UNICODE_ENVIRONMENT
-                | EXTENDED_STARTUPINFO_PRESENT,
-            Some(env.as_ptr().cast()),
-            PCWSTR(directory.as_ptr()),
-            &startup.StartupInfo,
-            &mut process,
-        )
-    }
-    .map_err(io::Error::other)?;
-    drop(pipe);
-    let main_thread = own(process.hThread);
+    let created = Suspended::create(
+        spec.executable,
+        spec.args,
+        spec.env,
+        spec.directory,
+        spec.log,
+        None,
+    )?;
+    let main_thread = created.thread;
     let owned = OwnedChild {
-        process: own(process.hProcess),
-        job,
-        pid: process.dwProcessId,
+        process: created.process,
+        job: created.job,
+        pid: created.pid,
         address,
         secondary_address: None,
         stopped: false,
     };
+    let job_handle = handle(&owned.job);
     let mut assigned = BOOL(0);
     let attached =
         unsafe { IsProcessInJob(handle(&owned.process), Some(job_handle), &mut assigned) };
