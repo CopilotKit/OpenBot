@@ -92,6 +92,17 @@ When one isn't, the OpenBot server refuses to start and names it, as above. Chan
 a server that is running: it counts when a server next starts. Until then CopilotKit sees that the
 reports stopped.
 
+**Pausing that release on a trial can take OpenBot down.** While it is `paused`, the servers already
+running keep serving, but one that restarts or moves to another node doesn't start again until you
+unpause it. Once every server has restarted, none is left. Don't pause it for longer than you need.
+
+**Upgrading by hand on a trial: the `openbot-agent` release first, then OpenBot.** An `openbot-agent`
+release older than 1.3.3 doesn't tell OpenBot that it is there, so OpenBot 1.3.3 or later doesn't start
+beside it. `helm upgrade` says so and stops before it changes anything. Argo CD, `helm template` and
+`--dry-run=client` can't check that, so there the new servers refuse to start and the old ones keep
+serving. When CopilotKit runs your upgrades, the agent upgrades itself first, unless you set
+`selfUpgrade.enabled=false`.
+
 **A network that blocks CopilotKit doesn't stop a trial.** OpenBot starts and keeps running, and
 tries to reach CopilotKit again by itself. CopilotKit sees only that no install is reporting for that
 trial, not why.
