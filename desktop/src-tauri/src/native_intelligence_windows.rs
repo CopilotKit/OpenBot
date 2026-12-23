@@ -464,10 +464,15 @@ impl Steps<'_> {
         command
     }
 
-    /// A bundled script that runs psql as the owner from `PSQL_DATABASE_URL`.
+    /// A bundled script that runs psql as the owner from `PSQL_DATABASE_URL`. The scripts pass
+    /// that address to psql as an argument, so it carries no password: psql inherits
+    /// `PGPASSWORD`.
     fn owner_script(&self, script: &str) -> Command {
         let mut command = self.bun(script);
-        command.env("PSQL_DATABASE_URL", self.owner);
+        if let Some(password) = &self.owner_password {
+            command.env("PGPASSWORD", &**password);
+        }
+        command.env("PSQL_DATABASE_URL", self.owner_url.as_str());
         command
     }
 
