@@ -46,11 +46,12 @@ pub(crate) fn host_environment() -> Vec<(OsString, OsString)> {
         .collect()
 }
 
-/// `PATH` for a bundled program that finds its siblings (`psql`, `graphile-migrate`) by name.
+/// `PATH` for a bundled program that finds its siblings (`psql`, `graphile-migrate`) by name, then
+/// Windows' own system directory as Windows reports it (`quiet::system_dir`), never `%SystemRoot%`,
+/// which the person can set to anything. No guess when Windows doesn't say: the program isn't run.
 pub(crate) fn search_path(first: &Path) -> Result<OsString, Problem> {
-    let system = std::env::var_os("SystemRoot")
-        .map(|root| PathBuf::from(root).join("System32"))
-        .unwrap_or_else(|| PathBuf::from(r"C:\Windows\System32"));
+    let system = quiet::system_dir()
+        .ok_or_else(|| Problem::from("Windows didn't say where its system folder is."))?;
     std::env::join_paths([plain(first), system]).map_err(lifecycle)
 }
 
