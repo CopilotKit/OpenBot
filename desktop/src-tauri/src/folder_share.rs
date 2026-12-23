@@ -2019,6 +2019,145 @@ mod tests {
         );
     }
 
+    /// A symlink WSL or Git for Windows made, which the guest sees as a symlink: its text.
+    #[cfg(windows)]
+    fn lx_symlink(target: &str, link: &Path) {
+        use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+        use windows::Win32::{
+            Foundation::HANDLE,
+            Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT},
+            System::{Ioctl::FSCTL_SET_REPARSE_POINT, IO::DeviceIoControl},
+        };
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0 | FILE_FLAG_BACKUP_SEMANTICS.0)
+            .open(link)
+            .unwrap();
+        let mut data = Vec::new();
+        data.extend_from_slice(&0xA000_001Du32.to_le_bytes());
+        data.extend_from_slice(&((4 + target.len()) as u16).to_le_bytes());
+        data.extend_from_slice(&0u16.to_le_bytes());
+        data.extend_from_slice(&2u32.to_le_bytes());
+        data.extend_from_slice(target.as_bytes());
+        unsafe {
+            DeviceIoControl(
+                HANDLE(file.as_raw_handle()),
+                FSCTL_SET_REPARSE_POINT,
+                Some(data.as_ptr().cast()),
+                data.len() as u32,
+                None,
+                0,
+                None,
+                None,
+            )
+        }
+        .unwrap();
+    }
+
+    /// FOUND IN REVIEW: the share's NT opens could make names Win32 programs cannot then open,
+    /// rename or delete. Such a name is never made; names merely like a device's are.
+    #[cfg(windows)]
+    #[test]
+    fn a_name_windows_programs_cannot_open_is_never_made() {
+        let folders = Folders::new();
+        let mut guest = Guest::attach(&folders.granted, true);
+        for name in [
+            "trail.",
+            "trail ",
+            "CON",
+            "nul",
+            "aux.txt",
+            "COM1",
+            "lpt¹.log",
+            "con .txt",
+            "a?b",
+        ] {
+            let created = guest.expect(t::TLCREATE, |m| {
+                m.u32(ROOT);
+                m.string(name.as_bytes());
+                m.u32(1);
+                m.u32(0o644);
+                m.u32(0);
+            });
+            assert_eq!(created.map(drop), Err(errno::EINVAL), "{name:?}");
+            let made = guest.expect(t::TMKDIR, |m| {
+                m.u32(ROOT);
+                m.string(name.as_bytes());
+                m.u32(0o755);
+                m.u32(0);
+            });
+            assert_eq!(made.map(drop), Err(errno::EINVAL), "{name:?}");
+            let renamed = guest.expect(t::TRENAMEAT, |m| {
+                m.u32(ROOT);
+                m.string(b"notes.txt");
+                m.u32(ROOT);
+                m.string(name.as_bytes());
+            });
+            assert_eq!(renamed.map(drop), Err(errno::EINVAL), "{name:?}");
+        }
+        assert_eq!(guest.walk(ROOT, 9, &[]), Ok(0));
+        assert_eq!(guest.names(9), [".", "..", "notes.txt", "sub"]);
+        guest.clunk(9);
+        // Names merely like a device's are made.
+        for name in ["console", "COM10", "nul-ish.txt", "a.b.c"] {
+            guest
+                .expect(t::TMKDIR, |m| {
+                    m.u32(ROOT);
+                    m.string(name.as_bytes());
+                    m.u32(0o755);
+                    m.u32(0);
+                })
+                .unwrap();
+            assert!(folders.granted.join(name).is_dir(), "{name:?}");
+        }
+    }
+
+    /// FOUND IN REVIEW: a symlink WSL or Git for Windows made showed as a symlink whose target
+    /// could not be read. It reads as its target.
+    #[cfg(windows)]
+    #[test]
+    fn a_wsl_symlink_reads_as_its_target() {
+        let folders = Folders::new();
+        lx_symlink("sub/inner.txt", &folders.granted.join("wsl-link"));
+        let mut guest = Guest::attach(&folders.granted, false);
+        assert_eq!(guest.walk(ROOT, 2, &["wsl-link"]), Ok(1));
+        let target = guest.expect(t::TREADLINK, |m| m.u32(2)).unwrap();
+        assert_eq!(&target[2..], b"sub/inner.txt");
+    }
+
+    /// FOUND IN REVIEW: a directory the guest walked into renames; one with a file under it open,
+    /// which Windows refuses for any program, reads as busy (not as a permission) until it closes.
+    #[cfg(windows)]
+    #[test]
+    fn a_directory_walked_into_renames_and_one_in_use_is_busy() {
+        let folders = Folders::new();
+        let mut guest = Guest::attach(&folders.granted, true);
+        // Walked into, nothing open: it renames, and back.
+        assert_eq!(guest.walk(ROOT, 3, &["sub", "inner.txt"]), Ok(2));
+        let rename = |guest: &mut Guest, old: &[u8], new: &[u8]| {
+            guest
+                .expect(t::TRENAMEAT, |m| {
+                    m.u32(ROOT);
+                    m.string(old);
+                    m.u32(ROOT);
+                    m.string(new);
+                })
+                .map(drop)
+        };
+        assert_eq!(rename(&mut guest, b"sub", b"moved"), Ok(()));
+        assert!(folders.granted.join("moved/inner.txt").is_file());
+        assert_eq!(rename(&mut guest, b"moved", b"sub"), Ok(()));
+        // A file under it open: busy, until it is closed.
+        assert_eq!(guest.walk(ROOT, 4, &["sub", "inner.txt"]), Ok(2));
+        guest.lopen(4, 0).unwrap();
+        assert_eq!(rename(&mut guest, b"sub", b"moved"), Err(errno::EBUSY));
+        assert!(folders.granted.join("sub/inner.txt").is_file());
+        guest.clunk(4);
+        assert_eq!(rename(&mut guest, b"sub", b"moved"), Ok(()));
+        assert!(folders.granted.join("moved/inner.txt").is_file());
+    }
+
     /// The rest of a writable grant's changes reach the host folder on Windows as on a Mac:
     /// rename, mkdir and rmdir, truncate, hard link, times, and a chmod that only ever sets or
     /// clears the file's read-only attribute.
