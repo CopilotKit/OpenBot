@@ -333,8 +333,12 @@ async fn handle(
     if request.uri().scheme().is_some()
         || request.uri().authority().is_some()
         || !local_destination(request.uri().path())
-        || !same_origin(front, &request)
     {
+        return refuse(StatusCode::FORBIDDEN);
+    }
+    let same_origin = same_origin(front, &request);
+    let returning = browser_return(&request);
+    if !same_origin && !returning {
         return refuse(StatusCode::FORBIDDEN);
     }
     let Some(run) = front.run.lock().unwrap().clone() else {
@@ -344,11 +348,21 @@ async fn handle(
         return enter(front, &run, request).await;
     }
     let path = request.uri().path();
-    if path == "/api/install"
-        || path.starts_with("/api/install/")
-        || !has_session(front, &run, request.headers())
-    {
+    if path == "/api/install" || path.starts_with("/api/install/") {
         return refuse(StatusCode::FORBIDDEN);
+    }
+    // The window's own request only from the window's own page, as before.
+    if !(same_origin && has_session(front, &run, request.headers())) {
+        if !returning {
+            return refuse(StatusCode::FORBIDDEN);
+        }
+        // The person's own browser, back from an app's sign-in: as Regular's reaches the server,
+        // with no credential of the install's (the server ties the return to its sign-in).
+        let Ok(response) = send(front, &run, request.map(stream_body), Upstream::Public).await
+        else {
+            return refuse(StatusCode::BAD_GATEWAY);
+        };
+        return answer(front, response, true);
     }
     // Every socket the page opens goes to the server, as Regular's window reaches it directly: an
     // artifact's events, a conversation's, voice, the Computer's screen and terminal.
@@ -366,6 +380,13 @@ async fn handle(
     let Ok(response) = response else {
         return refuse(StatusCode::BAD_GATEWAY);
     };
+    answer(front, response, false)
+}
+
+/// The server's answer, as the window or the person's browser gets it. A redirect stays on this
+/// origin: a path, or, back from an app's sign-in (`own_origin`), this origin's own address too,
+/// which is how the server names the page it sends that browser to (`OPENBOT_APP_URL`).
+fn answer(front: &Front, response: Response<Incoming>, own_origin: bool) -> Response<Body> {
     let (mut parts, body) = response.into_parts();
     let set_cookies = server_set_cookies(front, &parts.headers);
     strip_headers(&mut parts.headers, false);
@@ -376,12 +397,49 @@ async fn handle(
         let Ok(location) = location.to_str() else {
             return refuse(StatusCode::BAD_GATEWAY);
         };
-        if !local_destination(location) {
+        let path = if own_origin {
+            location
+                .strip_prefix(front.origin.as_str().trim_end_matches('/'))
+                .unwrap_or(location)
+        } else {
+            location
+        };
+        if !local_destination(path) {
             return refuse(StatusCode::BAD_GATEWAY);
         }
     }
     no_store(&mut parts.headers);
     Response::from_parts(parts, stream_body(body))
+}
+
+/// Where the person's own browser comes back to from an app's sign-in, as Regular's does: the
+/// server's callback, Arcade's verifier, and the page that hands the person back to the window with
+/// the files it loads. The vendor sends that browser here, so it has neither the window's session
+/// nor a same-origin request; the server ties each return to the sign-in that started it. Reads only,
+/// never a socket, and a file's path only as it is written, with no `..` or escape in it.
+const BROWSER_RETURNS: [&str; 3] = [
+    "/api/plugins/oauth/callback",
+    "/api/plugins/arcade/verify",
+    "/desktop-return",
+];
+
+fn browser_return(request: &Request<Incoming>) -> bool {
+    let path = request.uri().path();
+    let file = |rest: &str| {
+        !rest.is_empty()
+            && rest.split('/').all(|segment| {
+                !segment.is_empty()
+                    && !segment.starts_with('.')
+                    && segment
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+            })
+    };
+    matches!(*request.method(), Method::GET | Method::HEAD)
+        && !request.headers().contains_key(header::UPGRADE)
+        && (BROWSER_RETURNS.contains(&path)
+            || path == "/favicon.ico"
+            || path.strip_prefix("/assets/").is_some_and(file))
 }
 
 /**
@@ -983,6 +1041,19 @@ mod tests {
                     )
                 } else if line.starts_with(&format!("GET {ENTRY_PATH}?")) {
                     "HTTP/1.1 303 See Other\r\nLocation: /\r\nContent-Length: 0\r\n\r\n".into()
+                } else if line.starts_with("GET /api/plugins/oauth/callback?") {
+                    // As the server's callback answers: back to the app's own address
+                    // (`OPENBOT_APP_URL`, the front's origin), to the page that hands back to the
+                    // window. It says whether the installation's token came with the request.
+                    let install = if named(INSTALL_HEADER).is_empty() {
+                        "none"
+                    } else {
+                        "sent"
+                    };
+                    format!(
+                        "HTTP/1.1 303 See Other\r\nLocation: http://{}/desktop-return?app=gmail&status=success\r\nX-Fixture-Install-Token: {install}\r\nContent-Length: 0\r\n\r\n",
+                        named("host")
+                    )
                 } else {
                     "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}".into()
                 };
@@ -1377,6 +1448,140 @@ mod tests {
         assert_eq!(socket_status, "HTTP/1.1 101 Switching Protocols");
         assert_eq!(set_cookies, ["server_pref=blue"]);
         assert_eq!(echoed, "server_pref=blue");
+    }
+
+    /**
+    FOUND REVIEWING #4300 (Dave, Dec 23). Connecting an app by browser sign-in got a 403 under
+    native Self-Contained. The window opens the app's sign-in in the person's own browser, and the
+    vendor sends that browser back to OpenBot: the server's callback (`/api/plugins/oauth/callback`,
+    or Arcade's verifier), and then the page that hands the person back to the window
+    (`/desktop-return`). That browser never has the window's session, and a vendor's redirect is
+    cross-site, so the front refused both. Regular's browser reaches the same addresses with no
+    credential of the install's, and the server ties each return to the sign-in that started it.
+    Now the front lets exactly those reads through as Regular does, with no installation token, and
+    still refuses everything else without the window's session.
+    */
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_apps_sign_in_comes_back_through_the_persons_browser_and_nothing_else_does() {
+        use crate::native_vnext_process::Launch;
+        use std::os::unix::fs::DirBuilderExt;
+        let root = std::env::temp_dir().join(format!(
+            "openbot-native-front-{}",
+            URL_SAFE_NO_PAD.encode(rand::random::<[u8; 9]>())
+        ));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&root)
+            .unwrap();
+        let root = root.canonicalize().unwrap();
+        let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let module = module_path!().split_once("::").unwrap().1;
+        let child = OwnedChild::launch(Launch {
+            executable: &std::env::current_exe().unwrap().canonicalize().unwrap(),
+            directory: &root,
+            args: &[
+                "--exact".into(),
+                format!("{module}::fixture_serves_a_page").into(),
+            ],
+            env: &[(PAGE_FIXTURE_PORT.into(), port.to_string().into())],
+            port,
+            health_path: "/health",
+            timeout: Duration::from_secs(10),
+            log: None,
+        })
+        .unwrap();
+        let child = Arc::new(Mutex::new(child));
+        let front = NativeOwnedFront::reserve().unwrap();
+        front
+            .attach(child.clone(), "fixture-install-token")
+            .unwrap();
+        let origin = front.origin().to_owned();
+        // The person's own browser: none of the window's cookies, sent here by the vendor's page.
+        let browser = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(30))
+            .build()
+            .unwrap();
+        let navigate = |method: Method, path: &str| {
+            browser
+                .request(method, format!("{origin}{path}"))
+                .header("sec-fetch-site", "cross-site")
+                .header("sec-fetch-mode", "navigate")
+                .send()
+                .unwrap()
+        };
+        let callback = navigate(
+            Method::GET,
+            "/api/plugins/oauth/callback?code=ac.vendor&state=sealed",
+        );
+        let callback_status = callback.status().as_u16();
+        let callback_location = callback
+            .headers()
+            .get(header::LOCATION)
+            .map(|value| value.to_str().unwrap().to_owned());
+        let callback_install = callback
+            .headers()
+            .get("x-fixture-install-token")
+            .map(|value| value.to_str().unwrap().to_owned());
+        let returned = navigate(Method::GET, "/desktop-return?app=gmail&status=success")
+            .status()
+            .as_u16();
+        let asset = browser
+            .get(format!("{origin}/assets/index-3f2a.js"))
+            .header("sec-fetch-site", "same-origin")
+            .send()
+            .unwrap()
+            .status()
+            .as_u16();
+        let verified = navigate(Method::GET, "/api/plugins/arcade/verify?flow_id=f1")
+            .status()
+            .as_u16();
+        // And nothing else, without the window's session.
+        let refused: Vec<(String, u16)> = [
+            (Method::GET, "/"),
+            (Method::GET, "/connections"),
+            (Method::GET, "/api/v2/organizations/default/people/me"),
+            (Method::GET, "/api/plugins/oauth/callbackx"),
+            (
+                Method::GET,
+                "/assets/../api/v2/organizations/default/people/me",
+            ),
+            (Method::GET, "/assets/%2e%2e/api/me"),
+            (Method::POST, "/api/plugins/oauth/callback?code=c&state=s"),
+            (Method::GET, "/api/install/codes"),
+        ]
+        .into_iter()
+        .map(|(method, path)| {
+            (
+                format!("{method} {path}"),
+                navigate(method, path).status().as_u16(),
+            )
+        })
+        .collect();
+        println!(
+            "native front, the person's browser: callback {callback_status} -> {callback_location:?} (install token {callback_install:?}), desktop-return {returned}, asset {asset}, verifier {verified}; refused {refused:?}"
+        );
+        front.detach();
+        child.lock().unwrap().stop().unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(callback_status, 303);
+        assert_eq!(
+            callback_location.as_deref(),
+            Some(format!("{origin}/desktop-return?app=gmail&status=success").as_str())
+        );
+        // As Regular's browser: no credential of the install's goes with it.
+        assert_eq!(callback_install.as_deref(), Some("none"));
+        assert_eq!((returned, asset, verified), (200, 200, 200));
+        assert!(
+            refused.iter().all(|(_, status)| *status == 403),
+            "{refused:?}"
+        );
     }
 
     /// The artifacts host is a port of its own on 127.0.0.1, never the app's origin, and answers
