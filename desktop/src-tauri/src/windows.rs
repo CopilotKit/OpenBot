@@ -1008,22 +1008,24 @@ pub struct Fix {
 /// current WSL and its kernel, best effort: the inbox `wsl.exe` of older builds refuses
 /// `--no-distribution` (measured on Server 2022), and a kernel still missing after the restart is
 /// its own blocker, with its own fix.
+///
+/// Every fix script runs Windows' programs from `$system`, the system directory (`with_system`).
 const ENABLE_WSL: &str = r#"$ErrorActionPreference = 'Continue'
 foreach ($feature in 'Microsoft-Windows-Subsystem-Linux', 'VirtualMachinePlatform') {
-  & dism.exe /online /enable-feature /featurename:$feature /all /norestart /quiet | Out-Null
+  & "$system\dism.exe" /online /enable-feature /featurename:$feature /all /norestart /quiet | Out-Null
   if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) {
     throw "dism.exe could not turn on $feature (exit $LASTEXITCODE)"
   }
 }
-& wsl.exe --install --no-distribution | Out-Null
+& "$system\wsl.exe" --install --no-distribution | Out-Null
 exit 0"#;
 
 /// The WSL kernel, from GitHub where this WSL knows how, because the Store is often what a managed
 /// machine has switched off; the Store otherwise.
 const UPDATE_WSL: &str = r#"$ErrorActionPreference = 'Continue'
-& wsl.exe --update --web-download | Out-Null
+& "$system\wsl.exe" --update --web-download | Out-Null
 if ($LASTEXITCODE -eq 0) { exit 0 }
-& wsl.exe --update | Out-Null
+& "$system\wsl.exe" --update | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "wsl.exe --update failed (exit $LASTEXITCODE)" }
 exit 0"#;
 
@@ -1041,7 +1043,7 @@ impl Fix {
 /// Native Self-Contained's one Windows feature, through DISM as `ENABLE_WSL` turns on its own; 3010
 /// is "done, restart needed". Nothing about WSL.
 const ENABLE_WHPX: &str = r#"$ErrorActionPreference = 'Continue'
-& dism.exe /online /enable-feature /featurename:HypervisorPlatform /all /norestart /quiet | Out-Null
+& "$system\dism.exe" /online /enable-feature /featurename:HypervisorPlatform /all /norestart /quiet | Out-Null
 if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) {
   throw "dism.exe could not turn on HypervisorPlatform (exit $LASTEXITCODE)"
 }
@@ -1214,23 +1216,40 @@ fn encoded(script: &str) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
+/// `path` as a PowerShell single-quoted string.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn quoted_path(path: &Path) -> String {
+    format!("'{}'", path.display().to_string().replace('\'', "''"))
+}
+
+/// A fix script with `$system` set to Windows' system directory, which it runs Windows' own
+/// programs from, by full path. PowerShell looks for a bare `dism.exe` on `PATH`, which can
+/// hold other folders first.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn with_system(script: &str, system: &Path) -> String {
+    format!("$system = {}\n{script}", quoted_path(system))
+}
+
 /// Run `script` elevated: Windows shows its prompt, the script runs hidden, and its error, if it
 /// has one, comes back through `log` because an elevated process cannot write to our pipes.
+/// The program started is Windows PowerShell from `system`, by full path.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn elevated_launcher(script: &str, log: &Path) -> String {
-    elevated_launcher_starting(script, log, PROCESS_START)
+fn elevated_launcher(script: &str, log: &Path, system: &Path) -> String {
+    elevated_launcher_starting(script, log, system, PROCESS_START)
 }
 
 /// `elevated_launcher`, with `starting` raising the prompt (`runas_script`).
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn elevated_launcher_starting(script: &str, log: &Path, starting: &str) -> String {
+fn elevated_launcher_starting(script: &str, log: &Path, system: &Path, starting: &str) -> String {
     let log = log.display().to_string().replace('\'', "''");
     let inner = format!(
         "try {{\n{script}\n}} catch {{ $_ | Out-String | Set-Content -LiteralPath '{log}' -Encoding UTF8; exit 1 }}"
     );
+    let powershell = crate::quiet::system_program_in(system, "powershell".as_ref())
+        .expect("powershell is one of Windows' own programs");
     // Base64 has no quote or space in it, so the command line needs no quoting.
     runas_script(
-        "'powershell.exe'",
+        &quoted_path(&powershell),
         &format!(
             "'-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {}'",
             encoded(&inner)
@@ -1289,12 +1308,18 @@ pub fn run_fix(fix: Fix, scratch: &Path) -> Result<Fixed, Problem> {
         )
     };
     std::fs::create_dir_all(scratch).map_err(failed)?;
+    let system = crate::quiet::system_dir().ok_or_else(|| {
+        failed(std::io::Error::other(
+            "Windows did not say where its system folder is",
+        ))
+    })?;
     let log = scratch.join("windows-fix-error.txt");
     let _ = std::fs::remove_file(&log);
+    let script = with_system(fix.script, &system);
     let script = if fix.elevated {
-        elevated_launcher(fix.script, &log)
+        elevated_launcher(&script, &log, &system)
     } else {
-        fix.script.to_string()
+        script
     };
     let output = crate::quiet::command("powershell")
         .args([
@@ -3578,7 +3603,23 @@ mod tests {
 
     #[test]
     fn the_elevated_launcher_asks_through_runas_and_reports_a_refusal() {
-        let launcher = elevated_launcher("exit 0", Path::new(r"C:\Users\o'brien\fix.txt"));
+        let system = Path::new(r"C:\Windows\system32");
+        let launcher = elevated_launcher(
+            &with_system("exit 0", system),
+            Path::new(r"C:\Users\o'brien\fix.txt"),
+            system,
+        );
+        // Windows PowerShell by full path, not a name for ShellExecute to look up.
+        let powershell = quoted_path(
+            &system
+                .join("WindowsPowerShell")
+                .join("v1.0")
+                .join("powershell.exe"),
+        );
+        assert!(
+            launcher.contains(&format!("$start.FileName = {powershell}\n")),
+            "{launcher}"
+        );
         assert!(launcher.contains("$start.Verb = 'runas'"));
         assert!(launcher.contains("$start.WindowStyle = 'Hidden'"));
         assert!(launcher.contains("$process.WaitForExit()"));
@@ -3602,6 +3643,25 @@ mod tests {
             .collect();
         let inner = String::from_utf16(&inner).unwrap();
         assert!(inner.contains(r"'C:\Users\o''brien\fix.txt'"), "{inner}");
+        assert!(
+            inner.contains(&format!("$system = {}\n", quoted_path(system))),
+            "{inner}"
+        );
+    }
+
+    /// Every fix runs Windows' own programs from `$system`, by full path; none by a bare name
+    /// PowerShell would look for on `PATH`.
+    #[test]
+    fn fix_scripts_run_windows_own_programs_from_the_system_directory() {
+        for script in [ENABLE_WSL, UPDATE_WSL, ENABLE_WHPX] {
+            for line in script
+                .lines()
+                .filter(|line| line.trim_start().starts_with('&'))
+            {
+                assert!(line.trim_start().starts_with(r#"& "$system\"#), "{line}");
+            }
+            assert!(script.contains(r#"& "$system\"#), "{script}");
+        }
     }
 
     /// The WSL fix's launcher, in real Windows PowerShell, answered No as Windows answers it. With
@@ -3614,7 +3674,12 @@ mod tests {
         let log = std::env::temp_dir().join(format!("openbot-runas-no-{}.txt", std::process::id()));
         let script = format!(
             "{SAYS_NO_TYPE}{}",
-            elevated_launcher_starting("exit 0", &log, SAYS_NO)
+            elevated_launcher_starting(
+                "exit 0",
+                &log,
+                &crate::quiet::system_dir().unwrap(),
+                SAYS_NO
+            )
         );
         assert_eq!(powershell_exit_for_test(&script, &[]), Some(DECLINED));
     }
@@ -3629,9 +3694,60 @@ mod tests {
             std::env::temp_dir().join(format!("openbot-runas-run-{}.txt", std::process::id()));
         let script = format!(
             "{START_PROCESS_SAID_NO}{}",
-            elevated_launcher("exit 5", &log)
+            elevated_launcher("exit 5", &log, &crate::quiet::system_dir().unwrap())
         );
         assert_eq!(powershell_exit_for_test(&script, &[]), Some(5));
+    }
+
+    /// The Hypervisor Platform fix, run as `run_fix` runs it, with a folder that is first on
+    /// `PATH` and is also the working directory, holding stand-ins named `dism.exe` and
+    /// `powershell.exe`: neither stand-in runs, only Windows' own programs do.
+    #[test]
+    #[cfg(windows)]
+    fn a_fix_runs_windows_own_programs_not_ones_first_on_path() {
+        if crate::test_support::isolated_process(
+            "windows::tests::a_fix_runs_windows_own_programs_not_ones_first_on_path",
+        ) {
+            return;
+        }
+        // A program that leaves `<name>-outlived` beside itself when it runs as `<name>.exe`.
+        let stand_in = std::env::var_os("OPENBOT_TEST_FAKE_PROGRAM")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| crate::test_support::probe_cli("stand-in-program"));
+        let folder = temp_root("stand-in-path");
+        std::fs::create_dir_all(&folder).unwrap();
+        for name in ["dism.exe", "powershell.exe"] {
+            std::fs::copy(&stand_in, folder.join(name)).unwrap();
+        }
+        let mut path = folder.clone().into_os_string();
+        path.push(";");
+        path.push(std::env::var_os("PATH").unwrap_or_default());
+        // This test has its process to itself (`isolated_process`).
+        std::env::set_var("PATH", &path);
+        let before = std::env::current_dir().unwrap();
+        std::env::set_current_dir(&folder).unwrap();
+        let fix = Blocker::HypervisorPlatformDisabled.fix().unwrap();
+        // Both ways `run_fix` runs a script: directly, and through the runas launcher, which
+        // shows no prompt on a test machine (as `the_elevated_launcher_runs_the_fix...`).
+        let mut ran = Vec::new();
+        for elevated in [false, true] {
+            let fixed = run_fix(Fix { elevated, ..fix }, &folder.join("scratch"));
+            for name in ["dism", "powershell"] {
+                let marker = folder.join(format!("{name}-outlived"));
+                if marker.exists() {
+                    ran.push(format!("{name} (elevated: {elevated})"));
+                    let _ = std::fs::remove_file(&marker);
+                }
+            }
+            println!("STAND_IN_FIRST elevated={elevated} fix={fixed:?}");
+        }
+        println!("STAND_IN_RAN={ran:?}");
+        std::env::set_current_dir(before).unwrap();
+        let _ = std::fs::remove_dir_all(&folder);
+        assert!(
+            ran.is_empty(),
+            "stand-ins first on PATH and in the working directory ran: {ran:?}"
+        );
     }
 
     #[test]

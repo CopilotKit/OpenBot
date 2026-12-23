@@ -23,14 +23,102 @@ use std::time::{Duration, Instant};
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+/// Windows' own programs the shell runs, by bare name (without `.exe`), and where each lives under
+/// the system directory.
+///
+/// A bare name is looked for in places the person can write to: the app's own folder first (a
+/// per-user install), the current directory and `App Paths` for `ShellExecute`, and `PATH` in
+/// PowerShell. So these are always run by full path, from the folder Windows itself reports.
+#[cfg_attr(not(windows), allow(dead_code))]
+const SYSTEM_PROGRAMS: &[(&str, &[&str])] = &[
+    (
+        "powershell",
+        &["WindowsPowerShell", "v1.0", "powershell.exe"],
+    ),
+    ("dism", &["dism.exe"]),
+    ("wsl", &["wsl.exe"]),
+    ("reg", &["reg.exe"]),
+    ("shutdown", &["shutdown.exe"]),
+    ("cmd", &["cmd.exe"]),
+    ("taskkill", &["taskkill.exe"]),
+    ("tasklist", &["tasklist.exe"]),
+    ("icacls", &["icacls.exe"]),
+    ("msiexec", &["msiexec.exe"]),
+    ("netstat", &["netstat.exe"]),
+    ("bcdedit", &["bcdedit.exe"]),
+    ("sc", &["sc.exe"]),
+    ("systeminfo", &["systeminfo.exe"]),
+];
+
+/// Where Windows' own `program` is under `system_dir`, when `program` is one of `SYSTEM_PROGRAMS`
+/// named bare (any case, with or without `.exe`). A path, or any other name, is None: it is
+/// already where the caller means it to be.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn system_program_in(
+    system_dir: &std::path::Path,
+    program: &std::ffi::OsStr,
+) -> Option<std::path::PathBuf> {
+    let name = program.to_str()?;
+    if name.contains(['\\', '/', ':']) {
+        return None;
+    }
+    let name = name.to_ascii_lowercase();
+    let name = name.strip_suffix(".exe").unwrap_or(&name);
+    SYSTEM_PROGRAMS
+        .iter()
+        .find(|(bare, _)| *bare == name)
+        .map(|(_, parts)| {
+            parts
+                .iter()
+                .fold(system_dir.to_path_buf(), |path, part| path.join(part))
+        })
+}
+
+/// Windows' system directory (`System32`), as `GetSystemDirectoryW` reports it. Not `PATH` and not
+/// `%SystemRoot%`, which the person can set to anything.
+#[cfg(windows)]
+pub fn system_dir() -> Option<std::path::PathBuf> {
+    static DIR: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        use std::os::windows::ffi::OsStringExt;
+        let mut buffer = [0u16; 1024];
+        // SAFETY: the buffer is ours and its length is passed with it.
+        let length = unsafe {
+            ::windows::Win32::System::SystemInformation::GetSystemDirectoryW(Some(&mut buffer))
+        } as usize;
+        (length > 0 && length < buffer.len())
+            .then(|| std::ffi::OsString::from_wide(&buffer[..length]).into())
+    })
+    .clone()
+}
+
+/// What `command` runs for `program`: Windows' own programs by full path from the system
+/// directory, an empty program (which fails to start) when Windows did not say where that is, and
+/// every other program as given.
+fn program_to_run(program: &std::ffi::OsStr) -> std::ffi::OsString {
+    #[cfg(windows)]
+    {
+        if let Some(system) = system_dir() {
+            if let Some(full) = system_program_in(&system, program) {
+                return full.into_os_string();
+            }
+        } else if system_program_in(std::path::Path::new(""), program).is_some() {
+            // Never the bare name: `spawn` answers an error instead.
+            return std::ffi::OsString::new();
+        }
+    }
+    program.to_os_string()
+}
+
 /// A command that will not open a window, whatever platform this is.
 ///
 /// Use this instead of `Command::new` everywhere the shell runs another program. The one exception
-/// would be a program the person is meant to see, and there is not one.
+/// would be a program the person is meant to see, and there is not one. Windows' own programs
+/// (`SYSTEM_PROGRAMS`) named bare are run from the system directory by full path.
 pub fn command<S: AsRef<std::ffi::OsStr>>(program: S) -> Command {
     // `mut` only matters on Windows; everywhere else the flag block below is compiled away.
     #[allow(unused_mut)]
-    let mut command = Command::new(program);
+    let mut command = Command::new(program_to_run(program.as_ref()));
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -301,6 +389,59 @@ mod tests {
     #[test]
     fn leaves_plain_text_alone() {
         assert_eq!(super::said(b"  plain failure  \n"), "plain failure");
+    }
+
+    /// Windows' own programs named bare map to their place under the system directory, in any
+    /// case and with or without `.exe`; paths and every other name are left alone.
+    #[test]
+    fn windows_own_programs_named_bare_map_to_the_system_directory() {
+        use std::ffi::OsStr;
+        use std::path::Path;
+        let system = Path::new(r"C:\Windows\system32");
+        let mapped = |name: &str| super::system_program_in(system, OsStr::new(name));
+        let powershell = system
+            .join("WindowsPowerShell")
+            .join("v1.0")
+            .join("powershell.exe");
+        assert_eq!(mapped("powershell"), Some(powershell.clone()));
+        assert_eq!(mapped("PowerShell.EXE"), Some(powershell));
+        assert_eq!(mapped("dism.exe"), Some(system.join("dism.exe")));
+        assert_eq!(mapped("wsl.exe"), Some(system.join("wsl.exe")));
+        assert_eq!(mapped("reg.exe"), Some(system.join("reg.exe")));
+        assert_eq!(mapped("taskkill"), Some(system.join("taskkill.exe")));
+        assert_eq!(mapped("cmd"), Some(system.join("cmd.exe")));
+        for left in [
+            "podman",
+            "bun.exe",
+            r"C:\Users\me\AppData\Local\OpenBot\powershell.exe",
+            r".\dism.exe",
+            "tools/wsl.exe",
+            "C:powershell.exe",
+            "powershell.exe.bak",
+        ] {
+            assert_eq!(mapped(left), None, "{left}");
+        }
+    }
+
+    /// On Windows the system directory is the one Windows reports, and `command` runs its own
+    /// programs from there by full path, never by a name looked up on `PATH`.
+    #[test]
+    #[cfg(windows)]
+    fn command_runs_windows_own_programs_by_full_path() {
+        let system = super::system_dir().expect("Windows reports its system directory");
+        assert!(system.is_absolute(), "{}", system.display());
+        assert!(system.join("cmd.exe").is_file(), "{}", system.display());
+        assert_eq!(
+            std::path::PathBuf::from(command("powershell").get_program()),
+            system
+                .join("WindowsPowerShell")
+                .join("v1.0")
+                .join("powershell.exe")
+        );
+        assert_eq!(
+            std::path::PathBuf::from(command("wsl.exe").get_program()),
+            system.join("wsl.exe")
+        );
     }
 
     /// The wrapper has to still run things. A flag typed wrongly is a command that never starts,
