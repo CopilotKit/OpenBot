@@ -135,7 +135,9 @@ function OpenBotSection({
                               ? null
                               : "Couldn't measure memory use.",
                       // Restart is the desktop app's supervisor bringing its own processes back.
-                      status.openbotRunning && !status.openbotHeld
+                      !status.native &&
+                      status.openbotRunning &&
+                      !status.openbotHeld
                         ? "Started before OpenBot Desktop last opened. Stop it, then start it again to restart."
                         : null,
                     ]
