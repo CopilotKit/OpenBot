@@ -72,6 +72,8 @@ use openbot_desktop_lib::{
 };
 use recorder::RecorderRelay;
 use serde_json::{json, Value};
+#[cfg(target_os = "macos")]
+use std::os::unix::ffi::OsStringExt as _;
 use std::{
     ffi::{OsStr, OsString},
     fs::{self, File},
@@ -88,8 +90,6 @@ use std::{
     process::{Child, Stdio},
     thread,
 };
-#[cfg(target_os = "macos")]
-use std::os::unix::ffi::OsStringExt as _;
 use uuid::Uuid;
 #[cfg(windows)]
 pub(super) use windows::Postgres;
@@ -795,7 +795,7 @@ fn renew_evaluation_if_due(
     prior: Option<&str>,
 ) -> Result<(), Problem> {
     use crate::native_operator_license_commands::{
-        blocked_problem, obtain_evaluation_license, Obtained,
+        blocked_problem, hold_licence_store, obtain_evaluation_license, Obtained,
     };
     use std::sync::atomic::Ordering;
     let Some(due) =
@@ -804,7 +804,24 @@ fn renew_evaluation_if_due(
         return Ok(());
     };
     if !due.still_valid {
-        return match obtain_evaluation_license(root, verifier, Some(&due.token), None, RENEWAL) {
+        let store = hold_licence_store();
+        // Another write may have renewed it while this one waited for the store.
+        let Some(due) =
+            verifier.evaluation_renewal_due(root, prior, time::OffsetDateTime::now_utc())?
+        else {
+            return Ok(());
+        };
+        if due.still_valid {
+            return Ok(());
+        }
+        return match obtain_evaluation_license(
+            &store,
+            root,
+            verifier,
+            Some(&due.token),
+            None,
+            RENEWAL,
+        ) {
             Ok(Obtained::Imported(_)) => Ok(()),
             Ok(Obtained::Blocked(reason)) => {
                 let mut ended = Problem::refusal(format!(
@@ -843,11 +860,44 @@ fn renew_evaluation_if_due(
         );
     }
     let root = root.to_path_buf();
-    let token = due.token;
+    let prior = prior.map(str::to_owned);
+    drop(due);
     let spawned = std::thread::Builder::new()
         .name("evaluation-renewal".into())
         .spawn(move || {
-            match obtain_evaluation_license(&root, &renewing(), Some(&token), None, RENEWAL) {
+            // The licence store, as every other write of it holds it (`hold_licence_store`): the
+            // account step, the scv1 move's carry, and Start's own renewal of an ended licence.
+            let store = hold_licence_store();
+            let verifier = renewing();
+            // Read again under the store: another write may have renewed or replaced it, or the
+            // installation may be gone (removed), while this waited.
+            let due = if root.is_dir() {
+                verifier.evaluation_renewal_due(
+                    &root,
+                    prior.as_deref(),
+                    time::OffsetDateTime::now_utc(),
+                )
+            } else {
+                Ok(None)
+            };
+            let renewed = match due {
+                Ok(Some(due)) => obtain_evaluation_license(
+                    &store,
+                    &root,
+                    &verifier,
+                    Some(&due.token),
+                    None,
+                    RENEWAL,
+                ),
+                Ok(None) => {
+                    log::info!("[licence] the evaluation licence no longer needs this renewal");
+                    let _ = fs::remove_file(root.join(RENEWAL_ATTEMPT));
+                    RENEWING.store(false, Ordering::SeqCst);
+                    return;
+                }
+                Err(failed) => Err(failed),
+            };
+            match renewed {
                 Ok(Obtained::Imported(_)) => {
                     let _ = fs::remove_file(root.join(RENEWAL_ATTEMPT));
                 }
@@ -1446,6 +1496,113 @@ mod renewal_tests {
         let agreement = agreement.unwrap_err();
         assert!(agreement.said.contains("agreement"), "{agreement:?}");
     }
+
+    /**
+    The renewal Start begins beside itself writes the installation's licence store, and the setup
+    window's account step writes it too (`native_evaluation_license`, as here: the held licence passed
+    as the one to renew). Both go through the installation's licence exchange folder. Seen in review:
+    the renewal took no lock, so the two interleaved, and each cleared the other's files while the CLI
+    was using them.
+
+    Real path: `renew_evaluation_if_due` and `obtain_evaluation_license`, the licence store, Bun
+    running a helper with the real helper's contract, and the CLI run as a developer build runs it,
+    standing in for CopilotKit: it renews the previous licence it is handed, after a short wait.
+    */
+    #[test]
+    fn a_renewal_beside_start_and_the_account_step_never_write_the_licence_store_at_once() {
+        use crate::native_operator_license_commands::{account_step_licence, Obtained};
+        use openbot_desktop_lib::native_operator_license::Status;
+        if crate::test_support::isolated_process(
+            "native_intelligence::renewal_tests::a_renewal_beside_start_and_the_account_step_never_write_the_licence_store_at_once",
+        ) {
+            return;
+        }
+        let Some(bun) = bun() else {
+            eprintln!("skipped: no bun on PATH and no OPENBOT_OPERATOR_BUN");
+            return;
+        };
+        let home = crate::test_support::temp_root("renewal-beside-account-step");
+        fs::create_dir_all(&home).unwrap();
+        let helper = home.join("helper.mjs");
+        fs::write(
+            &helper,
+            "import { readFileSync } from \"node:fs\";\n\
+             process.stdout.write(readFileSync(0, \"utf8\").trim());\n",
+        )
+        .unwrap();
+        let verifier = Verifier::from_verified_resources(bun.clone(), helper.clone());
+        let now = time::OffsetDateTime::now_utc();
+        let root = home.join("installation");
+        fs::create_dir_all(&root).unwrap();
+        // 10 days left: Start renews it beside itself.
+        verifier
+            .import(
+                &root,
+                zeroize::Zeroizing::new(licence("valid", now + time::Duration::days(10))),
+                None,
+            )
+            .unwrap();
+        let order = home.join("order");
+        cli_runs(
+            &home,
+            &format!(
+                r#"license=; previous=
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --license-file) license="$2"; shift ;;
+        --previous-license-file) previous="$2"; shift ;;
+    esac
+    shift
+done
+printf 'begin\n' >> '{order}'
+sleep 2
+cat "$previous" > "$license" || exit 1
+printf 'end\n' >> '{order}'
+printf '%s\n' '{{"version":1,"command":"local native-license","status":"completed","license":{{"licenseFileWritten":true,"renewed":true}},"nextAction":null,"error":null,"diagnostics":[]}}'
+"#,
+                order = order.display()
+            ),
+        );
+
+        // Start: the renewal begins beside it.
+        let renewing = {
+            let (bun, helper) = (bun.clone(), helper.clone());
+            move || Verifier::from_verified_resources(bun, helper)
+        };
+        let started = super::renew_evaluation_if_due(&verifier, renewing, &root, None);
+        std::thread::sleep(Duration::from_millis(500));
+        // The account step (`native_evaluation_license`), while the renewal is still running: it
+        // renews the held licence.
+        let account = account_step_licence(&root, &verifier, None, "account-step");
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while super::RENEWING.load(std::sync::atomic::Ordering::SeqCst) && Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let renewed_beside = !root.join(super::RENEWAL_ATTEMPT).exists();
+        let account = match account {
+            Ok(Obtained::Imported(status)) => Ok(status),
+            Ok(Obtained::Blocked(reason)) => Err(format!("blocked: {reason}")),
+            Err(problem) => Err(format!("{problem:?}")),
+        };
+        let order = fs::read_to_string(&order).unwrap_or_default();
+        println!(
+            "Start: {started:?}; account step: {account:?}; renewal beside Start succeeded: \
+             {renewed_beside}; CLI runs: {order:?}"
+        );
+        let _ = fs::remove_dir_all(&home);
+
+        assert!(matches!(started, Ok(())), "{started:?}");
+        assert!(
+            matches!(account, Ok(Status::Valid { .. })),
+            "the account step's licence write failed beside the renewal: {account:?}"
+        );
+        assert!(renewed_beside, "the renewal beside Start failed");
+        assert_eq!(
+            order, "begin\nend\nbegin\nend\n",
+            "the two writes overlapped"
+        );
+    }
 }
 
 #[cfg(all(test, unix))]
@@ -1524,7 +1681,12 @@ mod leftover_postmaster_tests {
         let socket = root.join("s");
         fs::create_dir_all(&socket).unwrap();
         assert!(Command::new(bin.join("initdb"))
-            .args(["-D".as_ref(), data.as_os_str(), "-A".as_ref(), "trust".as_ref()])
+            .args([
+                "-D".as_ref(),
+                data.as_os_str(),
+                "-A".as_ref(),
+                "trust".as_ref()
+            ])
             .arg("--no-sync")
             .output()
             .unwrap()
@@ -1546,7 +1708,11 @@ mod leftover_postmaster_tests {
             let deadline = Instant::now() + Duration::from_secs(30);
             loop {
                 if let Ok(text) = fs::read_to_string(data.join("postmaster.pid")) {
-                    if let Some(pid) = text.lines().next().and_then(|line| line.trim().parse().ok()) {
+                    if let Some(pid) = text
+                        .lines()
+                        .next()
+                        .and_then(|line| line.trim().parse().ok())
+                    {
                         return pid;
                     }
                 }
@@ -1589,7 +1755,10 @@ mod leftover_postmaster_tests {
         let now: u32 = lock();
         assert_eq!(now, next.id());
         thread::sleep(Duration::from_secs(1));
-        assert!(next.try_wait().unwrap().is_none(), "the next PostgreSQL stopped");
+        assert!(
+            next.try_wait().unwrap().is_none(),
+            "the next PostgreSQL stopped"
+        );
         unsafe { libc::kill(next.id() as libc::pid_t, libc::SIGINT) };
         next.wait().unwrap();
         fs::remove_dir_all(&root).unwrap();

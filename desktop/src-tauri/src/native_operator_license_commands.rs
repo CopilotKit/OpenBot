@@ -67,24 +67,29 @@ pub(super) async fn native_evaluation_license<R: tauri::Runtime>(
         let (root, verifier) = prepared_license(&window)?.ok_or_else(|| {
             Problem::refusal("Prepare the native installation before getting a license.")
         })?;
-        // Renew any held evaluation licence, whatever is left of it: Ops renews one it issued
-        // even after it has expired.
-        let previous = verifier
-            .held_evaluation(&root, None)?
-            .map(|(held, _)| held.token);
-        match obtain_evaluation_license(
-            &root,
-            &verifier,
-            previous.as_ref(),
-            accepted.as_ref(),
-            &attempt,
-        )? {
+        match account_step_licence(&root, &verifier, accepted.as_ref(), &attempt)? {
             Obtained::Imported(status) => Ok(status),
             Obtained::Blocked(reason) => Err(blocked_problem(&reason)),
         }
     })
     .await
     .map_err(|_| could_not_check())?
+}
+
+/// The account step's licence write (`native_evaluation_license`), with the licence store held.
+pub(super) fn account_step_licence(
+    root: &Path,
+    verifier: &Verifier,
+    accepted: Option<&local_eval::EulaVersion>,
+    attempt: &str,
+) -> Result<Obtained, Problem> {
+    let store = hold_licence_store();
+    // Renew any held evaluation licence, whatever is left of it: Ops renews one it issued
+    // even after it has expired.
+    let previous = verifier
+        .held_evaluation(root, None)?
+        .map(|(held, _)| held.token);
+    obtain_evaluation_license(&store, root, verifier, previous.as_ref(), accepted, attempt)
 }
 
 /// What asking the CLI for an evaluation licence came to.
@@ -94,12 +99,35 @@ pub(super) enum Obtained {
     Blocked(String),
 }
 
+static LICENCE_STORE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/**
+The native licence store, held for one write: the account step's (`account_step_licence`), the scv1
+move's carry (`carry_scv1_licence`), and Start's renewal, the one beside Start too
+(`native_intelligence::renew_evaluation_if_due`). Each reads the held licence, has the CLI write
+through the installation's `.evaluation-license` folder, and imports. Seen in review: the renewal
+beside Start took no lock, so it and the account step cleared each other's files in that folder
+while the CLI used them, and the account step's licence failed.
+*/
+pub(super) struct LicenceStore(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
+
+pub(super) fn hold_licence_store() -> LicenceStore {
+    // A write that panicked left nothing the next one depends on: each clears the folder first.
+    LicenceStore(
+        LICENCE_STORE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    )
+}
+
 /**
 Ask the bundled CLI for an evaluation licence (`local native-license`), renewing `previous` when
 given, and import what it wrote. The licence passes through a private folder in the installation
-only for the CLI's write, and both files are removed whatever happens.
+only for the CLI's write, and both files are removed whatever happens. Only with the licence store
+held (`hold_licence_store`).
 */
 pub(super) fn obtain_evaluation_license(
+    _store: &LicenceStore,
     root: &Path,
     verifier: &Verifier,
     previous: Option<&Zeroizing<String>>,
@@ -180,6 +208,7 @@ pub(super) fn carry_scv1_licence(
         #[serde(default)]
         state: Option<String>,
     }
+    let store = hold_licence_store();
     // Only where scv2 has none: a licence it already holds stays.
     match verifier.status(root, None) {
         Ok(Status::Valid { .. }) => {
@@ -224,7 +253,8 @@ pub(super) fn carry_scv1_licence(
                 "[scv1 move] the previous OpenBot's licence didn't import ({}); renewing it",
                 refused.said
             );
-            match obtain_evaluation_license(root, verifier, Some(&token), None, "scv1-move") {
+            match obtain_evaluation_license(&store, root, verifier, Some(&token), None, "scv1-move")
+            {
                 Ok(Obtained::Imported(status)) => Ok(Some(status)),
                 Ok(Obtained::Blocked(reason)) => {
                     log::warn!(

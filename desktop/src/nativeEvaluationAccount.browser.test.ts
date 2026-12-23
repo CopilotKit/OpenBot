@@ -363,4 +363,99 @@ describe.skipIf(!asked)("the native Self-Contained account step", () => {
       await page.close();
     }
   }, 45_000);
+
+  test("a setup run for an ended license goes through CopilotKit sign-in, which renews it", async () => {
+    const page = await browser.newPage({
+      viewport: { width: 900, height: 750 },
+    });
+    try {
+      await recordHeadings(page);
+      await open(page);
+      await nativeWithoutLicense(page, { licensed: { status: "valid" } });
+      // The relaunch did not resume (`native_resume`): the held license has ended.
+      await page.evaluate(() => {
+        let renewed = false;
+        globalThis.__workbench?.setAnswer("native_operator_license_status", {
+          mode: "script",
+          run: () => ({ status: renewed ? "valid" : "expired" }),
+        });
+        globalThis.__workbench?.setAnswer("native_evaluation_license", {
+          mode: "script",
+          run: () => {
+            renewed = true;
+            return { status: "valid" };
+          },
+        });
+      });
+      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await page.getByRole("heading", { name: "Connect your AI" }).waitFor();
+      expect(await callsTo(page, "sign_in_to_copilotkit")).toHaveLength(1);
+      expect(await callsTo(page, "native_evaluation_license")).toHaveLength(1);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("a read that fails after Try again already opened the account step leaves the step open", async () => {
+    const page = await browser.newPage({
+      viewport: { width: 900, height: 750 },
+    });
+    try {
+      await recordHeadings(page);
+      await open(page);
+      await nativeWithoutLicense(page, { licensed: { status: "valid" } });
+      // The first status read hangs until the test fails it; every later read answers at once.
+      // The CopilotKit sign-in stays in progress, so the account step stays on screen.
+      await page.evaluate(() => {
+        const shell = globalThis as {
+          __failFirstRead?: (problem: unknown) => void;
+        };
+        let reads = 0;
+        globalThis.__workbench?.setAnswer("native_operator_license_status", {
+          mode: "script",
+          run: () => {
+            reads += 1;
+            if (reads > 1) return { status: "missing" };
+            return new Promise((_, fail) => {
+              shell.__failFirstRead = fail;
+            });
+          },
+        });
+        globalThis.__workbench?.setAnswer("sign_in_to_copilotkit", {
+          mode: "script",
+          run: () => new Promise(() => {}),
+        });
+      });
+      await page.getByRole("button", { name: "Install", exact: true }).click();
+      const retry = page.getByRole("button", { name: "Try again" });
+      await retry.waitFor({ timeout: 20_000 });
+      await retry.click();
+      await retry.waitFor({ state: "hidden" });
+      const headings = () =>
+        page.evaluate(() =>
+          Array.from(document.querySelectorAll("h1"), (h) => h.textContent),
+        );
+      const onTheStep = await headings();
+      // The first read now fails, long after Try again was answered.
+      await page.evaluate(() =>
+        (
+          globalThis as { __failFirstRead?: (problem: unknown) => void }
+        ).__failFirstRead?.({ said: "The stale read failed." }),
+      );
+      await page.waitForTimeout(1_000);
+      const after = {
+        headings: await headings(),
+        staleFailure: await page.getByText("The stale read failed.").count(),
+        tryAgain: await retry.count(),
+      };
+      console.log(
+        `account step ${JSON.stringify(onTheStep)}; after the stale failure ${JSON.stringify(after)}`,
+      );
+      expect(after.staleFailure).toBe(0);
+      expect(after.tryAgain).toBe(0);
+      expect(after.headings).toEqual(onTheStep);
+    } finally {
+      await page.close();
+    }
+  }, 45_000);
 });

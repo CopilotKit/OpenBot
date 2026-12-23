@@ -63,7 +63,14 @@ fn a_relaunch_after_the_move_keeps_the_ai_connection_and_skips_setup() {
 
     // The relaunch.
     let mut configured = already_configured_for_root(native.to_string_lossy().into_owned());
-    native_resume(&mut configured, Some("native-installation".into()));
+    // The move carried a licence that verifies (`scv1_licence_tests`).
+    native_resume(&mut configured, Some("native-installation".into()), || {
+        Ok(
+            openbot_desktop_lib::native_operator_license::Status::Valid {
+                expires_at: "2040-01-01T00:00:00Z".into(),
+            },
+        )
+    });
     let read = serde_json::to_value(&configured).unwrap();
     println!(
         "relaunch after the move reads: {}",
