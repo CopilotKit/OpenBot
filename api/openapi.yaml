@@ -35508,7 +35508,7 @@ paths:
       description: |-
         Return the kind of CopilotKit licence this OpenBot runs on, the day it ends and the days left, so its administrators can renew it in time: an OpenBot whose licence has ended keeps running, and doesn't start again until the licence is replaced. All of it is read from the signed licence itself, never the licence key, and nothing is asked of anybody outside this OpenBot. An OpenBot connected to CopilotKit takes a renewed licence by itself, and expiresAt, daysLeft and warnFrom follow it without a restart, once everything a Bot needs to answer runs on it. Any other reads a new licence when it next starts.
 
-        Only an administrator can read it. A licence is for the whole OpenBot, so it is answered in the organization `default`. Where there is no licence to tell of (OpenBot Cloud, an OpenBot that runs on a project key instead, and any organization but `default`) kind is none, which a client reads as nothing to show. getDeployment's licenceStatus says beforehand whether there is one.
+        Only an administrator can read it. A licence is for the whole OpenBot, so it is answered in the organization `default`. Where there is no licence to tell of (OpenBot Cloud, an OpenBot that runs on a project key instead, and any organization but `default`) kind is none, which a client reads as nothing to show. getDeployment's licenceStatus says beforehand whether there is one to show.
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -43622,7 +43622,7 @@ components:
           description: 'Whether this OpenBot looks for newer releases of itself and tells its administrators when one is out (getOpenBotUpdate). Only an OpenBot a company runs itself does: never OpenBot Cloud, which is kept up to date for its people, nor the OpenBot that OpenBot Desktop runs, which updates with the app. False where whoever runs it turned the check off (OPENBOT_UPDATE_CHECK=off), as an installation with no way out to the internet does. Absent from a server older than it: a client then asks nothing and shows nothing.'
         licenceStatus:
           type: boolean
-          description: 'Whether this OpenBot runs on a licence its administrators can read the kind and the end of (getLicence). Never on OpenBot Cloud, which has none. Absent from a server older than it: a client then asks nothing and shows nothing.'
+          description: 'Whether this OpenBot runs on a licence of its company''s own, a trial or a paid one, whose kind and end its administrators can read (getLicence). False on OpenBot Cloud, on the personal edition, on a project key and on an evaluation licence. Absent from a server older than it: a client then asks nothing and shows nothing.'
         usagePixel:
           type: boolean
           description: 'Whether an app counts its loads with OpenBot by CopilotKit''s usage pixel (Scarf): one image request per load of the app, carrying no person, organization or conversation, and only where the person''s consent, region and usage-data choice allow it. True only on OpenBot Cloud and on the personal edition that OpenBot Desktop starts on the person''s own computer. False on every OpenBot a company runs itself, and on the personal edition run from source or from a container, where an app loads nothing and sends nothing to Scarf. No setting turns it on. Absent from a server older than it: false.'

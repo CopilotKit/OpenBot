@@ -29,7 +29,7 @@ paths:
         there is no licence to tell of (OpenBot Cloud, an OpenBot that runs
         on a project key instead, and any organization but `default`) kind is
         none, which a client reads as nothing to show. getDeployment's
-        licenceStatus says beforehand whether there is one.
+        licenceStatus says beforehand whether there is one to show.
       x-openbot-singleton: true
       security:
         - webSession: []

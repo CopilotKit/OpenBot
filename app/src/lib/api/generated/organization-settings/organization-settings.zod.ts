@@ -483,7 +483,7 @@ export const GetDeploymentResponse = zod
       .boolean()
       .optional()
       .describe(
-        "Whether this OpenBot runs on a licence its administrators can read the kind and the end of (getLicence). Never on OpenBot Cloud, which has none. Absent from a server older than it: a client then asks nothing and shows nothing.",
+        "Whether this OpenBot runs on a licence of its company's own, a trial or a paid one, whose kind and end its administrators can read (getLicence). False on OpenBot Cloud, on the personal edition, on a project key and on an evaluation licence. Absent from a server older than it: a client then asks nothing and shows nothing.",
       ),
     usagePixel: zod
       .boolean()
