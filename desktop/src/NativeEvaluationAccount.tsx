@@ -193,7 +193,6 @@ export function NativeEvaluationAccount({
       <main>
         <CopilotKitAccount
           root={root}
-          connectsApps={false}
           onDone={(accepted) => void issue(accepted)}
         />
       </main>

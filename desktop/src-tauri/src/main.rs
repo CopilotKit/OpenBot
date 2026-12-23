@@ -2348,6 +2348,7 @@ fn native_connection(
         NativeConnection::Chosen(model) => {
             let model = start_stack_credential(root, model)?;
             persist_native_model_choice(root, &model)?;
+            connect_apps_at_start(root);
             native_openbot::Connection::chosen(model)
         }
         NativeConnection::Kept(connection) => connection,
@@ -9119,7 +9120,8 @@ fn start_environment_with<R: tauri::Runtime>(
 }
 
 /**
-The app broker's settings, read where the person keeps them and handed over at runtime only.
+The app broker's settings, read where the person keeps them and handed over at runtime only, to
+Regular's server and to the native one (`native_openbot::server_environment`).
 
 None of them is written, moved or purged. A Composio key in `.env` stays in `.env` and wins; a
 provisioned one stays in the protected store. Pinning them also beats a blank value inherited from
@@ -9175,17 +9177,27 @@ fn persist_start_environment(
      * failed. Asks nobody when a key is supplied or already kept. Never fatal.
      */
     if local_eval_state::read(root, None).is_some() {
-        static STARTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let attempt = format!(
-            "apps-start-{}",
-            STARTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        );
-        if let Err(problem) = connect_apps(root, &attempt) {
-            log::warn!("[apps] {}", problem.said);
-        }
+        connect_apps_at_start(root);
     }
     secrets.extend(broker_runtime(root));
     Ok((settings, secrets))
+}
+
+/**
+Start's own attempt at this installation's Composio project (`connect_apps`), for an installation
+signed in to CopilotKit: Regular's Start when its stack is recorded, and every native Start, which
+the licence from that sign-in already gates. Asks nobody when a key is supplied or already kept.
+Never fatal.
+*/
+fn connect_apps_at_start(root: &Path) {
+    static STARTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let attempt = format!(
+        "apps-start-{}",
+        STARTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    );
+    if let Err(problem) = connect_apps(root, &attempt) {
+        log::warn!("[apps] {}", problem.said);
+    }
 }
 
 fn cleanup_before_start<R, C>(
@@ -15468,10 +15480,17 @@ async fn connect_copilotkit_apps<R: tauri::Runtime>(
 ) -> Result<(), Problem> {
     if native_build_selected(&app) {
         desktop_connected::local_only(&app)?;
-        native_host(&app)?;
-        return Err(Problem::refusal(
-            "Automatic app setup is unavailable for this native installation.",
-        ));
+        let host = native_host(&app)?.ok_or_else(apps_unavailable)?;
+        let selected = app.state::<Shell>().selected_root.lock().unwrap().clone();
+        let root = host.root(selected.as_deref())?;
+        // Signed in before the installation is prepared: nothing to keep a key in yet. Start
+        // connects it, as every Start does (`connect_apps_at_start`).
+        if !native_lifecycle::prepared_at(&root, host, None)? {
+            return Ok(());
+        }
+        return tauri::async_runtime::spawn_blocking(move || connect_apps(&root, &attempt))
+            .await
+            .map_err(|_| apps_unavailable())?;
     }
     let root = stack::root_from(&root);
     if !root.is_absolute() {

@@ -144,8 +144,8 @@ describe.skipIf(!asked)("the native Self-Contained account step", () => {
         expect(asked[0]).toMatchObject({
           acceptedEulaVersion: "developer-edition-2026-10-01-web",
         });
-        // Native has no automatic app setup: the step never asks for it.
-        expect(await callsTo(page, "connect_copilotkit_apps")).toEqual([]);
+        // Signed in and agreed, the step connects this installation's apps, as Regular's does.
+        expect(await callsTo(page, "connect_copilotkit_apps")).toHaveLength(1);
       } finally {
         await page.close();
       }

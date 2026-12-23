@@ -125,13 +125,15 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         .unwrap_err()["said"],
         "Connecting a separate backend is unavailable for this native installation."
     );
+    // Native connects apps for its own installation only, never the folder the window names, and
+    // one not yet prepared is left for Start to connect.
     assert_eq!(
         invoke(
             "connect_copilotkit_apps",
             serde_json::json!({"root": legacy, "attempt": "native-apps"}),
         )
-        .unwrap_err()["said"],
-        "Automatic app setup is unavailable for this native installation."
+        .unwrap(),
+        serde_json::Value::Null
     );
     assert_eq!(
         invoke(
