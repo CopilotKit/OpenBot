@@ -6398,7 +6398,7 @@ async fn start_stack_inner<R: tauri::Runtime>(
         // A Claude plan's sign-in, as the server reads it per model call, or nothing off the plan.
         openbot_desktop_lib::ai_connection::hand_over_claude_sign_in_at_start(&root, &credential)?;
         report_plain(&app, "env", true, "Your settings are saved.");
-        let secrets = compose_environment(&app, credentials, &settings, &ports, &host_token);
+        let secrets = compose_environment(&app, &root, credentials, &settings, &ports, &host_token);
 
         // Compose's bind mount of the sign-in folder does not create it. Installation made it;
         // made again here in case it went since. See `stack::make_sign_in_folder`.
@@ -7996,6 +7996,7 @@ reaches the server through the Compose file's `env_file` when its container is c
 */
 fn compose_environment<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
+    root: &Path,
     credentials: stack::Secrets,
     settings: &std::collections::BTreeMap<String, String>,
     ports: &openbot_env::Ports,
@@ -8014,8 +8015,22 @@ fn compose_environment<R: tauri::Runtime>(
     secrets.extend(desktop_telemetry::runtime_env(app));
     // After the credential store has been written, so the token never is. See where Start mints it.
     secrets.insert("OPENBOT_DESKTOP_HOST_TOKEN".into(), host_token.to_owned());
+    // The computer the server's bind-mounted files are on, from this build and never from `.env`.
+    // On Windows the mount shows every file as 0777, so the server stops checking Linux modes
+    // there, and is told `windows` only once the sign-in folders' Windows permissions are set.
+    secrets.insert(
+        HOST_OS_SETTING.into(),
+        openbot_env::host_os_setting(
+            std::env::consts::OS,
+            openbot_env::sign_in_folders_private(root),
+        )
+        .into(),
+    );
     secrets
 }
+
+/// What tells the server which computer its mounted files are on (`compose_environment`).
+const HOST_OS_SETTING: &str = "OPENBOT_HOST_OS";
 
 /// What Restart says when it cannot make the server again with the settings it has now.
 const RESTART_NEEDS_START: &str =
@@ -8070,6 +8085,7 @@ fn saved_start_environment<R: tauri::Runtime>(
     })?;
     Ok(compose_environment(
         app,
+        root,
         credentials,
         &settings,
         &ports,
@@ -15535,7 +15551,13 @@ pub(crate) async fn finish_plan_sign_in_now(
             })
             .await
             .map_err(|error| error.to_string())?
-            .map_err(|_| "OpenBot couldn't save the ChatGPT sign-in. Try again.".to_string())
+            .map_err(|error| {
+                if openbot_env::is_sign_in_not_private(&error) {
+                    openbot_env::SIGN_IN_NOT_PRIVATE.to_string()
+                } else {
+                    "OpenBot couldn't save the ChatGPT sign-in. Try again.".to_string()
+                }
+            })
         }
     }
 }
@@ -20200,6 +20222,42 @@ mod tests {
         assert!(up.is_ok(), "{up:?}");
     }
 
+    /// Which computer the server's mounted sign-in files are on comes from this build and the
+    /// permissions Start set, never from `.env` (issue 4383).
+    #[test]
+    fn compose_is_told_the_host_from_this_build_and_never_from_env() {
+        let app = tauri::test::mock_builder()
+            .manage(Shell::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let root = temp_root("host-os-setting");
+        std::fs::create_dir_all(&root).unwrap();
+        let settings = std::collections::BTreeMap::from([(
+            HOST_OS_SETTING.to_string(),
+            "windows".to_string(),
+        )]);
+        let secrets = compose_environment(
+            app.handle(),
+            &root,
+            stack::Secrets::new(),
+            &settings,
+            &openbot_env::Ports::default(),
+            "synthetic-host-token",
+        );
+        let expected = openbot_env::host_os_setting(
+            std::env::consts::OS,
+            openbot_env::sign_in_folders_private(&root),
+        );
+        assert_eq!(
+            secrets.get(HOST_OS_SETTING).map(String::as_str),
+            Some(expected)
+        );
+        if std::env::consts::OS != "windows" {
+            assert_ne!(expected, "windows");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     /// An installation Start raised, as it raises one: its settings saved, its environment handed
     /// to Compose, its `up`. `.env` holds a server setting a person added by hand. The engine gives
     /// the server its environment as Compose does (`tests/fixtures/engine.rs`, `server-env`). The
@@ -20227,6 +20285,7 @@ mod tests {
         let ports = openbot_env::Ports::read(&root).unwrap();
         let secrets = compose_environment(
             app.handle(),
+            &root,
             credentials,
             &settings,
             &ports,

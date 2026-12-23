@@ -880,7 +880,14 @@ its own deployment's `.env` and owns their values: `OPENBOT_MODEL_OAUTH_FILE`,
 start when they are set without it. It hands the server `OPENBOT_DESKTOP_HOST_TOKEN` too, minted on every
 Start and never written to `.env`: its folder worker answers the server with it, and without it the
 server has no desktop host, so Settings → Computer says folders need OpenBot Desktop (see
-[Folders on this computer](personal-edition.md#folders-on-this-computer)). When a model provider is connected by OAuth rather than by key, the
+[Folders on this computer](personal-edition.md#folders-on-this-computer)). It also hands the server
+`OPENBOT_HOST_OS` on every Start, never from `.env`: the computer's system (`windows`, `macos` or
+`linux`). On Windows the desktop sets Windows permissions on its sign-in files and their folders,
+and the server, which sees them through WSL2 with Linux modes Windows doesn't have, then no longer
+checks those modes. `windows` is handed only once those permissions are set. On a drive that keeps
+none (exFAT, some network drives) it is left empty, OpenBot starts as before, and only a ChatGPT
+sign-in is refused, saying to install OpenBot on an NTFS drive.
+When a model provider is connected by OAuth rather than by key, the
 desktop also points `OPENAI_BASE_URL` at OpenBot's own loopback route and sets `OPENAI_API_KEY` to a
 local proxy credential rather than a provider key, so those two do not mean what the table above says
 in that mode. A server you configure yourself is unaffected by all of this.
