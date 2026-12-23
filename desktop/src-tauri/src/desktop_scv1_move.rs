@@ -681,23 +681,27 @@ pub(crate) async fn scv1_export_session(
     let up_root = root.to_path_buf();
     let up_on = address.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        stack::make_sign_in_folder(&up_root)?;
-        // Nothing on its clock while the export reads (`paused_settings`): only the file's name
-        // goes to Compose, and the file is gone once Compose is done, made, failed or panicked.
         let mut secrets = secrets;
-        up_paused(&up_root, |paused| {
-            secrets.insert(
-                SERVER_SETTINGS_FILE.to_owned(),
-                paused.to_string_lossy().into_owned(),
-            );
-            stack::up(&up_on, &up_root, false, &secrets)
-        })
-        .map_err(|error| {
-            Problem::with(
-                "OpenBot couldn't get your earlier OpenBot ready to move.",
-                error.to_string(),
-            )
-        })??;
+        raise_scv1(&up_on, &up_root, &mut secrets, |engine, root, secrets| {
+            // Nothing on its clock while the export reads (`paused_settings`): only the file's
+            // name goes to Compose, and the file is gone once Compose is done, made, failed or
+            // panicked.
+            let mut secrets = secrets.clone();
+            up_paused(root, |paused| {
+                secrets.insert(
+                    SERVER_SETTINGS_FILE.to_owned(),
+                    paused.to_string_lossy().into_owned(),
+                );
+                stack::up(engine, root, false, &secrets)
+            })
+            .map_err(|error| {
+                Problem::with(
+                    "OpenBot couldn't get your earlier OpenBot ready to move.",
+                    error.to_string(),
+                )
+            })??;
+            Ok(())
+        })?;
         stack::wait_until_healthy(
             &stack::Ready {
                 api: ports.server,
@@ -722,6 +726,24 @@ pub(crate) async fn scv1_export_session(
     })
     .await
     .map_err(|error| Problem::from(error.to_string()))?
+}
+
+/// scv1's containers raised by `up` from `secrets`, as its own Start raises them: its database first
+/// gets a password of its own (`database_password::settle`), kept on the disk before the database
+/// changes, so a move that fails afterwards leaves scv1 with that password.
+fn raise_scv1(
+    engine: &openbot_desktop_lib::engine::Address,
+    root: &Path,
+    secrets: &mut stack::Secrets,
+    up: impl FnOnce(
+        &openbot_desktop_lib::engine::Address,
+        &Path,
+        &stack::Secrets,
+    ) -> Result<(), Problem>,
+) -> Result<(), Problem> {
+    stack::make_sign_in_folder(root)?;
+    stack::database_password::settle(engine, root, secrets)?;
+    up(engine, root, secrets)
 }
 
 /**
@@ -2823,11 +2845,13 @@ impl RegularHere for ThisRegular {
         }
         // Its own host token, handed to Compose in its environment as Regular's restart hands it
         // (`saved_start_environment`), and its own settings file, so its routines run.
-        let secrets = restart_environment(
+        let mut secrets = restart_environment(
             crate::start_environment_with(&self.app, root, &restart.host_token).map_err(said)?,
         );
-        stack::make_sign_in_folder(root).map_err(said)?;
-        stack::up(&engine, root, restart.harness, &secrets).map_err(said)?;
+        raise_scv1(&engine, root, &mut secrets, |engine, root, secrets| {
+            stack::up(engine, root, restart.harness, secrets).map(|_| ())
+        })
+        .map_err(said)?;
         Ok(())
     }
 
@@ -5480,5 +5504,172 @@ mod tests {
             assert_eq!(journal.next(), Next::Move, "{kinds:?}");
             assert!(journal.kept.is_some(), "{kinds:?}");
         }
+    }
+
+    /// An scv1 installation from before each had its own database password: this tree's Compose
+    /// file, in a Compose project of its own, its database made with the shared password.
+    struct SharedPasswordDatabase {
+        root: PathBuf,
+        project: String,
+        address: openbot_desktop_lib::engine::Address,
+    }
+
+    impl SharedPasswordDatabase {
+        fn new(label: &str) -> Self {
+            let project = format!("openbot-{label}-{}", uuid::Uuid::new_v4().simple());
+            let root = std::env::temp_dir().join(&project);
+            std::fs::create_dir_all(&root).unwrap();
+            std::fs::write(
+                root.join(stack::PROJECT_FILE),
+                serde_json::json!({ "project": project }).to_string(),
+            )
+            .unwrap();
+            std::fs::copy(
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docker-compose.yml"),
+                root.join("docker-compose.yml"),
+            )
+            .unwrap();
+            let address = openbot_desktop_lib::engine::Address::new(
+                openbot_desktop_lib::engine::Engine::Docker,
+                None,
+            )
+            .pin()
+            .expect("Docker answers");
+            let database = Self {
+                root,
+                project,
+                address,
+            };
+            database.compose(&["up", "-d", "--wait", "postgres"]);
+            assert!(database.lets_in(stack::database_password::SHARED));
+            database
+        }
+
+        fn compose(&self, args: &[&str]) {
+            let output = self
+                .address
+                .command()
+                .current_dir(&self.root)
+                .args(["compose", "-p", &self.project])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{args:?}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+
+        /// Whether the database lets a client in with `password`, asked at the container's own
+        /// network address, as the server asks.
+        fn lets_in(&self, password: &str) -> bool {
+            let mut child = self
+                .address
+                .command()
+                .current_dir(&self.root)
+                .args(["compose", "-p", &self.project])
+                .args(["exec", "-T", "postgres", "sh", "-c"])
+                .arg(
+                    "IFS= read -r PGPASSWORD; export PGPASSWORD; \
+                     exec psql -w -h \"$(hostname)\" -U openbot -d openbot -Atc 'select 1'",
+                )
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            writeln!(child.stdin.take().unwrap(), "{password}").unwrap();
+            let output = child.wait_with_output().unwrap();
+            let said = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                output.status.success() || said.contains("password authentication failed"),
+                "{said}"
+            );
+            output.status.success()
+        }
+
+        /// The database password `.env` names, and the credential store holds.
+        fn own_password(&self) -> Option<String> {
+            use stack::database_password::SETTING;
+            let named = openbot_env::read_already_set(&self.root.join(".env"), &[SETTING])
+                .unwrap()
+                .remove(SETTING);
+            let stored = openbot_desktop_lib::vault::recall(&self.root, SETTING).unwrap();
+            assert_eq!(named, stored, ".env and the credential store differ");
+            named
+        }
+
+        /// The database refuses the shared password and takes the installation's own.
+        fn has_its_own(&self, case: &str) {
+            let own = self.own_password();
+            let shared = self.lets_in(stack::database_password::SHARED);
+            let takes_own = own.as_deref().is_some_and(|own| self.lets_in(own));
+            println!(
+                "{case}: shared password accepted {shared}, its own {} and accepted {takes_own}",
+                if own.is_some() { "kept" } else { "missing" }
+            );
+            assert!(
+                !shared,
+                "{case}: the shared password still opens the database"
+            );
+            assert!(
+                takes_own,
+                "{case}: the installation's own password does not"
+            );
+        }
+    }
+
+    impl Drop for SharedPasswordDatabase {
+        fn drop(&mut self) {
+            let _ = self
+                .address
+                .command()
+                .current_dir(&self.root)
+                .args(["compose", "-p", &self.project])
+                .args([
+                    "--profile",
+                    "openbot",
+                    "down",
+                    "--volumes",
+                    "--remove-orphans",
+                ])
+                .output();
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    /**
+    A move that raises scv1 and then fails, on a real database made with the shared password, as
+    `scv1_export_session` and `move_from_session` run it: scv1 is raised (`raise_scv1`, its
+    containers here only its database), the move fails, and scv1 is stopped. Started again
+    afterwards, scv1's database has a password of its own, the one its `.env` and the credential
+    store name, and the shared one is refused.
+    */
+    #[test]
+    #[ignore = "runs this tree's database on Docker"]
+    fn a_failed_move_leaves_scv1_with_a_database_password_of_its_own() {
+        let scv1 = SharedPasswordDatabase::new("scv1-failed-move");
+        let mut secrets = stack::Secrets::new();
+        let raised = raise_scv1(&scv1.address, &scv1.root, &mut secrets, |_, _, _| Ok(()));
+        let (project, root) = (scv1.project.clone(), scv1.root.clone());
+        let address = scv1.address.clone();
+        let ended: Result<(), Problem> = tauri::async_runtime::block_on(move_from_session(
+            &scv1.root,
+            raised,
+            Ok(()),
+            move |_: &Path| {
+                let _ = address
+                    .command()
+                    .current_dir(&root)
+                    .args(["compose", "-p", &project, "stop"])
+                    .output();
+                None
+            },
+            |()| Err(Problem::refusal("The move failed.")),
+        ));
+        assert!(ended.is_err());
+        scv1.compose(&["up", "-d", "--wait", "postgres"]);
+        scv1.has_its_own("after a failed move");
     }
 }
