@@ -6867,6 +6867,26 @@ mod seam {
         assert_eq!(broker.asked(), vec![]);
     }
 
+    /// An approved change to a file hard-linked to one outside the folder goes into a new file that
+    /// takes its place; the file outside stays as it was.
+    #[test]
+    fn an_approved_file_change_never_writes_through_a_hard_link() {
+        let broker = Broker::new();
+        let outside = broker.outside.join("shared.txt");
+        fs::write(&outside, "shared\n").unwrap();
+        fs::hard_link(&outside, broker.root.join("linked.txt")).unwrap();
+        let mut operation =
+            Broker::operation(HostOperationKind::WriteFile, Some("linked.txt"), None, true);
+        operation.content = Some("changed\n".into());
+        let answer = broker.answer(&operation);
+        assert!(answer.is_ok(), "{answer:?}");
+        assert_eq!(
+            fs::read_to_string(broker.root.join("linked.txt")).unwrap(),
+            "changed\n"
+        );
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "shared\n");
+    }
+
     /// A command that may not write is handed a read-only folder; only one the Bot asked to be
     /// writable gets it writable.
     #[test]

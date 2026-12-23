@@ -482,8 +482,10 @@ pub fn write_file_pinned(
     }
     let parent: &Node = held.as_deref().unwrap_or(&root);
     let name = component(file).map_err(refused(file))?;
+    let mut mode = 0o644;
     let backed_up = match open_file(parent, &name, dotl::RDONLY) {
         Ok(existing) => {
+            mode = fstat_file(&existing)?.mode & 0o7777;
             let mut old = Vec::new();
             (&*existing as &File).read_to_end(&mut old)?;
             let folder = component(BACKUP_FOLDER.as_bytes()).map_err(refused(b"backups"))?;
@@ -501,9 +503,20 @@ pub fn write_file_pinned(
         Err(error) if error.kind() == io::ErrorKind::NotFound => false,
         Err(error) => return Err(error),
     };
-    let written = create_file(parent, &name, 1 | dotl::TRUNC, 0o644)?;
-    write_all_at(&written, content)?;
-    sync_file(&written)?;
+    // Into a new file that then takes the old one's place, so a file hard-linked to one outside
+    // the folder leaves that one as it was, and a failure never leaves the file half written.
+    let mut new_name = b".openbot-new-".to_vec();
+    new_name.extend_from_slice(backup);
+    let temporary = component(&new_name).map_err(refused(&new_name))?;
+    let written = create_file(parent, &temporary, 1 | dotl::TRUNC | dotl::EXCL, 0o600)?;
+    let replaced = write_all_at(&written, content)
+        .and_then(|()| set_permissions(&written, mode))
+        .and_then(|()| sync_file(&written))
+        .and_then(|()| rename(parent, &temporary, parent, &name));
+    if let Err(error) = replaced {
+        let _ = unlink(parent, &temporary, false);
+        return Err(error);
+    }
     Ok(backed_up)
 }
 
