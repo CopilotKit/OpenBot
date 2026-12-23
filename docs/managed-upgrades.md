@@ -336,6 +336,13 @@ healthy, and all of that holds at two check-ins in a row. It changes nothing els
 while upgrades are paused. The console and the agent's log say that the release was already running.
 Until then the status line says what is missing.
 
+Servers that start slowly can come up after Flux has given up on the upgrade, and Flux doesn't try again
+by itself. Once every server runs the signed release and is healthy, the agent asks Flux to run that same
+upgrade once more. It asks once for a release, only inside the maintenance window, and only when Flux's
+failure is for that exact chart and those exact values. No server restarts. If that try fails too, the
+agent stops and the status line says why. Fix what it names, then run
+`flux reconcile helmrelease openbot -n openbot-system --reset`.
+
 **The agent upgrades itself first.** Each release names its own `openbot-agent` chart, and before
 the product moves, inside the window, the agent moves its own release to it, so the release's agent
 and metrics collector run the upgrade. Flux pulls that chart by its exact digest and checks its
