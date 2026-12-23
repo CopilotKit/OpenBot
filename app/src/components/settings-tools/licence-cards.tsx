@@ -14,8 +14,12 @@ import { licenceStanding, licenceToWarnOf } from "@/lib/licence/queries";
 import {
   daysLeftText,
   endDay,
+  endLabel,
   KIND_WORDS,
   LICENSE_PATH,
+  NEXT_KEY,
+  NOTHING_NEEDED,
+  PLAN_MAY_RUN_LONGER,
 } from "@/lib/licence/words";
 import { CardLabel, CardRows } from "./admin-card-parts";
 import { BotCardFrame } from "./bot-card-frame";
@@ -40,13 +44,15 @@ const text = (value: unknown): string | null =>
 
 /** The license an answer or a change carries, as the page reads the API's. */
 function standingOf(value: unknown, now: number) {
-  const { kind, expiresAt, warnFrom } = record(value);
+  const { kind, expiresAt, warnFrom, renewsItself } = record(value);
   return licenceStanding(
     {
       kind: text(kind) ?? "paid",
       expiresAt: text(expiresAt),
       // Null is "never", and left out is a server that doesn't say: two different things.
       ...(warnFrom === undefined ? {} : { warnFrom: text(warnFrom) }),
+      // Left out by an older server, or on an older card: not known.
+      renewsItself: renewsItself === true,
     },
     now,
   );
@@ -80,7 +86,7 @@ export function GetLicenseCard({
           <div className="flex flex-col gap-1">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="font-semibold text-2xl tabular-nums">
-                {daysLeftText(standing)}
+                {standing.renews ? "Renews by itself" : daysLeftText(standing)}
               </p>
               <Badge
                 tone={
@@ -91,10 +97,16 @@ export function GetLicenseCard({
               </Badge>
             </div>
             <p className="text-muted-foreground text-sm">
-              {standing.ended ? "Ended on " : "Ends on "}
+              {standing.renews ? `${NOTHING_NEEDED} ` : null}
+              {`${endLabel(standing)} `}
               <time dateTime={new Date(standing.endsAt).toISOString()}>
                 {endDay(standing.endsAt)}
               </time>
+              {standing.renews
+                ? `. ${NEXT_KEY}`
+                : standing.kind === "paid" && !standing.ended
+                  ? `. ${PLAN_MAY_RUN_LONGER} Open License for the steps to put in a new one before then.`
+                  : null}
             </p>
           </div>
           {standing.ended ? (
@@ -130,8 +142,8 @@ function RequestFields({
           {
             label: "License",
             value: `${KIND_WORDS[standing.kind]}, ${
-              standing.ended ? "ended" : "ends"
-            } on ${endDay(standing.endsAt)}`,
+              standing.kind === "paid" ? "key " : ""
+            }${standing.ended ? "ended" : "ends"} on ${endDay(standing.endsAt)}`,
           },
         ]
       : []),

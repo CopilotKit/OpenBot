@@ -509,7 +509,7 @@ describe("Admin's License page", () => {
     const view = show("/admin/license");
     await view.findByRole("heading", { name: "License", level: 1 });
     expect(await view.findByText("Paid")).toBeTruthy();
-    expect(view.getByText("200 days left")).toBeTruthy();
+    expect(view.container.textContent).toContain("200 days left");
     // Each command as the guide has it, with a copy button.
     expect(
       view.getByRole("button", { name: "Copy the key command" }),
@@ -537,6 +537,97 @@ describe("Admin's License page", () => {
       "helm upgrade openbot oci://ghcr.io/copilotkit/charts/openbot-bundle",
     );
   });
+
+  /*
+   * FOUND 22 DEC 2026: an admin who had paid for a year read "Ends on January 21, 29 days left", the end
+   * of a key that is replaced by itself every month. These wordings are what is under test.
+   */
+  /** The row whose title is this, as read. */
+  const row = (view: View, title: string) =>
+    view
+      .getByText(title, { exact: true })
+      .closest<HTMLElement>("[data-slot=item]")?.textContent;
+  const CALM = "There's nothing you need to do.";
+  const LONGER = "Your plan may run longer than this key.";
+
+  test("a paid license that renews by itself says so, that nothing is needed, and the date as the key's", async () => {
+    licence = endsIn(29.5, "paid", { warnFrom: at(15.5), renewsItself: true });
+    const view = show("/admin/license");
+    await view.findByText("Paid");
+    expect(row(view, "Renewal")).toContain(CALM);
+    expect(row(view, "Renewal")).toContain("Automatic");
+    expect(row(view, "This key ends on")).toContain("A new key arrives");
+    expect(row(view, "This key ends on")).toMatch(/January.21,.2027/);
+    expect(view.container.textContent).not.toContain("days left");
+    expect(view.queryByText("Ends on", { exact: true })).toBeNull();
+  });
+
+  test.each([
+    ["it is known not to", { renewsItself: false }],
+    ["the server doesn't say, being older than the field", {}],
+    // The server's last answer was good, and the days to warn in have come since.
+    [
+      "the days to warn in have come, whatever was answered",
+      { renewsItself: true, warnFrom: at(-0.5) },
+    ],
+  ])(
+    "a paid license speaks of its key, that the plan may run longer and how to get a new one, where %s",
+    async (_why, over) => {
+      licence = endsIn(13.5, "paid", { warnFrom: at(1), ...over });
+      const view = show("/admin/license");
+      await view.findByText("Paid");
+      const key = row(view, "This key ends on");
+      expect(key).toContain("13 days left");
+      expect(key).toContain(LONGER);
+      expect(key).toContain("Put in a new key");
+      expect(view.queryByText("Renewal", { exact: true })).toBeNull();
+      expect(view.container.textContent).not.toContain(CALM);
+    },
+  );
+
+  test("a paid license whose key has ended never says it renews, whatever the last answer was", async () => {
+    licence = endsIn(-1, "paid", { warnFrom: at(-15), renewsItself: true });
+    const view = show("/admin/license");
+    await view.findByText("Paid");
+    expect(row(view, "This key ended on")).toContain("next restart");
+    expect(view.queryByText("Renewal", { exact: true })).toBeNull();
+    expect(view.container.textContent).not.toContain(CALM);
+  });
+
+  test("the bar on a paid license speaks of the key, and on a trial of the trial", async () => {
+    licence = endsIn(5.5, "paid", { renewsItself: true });
+    const paid = show();
+    const shown = await paid.findByRole("complementary", bar);
+    expect(shown.textContent).toContain("Your OpenBot license key ends on");
+    cleanup();
+    queryClient.clear();
+    licence = endsIn(5.5, "trial");
+    const trial = show();
+    const told = await trial.findByRole("complementary", bar);
+    expect(told.textContent).toContain("Your OpenBot trial ends on");
+  });
+
+  // Even from a server that said it renews: a trial's end is the end.
+  test.each([
+    ["trial", {}],
+    ["trial", { renewsItself: true }],
+    ["evaluation", { renewsItself: true }],
+  ])(
+    "%s keeps its page: the day it ends and the days left",
+    async (kind, over) => {
+      licence = endsIn(12.5, kind, { warnFrom: at(3), ...over });
+      const view = show("/admin/license");
+      await view.findByText(kind === "trial" ? "Trial" : "Evaluation");
+      expect(row(view, "Ends on")?.replace(/\s/g, " ")).toBe(
+        "Ends on12 days leftJanuary 4, 2027",
+      );
+      expect(view.container.textContent).toContain(
+        "See when this OpenBot's license ends, ask for more time, and put in a new key.",
+      );
+      expect(view.queryByText("Renewal", { exact: true })).toBeNull();
+      expect(view.container.textContent).not.toContain("This key");
+    },
+  );
 
   test("once it has ended, says who to write to, by its end and by the step that gets the key", async () => {
     licence = endsIn(-3);

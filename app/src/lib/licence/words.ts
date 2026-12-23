@@ -9,7 +9,22 @@ import type { LicenceStanding } from "./queries";
 export const LICENSE_TITLE = "License";
 export const LICENSE_SENTENCE =
   "See when this OpenBot's license ends, ask for more time, and put in a new key.";
+/** The page's sentence on a paid license, whose end is its key's. */
+export const PAID_LICENSE_SENTENCE =
+  "See when this OpenBot's license key ends, ask for more time, and put in a new key.";
 export const LICENSE_PATH = "/admin/license";
+
+/*
+ * A paid license works by keys, each issued for a while and replaced by the next, so the end OpenBot
+ * reads is the key's and never the plan's. Grafana's license page keeps its license and its token
+ * apart the same way. A trial's end and an evaluation's are the end.
+ */
+/** Where the server knows the next key comes by itself. */
+export const RENEWS = "This license renews by itself.";
+export const NOTHING_NEEDED = "There's nothing you need to do.";
+export const NEXT_KEY = "A new key arrives before then.";
+/** Where it doesn't. */
+export const PLAN_MAY_RUN_LONGER = "Your plan may run longer than this key.";
 
 /** What an ended license means: OpenBot runs on, until something restarts it. */
 export const WHEN_ENDED =
@@ -33,6 +48,15 @@ export function daysLeftText({
   return `${daysLeft} ${daysLeft === 1 ? "day" : "days"} left`;
 }
 
+/** "Ends on", or of a paid license's key, "This key ends on"; and once it has ended. */
+export function endLabel({
+  kind,
+  ended,
+}: Pick<LicenceStanding, "kind" | "ended">): string {
+  if (kind === "paid") return ended ? "This key ended on" : "This key ends on";
+  return ended ? "Ended on" : "Ends on";
+}
+
 /** "Trial", "Paid" or "Evaluation". */
 export const KIND_WORDS: Record<LicenceStanding["kind"], string> = {
   trial: "Trial",
@@ -40,10 +64,15 @@ export const KIND_WORDS: Record<LicenceStanding["kind"], string> = {
   evaluation: "Evaluation",
 };
 
+const WHAT_ENDS: Record<LicenceStanding["kind"], string> = {
+  trial: "Your OpenBot trial",
+  paid: "Your OpenBot license key",
+  evaluation: "Your OpenBot license",
+};
+
 /** "Your OpenBot trial ends on January 14, 2027. 23 days left." */
 export function licenceSentence(standing: LicenceStanding): string {
-  const what =
-    standing.kind === "trial" ? "Your OpenBot trial" : "Your OpenBot license";
+  const what = WHAT_ENDS[standing.kind];
   const day = endDay(standing.endsAt);
   return standing.ended
     ? `${what} ended on ${day}.`

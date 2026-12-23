@@ -832,6 +832,14 @@ every day on a trial, and on a paid license from two weeks before the end, or fr
 where it was issued for more than 90 days. A paid license that's renewed before then never shows it.
 Close the bar with its **×** and it stays closed for the rest of the day, for you only.
 
+**On a paid license, the date is the key's, not the plan's.** A paid license works by keys, usually
+issued for 30 days at a time, so the License page says **This key ends on**. Your plan may run longer.
+
+- Where the page says **Renewal: Automatic**, the license renews by itself. There's nothing you need to
+  do: a new key arrives before this one ends.
+- Where it doesn't, put in a new key before that day, as below. **Automatic** can be missing for a while
+  after a restart, or when CopilotKit can't be reached, and it comes back by itself.
+
 **It renews by itself where OpenBot is connected.** If **Admin settings**, then **Managed updates**, says
 this OpenBot is connected to CopilotKit, a renewed license or more time on a trial arrives by itself,
 usually within the hour. The new end date shows on the License page with no restart, and there's no key

@@ -56,6 +56,20 @@ const PAID_20_DAYS: Licence = {
   daysLeft: 20,
   warnFrom: "2026-12-28T17:00:00.000Z",
 };
+/** The same of a year's plan, on an OpenBot that renews its key by itself. */
+const PAID_RENEWS: Licence = {
+  ...PAID_10_DAYS,
+  expiresAt: "2027-01-21T17:00:00.000Z",
+  daysLeft: 30,
+  warnFrom: "2027-01-07T17:00:00.000Z",
+  renewsItself: true,
+};
+const PAID_ENDED: Licence = {
+  ...PAID_10_DAYS,
+  expiresAt: "2026-12-19T09:00:00.000Z",
+  daysLeft: 0,
+  warnFrom: "2026-12-05T09:00:00.000Z",
+};
 const ENDED: Licence = {
   ...TRIAL,
   expiresAt: "2026-12-19T09:00:00.000Z",
@@ -360,7 +374,27 @@ describe.skipIf(!asked)("The license, for an admin", () => {
           .evaluateAll((cards) =>
             cards.map((card) => card.getAttribute("data-state")),
           );
-        expect(states).toEqual(["done", "done", "refused", "done", "done"]);
+        expect(states).toEqual([
+          "done",
+          "done",
+          "refused",
+          "done",
+          "done",
+          "done",
+        ]);
+        // A paid key's card: what isn't known to renew says the plan may run longer, and what does
+        // says that nothing is needed. Only one card says each.
+        const saying = (words: string) =>
+          page.locator("[data-settings-card]").filter({ hasText: words });
+        await expectSettled(() =>
+          saying("Your plan may run longer than this key.").count(),
+        ).toBe(1);
+        await expectSettled(() =>
+          saying("There's nothing you need to do.").count(),
+        ).toBe(1);
+        await saying("There's nothing you need to do.")
+          .getByText("Renews by itself", { exact: true })
+          .waitFor();
         // The card of a license that has ended says who to write to for a new key.
         await expectSettled(() =>
           page
@@ -404,6 +438,7 @@ describe.skipIf(!asked)("The license, for an admin", () => {
           for (const [label, licence] of [
             ["trial", TRIAL],
             ["paid-10-days", PAID_10_DAYS],
+            ["paid-ended", PAID_ENDED],
             ["ended", ENDED],
           ] as const) {
             const page = await open(browser(), "/", licence, { scheme, width });
@@ -411,7 +446,7 @@ describe.skipIf(!asked)("The license, for an admin", () => {
               await bar(page).waitFor();
               await dress(page);
               // Once it has ended, the address to write to for a new key as well.
-              await pressesInside(page, width, label === "ended" ? 4 : 3);
+              await pressesInside(page, width, label.endsWith("ended") ? 4 : 3);
               await nothingSideways(page);
               await save(page, `bar-${label}`);
               if (label !== "trial") continue;
@@ -483,6 +518,9 @@ describe.skipIf(!asked)("The license, for an admin", () => {
             ["trial", TRIAL],
             ["ended", ENDED],
             ["paid-20-days", PAID_20_DAYS],
+            ["paid-renews", PAID_RENEWS],
+            ["paid-10-days", PAID_10_DAYS],
+            ["paid-ended", PAID_ENDED],
           ] as const) {
             const page = await open(browser(), "/admin/license", licence, {
               scheme,
