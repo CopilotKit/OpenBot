@@ -17,6 +17,8 @@ import {
   type Heartbeat,
   HeartbeatReplyWire,
   OTLP_METRICS_PATH,
+  REPORTS_USAGE_HEADER,
+  REPORTS_USAGE_VERSION,
 } from "../../shared/management-contract";
 import type { Credentials } from "./config";
 
@@ -131,6 +133,8 @@ export class ManagementClient {
       [BOUND_COMMANDS_HEADER]: BOUND_COMMANDS_VERSION,
       // This agent trusts command keys by id, and stages and revokes them as the service says.
       [COMMAND_KEYS_HEADER]: COMMAND_KEYS_VERSION,
+      // This agent can report usage. Whether it does is the license's to say, not this header's.
+      [REPORTS_USAGE_HEADER]: REPORTS_USAGE_VERSION,
       ...(held ? { [HELD_MANIFEST_HEADER]: held } : {}),
       ...(agentChart ? { [AGENT_CHART_HEADER]: agentChart } : {}),
     });
