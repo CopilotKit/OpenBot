@@ -5,6 +5,7 @@ import {
   IconKey,
   IconMail,
 } from "@/components/icons";
+import { WhenEnded } from "@/components/licence/when-ended";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Item, ItemContent, ItemDescription } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -15,7 +16,6 @@ import {
   endDay,
   KIND_WORDS,
   LICENSE_PATH,
-  WHEN_ENDED,
 } from "@/lib/licence/words";
 import { CardLabel, CardRows } from "./admin-card-parts";
 import { BotCardFrame } from "./bot-card-frame";
@@ -102,7 +102,9 @@ export function GetLicenseCard({
             <Alert role="status" variant="warning">
               <IconAlertTriangle />
               <AlertTitle>Put in a new key</AlertTitle>
-              <AlertDescription>{WHEN_ENDED}</AlertDescription>
+              <AlertDescription>
+                <WhenEnded kind={standing.kind} />
+              </AlertDescription>
             </Alert>
           ) : null}
         </>

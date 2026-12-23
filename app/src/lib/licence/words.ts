@@ -15,6 +15,9 @@ export const LICENSE_PATH = "/admin/license";
 export const WHEN_ENDED =
   "OpenBot won't start again after its next restart until a new key is in.";
 
+/** Who to write to for a new key once a license has ended. */
+export const LICENSE_CONTACT = "sales@copilotkit.ai";
+
 /** "January 14, 2027": the exact day, with its year. */
 export function endDay(endsAt: number): string {
   return formatDate(endsAt, { day: "numeric", month: "long", year: "numeric" });

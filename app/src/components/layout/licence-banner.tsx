@@ -5,6 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { type ReactNode, useReducer, useState } from "react";
 import { IconX } from "@/components/icons";
 import { AskForMoreTimeDialog } from "@/components/licence/ask-for-more-time";
+import { WhenEnded } from "@/components/licence/when-ended";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -24,7 +25,7 @@ import {
   licenceToWarnOf,
 } from "@/lib/licence/queries";
 import { didToday, markToday } from "@/lib/licence/today";
-import { LICENSE_PATH, licenceSentence, WHEN_ENDED } from "@/lib/licence/words";
+import { LICENSE_PATH, licenceSentence } from "@/lib/licence/words";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
@@ -226,7 +227,9 @@ function ServerLicenceBanner() {
       wraps
     >
       {standing.ended ? (
-        <p className="text-muted-foreground">{WHEN_ENDED}</p>
+        <p className="text-muted-foreground">
+          <WhenEnded kind={standing.kind} />
+        </p>
       ) : null}
       <AskForMoreTimeDialog
         onOpenChange={setAsking}

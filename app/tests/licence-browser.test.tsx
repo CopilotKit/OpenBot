@@ -266,11 +266,15 @@ async function dress(page: Page): Promise<void> {
 const bar = (page: Page) =>
   page.getByRole("complementary", { name: "OpenBot license" });
 
-/** Everything pressable in the bar, whole inside the window. */
-async function pressesInside(page: Page, width: number): Promise<void> {
+/** Everything pressable in the bar, as many as there should be, whole inside the window. */
+async function pressesInside(
+  page: Page,
+  width: number,
+  count: number,
+): Promise<void> {
   const presses = await bar(page).getByRole("button").all();
   const links = await bar(page).getByRole("link").all();
-  expect(presses.length + links.length).toBe(3);
+  expect(presses.length + links.length).toBe(count);
   for (const press of [...presses, ...links]) {
     const box = await press.boundingBox();
     if (!box) throw new Error("a press in the bar has no box");
@@ -357,6 +361,13 @@ describe.skipIf(!asked)("The license, for an admin", () => {
             cards.map((card) => card.getAttribute("data-state")),
           );
         expect(states).toEqual(["done", "done", "refused", "done", "done"]);
+        // The card of a license that has ended says who to write to for a new key.
+        await expectSettled(() =>
+          page
+            .locator("[data-settings-card]")
+            .getByRole("link", { name: "sales@copilotkit.ai" })
+            .getAttribute("href"),
+        ).toBe("mailto:sales@copilotkit.ai");
         // A trial's kind stands out, and a paid key's with 20 of its 30 days left doesn't.
         const badge = (kind: string) =>
           page
@@ -399,7 +410,8 @@ describe.skipIf(!asked)("The license, for an admin", () => {
             try {
               await bar(page).waitFor();
               await dress(page);
-              await pressesInside(page, width);
+              // Once it has ended, the address to write to for a new key as well.
+              await pressesInside(page, width, label === "ended" ? 4 : 3);
               await nothingSideways(page);
               await save(page, `bar-${label}`);
               if (label !== "trial") continue;

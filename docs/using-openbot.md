@@ -839,7 +839,8 @@ to put in. An OpenBot that isn't connected keeps the key it has: put the new one
 
 **What happens at the end.** If no renewal came, OpenBot keeps running, but Bots can stop answering,
 and it won't start again after its next restart until a new key is in. So put one in before then.
-Nothing is lost if you're late.
+Nothing is lost if you're late. Need more time, or want to buy? Email
+[sales@copilotkit.ai](mailto:sales@copilotkit.ai) for a new key.
 
 **Ask for more time.** Press **Ask for more time** in the bar or on the License page, add a message if
 you want to, and press **Send request**. It sends your name and email address to OpenBot by
@@ -851,7 +852,8 @@ sent, OpenBot says who to write to instead.
 
 1. Get the key with `npx --yes copilotkit@latest license --print`, or from
    [the license key page](https://dashboard.operations.copilotkit.ai/openbot/license) in your browser,
-   or use the key you were sent.
+   or use the key you were sent. Once the license has ended, neither has a new key for you until you
+   have more time or a new plan: email [sales@copilotkit.ai](mailto:sales@copilotkit.ai).
 2. Replace `licenseToken` in `~/openbot-secrets.yaml` with it. It takes only the key, the part after
    `COPILOTKIT_LICENSE_TOKEN=`.
 3. Upgrade OpenBot with the same `helm upgrade` you installed it with, keeping the version you run

@@ -224,6 +224,16 @@ async function settled(view: View) {
   await new Promise((resolve) => setTimeout(resolve, 20));
 }
 
+/** Once a license has ended, the same sentence everywhere, with an address to press. */
+const CONTACT = "sales@copilotkit.ai";
+function saysWhoToWriteTo(shown: HTMLElement) {
+  expect(shown.textContent).toContain(
+    `Need more time, or want to buy? Email ${CONTACT} for a new key.`,
+  );
+  for (const link of within(shown).getAllByRole("link", { name: CONTACT }))
+    expect(link.getAttribute("href")).toBe(`mailto:${CONTACT}`);
+}
+
 describe("who the bar tells, and from when", () => {
   test.each([
     ["a trial with 29 days left", endsIn(29.5), "29 days left"],
@@ -285,6 +295,14 @@ describe("who the bar tells, and from when", () => {
     expect(
       within(shown).getByRole("button", { name: "Ask for more time" }),
     ).toBeTruthy();
+    saysWhoToWriteTo(shown);
+  });
+
+  test("before its end, nobody is told to write for a new key", async () => {
+    licence = endsIn(0.5);
+    const view = show();
+    const shown = await view.findByRole("complementary", bar);
+    expect(within(shown).queryByRole("link", { name: CONTACT })).toBeNull();
   });
 
   test("a license that ends while the page is open is said to have ended, by the page's own clock", async () => {
@@ -518,6 +536,33 @@ describe("Admin's License page", () => {
     expect(view.container.textContent).toContain(
       "helm upgrade openbot oci://ghcr.io/copilotkit/charts/openbot-bundle",
     );
+  });
+
+  test("once it has ended, says who to write to, by its end and by the step that gets the key", async () => {
+    licence = endsIn(-3);
+    const view = show("/admin/license");
+    await view.findByText("Ended on");
+    const page = view.container.querySelector("main") ?? view.container;
+    saysWhoToWriteTo(page as HTMLElement);
+    expect(
+      within(page as HTMLElement).getAllByRole("link", { name: CONTACT }),
+    ).toHaveLength(2);
+    // More time can still be asked for, and a key that was renewed since is still got the same way.
+    expect(
+      within(page as HTMLElement).getByRole("button", {
+        name: "Ask for more time",
+      }),
+    ).toBeTruthy();
+    expect(
+      view.getByRole("button", { name: "Copy the key command" }),
+    ).toBeTruthy();
+  });
+
+  test("an evaluation that has ended names nobody to write to", async () => {
+    licence = endsIn(-3, "evaluation");
+    const view = show("/admin/license");
+    await view.findByText("Ended on");
+    expect(view.queryByRole("link", { name: CONTACT })).toBeNull();
   });
 
   test("an evaluation has no request and no key to put in: OpenBot Desktop renews it", async () => {

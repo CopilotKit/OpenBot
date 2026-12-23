@@ -261,6 +261,11 @@ const COPILOTKIT_ALLOWED: { file: string; text: string; why: string }[] = [
   },
   {
     file: "app/src/routes/_authed/admin/management.tsx",
+    text: "OpenBot started on a trial and still shares this with CopilotKit",
+    why: "managed updates: the same list once the license is paid, until OpenBot restarts (the glossary's named exception)",
+  },
+  {
+    file: "app/src/routes/_authed/admin/management.tsx",
     text: "The window is agreed with CopilotKit",
     why: "managed updates: who the maintenance window is agreed with, the same words as the approval page",
   },

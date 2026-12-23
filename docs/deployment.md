@@ -143,7 +143,8 @@ refuses to start after its next restart, so OpenBot tells its admins before then
 more time and the steps to put in a new key:
 [When your company's OpenBot license ends](using-openbot.md#when-your-companys-openbot-license-ends).
 Where you set `COPILOTKIT_LICENSE_TOKEN` yourself, as with Docker Compose, replace its value and
-restart OpenBot.
+restart OpenBot. Once a license has ended: Need more time, or want to buy? Email
+[sales@copilotkit.ai](mailto:sales@copilotkit.ai) for a new key.
 
 `COMPUTER_TOKEN` is generated at start if you do not set one. Both processes that need it are inside
 the container, so there is nothing to share it with.

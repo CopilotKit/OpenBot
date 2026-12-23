@@ -11,6 +11,7 @@ import {
   PageShell,
 } from "@/components/layout/page-shell";
 import { AskForMoreTimeDialog } from "@/components/licence/ask-for-more-time";
+import { ForANewKey, WhenEnded } from "@/components/licence/when-ended";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -35,7 +36,6 @@ import {
   KIND_WORDS,
   LICENSE_SENTENCE,
   LICENSE_TITLE,
-  WHEN_ENDED,
 } from "@/lib/licence/words";
 import { loadFailure } from "@/lib/load-failure";
 
@@ -98,11 +98,15 @@ export function LicensePage() {
     );
 
   const asked = didToday("asked", user.id, now);
-  const rows: { title: string; description?: string; value: ReactNode }[] = [
+  const rows: { title: string; description?: ReactNode; value: ReactNode }[] = [
     { title: "License", value: KIND_WORDS[standing.kind] },
     {
       title: standing.ended ? "Ended on" : "Ends on",
-      description: standing.ended ? WHEN_ENDED : daysLeftText(standing),
+      description: standing.ended ? (
+        <WhenEnded kind={standing.kind} />
+      ) : (
+        daysLeftText(standing)
+      ),
       value: endDay(standing.endsAt),
     },
   ];
@@ -160,7 +164,9 @@ export function LicensePage() {
           </div>
         ) : null}
       </PageRows>
-      {standing.kind === "evaluation" ? null : <NewKeySteps />}
+      {standing.kind === "evaluation" ? null : (
+        <NewKeySteps ended={standing.ended} />
+      )}
       <AskForMoreTimeDialog
         onOpenChange={setAsking}
         onSent={() => markToday("asked", user.id, Date.now())}
@@ -170,8 +176,11 @@ export function LicensePage() {
   );
 }
 
-/** The guide's three steps for a new key: get it, put it in, upgrade. */
-function NewKeySteps() {
+/**
+ * The guide's three steps for a new key: get it, put it in, upgrade. Once the license has ended the
+ * command has no key to give until there is more time on it, so the first step says who to write to.
+ */
+function NewKeySteps({ ended }: { ended: boolean }) {
   return (
     <PageSection
       description="When OpenBot is connected under Managed updates, a renewed license arrives by itself. Otherwise, whoever installed OpenBot puts the new key in."
@@ -180,9 +189,15 @@ function NewKeySteps() {
       <PageCard className="mt-2">
         <ol className="flex flex-col gap-6">
           <Step number={1} title="Get the key">
+            {ended ? (
+              <p>
+                <ForANewKey />
+              </p>
+            ) : null}
             <p>
-              Run this on a computer signed in to the account your license is
-              under, or use the key you were sent.
+              {ended
+                ? "Already have more time or a new plan? Run this on a computer signed in to the account your license is under, or use the key you were sent."
+                : "Run this on a computer signed in to the account your license is under, or use the key you were sent."}
             </p>
             <Command label="Copy the key command" text={KEY_COMMAND} />
             <p>
