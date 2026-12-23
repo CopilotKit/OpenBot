@@ -179,8 +179,11 @@ The licence scv1 holds for the stack its installation at `scv1` recorded, carrie
 installation unchanged: the same token, so the same organization, start and end. The CLI keeps it in
 the stack's `setup.json`, or in `renewal.json` while a renewal it saved hasn't been applied yet,
 which is then the newer one. A licence that has ended is renewed from CopilotKit as the CLI's own
-`local renew` renews it. None when scv1 holds none, or CopilotKit didn't renew it: the account step
-then asks, as on any first run.
+`local renew` renews it.
+
+None, and the account step then asks as on any first run, when scv2 already holds a valid licence
+(it is kept, never replaced), when scv1 holds none, or when scv1's could not be carried or renewed
+(offline, the CLI failed, CopilotKit refused): a licence that didn't carry never stops the move.
 */
 pub(super) fn carry_scv1_licence(
     root: &Path,
@@ -193,6 +196,22 @@ pub(super) fn carry_scv1_licence(
         license_token: String,
         #[serde(default)]
         state: Option<String>,
+    }
+    // Only where scv2 has none: a licence it already holds stays.
+    match verifier.status(root, None) {
+        Ok(Status::Valid { .. }) => {
+            log::info!("[scv1 move] this OpenBot already holds a valid licence; it stays");
+            return Ok(None);
+        }
+        Ok(Status::Missing | Status::Expired { .. }) => {}
+        Err(problem) => {
+            log::warn!(
+                "[scv1 move] the licence this OpenBot holds could not be read ({}); the previous \
+                 OpenBot's isn't carried over it",
+                problem.detail.as_deref().unwrap_or(&problem.said)
+            );
+            return Ok(None);
+        }
     }
     let Some(dir) = openbot_desktop_lib::local_eval_state::read(scv1, None)
         .and_then(|state| openbot_desktop_lib::local_update::stack_dir(&state.stack))
@@ -218,13 +237,27 @@ pub(super) fn carry_scv1_licence(
             Ok(Some(status))
         }
         Err(refused) => {
-            log::info!(
+            log::warn!(
                 "[scv1 move] the previous OpenBot's licence didn't import ({}); renewing it",
                 refused.said
             );
-            match obtain_evaluation_license(root, verifier, Some(&token), None, "scv1-move")? {
-                Obtained::Imported(status) => Ok(Some(status)),
-                Obtained::Blocked(_) => Ok(None),
+            match obtain_evaluation_license(root, verifier, Some(&token), None, "scv1-move") {
+                Ok(Obtained::Imported(status)) => Ok(Some(status)),
+                Ok(Obtained::Blocked(reason)) => {
+                    log::warn!(
+                        "[scv1 move] CopilotKit didn't renew the previous OpenBot's licence \
+                         ({reason}); the account step asks"
+                    );
+                    Ok(None)
+                }
+                Err(failed) => {
+                    log::warn!(
+                        "[scv1 move] the previous OpenBot's licence could not be renewed ({}); \
+                         the account step asks",
+                        failed.detail.as_deref().unwrap_or(&failed.said)
+                    );
+                    Ok(None)
+                }
             }
         }
     }

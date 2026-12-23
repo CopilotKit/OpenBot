@@ -25,7 +25,11 @@ import { type Progress, SetupProgress, StatusLine } from "./SetupProgress";
  * 4. `scv1_move_run` with this OpenBot running: the earlier one started, everything moved, checked,
  *    and only then removed.
  */
-export type Scv1Pending = { root: string };
+export type Scv1Pending = {
+  root: string;
+  /** The move began at an earlier launch (its journal has steps done): the relaunch resumes it. */
+  resumes?: boolean;
+};
 
 export type Scv1Carried = {
   licence: { status: string } | null;
@@ -43,8 +47,11 @@ export type Scv1Moved = {
   removedBytes: number | null;
 };
 
-/** The problem kind for an earlier OpenBot whose engine is missing or won't start. */
-export const ENGINE_KIND = "scv1-engine";
+/**
+ * The problem kind of a move that failed before anything of the earlier OpenBot moved or was
+ * removed (`desktop_scv1_move.rs`): the window offers Start fresh beside Retry.
+ */
+export const START_FRESH_KIND = "scv1-start-fresh";
 
 /** The rows of the move itself, after the earlier OpenBot's own start rows. No sign-in here. */
 export const SCV1_MOVE_STAGES = [
@@ -54,6 +61,14 @@ export const SCV1_MOVE_STAGES = [
   { stage: "verify", label: "Checking everything arrived" },
   { stage: "remove", label: "Removing the earlier OpenBot" },
 ] as const;
+
+/**
+ * Fresh rows for the move. Its source is opened without a sign-in, so that hidden stage is done:
+ * a failure before the first progress event then marks the first row shown, not a hidden one.
+ */
+function scv1Stages(): Stages {
+  return { ...freshStages(), "sign-in": { state: "done" } };
+}
 
 export function scv1Pending(): Promise<Scv1Pending | null> {
   return invoke<Scv1Pending | null>("scv1_move_pending").catch(() => null);
@@ -126,7 +141,7 @@ export function Scv1MoveRun({
   onDone: (moved: Scv1Moved) => void;
   onStartFresh: () => void;
 }) {
-  const [stages, setStages] = useState<Stages>(freshStages);
+  const [stages, setStages] = useState<Stages>(scv1Stages);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [attempt, setAttempt] = useState(0);
   const done = useRef(onDone);
@@ -136,7 +151,7 @@ export function Scv1MoveRun({
   useEffect(() => {
     let alive = true;
     setProblem(null);
-    setStages(freshStages());
+    setStages(scv1Stages());
     const stop = listen<MoveProgress>("move:progress", (event) => {
       if (alive) setStages((now) => advance(now, event.payload));
     });
@@ -156,7 +171,7 @@ export function Scv1MoveRun({
     };
   }, [root, attempt]);
 
-  const engine = problem?.kind === ENGINE_KIND;
+  const fresh = problem?.kind === START_FRESH_KIND;
   return (
     <SetupPage heading="Moving your earlier OpenBot here">
       <SetupProgress
@@ -170,7 +185,7 @@ export function Scv1MoveRun({
             <button type="button" onClick={() => setAttempt((n) => n + 1)}>
               Retry
             </button>
-            {engine && (
+            {fresh && (
               <button
                 type="button"
                 className="quiet"

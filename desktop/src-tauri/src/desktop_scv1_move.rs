@@ -16,8 +16,8 @@ The window asks, in order (`desktop/src/Scv1Move.tsx`):
    so the account and AI steps have nothing to ask. The connection to start on comes back.
 3. Native Start, as ever, on that connection.
 4. `scv1_move_run`: scv1 up, the move, and scv1 removed. A failure takes down what it started and
-   removes nothing. An engine that is missing or won't start says so, and offers Retry or
-   `scv1_move_start_fresh`.
+   removes nothing. Every failure before Moved offers Retry or `scv1_move_start_fresh`: nothing of
+   scv1 moved or was removed.
 
 Each step is journaled (`scv1_move::Journal`), so a move cut short goes on from where it got to at
 the next launch.
@@ -34,15 +34,22 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 use tauri::Manager;
 
-/// The problem kind the window offers Retry or Start fresh for: scv1's engine is missing or won't
-/// start, and nothing was deleted.
-const ENGINE_KIND: &str = "scv1-engine";
+/// The problem kind the window offers Start fresh for, beside Retry: the move failed before
+/// anything of scv1 moved or was removed (`Scv1Move.tsx`).
+const START_FRESH_KIND: &str = "scv1-start-fresh";
 
 /// What the window needs at launch: the scv1 folder, when one waits to move.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Pending {
     root: String,
+    /// The move began at an earlier launch: the window goes straight back into it.
+    resumes: bool,
+}
+
+/// Whether the move from `source` began at an earlier launch: its journal has a step done.
+fn resumes(folder: &Path, source: &Path) -> bool {
+    !Journal::for_source(folder, source).done.is_empty()
 }
 
 /// The scv1 folders a launch looks in: the one the app last started, then the default one.
@@ -82,6 +89,7 @@ pub(crate) async fn scv1_move_pending(app: tauri::AppHandle) -> Option<Pending> 
         found.root.display()
     );
     Some(Pending {
+        resumes: resumes(&folder, &found.root),
         root: found.root.to_string_lossy().into_owned(),
     })
 }
@@ -189,45 +197,28 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
     if journal.next() == Next::Move {
         let session = scv1_export_session(&app, &scv1).await;
         let restored = restore_native_selection(&app, &native);
-        let session = match session {
-            Ok(session) => session,
-            Err(problem) => {
-                // Whatever of scv1 the session got as far as starting goes down again.
-                let stopping = scv1.clone();
-                let _ = tauri::async_runtime::spawn_blocking(move || stop_scv1(&stopping)).await;
-                return Err(problem);
-            }
-        };
-        restored?;
         let handle = app.clone();
         let source = scv1.clone();
-        let moved = tauri::async_runtime::spawn_blocking(move || {
-            move_into_native(&handle, &source, session)
-        })
-        .await
-        .map_err(|error| {
-            Problem::with("OpenBot couldn't do that. Try again.", error.to_string())
-        })?;
-        return match moved {
-            Ok(moved) => {
-                // `moved()` recorded Moved before anything was removed; `remove()` ran after.
-                let mut journal = Journal::for_source(&folder, &scv1);
-                journal.left_behind = moved.left_behind.clone();
-                journal
-                    .record(&folder, Step::Removed)
-                    .map_err(journal_problem)?;
-                Ok(Done {
-                    notes: moved.notes,
-                    left_behind: moved.left_behind,
-                    removed_bytes: moved.removed_bytes,
-                })
-            }
-            Err(problem) => {
-                // Nothing of scv1 was removed: take down only what the session started.
-                stop_scv1(&scv1);
-                Err(problem)
-            }
-        };
+        let moved = move_from_session(
+            &scv1,
+            &folder,
+            session,
+            restored,
+            stop_scv1,
+            move |session| move_into_native(&handle, &source, session),
+        )
+        .await?;
+        // `moved()` recorded Moved before anything was removed; `remove()` ran after.
+        let mut journal = Journal::for_source(&folder, &scv1);
+        journal.left_behind = moved.left_behind.clone();
+        journal
+            .record(&folder, Step::Removed)
+            .map_err(journal_problem)?;
+        return Ok(Done {
+            notes: moved.notes,
+            left_behind: moved.left_behind,
+            removed_bytes: moved.removed_bytes,
+        });
     }
     // Moved, and the removal was cut short: remove what is left.
     let left = tauri::async_runtime::spawn_blocking(move || remove_scv1(&scv1))
@@ -244,6 +235,47 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
         left_behind: left,
         removed_bytes: None,
     })
+}
+
+/**
+The move from what `scv1_export_session` opened (`session`), once native's selection is restored
+(`restored`). Every way it fails takes down what the session started (`stop`, off the async worker),
+and so leaves nothing of scv1 running untracked. A failure before the journal in `folder` records
+Moved offers Start fresh: nothing of scv1 was moved or removed.
+*/
+async fn move_from_session<S: Send + 'static, T: Send + 'static>(
+    scv1: &Path,
+    folder: &Path,
+    session: Result<S, Problem>,
+    restored: Result<(), Problem>,
+    stop: impl Fn(&Path) + Send + Sync + Clone + 'static,
+    move_now: impl FnOnce(S) -> Result<T, Problem> + Send + 'static,
+) -> Result<T, Problem> {
+    let ended = async {
+        let session = session?;
+        restored?;
+        tauri::async_runtime::spawn_blocking(move || move_now(session))
+            .await
+            .map_err(|error| {
+                log::warn!("[scv1 move] the move stopped unexpectedly: {error}");
+                Problem::with("OpenBot couldn't do that. Try again.", error.to_string())
+            })?
+    }
+    .await;
+    let Err(mut problem) = ended else {
+        return ended;
+    };
+    // Whatever of scv1 the session got as far as starting goes down again; nothing is removed.
+    let stopping = scv1.to_path_buf();
+    if let Err(error) = tauri::async_runtime::spawn_blocking(move || stop(&stopping)).await {
+        log::warn!(
+            "[scv1 move] stopping the earlier OpenBot after a failed move didn't finish: {error}"
+        );
+    }
+    if !Journal::for_source(folder, scv1).has(Step::Moved) {
+        problem.kind = Some(START_FRESH_KIND);
+    }
+    Err(problem)
 }
 
 /// scv1 running for the export: its engine and the server's address.
@@ -282,7 +314,7 @@ pub(crate) async fn scv1_export_session(
              move it yet. Nothing was deleted.",
             problem.detail.unwrap_or(problem.said),
         );
-        problem.kind = Some(ENGINE_KIND);
+        problem.kind = Some(START_FRESH_KIND);
         problem
     };
     crate::wake_installation_engine(app, saved)
@@ -520,5 +552,134 @@ fn stop_scv1(root: &Path) {
     );
     for line in left {
         log::warn!("[scv1 move] after a failed move: {line}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    /// Each time scv1 was stopped: whether it ran off the thread that awaits the move.
+    #[derive(Clone, Default)]
+    struct Stops(Arc<Mutex<Vec<bool>>>);
+
+    impl Stops {
+        fn stopper(&self, caller: std::thread::ThreadId) -> impl Fn(&Path) + Send + Sync + Clone {
+            let stops = self.0.clone();
+            move |_: &Path| {
+                stops
+                    .lock()
+                    .unwrap()
+                    .push(std::thread::current().id() != caller)
+            }
+        }
+
+        fn seen(&self) -> Vec<bool> {
+            self.0.lock().unwrap().clone()
+        }
+    }
+
+    /**
+    Every way the move can end after `scv1_export_session` ran, on a real journal folder and the
+    real async runtime the command runs on: each failure before anything moved stops what the
+    session started, off the async worker, and offers Start fresh. A success stops nothing, and a
+    failure after the journal recorded Moved offers no Start fresh.
+    */
+    #[test]
+    fn a_failed_move_stops_scv1_and_offers_start_fresh_until_it_moved() {
+        let base = std::env::temp_dir().join(format!("scv1-move-end-{}", uuid::Uuid::new_v4()));
+        let scv1 = base.join("OpenBot");
+        let folder = base.join("Migration");
+        std::fs::create_dir_all(&scv1).unwrap();
+        let caller = std::thread::current().id();
+        fn refused() -> Problem {
+            Problem::refusal("The earlier OpenBot has no local Platform to move from.")
+        }
+        type Ending = Result<u8, Problem>;
+        let run = |session: Result<(), Problem>,
+                   restored: Result<(), Problem>,
+                   move_now: fn(()) -> Ending| {
+            let stops = Stops::default();
+            let ended = tauri::async_runtime::block_on(move_from_session(
+                &scv1,
+                &folder,
+                session,
+                restored,
+                stops.stopper(caller),
+                move_now,
+            ));
+            (ended, stops.seen())
+        };
+        let mut seen = Vec::new();
+        for (name, session, restored, move_now) in [
+            (
+                "the session failed",
+                Err(refused()),
+                Ok(()),
+                (|()| Ok(1)) as fn(()) -> Ending,
+            ),
+            (
+                "restoring native's selection failed",
+                Ok(()),
+                Err(Problem::refusal("OpenBot could not save its settings.")),
+                |()| Ok(1),
+            ),
+            ("the move failed", Ok(()), Ok(()), |()| Err(refused())),
+            ("the move panicked", Ok(()), Ok(()), |()| {
+                panic!("the move panicked")
+            }),
+        ] {
+            let (ended, stops) = run(session, restored, move_now);
+            let kind = ended.as_ref().err().and_then(|problem| problem.kind);
+            println!(
+                "{name}: ended {:?}, kind {kind:?}, stops (off the caller) {stops:?}",
+                ended.is_ok()
+            );
+            seen.push((name, ended.is_err(), kind, stops));
+        }
+        let (ended, stops) = run(Ok(()), Ok(()), |()| Ok(7));
+        println!("the move succeeded: ended {ended:?}, stops {stops:?}");
+
+        // Nothing on record yet: a relaunch doesn't resume a move that never began.
+        let resumed_before = resumes(&folder, &scv1);
+        // Moved is on record: a failure now offers no Start fresh.
+        Journal::for_source(&folder, &scv1)
+            .record(&folder, Step::Moved)
+            .unwrap();
+        let (after, _) = run(Ok(()), Ok(()), |()| Err(refused()));
+        let after_kind = after.as_ref().err().and_then(|problem| problem.kind);
+        println!("failed after Moved: kind {after_kind:?}");
+        let resumed_after = resumes(&folder, &scv1);
+        let _ = std::fs::remove_dir_all(&base);
+        assert!(
+            !resumed_before,
+            "a move with nothing on record is not resumed"
+        );
+        assert!(
+            resumed_after,
+            "a move with a step on record is resumed at the next launch"
+        );
+
+        for (name, failed, kind, stops) in seen {
+            assert!(failed, "{name}");
+            assert_eq!(
+                kind,
+                Some(START_FRESH_KIND),
+                "{name}: Start fresh is offered"
+            );
+            assert_eq!(
+                stops,
+                vec![true],
+                "{name}: scv1 stopped once, off the async worker"
+            );
+        }
+        assert_eq!(ended.unwrap(), 7);
+        assert!(stops.is_empty(), "a move that succeeded stops nothing");
+        assert!(after.is_err());
+        assert_eq!(
+            after_kind, None,
+            "nothing to start fresh from once it moved"
+        );
     }
 }
