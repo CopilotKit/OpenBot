@@ -1281,6 +1281,10 @@ fn an_offline_start_passes_over_a_damaged_part_to_a_good_one() {
 #[cfg(unix)]
 type Served = std::sync::Arc<std::sync::Mutex<BTreeMap<String, Vec<u8>>>>;
 
+/// Served for a path: the source accepts the request and answers nothing for 60 s.
+#[cfg(unix)]
+const STALL: &[u8] = b"STALL";
+
 /// A loopback HTTPS parts source, trusted only through its own root (a policy's `proof_root_ca`,
 /// as a proof build's). Returns (origin, root PEM, what it serves).
 #[cfg(unix)]
@@ -1404,6 +1408,12 @@ fn https_parts_source(tls: &Path) -> (String, String, Served) {
                     .unwrap_or_default()
                     .to_owned();
                 let response = responses.lock().unwrap().get(&path).cloned();
+                // A source that accepts the request and answers nothing for a minute.
+                if response.as_deref() == Some(STALL) {
+                    // exact-wait: the stalled source a test asks for
+                    std::thread::sleep(Duration::from_secs(60));
+                    return;
+                }
                 let response = response.unwrap_or_else(|| {
                     b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                         .to_vec()
@@ -1684,9 +1694,41 @@ fn start_waits_for_the_update_check_fetching_a_newer_part() {
         std::thread::sleep(Duration::from_millis(10));
     }
     // Start picks its runtime while the download runs.
-    let start =
-        std::thread::spawn(move || open().cached(&VERIFY).map(|part| part.map(|p| p.sequence)));
+    let start = std::thread::spawn({
+        let open = open.clone();
+        move || open().cached(&VERIFY).map(|part| part.map(|p| p.sequence))
+    });
     std::thread::sleep(Duration::from_millis(500));
+    // Start is waiting for the download, not done before it.
+    assert!(
+        !start.is_finished(),
+        "Start picked its runtime without waiting for the update check's download"
+    );
+    // A second update check (the schedule's) has nothing to add while the first downloads: it
+    // returns at once instead of waiting for it.
+    let second = std::thread::spawn({
+        let open = open.clone();
+        move || {
+            open()
+                .refresh(&VERIFY, &())
+                .map(|ready| ready.map(|part| part.sequence))
+        }
+    });
+    let began = Instant::now();
+    while !second.is_finished() && began.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let waited = began.elapsed();
+    println!("second update check returned after {waited:?}");
+    assert!(
+        second.is_finished(),
+        "a second update check waited for the first one's download"
+    );
+    assert_eq!(second.join().unwrap().unwrap(), None);
+    assert!(
+        !start.is_finished(),
+        "Start stopped waiting for the download"
+    );
     release.store(true, SeqCst);
     let picked = start.join().unwrap();
     let refreshed = check.join().unwrap();
@@ -1702,6 +1744,60 @@ fn start_waits_for_the_update_check_fetching_a_newer_part() {
         "Start ran on the older runtime while the update check was fetching runtime 3"
     );
     let _ = remove_tree(&tls);
+}
+
+/// An update check whose source does not answer (slow or offline network at launch) has found
+/// nothing newer, so Start does not wait for it: it runs at once on the ready part.
+#[test]
+#[cfg(unix)]
+fn start_does_not_wait_for_an_update_check_whose_source_does_not_answer() {
+    let key = key();
+    let public = base64::engine::general_purpose::STANDARD.encode(key.public_key());
+    let tls = private_temp("start-no-wait-tls");
+    let (origin, root, served) = https_parts_source(&tls);
+    let policy = PartsPolicy::parse(
+        &example_with(|p| {
+            p["keys"] = json!([public]);
+            p["origins"] = json!([ORIGIN, origin]);
+            p["descriptors"] = json!({
+                "runtime": format!("{origin}/runtime/descriptor.json"),
+                "guest": format!("{origin}/guest/descriptor.json"),
+            });
+            p["proof_root_ca"] = root.into();
+        }),
+        MAC,
+    )
+    .unwrap();
+    let fixture = Fixture::with("start-no-wait", PartKind::Runtime, key, policy);
+    let (two, two_manifest) = fixture.version("two");
+    let running = fixture.install(2, &two, &two_manifest).unwrap();
+    fixture.store.switch(&running).unwrap();
+    served
+        .lock()
+        .unwrap()
+        .insert("/runtime/descriptor.json".into(), STALL.to_vec());
+    let open = {
+        let (parts, policy) = (fixture.base.join("parts"), fixture.policy.clone());
+        move || {
+            PartStore::open(&parts, PartKind::Runtime, &policy, policy.client().unwrap()).unwrap()
+        }
+    };
+    // The launch's update check, waiting on a source that does not answer. Not joined: it ends
+    // when the source or the client gives up.
+    let _check = std::thread::spawn({
+        let open = open.clone();
+        move || open().refresh(&VERIFY, &())
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    let began = Instant::now();
+    let picked = open().cached(&VERIFY).unwrap().map(|part| part.sequence);
+    let waited = began.elapsed();
+    println!("Start picked {picked:?} after {waited:?}");
+    assert_eq!(picked, Some(2));
+    assert!(
+        waited < Duration::from_secs(5),
+        "Start waited {waited:?} for an update check that had found nothing to fetch"
+    );
 }
 
 /// When the source is reachable but its descriptor cannot be used (it needs a newer Desktop, or
