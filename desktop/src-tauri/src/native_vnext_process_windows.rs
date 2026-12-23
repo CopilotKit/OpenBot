@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 
 use windows::core::{BOOL, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
-    LocalFree, SetHandleInformation, ERROR_ALREADY_EXISTS, ERROR_INSUFFICIENT_BUFFER, GENERIC_READ,
+    LocalFree, SetHandleInformation, ERROR_ALREADY_EXISTS, ERROR_INSUFFICIENT_BUFFER, GENERIC_ALL,
+    GENERIC_READ,
     GENERIC_WRITE, HANDLE, HANDLE_FLAG_INHERIT, HLOCAL, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows::Win32::NetworkManagement::IpHelper::{
@@ -27,8 +28,10 @@ use windows::Win32::Security::Authorization::{
     SDDL_REVISION_1, SE_FILE_OBJECT,
 };
 use windows::Win32::Security::{
-    CreateRestrictedToken, CreateWellKnownSid, EqualSid, GetAce, GetSecurityDescriptorControl,
-    GetTokenInformation, IsWellKnownSid, SetTokenInformation, TokenOwner, TokenUser,
+    AddAccessAllowedAceEx, AddAce, CreateRestrictedToken, CreateWellKnownSid, EqualSid, GetAce,
+    GetLengthSid, GetSecurityDescriptorControl, GetTokenInformation, InitializeAcl,
+    IsWellKnownSid, SetTokenInformation, TokenDefaultDacl, TokenOwner, TokenUser, ACE_FLAGS,
+    ACL_REVISION, TOKEN_DEFAULT_DACL,
     WinBuiltinAdministratorsSid, WinBuiltinPowerUsersSid, WinLocalSystemSid, ACCESS_ALLOWED_ACE,
     ACE_HEADER, ACL, DACL_SECURITY_INFORMATION, DISABLE_MAX_PRIVILEGE, OWNER_SECURITY_INFORMATION,
     PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, SECURITY_MAX_SID_SIZE, SE_DACL_PROTECTED,
@@ -816,7 +819,74 @@ fn restricted_token() -> io::Result<OwnedHandle> {
         )
     }
     .map_err(io::Error::other)?;
+    // SAFETY as above: `user` holds the TOKEN_USER the owner's SID points into.
+    add_user_to_default_dacl(handle(&restricted), owner.Owner)?;
     Ok(restricted)
+}
+
+/**
+Grant the user full access in `token`'s default DACL, as PostgreSQL's own `AddUserToTokenDacl`
+(`src/common/win32security.c`) does before pg_ctl starts the server. An elevated token's default
+DACL names Administrators and SYSTEM, not the user; with Administrators deny-only, the process could
+not open the objects it creates itself, and PostgreSQL started from an elevated Desktop hung before
+its first log line, with no child processes.
+*/
+fn add_user_to_default_dacl(token: HANDLE, user: PSID) -> io::Result<()> {
+    let mut length = 0;
+    let _ = unsafe { GetTokenInformation(token, TokenDefaultDacl, None, 0, &mut length) };
+    if (length as usize) < size_of::<TOKEN_DEFAULT_DACL>() {
+        return Err(io::Error::last_os_error());
+    }
+    let mut held = vec![0usize; (length as usize).div_ceil(size_of::<usize>())];
+    unsafe {
+        GetTokenInformation(
+            token,
+            TokenDefaultDacl,
+            Some(held.as_mut_ptr().cast()),
+            length,
+            &mut length,
+        )
+    }
+    .map_err(io::Error::other)?;
+    // The successful call initialized a TOKEN_DEFAULT_DACL whose ACL lives in `held`.
+    let old = unsafe { (*held.as_ptr().cast::<TOKEN_DEFAULT_DACL>()).DefaultDacl };
+    let count = if old.is_null() {
+        0
+    } else {
+        u32::from(unsafe { (*old).AceCount })
+    };
+    let mut first: *mut c_void = std::ptr::null_mut();
+    let mut aces = 0usize;
+    for index in 0..count {
+        let mut raw: *mut c_void = std::ptr::null_mut();
+        unsafe { GetAce(old, index, &mut raw) }.map_err(io::Error::other)?;
+        if index == 0 {
+            first = raw;
+        }
+        aces += usize::from(unsafe { &*raw.cast::<ACE_HEADER>() }.AceSize);
+    }
+    let added = size_of::<ACCESS_ALLOWED_ACE>() - size_of::<u32>()
+        + unsafe { GetLengthSid(user) } as usize;
+    let size = (size_of::<ACL>() + aces + added).next_multiple_of(size_of::<u32>());
+    let mut acl = vec![0usize; size.div_ceil(size_of::<usize>())];
+    let new = acl.as_mut_ptr().cast::<ACL>();
+    unsafe { InitializeAcl(new, size as u32, ACL_REVISION) }.map_err(io::Error::other)?;
+    if count > 0 {
+        // The old ACEs lie together after the ACL header: copied as one list.
+        unsafe { AddAce(new, ACL_REVISION, 0, first, aces as u32) }.map_err(io::Error::other)?;
+    }
+    unsafe { AddAccessAllowedAceEx(new, ACL_REVISION, ACE_FLAGS(0), GENERIC_ALL.0, user) }
+        .map_err(io::Error::other)?;
+    let dacl = TOKEN_DEFAULT_DACL { DefaultDacl: new };
+    unsafe {
+        SetTokenInformation(
+            token,
+            TokenDefaultDacl,
+            (&dacl as *const TOKEN_DEFAULT_DACL).cast(),
+            size_of::<TOKEN_DEFAULT_DACL>() as u32,
+        )
+    }
+    .map_err(io::Error::other)
 }
 
 fn well_known_sid(kind: WELL_KNOWN_SID_TYPE) -> io::Result<Vec<usize>> {
