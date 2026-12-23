@@ -781,6 +781,7 @@ impl Intelligence {
         root: &Path,
         connection: Connection,
         front: Arc<NativeOwnedFront>,
+        usage: crate::native_openbot::UsageEnvironment,
     ) -> Result<(), Problem> {
         let report = self.report()?;
         let stack = report
@@ -811,6 +812,7 @@ impl Intelligence {
                 port: self.openbot_port,
                 token: self.learning_token.as_deref().map(String::as_str),
             },
+            usage,
         )?);
         Ok(())
     }
