@@ -880,7 +880,12 @@ its own deployment's `.env` and owns their values: `OPENBOT_MODEL_OAUTH_FILE`,
 start when they are set without it. It hands the server `OPENBOT_DESKTOP_HOST_TOKEN` too, minted on every
 Start and never written to `.env`: its folder worker answers the server with it, and without it the
 server has no desktop host, so Settings → Computer says folders need OpenBot Desktop (see
-[Folders on this computer](personal-edition.md#folders-on-this-computer)). When a model provider is connected by OAuth rather than by key, the
+[Folders on this computer](personal-edition.md#folders-on-this-computer)). It also hands the server
+`OPENBOT_HOST_OS` on every Start, never from `.env`: the computer's system (`windows`, `macos` or
+`linux`). On Windows the server's container sees the sign-in files through WSL2, which shows every
+file as readable by anyone, so there the server does not refuse a sign-in file for its mode; the
+desktop keeps those files and their folder readable by the person alone with a Windows ACL instead.
+When a model provider is connected by OAuth rather than by key, the
 desktop also points `OPENAI_BASE_URL` at OpenBot's own loopback route and sets `OPENAI_API_KEY` to a
 local proxy credential rather than a provider key, so those two do not mean what the table above says
 in that mode. A server you configure yourself is unaffected by all of this.

@@ -1848,6 +1848,15 @@ pub fn make_sign_in_folder(root: &Path) -> Result<PathBuf, crate::problem::Probl
             )
         })?;
     }
+    // The ChatGPT plan's folder, private on Windows, for what the server writes in it too.
+    if let Some(made) = chatgpt.parent() {
+        crate::env::protect_private_folder(made).map_err(|error| {
+            crate::problem::Problem::with(
+                "OpenBot couldn't prepare its sign-in folder. Try again.",
+                format!("{}: {error}", made.display()),
+            )
+        })?;
+    }
     Ok(folder)
 }
 

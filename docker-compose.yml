@@ -363,6 +363,12 @@ services:
       # the plan through its model gateway for every Bot and renews the token in place, holding the
       # store's own lock file while it does.
       OPENBOT_CHATGPT_AUTH_DIR: /openbot-chatgpt
+      # The computer these mounted files are on (`windows`, `macos` or `linux`), which OpenBot
+      # Desktop hands Compose in its own environment at every Start and Restart, never from `.env`.
+      # A Windows computer's files show as 0777 through WSL2, so the server skips its owner-only
+      # mode test on the sign-in files there; Desktop protects them with an owner-only ACL instead.
+      # Unset (started by hand): the test holds.
+      OPENBOT_HOST_OS: ${OPENBOT_HOST_OS:-}
       # The secret local Intelligence's Learning agent sends when it asks the person's Claude or
       # ChatGPT plan for a step (the server). OpenBot Desktop mints it
       # once per installation and gives it to this service and that agent alone.

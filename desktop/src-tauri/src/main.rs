@@ -8014,8 +8014,15 @@ fn compose_environment<R: tauri::Runtime>(
     secrets.extend(desktop_telemetry::runtime_env(app));
     // After the credential store has been written, so the token never is. See where Start mints it.
     secrets.insert("OPENBOT_DESKTOP_HOST_TOKEN".into(), host_token.to_owned());
+    // The computer the server's bind-mounted files are on, from this build and never from `.env`.
+    // On Windows the mount shows every file as 0777, so the server skips its owner-only mode test
+    // there; `env::write_private_file` protects those files with an owner-only ACL instead.
+    secrets.insert(HOST_OS_SETTING.into(), std::env::consts::OS.into());
     secrets
 }
+
+/// What tells the server which computer its mounted files are on (`compose_environment`).
+const HOST_OS_SETTING: &str = "OPENBOT_HOST_OS";
 
 /// What Restart says when it cannot make the server again with the settings it has now.
 const RESTART_NEEDS_START: &str =
@@ -20205,6 +20212,34 @@ mod tests {
     /// the server its environment as Compose does (`tests/fixtures/engine.rs`, `server-env`). The
     /// session then holds the deployment, as one the window took over after a crash is held:
     /// nothing of Start's run is in memory.
+    /// The server's owner-only test on its mounted sign-in files is relaxed only on a Windows host
+    /// (OpenBot issue 4383), so which host it is comes from this build, never from `.env`.
+    #[test]
+    fn compose_is_told_the_host_from_this_build_and_never_from_env() {
+        let app = tauri::test::mock_builder()
+            .manage(Shell::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let forged = if std::env::consts::OS == "windows" {
+            "linux"
+        } else {
+            "windows"
+        };
+        let settings =
+            std::collections::BTreeMap::from([(HOST_OS_SETTING.to_string(), forged.to_string())]);
+        let secrets = compose_environment(
+            app.handle(),
+            stack::Secrets::new(),
+            &settings,
+            &openbot_env::Ports::default(),
+            "synthetic-host-token",
+        );
+        assert_eq!(
+            secrets.get(HOST_OS_SETTING).map(String::as_str),
+            Some(std::env::consts::OS)
+        );
+    }
+
     fn started_installation(
         label: &str,
         host_token: Option<&str>,

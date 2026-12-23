@@ -1621,6 +1621,7 @@ pub fn write_plan_store(dir: &Path, credential: &ModelCredential) -> std::io::Re
     let path = dir.join(CHATGPT_STORE_FILE);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
+        protect_private_folder(parent)?;
     }
     write_private_file(&path, format!("{store}\n").as_bytes())
 }
@@ -1642,6 +1643,10 @@ pub(crate) fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<(
             options.mode(0o600);
         }
         let mut file = options.open(&temporary)?;
+        // Windows has no mode to set: an owner-only ACL instead, before a byte is written. The
+        // rename keeps it.
+        #[cfg(windows)]
+        owner_only_acl::protect(&temporary, false)?;
         file.write_all(bytes)?;
         file.sync_all()?;
         std::fs::rename(&temporary, path)?;
@@ -1653,6 +1658,147 @@ pub(crate) fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<(
         let _ = std::fs::remove_file(temporary);
     }
     result
+}
+
+/**
+Make the folder of the ChatGPT plan's record private to the person, on Windows: the folder and
+everything later made in it. A no-op elsewhere, where `write_private_file`'s mode does it.
+
+The server renews the record in place from its container, writing a new file and its lock beside
+it (openbot-backend `this-computer-chatgpt.ts`). Through WSL2 those files take the folder's
+inherited ACL, not one of their own, so the folder carries the owner-only ACL for them. The
+server reads them with no mode test on Windows (`OPENBOT_HOST_OS`, `compose_environment`), as
+WSL shows every file there as 0777: this ACL is what keeps other accounts on the PC out, also
+where the installation folder is outside the person's profile (`R:\OpenBot`, OpenBot issue 4383).
+*/
+pub(crate) fn protect_private_folder(dir: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    return owner_only_acl::protect(dir, true);
+    #[cfg(not(windows))]
+    {
+        let _ = dir;
+        Ok(())
+    }
+}
+
+/**
+The DACL a private file or folder gets on Windows, in SDDL: protected (`P`, so nothing is inherited
+from the folder above), full control (`FA`) for the person signed in, by their SID, and for SYSTEM
+(`SY`), and nobody else, not even Administrators. `inherit` passes both entries on to every file
+and folder later made inside (`OICI`).
+*/
+#[cfg(any(windows, test))]
+pub(crate) fn owner_only_sddl(user_sid: &str, inherit: bool) -> String {
+    let flags = if inherit { "OICI" } else { "" };
+    format!("D:P(A;{flags};FA;;;{user_sid})(A;{flags};FA;;;SY)")
+}
+
+/// Setting `owner_only_sddl`'s ACL on a path, as the person this app runs as.
+#[cfg(windows)]
+pub(crate) mod owner_only_acl {
+    use std::path::Path;
+
+    use windows::core::{BOOL, HSTRING, PWSTR};
+    use windows::Win32::Foundation::{CloseHandle, LocalFree, ERROR_SUCCESS, HANDLE, HLOCAL};
+    use windows::Win32::Security::Authorization::{
+        ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+        SetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT,
+    };
+    use windows::Win32::Security::{
+        GetSecurityDescriptorDacl, GetTokenInformation, TokenUser, ACL, DACL_SECURITY_INFORMATION,
+        PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, TOKEN_QUERY, TOKEN_USER,
+    };
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    fn io(error: windows::core::Error) -> std::io::Error {
+        std::io::Error::other(error)
+    }
+
+    /// The SID of the person this process runs as, as text (`S-1-5-21-…`).
+    pub(crate) fn current_user_sid() -> std::io::Result<String> {
+        let mut token = HANDLE::default();
+        // SAFETY: the pseudo-handle of this process, and a handle written by the call.
+        unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }.map_err(io)?;
+        let sid = (|| {
+            let mut needed = 0u32;
+            // SAFETY: a size query; it fails with the size needed, which is all it is asked for.
+            let _ = unsafe { GetTokenInformation(token, TokenUser, None, 0, &mut needed) };
+            // u64s, so the TOKEN_USER read from it is aligned.
+            let mut buffer = vec![0u64; (needed as usize).div_ceil(8).max(1)];
+            // SAFETY: `buffer` holds `needed` bytes.
+            unsafe {
+                GetTokenInformation(
+                    token,
+                    TokenUser,
+                    Some(buffer.as_mut_ptr().cast()),
+                    needed,
+                    &mut needed,
+                )
+            }
+            .map_err(io)?;
+            // SAFETY: the call filled `buffer` with a TOKEN_USER, whose SID points inside it.
+            let user = unsafe { &*buffer.as_ptr().cast::<TOKEN_USER>() };
+            let mut text = PWSTR::null();
+            // SAFETY: a valid SID; `text` is allocated by the call and freed below.
+            unsafe { ConvertSidToStringSidW(user.User.Sid, &mut text) }.map_err(io)?;
+            // SAFETY: the NUL-terminated string the call made.
+            let sid = unsafe { text.to_string() };
+            // SAFETY: allocated by ConvertSidToStringSidW with LocalAlloc.
+            unsafe { LocalFree(Some(HLOCAL(text.0.cast()))) };
+            sid.map_err(std::io::Error::other)
+        })();
+        // SAFETY: the token opened above.
+        let _ = unsafe { CloseHandle(token) };
+        sid
+    }
+
+    /// Replace the DACL of `path` with `owner_only_sddl`'s, inheriting nothing from above it.
+    pub(crate) fn protect(path: &Path, inherit: bool) -> std::io::Result<()> {
+        let sddl = HSTRING::from(super::owner_only_sddl(&current_user_sid()?, inherit));
+        let mut descriptor = PSECURITY_DESCRIPTOR::default();
+        // SAFETY: a valid SDDL string; `descriptor` is allocated by the call and freed below.
+        unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                &sddl,
+                SDDL_REVISION_1,
+                &mut descriptor,
+                None,
+            )
+        }
+        .map_err(io)?;
+        let result = (|| {
+            let mut present = BOOL::default();
+            let mut defaulted = BOOL::default();
+            let mut dacl: *mut ACL = std::ptr::null_mut();
+            // SAFETY: the descriptor made above; `dacl` points inside it.
+            unsafe {
+                GetSecurityDescriptorDacl(descriptor, &mut present, &mut dacl, &mut defaulted)
+            }
+            .map_err(io)?;
+            if !present.as_bool() || dacl.is_null() {
+                return Err(std::io::Error::other("the owner-only ACL has no DACL"));
+            }
+            // SAFETY: a valid path and DACL; the call copies the DACL.
+            let status = unsafe {
+                SetNamedSecurityInfoW(
+                    &HSTRING::from(path.as_os_str()),
+                    SE_FILE_OBJECT,
+                    DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                    None,
+                    None,
+                    Some(dacl),
+                    None,
+                )
+            };
+            if status != ERROR_SUCCESS {
+                return Err(std::io::Error::from_raw_os_error(status.0 as i32));
+            }
+            Ok(())
+        })();
+        // SAFETY: allocated by ConvertStringSecurityDescriptorToSecurityDescriptorW with LocalAlloc.
+        unsafe { LocalFree(Some(HLOCAL(descriptor.0))) };
+        result
+    }
 }
 
 /// A saved ChatGPT sign-in this version can use: a Sign in with ChatGPT credential record
@@ -1791,6 +1937,110 @@ pub fn write(
 mod tests {
     use super::*;
     use crate::test_support::temp_root;
+
+    /// The ACL a sign-in file gets on Windows: nothing inherited, the person and SYSTEM alone.
+    #[test]
+    fn a_private_file_on_windows_is_the_person_and_system_alone() {
+        let sid = "S-1-5-21-1004336348-1177238915-682003330-1001";
+        assert_eq!(
+            owner_only_sddl(sid, false),
+            "D:P(A;;FA;;;S-1-5-21-1004336348-1177238915-682003330-1001)(A;;FA;;;SY)"
+        );
+        // A folder passes both on to what is made in it, the server's renewals included.
+        assert_eq!(
+            owner_only_sddl(sid, true),
+            "D:P(A;OICI;FA;;;S-1-5-21-1004336348-1177238915-682003330-1001)(A;OICI;FA;;;SY)"
+        );
+    }
+
+    /// What Windows itself says the plan's record and a file the server later makes beside it
+    /// allow (OpenBot issue 4383): protected, the person and SYSTEM, nobody else.
+    #[cfg(windows)]
+    #[test]
+    fn windows_keeps_the_plans_record_and_its_folder_to_the_person() {
+        use windows::core::{HSTRING, PWSTR};
+        use windows::Win32::Foundation::{LocalFree, ERROR_SUCCESS, HLOCAL};
+        use windows::Win32::Security::Authorization::{
+            ConvertSecurityDescriptorToStringSecurityDescriptorW, GetNamedSecurityInfoW,
+            SDDL_REVISION_1, SE_FILE_OBJECT,
+        };
+        use windows::Win32::Security::{DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR};
+
+        fn dacl(path: &Path) -> String {
+            let mut descriptor = PSECURITY_DESCRIPTOR::default();
+            let status = unsafe {
+                GetNamedSecurityInfoW(
+                    &HSTRING::from(path.as_os_str()),
+                    SE_FILE_OBJECT,
+                    DACL_SECURITY_INFORMATION,
+                    None,
+                    None,
+                    None,
+                    None,
+                    &mut descriptor,
+                )
+            };
+            assert_eq!(status, ERROR_SUCCESS);
+            let mut text = PWSTR::null();
+            unsafe {
+                ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                    descriptor,
+                    SDDL_REVISION_1,
+                    DACL_SECURITY_INFORMATION,
+                    &mut text,
+                    None,
+                )
+            }
+            .unwrap();
+            let sddl = unsafe { text.to_string() }.unwrap();
+            unsafe {
+                LocalFree(Some(HLOCAL(text.0.cast())));
+                LocalFree(Some(HLOCAL(descriptor.0)));
+            }
+            sddl
+        }
+
+        let sid = owner_only_acl::current_user_sid().unwrap();
+        let root = temp_root("owner-only-acl");
+        write_plan_store(
+            &root,
+            &ModelCredential::ChatGptPlan {
+                store: "{\"client_id\":\"c\"}".into(),
+            },
+        )
+        .unwrap();
+        // Who each entry lets in, and how: full control for the person and SYSTEM, nobody else.
+        let entries = |sddl: &str| -> Vec<(String, String, String)> {
+            sddl.split('(')
+                .skip(1)
+                .map(|ace| {
+                    let fields: Vec<&str> = ace.trim_end_matches(')').split(';').collect();
+                    (fields[0].into(), fields[2].into(), fields[5].into())
+                })
+                .collect()
+        };
+        let alone = |sddl: &str| {
+            let mut who: Vec<_> = entries(sddl)
+                .into_iter()
+                .map(|(kind, rights, trustee)| {
+                    assert_eq!((kind.as_str(), rights.as_str()), ("A", "FA"), "{sddl}");
+                    trustee
+                })
+                .collect();
+            who.sort();
+            let mut want = vec![sid.clone(), "SY".to_string()];
+            want.sort();
+            assert_eq!(who, want, "{sddl}");
+        };
+        let record = root.join(CHATGPT_STORE_FILE);
+        let sddl = dacl(&record);
+        assert!(sddl.starts_with("D:P"), "nothing inherited: {sddl}");
+        alone(&sddl);
+        // A renewal the server writes beside it inherits the folder's entries and nothing else.
+        let renewal = record.parent().unwrap().join("renewal.tmp");
+        std::fs::write(&renewal, "{}").unwrap();
+        alone(&dacl(&renewal));
+    }
 
     fn intelligence() -> Intelligence {
         Intelligence {
