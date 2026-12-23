@@ -229,6 +229,25 @@ describe("an agent with an address and an interval of its own", () => {
   });
 });
 
+describe("that an agent can report usage", () => {
+  test("goes with every check-in, on any license, beside a body that says nothing of it, and a service that doesn't know it takes the check-in", async () => {
+    for (const says of [TRIAL, TEST_TRIAL, RELEASE, null]) {
+      const { management, logs } = await running(() => says);
+      const [before, refused] = [fleet.headers.length, fleet.refused.length];
+      await management.tick();
+      await management.tick();
+      // The fake reads the body as strictly as the service does, and nothing in it knows the header.
+      expect(
+        fleet.headers
+          .slice(before)
+          .map((sent) => sent["openbot-reports-usage"]),
+      ).toEqual(["1", "1"]);
+      expect(fleet.refused.length).toBe(refused);
+      expect(logs.filter((line) => /failed|refused/.test(line))).toEqual([]);
+    }
+  });
+});
+
 describe("an agent with an enrollment address of its own", () => {
   async function enrolling(release: object | null) {
     const pair = await generateKeyPair("RS256");
