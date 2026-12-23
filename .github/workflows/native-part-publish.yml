@@ -43,6 +43,12 @@ name: Native part publish
 # The Windows Authenticode certificate stays in windows-signing, on a job that only signs files and
 # never holds the parts key. Each target's approved input (run, artifact, stage spec pin, and the
 # workflow and branch that built it) is committed in desktop/native-runtime-inputs.json.
+#
+# main only, three times over: GitHub makes an environment that does not exist yet with no rules, and
+# a branch copy of this file can drop any check written in it. So every job that names an environment
+# refuses another ref in its job-level `if` and again in its first step ("Refuse any ref but main"),
+# and the environments themselves must allow the main branch only, with required reviewers and no
+# admins held to the same rules. Never store the parts key or the AWS role as a repository secret.
 on:
   workflow_dispatch:
     inputs:
@@ -191,7 +197,9 @@ jobs:
   runtime-mac:
     name: Build, sign and notarize the runtime
     needs: check
-    if: inputs.part == 'runtime' && inputs.mode == 'publish' && inputs.host_target == 'aarch64-apple-darwin'
+    if: >-
+      inputs.part == 'runtime' && inputs.mode == 'publish' && inputs.host_target == 'aarch64-apple-darwin' &&
+      github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
     environment: macos-signing
     # The runtime's binaries load on macOS 15.0, the native app's minimum, call no system API newer
     # than it, and none comes from Homebrew; build-native-runtime.rb refuses an input that breaks
@@ -202,6 +210,12 @@ jobs:
       contents: read
       actions: read # the approved native input artifact
     steps:
+      - name: Refuse any ref but main
+        run: |
+          if [[ "${GITHUB_REF:-}" != refs/heads/main ]]; then
+            echo "::error::This job holds release keys and runs from refs/heads/main only, not '${GITHUB_REF:-}'" >&2
+            exit 1
+          fi
       - name: Secrets this job reads are set
         uses: $/.github/actions/secrets-preflight
         timeout-minutes: 1
@@ -551,6 +565,13 @@ jobs:
       AZURE_CORE_OUTPUT: none
       PE_SHA256: ${{ needs.runtime-windows-stage.outputs.pe_sha256 }}
     steps:
+      - name: Refuse any ref but main
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF:-}" != refs/heads/main ]]; then
+            echo "::error::This job holds release keys and runs from refs/heads/main only, not '${GITHUB_REF:-}'" >&2
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         continue-on-error: true
@@ -736,6 +757,12 @@ jobs:
       CHANNEL: ${{ inputs.channel }}
       SEQUENCE: ${{ inputs.sequence }}
     steps:
+      - name: Refuse any ref but main
+        run: |
+          if [[ "${GITHUB_REF:-}" != refs/heads/main ]]; then
+            echo "::error::This job holds release keys and runs from refs/heads/main only, not '${GITHUB_REF:-}'" >&2
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -865,6 +892,12 @@ jobs:
       REPUBLISH_PUBLIC_KEY: ${{ inputs.republish_public_key }}
       PUBLIC_KEY: ${{ vars.OPENBOT_NATIVE_PARTS_PUBLIC_KEY }}
     steps:
+      - name: Refuse any ref but main
+        run: |
+          if [[ "${GITHUB_REF:-}" != refs/heads/main ]]; then
+            echo "::error::This job holds release keys and runs from refs/heads/main only, not '${GITHUB_REF:-}'" >&2
+            exit 1
+          fi
       - name: Secrets this job reads are set
         uses: $/.github/actions/secrets-preflight
         timeout-minutes: 1
@@ -1084,6 +1117,12 @@ jobs:
       REPUBLISH_PUBLIC_KEY: ${{ inputs.republish_public_key }}
       PUBLIC_KEY: ${{ vars.OPENBOT_NATIVE_PARTS_PUBLIC_KEY }}
     steps:
+      - name: Refuse any ref but main
+        run: |
+          if [[ "${GITHUB_REF:-}" != refs/heads/main ]]; then
+            echo "::error::This job holds release keys and runs from refs/heads/main only, not '${GITHUB_REF:-}'" >&2
+            exit 1
+          fi
       # The script checks, right before the channel moves, that it still moves forward.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1376,6 +1415,12 @@ jobs:
       HOST_TARGET: ${{ inputs.host_target }}
       DESKTOP_VERSION: ${{ inputs.desktop_version }}
     steps:
+      - name: Refuse any ref but main
+        run: |
+          if [[ "${GITHUB_REF:-}" != refs/heads/main ]]; then
+            echo "::error::This job holds release keys and runs from refs/heads/main only, not '${GITHUB_REF:-}'" >&2
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

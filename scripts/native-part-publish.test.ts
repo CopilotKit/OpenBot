@@ -1192,6 +1192,69 @@ describe("a Windows runtime is signed before its manifest is written", () => {
       runOf("check", "The inputs this part and mode need are given"),
     ).not.toContain("cannot be published yet");
   });
+
+  // The workflow itself refuses any ref but main, on every job that names an environment: the
+  // job-level `if`, and a first step that checks the ref again, beside the environment's own
+  // branch rule.
+  const environmentJobs = Object.entries(jobs).filter(
+    ([, job]) => (job as { environment?: unknown }).environment !== undefined,
+  );
+
+  test("every job that names an environment names one and refuses another ref at job level", () => {
+    expect(environmentJobs.map(([name]) => name).sort()).toEqual([
+      "first-listing",
+      "publish",
+      "publish-desktop",
+      "runtime-mac",
+      "runtime-windows-sign",
+      "sign",
+    ]);
+    for (const [name, job] of environmentJobs)
+      expect(`${name}: ${String(job.if ?? "")}`).toContain(
+        "github.ref == 'refs/heads/main'",
+      );
+    expect(
+      (jobs.sign as { environment?: unknown }).environment,
+    ).toBe("native-part-publish");
+  });
+
+  const refStep = (ref: string, script: string) =>
+    Bun.spawnSync(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script], {
+      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", GITHUB_REF: ref },
+    });
+
+  test("every job that names an environment first runs a step that refuses another ref", () => {
+    for (const [name, job] of environmentJobs) {
+      const first = job.steps?.[0];
+      expect(`${name}: ${first?.name}`).toBe(`${name}: Refuse any ref but main`);
+      // Checked here under bash, so it runs under bash there too, even in a pwsh job.
+      const shell = (first as { shell?: string } | undefined)?.shell;
+      const jobShell = (job as { defaults?: { run?: { shell?: string } } }).defaults?.run?.shell;
+      expect(`${name}: ${shell ?? jobShell ?? "bash"}`).toMatch(new RegExp(`^${name}: bash`));
+      const script = String(first?.run ?? "");
+      for (const ref of [
+        "refs/heads/other-branch",
+        "refs/heads/main-copy",
+        "refs/tags/v1",
+        "refs/pull/1/merge",
+        "",
+      ])
+        expect(`${name} ${ref}: ${refStep(ref, script).exitCode}`).toBe(
+          `${name} ${ref}: 1`,
+        );
+      expect(`${name}: ${refStep("refs/heads/main", script).exitCode}`).toBe(
+        `${name}: 0`,
+      );
+    }
+  });
+
+  test("a dispatch from another ref runs no job that names an environment", () => {
+    for (const part of ["runtime", "guest", "desktop"]) {
+      const results = plan(dispatch(part, "publish"), {}, false, "refs/heads/other-branch");
+      for (const [name] of environmentJobs)
+        expect(`${part} ${name}: ${results[name]}`).toBe(`${part} ${name}: skipped`);
+    }
+  });
 });
 
 describe("a publish never replaces a numbered descriptor", () => {
@@ -1948,6 +2011,7 @@ function jobRuns(
   results: Record<string, string>,
   inputs: Dispatch,
   cancelled: boolean,
+  ref = "refs/heads/main",
 ): boolean {
   let body = String(jobs[id]?.if ?? "success()").trim();
   const whole = /^\$\{\{([\s\S]*)\}\}$/.exec(body);
@@ -1976,7 +2040,7 @@ function jobRuns(
       github: {
         event_name: "workflow_dispatch",
         repository: "CopilotKit/OpenBot",
-        ref: "refs/heads/main",
+        ref,
       },
       inputs,
       needs: Object.fromEntries(
@@ -2012,6 +2076,7 @@ function plan(
   inputs: Dispatch,
   outcome: Record<string, string> = {},
   cancelled = false,
+  ref = "refs/heads/main",
 ): Record<string, string> {
   const results: Record<string, string> = {};
   const ids = Object.keys(jobs);
@@ -2021,7 +2086,7 @@ function plan(
     );
     expect(ready.length).toBeGreaterThan(0);
     for (const id of ready)
-      results[id] = jobRuns(id, results, inputs, cancelled)
+      results[id] = jobRuns(id, results, inputs, cancelled, ref)
         ? (outcome[id] ?? "success")
         : "skipped";
   }
