@@ -40,11 +40,7 @@ fn a_relaunch_after_the_move_keeps_the_ai_connection_and_skips_setup() {
     let (settings, secrets) =
         openbot_desktop_lib::vault::split(openbot_env::model_settings(&earlier, 3000));
     openbot_desktop_lib::saved_intent::persist_configuration(
-        &scv1,
-        &settings,
-        &secrets,
-        &secrets,
-        &earlier,
+        &scv1, &settings, &secrets, &secrets, &earlier,
     )
     .unwrap();
 
@@ -90,10 +86,12 @@ fn a_relaunch_after_the_move_keeps_the_ai_connection_and_skips_setup() {
     assert_eq!(read["saved"]["model"], "compatible-endpoint", "{read}");
     assert_eq!(read["saved"]["modelApiKeys"]["compatible"], true, "{read}");
     // The key itself never reaches the window.
-    assert!(!read.to_string().contains("sk-synthetic-endpoint"), "{read}");
+    assert!(
+        !read.to_string().contains("sk-synthetic-endpoint"),
+        "{read}"
+    );
     // And the window's test reads exactly this.
-    let kept: serde_json::Value =
-        serde_json::from_slice(&fs::read(fixture()).unwrap()).unwrap();
+    let kept: serde_json::Value = serde_json::from_slice(&fs::read(fixture()).unwrap()).unwrap();
     assert_eq!(read, kept, "the window test's fixture is out of date");
 
     let _ = fs::remove_dir_all(&native);

@@ -13580,7 +13580,9 @@ fn native_resume(configured: &mut AlreadyConfigured, installation: Option<String
             agent_url: None,
         }),
     };
-    configured.installation.get_or_insert_with(|| launch.clone());
+    configured
+        .installation
+        .get_or_insert_with(|| launch.clone());
     configured.launch.get_or_insert(launch);
     configured.local_eval = Some(local_eval_state::State {
         stack,
