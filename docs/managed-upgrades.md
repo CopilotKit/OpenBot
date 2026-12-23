@@ -96,12 +96,22 @@ reports stopped.
 running keep serving, but one that restarts or moves to another node doesn't start again until you
 unpause it. Once every server has restarted, none is left. Don't pause it for longer than you need.
 
-**Upgrading by hand on a trial: the `openbot-agent` release first, then OpenBot.** An `openbot-agent`
-release older than 1.3.3 doesn't tell OpenBot that it is there, so OpenBot 1.3.3 or later doesn't start
-beside it. `helm upgrade` says so and stops before it changes anything. Argo CD, `helm template` and
-`--dry-run=client` can't check that, so there the new servers refuse to start and the old ones keep
-serving. When CopilotKit runs your upgrades, the agent upgrades itself first, unless you set
-`selfUpgrade.enabled=false`.
+**A trial can upgrade like any other install.** With the default agent there is nothing else to do. If
+the agent is a release of its own, upgrade that one first, then OpenBot:
+
+```sh
+helm upgrade openbot-agent oci://ghcr.io/copilotkit/charts/openbot-agent -n openbot-system \
+  --version <release> --reset-then-reuse-values
+```
+
+When CopilotKit runs your upgrades, the agent does this itself, unless you set
+`selfUpgrade.enabled=false`. The order matters because an `openbot-agent` release older than 1.3.3
+doesn't tell OpenBot that it is there, so on a trial OpenBot 1.3.3 or later doesn't start beside it. In
+the other order, `helm upgrade` stops before it changes anything and prints this command, and the same
+upgrade goes through after it. Argo CD, `helm template` and `--dry-run=client` can't check that: there
+the new servers wait, the old ones keep serving, and the new ones start once the agent's release is
+upgraded. If CopilotKit's upgrade is the one that stopped, also remove `journal.json` from the
+ConfigMap `openbot-agent-state` in `openbot-system` afterwards, and the agent tries again.
 
 **A network that blocks CopilotKit doesn't stop a trial.** OpenBot starts and keeps running, and
 tries to reach CopilotKit again by itself. CopilotKit sees only that no install is reporting for that
