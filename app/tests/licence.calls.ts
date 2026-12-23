@@ -2,7 +2,7 @@
  * The license tools' calls (`get_license`, `ask_for_more_time`) as a conversation holds them, with
  * what the server answers for each, in its own shapes and words (the settings tools' `licence.ts`):
  * a request waiting on the admin, one that went, one that couldn't be sent, and the reads of a trial,
- * a paid license and one that has ended. Shared by the page and the test that serves its approvals.
+ * a paid license, whose key renews by itself or isn't known to, and one that has ended. Shared by the page and the test that serves its approvals.
  */
 
 /** The day the page is looked at. */
@@ -101,6 +101,13 @@ export const LICENCE_CALLS: LicenceCall[] = [
     expiresAt: "2027-01-11T17:00:00.000Z",
     daysLeft: 20,
     warnFrom: "2026-12-28T17:00:00.000Z",
+  }),
+  read("call-license-renews", "And now that OpenBot is connected?", {
+    kind: "paid",
+    expiresAt: "2027-01-21T17:00:00.000Z",
+    daysLeft: 30,
+    warnFrom: "2027-01-07T17:00:00.000Z",
+    renewsItself: true,
   }),
   read("call-license-ended", "Is our license still good?", {
     expiresAt: "2026-12-19T09:00:00.000Z",

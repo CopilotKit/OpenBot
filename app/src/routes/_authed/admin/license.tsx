@@ -33,9 +33,15 @@ import { didToday, markToday } from "@/lib/licence/today";
 import {
   daysLeftText,
   endDay,
+  endLabel,
   KIND_WORDS,
   LICENSE_SENTENCE,
   LICENSE_TITLE,
+  NEXT_KEY,
+  NOTHING_NEEDED,
+  PAID_LICENSE_SENTENCE,
+  PLAN_MAY_RUN_LONGER,
+  RENEWS,
 } from "@/lib/licence/words";
 import { loadFailure } from "@/lib/load-failure";
 
@@ -62,6 +68,9 @@ const UPGRADE_COMMAND = `helm upgrade openbot oci://ghcr.io/copilotkit/charts/op
  * Admin, License: the license an OpenBot a company runs itself works under. What kind it is, the day
  * it ends and the days left, asking for more time, and the steps for the new key when it comes, in the
  * words of the guide the company installed from. Always here, whether or not the bar at the top is.
+ *
+ * On a paid license the day is its key's. Where the server knows the next key comes by itself, that is
+ * said first; anywhere else, that the plan may run longer and a new key is needed before then.
  *
  * Where there is no license to read (OpenBot Cloud, the OpenBot that OpenBot Desktop runs, an older
  * server) nothing is asked and the page says so; Admin doesn't list it there.
@@ -100,10 +109,23 @@ export function LicensePage() {
   const asked = didToday("asked", user.id, now);
   const rows: { title: string; description?: ReactNode; value: ReactNode }[] = [
     { title: "License", value: KIND_WORDS[standing.kind] },
+    ...(standing.renews
+      ? [
+          {
+            title: "Renewal",
+            description: `${RENEWS} ${NOTHING_NEEDED}`,
+            value: "Automatic",
+          },
+        ]
+      : []),
     {
-      title: standing.ended ? "Ended on" : "Ends on",
+      title: endLabel(standing),
       description: standing.ended ? (
         <WhenEnded kind={standing.kind} />
+      ) : standing.renews ? (
+        NEXT_KEY
+      ) : standing.kind === "paid" ? (
+        `${daysLeftText(standing)}. ${PLAN_MAY_RUN_LONGER} Put in a new key before then, with the steps below.`
       ) : (
         daysLeftText(standing)
       ),
@@ -112,7 +134,12 @@ export function LicensePage() {
   ];
 
   return (
-    <PageShell description={LICENSE_SENTENCE} title={LICENSE_TITLE}>
+    <PageShell
+      description={
+        standing.kind === "paid" ? PAID_LICENSE_SENTENCE : LICENSE_SENTENCE
+      }
+      title={LICENSE_TITLE}
+    >
       <PageRows>
         {rows.map((row, index) => (
           <div key={row.title}>

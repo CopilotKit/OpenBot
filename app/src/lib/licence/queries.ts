@@ -75,11 +75,19 @@ export type LicenceStanding = {
   ended: boolean;
   /** From when to say that it ends; null for never. */
   warnFrom: number | null;
+  /**
+   * A paid license the server knows to be renewing by itself, so nothing is needed. Never from
+   * `warnFrom` on: by then a renewal should have come and hasn't.
+   */
+  renews: boolean;
 };
 
 /** Where the license stands at `now`, by this page's clock; null where there is none, or no end. */
 export function licenceStanding(
-  licence: Pick<Licence, "kind" | "expiresAt" | "warnFrom"> | null | undefined,
+  licence:
+    | Pick<Licence, "kind" | "expiresAt" | "warnFrom" | "renewsItself">
+    | null
+    | undefined,
   now: number,
 ): LicenceStanding | null {
   if (!licence || licence.kind === "none" || !licence.expiresAt) return null;
@@ -89,12 +97,19 @@ export function licenceStanding(
     licence.kind === "trial" || licence.kind === "evaluation"
       ? licence.kind
       : "paid";
+  const warnFrom = warnFromOf(licence.warnFrom, kind, endsAt);
+  const ended = endsAt <= now;
   return {
     kind,
     endsAt,
-    warnFrom: warnFromOf(licence.warnFrom, kind, endsAt),
+    warnFrom,
     daysLeft: Math.max(0, Math.floor((endsAt - now) / DAY_MS)),
-    ended: endsAt <= now,
+    ended,
+    renews:
+      kind === "paid" &&
+      licence.renewsItself === true &&
+      !ended &&
+      (warnFrom === null || now < warnFrom),
   };
 }
 
