@@ -979,12 +979,17 @@ struct ActiveDocument {
     failed: BTreeSet<u64>,
 }
 
-/// The store's eligibility state: the floor (raised by a ready part's minimum eligible sequence)
-/// and every ready sequence, bound to one signed descriptor and one part identity.
+/// The store's eligibility state: the floor (raised by a ready part's minimum eligible sequence),
+/// the highest sequence ever made ready here, and every ready sequence, bound to one signed
+/// descriptor and one part identity.
 #[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct InstallState {
     floor: u64,
+    /// Only rises (`commit`). A descriptor below it is refused, so a host cannot hand an install
+    /// whose newer part was damaged or cleared an older signed part.
+    #[serde(default)]
+    highest: u64,
     versions: BTreeMap<u64, PartRecord>,
 }
 
@@ -1003,6 +1008,12 @@ impl InstallState {
         if descriptor.sequence < self.floor {
             return Err(DeliveryError::Unsafe(format!(
                 "the signed {name} is below the store's verified floor"
+            )));
+        }
+        if descriptor.sequence < self.highest {
+            return Err(DeliveryError::Unsafe(format!(
+                "the signed {name} is below the highest {name} installed here ({})",
+                self.highest
             )));
         }
         if self
@@ -1913,6 +1924,7 @@ impl PartStore {
             &descriptor.envelope,
         )?;
         state.floor = state.floor.max(descriptor.minimum_eligible_sequence);
+        state.highest = state.highest.max(descriptor.sequence);
         let floor = state.floor;
         let active = self.active()?;
         let in_use = |sequence: u64, record: &PartRecord| {
@@ -1942,6 +1954,7 @@ impl PartStore {
         let state: InstallState =
             parse_object(&read_limited(file, STATE_LIMIT)?, "parts store state")?;
         if state.floor > MAX_SEQUENCE
+            || state.highest > MAX_SEQUENCE
             || state.versions.iter().any(|(version, record)| {
                 // A version below the floor is the active record's (`commit`); never selected.
                 !(1..=MAX_SEQUENCE).contains(version)

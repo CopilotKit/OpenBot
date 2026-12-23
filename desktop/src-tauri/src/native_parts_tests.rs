@@ -3099,3 +3099,40 @@ fn a_repair_stopped_between_its_steps_keeps_the_root() {
         assert_eq!(contents(&data), data_before);
     }
 }
+
+/// The highest sequence ever made ready is kept in the store's state, and nothing below it is
+/// taken, by this store or by one opened again on the same folder, even after the newer part's
+/// files are gone.
+#[test]
+#[cfg(unix)]
+fn a_part_below_the_highest_installed_sequence_is_refused() {
+    let fixture = Fixture::new("highest-installed");
+    let (three, three_manifest) = fixture.version("three");
+    fixture.install(3, &three, &three_manifest).unwrap();
+    // The newer part's files are lost (damage, a cleanup); the floor is still 1.
+    remove_tree(&fixture.store.directory.join(&three_manifest)).unwrap();
+    let (two, two_manifest) = fixture.version("two");
+    let older = fixture.install(2, &two, &two_manifest);
+    assert!(
+        matches!(&older, Err(DeliveryError::Unsafe(detail)) if detail.contains("below")),
+        "an older signed part was taken after a newer one: {:?}",
+        older.as_ref().map(|part| part.sequence)
+    );
+    // The same sequence again (a damaged copy downloaded once more) is still taken.
+    fixture.install(3, &three, &three_manifest).unwrap();
+    // Persisted: a store opened again on the same folder refuses it too.
+    let reopened = PartStore::open(
+        &fixture.base.join("parts"),
+        PartKind::Runtime,
+        &fixture.policy,
+        fixture.policy.client().unwrap(),
+    )
+    .unwrap();
+    let mut payload = runtime_payload(2, &two_manifest, &sha(&two), two.len() as u64);
+    payload["minimum_eligible_sequence"] = 1.into();
+    let descriptor = fixture
+        .policy
+        .verify(PartKind::Runtime, &signed(&fixture.key, &payload))
+        .unwrap();
+    assert!(reopened.state().unwrap().check(&descriptor).is_err());
+}
