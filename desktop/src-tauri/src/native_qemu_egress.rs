@@ -7,14 +7,16 @@
 //! carrier keeps only the connection the kernel attributes to the registered QEMU PID.
 
 #[cfg(unix)]
-use std::os::{
-    fd::AsRawFd,
-    unix::fs::{FileTypeExt, MetadataExt},
+use std::{
+    fs,
+    os::{
+        fd::AsRawFd,
+        unix::fs::{FileTypeExt, MetadataExt},
+    },
 };
 #[cfg(windows)]
 use std::sync::mpsc;
 use std::{
-    fs,
     io::{self, Read, Write},
     path::Path,
     process::{Child, ChildStdin, ChildStdout, Stdio},
