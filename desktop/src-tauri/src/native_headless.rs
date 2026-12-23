@@ -599,6 +599,7 @@ impl openbot_desktop_lib::host_access::HostApprovalUi for ProofApproval {
 /// Proof builds only.
 fn folder_probe(shell: &Shell, folder: &Path) -> Result<(), Problem> {
     use crate::native_host_access::{ComputerGuest, GuestPorts};
+    use openbot_desktop_lib::folder_share::folder_identity;
     use openbot_desktop_lib::host_access::{HostAccessConfig, SandboxBackend, SandboxJob};
     let ports = shell
         .native_intelligence
@@ -707,10 +708,14 @@ fn folder_probe(shell: &Shell, folder: &Path) -> Result<(), Problem> {
     let mut all = true;
     for (index, (name, writable, script, stdin, root)) in cases.into_iter().enumerate() {
         let job_name = format!("probe-{index}-{name}");
+        let identity = folder_identity(root).map_err(|error| {
+            Problem::with("The probe could not open its folder.", error.to_string())
+        })?;
         let job = SandboxJob {
             name: &job_name,
             instance_label: "probe",
             root,
+            identity,
             writable,
             script,
         };
