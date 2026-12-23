@@ -1863,6 +1863,15 @@ const MESSAGE_WORDS = new Set([
   "comment",
   "blocks",
 ]);
+/** What an argument that names a message ends in when it says something about it, not its words. */
+const ABOUT_MESSAGE = new Set([
+  "ts",
+  "timestamp",
+  "id",
+  "ids",
+  "type",
+  "format",
+]);
 /** Argument words that name what an action is about: a subject line, a title. */
 const TITLE_WORDS = new Set(["subject", "title", "summary", "name"]);
 
@@ -1889,9 +1898,11 @@ export function actionSummary(args: unknown): {
     const [line] = approvalDetails({ [key]: value });
     if (!line) continue;
     const words = wordsOf(key);
-    // A message's timestamp (`message_ts`) says which message, not what it says.
-    const which = words.at(-1) === "ts" || words.at(-1) === "timestamp";
-    if (!which && words.some((word) => MESSAGE_WORDS.has(word)))
+    // A message's timestamp or id (`message_ts`, `message_id`) says which message, and a yes or no or
+    // a kind (`is_html`, `body_type`) how it is written: none of them is what it says.
+    const about =
+      typeof value === "boolean" || ABOUT_MESSAGE.has(words.at(-1) ?? "");
+    if (!about && words.some((word) => MESSAGE_WORDS.has(word)))
       messages.push(plainText(line.value));
     else if (words.some((word) => WHERE_WORDS.has(word))) where.push(line);
     else if (words.some((word) => TITLE_WORDS.has(word))) title.push(line);

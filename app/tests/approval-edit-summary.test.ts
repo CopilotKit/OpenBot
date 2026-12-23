@@ -49,6 +49,24 @@ test("a Google Docs edit says what it changes, and how many times", () => {
   ]);
 });
 
+test("an email's card shows the words it sends, never its settings or the id it answers", () => {
+  const reply = actionSummary({
+    recipient_email: "dana@northwind.test",
+    subject: "Friday",
+    body: "<p>See you at 9.</p>",
+    is_html: true,
+    body_type: "html",
+    message_id: "18c2f0a1",
+  });
+  expect(reply.message).toBe("See you at 9.");
+  // Still on the card, each beside its own name.
+  expect(reply.rest).toEqual([
+    { label: "Is html", value: "Yes" },
+    { label: "Body type", value: "html" },
+    { label: "Message ID", value: "18c2f0a1" },
+  ]);
+});
+
 test("a Google Sheets rule reads by its settings' names", () => {
   expect(actionSummary(SHEETS_RULE)).toEqual({
     where: [
