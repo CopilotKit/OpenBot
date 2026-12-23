@@ -284,6 +284,10 @@ garbage = %w[var/lib/apt/lists/* var/cache/apt/*.bin var/cache/apt/archives/*.de
 # The released Computer image carries ssl-cert's "snakeoil" pair, made once when that image was built,
 # so every install would share one private key. Nothing in the Computer uses it; it is removed.
 FileUtils.rm_rf(garbage.flat_map { |pattern| Dir.glob(File.join(ROOT, pattern)) })
+# With it, the hash link that put the snakeoil certificate in OpenSSL's CApath (/etc/ssl/certs/<hash>.0).
+Dir.glob(File.join(stock_root, "etc/ssl/certs/*")).each do |path|
+    File.delete(path) if File.symlink?(path) && File.readlink(path).include?("ssl-cert-snakeoil")
+end
 [File.join(ROOT, "var/log"), File.join(stock_root, "var/log")].each do |logs|
     Find.find(logs) { |path| File.delete(path) if File.file?(path) || File.symlink?(path) } if File.directory?(logs)
 end
@@ -310,7 +314,13 @@ else
 end
 say("#{setuid.size} setuid/setgid files, all in setuid-allow.txt")
 
-# The file manifest: what two builds must agree on.
+# The file manifest: what two builds must agree on. Per entry: kind, mode (setuid/setgid/sticky
+# included), owner, group, size, content (sha256, or a link's target), path, file capabilities.
+capabilities = {}
+Open3.capture2("getcap", "-r", ROOT).first.each_line do |line|
+    path, caps = line.chomp.split(/\s+(?=cap_)|\s+=\s+/, 2)
+    capabilities[path] = caps.to_s.strip if path && caps
+end
 manifest_lines = []
 Find.find(ROOT) do |path|
     stat = File.lstat(path)
@@ -320,9 +330,10 @@ Find.find(ROOT) do |path|
                     elsif stat.directory? then ["d", "-"]
                     else ["o", "%x" % stat.rdev]
                     end
-    manifest_lines << [kind, "%04o" % (stat.mode & 0o7777), stat.uid, stat.gid, stat.file? ? stat.size : 0, content, name].join("\t")
+    manifest_lines << [kind, "%04o" % (stat.mode & 0o7777), stat.uid, stat.gid, stat.file? ? stat.size : 0, content, name,
+                       capabilities.fetch(path, "-")].join("\t")
 end
-manifest_lines.sort_by! { |line| line.split("\t", 7).last }
+manifest_lines.sort_by! { |line| line.split("\t")[6] }
 manifest_file = File.join(OUT, "manifest-#{ARCH}.tsv")
 File.write(manifest_file, manifest_lines.join("\n") + "\n")
 say("file manifest: #{manifest_lines.size} entries, sha256 #{sha256(manifest_file)}")
@@ -390,7 +401,7 @@ run("qemu-img", "check", image)
 info = JSON.parse(capture("qemu-img", "info", "--output=json", image))
 abort "The image is not standalone." if info.key?("backing-filename") || info.dig("format-specific", "data", "data-file")
 
-tools = %w[mmdebstrap apt dpkg gpgv gpg skopeo umoci qemu-utils e2fsprogs dosfstools mtools fdisk coreutils systemd python3 ruby curl]
+tools = %w[mmdebstrap apt dpkg gpgv gpg skopeo umoci qemu-utils e2fsprogs dosfstools mtools fdisk coreutils systemd python3 ruby curl libcap2-bin]
 tool_versions = capture("dpkg-query", "-W", "-f", "${Package}\t${Version}\t${Architecture}\n", *tools)
                 .lines.to_h { |line| name, version, arch = line.chomp.split("\t"); [name, "#{version} #{arch}"] }
 receipt = {

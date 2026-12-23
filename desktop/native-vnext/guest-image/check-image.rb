@@ -150,6 +150,32 @@ begin
         seal << "no overlay manifest"
     end
     check.("network limits and in-guest seal present", seal)
+
+    # The Computer, and so every Bot's shell, runs as an unprivileged user with a short bounding set,
+    # as in Regular. Read from the unit and its drop-ins, last setting wins (systemd's order).
+    unit_dir = File.join(mount, "etc/systemd/system")
+    unit_texts = [File.join(unit_dir, "openbot-managed-computer.service"),
+                  *Dir.glob(File.join(unit_dir, "openbot-managed-computer.service.d", "*.conf")).sort]
+                 .select { |f| File.file?(f) }.map { |f| File.read(f) }
+    setting = ->(key) { unit_texts.flat_map { |text| text.scan(/^#{key}=(.*)$/).flatten }.last.to_s.strip }
+    user = setting.("User")
+    # systemd's order: an empty line resets, a list adds, a ~list removes from what is set so far.
+    caps = nil
+    unit_texts.flat_map { |text| text.scan(/^CapabilityBoundingSet=(.*)$/).flatten }.each do |value|
+        value = value.strip
+        if value.empty? then caps = []
+        elsif value.start_with?("~") then caps = (caps || []) - value.delete_prefix("~").split
+        else caps = (caps || []) | value.split
+        end
+    end
+    caps ||= []
+    shell = []
+    shell << "User= is #{user.empty? ? 'unset (root)' : user}" if user.empty? || %w[0 root].include?(user)
+    shell << "no explicit CapabilityBoundingSet" if caps.empty?
+    banned = %w[CAP_SYS_ADMIN CAP_SYS_MODULE CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_SYS_CHROOT CAP_SETPCAP CAP_SETFCAP
+                CAP_MKNOD CAP_NET_RAW CAP_NET_ADMIN CAP_SYS_PTRACE CAP_BPF]
+    shell << "bounding set holds #{(caps & banned).join(' ')}" unless (caps & banned).empty?
+    check.("the Computer and a Bot's shell run unprivileged", shell)
 ensure
     system("umount", mount)
     system("qemu-nbd", "--disconnect", device, out: File::NULL) if device

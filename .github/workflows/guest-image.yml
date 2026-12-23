@@ -85,7 +85,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-            ruby mmdebstrap umoci skopeo mtools dosfstools gpg gpgv qemu-utils e2fsprogs fdisk zstd python3
+            ruby mmdebstrap umoci skopeo mtools dosfstools gpg gpgv qemu-utils e2fsprogs fdisk zstd python3 libcap2-bin
       - name: Retry the cosign installer's downloads on any error
         run: |
           mkdir -p "$RUNNER_TEMP/cosign-curl"
