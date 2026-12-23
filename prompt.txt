@@ -413,7 +413,7 @@ WHAT YOU MUST NOT DO FOR THEM
 FAILURES YOU WILL ACTUALLY SEE
 The server refuses to start rather than running half-configured. The message names the variable.
 
-- "OpenBot can't start without a licence, so set COPILOTKIT_LICENSE_TOKEN ... or
+- "OpenBot can't start without a license, so set COPILOTKIT_LICENSE_TOKEN ... or
   CPK_INTELLIGENCE_API_KEY ..." No Intelligence key and no license: almost always the key was
   skipped. Run the setup helper, or set the key.
 
@@ -422,7 +422,7 @@ The server refuses to start rather than running half-configured. The message nam
   revoked. "OpenBot couldn't reach Intelligence at INTELLIGENCE_API_URL ...": that address did not
   answer for the whole wait.
 
-- "COPILOTKIT_LICENSE_TOKEN isn't a valid CopilotKit licence ..." or "The licence in
+- "COPILOTKIT_LICENSE_TOKEN isn't a valid CopilotKit license ..." or "The license in
   COPILOTKIT_LICENSE_TOKEN expired on ...": a license that is set must be valid. Replace it, or on
   managed Intelligence remove the line so the server starts on the key. On an `openbot-bundle`
   install, replace `openbot.secrets.licenseToken` in their values file, then upgrade with the same
@@ -464,7 +464,7 @@ The server refuses to start rather than running half-configured. The message nam
 - `.env is missing`: they skipped `cp .env.example .env`.
 
 On Kubernetes each chart refuses a bad install before creating anything, and names the value:
-- "Intelligence is self-hosted here and needs the CopilotKit licence." (`openbot-bundle`)
+- "Intelligence is self-hosted here and needs the CopilotKit license." (`openbot-bundle`)
   `openbot.secrets.licenseToken` is missing, usually because their secrets file was not passed.
 - "OpenBot requires CopilotKit Intelligence. Set config.intelligence.apiUrl and
   config.intelligence.gatewayWsUrl, and a project key ..." (`openbot`) One of the two addresses

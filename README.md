@@ -179,7 +179,7 @@ For a team deployment, follow the Helm guide (`helm show readme` on the chart) t
 
 ### CopilotKit management, on by default
 
-From the release after v1.1.2, both charts install a management agent into the namespace `openbot-system` (`management.enabled`). With a team licence, the OpenBot server asks to connect the install to CopilotKit's management service by itself. On a server that asks for approval, an admin of the licence's organization approves it once at CopilotKit's approval page (Admin → Managed updates shows the code); 1.2.16 and earlier connect with the licence alone. It never connects on OpenBot Desktop, on the personal edition, on OpenBot Cloud, or without a team licence.
+From the release after v1.1.2, both charts install a management agent into the namespace `openbot-system` (`management.enabled`). With a team license, the OpenBot server asks to connect the install to CopilotKit's management service by itself. On a server that asks for approval, an admin of the license's organization approves it once at CopilotKit's approval page (Admin → Managed updates shows the code); nobody has to on a trial license, and 1.2.16 and earlier connect with the license alone. It never connects on OpenBot Desktop, on the personal edition, on OpenBot Cloud, or without a team license.
 
 - **What it sends.** The license key itself (it names the organization and a contact email) and the install's host name and address, to connect. Then a check-in every minute: versions, which parts are running and healthy, and upgrade state. And the results of commands CopilotKit sends. Never conversations, files, prompts or secrets.
 - **What a trial also sends.** Health metrics, and usage as counts only: people, organizations, Bots and runs, and tokens per organization id, provider and model. A paid install sends these only if you also install the separate agent for managed upgrades.
@@ -538,7 +538,7 @@ Settings worth knowing:
 | `AGENT_ENDPOINT_ALLOWED_HOSTS`       | Private addresses an agent may be registered at, comma separated. A host, optionally with a port. |
 | `TENANT_PACKAGE_DIR`                 | Directory containing tenant YAML. Defaults to `../examples/fintech`.      |
 | `DEPLOYMENT_ID`                      | Names this deployment when two share one Intelligence project.            |
-| `OPENBOT_SELF_HOST_BANNER`           | Set `false` to hide the bar offering CopilotKit's help self-hosting OpenBot. It never shows on a paid Intelligence plan. |
+| `OPENBOT_SELF_HOST_BANNER`           | Set `false` to hide the bar offering CopilotKit's help self-hosting OpenBot. It never shows on an OpenBot with its own license or on a paid Intelligence plan. |
 | `OPENBOT_BUG_REPORTS`                | From 1.2.14, Report a bug sends the report to CopilotKit, not to your admins. With a paid license, set `off` to turn bug reporting off for the whole install; on a trial it stays on. |
 | `OPENBOT_UPDATE_CHECK`               | A released OpenBot your company runs checks GitHub once a day for a newer release, sending nothing about the install, and Admin tells its admins. Set `off` to stop it, as on an install with no internet. |
 
