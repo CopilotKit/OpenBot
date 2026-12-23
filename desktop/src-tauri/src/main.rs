@@ -13569,6 +13569,12 @@ scv1 move too: the setup chooser again, then the AI step. So a prepared installa
 `installation` id) with a connection a Start recorded (`SavedIntent`) reads as installed, launched
 and connected, and the window starts it again on that connection by itself, as Regular's relaunch
 does. Nothing is written.
+
+Only a connection the window can start on as it is (`usable_saved_connection`) is launched. Any
+other, such as an endpoint whose native Start ran before Start kept its address and model, reads as
+installed with no saved choice: the window goes to its AI step, with what it still knows filled in,
+and never Starts on a connection it can't name (seen on Windows: "Enter a valid http:// or https://
+address for your model endpoint", after the AI step was skipped).
 */
 fn native_resume(configured: &mut AlreadyConfigured, installation: Option<String>) {
     let Some(stack) = installation else {
@@ -13586,13 +13592,45 @@ fn native_resume(configured: &mut AlreadyConfigured, installation: Option<String
     configured
         .installation
         .get_or_insert_with(|| launch.clone());
-    configured.launch.get_or_insert(launch);
+    if usable_saved_connection(configured) {
+        configured.launch.get_or_insert(launch);
+    } else {
+        configured.launch = None;
+        configured.saved.model = None;
+    }
     configured.local_eval = Some(local_eval_state::State {
         stack,
         ownership: local_eval_state::Ownership::Created,
         phase: local_eval_state::Phase::Installed,
         connected: true,
     });
+}
+
+/**
+Whether the saved choice is one the window can start on without asking anything (`recordedModel`
+in ProviderPicker.tsx builds it from the same fields): its key or sign-in kept, and for an endpoint
+or a provider sign-in, the address and model it names.
+*/
+fn usable_saved_connection(configured: &AlreadyConfigured) -> bool {
+    use openbot_desktop_lib::saved_intent::ModelIntent;
+    let named = |key: &str| {
+        configured
+            .values
+            .get(key)
+            .is_some_and(|value| !value.trim().is_empty())
+    };
+    let saved = &configured.saved;
+    match saved.model {
+        None | Some(ModelIntent::GoogleOauth) => false,
+        Some(ModelIntent::CompatibleEndpoint) => named("OPENAI_BASE_URL") && named("BOT_MODEL"),
+        Some(ModelIntent::XaiOauth | ModelIntent::CloudflareOauth) => named("BOT_MODEL"),
+        Some(ModelIntent::OpenAiApiKey) => saved.model_api_keys.openai == Some(true),
+        Some(ModelIntent::AnthropicApiKey) => saved.model_api_keys.anthropic == Some(true),
+        Some(ModelIntent::ClaudePlan) => saved.model_sessions.anthropic == Some(true),
+        Some(ModelIntent::ChatGptPlan) => {
+            saved.model_sessions.openai == Some(true) && !saved.chatgpt_sign_in_changed
+        }
+    }
 }
 
 fn already_configured_for_root(root: String) -> AlreadyConfigured {
@@ -13620,6 +13658,20 @@ fn already_configured_for_root(root: String) -> AlreadyConfigured {
 
     use openbot_desktop_lib::saved_intent::{Category, SavedIntent};
     let intent = SavedIntent::read(&root);
+    /*
+     * An endpoint's address, from the record of its saved key when the `.env` has none: a native
+     * Start before it kept the address there kept it only in that record. Filled in on the AI step
+     * with its key offered, so only the model is asked for again.
+     */
+    if intent.model == Some(openbot_desktop_lib::saved_intent::ModelIntent::CompatibleEndpoint)
+        && !values
+            .get("OPENAI_BASE_URL")
+            .is_some_and(|url| !url.trim().is_empty())
+    {
+        if let Some(url) = intent.compatible_endpoint.clone() {
+            values.insert("OPENAI_BASE_URL".into(), url);
+        }
+    }
     let hint = |category, file_present| {
         (file_present || intent.categories.contains(&category)).then_some(true)
     };
