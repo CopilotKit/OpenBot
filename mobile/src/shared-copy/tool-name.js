@@ -7388,7 +7388,9 @@ function settingsAsk(tool, args, target) {
     }
     case "manage_approval_rules": {
       const organization = args && typeof args === "object" ? args.scope === "organization" : false;
+      const skip = args && typeof args === "object" ? args.skip : undefined;
       return {
+        skip_approvals: skip?.on === true ? "turn on Skip approvals" : skip?.on === false ? "turn off Skip approvals" : "change Skip approvals",
         add: organization ? "add organization approval rules" : "add an approval rule",
         remove: organization ? "remove an organization approval rule" : "remove an approval rule",
         settings: "change your organization's approval settings",

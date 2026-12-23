@@ -43,6 +43,7 @@ import {
   MODE_LABELS,
   MODE_OFF,
   MODE_TITLE,
+  SKIP_APPROVALS_WHERE,
 } from "./ask-first-copy";
 import { AskBeforeRow } from "./ask-before-row";
 import {
@@ -62,6 +63,7 @@ function ModeRow({
   chosen,
   defaultMode,
   autoOff,
+  skipOffered,
   personal,
   disabled,
   onChange,
@@ -71,6 +73,8 @@ function ModeRow({
   /** The mode of somebody who hasn't chosen. */
   defaultMode: ApprovalMode;
   autoOff: boolean;
+  /** Whether they may skip approvals, which is chosen elsewhere: said here, where they look for it. */
+  skipOffered: boolean;
   personal: boolean;
   disabled: boolean;
   onChange: (mode: ApprovalMode | null) => void;
@@ -95,6 +99,7 @@ function ModeRow({
                   ? " You're following your organization's default."
                   : ""
               }`}
+          {skipOffered ? ` ${SKIP_APPROVALS_WHERE}` : ""}
         </ItemDescription>
       </ItemContent>
       <ItemActions>
@@ -202,6 +207,7 @@ export function ApprovalSettings() {
                   disabled={preferences.isPending}
                   onChange={(mode) => preferences.mutate({ mode })}
                   personal={personal}
+                  skipOffered={inbox.data.team?.skipApprovalsAvailable === true}
                 />
                 <Separator />
               </>

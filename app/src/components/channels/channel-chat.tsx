@@ -21,6 +21,10 @@ import { BotApprovalNotice } from "@/components/approvals/bot-approval-notice";
 import { ConversationAllowances } from "@/components/approvals/conversation-allowances";
 import { FiledApprovals } from "@/components/approvals/filed-approvals";
 import {
+  ConversationApprovals,
+  SkipApprovalsLine,
+} from "@/components/approvals/skip-approvals";
+import {
   ANSWER_PROMPT,
   answerMessage,
   askedSinceLastMessage,
@@ -4947,6 +4951,10 @@ export function ChannelChat({
                   stopped={runModel.stopped !== null}
                   value={runModel.value}
                 />
+                <ConversationApprovals
+                  disabled={!channel.active}
+                  threadId={channel.threadId}
+                />
               </>
             }
             // Readiness is handled by `say`. A deleted Bot, or one the person can no longer use, can't reply.
@@ -4971,6 +4979,10 @@ export function ChannelChat({
                * it — and they are independent, so neither is an `else` for the other.
                */
               <>
+                {/* Said the whole time a Bot here acts without asking, with Turn off. */}
+                {channel.active ? (
+                  <SkipApprovalsLine threadId={channel.threadId} />
+                ) : null}
                 {/* What the person allowed for this conversation, each with Turn off. */}
                 {channel.active ? (
                   <ConversationAllowances threadId={channel.threadId} />

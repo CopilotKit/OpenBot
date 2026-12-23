@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { NewBotSheet } from "@/components/agents/new-bot-sheet";
+import { useDraftSkipApprovals } from "@/components/approvals/skip-approvals";
 import {
   canSend,
   type PersonRecipient,
@@ -187,8 +188,6 @@ function NewConversation({ composition }: { composition: string }) {
   const [draftKey] = useState(
     () => sendingDraftLeftBehind(SENDING_FROM) ?? `new:${composition}`,
   );
-  const { startChosen, startGroup, startShared, startPicked, pending } =
-    useStartChannel(draftKey);
   const {
     data: profiles,
     isError: rosterError,
@@ -295,6 +294,18 @@ function NewConversation({ composition }: { composition: string }) {
     setPicked(usableBots(startedFrom.botIds, profiles));
     setPeople(startedFrom.people);
   }, [startedFrom, profiles]);
+  /** The Bots the first message goes to: those in To:, else the one named with `@`, else the default. */
+  const [mentioned, setMentioned] = useState<string | null>(null);
+  const goesTo = selected.length
+    ? selected.map((profile) => profile.id)
+    : [
+        profiles?.find((profile) => profile.id === mentioned)?.id ??
+          fallback?.id,
+      ].filter((id) => id !== undefined);
+  // How the conversation will ask, picked before it exists and saved before its first message runs.
+  const skipApprovals = useDraftSkipApprovals(goesTo);
+  const { startChosen, startGroup, startShared, startPicked, pending } =
+    useStartChannel(draftKey, skipApprovals.choice);
   /*
    * A model can be picked before the first message when the conversation is with one Bot that runs
    * on OpenBot's own model. The pick is saved with the conversation, before the message runs.
@@ -311,7 +322,6 @@ function NewConversation({ composition }: { composition: string }) {
    */
   const openBotPicks = recipients.length === 0;
   /** The Bot named with `@` while nobody is in To:: its default is what the first message runs on. */
-  const [mentioned, setMentioned] = useState<string | null>(null);
   const mentionedBot =
     openBotPicks && mentioned
       ? profiles?.find((profile) => profile.id === mentioned)
@@ -631,28 +641,33 @@ function NewConversation({ composition }: { composition: string }) {
          * start takes no model to give them, so a choice here would be quietly dropped.
          */
         modelPicker={
-          shared ? undefined : openBotPicks ? (
-            <ModelPicker
-              // A Bot connected from outside OpenBot picks its own model: nothing to pick here.
-              catalogue={
-                mentionedBot?.runsOnOpenBotModel === false
-                  ? undefined
-                  : models.data
-              }
-              defaultModel={pickedBotModel.defaultModel}
-              defaultPick={pickedBotModel.defaultPick}
-              disabled={!fallback}
-              onChange={pickedBotModel.choose}
-              value={pickedBotModel.value}
-            />
-          ) : (
-            <ModelPicker
-              catalogue={pickable ? models.data : undefined}
-              defaultModel={draftModel.defaultModel}
-              defaultPick={draftModel.defaultPick}
-              onChange={draftModel.choose}
-              value={draftModel.value}
-            />
+          shared ? undefined : (
+            <>
+              {openBotPicks ? (
+                <ModelPicker
+                  // A Bot connected from outside OpenBot picks its own model: nothing to pick here.
+                  catalogue={
+                    mentionedBot?.runsOnOpenBotModel === false
+                      ? undefined
+                      : models.data
+                  }
+                  defaultModel={pickedBotModel.defaultModel}
+                  defaultPick={pickedBotModel.defaultPick}
+                  disabled={!fallback}
+                  onChange={pickedBotModel.choose}
+                  value={pickedBotModel.value}
+                />
+              ) : (
+                <ModelPicker
+                  catalogue={pickable ? models.data : undefined}
+                  defaultModel={draftModel.defaultModel}
+                  defaultPick={draftModel.defaultPick}
+                  onChange={draftModel.choose}
+                  value={draftModel.value}
+                />
+              )}
+              {skipApprovals.picker}
+            </>
           )
         }
         /*
