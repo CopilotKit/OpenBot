@@ -795,7 +795,8 @@ fn renew_evaluation_if_due(
     prior: Option<&str>,
 ) -> Result<(), Problem> {
     use crate::native_operator_license_commands::{
-        blocked_problem, hold_licence_store, obtain_evaluation_license, Obtained,
+        begin_background_renewal, blocked_problem, end_background_renewal,
+        obtain_evaluation_license, Keep, Obtained,
     };
     use std::sync::atomic::Ordering;
     let Some(due) =
@@ -804,25 +805,16 @@ fn renew_evaluation_if_due(
         return Ok(());
     };
     if !due.still_valid {
-        let store = hold_licence_store();
-        // Another write may have renewed it while this one waited for the store.
-        let Some(due) =
-            verifier.evaluation_renewal_due(root, prior, time::OffsetDateTime::now_utc())?
-        else {
-            return Ok(());
-        };
-        if due.still_valid {
-            return Ok(());
-        }
         return match obtain_evaluation_license(
-            &store,
             root,
             verifier,
             Some(&due.token),
             None,
             RENEWAL,
+            Keep::IfStillHeld,
         ) {
-            Ok(Obtained::Imported(_)) => Ok(()),
+            // Superseded: the account step wrote a newer licence meanwhile; launch checks it.
+            Ok(Obtained::Imported(_) | Obtained::Superseded) => Ok(()),
             Ok(Obtained::Blocked(reason)) => {
                 let mut ended = Problem::refusal(format!(
                     "The evaluation license has ended. Open OpenBot setup to renew it. {}",
@@ -860,45 +852,30 @@ fn renew_evaluation_if_due(
         );
     }
     let root = root.to_path_buf();
-    let prior = prior.map(str::to_owned);
-    drop(due);
+    let token = due.token;
+    // The account step cancels this renewal by its attempt (`account_step_licence`): its CLI call
+    // holds the one CLI slot, for up to the CLI's renewal limit when CopilotKit can't be reached.
+    let renewal = begin_background_renewal();
+    let renewal_id = renewal.clone();
     let spawned = std::thread::Builder::new()
         .name("evaluation-renewal".into())
         .spawn(move || {
-            // The licence store, as every other write of it holds it (`hold_licence_store`): the
-            // account step, the scv1 move's carry, and Start's own renewal of an ended licence.
-            let store = hold_licence_store();
-            let verifier = renewing();
-            // Read again under the store: another write may have renewed or replaced it, or the
-            // installation may be gone (removed), while this waited.
-            let due = if root.is_dir() {
-                verifier.evaluation_renewal_due(
-                    &root,
-                    prior.as_deref(),
-                    time::OffsetDateTime::now_utc(),
-                )
-            } else {
-                Ok(None)
-            };
-            let renewed = match due {
-                Ok(Some(due)) => obtain_evaluation_license(
-                    &store,
-                    &root,
-                    &verifier,
-                    Some(&due.token),
-                    None,
-                    RENEWAL,
-                ),
-                Ok(None) => {
-                    log::info!("[licence] the evaluation licence no longer needs this renewal");
-                    let _ = fs::remove_file(root.join(RENEWAL_ATTEMPT));
-                    RENEWING.store(false, Ordering::SeqCst);
-                    return;
-                }
-                Err(failed) => Err(failed),
-            };
+            // Only while the store still holds the licence it renews: a newer one the account
+            // step wrote meanwhile stays, and this result is discarded (`Keep::IfStillHeld`).
+            let renewed = obtain_evaluation_license(
+                &root,
+                &renewing(),
+                Some(&token),
+                None,
+                &renewal,
+                Keep::IfStillHeld,
+            );
+            end_background_renewal(&renewal);
             match renewed {
                 Ok(Obtained::Imported(_)) => {
+                    let _ = fs::remove_file(root.join(RENEWAL_ATTEMPT));
+                }
+                Ok(Obtained::Superseded) => {
                     let _ = fs::remove_file(root.join(RENEWAL_ATTEMPT));
                 }
                 Ok(Obtained::Blocked(reason)) => log::warn!(
@@ -914,6 +891,7 @@ fn renew_evaluation_if_due(
         });
     if let Err(error) = spawned {
         RENEWING.store(false, Ordering::SeqCst);
+        end_background_renewal(&renewal_id);
         log::warn!("[licence] could not begin the evaluation licence renewal: {error}");
     }
     Ok(())
@@ -1498,15 +1476,16 @@ mod renewal_tests {
     }
 
     /**
-    The renewal Start begins beside itself writes the installation's licence store, and the setup
-    window's account step writes it too (`native_evaluation_license`, as here: the held licence passed
-    as the one to renew). Both go through the installation's licence exchange folder. Seen in review:
-    the renewal took no lock, so the two interleaved, and each cleared the other's files while the CLI
-    was using them.
+    The renewal Start begins beside itself and the setup window's account step
+    (`native_evaluation_license`) both write the installation's licence store. Here the renewal
+    hangs, as it does when CopilotKit can't be reached: the account step must still finish at once,
+    keep the licence it got, and the renewal must discard its own result. Seen in review: first the
+    two cleared each other's files; then, with one lock held across the CLI call, sign-in waited
+    behind the hung renewal for up to the CLI's 10-minute limit.
 
-    Real path: `renew_evaluation_if_due` and `obtain_evaluation_license`, the licence store, Bun
-    running a helper with the real helper's contract, and the CLI run as a developer build runs it,
-    standing in for CopilotKit: it renews the previous licence it is handed, after a short wait.
+    Real path: `renew_evaluation_if_due` and `account_step_licence`, the licence store, Bun running a
+    helper with the real helper's contract, and the CLI run as a developer build runs it, standing in
+    for CopilotKit: its first call (the renewal) hangs, and later ones issue a new licence.
     */
     #[test]
     fn a_renewal_beside_start_and_the_account_step_never_write_the_licence_store_at_once() {
@@ -1542,7 +1521,11 @@ mod renewal_tests {
                 None,
             )
             .unwrap();
-        let order = home.join("order");
+        // What CopilotKit issues at sign-in: a new licence, not the one held.
+        let fresh = home.join("fresh");
+        let issued = licence("valid", now + time::Duration::days(30));
+        fs::write(&fresh, &issued).unwrap();
+        let hung = home.join("hung");
         cli_runs(
             &home,
             &format!(
@@ -1554,53 +1537,70 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-printf 'begin\n' >> '{order}'
-sleep 2
-cat "$previous" > "$license" || exit 1
-printf 'end\n' >> '{order}'
+if [ ! -f '{hung}' ]; then
+    : > '{hung}'
+    sleep 30
+    cat "$previous" > "$license" || exit 1
+else
+    cp '{fresh}' "$license" || exit 1
+fi
 printf '%s\n' '{{"version":1,"command":"local native-license","status":"completed","license":{{"licenseFileWritten":true,"renewed":true}},"nextAction":null,"error":null,"diagnostics":[]}}'
 "#,
-                order = order.display()
+                hung = hung.display(),
+                fresh = fresh.display()
             ),
         );
 
-        // Start: the renewal begins beside it.
+        // Start: the renewal begins beside it, and hangs.
         let renewing = {
             let (bun, helper) = (bun.clone(), helper.clone());
             move || Verifier::from_verified_resources(bun, helper)
         };
         let started = super::renew_evaluation_if_due(&verifier, renewing, &root, None);
         std::thread::sleep(Duration::from_millis(500));
-        // The account step (`native_evaluation_license`), while the renewal is still running: it
-        // renews the held licence.
-        let account = account_step_licence(&root, &verifier, None, "account-step");
-        let deadline = Instant::now() + Duration::from_secs(20);
+        // The account step (`native_evaluation_license`), while the renewal hangs.
+        let (sent, heard) = std::sync::mpsc::channel();
+        {
+            let (root, bun, helper) = (root.clone(), bun.clone(), helper.clone());
+            std::thread::spawn(move || {
+                let verifier = Verifier::from_verified_resources(bun, helper);
+                let _ = sent.send(
+                    match account_step_licence(&root, &verifier, None, "account-step") {
+                        Ok(Obtained::Imported(status)) => Ok(status),
+                        Ok(_) => Err("not imported".to_owned()),
+                        Err(problem) => Err(format!("{problem:?}")),
+                    },
+                );
+            });
+        }
+        let asked = Instant::now();
+        let account = heard.recv_timeout(Duration::from_secs(15));
+        let took = asked.elapsed();
+        let deadline = Instant::now() + Duration::from_secs(45);
         while super::RENEWING.load(std::sync::atomic::Ordering::SeqCst) && Instant::now() < deadline
         {
             std::thread::sleep(Duration::from_millis(50));
         }
-        let renewed_beside = !root.join(super::RENEWAL_ATTEMPT).exists();
-        let account = match account {
-            Ok(Obtained::Imported(status)) => Ok(status),
-            Ok(Obtained::Blocked(reason)) => Err(format!("blocked: {reason}")),
-            Err(problem) => Err(format!("{problem:?}")),
-        };
-        let order = fs::read_to_string(&order).unwrap_or_default();
+        let held = openbot_desktop_lib::vault::recall(&root, "NATIVE_OPERATOR_LICENSE")
+            .unwrap()
+            .unwrap_or_default();
         println!(
-            "Start: {started:?}; account step: {account:?}; renewal beside Start succeeded: \
-             {renewed_beside}; CLI runs: {order:?}"
+            "Start: {started:?}; account step after {took:?}: {account:?}; the store holds the \
+             licence sign-in got: {}",
+            held.trim() == issued
         );
         let _ = fs::remove_dir_all(&home);
 
         assert!(matches!(started, Ok(())), "{started:?}");
         assert!(
-            matches!(account, Ok(Status::Valid { .. })),
-            "the account step's licence write failed beside the renewal: {account:?}"
+            matches!(account, Ok(Ok(Status::Valid { .. }))),
+            "the account step did not finish promptly beside a hung renewal: {account:?} after \
+             {took:?}"
         );
-        assert!(renewed_beside, "the renewal beside Start failed");
         assert_eq!(
-            order, "begin\nend\nbegin\nend\n",
-            "the two writes overlapped"
+            held.trim(),
+            issued,
+            "the renewal's result replaced the licence sign-in got"
         );
     }
 }
