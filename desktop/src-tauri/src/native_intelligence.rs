@@ -1327,11 +1327,20 @@ mod leftover_postmaster_tests {
             }
         };
 
-        // The leftover: a postmaster nothing of this Start owns.
-        let leftover = start();
+        // The leftover: a postmaster nothing of this Start owns, started through a shell that exits
+        // at once, so it is no child of this process (as a killed Desktop's is reparented).
+        let detached = Command::new("sh")
+            .arg("-c")
+            .arg("\"$0\" \"$@\" > /dev/null 2>&1 < /dev/null &")
+            .arg(&program)
+            .arg("-D")
+            .arg(&data)
+            .args(["-c", "listen_addresses=", "-k"])
+            .arg(&socket)
+            .status()
+            .unwrap();
+        assert!(detached.success());
         let pid: u32 = lock();
-        assert_eq!(pid, leftover.id());
-        std::mem::forget(leftover);
 
         // Without the stop, the next PostgreSQL is refused by the lock.
         let refused = start().wait_with_output().unwrap();
