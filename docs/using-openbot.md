@@ -839,12 +839,15 @@ this:
    ready on this computer, the screen says "You’re signed in. Getting OpenBot ready on this
    computer…" until it is. If CopilotKit does not issue the license, the screen says why: press
    **Try again**, or **Sign in again** to start the step over. A license this computer already has
-   skips this step. Each Start renews the license when 15 days or fewer are left, with no sign-in
-   when CopilotKit allows it. If a license has ended and can't be renewed at Start, Start says so:
-   open setup again and sign in.
+   skips this step. When 15 days or fewer are left, Start renews the license in the background,
+   with no sign-in when CopilotKit allows it, and doesn't wait for it; if that renewal fails, OpenBot
+   tries again a day later. If a license has ended and can't be renewed at Start, Start says why:
+   check the internet connection, or open setup again to sign in or accept the agreement.
 
    To use a license your operator issued, press **I have an operator-issued license** on this step
-   and go on as below.
+   and go on as below. Until a license is verified there, the **Deployment license** screen offers
+   **Sign in to CopilotKit instead**, which forgets that choice and takes you back to signing in for
+   the free license.
 3. **Deployment license.** First the screen says **Getting OpenBot ready on this computer** and
    "Preparing the local installation…" while OpenBot downloads what it needs. Then the
    **Deployment license** screen shows. Paste the license your operator issued into **Operator-issued license** and press
