@@ -40,7 +40,8 @@ use std::{
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use openbot_desktop_lib::host_access::{
-    HostAccessConfig, HostAccessError, HostAccessResult, Isolation, Ran, SandboxBackend, SandboxJob,
+    timed_out_sentence, HostAccessConfig, HostAccessError, HostAccessResult, Isolation, Ran,
+    SandboxBackend, SandboxJob,
 };
 use serde_json::{json, Value};
 
@@ -64,8 +65,20 @@ const HELLO_REPEAT: Duration = Duration::from_secs(2);
 const ANSWER_GRACE: Duration = Duration::from_secs(5);
 const UNPLUG_WAIT: Duration = Duration::from_secs(5);
 
-/// What a Runtime failure from this backend starts with, so `public_failure` can tell it apart.
+// What a Runtime failure from this backend starts with or says, so `public_failure` can tell the
+// Bot what happened and what to do.
+/// No managed guest, or an agent that does not speak this protocol: updating is the fix.
 const NO_AGENT: &str = "The Computer's guest has no folder-share agent";
+/// The agent is not answering yet (the guest is still starting, or the agent is slow or
+/// restarting): trying again shortly is the fix.
+const NOT_UP: &str = "The Computer's folder-share agent is not answering yet";
+/// Windows serves no folder share yet.
+const NOT_ON_WINDOWS: &str = "The Computer cannot open folders on Windows yet";
+/// Desktop's own deadline passed with no answer from the guest.
+const TIMED_OUT: &str = "Host operation timed out";
+const NOT_CONFIRMED: &str = "the guest did not confirm it stopped";
+/// The guest lost the operation after it may have started.
+const MAY_HAVE_RUN: &str = "so the operation may have run in part";
 
 #[cfg(unix)]
 pub(crate) type PortStream = std::os::unix::net::UnixStream;
@@ -142,30 +155,33 @@ impl ComputerGuest {
         self.ports.as_ref().ok_or_else(|| self.refused())
     }
 
-    /// The agent's control connection, (re)connected and greeted, once it has said hello.
+    /// The agent's control connection, (re)connected and greeted, once it has said hello. The
+    /// slot is shared by every broker on this guest, so it is not held while waiting.
     fn agent(&self) -> HostAccessResult<Arc<Control>> {
+        let not_up = |why: String| HostAccessError::Runtime(format!("{NOT_UP}: {why}"));
         let ports = self.ports()?;
         let mut slot = ports.agent_slot().lock().unwrap();
-        if let Some(control) = slot.as_ref() {
-            if !control.state.lock().unwrap().closed {
-                if control.wait_for_hello(HELLO_WAIT) {
-                    return Ok(Arc::clone(control));
-                }
-                return Err(self.refused());
+        let control = match slot.as_ref() {
+            Some(control) if !control.state.lock().unwrap().closed => Arc::clone(control),
+            _ => {
+                let stream = ports
+                    .control()
+                    .map_err(|error| not_up(format!("its control port failed: {error}")))?;
+                let control = Control::start(stream)
+                    .map_err(|error| not_up(format!("its control port failed: {error}")))?;
+                *slot = Some(Arc::clone(&control));
+                control
             }
-        }
-        let stream = ports.control().map_err(|error| {
-            HostAccessError::Runtime(format!("{NO_AGENT}: its control port failed: {error}"))
-        })?;
-        let control = Control::start(stream).map_err(|error| {
-            HostAccessError::Runtime(format!("{NO_AGENT}: its control port failed: {error}"))
-        })?;
-        *slot = Some(Arc::clone(&control));
+        };
         drop(slot);
-        if control.wait_for_hello(HELLO_WAIT) {
-            Ok(control)
-        } else {
-            Err(self.refused())
+        match control.wait_for_hello(HELLO_WAIT) {
+            Greeting::Ready => Ok(control),
+            Greeting::Refused => Err(self.refused()),
+            Greeting::Silent => Err(not_up(format!(
+                "it did not answer hello within {} s",
+                HELLO_WAIT.as_secs()
+            ))),
+            Greeting::Closed => Err(not_up("its control connection closed".into())),
         }
     }
 
@@ -248,6 +264,10 @@ fn is_share_id(name: &str) -> bool {
 
 impl SandboxBackend for ComputerGuest {
     fn ensure_ready(&self) -> HostAccessResult<()> {
+        // Windows: nothing to connect to for an operation that cannot run (see `create`).
+        if cfg!(windows) {
+            return Err(not_on_windows());
+        }
         self.agent().map(drop)
     }
 
@@ -257,9 +277,7 @@ impl SandboxBackend for ComputerGuest {
         #[cfg(windows)]
         {
             let _ = job;
-            Err(HostAccessError::Runtime(format!(
-                "{NO_AGENT} that this computer can serve on Windows yet, so nothing ran."
-            )))
+            Err(not_on_windows())
         }
         #[cfg(unix)]
         {
@@ -289,7 +307,15 @@ impl SandboxBackend for ComputerGuest {
                         log::info!("[host access] folder share {number} ended: {error}");
                     }
                 })
-                .map_err(|error| HostAccessError::Runtime(error.to_string()))?;
+                .map_err(|error| {
+                    // Not in `operations` yet, so `remove` cannot reach the chardev.
+                    if let Err(left) = ports.qmp("chardev-remove", json!({"id": id})) {
+                        log::warn!("[host access] could not remove the chardev {id}: {left}");
+                    }
+                    HostAccessError::Runtime(format!(
+                        "Could not start the folder share's server: {error}"
+                    ))
+                })?;
             self.operations.lock().unwrap().insert(
                 job.name.to_owned(),
                 Operation {
@@ -354,16 +380,25 @@ impl SandboxBackend for ComputerGuest {
                 control.end(name);
                 HostAccessError::Runtime(format!("Could not ask the guest to run: {error}"))
             })?;
-        let mut answer = control.answer(name, config.operation_timeout + ANSWER_GRACE);
-        if answer.is_none() {
-            let _ = control.send(&json!({"type": "cancel", "id": name}));
-            answer = control.answer(name, ANSWER_GRACE);
+        if let Some(answer) = control.answer(name, config.operation_timeout + ANSWER_GRACE) {
+            control.end(name);
+            return ran_from(&answer, started.elapsed(), config.output_limit);
         }
+        // Past the guest's own limit with no answer: ask it to stop, and say whether it did.
+        if let Err(error) = control.send(&json!({"type": "cancel", "id": name})) {
+            log::warn!("[host access] could not ask the guest to stop {name}: {error}");
+        }
+        let answer = control.answer(name, ANSWER_GRACE);
         control.end(name);
-        let answer = answer.ok_or_else(|| {
-            HostAccessError::Runtime("Host operation timed out and was stopped.".into())
-        })?;
-        ran_from(&answer, started.elapsed(), config.output_limit)
+        match answer {
+            Some(answer) if answer["type"] == "error" && answer["code"] == "canceled" => Err(
+                HostAccessError::Runtime(format!("{TIMED_OUT} and was stopped.")),
+            ),
+            Some(answer) => ran_from(&answer, started.elapsed(), config.output_limit),
+            None => Err(HostAccessError::Runtime(format!(
+                "{TIMED_OUT}, and {NOT_CONFIRMED}."
+            ))),
+        }
     }
 
     fn remove(&self, name: &str) -> HostAccessResult<()> {
@@ -418,16 +453,50 @@ impl SandboxBackend for ComputerGuest {
         )
     }
 
-    fn public_failure(&self, raw: &str, _: &HostAccessConfig) -> String {
+    fn public_failure(&self, raw: &str, config: &HostAccessConfig) -> String {
         if raw.starts_with(NO_AGENT) {
             return "Nothing ran: this OpenBot's Computer cannot open folders on this computer yet. \
                     Ask the person to update OpenBot, then try again."
+                .into();
+        }
+        if raw.starts_with(NOT_UP) {
+            return "Nothing ran: the Computer is still starting, so it cannot open folders yet. \
+                    Wait, then try again in a minute. If it keeps failing, ask the person to \
+                    restart OpenBot."
+                .into();
+        }
+        if raw.starts_with(NOT_ON_WINDOWS) {
+            return "Nothing ran: folders aren't available to the Computer on Windows yet. Tell \
+                    the person that OpenBot cannot open their folders on this computer yet."
+                .into();
+        }
+        if raw.starts_with(TIMED_OUT) {
+            if raw.contains(NOT_CONFIRMED) {
+                return format!(
+                    "The command ran for more than {} seconds, so OpenBot asked the Computer to \
+                     stop it, and the Computer did not confirm that it stopped. Anything it \
+                     changed stays changed. Split the work into shorter commands; if the next \
+                     one also gets no answer, ask the person to restart OpenBot.",
+                    config.operation_timeout.as_secs()
+                );
+            }
+            return timed_out_sentence(config);
+        }
+        if raw.contains(MAY_HAVE_RUN) {
+            return "The Computer lost the command while it ran, so it may have run in part. \
+                    Check what it changed, then try again."
                 .into();
         }
         "Nothing ran: the Computer could not run the command, and trying again will not help. \
          Tell the person the reason is in OpenBot's log (Settings, This computer, Open log folder)."
             .into()
     }
+}
+
+/// Windows serves no folder share yet: nothing is made and nothing runs.
+#[cfg_attr(unix, allow(dead_code))]
+fn not_on_windows() -> HostAccessError {
+    HostAccessError::Runtime(format!("{NOT_ON_WINDOWS}, so nothing ran."))
 }
 
 /// The broker's memory limit (`512m`, `1g`, plain bytes) in bytes, for the guest's cgroup.
@@ -484,9 +553,18 @@ fn ran_from(answer: &Value, elapsed: Duration, limit: usize) -> HostAccessResult
             answer["code"].as_str().unwrap_or("internal"),
             answer["message"].as_str().unwrap_or("")
         ))),
-        _ => Err(HostAccessError::Runtime(
-            "The guest's folder-share agent restarted, so the operation was stopped.".into(),
+        // Made on this side (`Control`), for an operation that may already have started.
+        Some("connection_lost") => Err(HostAccessError::Runtime(format!(
+            "The control connection to the guest's folder-share agent closed during the \
+             operation, {MAY_HAVE_RUN}."
+        ))),
+        Some("abandoned") => Err(HostAccessError::Runtime(
+            "The folder share was removed during the operation, so Desktop stopped waiting for it."
+                .into(),
         )),
+        _ => Err(HostAccessError::Runtime(format!(
+            "The guest's folder-share agent restarted, {MAY_HAVE_RUN}."
+        ))),
     }
 }
 
@@ -497,12 +575,33 @@ pub(crate) struct Control {
     changed: Condvar,
 }
 
+/// How the greeting on a control connection ended (`wait_for_hello`).
+#[derive(Debug, PartialEq)]
+enum Greeting {
+    Ready,
+    /// The agent answered, but not in protocol 1.
+    Refused,
+    /// No answer in time: the guest is still starting, or the agent is slow.
+    Silent,
+    Closed,
+}
+
+/// The ids of Desktop's `sync` frames. The agent answers a frame of a type it does not know with
+/// an `error` carrying the frame's id, in the order it reads frames, so the answer to a `sync`
+/// sent after every hello says every hello has been answered.
+const SYNC_PREFIX: &str = "openbot-desktop-sync-";
+static NEXT_SYNC: AtomicU64 = AtomicU64::new(1);
+
 #[derive(Default)]
 struct ControlState {
     /// The agent's version, once it said a valid hello.
     hello: Option<String>,
-    /// Whether Desktop's own hello is still unanswered.
+    /// Until the agent has answered every hello Desktop sent on this connection. A guest that is
+    /// still booting holds Desktop's hellos (one every 2 s) and the agent answers them all once
+    /// it starts, so those late answers are not a restart.
     greeting: bool,
+    /// When the last `sync` went out, while greeting.
+    synced_at: Option<Instant>,
     in_flight: HashSet<String>,
     answers: HashMap<String, Value>,
     closed: bool,
@@ -519,12 +618,23 @@ impl Control {
             }),
             changed: Condvar::new(),
         });
+        // Before the reader runs, so no `sync` (sent on the first hello read) can precede it.
+        control.send(&hello())?;
         let reading = Arc::clone(&control);
         thread::Builder::new()
             .name("folder-share-control".into())
             .spawn(move || reading.read(reader))?;
-        control.send(&hello())?;
         Ok(control)
+    }
+
+    /// Sends a `sync` (see `SYNC_PREFIX`). Called with the state locked, so that no hello
+    /// (`wait_for_hello` repeats them with it locked) can go out after it.
+    fn sync(&self, state: &mut ControlState) {
+        let id = format!("{SYNC_PREFIX}{}", NEXT_SYNC.fetch_add(1, Ordering::SeqCst));
+        if let Err(error) = self.send(&json!({"type": "sync", "id": id})) {
+            log::warn!("[host access] could not send the folder-share agent a sync: {error}");
+        }
+        state.synced_at = Some(Instant::now());
     }
 
     fn send(&self, frame: &Value) -> io::Result<()> {
@@ -562,9 +672,9 @@ impl Control {
                     && frame["features"]
                         .as_array()
                         .is_some_and(|features| features.iter().any(|feature| feature == "run"));
-                // FOUND ON A MAC: the agent's hello at its start and its answer to Desktop's
-                // hello can both arrive, so a second hello with nothing in flight is not a
-                // restart. One while operations run is: what it was running is gone.
+                // While greeting, a hello is the agent's own at its start or its answer to one
+                // of Desktop's. After, every hello of Desktop's is answered, so a hello is the
+                // agent starting again: with operations running, what it ran is gone.
                 if !state.greeting && state.hello.is_some() && !state.in_flight.is_empty() {
                     log::warn!("[host access] the folder-share agent restarted");
                     let lost: Vec<String> = state.in_flight.iter().cloned().collect();
@@ -572,15 +682,22 @@ impl Control {
                         state.answers.insert(id, json!({"type": "restarted"}));
                     }
                 }
-                state.greeting = false;
                 state.hello = valid.then(|| frame["version"].as_str().unwrap_or("?").to_owned());
                 if !valid {
                     log::warn!("[host access] the folder-share agent does not speak protocol 1");
+                    state.greeting = false;
+                } else if state.greeting && state.synced_at.is_none() {
+                    self.sync(&mut state);
                 }
             }
             Some("result") | Some("error") => {
                 if let Some(id) = frame["id"].as_str() {
-                    if state.in_flight.contains(id) {
+                    if id.starts_with(SYNC_PREFIX) {
+                        // Every hello sent before it is answered (see `SYNC_PREFIX`).
+                        if state.greeting && state.hello.is_some() {
+                            state.greeting = false;
+                        }
+                    } else if state.in_flight.contains(id) {
                         state.answers.insert(id.to_owned(), frame);
                     } else if frame["code"] == "unsupported_protocol" {
                         state.greeting = false;
@@ -596,30 +713,46 @@ impl Control {
         self.changed.notify_all();
     }
 
-    /// Whether the agent said a valid hello within `patience`, saying hello again every 2 s.
-    fn wait_for_hello(&self, patience: Duration) -> bool {
+    /// Whether the agent said a valid hello and answered every earlier hello within `patience`.
+    /// Says hello again every 2 s until it hears one, then `sync`s again every 2 s until the
+    /// agent answers (a `sync` the agent read just before it restarted is never answered).
+    fn wait_for_hello(&self, patience: Duration) -> Greeting {
         let deadline = Instant::now() + patience;
         let mut state = self.state.lock().unwrap();
         loop {
-            if state.hello.is_some() {
-                return true;
+            if state.closed {
+                return Greeting::Closed;
             }
-            if state.closed || (!state.greeting && state.hello.is_none()) {
-                return false;
+            if !state.greeting {
+                return match state.hello {
+                    Some(_) => Greeting::Ready,
+                    None => Greeting::Refused,
+                };
             }
             let now = Instant::now();
             if now >= deadline {
-                return false;
+                return Greeting::Silent;
             }
             let (next, _) = self
                 .changed
                 .wait_timeout(state, HELLO_REPEAT.min(deadline - now))
                 .unwrap();
             state = next;
-            if state.hello.is_none() && state.greeting && !state.closed {
-                drop(state);
-                let _ = self.send(&hello());
-                state = self.state.lock().unwrap();
+            if !state.greeting || state.closed {
+                continue;
+            }
+            // With the state locked, so a hello never goes out after a `sync` (see `sync`).
+            if state.hello.is_none() {
+                if let Err(error) = self.send(&hello()) {
+                    log::warn!(
+                        "[host access] could not say hello to the folder-share agent: {error}"
+                    );
+                }
+            } else if state
+                .synced_at
+                .is_some_and(|at| at.elapsed() >= HELLO_REPEAT)
+            {
+                self.sync(&mut state);
             }
         }
     }
@@ -640,7 +773,7 @@ impl Control {
         state
             .answers
             .entry(id.to_owned())
-            .or_insert_with(|| json!({"type": "error", "code": "canceled", "message": "removed"}));
+            .or_insert_with(|| json!({"type": "abandoned"}));
         self.changed.notify_all();
     }
 
@@ -658,9 +791,7 @@ impl Control {
                 return Some(answer);
             }
             if state.closed {
-                return Some(
-                    json!({"type": "error", "code": "internal", "message": "control port closed"}),
-                );
+                return Some(json!({"type": "connection_lost"}));
             }
             let now = Instant::now();
             if now >= deadline {
@@ -714,6 +845,82 @@ mod tests {
         assert!(guest.run(&config(), "op", &[]).is_err());
         assert!(guest.remove("op").is_ok());
         assert!(guest.verify_none_left("label").is_ok());
+    }
+
+    /// Each failure tells the Bot what happened and what to do: wait for a starting guest, not
+    /// update; a timeout is the timeout sentence (the command ran); a lost operation may have run.
+    #[test]
+    fn each_guest_failure_tells_the_bot_what_happened() {
+        let guest = ComputerGuest::new(None);
+        let mut config = config();
+        config.operation_timeout = Duration::from_secs(30);
+        let said = |raw: String| guest.public_failure(&raw, &config);
+        let HostAccessError::Runtime(windows) = not_on_windows() else {
+            unreachable!()
+        };
+        assert!(said(windows).contains("folders aren't available to the Computer on Windows"));
+        let not_up = format!("{NOT_UP}: it did not answer hello within 10 s");
+        assert!(said(not_up).contains("try again in a minute"));
+        let stopped = format!("{TIMED_OUT} and was stopped.");
+        assert_eq!(said(stopped), timed_out_sentence(&config));
+        let unconfirmed = format!("{TIMED_OUT}, and {NOT_CONFIRMED}.");
+        assert!(said(unconfirmed).contains("did not confirm that it stopped"));
+        for lost in [
+            json!({"type": "restarted"}),
+            json!({"type": "connection_lost"}),
+        ] {
+            let Err(HostAccessError::Runtime(raw)) = ran_from(&lost, Duration::ZERO, 4) else {
+                panic!("{lost}");
+            };
+            assert!(said(raw).contains("may have run in part"));
+        }
+    }
+
+    /// An agent that starts after Desktop said hello several times (a booting guest holds the
+    /// hellos) says its own hello, then answers each held one. Those late answers are not a
+    /// restart: the operation that begins once the agent is ready gets its result. The agent
+    /// here behaves as `host-share-agent.py`'s `dispatch` does on the wire.
+    #[cfg(unix)]
+    #[test]
+    fn late_answers_to_held_hellos_do_not_fail_the_first_operation() {
+        let (desktop, agent) = std::os::unix::net::UnixStream::pair().unwrap();
+        let control = Control::start(desktop).unwrap();
+        for _ in 0..4 {
+            control.send(&hello()).unwrap();
+        }
+        let agent = thread::spawn(move || {
+            let mut writer = agent.try_clone().unwrap();
+            let mut say = |frame: Value| {
+                writer.write_all(format!("{frame}\n").as_bytes()).unwrap();
+            };
+            let agent_hello = json!({"type": "hello", "protocol": 1, "version": "1",
+                "features": ["run", "cancel"]});
+            say(agent_hello.clone());
+            // As slow as a guest that just started reading its port.
+            thread::sleep(Duration::from_millis(200));
+            for line in BufReader::new(agent).lines() {
+                let frame: Value = serde_json::from_str(&line.unwrap()).unwrap();
+                match frame["type"].as_str() {
+                    Some("hello") => say(agent_hello.clone()),
+                    Some("run") => {
+                        thread::sleep(Duration::from_millis(100));
+                        say(json!({"type": "result", "id": frame["id"], "exit_code": 0,
+                            "stdout_b64": "", "stderr_b64": ""}));
+                        return;
+                    }
+                    _ => say(
+                        json!({"type": "error", "id": frame["id"], "code": "bad_request",
+                        "message": "unknown type"}),
+                    ),
+                }
+            }
+        });
+        assert_eq!(control.wait_for_hello(HELLO_WAIT), Greeting::Ready);
+        control.begin("op");
+        control.send(&json!({"type": "run", "id": "op"})).unwrap();
+        let answer = control.answer("op", Duration::from_secs(5)).unwrap();
+        assert_eq!(answer["type"], "result", "{answer}");
+        agent.join().unwrap();
     }
 
     #[test]
@@ -787,6 +994,112 @@ mod tests {
         guest.verify_none_left("label").unwrap();
     }
 
+    /// A real guest with the folder-share agent (`OPENBOT_TEST_GUEST_IMAGE`, the sealed guest part;
+    /// `OPENBOT_TEST_QEMU`, a qemu-system-aarch64 with HVF or KVM), cold-booted with Desktop
+    /// already on its control port, as a native Start leaves it. Desktop's hellos pile up while
+    /// the guest boots, and the agent answers them all once it starts.
+    ///
+    /// - While the agent is not up yet, the Bot is told to try again shortly, not to update.
+    /// - The first operation the agent can take runs, though answers to the earlier hellos
+    ///   arrive after it began (they once read as "the agent restarted").
+    /// - A guest that stops answering (vCPUs paused) gives the Bot the timeout sentence, not
+    ///   "nothing ran, trying again will not help".
+    #[cfg(unix)]
+    #[test]
+    fn a_cold_guest_runs_its_first_folder_operation_and_tells_the_bot_what_happened() {
+        let (Some(qemu), Some(image)) = (
+            std::env::var_os("OPENBOT_TEST_QEMU"),
+            std::env::var_os("OPENBOT_TEST_GUEST_IMAGE"),
+        ) else {
+            eprintln!("skipped: set OPENBOT_TEST_QEMU and OPENBOT_TEST_GUEST_IMAGE");
+            return;
+        };
+        let vm =
+            qemu_fixture::Qemu::boot(std::path::Path::new(&qemu), std::path::Path::new(&image));
+        let folder = vm.dir.join("granted");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("hello.txt"), "hello from the host\n").unwrap();
+        let ports: Arc<dyn GuestPorts> = Arc::new(vm.ports());
+        let guest = ComputerGuest::new(Some(Arc::clone(&ports)));
+        let mut config = config();
+        config.operation_timeout = Duration::from_secs(20);
+        let mut wrong = Vec::new();
+        let booted = Instant::now();
+
+        // Operations as the broker makes them while the guest boots: each one waits for the
+        // agent in `run`, and is refused until the agent says hello.
+        let mut attempt = 0;
+        let ran = loop {
+            attempt += 1;
+            let name = format!("op-cold-{attempt}");
+            let job = SandboxJob {
+                name: &name,
+                instance_label: "label",
+                root: &folder,
+                writable: false,
+                script: "cat /approved/hello.txt; sleep 3",
+            };
+            guest.create(&config, &job).unwrap();
+            let ran = guest.run(&config, &name, &[]);
+            guest.remove(&name).unwrap();
+            match ran {
+                Ok(ran) => break Ok(ran),
+                // The agent is not answering its control port yet (not a restart, not a run).
+                Err(HostAccessError::Runtime(raw))
+                    if raw.contains("folder-share agent") && !raw.contains("restarted") =>
+                {
+                    let said = guest.public_failure(&raw, &config);
+                    eprintln!(
+                        "[{:>5.1} s] attempt {attempt}: not up yet: {raw}\n    Bot hears: {said}",
+                        booted.elapsed().as_secs_f64()
+                    );
+                    if attempt == 1 && !said.contains("try again in a minute") {
+                        wrong.push(format!("while the guest boots the Bot hears: {said}"));
+                    }
+                    assert!(
+                        booted.elapsed() < Duration::from_secs(300),
+                        "the agent never came up"
+                    );
+                }
+                Err(error) => break Err(error),
+            }
+        };
+        eprintln!(
+            "[{:>5.1} s] first operation the agent took: {ran:?}",
+            booted.elapsed().as_secs_f64()
+        );
+        match ran {
+            Ok(ran) if ran.exit_code == 0 && ran.output.starts_with(b"hello from the host") => {}
+            other => wrong.push(format!("the first operation after a cold boot: {other:?}")),
+        }
+
+        // A guest that stops answering: the host's own timeout.
+        config.operation_timeout = Duration::from_secs(2);
+        let job = SandboxJob {
+            name: "op-hung",
+            instance_label: "label",
+            root: &folder,
+            writable: false,
+            script: "true",
+        };
+        guest.create(&config, &job).unwrap();
+        ports.qmp("stop", json!({})).unwrap();
+        let hung = guest.run(&config, "op-hung", &[]);
+        ports.qmp("cont", json!({})).unwrap();
+        let _ = guest.remove("op-hung");
+        match hung {
+            Err(HostAccessError::Runtime(raw)) => {
+                let said = guest.public_failure(&raw, &config);
+                eprintln!("hung guest: {raw}\n    Bot hears: {said}");
+                if !said.contains("ran for more than 2 seconds") {
+                    wrong.push(format!("a hung guest's timeout, the Bot hears: {said}"));
+                }
+            }
+            other => wrong.push(format!("a hung guest answered: {other:?}")),
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
     #[cfg(unix)]
     mod qemu_fixture {
         use super::*;
@@ -837,6 +1150,70 @@ mod tests {
                     .unwrap();
                 let deadline = Instant::now() + Duration::from_secs(20);
                 while !dir.join("qmp.sock").exists() {
+                    assert!(Instant::now() < deadline, "QEMU did not start");
+                    thread::sleep(Duration::from_millis(50));
+                }
+                Qemu { child, dir }
+            }
+
+            /// A cold boot of the sealed guest `image` (through a throwaway overlay) with the
+            /// guest's control port on `ctl.sock`, which this returns as soon as QEMU listens on.
+            pub(super) fn boot(qemu: &Path, image: &Path) -> Self {
+                let dir = std::env::temp_dir()
+                    .canonicalize()
+                    .unwrap()
+                    .join(format!("hs-guest-{}", std::process::id()));
+                let _ = std::fs::remove_dir_all(&dir);
+                std::fs::create_dir_all(&dir).unwrap();
+                let tools = qemu.parent().unwrap();
+                let status = Command::new(tools.join("qemu-img"))
+                    .args(["create", "-q", "-f", "qcow2", "-F", "qcow2", "-b"])
+                    .arg(image)
+                    .arg(dir.join("overlay.qcow2"))
+                    .status()
+                    .unwrap();
+                assert!(status.success(), "qemu-img create failed");
+                let firmware = tools.join("../share/qemu/edk2-aarch64-code.fd");
+                let size = std::fs::metadata(&firmware).unwrap().len();
+                std::fs::File::create(dir.join("vars.fd"))
+                    .unwrap()
+                    .set_len(size)
+                    .unwrap();
+                let accel = if cfg!(target_os = "macos") {
+                    "hvf"
+                } else {
+                    "kvm"
+                };
+                let child = Command::new(qemu)
+                    .current_dir(&dir)
+                    .args(["-machine", "virt", "-accel", accel, "-cpu", "host"])
+                    .args(["-smp", "2", "-m", "2048", "-no-user-config", "-nodefaults"])
+                    .args(["-display", "none", "-monitor", "none"])
+                    .args(["-serial", "file:serial.log"])
+                    .args(["-qmp", "unix:qmp.sock,server=on,wait=off"])
+                    .args(["-netdev", "user,id=net0,restrict=on,ipv6=off"])
+                    .args(["-device", "virtio-net-pci,netdev=net0,romfile="])
+                    .arg("-drive")
+                    .arg(format!(
+                        "if=pflash,format=raw,file={},readonly=on",
+                        firmware.display()
+                    ))
+                    .args(["-drive", "if=pflash,format=raw,file=vars.fd"])
+                    .args(["-drive", "if=none,id=primary,format=qcow2,file=overlay.qcow2"])
+                    .args(["-device", "virtio-blk-pci,drive=primary,bootindex=0"])
+                    .args(["-device", "virtio-serial-pci,id=guest-policy-bus"])
+                    .args(["-chardev", "socket,id=hostshare,path=ctl.sock,server=on,wait=off"])
+                    .arg("-device")
+                    .arg(format!(
+                        "virtserialport,bus=guest-policy-bus.0,chardev=hostshare,name={GUEST_AGENT_PORT}"
+                    ))
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(std::fs::File::create(dir.join("qemu.log")).unwrap())
+                    .spawn()
+                    .unwrap();
+                let deadline = Instant::now() + Duration::from_secs(20);
+                while !(dir.join("qmp.sock").exists() && dir.join("ctl.sock").exists()) {
                     assert!(Instant::now() < deadline, "QEMU did not start");
                     thread::sleep(Duration::from_millis(50));
                 }
@@ -909,8 +1286,9 @@ mod tests {
                 PortStream::connect(path)
             }
 
+            /// The control port, where `boot` made one (the paused `start` QEMU has none).
             fn control(&self) -> io::Result<PortStream> {
-                Err(io::ErrorKind::NotFound.into())
+                PortStream::connect(self.dir.join("ctl.sock"))
             }
 
             fn agent_slot(&self) -> &Mutex<Option<Arc<Control>>> {
