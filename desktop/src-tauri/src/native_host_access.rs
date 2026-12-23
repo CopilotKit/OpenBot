@@ -139,8 +139,10 @@ struct Operation {
 
 /// The share server's side of its connection. On Windows a shutdown does not wake a read that is
 /// already waiting, and QEMU's chardev-remove leaves the connection open, so `remove` once waited
-/// for Windows to drop the connection itself (2 minutes, FOUND ON THE WINDOWS HOST). Reads wake
-/// every `SHARE_WAKE`; once the operation is removed, the connection reads as ended.
+/// for Windows to drop the connection itself (2 minutes, FOUND ON THE WINDOWS HOST). A read waits
+/// for the connection to be readable at most `SHARE_WAKE` at a time, then only reads once it is;
+/// once the operation is removed, the connection reads as ended. No receive timeout: after one,
+/// Windows leaves the socket in an indeterminate state (`setsockopt`, `SO_RCVTIMEO`).
 struct ShareInput {
     stream: PortStream,
     stopped: Arc<AtomicBool>,
@@ -152,15 +154,44 @@ impl Read for ShareInput {
             if self.stopped.load(Ordering::SeqCst) {
                 return Ok(0);
             }
-            match self.stream.read(buffer) {
-                Err(error)
-                    if matches!(
-                        error.kind(),
-                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                    ) => {}
-                read => return read,
+            if readable(&self.stream, SHARE_WAKE)? {
+                return self.stream.read(buffer);
             }
         }
+    }
+}
+
+/// Whether `stream` has something to read (data, its end, or an error) within `wait`.
+#[cfg(unix)]
+fn readable(stream: &PortStream, wait: Duration) -> io::Result<bool> {
+    use std::os::fd::AsRawFd;
+    let mut wanted = libc::pollfd {
+        fd: stream.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    match unsafe { libc::poll(&mut wanted, 1, wait.as_millis() as libc::c_int) } {
+        -1 => match io::Error::last_os_error() {
+            error if error.kind() == io::ErrorKind::Interrupted => Ok(false),
+            error => Err(error),
+        },
+        ready => Ok(ready > 0),
+    }
+}
+
+/// Whether `stream` has something to read (data, its end, or an error) within `wait`.
+#[cfg(windows)]
+fn readable(stream: &PortStream, wait: Duration) -> io::Result<bool> {
+    use std::os::windows::io::AsRawSocket;
+    use windows::Win32::Networking::WinSock::{WSAPoll, POLLRDNORM, SOCKET, WSAPOLLFD};
+    let mut wanted = WSAPOLLFD {
+        fd: SOCKET(stream.as_raw_socket() as usize),
+        events: POLLRDNORM,
+        revents: Default::default(),
+    };
+    match unsafe { WSAPoll(&mut wanted, 1, wait.as_millis() as i32) } {
+        -1 => Err(io::Error::last_os_error()),
+        ready => Ok(ready > 0),
     }
 }
 
@@ -313,11 +344,7 @@ impl SandboxBackend for ComputerGuest {
                 HostAccessError::Runtime(format!("Could not add the folder share chardev: {error}"))
             })?;
             let stopped = Arc::new(AtomicBool::new(false));
-            let input = stream.try_clone().and_then(|input| {
-                input.set_read_timeout(Some(SHARE_WAKE))?;
-                Ok(input)
-            });
-            let (input, output) = match (input, stream.try_clone()) {
+            let (input, output) = match (stream.try_clone(), stream.try_clone()) {
                 (Ok(input), Ok(output)) => (
                     ShareInput {
                         stream: input,
@@ -1034,7 +1061,23 @@ mod tests {
             script: "true",
         };
         guest.create(&config(), &job).unwrap();
-        // The share is serving: the guest's side is connected and quiet, as after an unmount.
+        // The share serves a guest that is quiet for several waits at a time, whole messages
+        // each time it speaks.
+        let mut far = ports.far_ends.lock().unwrap()[0].try_clone().unwrap();
+        for _ in 0..2 {
+            thread::sleep(SHARE_WAKE * 3 + Duration::from_millis(50));
+            // Tversion, msize 8192, "9P2000.L".
+            let mut version = vec![21, 0, 0, 0, 100, 0xFF, 0xFF, 0, 0x20, 0, 0, 8, 0];
+            version.extend_from_slice(b"9P2000.L");
+            far.write_all(&version).unwrap();
+            let mut size = [0u8; 4];
+            far.read_exact(&mut size).unwrap();
+            let mut reply = vec![0u8; u32::from_le_bytes(size) as usize - 4];
+            far.read_exact(&mut reply).unwrap();
+            assert_eq!(reply[0], 101, "Rversion");
+            assert!(reply.ends_with(b"9P2000.L"));
+        }
+        // Then quiet, as after an unmount.
         thread::sleep(Duration::from_millis(300));
         let started = Instant::now();
         guest.remove("op-held-open").unwrap();
