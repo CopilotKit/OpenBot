@@ -22,7 +22,10 @@ Every step but `native_start` is the real one: Regular's Start writes scv1's rec
 (`persist_configuration`), the move carries them (`carry_credentials`, `chosen_connection`), native
 Start resolves the connection (`start_stack_credential`).
 */
-fn relaunch_after_the_move(label: &str, native_start: impl FnOnce(&Path, &ModelCredential)) -> serde_json::Value {
+fn relaunch_after_the_move(
+    label: &str,
+    native_start: impl FnOnce(&Path, &ModelCredential),
+) -> serde_json::Value {
     let scv1 = test_support::temp_root(&format!("{label}-earlier"));
     let native = test_support::temp_root(&format!("{label}-native"));
     fs::create_dir_all(&scv1).unwrap();
@@ -86,8 +89,12 @@ fn matches_fixture(name: &str, read: &serde_json::Value) {
         )
         .unwrap();
     }
-    let kept: serde_json::Value = serde_json::from_slice(&fs::read(fixture(name)).unwrap()).unwrap();
-    assert_eq!(read, &kept, "the window test's fixture {name} is out of date");
+    let kept: serde_json::Value =
+        serde_json::from_slice(&fs::read(fixture(name)).unwrap()).unwrap();
+    assert_eq!(
+        read, &kept,
+        "the window test's fixture {name} is out of date"
+    );
 }
 
 /**
@@ -133,7 +140,10 @@ fn a_relaunch_with_no_usable_connection_goes_to_the_ai_step() {
     assert!(read["installation"].is_object(), "no installation: {read}");
     assert_eq!(read["localEval"]["connected"], true, "{read}");
     // No Start by itself, and no saved choice to start on: the AI step.
-    assert!(read["launch"].is_null(), "a launch with no usable connection: {read}");
+    assert!(
+        read["launch"].is_null(),
+        "a launch with no usable connection: {read}"
+    );
     assert!(read["saved"]["model"].is_null(), "{read}");
     // What it still knows, filled in.
     assert_eq!(read["values"]["OPENAI_BASE_URL"], BASE_URL, "{read}");

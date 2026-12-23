@@ -372,7 +372,9 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
         });
       await settled(page);
       const shown = await seen();
-      console.log(`relaunch with no usable connection: ${JSON.stringify(shown)}`);
+      console.log(
+        `relaunch with no usable connection: ${JSON.stringify(shown)}`,
+      );
       expect(shown.headings).not.toContain("Set up OpenBot");
       expect(shown.buttons).not.toContain("Install");
       expect(shown.starts).toEqual([]);
