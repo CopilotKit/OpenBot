@@ -21,11 +21,12 @@
 use super::{errno, Entry, Held, Qid, Slot, Stat, StatFs, Time, QT_DIR, QT_FILE, QT_SYMLINK};
 use super::{DT_DIR, DT_LNK, DT_REG, S_IFDIR, S_IFLNK, S_IFREG};
 use std::{
-    ffi::c_void,
+    ffi::{c_void, OsString},
     fs::{File, OpenOptions},
     io,
     mem::{offset_of, size_of},
     os::windows::{
+        ffi::OsStringExt,
         fs::{FileExt, OpenOptionsExt},
         io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle},
     },
@@ -56,7 +57,8 @@ use windows::{
         Storage::FileSystem::{
             FileAttributeTagInfo, FileBasicInfo, FileIdBothDirectoryInfo,
             FileIdBothDirectoryRestartInfo, GetFileInformationByHandle,
-            GetFileInformationByHandleEx, ReOpenFile, SetFileInformationByHandle,
+            GetFileInformationByHandleEx, GetFinalPathNameByHandleW, ReOpenFile,
+            SetFileInformationByHandle, GETFINALPATHNAMEBYHANDLE_FLAGS,
             BY_HANDLE_FILE_INFORMATION, DELETE, FILE_ACCESS_RIGHTS, FILE_ADD_SUBDIRECTORY,
             FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_READONLY,
             FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO,
@@ -839,13 +841,21 @@ pub(super) fn unlink(dir: &Node, name: &Name, directory: bool) -> io::Result<()>
             if tag.FileAttributes & FILE_ATTRIBUTE_READONLY.0 == 0 {
                 return delete();
             }
-            let Ok(attributes) = reopen(
-                &node,
-                FILE_WRITE_ATTRIBUTES.0,
-                FILE_FLAG_OPEN_REPARSE_POINT.0,
+            // A new open by name (an open of the same handle again cannot gain access it lacks),
+            // used only if it is the same node.
+            let Ok(attributes) = open_raw(
+                dir,
+                name,
+                FILE_READ_ATTRIBUTES.0 | FILE_WRITE_ATTRIBUTES.0,
+                FILE_OPEN,
+                0,
+                false,
             ) else {
                 return delete();
             };
+            if file_id(&attributes).ok() != file_id(&node).ok() {
+                return delete();
+            }
             if set_attributes(&attributes, without_read_only(tag.FileAttributes)).is_err() {
                 return delete();
             }
@@ -920,12 +930,36 @@ pub(super) fn rename(from: &Node, old: &Name, to: &Node, new: &Name) -> io::Resu
             if error.raw_os_error() == Some(ERROR_ACCESS_DENIED)
                 && tag_info(&node)
                     .is_ok_and(|tag| kind_of(tag.FileAttributes, tag.ReparseTag) == Kind::Dir)
-                && reopen(to, FILE_ADD_SUBDIRECTORY.0, 0).is_ok() =>
+                && may_add_directory(to) =>
         {
             Err(os_error(ERROR_SHARING_VIOLATION))
         }
         other => other,
     }
+}
+
+/// Whether this process may add a directory to `dir`. Checked by a new open of its path: an open
+/// of the same handle again (`ReOpenFile`) can never gain access the handle lacks. The open is
+/// only an access check, never used, so where the path leads now does not matter.
+fn may_add_directory(dir: &Node) -> bool {
+    let mut path = vec![0u16; 1024];
+    let length = loop {
+        // FILE_NAME_NORMALIZED | VOLUME_NAME_DOS.
+        let length = unsafe {
+            GetFinalPathNameByHandleW(handle(dir), &mut path, GETFINALPATHNAMEBYHANDLE_FLAGS(0))
+        } as usize;
+        match length {
+            0 => return false,
+            fits if fits < path.len() => break fits,
+            needed => path.resize(needed + 1, 0),
+        }
+    };
+    OpenOptions::new()
+        .access_mode(FILE_ADD_SUBDIRECTORY.0)
+        .share_mode(SHARE_ALL)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0 | FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(OsString::from_wide(&path[..length]))
+        .is_ok()
 }
 
 pub(super) fn hard_link(dir: &Node, name: &Name, to: &Node, new: &Name) -> io::Result<()> {
