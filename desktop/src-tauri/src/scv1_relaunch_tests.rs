@@ -26,6 +26,15 @@ fn relaunch_after_the_move(
     label: &str,
     native_start: impl FnOnce(&Path, &ModelCredential),
 ) -> serde_json::Value {
+    relaunch_after_the_move_on(label, "sk-synthetic-endpoint", native_start)
+}
+
+/// `relaunch_after_the_move` on an endpoint with `api_key`: empty for one that needs no key.
+fn relaunch_after_the_move_on(
+    label: &str,
+    api_key: &str,
+    native_start: impl FnOnce(&Path, &ModelCredential),
+) -> serde_json::Value {
     let scv1 = test_support::temp_root(&format!("{label}-earlier"));
     let native = test_support::temp_root(&format!("{label}-native"));
     fs::create_dir_all(&scv1).unwrap();
@@ -35,7 +44,7 @@ fn relaunch_after_the_move(
     let earlier = ModelCredential::Compatible {
         base_url: BASE_URL.into(),
         container_base_url: None,
-        api_key: "sk-synthetic-endpoint".into(),
+        api_key: api_key.into(),
         model: "gpt-4o".into(),
     };
     let (settings, secrets) =
@@ -50,9 +59,10 @@ fn relaunch_after_the_move(
     let connection = openbot_desktop_lib::scv1_move::chosen_connection(&native)
         .or_else(|| openbot_desktop_lib::scv1_move::chosen_connection(&scv1))
         .expect("the move names the earlier OpenBot's connection");
-    // As the window sends it (`scv1Choice`): the key stays where the move put it.
+    // As the window sends it (`scv1Choice`): the key stays where the move put it. An endpoint with
+    // no key has none saved, and is sent with its empty key.
     let mut chosen = serde_json::to_value(&connection).unwrap();
-    chosen["saved"] = serde_json::json!(true);
+    chosen["saved"] = serde_json::json!(!api_key.is_empty());
     let chosen: ChosenModel = serde_json::from_value(chosen).unwrap();
 
     // Native Start, up to launching its processes.
@@ -155,4 +165,54 @@ fn a_relaunch_with_no_usable_connection_goes_to_the_ai_step() {
     // What it still knows, filled in.
     assert_eq!(read["values"]["OPENAI_BASE_URL"], BASE_URL, "{read}");
     assert_eq!(read["saved"]["modelApiKeys"]["compatible"], true, "{read}");
+}
+
+/**
+The endpoint's saved key is for another address than the one the relaunch names (the address was
+changed after the key was saved): the window reads it as an endpoint with no saved key
+(`recordedModel`: `saved` only when `modelApiKeys.compatible`), so a Start by itself would send no
+key to an endpoint that needs one. Seen in review. It goes to the AI step instead.
+*/
+#[test]
+fn a_relaunch_on_an_endpoint_whose_saved_key_is_for_another_address_goes_to_the_ai_step() {
+    let read = relaunch_after_the_move("scv1-relaunch-other-address", |native, credential| {
+        persist_native_model_choice(native, credential).unwrap();
+        let moved = std::collections::BTreeMap::from([(
+            "OPENAI_BASE_URL".to_owned(),
+            "http://127.0.0.1:4011/v1".to_owned(),
+        )]);
+        openbot_env::write(&native.join(".env"), &moved, &Default::default()).unwrap();
+    });
+
+    assert!(read["installation"].is_object(), "no installation: {read}");
+    assert!(
+        read["saved"]["modelApiKeys"]["compatible"].is_null(),
+        "{read}"
+    );
+    assert!(
+        read["launch"].is_null(),
+        "a launch on an endpoint with no saved key: {read}"
+    );
+    assert!(read["saved"]["model"].is_null(), "{read}");
+}
+
+/**
+An endpoint that needs no key (saved with none, as a local model server is): nothing is missing,
+so the relaunch starts on it by itself, as the window would (`recordedModel` sends it unsaved, with
+its empty key, which Start takes as no key needed).
+*/
+#[test]
+fn a_relaunch_on_an_endpoint_that_needs_no_key_starts_by_itself() {
+    let read = relaunch_after_the_move_on("scv1-relaunch-keyless", "", |native, credential| {
+        persist_native_model_choice(native, credential).unwrap();
+    });
+
+    assert!(read["launch"].is_object(), "no launch: {read}");
+    assert_eq!(read["saved"]["model"], "compatible-endpoint", "{read}");
+    assert!(
+        read["saved"]["modelApiKeys"]["compatible"].is_null(),
+        "{read}"
+    );
+    assert_eq!(read["values"]["OPENAI_BASE_URL"], BASE_URL, "{read}");
+    assert_eq!(read["values"]["BOT_MODEL"], "gpt-4o", "{read}");
 }
