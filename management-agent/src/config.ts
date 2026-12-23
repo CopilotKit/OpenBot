@@ -176,6 +176,18 @@ export const SelfUpgradeConfig = z.strictObject({
 });
 export type SelfUpgradeConfig = z.infer<typeof SelfUpgradeConfig>;
 
+/**
+ * How the agent reports for an install on a trial licence (usage.ts): the chart's `usage.json`,
+ * beside config.json for the same reason `self-upgrade.json` is. The chart writes it only where it
+ * runs no metrics collector beside the agent, so nothing is ever sent twice. Absent: the agent sends
+ * its heartbeat alone, whatever the licence.
+ */
+export const UsageConfig = z.object({
+  /** The server container's port, by name, that its internal status listener is on. */
+  serverPort: z.string().min(1).max(63),
+});
+export type UsageConfig = z.infer<typeof UsageConfig>;
+
 /** Whether the agent runs upgrades (see `managedUpgrades`). */
 export const upgradesOn = (config: Pick<AgentConfig, "managedUpgrades">) =>
   config.managedUpgrades !== false;
@@ -197,6 +209,8 @@ export interface Agent {
   /** The agent's own upgrade, when its chart sets it up: what it needs and the Job that runs it,
    * with `__OPERATION__` and `__CHART__` (the verified chart archive's address) to fill in. */
   selfUpgrade?: { config: SelfUpgradeConfig; job: string };
+  /** How to report for a trial licence, where this agent is the one that does. */
+  usage?: UsageConfig;
 }
 
 /** The agent once it has its install id and certificate: what the heartbeat loop runs with. */
@@ -235,8 +249,10 @@ export function loadAgent(
   const selfUpgradeJob = optional(
     join(configDirectory, "agent-upgrade-job.yaml"),
   );
+  const usageFile = optional(join(configDirectory, "usage.json"));
   return {
     config,
+    ...(usageFile ? { usage: UsageConfig.parse(JSON.parse(usageFile)) } : {}),
     ...(selfUpgradeFile && selfUpgradeJob && upgradesOn(config)
       ? {
           selfUpgrade: {

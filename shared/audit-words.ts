@@ -185,6 +185,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "computer.restore_finished": "Finish restoring the computer",
   "computer.suspended": "Turn off an idle computer",
   "computer.resumed": "Start a computer again",
+  "computer.watched": "Watch the computer",
   "computer.replaced": "Replace a broken computer",
   "computer.network_refused": "Reach a site from the computer",
   "computer.terminal_command": "Run a command in the terminal",
@@ -497,6 +498,8 @@ const CHANGES: Readonly<Record<string, string>> = {
   host_folder_restored: "Give a Bot its folder back",
   // OpenBot choosing the Learning space every Bot learns into, at its first start.
   default_container_assigned_automatically: "Set up Learning",
+  // An admin asking OpenBot by CopilotKit for longer, from Admin's License page, the bar or a Bot.
+  licence_extension_requested: "Ask for more time on the license",
 };
 
 /**
