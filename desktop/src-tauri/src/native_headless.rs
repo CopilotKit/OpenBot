@@ -672,7 +672,19 @@ fn folder_probe(shell: &Shell, folder: &Path) -> Result<(), Problem> {
         // A directory renamed after the guest browsed it, from inside it, and with a file in it
         // open; then names Windows programs cannot open, which must not be made.
         ("edge", true, EDGE_SCRIPT, b"", &folder),
+        // Such names already on the host still work; a directory renamed onto a directory
+        // replaces it only when it is empty.
+        ("edge-existing", true, EDGE_EXISTING_SCRIPT, b"", &folder),
     ];
+    // The host makes them (the canonical folder is `\\?\` on Windows, which can).
+    let existing = folder.join("edge-old");
+    let _ = std::fs::remove_dir_all(&existing);
+    std::fs::create_dir_all(existing.join("CON"))
+        .and_then(|()| std::fs::write(existing.join("trail."), "old\n"))
+        .and_then(|()| std::fs::write(existing.join("aux.txt"), "old aux\n"))
+        .map_err(|error| {
+            Problem::with("The probe could not make its old names.", error.to_string())
+        })?;
     if let Some(fat) = &fat {
         // A read-only file removed, as unlink ignores the bit.
         cases.push((
@@ -719,6 +731,16 @@ fn folder_probe(shell: &Shell, folder: &Path) -> Result<(), Problem> {
                     && !folder.join("made-by-guest.txt").exists()
             }
             "edge" => exit_code == Some(0) && edge_as_expected(&output),
+            "edge-existing" => {
+                exit_code == Some(0)
+                    && edge_existing_as_expected(&output)
+                    && std::fs::read_to_string(existing.join("aux.txt"))
+                        .ok()
+                        .as_deref()
+                        == Some("new\n")
+                    && existing.join("e2/x/f").is_file()
+                    && existing.join("e3").is_dir()
+            }
             "fat-read-only-remove" => {
                 exit_code == Some(0)
                     && output.contains("ro-remove=ok")
@@ -810,6 +832,37 @@ fn edge_as_expected(output: &str) -> bool {
                     && (line.contains("Invalid argument")
                         || line.contains("a subdirectory of itself"))
             })
+}
+
+/// The folder probe's `edge-existing` step, in `edge-old`, which the host filled with names
+/// Windows programs cannot make (`trail.`, `aux.txt`, a folder `CON`).
+const EDGE_EXISTING_SCRIPT: &str = r#"cd /approved/edge-old || exit 9
+check() { name=$1; shift; if out=$("$@" 2>&1); then echo "$name=ok"; else echo "$name=fail: $out"; fi; }
+check 'append[trail.]' sh -c 'echo more >> "trail."'
+check 'mkdir[CON]' mkdir CON
+echo new > plain.txt
+check 'replace[aux.txt]' mv plain.txt aux.txt
+mkdir -p e1/x e2 e3 e4/y && echo f > e1/x/f
+check dir-onto-empty mv -T e1 e2
+check dir-onto-full mv -T e3 e4
+exit 0
+"#;
+
+/// Linux's answers: the old names open and are replaced; mkdir on one finds it exists; a
+/// directory replaces an empty directory and not a full one.
+fn edge_existing_as_expected(output: &str) -> bool {
+    let line = |check: &str| {
+        output
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("{check}=")))
+            .unwrap_or("missing")
+            .to_owned()
+    };
+    line("append[trail.]") == "ok"
+        && line("mkdir[CON]").contains("File exists")
+        && line("replace[aux.txt]") == "ok"
+        && line("dir-onto-empty") == "ok"
+        && line("dir-onto-full").contains("Directory not empty")
 }
 
 fn print_probe(step: &str, ok: bool, detail: serde_json::Value) {

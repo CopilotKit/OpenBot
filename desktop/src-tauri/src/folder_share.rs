@@ -2113,6 +2113,99 @@ mod tests {
         }
     }
 
+    /// FOUND IN REVIEW: refusing such names also refused the files already there. A file or
+    /// folder with one of them, made on the host, opens, is found to exist, and can be replaced
+    /// by a rename, as on Linux.
+    #[cfg(windows)]
+    #[test]
+    fn a_name_windows_programs_cannot_open_already_there_still_works() {
+        let folders = Folders::new();
+        // Canonical, so `\\?\`: the host can make these names that way.
+        let root = folders.granted.canonicalize().unwrap();
+        fs::write(root.join("trail."), "old").unwrap();
+        fs::write(root.join("aux.txt"), "old aux").unwrap();
+        fs::create_dir(root.join("CON")).unwrap();
+        let mut guest = Guest::attach(&folders.granted, true);
+        let create = |guest: &mut Guest, fid: u32, name: &[u8], flags: u32| {
+            assert_eq!(guest.walk(ROOT, fid, &[]), Ok(0));
+            guest
+                .expect(t::TLCREATE, |m| {
+                    m.u32(fid);
+                    m.string(name);
+                    m.u32(flags);
+                    m.u32(0o644);
+                    m.u32(0);
+                })
+                .map(drop)
+        };
+        // O_CREAT without O_EXCL opens what is there; with O_EXCL it exists.
+        assert_eq!(create(&mut guest, 5, b"trail.", 1), Ok(()));
+        guest.clunk(5);
+        assert_eq!(
+            create(&mut guest, 6, b"trail.", 1 | dotl::EXCL),
+            Err(errno::EEXIST)
+        );
+        assert_eq!(fs::read_to_string(root.join("trail.")).unwrap(), "old");
+        // mkdir on it: it exists.
+        let made = guest.expect(t::TMKDIR, |m| {
+            m.u32(ROOT);
+            m.string(b"CON");
+            m.u32(0o755);
+            m.u32(0);
+        });
+        assert_eq!(made.map(drop), Err(errno::EEXIST));
+        // A rename onto it replaces it.
+        guest
+            .expect(t::TRENAMEAT, |m| {
+                m.u32(ROOT);
+                m.string(b"notes.txt");
+                m.u32(ROOT);
+                m.string(b"aux.txt");
+            })
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(root.join("aux.txt")).unwrap(),
+            "granted notes"
+        );
+        // A link to it: it exists.
+        assert_eq!(guest.walk(ROOT, 7, &["aux.txt"]), Ok(1));
+        let linked = guest.expect(t::TLINK, |m| {
+            m.u32(ROOT);
+            m.u32(7);
+            m.string(b"trail.");
+        });
+        assert_eq!(linked.map(drop), Err(errno::EEXIST));
+    }
+
+    /// FOUND IN REVIEW: a directory renamed onto an existing directory read as busy. As on
+    /// Linux, it replaces an empty one and is refused by one with something in it.
+    #[cfg(windows)]
+    #[test]
+    fn a_directory_renamed_onto_a_directory_replaces_it_only_when_empty() {
+        let folders = Folders::new();
+        let root = &folders.granted;
+        fs::create_dir_all(root.join("a/x")).unwrap();
+        fs::write(root.join("a/x/f"), "f").unwrap();
+        fs::create_dir(root.join("empty")).unwrap();
+        fs::create_dir_all(root.join("full/y")).unwrap();
+        let mut guest = Guest::attach(root, true);
+        let rename = |guest: &mut Guest, old: &[u8], new: &[u8]| {
+            guest
+                .expect(t::TRENAMEAT, |m| {
+                    m.u32(ROOT);
+                    m.string(old);
+                    m.u32(ROOT);
+                    m.string(new);
+                })
+                .map(drop)
+        };
+        assert_eq!(rename(&mut guest, b"a", b"full"), Err(errno::ENOTEMPTY));
+        assert!(root.join("a/x/f").is_file() && root.join("full/y").is_dir());
+        assert_eq!(rename(&mut guest, b"a", b"empty"), Ok(()));
+        assert!(!root.join("a").exists());
+        assert_eq!(fs::read_to_string(root.join("empty/x/f")).unwrap(), "f");
+    }
+
     /// FOUND IN REVIEW: a symlink WSL or Git for Windows made showed as a symlink whose target
     /// could not be read. It reads as its target.
     #[cfg(windows)]
