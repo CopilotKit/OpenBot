@@ -9,7 +9,7 @@
     "gpt": "(^|[./:])(gpt-|o[0-9]+(-|$)|codex-)"
   },
   "windows": {
-    "_readme": "How many input tokens each model takes, by the model's id, lowercased, first match wins: matched against the whole id, as 'families' is, so a router's namespace ('openai/gpt-6.1-sol'), a Bedrock profile ('us.anthropic.claude-sonnet-5-5') and a Vertex path all find their model. The input limit where the provider names one apart from its output (OpenAI's 'Maximum input tokens'), else its context window. Read by contextWindowFor/context_window_for (shared/context-window.ts, context_window.py) only where the provider's own listing and the catalogue the server reads (models.dev) say nothing: the floor every engine shares, as Codex ships a models.json in its binary and Claude Code knows each Claude model's window by the Anthropic id inside any provider's id. 'family' names the family in 'families', or a Bedrock family in routes.bedrock-other.model_families, the entry answers for (a guard test holds every family to at least one). An entry 'verified': false was not read on the provider's own page today: code treats its model as unknown. Every window here was read on 2026-12-12.",
+    "_readme": "How many input tokens each model takes, by the model's id, lowercased, first match wins: matched against the whole id, as 'families' is, so a router's namespace ('openai/gpt-6.1-sol'), a Bedrock profile ('us.anthropic.claude-sonnet-5-5') and a Vertex path all find their model. The input limit where the provider names one apart from its output (OpenAI's 'Maximum input tokens'), else its context window. Read by contextWindowFor/context_window_for (shared/context-window.ts, context_window.py) only where the provider's own listing and the catalogue the server reads (models.dev) say nothing: the floor every engine shares, as Codex ships a models.json in its binary and Claude Code knows each Claude model's window by the Anthropic id inside any provider's id. 'family' names the family in 'families', or a Bedrock family in routes.bedrock-other.model_families, the entry answers for (a guard test holds every family to at least one). An entry 'verified': false was not read on the provider's own page today: code treats its model as unknown. Every window here was read on the date its source gives.",
     "models": [
       {
         "model": "(^|[./])openai\\.gpt-(6(\\.[0-9]+)?|5\\.[4-9])(-|$)",
@@ -90,11 +90,17 @@
         "source": "aistudio.google.com/docs/models/gemini-3.8-flash, /gemini-3.5-flash-lite and /gemini-3.1-pro-preview: input token limit 1,048,576 (read 2026-12-12)"
       },
       {
+        "model": "(^|[./:])gemini-3\\.6-flash(-[0-9]{3})?$",
+        "tokens": 1048576,
+        "family": "gemini",
+        "source": "aistudio.google.com/docs/models/gemini-3.6-flash: input token limit 1,048,576 (read 2026-12-22)"
+      },
+      {
         "model": "(^|[./:])gemini-3(\\.[0-9])?-(flash|flash-lite|flash-preview)(-[0-9]{3})?$",
         "tokens": 1048576,
         "family": "gemini",
         "verified": false,
-        "source": "models.dev/api.json: 1,048,576 for gemini-3.7-flash, 3.6-flash, 3.5-flash, 3.1-flash-lite and 3-flash-preview; Google's models page lists them without a limit (aistudio.google.com/docs/models, read 2026-12-12)"
+        "source": "models.dev/api.json: 1,048,576 for gemini-3.7-flash, 3.5-flash, 3.1-flash-lite and 3-flash-preview; Google's models page lists them without a limit (aistudio.google.com/docs/models, read 2026-12-12)"
       },
       {
         "model": "(^|[./])xai\\.grok-4\\.7(-|$)",
@@ -622,7 +628,7 @@
         "lifetime_field": "cache_control.ttl",
         "min_cacheable_tokens": [
           {
-            "model": "(fable|mythos)-5|opus-5|sonnet-5-5|sonnet-5\\.5|haiku-5",
+            "model": "(fable|mythos)-5|opus-5|sonnet-5-[56]|sonnet-5\\.[56]|haiku-5",
             "tokens": 512
           },
           { "model": "opus-4-7|opus-4\\.7|mythos-preview", "tokens": 2048 },
@@ -714,7 +720,7 @@
         ]
       },
       "sources": [
-        "platform.claude.com/docs/en/build-with-claude/prompt-caching: up to 4 breakpoints, 20-block lookback, 5-minute or 1-hour life, minimums 512/1,024/2,048/4,096 by model, automatic top-level cache_control (read 2026-12-11)",
+        "platform.claude.com/docs/en/build-with-claude/prompt-caching: up to 4 breakpoints, 20-block lookback, 5-minute or 1-hour life, minimums 512/1,024/2,048/4,096 by model, automatic top-level cache_control (read 2026-12-11); Claude Opus 5.6 and Sonnet 5.6 at 512, as Opus and Sonnet 5.5 (read 2026-12-21)",
         "platform.claude.com/docs/en/build-with-claude/prompt-caching, what invalidates the cache: changing tool definitions invalidates the whole cache, and changing tool_choice invalidates the messages cache; so a step with tools off keeps both as the step before and refuses any call (tools.off_step) (read 2026-12-12)",
         "platform.claude.com/docs/en/build-with-claude/thinking: pass every thinking block back unmodified with its signature; on Opus/Sonnet/Haiku 5.5 any change before a block fails the prefix check (read 2026-12-11)",
         "platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool: defer_loading, deferred tools excluded from the cached prefix (read 2026-12-11)",
@@ -767,7 +773,7 @@
         "lifetime_field": "cache_control.ttl",
         "min_cacheable_tokens": [
           {
-            "model": "(fable|mythos)-5|opus-5|sonnet-5-5|sonnet-5\\.5|haiku-5",
+            "model": "(fable|mythos)-5|opus-5|sonnet-5-[56]|sonnet-5\\.[56]|haiku-5",
             "tokens": 512
           },
           { "model": "opus-4-[567]|opus-4\\.[567]|haiku-4", "tokens": 4096 },
@@ -1419,7 +1425,7 @@
         "long_lifetime_seconds": null,
         "min_cacheable_tokens": [
           {
-            "model": "(fable|mythos)-5|opus-5|sonnet-5-5|sonnet-5\\.5|haiku-5",
+            "model": "(fable|mythos)-5|opus-5|sonnet-5-[56]|sonnet-5\\.[56]|haiku-5",
             "tokens": 512
           },
           { "model": ".*", "tokens": 1024 }

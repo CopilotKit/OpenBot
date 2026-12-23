@@ -8,13 +8,14 @@ import { ListImportsResponse } from "@/lib/api/generated/moving-to-openbot-cloud
 import { GetPreferencesResponse } from "@/lib/api/generated/people/people.zod";
 import { personBody } from "./accounts-api";
 import { type AppsFixture, answerAppsApi } from "./apps-api";
+import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { conversationPage } from "./conversations-api";
+import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { windowButtonsSpacing } from "./window-buttons-spacing";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * In OpenBot Desktop on macOS the window's close, minimise and zoom buttons sit over the sidebar's
@@ -288,6 +289,7 @@ async function bundle(): Promise<string> {
   const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "sidebar-window-buttons.fixture.tsx")],
     target: "browser",
+    plugins: [marksPlugin],
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
   });
   if (!built.success) throw new AggregateError(built.logs, "bundle failed");
@@ -453,7 +455,7 @@ async function open(
   await page.goto(`${ORIGIN}/?${search}`);
   await page.locator("[data-page]").waitFor();
   if (shown.banners) {
-    await page.locator('aside[aria-label="Apps to reconnect"]').waitFor();
+    await page.locator('aside[aria-label="Connectors to reconnect"]').waitFor();
     await page.locator('aside[aria-label="Self-host OpenBot"]').waitFor();
   }
   await shown.prepare?.(page);
@@ -829,7 +831,7 @@ async function topStrip(page: Page, controls: string[] = []) {
   );
 }
 
-/** Where the corner's pieces start, rounded to the pixel: the orb, the panel's heading, Back to app. */
+/** Where the corner's pieces start, rounded to the pixel: the orb and the panel's heading. */
 async function corner(page: Page) {
   return page.evaluate(() => {
     const at = (selector: string) => {
@@ -843,7 +845,6 @@ async function corner(page: Page) {
       orb: at('[data-slot="strip"] .agent-orb'),
       firstSection: at('[data-slot="strip"] nav > *'),
       heading: at('[data-slot="section-panel"]:not([hidden]) h2'),
-      back: at('[data-slot="sidebar-header"] a'),
     };
   });
 }
@@ -978,12 +979,12 @@ describe.skipIf(!asked)("the sidebar and the window's buttons", () => {
         });
         // Reconnect leads to the list, where the bar no longer shows.
         await page
-          .locator('aside[aria-label="Apps to reconnect"] a', {
+          .locator('aside[aria-label="Connectors to reconnect"] a', {
             hasText: "Reconnect",
           })
           .click();
         await page
-          .locator('aside[aria-label="Apps to reconnect"]')
+          .locator('aside[aria-label="Connectors to reconnect"]')
           .waitFor({ state: "detached" });
       } finally {
         await page.close();
@@ -1013,33 +1014,20 @@ describe.skipIf(!asked)("the sidebar and the window's buttons", () => {
     }
   }, 120_000);
 
-  test("without the mark, on Windows or in a browser, every corner is where it has always been", async () => {
-    // Measured on main without the mark, so a sidebar that moves outside the desktop fails. Measured
-    // again after the strip was redrawn wider (#2124), which moved its pieces on purpose, and again
-    // when this test first ran in CI: the strip's orb is an `AgentOrb` now, whose sphere sits a pixel
-    // inside its box, and the panel's heading had come to sit a pixel higher on main by then. On the
-    // 15/16 type scale the heading's line is shorter, centred in the same row, so its top is 1px lower.
-    // Then the panel moved into the page's card: 8px clear of the strip and inside the card's 1px
-    // border, so its heading is 9px further right and 1px lower.
-    // Then Admin's and Settings' lists moved into the card too, so Back to app is 1px further in each
-    // way, inside the card's border.
-    const before: Record<string, Awaited<ReturnType<typeof corner>>> = {
-      "app-conversations": {
-        orb: { x: 23, y: 23 },
-        firstSection: { x: 8, y: 64 },
-        heading: { x: 89, y: 22 },
-        back: null,
-      },
-      admin: {
-        orb: null,
-        firstSection: null,
-        heading: null,
-        back: { x: 17, y: 17 },
-      },
+  test("the web and Windows frames line up without the macOS titlebar inset", async () => {
+    const appCorner = {
+      orb: { x: 15, y: 15 },
+      firstSection: { x: 0, y: 56 },
+      heading: { x: 72, y: 13 },
+    };
+    const expected: Record<string, Awaited<ReturnType<typeof corner>>> = {
+      "app-conversations": appCorner,
+      admin: appCorner,
+      settings: appCorner,
     };
     for (const [engine, browser] of engines) {
       const seen: Record<string, Awaited<ReturnType<typeof corner>>> = {};
-      for (const name of Object.keys(before)) {
+      for (const name of Object.keys(expected)) {
         const shown = CASES.find((each) => each.name === name) as Case;
         const page = await open(browser, shown, false);
         try {
@@ -1048,20 +1036,6 @@ describe.skipIf(!asked)("the sidebar and the window's buttons", () => {
           await page.close();
         }
       }
-      // WebKit draws the card's border at half a pixel on a 2x screen (`--hairline`), where Chromium
-      // draws a whole one, so the heading inside it sits half a pixel higher and rounds a pixel up.
-      const expected =
-        engine === "webkit"
-          ? {
-              ...before,
-              "app-conversations": {
-                ...(before["app-conversations"] as Awaited<
-                  ReturnType<typeof corner>
-                >),
-                heading: { x: 89, y: 21 },
-              },
-            }
-          : before;
       expect({ engine, seen }).toEqual({ engine, seen: expected });
     }
   }, 120_000);

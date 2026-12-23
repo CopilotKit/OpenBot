@@ -36,6 +36,8 @@ beforeAll(() => {
   globalThis.fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0]) => {
       const url = String(input instanceof Request ? input.url : input);
+      if (url.endsWith("/check-in-items/item-2"))
+        return Response.json({ checkInItem: REPLIED_ITEM });
       return url.endsWith("/info")
         ? Response.json({ version: "fixture", agents: {}, mode: "sse" })
         : Response.json({ error: "Not found" }, { status: 404 });
@@ -50,6 +52,29 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
+/** The item a reply on its own page started from, as getCheckInItem answers it. */
+const REPLIED_ITEM = {
+  id: "item-2",
+  botId: "bot-inbox",
+  checkInId: "check-1",
+  title: "Acme renews in 9 days and their last email has no reply",
+  detail:
+    "Dana at Acme asked on Tuesday whether the renewal can move to annual billing.",
+  sourceApp: "Gmail",
+  sourceRef: null,
+  sourceLink: "https://mail.google.com/mail/u/0/#inbox/acme",
+  status: "started",
+  pingId: null,
+  deliveredAt: null,
+  resolvedAt: "2026-12-21T09:00:00.000Z",
+  createdAt: "2026-12-21T08:00:00.000Z",
+  feedback: null,
+  conversationId: "conv-acme",
+  nextSteps: ["Draft a reply saying yes"],
+  replyBotId: "bot-inbox",
+  foundBy: "Watching my inbox",
+};
+
 const INSTRUCTION =
   "Ask every Bot you cover what it found since yesterday, and raise what needs the person.";
 const FRAMED = frameLiveCheckIn(INSTRUCTION);
@@ -62,7 +87,9 @@ test("the transcript draws a live check-in as a small line, never the frame or i
   const view = render(<ChatTranscript messages={messages} />);
   await settleReactWork();
   expect(
-    view.getByText("Looking across your apps and Bots for what needs you."),
+    view.getByText(
+      "Looking across your connectors and Bots for what needs you.",
+    ),
   ).toBeTruthy();
   const text = view.container.textContent ?? "";
   expect(text).not.toContain(INSTRUCTION);
@@ -139,6 +166,43 @@ test("Work on it opens with the item as a chip of the app's, then the Bot's own 
   expect(view.getByText("Sum up my unread mail.")).toBeTruthy();
   // Nothing of the person's: no turn starts on the rail, and no person's bubble.
   expect(view.container.querySelector('[data-role="user"]')).toBeNull();
+});
+
+/*
+ * A reply on an item's own page (docs/proactivity.md, "Your Tasks list") starts the conversation:
+ * it opens with the item as the Bot's message the page showed, then the person's reply in their own
+ * words, which they did type, then the Bot's answer.
+ */
+test("a turn started from a reply shows the item's message and the reply as the person's words", async () => {
+  const messages: Message[] = [
+    {
+      id: "turn-origin:reply",
+      role: "activity",
+      activityType: TURN_ORIGIN_ACTIVITY,
+      content: {
+        kind: "item",
+        itemId: "item-2",
+        title: REPLIED_ITEM.title,
+        reply: "Draft a reply saying yes",
+      },
+    },
+    {
+      id: "answer-1",
+      role: "assistant",
+      content: "Here's a draft saying yes.",
+    },
+  ] as Message[];
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <CopilotKitProvider runtimeUrl="http://localhost/api/copilotkit">
+        <ChatTranscript messages={messages} />
+      </CopilotKitProvider>
+    </QueryClientProvider>,
+  );
+  await view.findByText(/Dana at Acme asked on Tuesday/);
+  const reply = view.container.querySelector('[data-slot="turn-origin-reply"]');
+  expect(reply?.textContent).toBe("Draft a reply saying yes");
+  expect(view.getByText("Here's a draft saying yes.")).toBeTruthy();
 });
 
 /*

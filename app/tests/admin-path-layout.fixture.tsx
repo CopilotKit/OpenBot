@@ -424,8 +424,8 @@ const botPage = createRoute({
         </PageShell>
         <PageShell
           backButton={{ label: agent.name, linkProps: { to: "/bots" } }}
-          description="Manage the apps this Bot can use. Connect your accounts under Apps in the sidebar."
-          title="Apps"
+          description="Manage the connectors this Bot can use. Connect your accounts under Connectors in the sidebar."
+          title="Connectors"
         >
           <AppsSections agent={agent} />
         </PageShell>
@@ -452,7 +452,7 @@ const requestsPage = createRoute({
   path: "/requests",
   component: () => (
     <div className="min-h-svh bg-background text-foreground">
-      <PageShell title="Apps">
+      <PageShell title="Connectors">
         <AccessRequestsSection />
       </PageShell>
     </div>

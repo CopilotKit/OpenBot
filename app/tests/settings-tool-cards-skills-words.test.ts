@@ -66,5 +66,5 @@ test("a learned skill's review and a memory change say what they do", () => {
       { action: "add_source" },
       { change: { bot: { id: "bot-scout", name: "Scout" } } },
     ),
-  ).toBe("let Scout learn from an app");
+  ).toBe("let Scout learn from a connector");
 });

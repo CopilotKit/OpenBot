@@ -462,9 +462,9 @@ test("the approval rules read as the Approvals screen lists them: rules, locked 
   expect(levels.getByText("Send email on Gmail")).toBeTruthy();
   expect(levels.getByText("Always ask")).toBeTruthy();
   expect(levels.getByText("Blocked")).toBeTruthy();
-  expect(levels.getByText("Open Apps").closest("a")?.getAttribute("href")).toBe(
-    "/connections",
-  );
+  expect(
+    levels.getByRole("link", { name: "Open Connectors" }).getAttribute("href"),
+  ).toBe("/connections");
   cleanup();
   const draft = await drawCall(call("call-approvals-describe"));
   await draft.findByText("3 organization rules from your words");

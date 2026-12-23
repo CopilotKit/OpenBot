@@ -242,7 +242,7 @@ test("a failed sign-in says so, and stays", async () => {
   serveOnboarding("cloud-member");
   const app = openApp("/connections?connected=failed");
   await app.page.findByText(
-    "Couldn't connect that app. Close this tab and try again.",
+    "Couldn't connect that account. Close this tab and try again.",
     undefined,
     { timeout: 3_000 },
   );

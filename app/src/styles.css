@@ -173,6 +173,12 @@
   --sidebar-width-icon: calc(var(--spacing) * 20) !important;
 }
 
+/* The flush app rail spans the native traffic lights, including the old inset's side padding. */
+:root[data-desktop-titlebar="overlay"] [data-slot="sidebar-wrapper"].app-frame {
+  /* biome-ignore lint/complexity/noImportantStyles: the provider sets an inline width */
+  --sidebar-width-icon: calc(var(--spacing) * 24) !important;
+}
+
 /*
  * The sheet a narrow window opens the sidebar in runs to the window's edge, where the sidebar beside
  * the page is 8px in from it. Under the buttons it takes the same 8px, so its strip is where the

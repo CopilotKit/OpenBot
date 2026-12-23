@@ -140,7 +140,8 @@ const ACT: Record<
   }
 > = {
   disconnect_app: {
-    title: (label) => (label ? `Disconnect ${label}` : "Disconnect an app"),
+    title: (label) =>
+      label ? `Disconnect ${label}` : "Disconnect a connector",
     icon: IconPlug,
     done: "Disconnected",
   },
@@ -215,7 +216,7 @@ const ACT: Record<
   // The app page's Re-check: it changes nothing at the app, so the badge says what it did.
   check_key: {
     title: (label) =>
-      label ? `Check your ${label} key` : "Check an app's key",
+      label ? `Check your ${label} key` : "Check a connector's key",
     icon: IconKey,
     done: "Checked",
     running: "Checking",
@@ -307,6 +308,13 @@ function ConnectionsList({
 }) {
   const accounts = output.accounts;
   const appPage = useOpenAppPage();
+  const includesOtherConnections =
+    output.ai ||
+    output.apiKeys ||
+    output.vaultKeys ||
+    output.savedLogins ||
+    output.browsers ||
+    output.folders;
   const link: SettingsScreenLink | undefined = output.screen
     ? { to: output.screen.path, label: openScreen(output.screen.label) }
     : undefined;
@@ -316,13 +324,17 @@ function ConnectionsList({
       icon={IconPlug}
       state={state}
       title={
-        accounts ? `Your ${accounts.app.name} accounts` : "Your connections"
+        accounts
+          ? `Your ${accounts.app.name} accounts`
+          : output.apps && !includesOtherConnections
+            ? "Your connectors"
+            : "Your connections"
       }
       {...(link ? { link } : {})}
       {...(reason ? { reason } : {})}
     >
       {accounts ? (
-        <OwnSection empty="No accounts connected." title="Your account">
+        <OwnSection empty="No accounts connected." title="Your accounts">
           {accounts.accounts.map((account) => (
             <OwnRow
               description={
@@ -339,14 +351,17 @@ function ConnectionsList({
         </OwnSection>
       ) : null}
       {output.apps && !accounts ? (
-        <OwnSection empty="You haven't connected any apps yet." title="Apps">
+        <OwnSection
+          empty="You haven’t connected any accounts yet."
+          title="Connectors"
+        >
           {[
             ...output.apps.map((app) => (
               <OwnRow
                 description={
                   app.needsReconnect ? (
                     <span className="text-warning">
-                      Needs attention. Reconnect it on Apps.
+                      Reconnect {app.name} in Connectors in the sidebar.
                     </span>
                   ) : onDay(app.connectedAt) ? (
                     `Connected ${onDay(app.connectedAt)}`
@@ -613,7 +628,7 @@ function KeyVerdict({ check }: { check: KeyCheck }) {
     ? `Your key works. ${app.name} answered one read-only call just now.`
     : check.checkedWith === null
       ? `Nothing was called: ${app.name} offers no read-only call to check a key with.`
-      : `Your key didn't pass the check. Reconnect ${app.name} with a new key on Apps.`;
+      : `Your key didn't pass the check. Reconnect ${app.name} with a new key in Connectors in the sidebar.`;
   const last = onDay(check.verifiedAt);
   // The app's row as its own list draws it (`OwnRow`): its mark on a tile, then what the check found.
   return (

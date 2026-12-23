@@ -811,8 +811,8 @@ describe.concurrent.skipIf(!asked)(
               await page.getByText("Risk Analyst").waitFor({ timeout: 15_000 });
               // Every Bot starts closed: opening one reads its conversations, which the move holds.
               await page
-                .locator('[data-slot="bot-row"] button', {
-                  hasText: "Risk Analyst",
+                .getByRole("button", {
+                  name: "Show Risk Analyst's conversations",
                 })
                 .first()
                 .click();

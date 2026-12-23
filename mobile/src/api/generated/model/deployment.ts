@@ -49,6 +49,8 @@ export interface Deployment {
   midTurnMessages?: boolean;
   /** Whether an event from an app can wake a Bot's check-in (createEventWakeUp and the rest of the Event wake-ups tag). Absent from a server older than it, where a check-in only looks on its schedule and an app offers no event wake-ups. */
   eventWakeUps?: boolean;
+  /** Whether workOnCheckInItem takes reply, so an app opens something a Bot found on a page of its own and the person's first reply there starts its conversation. Absent from a server older than it, and false where Work on it makes tasks: an app then opens items as it did before. */
+  itemConversations?: boolean;
   /** Whether listAuditEvents and exportAuditEvents take search, so text typed to search the audit trail is matched over the whole trail and the export holds the same events as the list. Absent from a server older than it, which ignores search: an app there searches only the events it has loaded, and its export is not searched. */
   auditSearch?: boolean;
   /** Whether listAuditEvents and exportAuditEvents take outcome, startedBy and noBot, so the audit trail can be narrowed by how an event came out, what started it, and events about no Bot, over the whole trail, with the export holding the same events as the list. Absent from a server older than them, which ignores them: an app there narrows only the events it has loaded by these, and its export is not narrowed by them. */

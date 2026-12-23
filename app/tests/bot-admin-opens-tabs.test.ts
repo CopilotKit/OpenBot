@@ -14,8 +14,11 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient } from "@tanstack/react-query";
 import { isRedirect } from "@tanstack/react-router";
+import {
+  ADMIN_SECTIONS,
+  withBotAdministration,
+} from "@/components/admin/admin-sections";
 import { type BotAdminTabPath, openInBotAdmin } from "@/lib/bot-admin/redirect";
-import { navigationFor } from "@/lib/navigation";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { nativeFetch, pageFetch } from "./page-fetch";
 import { settleReactWork } from "./settle-react-work";
@@ -166,15 +169,16 @@ test("a Bot's own pages open its Bot Admin tab only in the test group, and only 
   expect(await opens("older-server", "mine", "/bot-admin/$botId")).toBeNull();
 });
 
-test("Bot Admin is in the sidebar only where it is offered", () => {
-  const ids = (botAdmin: boolean) =>
-    navigationFor("admin", "team", false, botAdmin).map((item) => item.id);
-  expect(ids(false)).not.toContain("bot-admin");
-  expect(ids(true)).toContain("bot-admin");
-  // Next to Bots, as the leaders put agent admin beside the agents.
-  expect(ids(true).indexOf("bot-admin")).toBe(ids(true).indexOf("bots") + 1);
-  // A member who looks after Bots finds it too: it isn't an admin-only entry.
-  expect(
-    navigationFor("member", "team", false, true).map((item) => item.id),
-  ).toContain("bot-admin");
+test("the Organization group offers Bots only in the Bot admin test group", () => {
+  const entries = (offered: boolean) =>
+    withBotAdministration(ADMIN_SECTIONS, offered)
+      .find((section) => section.title === "Organization")
+      ?.items.map((item) => item.linkOptions.to) ?? [];
+  expect(entries(false)).not.toContain("/bot-admin");
+  expect(entries(true).slice(0, 4)).toEqual([
+    "/admin/people",
+    "/admin/teams",
+    "/bot-admin",
+    "/admin/permissions",
+  ]);
 });

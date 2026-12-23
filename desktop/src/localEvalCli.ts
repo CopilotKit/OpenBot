@@ -589,7 +589,7 @@ export function connectCopilotKitApps(root: string): {
 
 /** What the native side says when apps could not be connected (`composio::setup_problem`). */
 export const APPS_UNAVAILABLE =
-  "OpenBot couldn't connect your apps. Check your connection, then choose Connect apps. If it keeps happening, ask an admin.";
+  "OpenBot couldn't set up your connectors. Check your connection, then choose Set up connectors. If it keeps happening, ask an admin.";
 
 /** The evaluation agreement, as the CLI reports it: what the person reads before Accept. */
 export type LocalTerms =

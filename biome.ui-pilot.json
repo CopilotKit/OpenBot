@@ -1,0 +1,16 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
+  "files": {
+    "includes": [
+      "app/src/**/*.tsx",
+      "!**/generated/**",
+      "!**/*.gen.tsx",
+      "!**/*.test.tsx",
+      "!**/*.fixture.tsx",
+      "!**/__tests__/**",
+      "!**/__fixtures__/**"
+    ]
+  },
+  "linter": { "rules": { "preset": "none" } },
+  "plugins": ["./biome-plugins/ui-pilot.js"]
+}

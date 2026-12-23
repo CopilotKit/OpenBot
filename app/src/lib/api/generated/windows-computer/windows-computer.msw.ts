@@ -5,6 +5,7 @@ import { HttpResponse, http } from "msw";
 import type { HttpResponseResolver, RequestHandlerOptions } from "msw";
 
 import type {
+  LeftBehindWindowsVmList,
   WindowsComputer,
   WindowsComputerConnectionGrant,
   WindowsComputerControl,
@@ -127,6 +128,21 @@ export const getListWindowsComputersResponseMock =
     ],
     nextCursor: null,
     creation: "available",
+  });
+
+export const getListLeftBehindWindowsVmsResponseMock =
+  (): LeftBehindWindowsVmList => ({
+    items: [
+      {
+        vm: "obwc-0a1b2c3d4e",
+        person: { email: "person@example.com", name: "Example Person" },
+        since: "2026-11-20T09:12:00.000Z",
+        lastTriedAt: "2026-11-20T10:00:00.000Z",
+        error:
+          "Azure could not complete the request (OperationNotAllowed): The operation could not be completed.",
+      },
+    ],
+    nextCursor: null,
   });
 
 export const getCreatePersonWindowsComputerResponseMock =
@@ -448,6 +464,32 @@ export const getListWindowsComputersMockHandler = (
   );
 };
 
+export const getListLeftBehindWindowsVmsMockHandler = (
+  overrideResponse?:
+    | LeftBehindWindowsVmList
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) => Promise<LeftBehindWindowsVmList> | LeftBehindWindowsVmList),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/windows-computers/left-behind",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getListLeftBehindWindowsVmsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getCreatePersonWindowsComputerMockHandler = (
   overrideResponse?:
     | WindowsComputerMachine
@@ -545,6 +587,7 @@ export const getWindowsComputerMock = () => [
   getCreateWindowsComputerEnrollmentCodeMockHandler(),
   getExchangeWindowsComputerEnrollmentCodeMockHandler(),
   getListWindowsComputersMockHandler(),
+  getListLeftBehindWindowsVmsMockHandler(),
   getCreatePersonWindowsComputerMockHandler(),
   getRemovePersonWindowsComputerMockHandler(),
   getForgetPersonWindowsComputerMockHandler(),

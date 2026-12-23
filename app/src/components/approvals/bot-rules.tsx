@@ -73,7 +73,7 @@ export function BotApprovalRules({ agentId }: { agentId: string }) {
       {saved === 0 && inbox.data !== undefined ? (
         <PageEmpty icon={IconChecklist} title="No rules for this Bot">
           {canAdd
-            ? "A rule chooses what this Bot does before it uses a tool or app."
+            ? "A rule chooses what this Bot does before it uses a tool or connector."
             : null}
         </PageEmpty>
       ) : null}

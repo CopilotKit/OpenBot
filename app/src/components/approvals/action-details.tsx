@@ -63,7 +63,11 @@ export function ActionDetails({
   if (lines.length === 0 && !message) return null;
   return (
     <div className="space-y-2" data-slot="action-details">
-      <DetailRows lines={lines} />
+      {lines.length > 0 ? (
+        <div className="rounded-md border border-border bg-muted/40 px-2.5 py-2">
+          <DetailRows lines={lines} />
+        </div>
+      ) : null}
       {message ? (
         <ShareText label={preview ? "Preview" : undefined} text={message} />
       ) : null}

@@ -1,12 +1,12 @@
+import { useMutation } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import {
   IconArrowUpRight,
   IconDots,
   IconRadar,
   IconX,
 } from "@/components/icons";
-import { useMutation } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import { BoardRow, MetaTag } from "@/components/needs-you/board-row";
 import {
   ItemFeedback,
@@ -19,6 +19,9 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useItemConversations } from "@/lib/deployment/queries";
+import { failureSaid } from "@/lib/load-failure";
+import { stopIfNeedsCard } from "@/lib/plan/queries";
 import {
   changeProactiveSettingMutationOptions,
   type ProactiveSetting,
@@ -26,10 +29,8 @@ import {
   resolveSuggestionMutationOptions,
   sourceSite,
 } from "@/lib/proactive";
-import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { relativeTime } from "@/lib/relative-time";
 import { queryClient } from "@/query-client";
-import { failureSaid } from "@/lib/load-failure";
 import { OriginBots } from "./origin-bots";
 
 /**
@@ -67,6 +68,7 @@ export function SuggestionRow({
   inGroup?: boolean;
 }) {
   const navigate = useNavigate();
+  const itemPages = useItemConversations();
   const act = useMutation(
     resolveSuggestionMutationOptions(queryClient, {
       /*
@@ -95,18 +97,21 @@ export function SuggestionRow({
     <BoardRow
       actions={
         <>
-          <Button
-            disabled={act.isPending}
-            onClick={() => {
-              // Bots can't run until a card is added: the dialog says why, in place of a run.
-              if (stopIfNeedsCard()) return;
-              act.mutate({ id: suggestion.id, action: "start" });
-            }}
-            size="sm"
-            variant="outline"
-          >
-            {pressed === "start" ? "Starting…" : "Work on it"}
-          </Button>
+          {/* Where its words open its dialog, they are the way in: no second one (tasks-tab.tsx). */}
+          {itemPages && suggestion.status === "open" ? null : (
+            <Button
+              disabled={act.isPending}
+              onClick={() => {
+                // Bots can't run until a card is added: the dialog says why, in place of a run.
+                if (stopIfNeedsCard()) return;
+                act.mutate({ id: suggestion.id, action: "start" });
+              }}
+              size="sm"
+              variant="outline"
+            >
+              {pressed === "start" ? "Starting…" : "Work on it"}
+            </Button>
+          )}
           <ItemFeedback
             disabled={act.isPending}
             give={give}
@@ -154,6 +159,12 @@ export function SuggestionRow({
         </>
       }
       detail={suggestion.detail}
+      // Where the server offers it, its words open its own page: what it found and what it suggests.
+      place={
+        itemPages && suggestion.status === "open"
+          ? { kind: "item", itemId: suggestion.id }
+          : null
+      }
       icon={
         initial ? (
           <span aria-hidden className="font-medium">

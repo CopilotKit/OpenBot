@@ -13,9 +13,9 @@ const examples = [
   },
   {
     Icon: IconApps,
-    title: "Work in the apps you know",
+    title: "Work with the services you know",
     description:
-      "Connect apps like Gmail, Google Calendar, Slack, and Notion so Bots can work on your behalf.",
+      "Connect your Gmail, Google Calendar, Slack, or Notion account so Bots can work on your behalf.",
   },
   {
     Icon: IconClock,

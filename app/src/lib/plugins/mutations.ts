@@ -941,7 +941,7 @@ export function brokeredConnectionFieldsMutationOptions(
       const start = await startConnect(serverId, {
         returnTo,
         shared,
-        fallback: "Couldn't find out what this app needs.",
+        fallback: "Couldn't find out what this connector needs.",
       });
       if (start.next !== "form") return null;
       return {
