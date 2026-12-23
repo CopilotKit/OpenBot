@@ -114,12 +114,14 @@ test("an approval for a settings change says what it changes, in words a person 
     asks("manage_people", { action: "cancel_invitation", email: "a@b.c" }),
   ).toBe("cancel an invitation to your organization");
   expect(asks("manage_app_for_org", { action: "turn_off", app: "Gmail" })).toBe(
-    "turn an app off for everyone",
+    "turn a connector off for everyone",
   );
   expect(
     asks("manage_app_for_org", { action: "publish_component", value: true }),
   ).toBe("publish or unpublish a component");
-  expect(asks("manage_app_for_org")).toBe("change your organization's apps");
+  expect(asks("manage_app_for_org")).toBe(
+    "change your organization's connectors",
+  );
   expect(asks("manage_organization", { action: "rename", name: "Acme" })).toBe(
     "rename your organization",
   );

@@ -210,7 +210,7 @@ export function appsSettingQueryOptions() {
     queryFn: ({ signal }): Promise<AppsSetting> =>
       getAppsSetting(organizationId(), {
         signal,
-        fallback: "Couldn't load how apps are given.",
+        fallback: "Couldn't load how connectors are given.",
       }),
   });
 }

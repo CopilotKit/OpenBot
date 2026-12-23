@@ -598,7 +598,7 @@ export default function BotScreen() {
                   />
                   <Row
                     icon={IconPlug}
-                    title="Apps"
+                    title="Connectors"
                     description="The services it can reach."
                     onPress={() =>
                       router.push({ pathname: "/plugins", params: { botId } })

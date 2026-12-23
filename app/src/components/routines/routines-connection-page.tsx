@@ -41,7 +41,7 @@ export function RoutinesConnectionPage() {
   return (
     <PageShell
       action={<NewRoutineButton />}
-      backButton={{ label: "Apps", linkProps: { to: "/connections" } }}
+      backButton={{ label: "Connectors", linkProps: { to: "/connections" } }}
       description="Routines are work your Bots do on a schedule. Every Bot can set one up for you."
       title="Routines"
     >

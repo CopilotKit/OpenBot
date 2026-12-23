@@ -436,8 +436,8 @@ export default function Gallery() {
             />
             <Row
               icon={IconPlug}
-              title="Apps"
-              description="1 app"
+              title="Connectors"
+              description="1 connector"
               onPress={() => {}}
             />
             <Row title="Sign out" tone="danger" onPress={() => {}} />
@@ -752,7 +752,7 @@ export default function Gallery() {
           <View className="gap-4">
             <MessageEvent
               icon={IconRadar}
-              text="Looking across your apps and Bots for what needs you."
+              text="Looking across your connectors and Bots for what needs you."
             />
             {GALLERY_ITEMS.map((item) => (
               <ItemCard key={item.id} item={item} botName="Chief of Staff" />

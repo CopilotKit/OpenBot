@@ -42,13 +42,15 @@ test("the shared toolbar places Add after the Plugins tabs", async () => {
     </PluginsPage>,
   );
   const nav = await view.findByRole("navigation", { name: "Plugins" });
-  const add = view.getByRole("button", { name: "Add app" });
+  const add = view.getByRole("button", { name: "Add connector" });
   expect(
     nav.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   await userEvent.setup({ document }).click(add);
   expect(
-    view.getByRole("menuitem", { name: "Add custom MCP" }).getAttribute("href"),
+    view
+      .getByRole("menuitem", { name: "Add custom MCP connector" })
+      .getAttribute("href"),
   ).toBe("/connections/new");
 });
 
@@ -58,6 +60,6 @@ test("search stays available to somebody who may not add apps", async () => {
       <p>Apps</p>
     </PluginsPage>,
   );
-  await view.findByRole("searchbox", { name: "Search apps" });
-  expect(view.queryByRole("button", { name: "Add app" })).toBeNull();
+  await view.findByRole("searchbox", { name: "Search connectors" });
+  expect(view.queryByRole("button", { name: "Add connector" })).toBeNull();
 });

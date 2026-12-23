@@ -111,7 +111,9 @@ describe("Admin, Apps", () => {
     test(`offers an ${role} Add custom MCP, which opens its add page`, async () => {
       const view = draw(role, "team");
       await view.findByRole("heading", { name: "Connected" });
-      const add = view.getByRole("button", { name: "Add custom MCP" });
+      const add = view.getByRole("button", {
+        name: "Add custom MCP connector",
+      });
       expect(add.getAttribute("href")).toBe("/admin/plugins/new");
     });
   }
@@ -119,12 +121,16 @@ describe("Admin, Apps", () => {
   test("offers the one person of a personal OpenBot Add custom MCP", async () => {
     const view = draw("member", "personal");
     await view.findByRole("heading", { name: "Connected" });
-    expect(view.getByRole("button", { name: "Add custom MCP" })).toBeTruthy();
+    expect(
+      view.getByRole("button", { name: "Add custom MCP connector" }),
+    ).toBeTruthy();
   });
 
   test("offers a member no Add custom MCP, as Connections doesn't", async () => {
     const view = draw("member", "team");
     await view.findByRole("heading", { name: "Connected" });
-    expect(view.queryByRole("button", { name: "Add custom MCP" })).toBeNull();
+    expect(
+      view.queryByRole("button", { name: "Add custom MCP connector" }),
+    ).toBeNull();
   });
 });

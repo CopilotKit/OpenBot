@@ -259,7 +259,7 @@ test("Cmd/Ctrl+K opens it, and empty it lists pages, the first Bots by name and 
     "Memory",
     "Skills",
     "Artifacts",
-    "Apps",
+    "Connectors",
     "Settings",
   ]);
   // With none pinned, the first ones by name.
@@ -267,6 +267,19 @@ test("Cmd/Ctrl+K opens it, and empty it lists pages, the first Bots by name and 
   expect(options("Conversations")[0]).toContain("Recent talk 1");
   expect(document.activeElement).toBe(box());
 });
+
+test.each(["app", "apps", "connector", "connectors", "connections"])(
+  "searching for %s opens Connectors at its existing address",
+  async (phrase) => {
+    const { router } = await openMenu();
+    await typeIn(phrase);
+    await waitFor(() => expect(options("Pages")).toEqual(["Connectors"]));
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/connections"),
+    );
+  },
+);
 
 test("with hundreds of Bots it shows the pinned ones, never reads the whole list, and finds one past the first page by typing", async () => {
   botsServed = MANY;

@@ -565,7 +565,7 @@ export function ApprovalRulesCard({
     if (action === "list_tool_permissions")
       return (
         <GovernanceReadCard
-          caption="Apps · Tool permissions"
+          caption="Connectors · Tool permissions"
           icon={IconShieldCheck}
           reason={message}
           screens={result?.screens}
@@ -615,7 +615,7 @@ export function ApprovalRulesCard({
         action === "remove_conversation_allow"
           ? "Approvals · Conversations"
           : action === "set_tool_permission"
-            ? "Apps · Tool permissions"
+            ? "Connectors · Tool permissions"
             : action === "skip_approvals"
               ? "Approvals"
               : caption

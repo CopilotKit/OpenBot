@@ -14,7 +14,7 @@
  */
 
 export const ALWAYS_ASKS =
-  "Bots ask for your approval before deleting, sending, sharing, posting, or paying in your apps or on websites. You can allow each one once, for a conversation, or always.";
+  "Bots ask for your approval before deleting, sending, sharing, posting, or paying through your connectors or on websites. You can allow each one once, for a conversation, or always.";
 
 /**
  * What asks with the switch off, said once on onboarding's Welcome, where the switch is offered: the
@@ -23,7 +23,7 @@ export const ALWAYS_ASKS =
  * own workspace does not ask.
  */
 export const ALWAYS_ASKS_SHORT =
-  "Bots ask before they delete, send, share, post, or pay in your apps or on websites.";
+  "Bots ask before they delete, send, share, post, or pay through your connectors or on websites.";
 
 export const HANDED_TO_YOU =
   "Bots leave changing a password on a website for you to do yourself.";
@@ -52,7 +52,7 @@ export {
  * unless an automated check flags the action", https://claude.com/docs/cowork/safety.md).
  */
 export const ASK_BEFORE_DESCRIPTION =
-  "Choose which changes need a go-ahead. Risky changes means deleting, sending, sharing, posting, and paying. Every change adds routine edits to your apps, websites, and files. Your approval mode decides who answers: you in Manual, OpenBot's safety check in Auto.";
+  "Choose which changes need a go-ahead. Risky changes means deleting, sending, sharing, posting, and paying. Every change also asks about routine edits through connectors and on websites or files. Your approval mode decides who answers: you in Manual, OpenBot's safety check in Auto.";
 
 /*
  * Onboarding's preferences offer Ask before as one switch, on for Every change: a setup step is no
@@ -62,7 +62,7 @@ export const ASK_BEFORE_DESCRIPTION =
  */
 export const ASK_EVERY_CHANGE_TITLE = "Ask before every change";
 export const ASK_EVERY_CHANGE_DESCRIPTION =
-  "Bots ask before deleting, sending, sharing, posting and paying. Turn this on to have them ask before routine edits to your apps, websites and files too.";
+  "Bots ask before deleting, sending, sharing, posting and paying. Turn this on to have them ask before routine edits through connectors and on websites or files too.";
 
 /*
  * Approval mode, as Claude Cowork and Claude Code name theirs: Manual asks on a card, Auto has a

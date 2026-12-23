@@ -1416,7 +1416,7 @@ export const teamToolPermissionsQueryOptions = () =>
             {
               signal,
               fallback:
-                "What your admin set for app actions could not be loaded.",
+                "What your admin set for connector actions could not be loaded.",
             },
           );
           return {

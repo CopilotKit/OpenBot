@@ -850,8 +850,8 @@ function BotActionsSection({ agentId }: { agentId: string }) {
           <ItemContent>
             <ItemTitle>Every action this Bot took</ItemTitle>
             <ItemDescription>
-              See the files, pages and apps it used, and which were allowed,
-              blocked or didn't happen.
+              See the files, pages and connectors it used, and which were
+              allowed, blocked or didn't happen.
             </ItemDescription>
           </ItemContent>
           <ItemActions>

@@ -211,7 +211,9 @@ async function fillAndAdd(
     "https://mcp.figma.com/mcp",
   );
   await choose?.();
-  await user.click(view.getByRole("button", { name: "Add custom MCP" }));
+  await user.click(
+    view.getByRole("button", { name: "Add custom MCP connector" }),
+  );
   await waitFor(() => expect(creates).toHaveLength(1));
 }
 
