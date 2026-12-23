@@ -207,8 +207,7 @@ def build_computer(cache, minimum)
     tools = File.join(cache, "build-tools")
     tools_stamp = File.join(tools, ".installed")
     unless File.file?(tools_stamp) && File.read(tools_stamp) == BUILD_TOOLS
-        run("/usr/bin/python3", "-m", "venv", tools) unless File.executable?(File.join(tools, "bin/pip"))
-        NativeBuildPins.install_build_tools(tools, log: File.join(logs, "tools.log"))
+        NativeBuildPins.fresh_build_tools(tools, log: File.join(logs, "tools.log"))
         File.write(tools_stamp, BUILD_TOOLS)
     end
     sdk = run("xcrun", "--show-sdk-path").strip

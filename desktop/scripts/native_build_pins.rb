@@ -49,6 +49,14 @@ module NativeBuildPins
             status.success?
     end
 
+    # Installs the build tools into a new venv at `tools`, removing whatever was there: an old one
+    # can hold tools installed without a hash, which pip keeps when their version matches.
+    def fresh_build_tools(tools, log: nil, wheels: BUILD_TOOL_WHEELS)
+        FileUtils.rm_rf(tools)
+        abort "Cannot make the build-tools venv at #{tools}" unless system("/usr/bin/python3", "-m", "venv", tools)
+        install_build_tools(tools, log: log, wheels: wheels)
+    end
+
     # Downloads `url` to `path` (following GitHub's redirects) unless it is there with `sha256`, and
     # returns `path` once its SHA-256 is `sha256`. Aborts otherwise.
     def fetch_pinned(url, sha256, path)

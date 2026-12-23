@@ -31,9 +31,13 @@ end
 
 # The scripts use the pins.
 mac = File.read(File.join(__dir__, "rebuild-native-mac-input.rb"))
-assert(mac.include?('require_relative "native_build_pins"') && mac.include?("NativeBuildPins.install_build_tools("),
+assert(mac.include?('require_relative "native_build_pins"') && mac.include?("NativeBuildPins.fresh_build_tools("),
     "rebuild-native-mac-input.rb installs its build tools without pinned hashes")
 assert(!mac.match?(/"bin\/pip"\), "install"/), "rebuild-native-mac-input.rb still runs pip install by version only")
+# An old environment can hold tools installed without a hash, which pip keeps when the version
+# matches: the build tools always go into a new, empty one.
+assert(mac.include?("NativeBuildPins.fresh_build_tools(") && !mac.include?('File.join(tools, "bin/pip")'),
+    "rebuild-native-mac-input.rb installs its build tools into an environment it already had")
 windows = File.read(File.join(__dir__, "build-windows-native-helpers.rb"))
 assert(windows.include?('require_relative "native_build_pins"') && windows.include?("NativeBuildPins.windows_bun("),
     "build-windows-native-helpers.rb does not take the pinned Windows Bun")
@@ -55,6 +59,12 @@ Dir.mktmpdir("native-build-pins-test-") do |work|
     assert(system("/usr/bin/python3", "-m", "venv", fresh), "Cannot make a venv")
     ok, message = outcome { NativeBuildPins.install_build_tools(fresh, wheels: swapped) }
     assert(!ok && message.include?("pinned build tools failed"), "pip took a wheel whose hash does not match: #{message}")
+    # What an old environment held is gone after a fresh install.
+    planted = File.join(tools, "lib", "planted-unpinned-tool")
+    File.write(planted, "")
+    ok, message = outcome { NativeBuildPins.fresh_build_tools(tools) }
+    assert(ok && !File.exist?(planted), "An old build-tools environment was kept: #{message}")
+    assert(system(File.join(tools, "bin/meson"), "--version", out: File::NULL), "meson did not install afresh")
 
     # The Windows Bun: the pinned release unpacks to an x64 PE image; a wrong hash is refused.
     bun = NativeBuildPins.windows_bun(File.join(work, "bun"))
