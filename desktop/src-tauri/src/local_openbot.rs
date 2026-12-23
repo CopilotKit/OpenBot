@@ -1410,7 +1410,8 @@ mod installed_and_status_tests {
         let home = home.canonicalize().unwrap();
         std::env::set_var("HOME", &home);
         let host = crate::native_vnext::testing::host("embedded-postgres");
-        let root = home.join("OpenBot-native/embedded-postgres");
+        let root =
+            openbot_desktop_lib::native_dirs::data_under_home(&home).join("embedded-postgres");
         private_dir(&root);
         prepared(&root, host.provider_name());
 
