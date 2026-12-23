@@ -224,7 +224,7 @@ function misnamed(text: string): string[] {
 
 /** The Apps row under What it watches: its summary of the apps the Bot reads. */
 async function appsRow(view: ReturnType<typeof render>) {
-  const title = await view.findByText("Apps");
+  const title = await view.findByText("Connectors");
   const row = title.closest("a");
   if (!row) throw new Error("The Apps row is not a link.");
   return row;

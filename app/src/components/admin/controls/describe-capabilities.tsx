@@ -237,7 +237,7 @@ function mediaOf(event: AuditEvent): ReplayRow["media"] {
     return { icon: <IconRobot />, label: "Bot" };
   if (event.eventType.startsWith("approval."))
     return { icon: <IconChecklist />, label: "Approval rule" };
-  return { icon: <IconPlug />, label: "App call" };
+  return { icon: <IconPlug />, label: "Connector call" };
 }
 
 /**

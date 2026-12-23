@@ -173,9 +173,11 @@ function state(element: HTMLElement) {
   };
 }
 
-test("is called Connectors, and with it off every app reads on and can't be switched", async () => {
+test("is called Approved connectors, and with it off every connector reads on and can't be switched", async () => {
   const view = await draw();
-  expect(await view.findByRole("heading", { name: "Connectors" })).toBeTruthy();
+  expect(
+    await view.findByRole("heading", { name: "Approved connectors" }),
+  ).toBeTruthy();
   expect(view.queryByText(/MCP server/)).toBeNull();
   const master = view.getByRole("switch", { name: "Only approved connectors" });
   expect(state(master)).toEqual({ on: false, locked: false });

@@ -119,8 +119,8 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
           Add source
         </Button>
       }
-      description="A source copies records from an app into this Bot's memory. Add one only for records you want this Bot to always have at hand. Sources refresh every 15 minutes, and only this Bot sees what they hold."
-      title="App sources"
+      description="A source copies records from a connector into this Bot's memory. Add one only for records you want this Bot to always have at hand. Sources refresh every 15 minutes, and only this Bot sees what they hold."
+      title="Connector sources"
     >
       {sources.isPending ? null : sources.error ? (
         <p role="alert" className="mt-4 text-destructive text-sm">
@@ -226,9 +226,9 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
             <DialogTitle>Add a source</DialogTitle>
             <DialogDescription>
               A source keeps {fixedBot === undefined ? "a" : "this"} Bot up to
-              date with records from one of its apps, such as your GitHub issues
-              or a Slack channel. OpenBot reads it now, then every 15 minutes
-              while it's on.
+              date with records from one of its connectors, such as your GitHub
+              issues or a Slack channel. OpenBot reads it now, then every 15
+              minutes while it's on.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="mt-4 overflow-y-auto">
@@ -323,14 +323,15 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
                         size="sm"
                         variant="outline"
                       >
-                        Open Apps
+                        Open Connectors
                       </Button>
                     }
                     icon={IconPlugConnected}
-                    title="No apps to read from"
+                    title="No connectors to read from"
                   >
-                    This Bot has no app OpenBot can read records from. Give it
-                    one on its Apps page, such as Gmail, GitHub or Slack.
+                    Give this Bot access to a service that can provide records,
+                    like Gmail, GitHub or Slack. Open Connectors in this Bot’s
+                    settings.
                   </PageEmpty>
                 ) : (
                   <Field>

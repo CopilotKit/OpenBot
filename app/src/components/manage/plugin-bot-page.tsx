@@ -227,10 +227,10 @@ export function PluginBotPage({
     return (
       <PageShell
         backButton={{ label: paths.pluginsLabel, linkProps: paths.plugins() }}
-        description="No app with that name is turned on."
+        description="No connector with that name is turned on."
         title={appTitle}
       >
-        <PageEmpty icon={IconPlugOff} title="This app is off">
+        <PageEmpty icon={IconPlugOff} title="This connector is off">
           Nothing to give a Bot here.
         </PageEmpty>
       </PageShell>
@@ -253,7 +253,7 @@ export function PluginBotPage({
         <p className="mt-12 text-destructive text-sm" role="alert">
           {loadFailure(
             plugins.error,
-            "Couldn't load apps. Try again in a moment.",
+            "Couldn't load connectors. Try again in a moment.",
           )}
         </p>
       </PageShell>
@@ -529,7 +529,7 @@ export function PluginBotPage({
               <p className="text-muted-foreground text-xs">
                 {`This Bot would then have ${wouldHold} ${
                   wouldHold === 1 ? "tool" : "tools"
-                } from this app.`}
+                } from this connector.`}
               </p>
               <Button
                 disabled={granting !== null}

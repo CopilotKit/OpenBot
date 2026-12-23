@@ -15,8 +15,8 @@ import {
 } from "./settings-change-card";
 
 /**
- * `add_custom_mcp`, drawn: the person asked a Bot to add an MCP server by its address, as Apps' Add
- * custom MCP does, and this is the server, then where it stands for them on that Bot.
+ * `add_custom_mcp`, drawn: the person asked a Bot to add an MCP server by its address, as
+ * Connectors' Add custom MCP connector does. The card shows the server and its status on that Bot.
  *
  * FOUND IN DOGFOODING. Asked to add a custom MCP server by its address, a Bot answered that it
  * couldn't, and to do it through "Connections", which the bar on the left calls Apps. Now the Bot
@@ -136,7 +136,7 @@ function ServerLine({ title, url, logo }: Omit<AddedApp, "id">) {
 
 /** The rows the server line doesn't already show: the Bot that gets it, then who it reaches. */
 function approvalRows(change: SettingsChange): SettingsChange {
-  const shown = new Set(["App", "Address"]);
+  const shown = new Set(["Connector", "App", "Address"]);
   const rows: SettingsChangeRow[] = (change.changes ?? []).filter(
     (row) => !shown.has(row.label),
   );
@@ -156,8 +156,10 @@ export const AddCustomMcpApproval: SettingsApprovalBody = ({
   args,
   change,
 }) => {
-  // The name the server will add it under is the preview's App row.
-  const named = change.changes?.find((row) => row.label === "App")?.after;
+  // Older servers call the connector row App.
+  const named = change.changes?.find(
+    (row) => row.label === "Connector" || row.label === "App",
+  )?.after;
   const url = text(args.url);
   const title =
     text(named) ||
@@ -203,10 +205,10 @@ export function AddCustomMcpCard({
     state === "done" && app.id
       ? {
           to: `/connections/${encodeURIComponent(app.id)}`,
-          label: "Open in Apps",
+          label: "Open in Connectors",
         }
       : toForm
-        ? { to: "/connections/new", label: "Open Add custom MCP" }
+        ? { to: "/connections/new", label: "Open Add custom MCP connector" }
         : undefined;
   return (
     <SettingsChangeCard
@@ -216,7 +218,7 @@ export function AddCustomMcpCard({
       state={state}
       stateLabels={ADDING}
       // As the screen that does the same is titled; the server line under it names the app.
-      title="Add custom MCP"
+      title="Add custom MCP connector"
       {...(reason ? { reason } : {})}
       {...(link ? { link } : {})}
     >

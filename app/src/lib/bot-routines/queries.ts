@@ -81,7 +81,7 @@ export function botRoutineEventsQueryOptions(botId: string) {
     queryFn: ({ signal }): Promise<BotRoutineEventCatalogue> =>
       listBotRoutineEvents(organizationId(), botId, {
         signal,
-        fallback: "Couldn't load this Bot's apps.",
+        fallback: "Couldn't load this Bot's connectors.",
       }).catch((error: unknown) => {
         refreshWhenBotAdminOff(error);
         throw error;

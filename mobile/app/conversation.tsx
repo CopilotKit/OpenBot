@@ -1984,7 +1984,7 @@ const MessageLine = memo(function MessageLine({
     return (
       <MessageEvent
         icon={IconRadar}
-        text="Looking across your apps and Bots for what needs you."
+        text="Looking across your connectors and Bots for what needs you."
       />
     );
   if (message.role === "person")

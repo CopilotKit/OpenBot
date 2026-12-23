@@ -1146,7 +1146,7 @@ function SharedBotLine({
 function appsSaid(apps: readonly string[] | undefined, whose: string) {
   const named = apps?.filter(Boolean) ?? [];
   return named.length === 0
-    ? `${whose} own apps`
+    ? `${whose} own connectors`
     : `${whose} own ${named.length === 1 ? named[0] : `${named.slice(0, -1).join(", ")} and ${named.at(-1)}`}`;
 }
 

@@ -213,7 +213,7 @@ export function underConnections(pathname: string): boolean {
 }
 
 /**
- * How many listed apps still need connecting, as a person reads it: "from your move" where a move
+ * How many listed connectors still need reconnecting: "from your move" where a move
  * listed them all, and no more than the count where an import listed any.
  */
 export function stillToReconnect(
@@ -222,6 +222,6 @@ export function stillToReconnect(
 ): string {
   const from = apps.some((app) => app.importedFrom) ? "" : " from your move";
   return count === 1
-    ? `1 app${from} still needs reconnecting`
-    : `${count} apps${from} still need reconnecting`;
+    ? `1 connector${from} still needs reconnecting`
+    : `${count} connectors${from} still need reconnecting`;
 }
