@@ -2382,10 +2382,51 @@ fn persist_native_model_choice(
     root: &Path,
     credential: &openbot_env::ModelCredential,
 ) -> Result<(), Problem> {
-    let (_, secrets) =
+    let (settings, secrets) =
         openbot_desktop_lib::vault::split(openbot_env::model_settings(credential, 0));
     openbot_desktop_lib::saved_intent::persist_model_choice(root, &secrets, credential)?;
+    keep_native_connection_names(root, credential, &settings)?;
     openbot_desktop_lib::ai_connection::hand_over_claude_sign_in_at_start(root, credential)
+}
+
+/**
+The connection's address and model, in the installation's `.env`, where the setup window
+(`already_configured`) and Settings' AI model row (`ai_connection::read`) read them back, as after
+Regular's Start. Native kept only the key and the choice, so a relaunch found an endpoint with no
+address or model: its AI step came up empty, and the key it held read as not this address's.
+
+Only these names, never a secret, and never the port-bound address of a provider sign-in (worked
+out here for no port): its model alone. Every other connection takes them out, as Regular's Start
+does (`REMOVED_WHEN_UNSET`).
+*/
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn keep_native_connection_names(
+    root: &Path,
+    credential: &openbot_env::ModelCredential,
+    settings: &std::collections::BTreeMap<String, String>,
+) -> Result<(), Problem> {
+    let endpoint = matches!(credential, openbot_env::ModelCredential::Compatible { .. });
+    let mut kept = std::collections::BTreeMap::new();
+    let mut purge = std::collections::BTreeMap::new();
+    for name in ["OPENAI_BASE_URL", "OPENAI_CONTAINER_BASE_URL", "BOT_MODEL"] {
+        match settings
+            .get(name)
+            .filter(|value| !value.trim().is_empty())
+            .filter(|_| endpoint || name == "BOT_MODEL")
+        {
+            Some(value) => kept.insert(name.to_owned(), value.clone()),
+            None => purge.insert(name.to_owned(), String::new()),
+        };
+    }
+    openbot_env::write(&root.join(".env"), &kept, &purge).map_err(|error| {
+        Problem::with(
+            "OpenBot could not record the AI connection for its next start.",
+            error.to_string(),
+        )
+    })
 }
 
 fn native_preflight<R: tauri::Runtime>(
@@ -13514,7 +13555,40 @@ fn already_configured<R: tauri::Runtime>(
     Ok(configured)
 }
 
-fn native_resume(_configured: &mut AlreadyConfigured, _installation: Option<String>) {}
+/**
+A native installation a Start ran on, read back for its relaunch as Regular's records read back.
+
+Native Start keeps no installation, launch or local-backend record (`preparation`,
+`local_eval_state`): its backend is the installation itself (`native_lifecycle`), not a CLI stack,
+and an installation record would make its folder read as an earlier OpenBot to move
+(`scv1_move::find`). Without them the window took every relaunch for a first run, after a finished
+scv1 move too: the setup chooser again, then the AI step. So a prepared installation (its
+`installation` id) with a connection a Start recorded (`SavedIntent`) reads as installed, launched
+and connected, and the window starts it again on that connection by itself, as Regular's relaunch
+does. Nothing is written.
+*/
+fn native_resume(configured: &mut AlreadyConfigured, installation: Option<String>) {
+    let Some(stack) = installation else {
+        return;
+    };
+    if configured.saved.model.is_none() || configured.local_eval.is_some() {
+        return;
+    }
+    let launch = preparation::Launch {
+        harness: Some(harness::HarnessChoice {
+            id: harness::DEFAULT_HARNESS.to_owned(),
+            agent_url: None,
+        }),
+    };
+    configured.installation.get_or_insert_with(|| launch.clone());
+    configured.launch.get_or_insert(launch);
+    configured.local_eval = Some(local_eval_state::State {
+        stack,
+        ownership: local_eval_state::Ownership::Created,
+        phase: local_eval_state::Phase::Installed,
+        connected: true,
+    });
+}
 
 fn already_configured_for_root(root: String) -> AlreadyConfigured {
     let root = stack::root_from(&root);
