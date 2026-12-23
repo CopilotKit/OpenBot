@@ -47,6 +47,7 @@ import { still } from "./page-still";
 import {
   AT_ONCE_MS,
   alerts,
+  type Deferred,
   deferred,
   engines,
   HeldServer,
@@ -512,6 +513,51 @@ class Server extends HeldServer {
   }
 }
 
+/**
+ * The same server, whose review reads can be slow on the way back: each is answered with the
+ * choice as it was when the read arrived, and lands only when the test lets it go.
+ */
+class SlowReviewServer extends Server {
+  /** Review reads wait, each on its own gate, while set. */
+  holdReviews = false;
+  /** The review reads held, oldest first. */
+  heldReviews: Deferred[] = [];
+  /** Each choice the server saved, in the order it saved them. */
+  saved: boolean[] = [];
+
+  override write(method: string, url: URL, body: unknown) {
+    if (url.pathname === personLearning("me").settings)
+      this.saved.push((body as { autoApprove: boolean }).autoApprove);
+    return super.write(method, url, body);
+  }
+
+  override async answer(
+    method: string,
+    url: URL,
+    body: string | null,
+    headers: Record<string, string> = {},
+    bytes: Buffer | null = null,
+  ) {
+    if (
+      this.holdReviews &&
+      method === "GET" &&
+      url.pathname === personLearning("me").review
+    ) {
+      const said = this.read(url);
+      const gate = deferred();
+      this.heldReviews.push(gate);
+      await gate.promise;
+      return said;
+    }
+    return super.answer(method, url, body, headers, bytes);
+  }
+
+  override releaseAll() {
+    super.releaseAll();
+    for (const gate of this.heldReviews) gate.release();
+  }
+}
+
 const browsers: [string, Browser][] = [];
 let script: string;
 
@@ -939,6 +985,50 @@ describe.skipIf(!asked)("a press answers at once", () => {
       }),
       30_000,
     );
+
+    test(`Approve new skills automatically pressed twice with the first read back still out ends on the last press, in ${engine}`, async () => {
+      const server = new SlowReviewServer();
+      const page = await open(server, "skills");
+      try {
+        server.holdReviews = true;
+        // On: saved, and the read after it is still on its way back, saying on.
+        expect(
+          await pressUntil(
+            page,
+            { switchOf: AUTO_APPROVE },
+            { switchOf: AUTO_APPROVE, checked: true, disabled: false },
+          ),
+        ).toBeLessThan(Number.POSITIVE_INFINITY);
+        // Off again before that read lands.
+        expect(
+          await pressUntil(
+            page,
+            { switchOf: AUTO_APPROVE },
+            { switchOf: AUTO_APPROVE, checked: false, disabled: false },
+          ),
+        ).toBeLessThan(Number.POSITIVE_INFINITY);
+        expect(server.heldReviews.length).toBeGreaterThan(0);
+        // The reads land newest first: the slow first one, saying on, comes back last.
+        for (const gate of [...server.heldReviews].reverse()) {
+          gate.release();
+          await page.waitForTimeout(250);
+        }
+        await still(page);
+        expect(server.saved).toEqual([true, false]);
+        expect(server.autoApprove).toBe(false);
+        expect(
+          await shows(
+            page,
+            { switchOf: AUTO_APPROVE, checked: false, disabled: false },
+            0,
+          ),
+        ).toBe(true);
+        expect(await alerts(page)).toEqual([]);
+      } finally {
+        server.releaseAll();
+        await page.close();
+      }
+    }, 30_000);
 
     test(
       `Learn now shows the run the server started on its answer, with the review's read still out, in ${engine}`,
