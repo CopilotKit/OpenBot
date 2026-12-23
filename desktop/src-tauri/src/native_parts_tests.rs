@@ -1746,6 +1746,73 @@ fn start_waits_for_the_update_check_fetching_a_newer_part() {
     let _ = remove_tree(&tls);
 }
 
+/// Start's pick (`cached`) probes the update-check lock for a moment to see whether a check is
+/// fetching. An update check that reaches its lock during that moment still fetches the newer
+/// part: it does not take the probe for another check and give up until the next schedule.
+#[test]
+#[cfg(unix)]
+fn an_update_check_is_not_skipped_by_starts_brief_lock_probe() {
+    let key = key();
+    let public = base64::engine::general_purpose::STANDARD.encode(key.public_key());
+    let tls = private_temp("probe-no-skip-tls");
+    let (origin, root, served) = https_parts_source(&tls);
+    let policy = PartsPolicy::parse(
+        &example_with(|p| {
+            p["keys"] = json!([public]);
+            p["origins"] = json!([ORIGIN, origin]);
+            p["descriptors"] = json!({
+                "runtime": format!("{origin}/runtime/descriptor.json"),
+                "guest": format!("{origin}/guest/descriptor.json"),
+            });
+            p["proof_root_ca"] = root.into();
+        }),
+        MAC,
+    )
+    .unwrap();
+    let fixture = Fixture::with("probe-no-skip", PartKind::Runtime, key, policy);
+    let (two, two_manifest) = fixture.version("two");
+    let running = fixture.install(2, &two, &two_manifest).unwrap();
+    fixture.store.switch(&running).unwrap();
+    let (three, three_manifest) = fixture.version("three");
+    let asset = sha(&three);
+    let mut payload = runtime_payload(3, &three_manifest, &asset, three.len() as u64);
+    payload["asset"]["uri"] = format!("{origin}/objects/{asset}.tar.zst").into();
+    {
+        let mut served = served.lock().unwrap();
+        served.insert(
+            "/runtime/descriptor.json".into(),
+            http_ok(&signed(&fixture.key, &payload)),
+        );
+        served.insert(format!("/objects/{asset}.tar.zst"), http_ok(&three));
+    }
+    // Start's probe, as `cached` takes it: the same lock file, held for a moment. Held here a
+    // little longer than a real probe, so the check is sure to reach its lock inside it.
+    let probe = open_private(&fixture.store.directory.join(REFRESH_LOCK), true)
+        .and_then(|lock| {
+            lock.try_lock()
+                .map(|()| lock)
+                .map_err(std::io::Error::other)
+        })
+        .unwrap();
+    let probe_ends = std::thread::spawn(move || {
+        // exact-wait: a moment, as Start's probe
+        std::thread::sleep(Duration::from_millis(300));
+        drop(probe);
+    });
+    let refreshed = fixture
+        .store
+        .refresh(&VERIFY, &())
+        .map(|ready| ready.map(|part| part.sequence));
+    probe_ends.join().unwrap();
+    println!("update check during Start's probe: {refreshed:?}");
+    assert_eq!(
+        refreshed.unwrap(),
+        Some(3),
+        "the update check gave up on runtime 3 because Start probed its lock"
+    );
+    let _ = remove_tree(&tls);
+}
+
 /// An update check whose source does not answer (slow or offline network at launch) has found
 /// nothing newer, so Start does not wait for it: it runs at once on the ready part.
 #[test]

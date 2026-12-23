@@ -1,0 +1,927 @@
+//! The folder share's file layer on Windows: the same walk as on Unix, with NT handles.
+//!
+//! - Every name is opened relative to an open directory handle (`NtCreateFile` with
+//!   `RootDirectory`), one component at a time, so a directory renamed or swapped between two
+//!   steps cannot move the walk outside the folder.
+//! - Every open passes `FILE_OPEN_REPARSE_POINT`, so the name itself is opened, never what a
+//!   symlink or junction at it points to. A name-surrogate reparse point (a symlink, a junction,
+//!   a mount point) is the guest's symlink: seen, and its text read, but never walked through or
+//!   opened. Any other reparse point (a OneDrive placeholder, a deduplicated or compressed file)
+//!   is opened again through its filter, and used only if it is still the same file.
+//! - A guest's name holding `\` (a separator) or `:` (a file's alternate data stream) is refused,
+//!   as `/` is everywhere.
+//! - Handles share read, write and delete, so the share never stops the person (or the guest)
+//!   from changing a file it holds open.
+//! - Windows has no permission bits. A file shows read, write and execute for everyone unless it
+//!   is read-only, which shows as read and execute (as a WSL drive mount shows it). A chmod sets
+//!   or clears the read-only attribute from the owner's write bit and nothing else, so no
+//!   set-user-id, set-group-id or sticky bit can reach the folder. NTFS has no FIFOs or devices.
+//! - Handles count against the same budget as Unix descriptors: half of Mac's raised limit.
+
+use super::{errno, Entry, Held, Qid, Slot, Stat, StatFs, Time, QT_DIR, QT_FILE, QT_SYMLINK};
+use super::{DT_DIR, DT_LNK, DT_REG, S_IFDIR, S_IFLNK, S_IFREG};
+use std::{
+    ffi::c_void,
+    fs::{File, OpenOptions},
+    io,
+    mem::{offset_of, size_of},
+    os::windows::{
+        fs::{FileExt, OpenOptionsExt},
+        io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle},
+    },
+    path::Path,
+    ptr,
+};
+use windows::{
+    Wdk::{
+        Foundation::OBJECT_ATTRIBUTES,
+        Storage::FileSystem::{
+            FileDispositionInformation, FileDispositionInformationEx, FileFsFullSizeInformation,
+            FileLinkInformation, FileRenameInformation, FileRenameInformationEx, NtCreateFile,
+            NtQueryVolumeInformationFile, NtSetInformationFile, FILE_CREATE, FILE_DIRECTORY_FILE,
+            FILE_DISPOSITION_DELETE, FILE_DISPOSITION_IGNORE_READONLY_ATTRIBUTE,
+            FILE_DISPOSITION_POSIX_SEMANTICS, FILE_INFORMATION_CLASS, FILE_LINK_INFORMATION,
+            FILE_NON_DIRECTORY_FILE, FILE_OPEN, FILE_OPEN_IF, FILE_OPEN_REPARSE_POINT,
+            FILE_RENAME_IGNORE_READONLY_ATTRIBUTE, FILE_RENAME_INFORMATION,
+            FILE_RENAME_POSIX_SEMANTICS, FILE_RENAME_REPLACE_IF_EXISTS,
+            FILE_SYNCHRONOUS_IO_NONALERT, NTCREATEFILE_CREATE_DISPOSITION,
+            NTCREATEFILE_CREATE_OPTIONS,
+        },
+        System::SystemServices::FILE_FS_FULL_SIZE_INFORMATION,
+    },
+    Win32::{
+        Foundation::{
+            RtlNtStatusToDosError, HANDLE, NTSTATUS, OBJ_CASE_INSENSITIVE, UNICODE_STRING,
+        },
+        Storage::FileSystem::{
+            FileAttributeTagInfo, FileBasicInfo, FileIdBothDirectoryInfo,
+            FileIdBothDirectoryRestartInfo, GetFileInformationByHandle,
+            GetFileInformationByHandleEx, ReOpenFile, SetFileInformationByHandle,
+            BY_HANDLE_FILE_INFORMATION, DELETE, FILE_ACCESS_RIGHTS, FILE_ATTRIBUTE_DIRECTORY,
+            FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT,
+            FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS,
+            FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
+            FILE_ID_BOTH_DIR_INFO, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
+            FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TRAVERSE, FILE_WRITE_ATTRIBUTES,
+            FILE_WRITE_DATA, SYNCHRONIZE,
+        },
+        System::{
+            Ioctl::FSCTL_GET_REPARSE_POINT,
+            SystemInformation::GetSystemTimePreciseAsFileTime,
+            IO::{DeviceIoControl, IO_STATUS_BLOCK},
+        },
+    },
+};
+
+/// A host handle.
+pub(super) type Node = OwnedHandle;
+
+/// One checked path component, in UTF-16 for NT calls.
+#[derive(Clone)]
+pub(super) struct Name(Vec<u16>);
+
+/// How many handles the shares may hold together: half of what a Mac share may raise to.
+const BUDGET: usize = 5120;
+
+const SHARE_ALL: u32 = FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0 | FILE_SHARE_DELETE.0;
+const DIRECTORY_ACCESS: u32 =
+    FILE_LIST_DIRECTORY.0 | FILE_TRAVERSE.0 | FILE_READ_ATTRIBUTES.0 | SYNCHRONIZE.0;
+/// A reparse tag's name-surrogate bit: the point stands for another name (a symlink or junction).
+const NAME_SURROGATE: u32 = 0x2000_0000;
+const IO_REPARSE_TAG_MOUNT_POINT: u32 = 0xA000_0003;
+const IO_REPARSE_TAG_SYMLINK: u32 = 0xA000_000C;
+/// 100 ns intervals from 1601 to 1970.
+const UNIX_EPOCH_AS_FILETIME: i64 = 116_444_736_000_000_000;
+
+// Win32 errors this layer names.
+const ERROR_INVALID_FUNCTION: i32 = 1;
+const ERROR_TOO_MANY_OPEN_FILES: i32 = 4;
+const ERROR_ACCESS_DENIED: i32 = 5;
+const ERROR_NOT_SUPPORTED: i32 = 50;
+const ERROR_INVALID_PARAMETER: i32 = 87;
+const ERROR_NO_MORE_FILES: i32 = 18;
+const ERROR_CANT_RESOLVE_FILENAME: i32 = 1921;
+
+pub(super) fn descriptor_budget() -> usize {
+    BUDGET
+}
+
+/// Windows has no descriptor limit to raise.
+pub(super) fn raise_descriptor_limit() {}
+
+pub(super) fn too_many_open() -> io::Error {
+    io::Error::from_raw_os_error(ERROR_TOO_MANY_OPEN_FILES)
+}
+
+fn os_error(code: i32) -> io::Error {
+    io::Error::from_raw_os_error(code)
+}
+
+/// A link out of the folder that was not followed.
+fn looped() -> io::Error {
+    os_error(ERROR_CANT_RESOLVE_FILENAME)
+}
+
+pub(super) fn host_name(name: &[u8]) -> Result<Name, u32> {
+    if name.contains(&b'\\') || name.contains(&b':') || name.contains(&0) {
+        return Err(errno::EPERM);
+    }
+    let text = std::str::from_utf8(name).map_err(|_| errno::EINVAL)?;
+    Ok(Name(text.encode_utf16().collect()))
+}
+
+/// The Linux errno for a host error: Win32 error codes, as `io::Error` carries them here.
+pub fn linux_errno(error: &io::Error) -> u32 {
+    use errno::*;
+    let Some(code) = error.raw_os_error() else {
+        return match error.kind() {
+            io::ErrorKind::NotFound => ENOENT,
+            io::ErrorKind::PermissionDenied => EACCES,
+            io::ErrorKind::AlreadyExists => EEXIST,
+            io::ErrorKind::InvalidInput | io::ErrorKind::InvalidData => EINVAL,
+            _ => EIO,
+        };
+    };
+    match code {
+        2 | 3 => ENOENT,                 // FILE_NOT_FOUND, PATH_NOT_FOUND
+        4 => EMFILE,                     // TOO_MANY_OPEN_FILES
+        5 | 1920 => EACCES,              // ACCESS_DENIED, CANT_ACCESS_FILE
+        6 => EBADF,                      // INVALID_HANDLE
+        8 | 14 => ENOMEM,                // NOT_ENOUGH_MEMORY, OUTOFMEMORY
+        17 => EXDEV,                     // NOT_SAME_DEVICE
+        19 => EROFS,                     // WRITE_PROTECT
+        32 | 33 => EBUSY,                // SHARING_VIOLATION, LOCK_VIOLATION
+        39 | 112 => ENOSPC,              // HANDLE_DISK_FULL, DISK_FULL
+        1 | 50 => EOPNOTSUPP,            // INVALID_FUNCTION, NOT_SUPPORTED
+        80 | 183 => EEXIST,              // FILE_EXISTS, ALREADY_EXISTS
+        87 | 123 | 161 | 4390 => EINVAL, // INVALID_PARAMETER, INVALID_NAME, BAD_PATHNAME,
+        // NOT_A_REPARSE_POINT
+        145 => ENOTEMPTY,    // DIR_NOT_EMPTY
+        206 => ENAMETOOLONG, // FILENAME_EXCED_RANGE
+        223 => EFBIG,        // FILE_TOO_LARGE
+        267 => ENOTDIR,      // DIRECTORY
+        336 => EISDIR,       // DIRECTORY_NOT_SUPPORTED
+        681 | 1921 => ELOOP, // STOPPED_ON_SYMLINK, CANT_RESOLVE_FILENAME
+        1142 => EMLINK,      // TOO_MANY_LINKS
+        1295 => EDQUOT,      // DISK_QUOTA_EXCEEDED
+        _ => EIO,
+    }
+}
+
+fn nt(status: NTSTATUS) -> io::Result<()> {
+    if status.0 >= 0 {
+        Ok(())
+    } else {
+        Err(os_error(unsafe { RtlNtStatusToDosError(status) } as i32))
+    }
+}
+
+/// A `windows` call's failure as the Win32 error it carries.
+fn win32(result: windows::core::Result<()>) -> io::Result<()> {
+    result.map_err(|error| {
+        let code = error.code().0 as u32;
+        if code & 0xFFFF_0000 == 0x8007_0000 {
+            os_error((code & 0xFFFF) as i32)
+        } else {
+            io::Error::other(error)
+        }
+    })
+}
+
+fn handle(raw: &impl AsRawHandle) -> HANDLE {
+    HANDLE(raw.as_raw_handle())
+}
+
+/// `name` in `dir`, opened as itself (never through a reparse point at it) unless `follow`.
+fn open_raw(
+    dir: &Node,
+    name: &Name,
+    access: u32,
+    disposition: NTCREATEFILE_CREATE_DISPOSITION,
+    options: u32,
+    follow: bool,
+) -> io::Result<OwnedHandle> {
+    let bytes = u16::try_from(name.0.len() * 2).map_err(|_| os_error(206))?;
+    let object = UNICODE_STRING {
+        Length: bytes,
+        MaximumLength: bytes,
+        Buffer: windows::core::PWSTR(name.0.as_ptr() as *mut u16),
+    };
+    let attributes = OBJECT_ATTRIBUTES {
+        Length: size_of::<OBJECT_ATTRIBUTES>() as u32,
+        RootDirectory: handle(dir),
+        ObjectName: &object,
+        Attributes: OBJ_CASE_INSENSITIVE,
+        SecurityDescriptor: ptr::null(),
+        SecurityQualityOfService: ptr::null(),
+    };
+    let mut options = options | FILE_SYNCHRONOUS_IO_NONALERT.0;
+    if !follow {
+        options |= FILE_OPEN_REPARSE_POINT.0;
+    }
+    let mut opened = HANDLE::default();
+    let mut status = IO_STATUS_BLOCK::default();
+    nt(unsafe {
+        NtCreateFile(
+            &mut opened,
+            FILE_ACCESS_RIGHTS(access | SYNCHRONIZE.0),
+            &attributes,
+            &mut status,
+            None,
+            FILE_ATTRIBUTE_NORMAL,
+            windows::Win32::Storage::FileSystem::FILE_SHARE_MODE(SHARE_ALL),
+            disposition,
+            NTCREATEFILE_CREATE_OPTIONS(options),
+            None,
+            0,
+        )
+    })?;
+    Ok(unsafe { OwnedHandle::from_raw_handle(opened.0 as RawHandle) })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Dir,
+    File,
+    Link,
+}
+
+fn tag_info(node: &impl AsRawHandle) -> io::Result<FILE_ATTRIBUTE_TAG_INFO> {
+    let mut info = FILE_ATTRIBUTE_TAG_INFO::default();
+    win32(unsafe {
+        GetFileInformationByHandleEx(
+            handle(node),
+            FileAttributeTagInfo,
+            (&mut info as *mut FILE_ATTRIBUTE_TAG_INFO).cast(),
+            size_of::<FILE_ATTRIBUTE_TAG_INFO>() as u32,
+        )
+    })?;
+    Ok(info)
+}
+
+fn is_reparse(attributes: u32) -> bool {
+    attributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
+}
+
+fn kind_of(attributes: u32, tag: u32) -> Kind {
+    if is_reparse(attributes) && tag & NAME_SURROGATE != 0 {
+        Kind::Link
+    } else if attributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0 {
+        Kind::Dir
+    } else {
+        Kind::File
+    }
+}
+
+fn file_info(node: &impl AsRawHandle) -> io::Result<BY_HANDLE_FILE_INFORMATION> {
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    win32(unsafe { GetFileInformationByHandle(handle(node), &mut info) })?;
+    Ok(info)
+}
+
+fn file_id(node: &impl AsRawHandle) -> io::Result<(u32, u64)> {
+    let info = file_info(node)?;
+    Ok((
+        info.dwVolumeSerialNumber,
+        (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
+    ))
+}
+
+/// `name` in `dir`, counted against the budget, and what it is. A reparse point that is not a
+/// link (a cloud placeholder, say) is opened again through its filter, and kept only if it is
+/// still the same file: anything swapped in between is refused.
+fn open_node(
+    dir: &Node,
+    name: &Name,
+    access: u32,
+    disposition: NTCREATEFILE_CREATE_DISPOSITION,
+    options: u32,
+) -> io::Result<(Held<Node>, Kind)> {
+    let slot = Slot::take()?;
+    let access = access | FILE_READ_ATTRIBUTES.0;
+    let mut node = open_raw(dir, name, access, disposition, options, false)?;
+    let mut info = tag_info(&node)?;
+    let mut kind = kind_of(info.FileAttributes, info.ReparseTag);
+    if kind != Kind::Link && is_reparse(info.FileAttributes) {
+        let id = file_id(&node)?;
+        let again = open_raw(dir, name, access, FILE_OPEN, options, true)?;
+        if file_id(&again)? != id {
+            return Err(looped());
+        }
+        node = again;
+        info = tag_info(&node)?;
+        kind = kind_of(info.FileAttributes, info.ReparseTag);
+        if kind == Kind::Link {
+            return Err(looped());
+        }
+    }
+    Ok((
+        Held {
+            inner: node,
+            _slot: slot,
+        },
+        kind,
+    ))
+}
+
+fn filetime_to_unix(time: i64) -> (u64, u64) {
+    let since = (time - UNIX_EPOCH_AS_FILETIME).max(0) as u64;
+    (since / 10_000_000, (since % 10_000_000) * 100)
+}
+
+fn joined(high: u32, low: u32) -> i64 {
+    ((u64::from(high) << 32) | u64::from(low)) as i64
+}
+
+fn stat_of(node: &impl AsRawHandle) -> io::Result<Stat> {
+    let info = file_info(node)?;
+    let tag = tag_info(node)?;
+    let mode = match kind_of(tag.FileAttributes, tag.ReparseTag) {
+        Kind::Dir => S_IFDIR | 0o777,
+        Kind::Link => S_IFLNK | 0o777,
+        Kind::File if tag.FileAttributes & FILE_ATTRIBUTE_READONLY.0 != 0 => S_IFREG | 0o555,
+        Kind::File => S_IFREG | 0o777,
+    };
+    let size = (u64::from(info.nFileSizeHigh) << 32) | u64::from(info.nFileSizeLow);
+    let time = |t: windows::Win32::Foundation::FILETIME| {
+        filetime_to_unix(joined(t.dwHighDateTime, t.dwLowDateTime))
+    };
+    Ok(Stat {
+        mode,
+        ino: (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
+        nlink: u64::from(info.nNumberOfLinks),
+        rdev: 0,
+        size,
+        blksize: 4096,
+        blocks: size.div_ceil(512),
+        atime: time(info.ftLastAccessTime),
+        mtime: time(info.ftLastWriteTime),
+        ctime: time(info.ftLastWriteTime),
+    })
+}
+
+/// The grant's root, refusing a link.
+pub(super) fn open_root(root: &Path) -> io::Result<Held<Node>> {
+    let slot = Slot::take()?;
+    let open = |follow: bool| {
+        let mut flags = FILE_FLAG_BACKUP_SEMANTICS.0;
+        if !follow {
+            flags |= FILE_FLAG_OPEN_REPARSE_POINT.0;
+        }
+        OpenOptions::new()
+            .access_mode(DIRECTORY_ACCESS)
+            .share_mode(SHARE_ALL)
+            .custom_flags(flags)
+            .open(root)
+    };
+    let mut file = open(false)?;
+    let mut tag = tag_info(&file)?;
+    if kind_of(tag.FileAttributes, tag.ReparseTag) != Kind::Link && is_reparse(tag.FileAttributes) {
+        let id = file_id(&file)?;
+        let again = open(true)?;
+        if file_id(&again)? != id {
+            return Err(looped());
+        }
+        file = again;
+        tag = tag_info(&file)?;
+    }
+    match kind_of(tag.FileAttributes, tag.ReparseTag) {
+        Kind::Dir => Ok(Held {
+            inner: OwnedHandle::from(file),
+            _slot: slot,
+        }),
+        Kind::Link => Err(looped()),
+        Kind::File => Err(os_error(267)),
+    }
+}
+
+/// The directory `name` in `dir`, never through a link.
+pub(super) fn open_dir(dir: &Node, name: &Name) -> io::Result<Held<Node>> {
+    let (node, kind) = open_node(
+        dir,
+        name,
+        DIRECTORY_ACCESS,
+        FILE_OPEN,
+        FILE_DIRECTORY_FILE.0,
+    )?;
+    match kind {
+        Kind::Dir => Ok(node),
+        Kind::Link => Err(looped()),
+        Kind::File => Err(os_error(267)),
+    }
+}
+
+fn file_access(flags: u32) -> u32 {
+    use super::dotl;
+    let mut access = match flags & dotl::ACCMODE {
+        0 => FILE_GENERIC_READ.0,
+        1 => FILE_GENERIC_WRITE.0,
+        _ => FILE_GENERIC_READ.0 | FILE_GENERIC_WRITE.0,
+    };
+    if flags & dotl::TRUNC != 0 {
+        access |= FILE_WRITE_DATA.0;
+    }
+    access
+}
+
+/// The regular file `name` in `dir`, opened as the 9P open `flags` say: created first when
+/// `create`, truncated only once it is known to be a regular file of the folder.
+fn open_file_with(dir: &Node, name: &Name, flags: u32, create: bool) -> io::Result<Held<File>> {
+    use super::dotl;
+    let disposition = match (create, flags & dotl::EXCL != 0) {
+        (false, _) => FILE_OPEN,
+        (true, true) => FILE_CREATE,
+        (true, false) => FILE_OPEN_IF,
+    };
+    let (node, kind) = open_node(
+        dir,
+        name,
+        file_access(flags),
+        disposition,
+        FILE_NON_DIRECTORY_FILE.0,
+    )?;
+    match kind {
+        Kind::File => {}
+        Kind::Link => return Err(looped()),
+        Kind::Dir => return Err(os_error(336)),
+    }
+    let file = node.into_file();
+    if flags & dotl::TRUNC != 0 {
+        file.set_len(0)?;
+    }
+    Ok(file)
+}
+
+pub(super) fn open_file(dir: &Node, name: &Name, flags: u32) -> io::Result<Held<File>> {
+    open_file_with(dir, name, flags, false)
+}
+
+/// As `open_file`, creating it. Windows has no mode to give it; a chmod that clears the owner's
+/// write bit makes it read-only.
+pub(super) fn create_file(
+    dir: &Node,
+    name: &Name,
+    flags: u32,
+    _mode: u32,
+) -> io::Result<Held<File>> {
+    open_file_with(dir, name, flags, true)
+}
+
+/// A file or directory `name` in `dir`, opened for a change of attributes (or of size, when
+/// `size`). A link is refused (`EPERM`), as anything but a file or directory is on Unix.
+pub(super) fn open_settable(dir: &Node, name: &Name, size: bool) -> super::Answer<Held<File>> {
+    let mut access = FILE_WRITE_ATTRIBUTES.0;
+    if size {
+        access |= FILE_WRITE_DATA.0;
+    }
+    let (node, kind) = open_node(dir, name, access, FILE_OPEN, 0)?;
+    if kind == Kind::Link {
+        return Err(super::Fail(errno::EPERM));
+    }
+    Ok(node.into_file())
+}
+
+pub(super) fn stat_at(dir: &Node, name: &Name) -> io::Result<Stat> {
+    stat_of(&open_raw(
+        dir,
+        name,
+        FILE_READ_ATTRIBUTES.0,
+        FILE_OPEN,
+        0,
+        false,
+    )?)
+}
+
+pub(super) fn fstat(node: &Node) -> io::Result<Stat> {
+    stat_of(node)
+}
+
+pub(super) fn fstat_file(file: &File) -> io::Result<Stat> {
+    stat_of(file)
+}
+
+pub(super) fn read_at(file: &File, data: &mut [u8], offset: u64) -> io::Result<usize> {
+    file.seek_read(data, offset)
+}
+
+pub(super) fn write_at(file: &File, data: &[u8], offset: u64) -> io::Result<usize> {
+    file.seek_write(data, offset)
+}
+
+/// Flush a file. A handle opened only to read has nothing of its own to flush, and Windows
+/// refuses it the call, so that is not an error (Unix's fsync on a read-only fd succeeds).
+pub(super) fn sync_file(file: &File) -> io::Result<()> {
+    match file.sync_all() {
+        Err(error) if error.raw_os_error() == Some(ERROR_ACCESS_DENIED) => Ok(()),
+        other => other,
+    }
+}
+
+pub(super) fn statfs(root: &Node) -> io::Result<StatFs> {
+    let mut size = FILE_FS_FULL_SIZE_INFORMATION::default();
+    let mut status = IO_STATUS_BLOCK::default();
+    nt(unsafe {
+        NtQueryVolumeInformationFile(
+            handle(root),
+            &mut status,
+            (&mut size as *mut FILE_FS_FULL_SIZE_INFORMATION).cast(),
+            size_of::<FILE_FS_FULL_SIZE_INFORMATION>() as u32,
+            FileFsFullSizeInformation,
+        )
+    })?;
+    Ok(StatFs {
+        bsize: size.SectorsPerAllocationUnit * size.BytesPerSector,
+        blocks: size.TotalAllocationUnits as u64,
+        bfree: size.ActualAvailableAllocationUnits as u64,
+        bavail: size.CallerAvailableAllocationUnits as u64,
+        files: 0,
+        ffree: 0,
+        fsid: u64::from(file_info(root)?.dwVolumeSerialNumber),
+        namemax: 255,
+    })
+}
+
+/// A link's text, as the guest reads it: its print name, with `/` for `\`.
+pub(super) fn read_link(dir: &Node, name: &Name) -> io::Result<Vec<u8>> {
+    let node = open_raw(dir, name, FILE_READ_ATTRIBUTES.0, FILE_OPEN, 0, false)?;
+    let mut buffer = vec![0u8; 16 * 1024];
+    let mut returned = 0u32;
+    win32(unsafe {
+        DeviceIoControl(
+            handle(&node),
+            FSCTL_GET_REPARSE_POINT,
+            None,
+            0,
+            Some(buffer.as_mut_ptr().cast::<c_void>()),
+            buffer.len() as u32,
+            Some(&mut returned),
+            None,
+        )
+    })?;
+    let buffer = &buffer[..returned as usize];
+    let u16_at = |at: usize| -> io::Result<usize> {
+        buffer
+            .get(at..at + 2)
+            .map(|b| usize::from(u16::from_le_bytes([b[0], b[1]])))
+            .ok_or_else(|| os_error(ERROR_INVALID_PARAMETER))
+    };
+    let tag = u32::from_le_bytes(
+        buffer
+            .get(..4)
+            .ok_or_else(|| os_error(ERROR_INVALID_PARAMETER))?
+            .try_into()
+            .unwrap(),
+    );
+    let path_buffer = match tag {
+        IO_REPARSE_TAG_SYMLINK => 20,
+        IO_REPARSE_TAG_MOUNT_POINT => 16,
+        _ => return Err(os_error(ERROR_INVALID_PARAMETER)),
+    };
+    let (substitute, substitute_length) = (u16_at(8)?, u16_at(10)?);
+    let (print, print_length) = (u16_at(12)?, u16_at(14)?);
+    let (offset, length) = if print_length > 0 {
+        (print, print_length)
+    } else {
+        (substitute, substitute_length)
+    };
+    let start = path_buffer + offset;
+    let bytes = buffer
+        .get(start..start + length)
+        .ok_or_else(|| os_error(ERROR_INVALID_PARAMETER))?;
+    let wide: Vec<u16> = bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u16::from_le_bytes(*pair))
+        .collect();
+    Ok(String::from_utf16_lossy(&wide)
+        .replace('\\', "/")
+        .into_bytes())
+}
+
+pub(super) fn make_dir(dir: &Node, name: &Name, _mode: u32) -> io::Result<()> {
+    open_raw(
+        dir,
+        name,
+        FILE_LIST_DIRECTORY.0,
+        FILE_CREATE,
+        FILE_DIRECTORY_FILE.0,
+        false,
+    )
+    .map(drop)
+}
+
+/// The owner's write bit, as the read-only attribute. Directories keep theirs (on Windows it
+/// marks a customized folder, not a read-only one).
+pub(super) fn set_permissions(file: &File, mode: u32) -> io::Result<()> {
+    let reopened = unsafe {
+        ReOpenFile(
+            handle(file),
+            FILE_READ_ATTRIBUTES.0 | FILE_WRITE_ATTRIBUTES.0,
+            windows::Win32::Storage::FileSystem::FILE_SHARE_MODE(SHARE_ALL),
+            windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES(
+                FILE_FLAG_BACKUP_SEMANTICS.0 | FILE_FLAG_OPEN_REPARSE_POINT.0,
+            ),
+        )
+    }
+    .map_err(|error| win32(Err(error)).unwrap_err())?;
+    let node = unsafe { OwnedHandle::from_raw_handle(reopened.0 as RawHandle) };
+    let mut basic = FILE_BASIC_INFO::default();
+    win32(unsafe {
+        GetFileInformationByHandleEx(
+            handle(&node),
+            FileBasicInfo,
+            (&mut basic as *mut FILE_BASIC_INFO).cast(),
+            size_of::<FILE_BASIC_INFO>() as u32,
+        )
+    })?;
+    if basic.FileAttributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0 {
+        return Ok(());
+    }
+    let mut attributes = if mode & 0o200 == 0 {
+        basic.FileAttributes | FILE_ATTRIBUTE_READONLY.0
+    } else {
+        basic.FileAttributes & !FILE_ATTRIBUTE_READONLY.0
+    };
+    if attributes == basic.FileAttributes {
+        return Ok(());
+    }
+    if attributes == 0 {
+        // Zero means "unchanged" here; a file with no other attribute is NORMAL.
+        attributes = FILE_ATTRIBUTE_NORMAL.0;
+    }
+    let change = FILE_BASIC_INFO {
+        FileAttributes: attributes,
+        ..Default::default()
+    };
+    set_basic(&node, &change)
+}
+
+fn set_basic(node: &impl AsRawHandle, basic: &FILE_BASIC_INFO) -> io::Result<()> {
+    win32(unsafe {
+        SetFileInformationByHandle(
+            handle(node),
+            FileBasicInfo,
+            (basic as *const FILE_BASIC_INFO).cast(),
+            size_of::<FILE_BASIC_INFO>() as u32,
+        )
+    })
+}
+
+fn filetime(time: Time) -> i64 {
+    match time {
+        // Zero leaves a time as it is.
+        Time::Omit => 0,
+        Time::Now => {
+            let now = unsafe { GetSystemTimePreciseAsFileTime() };
+            joined(now.dwHighDateTime, now.dwLowDateTime)
+        }
+        Time::At(seconds, nanos) => {
+            let since = (seconds as i64)
+                .saturating_mul(10_000_000)
+                .saturating_add((nanos / 100) as i64);
+            UNIX_EPOCH_AS_FILETIME.saturating_add(since).max(1)
+        }
+    }
+}
+
+/// Set the times of `name` in `dir`, or of `dir` itself, never through a link.
+pub(super) fn set_times(
+    dir: &Node,
+    name: Option<&Name>,
+    atime: Time,
+    mtime: Time,
+) -> io::Result<()> {
+    let change = FILE_BASIC_INFO {
+        LastAccessTime: filetime(atime),
+        LastWriteTime: filetime(mtime),
+        ..Default::default()
+    };
+    match name {
+        Some(name) => set_basic(
+            &open_raw(dir, name, FILE_WRITE_ATTRIBUTES.0, FILE_OPEN, 0, false)?,
+            &change,
+        ),
+        None => {
+            let reopened = unsafe {
+                ReOpenFile(
+                    handle(dir),
+                    FILE_WRITE_ATTRIBUTES.0,
+                    windows::Win32::Storage::FileSystem::FILE_SHARE_MODE(SHARE_ALL),
+                    windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES(
+                        FILE_FLAG_BACKUP_SEMANTICS.0,
+                    ),
+                )
+            }
+            .map_err(|error| win32(Err(error)).unwrap_err())?;
+            let node = unsafe { OwnedHandle::from_raw_handle(reopened.0 as RawHandle) };
+            set_basic(&node, &change)
+        }
+    }
+}
+
+/// A file information call that a file system may not know in its newer form (`Ex`, with POSIX
+/// semantics): its error then, so the older form can be tried.
+fn unsupported(error: &io::Error) -> bool {
+    matches!(
+        error.raw_os_error(),
+        Some(ERROR_INVALID_PARAMETER | ERROR_NOT_SUPPORTED | ERROR_INVALID_FUNCTION)
+    )
+}
+
+fn set_information(
+    node: &impl AsRawHandle,
+    data: &[u8],
+    class: FILE_INFORMATION_CLASS,
+) -> io::Result<()> {
+    let mut status = IO_STATUS_BLOCK::default();
+    nt(unsafe {
+        NtSetInformationFile(
+            handle(node),
+            &mut status,
+            data.as_ptr().cast(),
+            data.len() as u32,
+            class,
+        )
+    })
+}
+
+/// Unlink `name` in `dir`: a directory only when `directory` (rmdir), anything else only when
+/// not (a link to a directory is removed as a link, as Linux's unlink does).
+pub(super) fn unlink(dir: &Node, name: &Name, directory: bool) -> io::Result<()> {
+    let node = open_raw(
+        dir,
+        name,
+        DELETE.0 | FILE_READ_ATTRIBUTES.0,
+        FILE_OPEN,
+        0,
+        false,
+    )?;
+    let tag = tag_info(&node)?;
+    match (kind_of(tag.FileAttributes, tag.ReparseTag), directory) {
+        (Kind::Dir, false) => return Err(os_error(336)),
+        (Kind::File | Kind::Link, true) => return Err(os_error(267)),
+        _ => {}
+    }
+    // FILE_DISPOSITION_INFORMATION_EX: its flags alone.
+    let flags = FILE_DISPOSITION_DELETE.0
+        | FILE_DISPOSITION_POSIX_SEMANTICS.0
+        | FILE_DISPOSITION_IGNORE_READONLY_ATTRIBUTE.0;
+    match set_information(&node, &flags.to_le_bytes(), FileDispositionInformationEx) {
+        Err(error) if unsupported(&error) => {
+            // FILE_DISPOSITION_INFORMATION { DeleteFile: TRUE }, on a file system without POSIX
+            // deletes. A read-only file is made writable first, as unlink ignores the bit.
+            if tag.FileAttributes & FILE_ATTRIBUTE_READONLY.0 != 0 {
+                let change = FILE_BASIC_INFO {
+                    FileAttributes: (tag.FileAttributes & !FILE_ATTRIBUTE_READONLY.0)
+                        .max(FILE_ATTRIBUTE_NORMAL.0),
+                    ..Default::default()
+                };
+                let _ = set_basic(&node, &change);
+            }
+            set_information(&node, &[1], FileDispositionInformation)
+        }
+        other => other,
+    }
+}
+
+/// A `FILE_RENAME_INFORMATION` or `FILE_LINK_INFORMATION` (they share a layout) naming `new` in
+/// `to`, 8-byte aligned.
+fn rename_buffer(flags: u32, to: &Node, new: &Name) -> Vec<u64> {
+    let head = offset_of!(FILE_RENAME_INFORMATION, FileName);
+    let length = head + new.0.len() * 2;
+    let mut buffer = vec![0u64; length.div_ceil(8) + 1];
+    let info = buffer.as_mut_ptr().cast::<FILE_RENAME_INFORMATION>();
+    unsafe {
+        (*info).Anonymous.Flags = flags;
+        (*info).RootDirectory = handle(to);
+        (*info).FileNameLength = (new.0.len() * 2) as u32;
+        ptr::copy_nonoverlapping(
+            new.0.as_ptr(),
+            buffer.as_mut_ptr().cast::<u8>().add(head).cast::<u16>(),
+            new.0.len(),
+        );
+    }
+    buffer
+}
+
+fn as_bytes(buffer: &[u64], length: usize) -> &[u8] {
+    unsafe { std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), length) }
+}
+
+pub(super) fn rename(from: &Node, old: &Name, to: &Node, new: &Name) -> io::Result<()> {
+    let node = open_raw(
+        from,
+        old,
+        DELETE.0 | FILE_READ_ATTRIBUTES.0,
+        FILE_OPEN,
+        0,
+        false,
+    )?;
+    let length = offset_of!(FILE_RENAME_INFORMATION, FileName) + new.0.len() * 2;
+    let posix = rename_buffer(
+        FILE_RENAME_REPLACE_IF_EXISTS
+            | FILE_RENAME_POSIX_SEMANTICS
+            | FILE_RENAME_IGNORE_READONLY_ATTRIBUTE,
+        to,
+        new,
+    );
+    match set_information(&node, as_bytes(&posix, length), FileRenameInformationEx) {
+        Err(error) if unsupported(&error) => {
+            // The older form: its first byte is ReplaceIfExists.
+            let classic = rename_buffer(1, to, new);
+            set_information(&node, as_bytes(&classic, length), FileRenameInformation)
+        }
+        other => other,
+    }
+}
+
+pub(super) fn hard_link(dir: &Node, name: &Name, to: &Node, new: &Name) -> io::Result<()> {
+    let node = open_raw(
+        dir,
+        name,
+        FILE_READ_ATTRIBUTES.0,
+        FILE_OPEN,
+        FILE_NON_DIRECTORY_FILE.0,
+        false,
+    )?;
+    debug_assert_eq!(
+        offset_of!(FILE_LINK_INFORMATION, FileName),
+        offset_of!(FILE_RENAME_INFORMATION, FileName)
+    );
+    let length = offset_of!(FILE_LINK_INFORMATION, FileName) + new.0.len() * 2;
+    // ReplaceIfExists false: an existing name is EEXIST, as link(2) says.
+    let buffer = rename_buffer(0, to, new);
+    set_information(&node, as_bytes(&buffer, length), FileLinkInformation)
+}
+
+/// Every entry of an open directory, `.` and `..` included, as the Linux client expects.
+pub(super) fn list_directory(dir: &Node) -> io::Result<Vec<Entry>> {
+    let mut entries = Vec::new();
+    let mut buffer = vec![0u64; 8 * 1024];
+    let mut class = FileIdBothDirectoryRestartInfo;
+    loop {
+        let listed = win32(unsafe {
+            GetFileInformationByHandleEx(
+                handle(dir),
+                class,
+                buffer.as_mut_ptr().cast(),
+                (buffer.len() * 8) as u32,
+            )
+        });
+        match listed {
+            Err(error) if error.raw_os_error() == Some(ERROR_NO_MORE_FILES) => break,
+            other => other?,
+        }
+        class = FileIdBothDirectoryInfo;
+        let base = buffer.as_ptr().cast::<u8>();
+        let mut at = 0usize;
+        loop {
+            let info = unsafe { &*base.add(at).cast::<FILE_ID_BOTH_DIR_INFO>() };
+            let name = unsafe {
+                std::slice::from_raw_parts(
+                    base.add(at + offset_of!(FILE_ID_BOTH_DIR_INFO, FileName))
+                        .cast::<u16>(),
+                    info.FileNameLength as usize / 2,
+                )
+            };
+            // A reparse point's tag is in EaSize.
+            let (qid_kind, kind) = match kind_of(info.FileAttributes, info.EaSize) {
+                Kind::Dir => (QT_DIR, DT_DIR),
+                Kind::Link => (QT_SYMLINK, DT_LNK),
+                Kind::File => (QT_FILE, DT_REG),
+            };
+            entries.push(Entry {
+                qid: Qid {
+                    kind: qid_kind,
+                    version: 0,
+                    path: info.FileId as u64,
+                },
+                kind,
+                name: String::from_utf16_lossy(name).into_bytes(),
+            });
+            if info.NextEntryOffset == 0 {
+                break;
+            }
+            at += info.NextEntryOffset as usize;
+        }
+    }
+    // A volume's root lists no `.` or `..`; the client expects both.
+    for dot in ["..", "."] {
+        if !entries.iter().any(|entry| entry.name == dot.as_bytes()) {
+            entries.insert(
+                0,
+                Entry {
+                    qid: Qid {
+                        kind: QT_DIR,
+                        version: 0,
+                        path: 0,
+                    },
+                    kind: DT_DIR,
+                    name: dot.as_bytes().to_vec(),
+                },
+            );
+        }
+    }
+    Ok(entries)
+}

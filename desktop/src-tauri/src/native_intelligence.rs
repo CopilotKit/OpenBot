@@ -88,6 +88,8 @@ use std::{
     process::{Child, Stdio},
     thread,
 };
+#[cfg(target_os = "macos")]
+use std::os::unix::ffi::OsStringExt as _;
 use uuid::Uuid;
 #[cfg(windows)]
 pub(super) use windows::Postgres;
@@ -141,6 +143,133 @@ The embedded PostgreSQL's settings for one person's computer, on every platform.
 */
 pub(super) const DATABASE_SETTINGS: [&str; 4] =
     ["-c", "io_method=sync", "-c", "max_connections=80"];
+
+/**
+Stop a PostgreSQL an earlier Desktop left running on `data`, before this Start starts its own.
+
+A Desktop that is killed (Force Quit, Task Manager, a crash) cannot stop its PostgreSQL, which runs
+on as an orphan holding `data`'s `postmaster.pid`; every later Start then fails with "lock file
+"postmaster.pid" already exists". On Windows the job PostgreSQL now runs in ends it with Desktop
+(`JobProcess`), but one left by an earlier build, and any on the Mac, are still there.
+
+Only that one process is stopped, and only when it is ours, judged the way PostgreSQL itself judges
+its lock (`CreateLockFile`) and then more strictly: `postmaster.pid`'s first line names a live
+process; its second line, the data folder that postmaster runs on, is `data` itself; and that
+process runs a program named `postgres` (`process_image`). The data folder is private to this user
+(`create_private`), so no other user's PostgreSQL could hold it. It is asked to stop as `Postgres::stop`
+asks (fast, then immediate shutdown), and ended only if it does not.
+*/
+pub(super) fn stop_leftover_postmaster(data: &Path, program: &Path) -> Result<(), Problem> {
+    let Some(pid) = leftover_postmaster(data, program) else {
+        return Ok(());
+    };
+    log::warn!(
+        "[database] a PostgreSQL an earlier OpenBot left running ({pid}) holds the database; stopping it"
+    );
+    if stop_process(pid) {
+        log::info!("[database] the PostgreSQL left running ({pid}) stopped");
+        Ok(())
+    } else {
+        Err(lifecycle(format!(
+            "A PostgreSQL left running by an earlier OpenBot ({pid}) did not stop."
+        )))
+    }
+}
+
+/// The pid of a live postmaster on `data` that is ours (`stop_leftover_postmaster`), if any.
+fn leftover_postmaster(data: &Path, program: &Path) -> Option<u32> {
+    let text = fs::read_to_string(data.join("postmaster.pid")).ok()?;
+    let mut lines = text.lines();
+    let pid = lines
+        .next()?
+        .trim()
+        .parse::<i64>()
+        .ok()
+        .filter(|pid| *pid > 0 && *pid <= u32::MAX as i64)? as u32;
+    if pid == std::process::id() {
+        return None;
+    }
+    let named = lines.next()?.trim();
+    let same_folder = match (fs::canonicalize(named), fs::canonicalize(data)) {
+        (Ok(named), Ok(data)) => named == data,
+        _ => false,
+    };
+    if !same_folder {
+        return None;
+    }
+    let image = process_image(pid)?;
+    let name = |path: &Path| {
+        path.file_stem()
+            .map(|stem| stem.to_string_lossy().to_ascii_lowercase())
+    };
+    (name(&image)? == "postgres" && name(program)? == "postgres").then_some(pid)
+}
+
+/// The program a live process of this user runs, or None when there is no such process.
+#[cfg(target_os = "macos")]
+fn process_image(pid: u32) -> Option<PathBuf> {
+    let mut buffer = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    let length = unsafe {
+        libc::proc_pidpath(
+            pid as libc::c_int,
+            buffer.as_mut_ptr().cast(),
+            buffer.len() as u32,
+        )
+    };
+    if length <= 0 || unsafe { libc::kill(pid as libc::pid_t, 0) } != 0 {
+        return None;
+    }
+    buffer.truncate(length as usize);
+    Some(PathBuf::from(OsString::from_vec(buffer)))
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn process_image(pid: u32) -> Option<PathBuf> {
+    if unsafe { libc::kill(pid as libc::pid_t, 0) } != 0 {
+        return None;
+    }
+    fs::read_link(format!("/proc/{pid}/exe")).ok()
+}
+
+#[cfg(windows)]
+fn process_image(pid: u32) -> Option<PathBuf> {
+    openbot_desktop_lib::native_vnext_process::process_image(pid).ok()
+}
+
+/// Ask `pid` to stop as PostgreSQL takes signals (fast, then immediate shutdown), and end it if it
+/// does not. Whether it is gone.
+#[cfg(unix)]
+fn stop_process(pid: u32) -> bool {
+    let gone = |within: Duration| {
+        let deadline = Instant::now() + within;
+        loop {
+            if unsafe { libc::kill(pid as libc::pid_t, 0) } != 0 {
+                return true;
+            }
+            if Instant::now() >= deadline {
+                return false;
+            }
+            // exact-wait: waits for the one leftover PostgreSQL named in postmaster.pid.
+            thread::sleep(Duration::from_millis(50));
+        }
+    };
+    for (signal, within) in [
+        (libc::SIGINT, Duration::from_secs(10)),
+        (libc::SIGQUIT, Duration::from_secs(5)),
+        (libc::SIGKILL, Duration::from_secs(5)),
+    ] {
+        unsafe { libc::kill(pid as libc::pid_t, signal) };
+        if gone(within) {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(windows)]
+fn stop_process(pid: u32) -> bool {
+    windows::stop_postmaster(pid)
+}
 /// The backend's database connections: Regular's pools (Intelligence `app-database-pool.ts`: the
 /// API's 10, trajectory capture's own, the inline worker queue's own 4), so nothing waits on a pool
 /// that Regular never waits on. Each pool opens a connection only when it has to and, here, closes
@@ -207,13 +336,15 @@ impl Intelligence {
         // The record keeps naming the runtime that last migrated this database until migrations
         // succeed on this one (below): a failed first Start on a new runtime leaves it unchanged.
         let id = installation_id(root, host, None)?.ok_or_else(|| {
-            Problem::refusal("Prepare the native installation before importing a license.")
+            Problem::refusal("Prepare the native installation before getting a license.")
         })?;
         let lock = hold_installation(root)?;
-        let verifier = Verifier::from_verified_resources(
-            spelled(&profile.verified_resource(BUN, true)?),
-            spelled(&profile.verified_resource("intelligence/bin/operator-license.mjs", false)?),
-        );
+        let bun = spelled(&profile.verified_resource(BUN, true)?);
+        let helper =
+            spelled(&profile.verified_resource("intelligence/bin/operator-license.mjs", false)?);
+        let verifier = Verifier::from_verified_resources(bun.clone(), helper.clone());
+        // The same verified helper, for a renewal that goes on after Start.
+        let renewing = move || Verifier::from_verified_resources(bun, helper);
         let org_file = root.join(".openbot-intelligence-organization");
         let prior = match fs::symlink_metadata(&org_file) {
             Ok(metadata) if private_file(&org_file, &metadata) && metadata.len() < 256 => {
@@ -226,7 +357,7 @@ impl Intelligence {
         if matches!(verifier.status(root, prior.as_deref())?, Status::Missing) {
             return Err(enrollment_blocker(host, root));
         }
-        renew_evaluation_if_due(&verifier, root, prior.as_deref())?;
+        renew_evaluation_if_due(&verifier, renewing, root, prior.as_deref())?;
         let license = verifier.verify_for_launch(root, prior.as_deref())?;
         if prior.is_none() {
             let mut file = private_record(&org_file)?;
@@ -638,37 +769,104 @@ fn prepare_database(
     )
 }
 
+/// When Start last began a renewal of a licence that still works and it has not succeeded since:
+/// its modification time. Start begins no other for `RENEWAL_BACKOFF` after it.
+const RENEWAL_ATTEMPT: &str = ".openbot-evaluation-renewal-attempt";
+const RENEWAL_BACKOFF: Duration = Duration::from_secs(24 * 60 * 60);
+const RENEWAL: &str = "native-start-licence-renewal";
+/// A renewal of a licence that still works is running in this process.
+static RENEWING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /**
-Renew a held local evaluation licence that ends within 15 days, or has ended, before Start uses it,
-as Regular renews its stack's (`local renew`). Without an agreement accepted: CopilotKit renews then
-only where it asks for no acceptance, and otherwise the account step asks the person. A renewal that
-does not happen leaves a licence that still works in place; one that has ended stops Start with
-the way back.
+Renew a held local evaluation licence that ends within 15 days, or has ended, as Regular renews its
+stack's (`local renew`). Without an agreement accepted: CopilotKit renews then only where it asks
+for no acceptance, and otherwise the account step asks the person.
+
+A licence that still works never holds Start up: its renewal runs beside Start (`renewing` makes its
+verifier), at most once a day, and a failure is logged and leaves the licence in place. Seen in
+review: Start waited on the CLI for up to its 10-minute renewal limit on every Start in the last 15
+days when CopilotKit could not be reached. One that has ended stops Start, saying why it could not be
+renewed and keeping the cause.
 */
 fn renew_evaluation_if_due(
     verifier: &Verifier,
+    renewing: impl FnOnce() -> Verifier + Send + 'static,
     root: &Path,
     prior: Option<&str>,
 ) -> Result<(), Problem> {
+    use crate::native_operator_license_commands::{
+        blocked_problem, obtain_evaluation_license, Obtained,
+    };
+    use std::sync::atomic::Ordering;
     let Some(due) =
         verifier.evaluation_renewal_due(root, prior, time::OffsetDateTime::now_utc())?
     else {
         return Ok(());
     };
-    let renewed = crate::native_operator_license_commands::obtain_evaluation_license(
-        root,
-        verifier,
-        Some(&due.token),
-        None,
-        "native-start-licence-renewal",
-    );
-    match renewed {
-        Ok(crate::native_operator_license_commands::Obtained::Imported(_)) => Ok(()),
-        Ok(_) | Err(_) if due.still_valid => Ok(()),
-        _ => Err(Problem::refusal(
-            "The evaluation license has ended. Open OpenBot setup and sign in again to renew it.",
-        )),
+    if !due.still_valid {
+        return match obtain_evaluation_license(root, verifier, Some(&due.token), None, RENEWAL) {
+            Ok(Obtained::Imported(_)) => Ok(()),
+            Ok(Obtained::Blocked(reason)) => {
+                let mut ended = Problem::refusal(format!(
+                    "The evaluation license has ended. Open OpenBot setup to renew it. {}",
+                    blocked_problem(&reason).said
+                ));
+                ended.detail = Some(format!("renewal blocked: {reason}"));
+                Err(ended)
+            }
+            Err(failed) => {
+                log::warn!(
+                    "[licence] Start could not renew the ended evaluation licence: {failed:?}"
+                );
+                let mut ended = Problem::refusal(
+                    "The evaluation license has ended, and OpenBot could not renew it with \
+                     CopilotKit. Check the internet connection, then start again.",
+                );
+                ended.detail = Some(failed.detail.unwrap_or(failed.said));
+                Err(ended)
+            }
+        };
     }
+    let attempt = root.join(RENEWAL_ATTEMPT);
+    let tried_recently = fs::symlink_metadata(&attempt)
+        .and_then(|metadata| metadata.modified())
+        .ok()
+        .and_then(|at| at.elapsed().ok())
+        .is_some_and(|since| since < RENEWAL_BACKOFF);
+    if tried_recently || RENEWING.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    let _ = fs::remove_file(&attempt);
+    if let Err(problem) = private_record(&attempt) {
+        log::warn!(
+            "[licence] could not record the evaluation licence renewal attempt: {problem:?}"
+        );
+    }
+    let root = root.to_path_buf();
+    let token = due.token;
+    let spawned = std::thread::Builder::new()
+        .name("evaluation-renewal".into())
+        .spawn(move || {
+            match obtain_evaluation_license(&root, &renewing(), Some(&token), None, RENEWAL) {
+                Ok(Obtained::Imported(_)) => {
+                    let _ = fs::remove_file(root.join(RENEWAL_ATTEMPT));
+                }
+                Ok(Obtained::Blocked(reason)) => log::warn!(
+                    "[licence] the evaluation licence, which still works, was not renewed: \
+                     {reason}; next try in a day"
+                ),
+                Err(failed) => log::warn!(
+                    "[licence] the evaluation licence, which still works, was not renewed: \
+                     {failed:?}; next try in a day"
+                ),
+            }
+            RENEWING.store(false, Ordering::SeqCst);
+        });
+    if let Err(error) = spawned {
+        RENEWING.store(false, Ordering::SeqCst);
+        log::warn!("[licence] could not begin the evaluation licence renewal: {error}");
+    }
+    Ok(())
 }
 
 /// Desktop-written evidence that a local evaluation licence runs on this native installation:
@@ -786,7 +984,10 @@ impl Postgres {
         // Postgres logs to its stderr (`log_destination` stays `stderr`), which goes to its log,
         // capped as every native process's is: `database_health` reads its crashes there.
         let log = native_log::Log::open(root, native_log::Part::Postgres).map_err(lifecycle)?;
-        let mut command = Command::new(program);
+        // A PostgreSQL left running on this data folder by an earlier Desktop holds its lock: a
+        // killed Mac app's PostgreSQL runs on, as no parent's exit ends it here.
+        stop_leftover_postmaster(&root.join("postgres"), &program)?;
+        let mut command = Command::new(&program);
         command
             .env_clear()
             .env("LC_ALL", "C")
@@ -1086,6 +1287,313 @@ fn lifecycle(detail: impl std::fmt::Display) -> Problem {
         "OpenBot could not complete that action.",
         detail.to_string(),
     )
+}
+
+#[cfg(all(test, unix))]
+mod renewal_tests {
+    use openbot_desktop_lib::native_operator_license::Verifier;
+    use sha2::{Digest, Sha256};
+    use std::{
+        fs,
+        path::{Path, PathBuf},
+        time::{Duration, Instant},
+    };
+
+    /// Bun, for the verifier helper: `OPENBOT_OPERATOR_BUN`, or the first `bun` on PATH.
+    fn bun() -> Option<PathBuf> {
+        if let Some(bun) = std::env::var_os("OPENBOT_OPERATOR_BUN") {
+            return Some(PathBuf::from(bun));
+        }
+        std::env::split_paths(&std::env::var_os("PATH")?)
+            .map(|dir| dir.join("bun"))
+            .find(|bun| bun.is_file())
+    }
+
+    /// A licence as the stand-in helper reads it: the verdict the real helper would give.
+    fn licence(status: &str, expires_at: time::OffsetDateTime) -> String {
+        serde_json::json!({
+            "status": status,
+            "orgId": "org_a",
+            "expiresAt": expires_at
+                .format(&time::format_description::well_known::Rfc3339)
+                .unwrap(),
+            "evaluation": true,
+        })
+        .to_string()
+    }
+
+    /// The CLI as a developer build runs it (`OPENBOT_DEV_LOCAL_EVAL_*`): `/bin/sh` with `script`.
+    fn cli_runs(dir: &Path, body: &str) {
+        let script = dir.join("copilotkit.sh");
+        fs::write(&script, body).unwrap();
+        let digest = |path: &Path| format!("{:x}", Sha256::digest(fs::read(path).unwrap()));
+        std::env::set_var("OPENBOT_DEV_LOCAL_EVAL_PROGRAM", "/bin/sh");
+        std::env::set_var(
+            "OPENBOT_DEV_LOCAL_EVAL_PROGRAM_SHA256",
+            digest(Path::new("/bin/sh")),
+        );
+        std::env::set_var("OPENBOT_DEV_LOCAL_EVAL_ENTRY", &script);
+        std::env::set_var("OPENBOT_DEV_LOCAL_EVAL_ENTRY_SHA256", digest(&script));
+    }
+
+    /**
+    Start's evaluation renewal, on the real path: the licence store, Bun running a helper with the
+    real helper's stdin/stdout contract (it reads the verdict from the token instead of checking a
+    signature), and the CLI run as a developer build runs it, standing in for CopilotKit.
+
+    A licence with 10 days left whose renewal never answers (a black-holed connection) must not hold
+    Start up. A licence that has ended and cannot be renewed because the CLI fails (offline) must not
+    tell the person to sign in again, and keeps the cause.
+    */
+    #[test]
+    fn start_never_waits_on_a_renewal_and_an_ended_licence_says_why() {
+        if crate::test_support::isolated_process(
+            "native_intelligence::renewal_tests::start_never_waits_on_a_renewal_and_an_ended_licence_says_why",
+        ) {
+            return;
+        }
+        let Some(bun) = bun() else {
+            eprintln!("skipped: no bun on PATH and no OPENBOT_OPERATOR_BUN");
+            return;
+        };
+        let home = crate::test_support::temp_root("start-renewal");
+        fs::create_dir_all(&home).unwrap();
+        let helper = home.join("helper.mjs");
+        fs::write(
+            &helper,
+            "import { readFileSync } from \"node:fs\";\n\
+             process.stdout.write(readFileSync(0, \"utf8\").trim());\n",
+        )
+        .unwrap();
+        let verifier = Verifier::from_verified_resources(bun.clone(), helper.clone());
+        let now = time::OffsetDateTime::now_utc();
+
+        // 10 days left; CopilotKit never answers (the CLI hangs, as on a black-holed connection).
+        let valid = home.join("valid");
+        fs::create_dir_all(&valid).unwrap();
+        verifier
+            .import(
+                &valid,
+                zeroize::Zeroizing::new(licence("valid", now + time::Duration::days(10))),
+                None,
+            )
+            .unwrap();
+        let ran = home.join("ran");
+        cli_runs(
+            &home,
+            &format!("printf x >> '{}'\nsleep 8\nexit 1\n", ran.display()),
+        );
+        let (sent, heard) = std::sync::mpsc::channel();
+        let started = Instant::now();
+        {
+            let (root, bun, helper) = (valid.clone(), bun.clone(), helper.clone());
+            std::thread::spawn(move || {
+                let verifier = Verifier::from_verified_resources(bun.clone(), helper.clone());
+                let renewing = move || Verifier::from_verified_resources(bun, helper);
+                let _ = sent.send(super::renew_evaluation_if_due(
+                    &verifier, renewing, &root, None,
+                ));
+            });
+        }
+        let returned = heard.recv_timeout(Duration::from_secs(5));
+        let waited = started.elapsed();
+        println!("10 days left, renewal black-holed: Start went on after {waited:?}: {returned:?}");
+        // Once that renewal has failed, the next Start the same day does not try again.
+        std::thread::sleep(Duration::from_secs(10));
+        let renewing = {
+            let (bun, helper) = (bun.clone(), helper.clone());
+            move || Verifier::from_verified_resources(bun, helper)
+        };
+        let again = super::renew_evaluation_if_due(&verifier, renewing.clone(), &valid, None);
+        std::thread::sleep(Duration::from_millis(500));
+        let runs = fs::read_to_string(&ran).unwrap_or_default().len();
+        println!("the next Start: {again:?}; the CLI ran {runs} time(s)");
+
+        // Ended, and the CLI fails as it does offline.
+        let ended = home.join("ended");
+        fs::create_dir_all(&ended).unwrap();
+        openbot_desktop_lib::vault::remember(
+            &ended,
+            "NATIVE_OPERATOR_LICENSE",
+            &licence("expired", now - time::Duration::days(1)),
+        )
+        .unwrap();
+        cli_runs(&home, "exit 1\n");
+        let offline = super::renew_evaluation_if_due(&verifier, renewing.clone(), &ended, None);
+        println!("ended, offline: {offline:?}");
+
+        // Ended, and CopilotKit asks for the current agreement first.
+        cli_runs(
+            &home,
+            "printf '%s\\n' '{\"version\":1,\"command\":\"local native-license\",\"status\":\"blocked\",\"license\":null,\"nextAction\":{\"reason\":\"eula_acceptance_required\"},\"error\":null,\"diagnostics\":[]}'\nexit 2\n",
+        );
+        let agreement = super::renew_evaluation_if_due(&verifier, renewing, &ended, None);
+        println!("ended, agreement to accept: {agreement:?}");
+        let _ = fs::remove_dir_all(&home);
+
+        assert!(
+            matches!(returned, Ok(Ok(()))) && waited < Duration::from_secs(5),
+            "Start waited on the renewal: {returned:?} after {waited:?}"
+        );
+        assert!(matches!(again, Ok(())), "{again:?}");
+        assert_eq!(runs, 1, "a renewal that failed is not retried the same day");
+        let offline = offline.unwrap_err();
+        assert!(
+            !offline.said.contains("sign in again") && offline.said.contains("internet"),
+            "{offline:?}"
+        );
+        assert!(offline.detail.is_some(), "the cause is kept: {offline:?}");
+        let agreement = agreement.unwrap_err();
+        assert!(agreement.said.contains("agreement"), "{agreement:?}");
+    }
+}
+
+#[cfg(all(test, unix))]
+mod leftover_postmaster_tests {
+    use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("openbot-leftover-{name}-{}", Uuid::new_v4()));
+        fs::create_dir_all(root.join("postgres")).unwrap();
+        root
+    }
+
+    fn alive(pid: u32) -> bool {
+        unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
+    }
+
+    /// A `postmaster.pid` naming a live process that is not PostgreSQL, or a PostgreSQL on another
+    /// folder, is left alone: only our own leftover postmaster is ever stopped.
+    #[test]
+    fn only_a_postgres_on_this_data_folder_is_stopped() {
+        let root = temp("not-ours");
+        let data = root.join("postgres");
+        let other = temp("other");
+        let mut sleeper = Command::new("sleep").arg("60").spawn().unwrap();
+        let program = Path::new("/opt/runtime/bin/postgres");
+
+        // A live process, on this folder, that is not PostgreSQL.
+        fs::write(
+            data.join("postmaster.pid"),
+            format!("{}\n{}\n", sleeper.id(), data.display()),
+        )
+        .unwrap();
+        assert_eq!(leftover_postmaster(&data, program), None);
+        stop_leftover_postmaster(&data, program).unwrap();
+        assert!(alive(sleeper.id()));
+
+        // Another folder's lock.
+        fs::write(
+            data.join("postmaster.pid"),
+            format!("{}\n{}\n", sleeper.id(), other.join("postgres").display()),
+        )
+        .unwrap();
+        assert_eq!(leftover_postmaster(&data, program), None);
+
+        // No lock, an unreadable one, a dead pid.
+        fs::remove_file(data.join("postmaster.pid")).unwrap();
+        assert_eq!(leftover_postmaster(&data, program), None);
+        fs::write(data.join("postmaster.pid"), "not a pid\n").unwrap();
+        assert_eq!(leftover_postmaster(&data, program), None);
+        sleeper.kill().unwrap();
+        sleeper.wait().unwrap();
+        fs::write(
+            data.join("postmaster.pid"),
+            format!("{}\n{}\n", sleeper.id(), data.display()),
+        )
+        .unwrap();
+        assert_eq!(leftover_postmaster(&data, program), None);
+        fs::remove_dir_all(&root).unwrap();
+        fs::remove_dir_all(&other).unwrap();
+    }
+
+    /**
+    A real PostgreSQL left running on the data folder, as a killed Desktop leaves it, holds the lock
+    that refuses the next Start's PostgreSQL ("lock file "postmaster.pid" already exists"). The
+    Start stops that one postmaster, and its own then runs on the folder.
+
+    `OPENBOT_TEST_POSTGRES_BIN`: a folder with `initdb` and `postgres` (PostgreSQL 18).
+    */
+    #[test]
+    #[ignore = "needs a PostgreSQL: OPENBOT_TEST_POSTGRES_BIN"]
+    fn a_postgres_left_running_is_stopped_and_the_next_one_starts() {
+        let bin = PathBuf::from(std::env::var("OPENBOT_TEST_POSTGRES_BIN").unwrap());
+        let program = bin.join("postgres");
+        let root = temp("real");
+        let data = root.join("postgres");
+        let socket = root.join("s");
+        fs::create_dir_all(&socket).unwrap();
+        assert!(Command::new(bin.join("initdb"))
+            .args(["-D".as_ref(), data.as_os_str(), "-A".as_ref(), "trust".as_ref()])
+            .arg("--no-sync")
+            .output()
+            .unwrap()
+            .status
+            .success());
+        let start = || {
+            Command::new(&program)
+                .arg("-D")
+                .arg(&data)
+                .args(["-c", "listen_addresses=", "-k"])
+                .arg(&socket)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap()
+        };
+        let lock = || {
+            let deadline = Instant::now() + Duration::from_secs(30);
+            loop {
+                if let Ok(text) = fs::read_to_string(data.join("postmaster.pid")) {
+                    if let Some(pid) = text.lines().next().and_then(|line| line.trim().parse().ok()) {
+                        return pid;
+                    }
+                }
+                assert!(Instant::now() < deadline, "no postmaster.pid");
+                thread::sleep(Duration::from_millis(50));
+            }
+        };
+
+        // The leftover: a postmaster nothing of this Start owns, started through a shell that exits
+        // at once, so it is no child of this process (as a killed Desktop's is reparented).
+        let detached = Command::new("sh")
+            .arg("-c")
+            .arg("\"$0\" \"$@\" > /dev/null 2>&1 < /dev/null &")
+            .arg(&program)
+            .arg("-D")
+            .arg(&data)
+            .args(["-c", "listen_addresses=", "-k"])
+            .arg(&socket)
+            .status()
+            .unwrap();
+        assert!(detached.success());
+        let pid: u32 = lock();
+
+        // Without the stop, the next PostgreSQL is refused by the lock.
+        let refused = start().wait_with_output().unwrap();
+        assert!(!refused.status.success());
+        assert!(
+            String::from_utf8_lossy(&refused.stderr).contains("postmaster.pid"),
+            "{}",
+            String::from_utf8_lossy(&refused.stderr)
+        );
+        assert!(alive(pid));
+
+        assert_eq!(leftover_postmaster(&data, &program), Some(pid));
+        stop_leftover_postmaster(&data, &program).unwrap();
+        assert!(!alive(pid));
+
+        // The next one runs on the folder.
+        let mut next = start();
+        let now: u32 = lock();
+        assert_eq!(now, next.id());
+        thread::sleep(Duration::from_secs(1));
+        assert!(next.try_wait().unwrap().is_none(), "the next PostgreSQL stopped");
+        unsafe { libc::kill(next.id() as libc::pid_t, libc::SIGINT) };
+        next.wait().unwrap();
+        fs::remove_dir_all(&root).unwrap();
+    }
 }
 
 #[cfg(test)]

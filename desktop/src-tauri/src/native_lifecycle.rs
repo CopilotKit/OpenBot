@@ -294,11 +294,9 @@ pub(super) fn enrollment_blocker(host: &NativeHost, selected: &Path) -> Problem 
         .and_then(|()| host.root(Some(selected)))
         .and_then(|root| prepared_at(&root, host, None));
     match prepared {
-        Ok(false) => {
-            Problem::refusal("Prepare the native installation before importing a license.")
-        }
+        Ok(false) => Problem::refusal("Prepare the native installation before getting a license."),
         Ok(true) => Problem::refusal(
-            "Import an operator-issued license before starting this native installation.",
+            "Sign in to CopilotKit for a license before starting this native installation.",
         ),
         Err(problem) => problem,
     }
@@ -389,8 +387,9 @@ fn ensure_part_sources(
     Ok((runtime, guest))
 }
 
-/// `kind`'s store under `~/OpenBot-native/parts/`, with the policy's own HTTPS client (which adds
-/// the proof root only in a proof build's policy). `~/OpenBot-native` must already exist.
+/// `kind`'s store under `parts/` in the native data folder (`native_dirs`), with the policy's own
+/// HTTPS client (which adds the proof root only in a proof build's policy). The data folder must
+/// already exist.
 pub(super) fn part_store(host: &NativeHost, kind: PartKind) -> Result<PartStore, Problem> {
     let policy = host.policy();
     let client = policy

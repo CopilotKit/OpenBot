@@ -23,28 +23,99 @@
 //! format is small and fixed, so it lives here.
 //!
 //! Errors go back as Linux errno values (`Rlerror`), since the client is always a Linux kernel.
+//!
+//! The protocol and the rules above are the same on every host. Only the file layer differs: the
+//! Unix one below (`openat` and friends), and Windows' in `folder_share/win.rs`, which walks the
+//! same way with NT relative opens (`NtCreateFile` with a root directory handle and
+//! `FILE_OPEN_REPARSE_POINT`), so the guest side is the same on both.
 
 // libc's `mode_t` and `statvfs` counts are narrower on macOS than on Linux, so the casts that widen
 // them to the wire's u32 and u64 are needed on one and the same type on the other.
 #![allow(clippy::unnecessary_cast)]
 
+#[cfg(windows)]
+mod win;
+#[cfg(windows)]
+pub use win::linux_errno;
+#[cfg(windows)]
+use win::*;
+
 use std::{
     collections::HashMap,
-    ffi::{CStr, CString},
     fs::File,
     io::{self, Read, Write},
-    mem::MaybeUninit,
     ops::Deref,
-    os::{
-        fd::{AsRawFd, FromRawFd, OwnedFd},
-        unix::{ffi::OsStrExt, fs::FileExt},
-    },
     path::Path,
     sync::{
         atomic::{AtomicUsize, Ordering},
         Arc,
     },
 };
+#[cfg(unix)]
+use std::{
+    ffi::{CStr, CString},
+    mem::MaybeUninit,
+    os::{
+        fd::{AsRawFd, FromRawFd, OwnedFd},
+        unix::{ffi::OsStrExt, fs::FileExt},
+    },
+};
+
+/// A host descriptor: a file descriptor on Unix, a handle on Windows.
+#[cfg(unix)]
+type Node = OwnedFd;
+/// One checked path component, as the host's calls take it.
+#[cfg(unix)]
+type Name = CString;
+
+/// Linux file types, as the wire's modes carry them (macOS uses the same values).
+mod kind {
+    pub const S_IFMT: u32 = 0o170000;
+    pub const S_IFDIR: u32 = 0o040000;
+    pub const S_IFREG: u32 = 0o100000;
+    pub const S_IFLNK: u32 = 0o120000;
+    pub const DT_DIR: u8 = 4;
+    #[cfg(windows)]
+    pub const DT_REG: u8 = 8;
+    pub const DT_LNK: u8 = 10;
+}
+use kind::*;
+
+/// A node's attributes, as the wire reports them. `mode` holds the Linux type and permission
+/// bits; times are (seconds, nanoseconds) since 1970.
+#[derive(Debug, Clone, Copy)]
+struct Stat {
+    mode: u32,
+    ino: u64,
+    nlink: u64,
+    rdev: u64,
+    size: u64,
+    blksize: u64,
+    blocks: u64,
+    atime: (u64, u64),
+    mtime: (u64, u64),
+    ctime: (u64, u64),
+}
+
+/// The folder's file system, as `Tstatfs` reports it.
+struct StatFs {
+    bsize: u32,
+    blocks: u64,
+    bfree: u64,
+    bavail: u64,
+    files: u64,
+    ffree: u64,
+    fsid: u64,
+    namemax: u32,
+}
+
+/// One time `Tsetattr` sets.
+#[derive(Debug, Clone, Copy)]
+enum Time {
+    Omit,
+    Now,
+    At(u64, u64),
+}
 
 /// The largest message this server takes or sends.
 pub const MAX_MSIZE: u32 = 1 << 20;
@@ -57,12 +128,14 @@ const MAX_WALK: usize = 16;
 const V9FS_MAGIC: u32 = 0x0102_1997;
 /// The soft descriptor limit `Share::open` raises this process to, when the hard limit allows:
 /// macOS's `OPEN_MAX`, the most `setrlimit` takes there.
+#[cfg(unix)]
 const RAISED_LIMIT: libc::rlim_t = 10240;
 
 /// Host descriptors held by every share in this process together.
 static HELD: AtomicUsize = AtomicUsize::new(0);
 
 /// How many descriptors the shares may hold together: half of the soft limit now in force.
+#[cfg(unix)]
 fn descriptor_budget() -> usize {
     let mut limit = libc::rlimit {
         rlim_cur: 0,
@@ -75,6 +148,7 @@ fn descriptor_budget() -> usize {
 }
 
 /// Raise this process's soft descriptor limit toward its hard one. A Mac app starts at 256.
+#[cfg(unix)]
 fn raise_descriptor_limit() {
     let mut limit = libc::rlimit {
         rlim_cur: 0,
@@ -98,7 +172,7 @@ impl Slot {
     fn take() -> io::Result<Slot> {
         if HELD.fetch_add(1, Ordering::SeqCst) >= descriptor_budget() {
             HELD.fetch_sub(1, Ordering::SeqCst);
-            return Err(io::Error::from_raw_os_error(libc::EMFILE));
+            return Err(too_many_open());
         }
         Ok(Slot)
     }
@@ -123,7 +197,7 @@ impl<T> Deref for Held<T> {
     }
 }
 
-impl Held<OwnedFd> {
+impl Held<Node> {
     fn into_file(self) -> Held<File> {
         Held {
             inner: File::from(self.inner),
@@ -133,7 +207,7 @@ impl Held<OwnedFd> {
 }
 
 /// An open directory of the folder, shared by the fids under it.
-type Dir = Arc<Held<OwnedFd>>;
+type Dir = Arc<Held<Node>>;
 
 const QT_DIR: u8 = 0x80;
 const QT_SYMLINK: u8 = 0x02;
@@ -234,6 +308,7 @@ impl From<io::Error> for Fail {
 type Answer<T> = Result<T, Fail>;
 
 /// The Linux errno for a host error. The host is a Mac (or another Unix), whose numbers differ.
+#[cfg(unix)]
 pub fn linux_errno(error: &io::Error) -> u32 {
     use errno::*;
     let Some(code) = error.raw_os_error() else {
@@ -283,25 +358,25 @@ struct Qid {
 }
 
 impl Qid {
-    fn of(stat: &libc::stat) -> Self {
+    fn of(stat: &Stat) -> Self {
         Qid {
-            kind: qid_kind(stat.st_mode as u32),
+            kind: qid_kind(stat.mode),
             version: 0,
-            path: stat.st_ino,
+            path: stat.ino,
         }
     }
 }
 
 fn qid_kind(mode: u32) -> u8 {
-    match mode & libc::S_IFMT as u32 {
-        m if m == libc::S_IFDIR as u32 => QT_DIR,
-        m if m == libc::S_IFLNK as u32 => QT_SYMLINK,
+    match mode & S_IFMT {
+        S_IFDIR => QT_DIR,
+        S_IFLNK => QT_SYMLINK,
         _ => QT_FILE,
     }
 }
 
-fn is_kind(stat: &libc::stat, kind: libc::mode_t) -> bool {
-    stat.st_mode & libc::S_IFMT == kind
+fn is_kind(stat: &Stat, kind: u32) -> bool {
+    stat.mode & S_IFMT == kind
 }
 
 /// The mode the guest sees: the node's type, and its owner's permissions for everyone.
@@ -314,14 +389,14 @@ fn is_kind(stat: &libc::stat, kind: libc::mode_t) -> bool {
 /// guest is shown the owner's permissions for all. Set-id and sticky bits are not shown.
 fn shown_mode(mode: u32) -> u32 {
     let owner = (mode >> 6) & 0o7;
-    (mode & libc::S_IFMT as u32) | (owner << 6) | (owner << 3) | owner
+    (mode & S_IFMT) | (owner << 6) | (owner << 3) | owner
 }
 
 /// Where a fid is: the root itself, or a name in an open directory of the folder.
 #[derive(Clone)]
 enum Place {
     Root,
-    Entry { dir: Dir, name: CString },
+    Entry { dir: Dir, name: Name },
 }
 
 struct Entry {
@@ -333,7 +408,7 @@ struct Entry {
 enum Opened {
     File(Held<File>),
     Dir {
-        fd: Held<OwnedFd>,
+        fd: Held<Node>,
         /// Read once, at offset 0, so offsets stay stable for the client.
         entries: Vec<Entry>,
     },
@@ -357,19 +432,8 @@ impl Share {
     /// `root` is the grant's canonical folder. It is opened here, refusing a symlink.
     pub fn open(root: &Path, writable: bool) -> io::Result<Self> {
         raise_descriptor_limit();
-        let path = CString::new(root.as_os_str().as_bytes())?;
-        let slot = Slot::take()?;
-        let fd = cvt(unsafe {
-            libc::open(
-                path.as_ptr(),
-                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-            )
-        })?;
         Ok(Share {
-            root: Arc::new(Held {
-                inner: unsafe { OwnedFd::from_raw_fd(fd) },
-                _slot: slot,
-            }),
+            root: Arc::new(open_root(root)?),
             writable,
         })
     }
@@ -534,15 +598,11 @@ impl Session<'_> {
     fn directory(&self, place: &Place) -> Answer<Dir> {
         match place {
             Place::Root => Ok(Arc::clone(&self.share.root)),
-            Place::Entry { dir, name } => Ok(Arc::new(open_at(
-                dir,
-                name,
-                libc::O_RDONLY | libc::O_DIRECTORY,
-            )?)),
+            Place::Entry { dir, name } => Ok(Arc::new(open_dir(dir, name)?)),
         }
     }
 
-    fn lstat(&self, place: &Place) -> Answer<libc::stat> {
+    fn lstat(&self, place: &Place) -> Answer<Stat> {
         match place {
             Place::Root => Ok(fstat(&self.share.root)?),
             Place::Entry { dir, name } => Ok(stat_at(dir, name)?),
@@ -609,26 +669,26 @@ impl Session<'_> {
         let fid = self.fid(body.u32()?)?;
         let _mask = body.u64()?;
         let stat = match &fid.opened {
-            Some(Opened::File(file)) => fstat_raw(file.as_raw_fd())?,
+            Some(Opened::File(file)) => fstat_file(file)?,
             _ => self.lstat(&fid.place)?,
         };
         let qid = Qid::of(&stat);
         reply.u64(dotl::GETATTR_BASIC);
         reply.qid(qid);
-        reply.u32(shown_mode(stat.st_mode as u32));
+        reply.u32(shown_mode(stat.mode));
         reply.u32(fid.owner.0);
         reply.u32(fid.owner.1);
-        reply.u64(stat.st_nlink as u64);
-        reply.u64(stat.st_rdev as u64);
-        reply.u64(stat.st_size as u64);
-        reply.u64(stat.st_blksize as u64);
-        reply.u64(stat.st_blocks as u64);
-        reply.u64(stat.st_atime as u64);
-        reply.u64(stat.st_atime_nsec as u64);
-        reply.u64(stat.st_mtime as u64);
-        reply.u64(stat.st_mtime_nsec as u64);
-        reply.u64(stat.st_ctime as u64);
-        reply.u64(stat.st_ctime_nsec as u64);
+        reply.u64(stat.nlink);
+        reply.u64(stat.rdev);
+        reply.u64(stat.size);
+        reply.u64(stat.blksize);
+        reply.u64(stat.blocks);
+        reply.u64(stat.atime.0);
+        reply.u64(stat.atime.1);
+        reply.u64(stat.mtime.0);
+        reply.u64(stat.mtime.1);
+        reply.u64(stat.ctime.0);
+        reply.u64(stat.ctime.1);
         // btime, gen, data_version: not offered (outside GETATTR_BASIC).
         reply.u64(0);
         reply.u64(0);
@@ -639,19 +699,16 @@ impl Session<'_> {
 
     fn statfs(&mut self, body: &mut Decoder<'_>, reply: &mut Encoder) -> Answer<()> {
         self.fid(body.u32()?)?;
-        let mut stat = MaybeUninit::<libc::statvfs>::uninit();
-        cvt(unsafe { libc::fstatvfs(self.share.root.as_raw_fd(), stat.as_mut_ptr()) })?;
-        let stat = unsafe { stat.assume_init() };
+        let stat = statfs(&self.share.root)?;
         reply.u32(V9FS_MAGIC);
-        // The block counts are in fragment-size units.
-        reply.u32(stat.f_frsize as u32);
-        reply.u64(stat.f_blocks as u64);
-        reply.u64(stat.f_bfree as u64);
-        reply.u64(stat.f_bavail as u64);
-        reply.u64(stat.f_files as u64);
-        reply.u64(stat.f_ffree as u64);
-        reply.u64(stat.f_fsid);
-        reply.u32(stat.f_namemax as u32);
+        reply.u32(stat.bsize);
+        reply.u64(stat.blocks);
+        reply.u64(stat.bfree);
+        reply.u64(stat.bavail);
+        reply.u64(stat.files);
+        reply.u64(stat.ffree);
+        reply.u64(stat.fsid);
+        reply.u32(stat.namemax);
         Ok(())
     }
 
@@ -670,26 +727,24 @@ impl Session<'_> {
         }
         let place = fid.place.clone();
         let stat = self.lstat(&place)?;
-        let opened = if is_kind(&stat, libc::S_IFDIR) {
+        let opened = if is_kind(&stat, S_IFDIR) {
             if wants_write {
                 return Err(Fail(errno::EISDIR));
             }
             let fd = match &place {
                 Place::Root => dup(&self.share.root)?,
-                Place::Entry { dir, name } => {
-                    open_at(dir, name, libc::O_RDONLY | libc::O_DIRECTORY)?
-                }
+                Place::Entry { dir, name } => open_dir(dir, name)?,
             };
             Opened::Dir {
                 fd,
                 entries: Vec::new(),
             }
-        } else if is_kind(&stat, libc::S_IFREG) {
+        } else if is_kind(&stat, S_IFREG) {
             let Place::Entry { dir, name } = &place else {
                 return Err(Fail(errno::EISDIR));
             };
-            Opened::File(open_file(dir, name, host_open_flags(flags))?)
-        } else if is_kind(&stat, libc::S_IFLNK) {
+            Opened::File(open_file(dir, name, flags)?)
+        } else if is_kind(&stat, S_IFLNK) {
             return Err(Fail(errno::ELOOP));
         } else {
             return Err(Fail(errno::EACCES));
@@ -714,7 +769,7 @@ impl Session<'_> {
             }));
         };
         let mut data = vec![0u8; count as usize];
-        let read = file.read_at(&mut data, offset)?;
+        let read = read_at(file, &mut data, offset)?;
         reply.u32(read as u32);
         reply.bytes(&data[..read]);
         Ok(())
@@ -753,19 +808,7 @@ impl Session<'_> {
         let Place::Entry { dir, name } = &fid.place else {
             return Err(Fail(errno::EINVAL));
         };
-        let mut target = vec![0u8; 4096];
-        let length = unsafe {
-            libc::readlinkat(
-                dir.as_raw_fd(),
-                name.as_ptr(),
-                target.as_mut_ptr().cast(),
-                target.len(),
-            )
-        };
-        if length < 0 {
-            return Err(io::Error::last_os_error().into());
-        }
-        reply.string(&target[..length as usize]);
+        reply.string(&read_link(dir, name)?);
         Ok(())
     }
 
@@ -773,7 +816,7 @@ impl Session<'_> {
         let fid = self.fid(body.u32()?)?;
         let _datasync = body.u32()?;
         if let Some(Opened::File(file)) = &fid.opened {
-            file.sync_all()?;
+            sync_file(file)?;
         }
         Ok(())
     }
@@ -805,13 +848,8 @@ impl Session<'_> {
             return Err(Fail(errno::EBADF));
         }
         let dir = self.directory(&fid.place)?;
-        let file = open_file_mode(
-            &dir,
-            &name,
-            host_open_flags(flags) | libc::O_CREAT,
-            mode & 0o777,
-        )?;
-        let stat = fstat_raw(file.as_raw_fd())?;
+        let file = create_file(&dir, &name, flags, mode & 0o777)?;
+        let stat = fstat_file(&file)?;
         let fid = self.fid_mut(number)?;
         fid.place = Place::Entry { dir, name };
         fid.qid = Qid::of(&stat);
@@ -829,7 +867,7 @@ impl Session<'_> {
         let Some(Opened::File(file)) = &fid.opened else {
             return Err(Fail(errno::EBADF));
         };
-        let written = file.write_at(data, offset)?;
+        let written = write_at(file, data, offset)?;
         reply.u32(written as u32);
         Ok(())
     }
@@ -840,13 +878,7 @@ impl Session<'_> {
         let mode = body.u32()?;
         let _gid = body.u32()?;
         let dir = self.directory(&fid.place)?;
-        cvt(unsafe {
-            libc::mkdirat(
-                dir.as_raw_fd(),
-                name.as_ptr(),
-                (mode & 0o777) as libc::mode_t,
-            )
-        })?;
+        make_dir(&dir, &name, mode & 0o777)?;
         reply.qid(Qid::of(&stat_at(&dir, &name)?));
         Ok(())
     }
@@ -870,19 +902,14 @@ impl Session<'_> {
                     &opened
                 }
                 (_, Place::Entry { dir, name }) => {
-                    let access = if valid & dotl::SETATTR_SIZE != 0 {
-                        libc::O_WRONLY
-                    } else {
-                        libc::O_RDONLY
-                    };
-                    opened = open_settable(dir, name, access)?;
+                    opened = open_settable(dir, name, valid & dotl::SETATTR_SIZE != 0)?;
                     &opened
                 }
             };
             if valid & dotl::SETATTR_MODE != 0 {
                 // Permission bits only: a guest never sets set-user-id, set-group-id or sticky
                 // on the person's files.
-                cvt(unsafe { libc::fchmod(file.as_raw_fd(), (mode & 0o777) as libc::mode_t) })?;
+                set_permissions(file, mode & 0o777)?;
             }
             if valid & dotl::SETATTR_SIZE != 0 {
                 file.set_len(size)?;
@@ -891,38 +918,18 @@ impl Session<'_> {
         if valid & (dotl::SETATTR_ATIME | dotl::SETATTR_MTIME) != 0 {
             let time = |given: u32, set: u32, (seconds, nanos): (u64, u64)| {
                 if valid & given == 0 {
-                    libc::timespec {
-                        tv_sec: 0,
-                        tv_nsec: libc::UTIME_OMIT,
-                    }
+                    Time::Omit
                 } else if valid & set == 0 {
-                    libc::timespec {
-                        tv_sec: 0,
-                        tv_nsec: libc::UTIME_NOW,
-                    }
+                    Time::Now
                 } else {
-                    libc::timespec {
-                        tv_sec: seconds as libc::time_t,
-                        tv_nsec: nanos as _,
-                    }
+                    Time::At(seconds, nanos)
                 }
             };
-            let times = [
-                time(dotl::SETATTR_ATIME, dotl::SETATTR_ATIME_SET, atime),
-                time(dotl::SETATTR_MTIME, dotl::SETATTR_MTIME_SET, mtime),
-            ];
+            let atime = time(dotl::SETATTR_ATIME, dotl::SETATTR_ATIME_SET, atime);
+            let mtime = time(dotl::SETATTR_MTIME, dotl::SETATTR_MTIME_SET, mtime);
             match &fid.place {
-                Place::Root => {
-                    cvt(unsafe { libc::futimens(self.share.root.as_raw_fd(), times.as_ptr()) })?
-                }
-                Place::Entry { dir, name } => cvt(unsafe {
-                    libc::utimensat(
-                        dir.as_raw_fd(),
-                        name.as_ptr(),
-                        times.as_ptr(),
-                        libc::AT_SYMLINK_NOFOLLOW,
-                    )
-                })?,
+                Place::Root => set_times(&self.share.root, None, atime, mtime)?,
+                Place::Entry { dir, name } => set_times(dir, Some(name), atime, mtime)?,
             };
         }
         Ok(())
@@ -933,12 +940,7 @@ impl Session<'_> {
         let name = component(body.string()?)?;
         let flags = body.u32()?;
         let dir = self.directory(&fid.place)?;
-        let host = if flags & dotl::AT_REMOVEDIR != 0 {
-            libc::AT_REMOVEDIR
-        } else {
-            0
-        };
-        cvt(unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), host) })?;
+        unlink(&dir, &name, flags & dotl::AT_REMOVEDIR != 0)?;
         Ok(())
     }
 
@@ -947,9 +949,7 @@ impl Session<'_> {
         let old = component(body.string()?)?;
         let to = self.directory(&self.fid(body.u32()?)?.place)?;
         let new = component(body.string()?)?;
-        cvt(unsafe {
-            libc::renameat(from.as_raw_fd(), old.as_ptr(), to.as_raw_fd(), new.as_ptr())
-        })?;
+        rename(&from, &old, &to, &new)?;
         Ok(())
     }
 
@@ -960,9 +960,7 @@ impl Session<'_> {
         let Place::Entry { dir, name } = &self.fid(number)?.place else {
             return Err(Fail(errno::EBUSY));
         };
-        cvt(unsafe {
-            libc::renameat(dir.as_raw_fd(), name.as_ptr(), to.as_raw_fd(), new.as_ptr())
-        })?;
+        rename(dir, name, &to, &new)?;
         self.fid_mut(number)?.place = Place::Entry { dir: to, name: new };
         Ok(())
     }
@@ -975,12 +973,7 @@ impl Session<'_> {
             return Err(Fail(errno::EBUSY));
         };
         let stat = stat_at(dir, name)?;
-        let flags = if is_kind(&stat, libc::S_IFDIR) {
-            libc::AT_REMOVEDIR
-        } else {
-            0
-        };
-        cvt(unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), flags) })?;
+        unlink(dir, name, is_kind(&stat, S_IFDIR))?;
         Ok(())
     }
 
@@ -991,18 +984,10 @@ impl Session<'_> {
         let Place::Entry { dir, name } = &fid.place else {
             return Err(Fail(errno::EPERM));
         };
-        if !is_kind(&stat_at(dir, name)?, libc::S_IFREG) {
+        if !is_kind(&stat_at(dir, name)?, S_IFREG) {
             return Err(Fail(errno::EPERM));
         }
-        cvt(unsafe {
-            libc::linkat(
-                dir.as_raw_fd(),
-                name.as_ptr(),
-                to.as_raw_fd(),
-                new.as_ptr(),
-                0,
-            )
-        })?;
+        hard_link(dir, name, &to, &new)?;
         Ok(())
     }
 }
@@ -1025,18 +1010,200 @@ fn is_mutation(kind: u8) -> bool {
     )
 }
 
-/// One path component from the guest: a plain name, never `.`, `..`, empty, or with `/` or NUL.
-fn component(name: &[u8]) -> Answer<CString> {
+/// One path component from the guest: a plain name, never `.`, `..`, empty, or with `/` or NUL
+/// (nor, on Windows, `\` or `:`; see `win::host_name`).
+fn component(name: &[u8]) -> Answer<Name> {
     if name.is_empty() || name == b"." || name == b".." || name.contains(&b'/') {
         return Err(Fail(errno::EPERM));
     }
     if name.len() > 255 {
         return Err(Fail(errno::ENAMETOOLONG));
     }
-    CString::new(name).map_err(|_| Fail(errno::EPERM))
+    host_name(name).map_err(Fail)
+}
+
+fn dup(fd: &Node) -> io::Result<Held<Node>> {
+    let slot = Slot::take()?;
+    Ok(Held {
+        inner: fd.try_clone()?,
+        _slot: slot,
+    })
+}
+
+#[cfg(unix)]
+fn host_name(name: &[u8]) -> Result<Name, u32> {
+    CString::new(name).map_err(|_| errno::EPERM)
+}
+
+#[cfg(unix)]
+fn too_many_open() -> io::Error {
+    io::Error::from_raw_os_error(libc::EMFILE)
+}
+
+/// The grant's root, refusing a symlink.
+#[cfg(unix)]
+fn open_root(root: &Path) -> io::Result<Held<Node>> {
+    let path = CString::new(root.as_os_str().as_bytes())?;
+    let slot = Slot::take()?;
+    let fd = cvt(unsafe {
+        libc::open(
+            path.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    })?;
+    Ok(Held {
+        inner: unsafe { OwnedFd::from_raw_fd(fd) },
+        _slot: slot,
+    })
+}
+
+/// The directory `name` in `dir`, never following a symlink at it.
+#[cfg(unix)]
+fn open_dir(dir: &OwnedFd, name: &CStr) -> io::Result<Held<OwnedFd>> {
+    open_at(dir, name, libc::O_RDONLY | libc::O_DIRECTORY)
+}
+
+/// The regular file `name` in `dir`, opened as the 9P open `flags` say.
+#[cfg(unix)]
+fn open_file(dir: &OwnedFd, name: &CStr, flags: u32) -> io::Result<Held<File>> {
+    open_file_mode(dir, name, host_open_flags(flags), 0o600)
+}
+
+/// As `open_file`, creating it with `mode` (less this process's umask).
+#[cfg(unix)]
+fn create_file(dir: &OwnedFd, name: &CStr, flags: u32, mode: u32) -> io::Result<Held<File>> {
+    open_file_mode(dir, name, host_open_flags(flags) | libc::O_CREAT, mode)
+}
+
+#[cfg(unix)]
+fn read_at(file: &File, data: &mut [u8], offset: u64) -> io::Result<usize> {
+    file.read_at(data, offset)
+}
+
+#[cfg(unix)]
+fn write_at(file: &File, data: &[u8], offset: u64) -> io::Result<usize> {
+    file.write_at(data, offset)
+}
+
+#[cfg(unix)]
+fn sync_file(file: &File) -> io::Result<()> {
+    file.sync_all()
+}
+
+#[cfg(unix)]
+fn fstat_file(file: &File) -> io::Result<Stat> {
+    fstat_raw(file.as_raw_fd())
+}
+
+#[cfg(unix)]
+fn statfs(root: &OwnedFd) -> io::Result<StatFs> {
+    let mut stat = MaybeUninit::<libc::statvfs>::uninit();
+    cvt(unsafe { libc::fstatvfs(root.as_raw_fd(), stat.as_mut_ptr()) })?;
+    let stat = unsafe { stat.assume_init() };
+    // The block counts are in fragment-size units.
+    Ok(StatFs {
+        bsize: stat.f_frsize as u32,
+        blocks: stat.f_blocks as u64,
+        bfree: stat.f_bfree as u64,
+        bavail: stat.f_bavail as u64,
+        files: stat.f_files as u64,
+        ffree: stat.f_ffree as u64,
+        fsid: stat.f_fsid as u64,
+        namemax: stat.f_namemax as u32,
+    })
+}
+
+#[cfg(unix)]
+fn read_link(dir: &OwnedFd, name: &CStr) -> io::Result<Vec<u8>> {
+    let mut target = vec![0u8; 4096];
+    let length = unsafe {
+        libc::readlinkat(
+            dir.as_raw_fd(),
+            name.as_ptr(),
+            target.as_mut_ptr().cast(),
+            target.len(),
+        )
+    };
+    if length < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    target.truncate(length as usize);
+    Ok(target)
+}
+
+#[cfg(unix)]
+fn make_dir(dir: &OwnedFd, name: &CStr, mode: u32) -> io::Result<()> {
+    cvt(unsafe { libc::mkdirat(dir.as_raw_fd(), name.as_ptr(), mode as libc::mode_t) })?;
+    Ok(())
+}
+
+#[cfg(unix)]
+fn set_permissions(file: &File, mode: u32) -> io::Result<()> {
+    cvt(unsafe { libc::fchmod(file.as_raw_fd(), mode as libc::mode_t) })?;
+    Ok(())
+}
+
+/// Set the times of `name` in `dir`, or of `dir` itself, never following a symlink.
+#[cfg(unix)]
+fn set_times(dir: &OwnedFd, name: Option<&CStr>, atime: Time, mtime: Time) -> io::Result<()> {
+    let spec = |time: Time| match time {
+        Time::Omit => libc::timespec {
+            tv_sec: 0,
+            tv_nsec: libc::UTIME_OMIT,
+        },
+        Time::Now => libc::timespec {
+            tv_sec: 0,
+            tv_nsec: libc::UTIME_NOW,
+        },
+        Time::At(seconds, nanos) => libc::timespec {
+            tv_sec: seconds as libc::time_t,
+            tv_nsec: nanos as _,
+        },
+    };
+    let times = [spec(atime), spec(mtime)];
+    match name {
+        None => cvt(unsafe { libc::futimens(dir.as_raw_fd(), times.as_ptr()) })?,
+        Some(name) => cvt(unsafe {
+            libc::utimensat(
+                dir.as_raw_fd(),
+                name.as_ptr(),
+                times.as_ptr(),
+                libc::AT_SYMLINK_NOFOLLOW,
+            )
+        })?,
+    };
+    Ok(())
+}
+
+#[cfg(unix)]
+fn unlink(dir: &OwnedFd, name: &CStr, directory: bool) -> io::Result<()> {
+    let flags = if directory { libc::AT_REMOVEDIR } else { 0 };
+    cvt(unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), flags) })?;
+    Ok(())
+}
+
+#[cfg(unix)]
+fn rename(from: &OwnedFd, old: &CStr, to: &OwnedFd, new: &CStr) -> io::Result<()> {
+    cvt(unsafe { libc::renameat(from.as_raw_fd(), old.as_ptr(), to.as_raw_fd(), new.as_ptr()) })?;
+    Ok(())
+}
+
+#[cfg(unix)]
+fn hard_link(dir: &OwnedFd, name: &CStr, to: &OwnedFd, new: &CStr) -> io::Result<()> {
+    cvt(unsafe {
+        libc::linkat(
+            dir.as_raw_fd(),
+            name.as_ptr(),
+            to.as_raw_fd(),
+            new.as_ptr(),
+            0,
+        )
+    })?;
+    Ok(())
 }
 
 /// The host flags for a 9P open: its access mode, truncate and append, and always no-follow.
+#[cfg(unix)]
 fn host_open_flags(flags: u32) -> libc::c_int {
     let mut host = match flags & dotl::ACCMODE {
         0 => libc::O_RDONLY,
@@ -1055,6 +1222,7 @@ fn host_open_flags(flags: u32) -> libc::c_int {
     host
 }
 
+#[cfg(unix)]
 fn cvt(result: libc::c_int) -> io::Result<libc::c_int> {
     if result < 0 {
         Err(io::Error::last_os_error())
@@ -1064,10 +1232,12 @@ fn cvt(result: libc::c_int) -> io::Result<libc::c_int> {
 }
 
 /// `name` in `dir`, never following a symlink at it.
+#[cfg(unix)]
 fn open_at(dir: &OwnedFd, name: &CStr, flags: libc::c_int) -> io::Result<Held<OwnedFd>> {
     open_at_mode(dir, name, flags, 0o600)
 }
 
+#[cfg(unix)]
 fn open_at_mode(
     dir: &OwnedFd,
     name: &CStr,
@@ -1090,12 +1260,9 @@ fn open_at_mode(
 }
 
 /// A regular file `name` in `dir`: opened without blocking (a FIFO swapped in cannot stall the
-/// server), checked to be a regular file, then made blocking again.
-fn open_file(dir: &OwnedFd, name: &CStr, flags: libc::c_int) -> io::Result<Held<File>> {
-    open_file_mode(dir, name, flags, 0o600)
-}
-
-/// As `open_file`, creating it with `mode` (less this process's umask) when `flags` say so.
+/// server), checked to be a regular file, then made blocking again. Created with `mode` (less
+/// this process's umask) when `flags` say so.
+#[cfg(unix)]
 fn open_file_mode(
     dir: &OwnedFd,
     name: &CStr,
@@ -1104,7 +1271,7 @@ fn open_file_mode(
 ) -> io::Result<Held<File>> {
     let fd = open_at_mode(dir, name, flags | libc::O_NONBLOCK, mode)?;
     let stat = fstat_raw(fd.as_raw_fd())?;
-    if !is_kind(&stat, libc::S_IFREG) {
+    if !is_kind(&stat, S_IFREG) {
         return Err(io::Error::from_raw_os_error(libc::EACCES));
     }
     let current = cvt(unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GETFL) })?;
@@ -1112,14 +1279,16 @@ fn open_file_mode(
     Ok(fd.into_file())
 }
 
-/// A file or directory `name` in `dir`, opened for a change of mode or size without blocking.
-/// Anything else (a FIFO or a device) is refused (`EPERM`) before it is opened, and again if one
-/// was swapped in, so it cannot stall the server.
-fn open_settable(dir: &OwnedFd, name: &CStr, access: libc::c_int) -> Answer<Held<File>> {
-    let settable = |stat: &libc::stat| is_kind(stat, libc::S_IFREG) || is_kind(stat, libc::S_IFDIR);
+/// A file or directory `name` in `dir`, opened for a change of mode (or of size, when `size`)
+/// without blocking. Anything else (a FIFO or a device) is refused (`EPERM`) before it is opened,
+/// and again if one was swapped in, so it cannot stall the server.
+#[cfg(unix)]
+fn open_settable(dir: &OwnedFd, name: &CStr, size: bool) -> Answer<Held<File>> {
+    let settable = |stat: &Stat| is_kind(stat, S_IFREG) || is_kind(stat, S_IFDIR);
     if !settable(&stat_at(dir, name)?) {
         return Err(Fail(errno::EPERM));
     }
+    let access = if size { libc::O_WRONLY } else { libc::O_RDONLY };
     let fd = open_at(dir, name, access | libc::O_NONBLOCK)?;
     if !settable(&fstat(&fd)?) {
         return Err(Fail(errno::EPERM));
@@ -1127,7 +1296,8 @@ fn open_settable(dir: &OwnedFd, name: &CStr, access: libc::c_int) -> Answer<Held
     Ok(fd.into_file())
 }
 
-fn stat_at(dir: &OwnedFd, name: &CStr) -> io::Result<libc::stat> {
+#[cfg(unix)]
+fn stat_at(dir: &OwnedFd, name: &CStr) -> io::Result<Stat> {
     let mut stat = MaybeUninit::<libc::stat>::uninit();
     cvt(unsafe {
         libc::fstatat(
@@ -1137,28 +1307,41 @@ fn stat_at(dir: &OwnedFd, name: &CStr) -> io::Result<libc::stat> {
             libc::AT_SYMLINK_NOFOLLOW,
         )
     })?;
-    Ok(unsafe { stat.assume_init() })
+    Ok(Stat::from(unsafe { stat.assume_init() }))
 }
 
-fn fstat(fd: &OwnedFd) -> io::Result<libc::stat> {
+#[cfg(unix)]
+fn fstat(fd: &OwnedFd) -> io::Result<Stat> {
     fstat_raw(fd.as_raw_fd())
 }
 
-fn fstat_raw(fd: libc::c_int) -> io::Result<libc::stat> {
+#[cfg(unix)]
+fn fstat_raw(fd: libc::c_int) -> io::Result<Stat> {
     let mut stat = MaybeUninit::<libc::stat>::uninit();
     cvt(unsafe { libc::fstat(fd, stat.as_mut_ptr()) })?;
-    Ok(unsafe { stat.assume_init() })
+    Ok(Stat::from(unsafe { stat.assume_init() }))
 }
 
-fn dup(fd: &OwnedFd) -> io::Result<Held<OwnedFd>> {
-    let slot = Slot::take()?;
-    Ok(Held {
-        inner: fd.try_clone()?,
-        _slot: slot,
-    })
+#[cfg(unix)]
+impl From<libc::stat> for Stat {
+    fn from(stat: libc::stat) -> Self {
+        Stat {
+            mode: stat.st_mode as u32,
+            ino: stat.st_ino as u64,
+            nlink: stat.st_nlink as u64,
+            rdev: stat.st_rdev as u64,
+            size: stat.st_size as u64,
+            blksize: stat.st_blksize as u64,
+            blocks: stat.st_blocks as u64,
+            atime: (stat.st_atime as u64, stat.st_atime_nsec as u64),
+            mtime: (stat.st_mtime as u64, stat.st_mtime_nsec as u64),
+            ctime: (stat.st_ctime as u64, stat.st_ctime_nsec as u64),
+        }
+    }
 }
 
 /// Every entry of an open directory, `.` and `..` included, as the Linux client expects.
+#[cfg(unix)]
 fn list_directory(fd: &OwnedFd) -> io::Result<Vec<Entry>> {
     // The slot is held until `closedir` below.
     let Held { inner: own, _slot } = dup(fd)?;
@@ -1182,8 +1365,8 @@ fn list_directory(fd: &OwnedFd) -> io::Result<Vec<Entry>> {
             .to_vec();
         let kind = entry.d_type;
         let qid_type = match kind {
-            libc::DT_DIR => QT_DIR,
-            libc::DT_LNK => QT_SYMLINK,
+            DT_DIR => QT_DIR,
+            DT_LNK => QT_SYMLINK,
             _ => QT_FILE,
         };
         entries.push(Entry {
@@ -1273,15 +1456,56 @@ impl Encoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use std::os::unix::{fs::symlink, net::UnixStream as Stream};
     use std::{
         fs,
-        os::unix::{fs::symlink, net::UnixStream},
         path::PathBuf,
         sync::atomic::{AtomicU32, Ordering},
         thread,
     };
+    #[cfg(windows)]
+    use std::{
+        net::{TcpListener, TcpStream as Stream},
+        os::windows::fs::{symlink_dir, symlink_file},
+    };
 
     const ROOT: u32 = 1;
+
+    #[cfg(unix)]
+    fn pair() -> (Stream, Stream) {
+        Stream::pair().unwrap()
+    }
+
+    /// A connected loopback pair: Desktop's share ports are loopback TCP on Windows.
+    #[cfg(windows)]
+    fn pair() -> (Stream, Stream) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let guest = Stream::connect(listener.local_addr().unwrap()).unwrap();
+        let (host, _) = listener.accept().unwrap();
+        (guest, host)
+    }
+
+    /// A symlink at `link` to `target`: a directory link when the target is a directory.
+    /// (Windows needs Developer Mode or an administrator for this.)
+    #[cfg(windows)]
+    fn symlink(target: impl AsRef<Path>, link: impl AsRef<Path>) -> io::Result<()> {
+        let target = target.as_ref();
+        let resolved = link.as_ref().parent().unwrap().join(target);
+        if resolved.is_dir() {
+            symlink_dir(target, link)
+        } else {
+            symlink_file(target, link)
+        }
+    }
+
+    /// The type and permission bits a regular file the person can write shows the guest: on Unix
+    /// its owner's (0644 shows as 0666); on Windows, which has no permission bits, read, write and
+    /// execute unless the file is read-only, as a WSL drive mount shows it.
+    #[cfg(unix)]
+    const WRITABLE_FILE_MODE: u32 = S_IFREG | 0o666;
+    #[cfg(windows)]
+    const WRITABLE_FILE_MODE: u32 = S_IFREG | 0o777;
 
     /// A folder to grant beside a folder outside it, each with a file.
     struct Folders {
@@ -1320,7 +1544,7 @@ mod tests {
     }
 
     struct Guest {
-        stream: UnixStream,
+        stream: Stream,
         server: Option<thread::JoinHandle<io::Result<()>>>,
         tag: u16,
     }
@@ -1328,7 +1552,7 @@ mod tests {
     impl Guest {
         /// A share of `root`, attached as the guest's uid 1000.
         fn attach(root: &Path, writable: bool) -> Self {
-            let (guest, host) = UnixStream::pair().unwrap();
+            let (guest, host) = pair();
             let share = Share::open(root, writable).unwrap();
             let server = thread::spawn(move || {
                 let input = host.try_clone()?;
@@ -1466,6 +1690,7 @@ mod tests {
         );
         // And its owner's permissions are shown for everyone: the guest kernel checks them on
         // attributes it may have cached from root's attach.
+        #[cfg(unix)]
         fs::set_permissions(
             folders.granted.join("sub/inner.txt"),
             std::os::unix::fs::PermissionsExt::from_mode(0o600),
@@ -1478,7 +1703,7 @@ mod tests {
             })
             .unwrap();
         let mode = u32::from_le_bytes(attributes[8 + 13..8 + 13 + 4].try_into().unwrap());
-        assert_eq!(mode, libc::S_IFREG as u32 | 0o666);
+        assert_eq!(mode, WRITABLE_FILE_MODE);
     }
 
     /// `..`, absolute names and names with a slash never leave the root, from the root or below.
@@ -1737,5 +1962,199 @@ mod tests {
             Err(errno::EPERM)
         );
         assert!(fs::symlink_metadata(folders.granted.join("link")).is_err());
+    }
+
+    /// Windows reads more into a name than Linux does: `\` separates components and `:` names a
+    /// file's alternate data stream. A guest's name holding either is refused, so it can neither
+    /// climb out nor hide data in a stream; and a junction (which needs no privilege to make)
+    /// that points out of the folder is never followed, as a symlink is not.
+    #[cfg(windows)]
+    #[test]
+    fn windows_separators_streams_and_junctions_lead_nowhere() {
+        let folders = Folders::new();
+        let made = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(folders.granted.join("junction"))
+            .arg(&folders.outside)
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        let mut guest = Guest::attach(&folders.granted, true);
+        for names in [
+            &["..\\outside"][..],
+            &["sub\\..\\..\\outside"],
+            &["notes.txt:hidden"],
+            &["notes.txt::$DATA"],
+            &["C:"],
+        ] {
+            assert_eq!(guest.walk(ROOT, 9, names), Err(errno::EPERM), "{names:?}");
+        }
+        assert_eq!(
+            guest.expect(t::TLCREATE, |m| {
+                m.u32(ROOT);
+                m.string(b"notes.txt:hidden");
+                m.u32(1);
+                m.u32(0o644);
+                m.u32(0);
+            }),
+            Err(errno::EPERM)
+        );
+        assert_eq!(guest.walk(ROOT, 2, &["junction", "secret.txt"]), Ok(1));
+        assert_eq!(guest.walk(ROOT, 3, &["junction"]), Ok(1));
+        assert_eq!(guest.lopen(3, 0), Err(errno::ELOOP));
+        assert_eq!(guest.walk(ROOT, 4, &[]), Ok(0));
+        assert_eq!(guest.names(4), [".", "..", "junction", "notes.txt", "sub"]);
+        // Removing the junction removes the link, never what it points at.
+        guest
+            .expect(t::TUNLINKAT, |m| {
+                m.u32(ROOT);
+                m.string(b"junction");
+                m.u32(0);
+            })
+            .unwrap();
+        assert!(fs::symlink_metadata(folders.granted.join("junction")).is_err());
+        assert_eq!(
+            fs::read_to_string(folders.outside.join("secret.txt")).unwrap(),
+            "outside secret"
+        );
+    }
+
+    /// The rest of a writable grant's changes reach the host folder on Windows as on a Mac:
+    /// rename, mkdir and rmdir, truncate, hard link, times, and a chmod that only ever sets or
+    /// clears the file's read-only attribute.
+    #[test]
+    fn a_writable_grant_renames_links_truncates_and_removes_in_the_folder() {
+        let folders = Folders::new();
+        let mut guest = Guest::attach(&folders.granted, true);
+        guest
+            .expect(t::TRENAMEAT, |m| {
+                m.u32(ROOT);
+                m.string(b"notes.txt");
+                m.u32(ROOT);
+                m.string(b"renamed.txt");
+            })
+            .unwrap();
+        assert!(!folders.granted.join("notes.txt").exists());
+        assert_eq!(
+            fs::read_to_string(folders.granted.join("renamed.txt")).unwrap(),
+            "granted notes"
+        );
+        assert_eq!(guest.walk(ROOT, 2, &["sub"]), Ok(1));
+        guest
+            .expect(t::TLINK, |m| {
+                m.u32(2);
+                m.u32(ROOT);
+                m.string(b"linked.txt");
+            })
+            .unwrap_err();
+        assert_eq!(guest.walk(ROOT, 3, &["renamed.txt"]), Ok(1));
+        guest
+            .expect(t::TLINK, |m| {
+                m.u32(2);
+                m.u32(3);
+                m.string(b"linked.txt");
+            })
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(folders.granted.join("sub/linked.txt")).unwrap(),
+            "granted notes"
+        );
+        let setattr = |valid: u32, mode: u32, size: u64, mtime: u64| {
+            move |m: &mut Encoder| {
+                m.u32(3);
+                m.u32(valid);
+                m.u32(mode);
+                m.u32(0);
+                m.u32(0);
+                m.u64(size);
+                m.u64(0);
+                m.u64(0);
+                m.u64(mtime);
+                m.u64(0);
+            }
+        };
+        guest
+            .expect(t::TSETATTR, setattr(dotl::SETATTR_SIZE, 0, 7, 0))
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(folders.granted.join("renamed.txt")).unwrap(),
+            "granted"
+        );
+        guest
+            .expect(
+                t::TSETATTR,
+                setattr(
+                    dotl::SETATTR_MTIME | dotl::SETATTR_MTIME_SET,
+                    0,
+                    0,
+                    1_000_000_000,
+                ),
+            )
+            .unwrap();
+        let modified = fs::metadata(folders.granted.join("renamed.txt"))
+            .unwrap()
+            .modified()
+            .unwrap();
+        assert_eq!(
+            modified
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs(),
+            1_000_000_000
+        );
+        guest
+            .expect(t::TSETATTR, setattr(dotl::SETATTR_MODE, 0o4444, 0, 0))
+            .unwrap();
+        assert!(fs::metadata(folders.granted.join("renamed.txt"))
+            .unwrap()
+            .permissions()
+            .readonly());
+        guest
+            .expect(t::TSETATTR, setattr(dotl::SETATTR_MODE, 0o644, 0, 0))
+            .unwrap();
+        assert!(!fs::metadata(folders.granted.join("renamed.txt"))
+            .unwrap()
+            .permissions()
+            .readonly());
+        guest
+            .expect(t::TMKDIR, |m| {
+                m.u32(ROOT);
+                m.string(b"made-dir");
+                m.u32(0o755);
+                m.u32(0);
+            })
+            .unwrap();
+        assert!(folders.granted.join("made-dir").is_dir());
+        // A directory with something in it stays, as rmdir leaves it.
+        assert_eq!(
+            guest.expect(t::TUNLINKAT, |m| {
+                m.u32(ROOT);
+                m.string(b"sub");
+                m.u32(dotl::AT_REMOVEDIR);
+            }),
+            Err(errno::ENOTEMPTY)
+        );
+        guest
+            .expect(t::TUNLINKAT, |m| {
+                m.u32(ROOT);
+                m.string(b"made-dir");
+                m.u32(dotl::AT_REMOVEDIR);
+            })
+            .unwrap();
+        assert!(!folders.granted.join("made-dir").exists());
+        guest.clunk(3);
+        guest
+            .expect(t::TUNLINKAT, |m| {
+                m.u32(ROOT);
+                m.string(b"renamed.txt");
+                m.u32(0);
+            })
+            .unwrap();
+        assert!(!folders.granted.join("renamed.txt").exists());
+        let statfs = guest.expect(t::TSTATFS, |m| m.u32(ROOT)).unwrap();
+        assert_eq!(
+            u32::from_le_bytes(statfs[..4].try_into().unwrap()),
+            V9FS_MAGIC
+        );
     }
 }

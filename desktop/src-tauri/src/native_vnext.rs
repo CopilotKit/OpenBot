@@ -197,29 +197,19 @@ pub(super) fn no_runtime() -> Problem {
 }
 
 /// The folder the native installation roots and the parts store live in: this system's own data
-/// folder (`native_dirs`), or `~/OpenBot-native` while an installation there has not been moved
-/// (`native_relocate`: it could not be). Nothing native resolves beside the executable.
+/// folder (`native_dirs`). Nothing native resolves beside the executable.
 fn native_home() -> Result<Location, Problem> {
-    let layout = native_dirs::current()
-        .ok_or_else(|| invalid_root("This account has no home or application data folder."))?;
-    Ok(if crate::native_relocate::stays_in_legacy(&layout) {
-        layout.legacy
-    } else {
-        layout.data
-    })
+    native_dirs::current()
+        .map(|layout| layout.data)
+        .ok_or_else(|| invalid_root("This account has no home or application data folder."))
 }
 
 impl NativeHost {
-    /// `None`: no parts policy is compiled in, so this is the stock app. A native build first moves
-    /// an installation out of `~/OpenBot-native`, once per process, before anything of it runs.
+    /// `None`: no parts policy is compiled in, so this is the stock app.
     pub(super) fn from_build() -> Result<Option<Self>, Problem> {
         match PartsPolicy::compiled() {
             Ok(None) => Ok(None),
-            Ok(Some(policy)) => {
-                let host = Self::from_policy(policy)?;
-                crate::native_relocate::once();
-                Ok(Some(host))
-            }
+            Ok(Some(policy)) => Self::from_policy(policy).map(Some),
             Err(error) => Err(invalid_package(error)),
         }
     }
