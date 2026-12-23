@@ -1,18 +1,31 @@
+import type { ReactNode } from "react";
 import { LICENSE_CONTACT, WHEN_ENDED } from "@/lib/licence/words";
 
-/** Who to write to once a license has ended, said the same everywhere OpenBot says it. */
-export function ForANewKey() {
+/** A sentence with the address to write to about the license, where it names it, as a link. */
+export function WithContactLink({ children }: { children: ReactNode }) {
+  const at =
+    typeof children === "string" ? children.indexOf(LICENSE_CONTACT) : -1;
+  if (typeof children !== "string" || at < 0) return children;
   return (
     <>
-      Need more time, or want to buy? Email{" "}
+      {children.slice(0, at)}
       <a
         className="underline underline-offset-2"
         href={`mailto:${LICENSE_CONTACT}`}
       >
         {LICENSE_CONTACT}
-      </a>{" "}
-      for a new key.
+      </a>
+      {children.slice(at + LICENSE_CONTACT.length)}
     </>
+  );
+}
+
+/** Who to write to once a license has ended, said the same everywhere OpenBot says it. */
+export function ForANewKey() {
+  return (
+    <WithContactLink>
+      {`Need more time, or want to buy? Email ${LICENSE_CONTACT} for a new key.`}
+    </WithContactLink>
   );
 }
 

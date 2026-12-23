@@ -56,6 +56,7 @@ const read = (
     daysLeft: 13,
     warnFrom: "2026-12-05T17:00:00.000Z",
     ended: false,
+    endedHelp: null,
     canAskForMoreTime: true,
     screens: [{ label: "License", path: "/admin/license" }],
     ...over,
@@ -105,6 +106,8 @@ export const LICENCE_CALLS: LicenceCall[] = [
     expiresAt: "2026-12-19T09:00:00.000Z",
     daysLeft: 0,
     ended: true,
+    endedHelp:
+      "Need more time, or want to buy? Email sales@copilotkit.ai for a new key.",
   }),
 ];
 

@@ -474,6 +474,27 @@ test("a refused Connect says why, in the server's own sentence", async () => {
   );
 });
 
+test("a license that has ended says who to write to, with an address to press", async () => {
+  const sentence =
+    "This OpenBot's license has ended, so it can't connect. Need more time, or want to buy? Email sales@copilotkit.ai for a new key.";
+  answer = {
+    status: 200,
+    body: {
+      state: "not-connected",
+      lastError: sentence,
+      lastErrorCode: "invalid-licence",
+    },
+  };
+  const view = await draw(ManagementPage);
+  const said = await view.findByRole("alert");
+  expect(said.textContent).toBe(sentence);
+  expect(
+    view
+      .getByRole("link", { name: "sales@copilotkit.ai" })
+      .getAttribute("href"),
+  ).toBe("mailto:sales@copilotkit.ai");
+});
+
 test("a state this app doesn't know reads as not connected", async () => {
   answer = { status: 200, body: { state: "paused-by-copilotkit" } };
   const view = await draw(ManagementPage);

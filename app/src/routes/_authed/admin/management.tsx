@@ -24,6 +24,7 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { WithContactLink } from "@/components/licence/when-ended";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -231,7 +232,11 @@ export function ManagementPage() {
     <PageShell description={DESCRIPTION} title={TITLE}>
       {/* 12px to what follows, as stacked blocks are: the rows and the empty state bring 8px. */}
       <OpenBotUpdateNotice className="mb-1" onManagementPage />
-      {notice ? <Notice>{notice}</Notice> : null}
+      {notice ? (
+        <Notice>
+          <WithContactLink>{notice}</WithContactLink>
+        </Notice>
+      ) : null}
       {status.state === "connecting" ? (
         <PageEmpty
           action={
