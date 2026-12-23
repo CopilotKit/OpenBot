@@ -87,6 +87,9 @@ const NOT_CONFIRMED: &str = "the guest did not confirm it stopped";
 const NOT_STARTED: &str = "The guest had not started the operation by its deadline";
 /// The guest lost the operation after it may have started.
 const MAY_HAVE_RUN: &str = "so the operation may have run in part";
+/// The granted folder could not be opened as the folder the person chose: it moved, was
+/// renamed or replaced, or its drive is gone. Choosing it again is the fix.
+const NOT_THE_FOLDER: &str = "Could not open the granted folder to share";
 
 #[cfg(unix)]
 pub(crate) type PortStream = std::os::unix::net::UnixStream;
@@ -331,13 +334,8 @@ impl SandboxBackend for ComputerGuest {
             let ports = Arc::clone(self.ports()?);
             // The folder is opened, and checked to be the one granted, here, once: the share
             // then serves this open folder, so nothing done to its path later redirects it.
-            let share = match job.identity {
-                Some(identity) => Share::open_pinned(job.root, identity, job.writable),
-                None => Share::open(job.root, job.writable),
-            }
-            .map_err(|error| {
-                HostAccessError::Runtime(format!("Could not open the folder to share: {error}"))
-            })?;
+            let share = Share::open_pinned(job.root, job.identity, job.writable)
+                .map_err(|error| HostAccessError::Runtime(format!("{NOT_THE_FOLDER}: {error}")))?;
             let number = NEXT_SHARE.fetch_add(1, Ordering::SeqCst);
             let id = format!("{SHARE_ID_PREFIX}{number}");
             let stream = ports.plug(&id).map_err(|error| {
@@ -510,6 +508,12 @@ impl SandboxBackend for ComputerGuest {
         if raw.starts_with(NO_AGENT) {
             return "Nothing ran: this OpenBot's Computer cannot open folders on this computer yet. \
                     Ask the person to update OpenBot, then try again."
+                .into();
+        }
+        if raw.starts_with(NOT_THE_FOLDER) {
+            return "Nothing ran: the folder is no longer the one the person chose (moved, \
+                    renamed, replaced, or on a drive that is not connected). Ask the person to \
+                    choose it again for this Bot."
                 .into();
         }
         if raw.starts_with(NOT_UP) {
@@ -879,6 +883,7 @@ fn hello() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openbot_desktop_lib::folder_share::folder_identity;
     use openbot_desktop_lib::host_access::HostAccessConfig;
 
     fn config() -> HostAccessConfig {
@@ -904,11 +909,12 @@ mod tests {
             "Nothing ran: this OpenBot's Computer cannot open folders on this computer yet. Ask \
              the person to update OpenBot, then try again."
         );
+        let folder = std::env::temp_dir().canonicalize().unwrap();
         let job = SandboxJob {
             name: "op",
             instance_label: "label",
-            root: std::path::Path::new("/"),
-            identity: None,
+            root: &folder,
+            identity: folder_identity(&folder).unwrap(),
             writable: false,
             script: "true",
         };
@@ -928,6 +934,8 @@ mod tests {
         let said = |raw: String| guest.public_failure(&raw, &config);
         let not_up = format!("{NOT_UP}: it did not answer hello within 10 s");
         assert!(said(not_up).contains("try again in a minute"));
+        let moved = format!("{NOT_THE_FOLDER}: the shared folder is no longer the one granted");
+        assert!(said(moved).contains("Ask the person to choose it again"));
         let stopped = format!("{TIMED_OUT} and was stopped.");
         assert_eq!(said(stopped), timed_out_sentence(&config));
         let unconfirmed = format!("{TIMED_OUT}, and {NOT_CONFIRMED}.");
@@ -1093,7 +1101,10 @@ mod tests {
     /// dropped the connection QEMU kept open. Removing an operation ends its server at once.
     #[test]
     fn removing_an_operation_ends_its_share_though_the_guest_keeps_the_connection_open() {
-        let folder = std::env::temp_dir().join(format!("openbot-held-open-{}", std::process::id()));
+        let folder = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("openbot-held-open-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let ports = Arc::new(HeldOpenPorts {
             far_ends: Mutex::new(Vec::new()),
@@ -1104,7 +1115,7 @@ mod tests {
             name: "op-held-open",
             instance_label: "label",
             root: &folder,
-            identity: None,
+            identity: folder_identity(&folder).unwrap(),
             writable: false,
             script: "true",
         };
@@ -1180,7 +1191,7 @@ mod tests {
             name: "op-teardown",
             instance_label: "label",
             root: &folder,
-            identity: None,
+            identity: folder_identity(&folder).unwrap(),
             writable: false,
             script: "true",
         };
@@ -1250,7 +1261,7 @@ mod tests {
                 name: &name,
                 instance_label: "label",
                 root: &folder,
-                identity: None,
+                identity: folder_identity(&folder).unwrap(),
                 writable: false,
                 script: "cat /approved/hello.txt; sleep 3",
             };
@@ -1293,7 +1304,7 @@ mod tests {
             name: "op-hung",
             instance_label: "label",
             root: &folder,
-            identity: None,
+            identity: folder_identity(&folder).unwrap(),
             writable: false,
             script: "true",
         };

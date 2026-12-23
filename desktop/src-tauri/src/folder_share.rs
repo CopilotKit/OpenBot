@@ -9,7 +9,8 @@
 //!   inside the guest), but never walked through or opened, so a symlink in the folder, or one
 //!   swapped in between two steps, leads nowhere outside it.
 //! - The root itself is opened the same way, one component at a time from `/` (on Windows, from
-//!   its volume's root), so a symlink or junction at any folder above it is refused too. A grant
+//!   its volume's root), so a symlink or junction at any folder above it is refused too. Those
+//!   folders are opened to pass through only, so they need no more permission than before. A grant
 //!   records the folder's identity (`folder_identity`), and `Share::open_pinned` refuses any other
 //!   folder found at its path. The share then serves the open root, never its path again.
 //! - A read-only share refuses every change here, on the host, whatever open flags or requests
@@ -1153,32 +1154,46 @@ fn too_many_open() -> io::Error {
     io::Error::from_raw_os_error(libc::EMFILE)
 }
 
+/// Open flags for a folder above the grant's root: passed through, never read, so it needs the
+/// person's search permission only, as a path lookup does.
+#[cfg(target_os = "macos")]
+const SEARCH_ONLY: libc::c_int = libc::O_SEARCH;
+#[cfg(target_os = "linux")]
+const SEARCH_ONLY: libc::c_int = libc::O_PATH;
+
 /// The grant's root, opened one component at a time from `/`, as names inside the share are:
-/// a symlink at any component, not only the last, is refused. `root` is canonical and absolute.
+/// a symlink at any component, not only the last, is refused. The folders above it are opened
+/// for search only; the root itself for reading. `root` is canonical and absolute.
 #[cfg(unix)]
 fn open_root(root: &Path) -> io::Result<Held<Node>> {
     let mut parts = root.components();
     if parts.next() != Some(Component::RootDir) {
         return Err(io::Error::from_raw_os_error(libc::EINVAL));
     }
+    let names = parts
+        .map(|part| match part {
+            Component::Normal(name) => Ok(CString::new(name.as_bytes())?),
+            _ => Err(io::Error::from_raw_os_error(libc::EINVAL)),
+        })
+        .collect::<io::Result<Vec<_>>>()?;
+    let Some((last, above)) = names.split_last() else {
+        return Err(io::Error::from_raw_os_error(libc::EINVAL));
+    };
     let slot = Slot::take()?;
     let fd = cvt(unsafe {
         libc::open(
             c"/".as_ptr(),
-            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+            SEARCH_ONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
         )
     })?;
     let mut dir = Held {
         inner: unsafe { OwnedFd::from_raw_fd(fd) },
         _slot: slot,
     };
-    for part in parts {
-        let Component::Normal(name) = part else {
-            return Err(io::Error::from_raw_os_error(libc::EINVAL));
-        };
-        dir = open_dir(&dir, &CString::new(name.as_bytes())?)?;
+    for name in above {
+        dir = open_at(&dir, name, SEARCH_ONLY | libc::O_DIRECTORY)?;
     }
-    Ok(dir)
+    open_dir(&dir, last)
 }
 
 /// What an open folder is, whatever its path: its device and inode.
@@ -2608,6 +2623,32 @@ mod tests {
         nested.swap_proj_for_the_link();
         let served = Nested::served_notes(Share::open(&nested.app, false));
         assert!(served.is_err(), "the share served {served:?}");
+    }
+
+    /// A granted folder below a folder the person may pass through but not list (mode 0311)
+    /// opens: the folders above it are only searched, never read.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_below_a_traverse_only_folder_opens() {
+        use std::os::unix::fs::PermissionsExt;
+        struct Restore(PathBuf);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+            }
+        }
+        let folders = Folders::new();
+        let passage = folders.base.join("passage");
+        let app = passage.join("app");
+        fs::create_dir_all(&app).unwrap();
+        fs::write(app.join("notes.txt"), "app notes").unwrap();
+        fs::set_permissions(&passage, fs::Permissions::from_mode(0o311)).unwrap();
+        let _restore = Restore(passage.clone());
+        assert!(fs::read_dir(&passage).is_err(), "the test runs as root");
+        let mut guest = Guest::attach(&app, false);
+        assert_eq!(guest.walk(ROOT, 2, &["notes.txt"]), Ok(1));
+        guest.lopen(2, 0).unwrap();
+        assert_eq!(guest.read(2).unwrap(), b"app notes");
     }
 
     /// The folder granted is pinned by what it is: the same folder opens; a link above it, or a

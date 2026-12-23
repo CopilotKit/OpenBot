@@ -227,9 +227,8 @@ pub struct SandboxJob<'a> {
     /// The grant's folder, canonical and already checked against the forbidden paths.
     pub root: &'a Path,
     /// What that folder was when it was granted. A backend that opens the folder itself refuses
-    /// any other (see `folder_share::Share::open_pinned`). Every grant has one; `None` is for
-    /// tests that make a job by hand.
-    pub identity: Option<FolderIdentity>,
+    /// any other (see `folder_share::Share::open_pinned`).
+    pub identity: FolderIdentity,
     /// Whether the folder is shared writable. Read-only otherwise, enforced by the backend.
     pub writable: bool,
     /// The shell script to run, with the folder at `APPROVED_MOUNT` and `WORKSPACE_MOUNT` as its
@@ -353,8 +352,14 @@ struct LocalGrant {
     bot_name: Option<String>,
     root: PathBuf,
     /// What `root` was when the person granted it. See `SandboxJob::identity`.
-    identity: Option<FolderIdentity>,
+    identity: FolderIdentity,
     revoked: bool,
+}
+
+/// A test grant's identity: `root`'s, as approving it records it.
+#[cfg(test)]
+fn test_identity(root: &Path) -> FolderIdentity {
+    folder_identity(&fs::canonicalize(root).unwrap()).unwrap()
 }
 
 #[derive(Clone, Debug)]
@@ -1638,7 +1643,7 @@ impl Inner {
                 actor_id: operation.actor_id.clone(),
                 bot_name: operation.bot_name.clone(),
                 root,
-                identity: Some(identity),
+                identity,
                 revoked: false,
             },
         );
@@ -4008,7 +4013,9 @@ mod tests {
             name: "case",
             instance_label: "test-instance",
             root,
-            identity: None,
+            // The container backend mounts by path and never reads this; the roots here are
+            // made up, so any real folder's identity fills it.
+            identity: test_identity(&std::env::temp_dir()),
             writable: false,
             script,
         };
@@ -4580,18 +4587,18 @@ mod tests {
             state: Mutex::new(State {
                 stopped: false,
                 thread: None,
-                grants: HashMap::from([(
-                    "grant".into(),
+                grants: HashMap::from([("grant".into(), {
+                    let root = temp_root("host-access-late-allow");
                     LocalGrant {
                         id: "grant".into(),
                         bot_id: "bot-a".into(),
                         actor_id: "actor".into(),
                         bot_name: Some("Research Bot".into()),
-                        root: temp_root("host-access-late-allow"),
-                        identity: None,
+                        root: root.clone(),
+                        identity: test_identity(&root),
                         revoked: false,
-                    },
-                )]),
+                    }
+                })]),
                 running: HashMap::new(),
                 completed: HashSet::new(),
                 canceled_operations: HashSet::new(),
@@ -4686,14 +4693,17 @@ mod tests {
             DEFAULT_IMAGE,
             vec![],
         );
-        let grant = |bot: &str| LocalGrant {
-            id: format!("grant-{bot}"),
-            bot_id: bot.into(),
-            actor_id: "actor".into(),
-            bot_name: Some("Research Bot".into()),
-            root: temp_root("host-access-stale-dialog"),
-            identity: None,
-            revoked: false,
+        let grant = |bot: &str| {
+            let root = temp_root("host-access-stale-dialog");
+            LocalGrant {
+                id: format!("grant-{bot}"),
+                bot_id: bot.into(),
+                actor_id: "actor".into(),
+                bot_name: Some("Research Bot".into()),
+                root: root.clone(),
+                identity: test_identity(&root),
+                revoked: false,
+            }
         };
         let inner = Arc::new(Inner {
             config,
@@ -5092,18 +5102,18 @@ mod tests {
             state: Mutex::new(State {
                 stopped: false,
                 thread: None,
-                grants: HashMap::from([(
-                    "grant".into(),
+                grants: HashMap::from([("grant".into(), {
+                    let root = temp_root("host-access-shown");
                     LocalGrant {
                         id: "grant".into(),
                         bot_id: "bot-a".into(),
                         actor_id: "actor".into(),
                         bot_name: Some("Research Bot".into()),
-                        root: temp_root("host-access-shown"),
-                        identity: None,
+                        root: root.clone(),
+                        identity: test_identity(&root),
                         revoked: false,
-                    },
-                )]),
+                    }
+                })]),
                 running: HashMap::new(),
                 completed: HashSet::new(),
                 canceled_operations: HashSet::new(),
@@ -5435,18 +5445,18 @@ mod tests {
             state: Mutex::new(State {
                 stopped: false,
                 thread: None,
-                grants: HashMap::from([(
-                    "grant".into(),
+                grants: HashMap::from([("grant".into(), {
+                    let root = temp_root("host-access-grant");
                     LocalGrant {
                         id: "grant".into(),
                         bot_id: "bot-a".into(),
                         actor_id: "actor".into(),
                         bot_name: None,
-                        root: temp_root("host-access-grant"),
-                        identity: None,
+                        root: root.clone(),
+                        identity: test_identity(&root),
                         revoked: false,
-                    },
-                )]),
+                    }
+                })]),
                 running: HashMap::new(),
                 completed: HashSet::new(),
                 canceled_operations: HashSet::new(),
@@ -5705,7 +5715,7 @@ mod tests {
                 actor_id: "actor".into(),
                 bot_name: Some("Research Bot".into()),
                 root: root.clone(),
-                identity: None,
+                identity: test_identity(&root),
                 revoked: false,
             },
         );
@@ -6538,7 +6548,7 @@ mod seam {
                     actor_id: "actor-seam".into(),
                     bot_name: Some("Seam Bot".into()),
                     root: root.clone(),
-                    identity: None,
+                    identity: test_identity(&root),
                     revoked: false,
                 },
             );
@@ -6847,7 +6857,7 @@ mod live {
                     actor_id: "actor-live".into(),
                     bot_name: Some("Live Bot".into()),
                     root: root.clone(),
-                    identity: None,
+                    identity: test_identity(&root),
                     revoked: false,
                 },
             );

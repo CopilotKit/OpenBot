@@ -451,14 +451,30 @@ pub(super) fn open_root(root: &Path) -> io::Result<Held<Node>> {
             _ => return Err(os_error(ERROR_INVALID_NAME)),
         }
     }
+    let Some((last, above)) = names.split_last() else {
+        return Err(os_error(ERROR_INVALID_NAME));
+    };
     if !volume.has_root() {
         return Err(os_error(ERROR_INVALID_NAME));
     }
     let mut dir = open_volume_root(&volume)?;
-    for name in &names {
-        dir = open_dir(&dir, name)?;
+    for name in above {
+        dir = open_passage(&dir, name)?;
     }
-    Ok(dir)
+    open_dir(&dir, last)
+}
+
+/// Access to a folder above the grant's root: passed through, never listed.
+const PASSAGE_ACCESS: u32 = FILE_TRAVERSE.0 | FILE_READ_ATTRIBUTES.0 | SYNCHRONIZE.0;
+
+/// The directory `name` in `dir`, never through a link, opened to pass through only.
+fn open_passage(dir: &Node, name: &Name) -> io::Result<Held<Node>> {
+    let (node, kind) = open_node(dir, name, PASSAGE_ACCESS, FILE_OPEN, FILE_DIRECTORY_FILE.0)?;
+    match kind {
+        Kind::Dir => Ok(node),
+        Kind::Link => Err(looped()),
+        Kind::File => Err(os_error(267)),
+    }
 }
 
 /// What an open folder is, whatever its path: its volume and file ID.
@@ -470,7 +486,7 @@ pub(super) fn identity_of(node: &Node) -> io::Result<super::FolderIdentity> {
     })
 }
 
-/// A volume's root directory (`\\?\C:\`), refusing a link.
+/// A volume's root directory (`\\?\C:\`), refusing a link, opened to pass through only.
 fn open_volume_root(root: &Path) -> io::Result<Held<Node>> {
     let slot = Slot::take()?;
     let open = |follow: bool| {
@@ -479,7 +495,7 @@ fn open_volume_root(root: &Path) -> io::Result<Held<Node>> {
             flags |= FILE_FLAG_OPEN_REPARSE_POINT.0;
         }
         OpenOptions::new()
-            .access_mode(DIRECTORY_ACCESS)
+            .access_mode(PASSAGE_ACCESS)
             .share_mode(SHARE_ALL)
             .custom_flags(flags)
             .open(root)
