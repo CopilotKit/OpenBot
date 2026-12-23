@@ -51,7 +51,7 @@ export const GetLicenceResponse = zod
     sharingRequired: zod
       .boolean()
       .describe(
-        "Whether this licence requires OpenBot to report to OpenBot by CopilotKit (check-ins, health, usage and token counts, and bug reports, never conversations or files), so none of it can be turned off. True on a trial, and once that trial becomes a paid licence, until OpenBot next starts.",
+        "Whether this licence requires OpenBot to report to OpenBot by CopilotKit, so none of it can be turned off: check-ins, health, usage and token counts, and a bug report only when a person sends one, with what they wrote and any files they attached. Never conversations or any other file. True on a trial, and once that trial becomes a paid licence, until OpenBot next starts.",
       ),
     canRequestMoreTime: zod
       .boolean()
