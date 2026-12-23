@@ -150,7 +150,7 @@ impl Postgres {
             }
             let connection = pg.url(&pg.user, "", "postgres")?;
             match quiet::output_within(
-                command(psql).args(["-d", connection.as_str(), "-XAt", "-c", "SELECT 1"]),
+                super::database(&mut command(psql), &connection)?.args(["-XAt", "-c", "SELECT 1"]),
                 Duration::from_secs(2),
             ) {
                 Ok(output) if output.status.success() && trimmed(&output.stdout) == "1" => {
@@ -400,6 +400,9 @@ struct Steps<'a> {
     root: &'a Path,
     path: OsString,
     owner: &'a str,
+    /// The owner's address for psql's `-d`, without the password, which psql gets in `PGPASSWORD`.
+    owner_url: reqwest::Url,
+    owner_password: Option<Zeroizing<String>>,
     psql: PathBuf,
     bun: PathBuf,
 }
@@ -421,11 +424,19 @@ impl Steps<'_> {
         command
     }
 
-    fn psql(&self, pgoptions: &str) -> Command {
+    /// psql as the owner: the password in its environment, never on its command line.
+    fn owner_psql(&self) -> Command {
         let mut command = self.base(&self.psql);
+        if let Some(password) = &self.owner_password {
+            command.env("PGPASSWORD", &**password);
+        }
+        command.args(["-d", self.owner_url.as_str()]);
         command
-            .env("PGOPTIONS", pgoptions)
-            .args(["-d", self.owner, "-X"]);
+    }
+
+    fn psql(&self, pgoptions: &str) -> Command {
+        let mut command = self.owner_psql();
+        command.env("PGOPTIONS", pgoptions).arg("-X");
         command
     }
 
@@ -472,12 +483,16 @@ pub(super) fn prepare_database(
     let bun = profile.verified_resource(super::BUN, true)?;
     let psql = profile.verified_resource(super::PSQL, true)?;
     profile.verified_resource("intelligence/bin/graphile-migrate.exe", true)?;
+    let (owner_url, owner_password) =
+        super::without_password(&reqwest::Url::parse(owner).map_err(lifecycle)?)?;
     let steps = Steps {
         migrations: &migrations,
         scratch,
         root,
         path: search_path(bun.parent().unwrap())?,
         owner,
+        owner_url,
+        owner_password,
         psql,
         bun: bun.clone(),
     };
@@ -671,9 +686,8 @@ pub(super) fn prepare_database(
     for sql in current {
         run(
             steps
-                .base(&steps.psql)
+                .owner_psql()
                 .env("PGOPTIONS", &pgoptions)
-                .args(["-d", owner])
                 .args(["-v", "ON_ERROR_STOP=1", "-f"])
                 .arg(plain(&sql)),
             "Apply a current backend migration",
@@ -822,8 +836,7 @@ fn bootstrap_self_hosted(
         .map_err(lifecycle)?;
     let result = run(
         steps
-            .base(&steps.psql)
-            .args(["-d", steps.owner])
+            .owner_psql()
             .args(["-v", "ON_ERROR_STOP=1", "-v"])
             .arg(format!("bootstrap_json={bootstrap}"))
             .arg("-v")

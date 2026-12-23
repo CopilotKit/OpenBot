@@ -485,7 +485,7 @@ impl Intelligence {
         let owner = postgres.url(&postgres.user, "", DB)?;
         let owner_admin = postgres.url(&postgres.user, "", "postgres")?;
         if run(
-            clean(&psql).args(database(&owner_admin)).args([
+            database(&mut clean(&psql), &owner_admin)?.args([
                 "-XAt",
                 "-c",
                 &format!("SELECT 1 FROM pg_database WHERE datname = '{DB}'"),
@@ -496,7 +496,7 @@ impl Intelligence {
         .is_empty()
         {
             run(
-                clean(&psql).args(database(&owner_admin)).args([
+                database(&mut clean(&psql), &owner_admin)?.args([
                     "-X",
                     "-v",
                     "ON_ERROR_STOP=1",
@@ -1198,7 +1198,7 @@ impl Postgres {
                     "Invalid native PostgreSQL administrator credential.",
                 ));
             }
-            let sql = Zeroizing::new(format!("ALTER ROLE CURRENT_USER PASSWORD '{}';", *password));
+            let sql = set_password_sql("CURRENT_USER", &password)?;
             self.admin_query(psql, "postgres", &sql)?;
             let replacement = self
                 .socket
@@ -1357,14 +1357,81 @@ fn private_file(path: &Path, metadata: &fs::Metadata) -> bool {
     metadata.is_file() && private_owner(path, metadata)
 }
 
-/// psql's database argument. Windows psql stops reading options at the first positional
-/// argument, so there the address goes after `-d`.
-pub(super) fn database(url: &reqwest::Url) -> Vec<&str> {
-    if cfg!(windows) {
-        vec!["-d", url.as_str()]
-    } else {
-        vec![url.as_str()]
+/// psql's database argument, with no password in it: another process can read a command line, not
+/// a child's environment, so the password goes to the child's `PGPASSWORD`. Windows psql stops
+/// reading options at the first positional argument, so there the address goes after `-d`.
+pub(super) fn database<'c>(
+    command: &'c mut Command,
+    url: &reqwest::Url,
+) -> Result<&'c mut Command, Problem> {
+    let (url, password) = without_password(url)?;
+    if let Some(password) = password {
+        command.env("PGPASSWORD", &*password);
     }
+    if cfg!(windows) {
+        command.arg("-d");
+    }
+    Ok(command.arg(url.as_str()))
+}
+
+/// `url` without its password, and the password. Every native password is hex, which an address
+/// carries as it is.
+pub(super) fn without_password(
+    url: &reqwest::Url,
+) -> Result<(reqwest::Url, Option<Zeroizing<String>>), Problem> {
+    let mut url = url.clone();
+    let password = url
+        .password()
+        .map(|password| Zeroizing::new(password.to_owned()));
+    if let Some(password) = &password {
+        if !password.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+            return Err(lifecycle("Invalid private database credentials."));
+        }
+        url.set_password(None)
+            .map_err(|()| lifecycle("Invalid private database credentials."))?;
+    }
+    Ok((url, password))
+}
+
+/// The SQL that sets `role`'s password (`role` may carry other `ALTER ROLE` options), as the SCRAM
+/// verifier PostgreSQL would store for it: the server never sees the password itself, so neither
+/// its log nor an error can repeat it. The session also logs none of its statements.
+pub(super) fn set_password_sql(role: &str, password: &str) -> Result<Zeroizing<String>, Problem> {
+    let verifier = scram_verifier(password, &rand::random::<[u8; 16]>())?;
+    Ok(Zeroizing::new(format!(
+        "SET log_statement = 'none';\nSET log_min_error_statement = panic;\nALTER ROLE {role} PASSWORD '{verifier}';\n"
+    )))
+}
+
+/// PostgreSQL's SCRAM-SHA-256 verifier for `password` (RFC 5802, RFC 7677), as its own
+/// `pg_be_scram_build_secret` builds it: 4096 iterations of PBKDF2-HMAC-SHA-256 over `salt`, then
+/// `SCRAM-SHA-256$<iterations>:<salt>$<StoredKey>:<ServerKey>`, each part base64. PostgreSQL first
+/// normalizes a password with SASLprep, which leaves printable ASCII as it is: only such
+/// passwords are accepted here.
+pub(super) fn scram_verifier(password: &str, salt: &[u8]) -> Result<String, Problem> {
+    use ring::{digest, hmac, pbkdf2};
+    const ITERATIONS: u32 = 4096;
+    if password.is_empty() || !password.bytes().all(|byte| byte.is_ascii_graphic()) {
+        return Err(lifecycle("Invalid private database credentials."));
+    }
+    let mut salted = Zeroizing::new([0u8; 32]);
+    pbkdf2::derive(
+        pbkdf2::PBKDF2_HMAC_SHA256,
+        std::num::NonZeroU32::new(ITERATIONS).unwrap(),
+        salt,
+        password.as_bytes(),
+        &mut *salted,
+    );
+    let key = hmac::Key::new(hmac::HMAC_SHA256, &*salted);
+    let client = hmac::sign(&key, b"Client Key");
+    let stored = digest::digest(&digest::SHA256, client.as_ref());
+    let server = hmac::sign(&key, b"Server Key");
+    Ok(format!(
+        "SCRAM-SHA-256${ITERATIONS}:{}${}:{}",
+        STANDARD.encode(salt),
+        STANDARD.encode(stored.as_ref()),
+        STANDARD.encode(server.as_ref())
+    ))
 }
 
 /// Windows programs take plain paths, never `\\?\` ones.
@@ -2283,6 +2350,62 @@ mod database_name_tests {
              host platform platform 127.0.0.1/32 scram-sha-256\n\
              host all platform 127.0.0.1/32 reject\n\
              host all all 127.0.0.1/32 scram-sha-256\n"
+        );
+    }
+}
+
+#[cfg(test)]
+mod scram_verifier_tests {
+    use super::*;
+    use ring::{digest, hmac};
+
+    /// The verifier for RFC 7677's example exchange (user "user", password "pencil", its salt, 4096
+    /// iterations) proves that exchange's client proof and gives its server signature: what a
+    /// PostgreSQL that stores it checks at login.
+    #[test]
+    fn the_verifier_checks_rfc_7677s_example_login() {
+        let salt = STANDARD.decode("W22ZaJ0SNY7soEsUEjb6gQ==").unwrap();
+        let verifier = scram_verifier("pencil", &salt).unwrap();
+        let (head, keys) = verifier.split_once('$').unwrap().1.split_once('$').unwrap();
+        assert_eq!(head, "4096:W22ZaJ0SNY7soEsUEjb6gQ==");
+        assert!(verifier.starts_with("SCRAM-SHA-256$4096:"));
+        let (stored, server) = keys.split_once(':').unwrap();
+        let stored = STANDARD.decode(stored).unwrap();
+        let server = STANDARD.decode(server).unwrap();
+        let nonce = "rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0";
+        let auth = format!(
+            "n=user,r=rOprNGfwEbeRWgbNEkqO,r={nonce},s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096,c=biws,r={nonce}"
+        );
+        let signature = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, &server), auth.as_bytes());
+        assert_eq!(
+            STANDARD.encode(signature.as_ref()),
+            "6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4="
+        );
+        let client_signature =
+            hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, &stored), auth.as_bytes());
+        let proof = STANDARD
+            .decode("dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ=")
+            .unwrap();
+        let client_key: Vec<u8> = proof
+            .iter()
+            .zip(client_signature.as_ref())
+            .map(|(a, b)| a ^ b)
+            .collect();
+        assert_eq!(
+            digest::digest(&digest::SHA256, &client_key).as_ref(),
+            &stored[..]
+        );
+    }
+
+    /// The statement that sets a password carries only the verifier, never the password.
+    #[test]
+    fn the_password_statement_never_holds_the_password() {
+        let password = random_hex();
+        let sql = set_password_sql("CURRENT_USER", &password).unwrap();
+        assert!(!sql.contains(&password));
+        assert!(sql.contains("ALTER ROLE CURRENT_USER PASSWORD 'SCRAM-SHA-256$4096:"));
+        assert!(
+            sql.starts_with("SET log_statement = 'none';\nSET log_min_error_statement = panic;\n")
         );
     }
 }
