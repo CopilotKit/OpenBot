@@ -62,7 +62,10 @@ mod native_lifecycle;
 ))]
 mod native_openbot;
 mod native_operator_license_commands;
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
 mod native_qemu_egress;
 #[cfg(any(
     all(target_os = "macos", target_arch = "aarch64"),
