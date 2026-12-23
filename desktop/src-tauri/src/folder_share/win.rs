@@ -295,15 +295,24 @@ enum Kind {
 
 fn tag_info(node: &impl AsRawHandle) -> io::Result<FILE_ATTRIBUTE_TAG_INFO> {
     let mut info = FILE_ATTRIBUTE_TAG_INFO::default();
-    win32(unsafe {
+    match win32(unsafe {
         GetFileInformationByHandleEx(
             handle(node),
             FileAttributeTagInfo,
             (&mut info as *mut FILE_ATTRIBUTE_TAG_INFO).cast(),
             size_of::<FILE_ATTRIBUTE_TAG_INFO>() as u32,
         )
-    })?;
-    Ok(info)
+    }) {
+        Ok(()) => Ok(info),
+        // FAT and exFAT have no reparse points and refuse this class: their attributes, no tag.
+        Err(error) if error.raw_os_error() == Some(ERROR_INVALID_PARAMETER) => {
+            Ok(FILE_ATTRIBUTE_TAG_INFO {
+                FileAttributes: file_info(node)?.dwFileAttributes,
+                ReparseTag: 0,
+            })
+        }
+        Err(error) => Err(error),
+    }
 }
 
 fn is_reparse(attributes: u32) -> bool {
