@@ -346,8 +346,8 @@ each wait down, such as "Retrying in 12s". **Stop** ends it. If the provider sti
 the turn stops and says why, and you can ask the Bot to carry on. A routine or other work nobody is
 watching keeps trying for a few minutes, then stops and says why.
 
-When the provider turns a turn down, whether your message, a routine or an app event started it, the
-conversation says why under the turn. It says the same when you reload or come back later, on any
+When the provider turns a turn down, whether your message, a routine or a connector event started it,
+the conversation says why under the turn. It says the same when you reload or come back later, on any
 device. **Continue** is there only when carrying on can work. When the sentence asks for a new
 conversation, **New conversation** under it opens one; when it asks for something else, such as
 another model, do that first. If OpenBot can't read the reason back, the turn says only that the Bot
