@@ -406,7 +406,7 @@ describe.skipIf(!asked)("picking what a Bot reads into memory", () => {
             .first()
             .click();
           await page.getByRole("dialog").waitFor();
-          const apps = page.getByRole("button", { name: "Open Apps" });
+          const apps = page.getByRole("button", { name: "Open Connectors" });
           await apps.waitFor();
           await expectSettled(() => apps.getAttribute("href")).toBe(
             "/bots/expenses/apps",

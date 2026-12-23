@@ -152,7 +152,8 @@ paths:
         createConversationJoinToken says the conversation has no run going,
         to tell a run that finished from one that stopped part way. outcome
         is null while the run is going, and for a run that ended without
-        saying how (its server stopped under it). A run this server keeps no
+        saying how (its server stopped under it). A run that failed says why
+        in failure, where the reason can be read. A run this server keeps no
         record of, or one of another conversation, is not found. Only a
         person in the conversation may ask, about the thread they see there.
       security:
@@ -174,6 +175,8 @@ paths:
               examples:
                 finished:
                   $ref: '#/components/examples/ConversationRunResponseExample'
+                failed:
+                  $ref: '#/components/examples/ConversationRunFailedExample'
         '400':
           $ref: './common.yaml#/components/responses/InvalidRequest'
         '401':
@@ -3607,10 +3610,14 @@ paths:
         with its product telemetry, whichever arrives second: OpenBot Desktop
         reports the installation only when the person signs in, never when a
         launch resumes a saved sign-in, so OpenBot Cloud keeps that sign-in
-        for 30 days and a report that arrives after it joins at once. The
+        for 30 days, or, when a report still kept came before it, to the end
+        of that report's 30 days, and a report that arrives after it joins at
+        once. The
         first report for an installation is
         the one kept: a later one is accepted and changes nothing. A report
-        that never joins is deleted after 30 days; one that joined is then cut
+        that never joins is deleted after 30 days, or sooner when a sign-in
+        still kept came before it: with that sign-in, when the sign-in's own 30 days end.
+        One that joined is then cut
         down to the installation id, when it joined and the account's id, and
         kept until the account is deleted, so a report or a sign-in after
         that never counts the installation again. OpenBot Cloud only,
@@ -3636,8 +3643,8 @@ paths:
             the same key with another body is no conflict. A report is told
             from another by its installation, and the first report for an
             installation is the one kept, so one sent twice changes nothing
-            while the first is kept: 30 days, or, once it joined, until the
-            account is deleted. One sent after an unjoined report was deleted
+            while the first is kept: 30 days at most, or, once it joined, until
+            the account is deleted. One sent after an unjoined report was deleted
             is kept as a new one.
           schema:
             type: string
@@ -3931,6 +3938,40 @@ components:
           type: [string, 'null']
           format: date-time
           description: When the run ended, or null while outcome is null.
+        failure:
+          $ref: '#/components/schemas/ConversationRunFailure'
+    ConversationRunFailure:
+      type: object
+      description: >-
+        Why a run failed, as the conversation said it when it did: for a client
+        that opens the conversation without hearing the run's RUN_ERROR.
+        getConversationRun gives it for a run whose outcome is failed. Absent
+        for any other run, where the reason can't be read, from
+        createConversationJoinToken's lastRun and stopConversationRun, and from
+        a server before it said this: say then only that the run stopped before
+        it finished.
+      required: [message, code]
+      properties:
+        message:
+          type: string
+          minLength: 1
+          description: >-
+            The sentence the run ended with, as everybody in the conversation
+            was shown it. Never more than they were shown: what a Bot itself
+            said as it failed is not here.
+          example: >-
+            OpenBot hit an error while sending this conversation to Claude.
+            This is a problem in OpenBot, and it has been reported. Start a new
+            conversation to keep going.
+        code:
+          type: [string, 'null']
+          description: >-
+            What kind of failure it was, in one word: the kind of refusal
+            where a model or its provider refused the run (declined,
+            usage_limit, malformed_request), otherwise the code its RUN_ERROR
+            carried (BOT_KEY_REFUSED). Null where the run named neither. More
+            words may come: read one you don't know as null.
+          example: malformed_request
     ConversationRunResponse:
       type: object
       required: [run]
@@ -4024,8 +4065,8 @@ components:
             keeps no record of a run in the thread. Absent from a server
             before it said this. A client that opens the conversation without
             replaying its runs to the end reads here whether the last one
-            failed, so it can say so and offer to carry on, as it would had it
-            heard the run's RUN_ERROR.
+            failed, so it can say so, as it would had it heard the run's
+            RUN_ERROR; getConversationRun says why it failed.
         realtime:
           type: object
           description: Where to use the token.
@@ -5493,7 +5534,8 @@ components:
             - passed-on
             - carried-on
           description: >-
-            item, the person pressed Work on it on an item; routine, one of
+            item, the person pressed Work on it on an item, or replied on its
+            own page; routine, one of
             their routines ran; task, their Bot handed a piece of work out of
             their conversation into a task; handoff, another Bot asked this one
             for something on their behalf; follow-up, a follow-up the Bot
@@ -5507,6 +5549,12 @@ components:
         title:
           type: string
           description: For an item, the item's title. For a task, the task's title.
+        reply:
+          type: string
+          description: >-
+            For an item, what the person replied on the item's own page, which
+            an app draws as their own words. Absent when the turn began from
+            Work on it, and from a server older than it.
         taskId:
           type: string
           description: >-
@@ -7696,6 +7744,19 @@ components:
           id: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
           outcome: succeeded
           endedAt: '2026-11-14T12:04:10.000Z'
+    ConversationRunFailedExample:
+      summary: A run its model's provider refused
+      value:
+        run:
+          id: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          outcome: failed
+          endedAt: '2026-11-14T12:04:10.000Z'
+          failure:
+            message: >-
+              OpenBot hit an error while sending this conversation to Claude.
+              This is a problem in OpenBot, and it has been reported. Start a
+              new conversation to keep going.
+            code: malformed_request
     ConversationRunStoppingExample:
       summary: A run being stopped
       value:

@@ -32,6 +32,12 @@ export type LiveHandlers = {
   onCaughtUp(runId: string | null): void;
   /** The gateway says no run is in progress in the thread (`stream_idle`), as after a run ends. */
   onIdle?(): void;
+  /**
+   * The conversation's last run failed, and this is what the conversation said when it did. The messages hold no
+   * failure, and a run that ended before the socket joined isn't drawn, so a conversation opened again said nothing of
+   * a run its provider refused. Never called once the person has sent again or another run has started.
+   */
+  onLastRunFailed?(runId: string, message: string): void;
 };
 
 /** The socket answered nothing for this long: it is dead, and opened again. The gateway's own timeout. */
@@ -49,6 +55,12 @@ const RETRY_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
 const JOIN_SOON_MS = [300, 600, 1_000, 1_500, 2_500, 4_000];
 /** Statuses that mean this server will never give this conversation a join token: stop asking. */
 const NEVER = new Set([404, 405, 501]);
+/**
+ * The API's code for a conversation with no single thread to join: a group, or a shared conversation asked for without
+ * naming a Bot. It comes with the same status (409) as a Bot that hasn't started yet (CONVERSATION_NOT_STARTED), and
+ * only that one is worth asking again. A server that sends no code is read as "not started", as it always was.
+ */
+const NOT_JOINABLE = "CONVERSATION_NOT_JOINABLE";
 
 /** The socket's address: the REST answer's clientUrl, on this server when it is a path, ending in /websocket. */
 export function socketAddress(
@@ -90,8 +102,11 @@ export type LiveSocket = {
 
 /** What the socket reaches the app and the phone through. */
 export type LiveDeps = {
-  /** The conversation's join token (createConversationJoinToken); a refusal carries the HTTP status as `status`. */
+  /** The conversation's join token (createConversationJoinToken); a refusal carries the HTTP status as `status`, and
+   * the API's problem code as `code` when the server gave one. */
   joinToken(conversationId: string): Promise<ConversationJoinToken>;
+  /** Why a run failed, as the conversation said it when it did, or null when the server doesn't say. */
+  whyFailed?(conversationId: string, runId: string): Promise<string | null>;
   /** Opens a socket with headers on the upgrade, as React Native's WebSocket does: how the access token reaches it. */
   open(url: string, headers: Record<string, string>): LiveSocket;
   accessToken(): Promise<string | null>;
@@ -113,6 +128,13 @@ const statusOf = (error: unknown): number | undefined =>
     ? (error as { status: number }).status
     : undefined;
 
+/** Whether asking again can never be answered with a token, by the refusal's code first and then its status. */
+const isFinal = (error: unknown): boolean => {
+  if ((error as { code?: unknown } | null)?.code === NOT_JOINABLE) return true;
+  const status = statusOf(error);
+  return status !== undefined && NEVER.has(status);
+};
+
 /**
  * Watch a conversation's runs until `stop`. Opens again after a drop, and closes while the app is in the background (a
  * phone drops it anyway), opening again when it is back. A conversation no Bot has run in yet has nothing to join: the
@@ -133,6 +155,21 @@ export function watchConversation(
   let beat: ReturnType<typeof setInterval> | undefined;
   let ref = 0;
   const joinSoon = deps.joinSoonMs ?? JOIN_SOON_MS;
+  // Counts what puts an old failure away: a run that starts, and a message sent.
+  let turns = 0;
+  // The runs already asked about: a socket opened again asks nothing more of them.
+  const explained = new Set<string>();
+  const explain = async ({ runId, lastRun }: ConversationJoinToken) => {
+    if (runId || lastRun?.outcome !== "failed" || explained.has(lastRun.id))
+      return;
+    explained.add(lastRun.id);
+    const at = turns;
+    const said = await deps
+      .whyFailed?.(conversationId, lastRun.id)
+      .catch(() => null);
+    if (said && !stopped && at === turns)
+      handlers.onLastRunFailed?.(lastRun.id, said);
+  };
   // How many times a "nothing to join yet" has been asked through since a message was sent: none until one is.
   let soon = joinSoon.length;
 
@@ -168,10 +205,13 @@ export function watchConversation(
     try {
       token = await deps.joinToken(conversationId);
     } catch (error) {
-      const status = statusOf(error);
+      if (isFinal(error)) {
+        given = true;
+        return;
+      }
       // No Bot has run here yet (409): nothing to join until a message is sent, which opens it again. Just after one
       // is sent the run may not have started: asked again shortly, a few times.
-      if (status === 409) {
+      if (statusOf(error) === 409) {
         if (soon < joinSoon.length) {
           const wait = joinSoon[soon];
           soon += 1;
@@ -179,13 +219,10 @@ export function watchConversation(
         }
         return;
       }
-      if (status !== undefined && NEVER.has(status)) {
-        given = true;
-        return;
-      }
       later();
       return;
     }
+    if (!stopped) void explain(token);
     // Stopped, opened again, or sent to the background on the way: a socket opened now would be left open behind it.
     if (stopped || socket || !deps.inFront()) return;
     const { url, ours } = socketAddress(token, deps.server);
@@ -236,6 +273,7 @@ export function watchConversation(
           drawn.add(id);
           lastSeen = id;
         }
+        if (live.type === "RUN_STARTED" && !replaying) turns += 1;
         handlers.onEvent(live, replaying);
         return;
       }
@@ -273,6 +311,7 @@ export function watchConversation(
       close();
     },
     reconnect() {
+      turns += 1;
       if (!socket) {
         tries = 0;
         soon = 0;

@@ -25,6 +25,7 @@ import {
   appsSettingResponse,
   DEPLOYMENT_PATH,
   deploymentResponse,
+  overviewResponse,
 } from "./admin-settings-api";
 import { answerAppsApi } from "./apps-api";
 import {
@@ -97,6 +98,14 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (!path.startsWith("/api/")) return original(input, init);
   if (path === DEPLOYMENT_PATH) return deploymentResponse();
   if (path === APPS_SETTING_PATH) return appsSettingResponse(false);
+  const overview = overviewResponse(path, {
+    settings: { mcpAllowlist: { enabled: false, servers: [] } },
+    mcpServers: [
+      { id: "composio-gmail", title: "Gmail", url: "composio://gmail" },
+      { id: "notion", title: "Notion", url: "https://mcp.notion.com/mcp" },
+    ],
+  });
+  if (overview) return overview;
   if (path === PREFERENCES_PATH)
     return preferencesResponse({
       preferences: {

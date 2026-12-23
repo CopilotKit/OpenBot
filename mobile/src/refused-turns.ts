@@ -57,6 +57,21 @@ export function withRefusedTurns(
 }
 
 /**
+ * What the runs here say, less a failure the newest refused turn already says under its own message: the server keeps
+ * such a turn as refused and its run as failed, in the same words, and they are said once.
+ */
+export function unlessRefused(
+  live: ConversationMessage[],
+  refusals: ReadonlyMap<string, string>,
+): ConversationMessage[] {
+  const newest = [...refusals.values()].at(-1);
+  if (newest === undefined) return live;
+  return live.filter(
+    (message) => !(message.id.startsWith("error:") && message.text === newest),
+  );
+}
+
+/**
  * The message a refused turn is drawn after, or null for after the conversation's messages, as the web app finds it
  * (app/src/lib/channels/refused-turns.ts `refusedTurnAnchor`): the newest of the messages it came after
  * (`afterMessageIds`, or `afterMessageId` from a server that says only that) that is held; right after it where it is

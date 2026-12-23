@@ -231,6 +231,7 @@ tags:
   - { name: Artifact presence, description: "Who has an artifact open right now, shown as their pictures in the viewer. An admin can turn it off." }
   - { name: Artifact pages, description: "What a page artifact may use while a person views it, with their yes first: data it keeps, the model, their connected apps, and who they are." }
   - { name: Bug reports, description: "A person reporting something that went wrong, with what they expected and a screenshot or file if they like. OpenBot adds what is needed to look into it by itself, and never answers that part back. Each person sees their own reports and where each stands; an admin sees everybody's." }
+  - { name: Licence, description: "The licence an OpenBot a company runs itself runs on: which kind it is and when it ends, and asking OpenBot by CopilotKit for more time. Only for its administrators. OpenBot Cloud has none." }
   - { name: Chief of Staff, description: "A person's Chief of Staff: one Bot of their own that looks across the Bots they use and brings them what matters. Which Bots it covers, whether each reports to it or reaches the person directly, its instructions and their history, and what it closed. Each person's is theirs alone." }
   - { name: Proactivity activity, description: "Every look a person's Bots and their Chief of Staff took for them: what woke it, what it read, how it ended and what it cost, what the Chief of Staff held back, and how many looks were used, by Bot and by what woke them. Each person's is theirs alone." }
   - { name: Token usage, description: "How many tokens the organization's model calls used, by person, team, Bot or model, over days, weeks or months, and the same as a CSV file. Counts only, never what was written or answered. An administrator reads everybody's; anybody else reads their own." }
@@ -513,6 +514,7 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/tool-permissions: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1tool-permissions' }
   /api/v2/organizations/{organizationId}/people/{personId}/tool-permissions/{appId}/{toolName}: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1tool-permissions~1{appId}~1{toolName}' }
   /api/v2/organizations/{organizationId}/people/{personId}/approval-modes/{conversationId}: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1approval-modes~1{conversationId}' }
+  /api/v2/organizations/{organizationId}/people/{personId}/bot-approval-modes/{botId}: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1bot-approval-modes~1{botId}' }
   /api/v2/organizations/{organizationId}/people/{personId}/computer-steps: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1computer-steps' }
   /api/v2/organizations/{organizationId}/approval-settings: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1approval-settings' }
   /api/v2/organizations/{organizationId}/tool-permissions: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1tool-permissions' }
@@ -779,6 +781,8 @@ paths:
   /api/v2/organizations/{organizationId}/bug-reports: { $ref: './bug-reports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bug-reports' }
   /api/v2/organizations/{organizationId}/bug-reports/{reportId}: { $ref: './bug-reports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bug-reports~1{reportId}' }
   /api/v2/organizations/{organizationId}/bug-reports/{reportId}/attachments/{attachmentId}: { $ref: './bug-reports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bug-reports~1{reportId}~1attachments~1{attachmentId}' }
+  /api/v2/organizations/{organizationId}/licence: { $ref: './licence.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1licence' }
+  /api/v2/organizations/{organizationId}/licence/extension-requests: { $ref: './licence.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1licence~1extension-requests' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/attachment-uploads: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1attachment-uploads' }
   /api/v2/organizations/{organizationId}/attachment-uploads/{uploadId}: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1attachment-uploads~1{uploadId}' }
   /api/v2/organizations/{organizationId}/attachment-uploads/{uploadId}/parts/{partNumber}: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1attachment-uploads~1{uploadId}~1parts~1{partNumber}' }

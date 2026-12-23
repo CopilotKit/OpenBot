@@ -9,7 +9,7 @@
     "gpt": "(^|[./:])(gpt-|o[0-9]+(-|$)|codex-)"
   },
   "windows": {
-    "_readme": "How many input tokens each model takes, by the model's id, lowercased, first match wins: matched against the whole id, as 'families' is, so a router's namespace ('openai/gpt-6.1-sol'), a Bedrock profile ('us.anthropic.claude-sonnet-5-5') and a Vertex path all find their model. The input limit where the provider names one apart from its output (OpenAI's 'Maximum input tokens'), else its context window. Read by contextWindowFor/context_window_for (shared/context-window.ts, context_window.py) only where the provider's own listing and the catalogue the server reads (models.dev) say nothing: the floor every engine shares, as Codex ships a models.json in its binary and Claude Code knows each Claude model's window by the Anthropic id inside any provider's id. 'family' names the family in 'families', or a Bedrock family in routes.bedrock-other.model_families, the entry answers for (a guard test holds every family to at least one). An entry 'verified': false was not read on the provider's own page today: code treats its model as unknown. Every window here was read on 2026-12-12.",
+    "_readme": "How many input tokens each model takes, by the model's id, lowercased, first match wins: matched against the whole id, as 'families' is, so a router's namespace ('openai/gpt-6.1-sol'), a Bedrock profile ('us.anthropic.claude-sonnet-5-5') and a Vertex path all find their model. The input limit where the provider names one apart from its output (OpenAI's 'Maximum input tokens'), else its context window. Read by contextWindowFor/context_window_for (shared/context-window.ts, context_window.py) only where the provider's own listing and the catalogue the server reads (models.dev) say nothing: the floor every engine shares, as Codex ships a models.json in its binary and Claude Code knows each Claude model's window by the Anthropic id inside any provider's id. 'family' names the family in 'families', or a Bedrock family in routes.bedrock-other.model_families, the entry answers for (a guard test holds every family to at least one). An entry 'verified': false was not read on the provider's own page today: code treats its model as unknown. Every window here was read on the date its source gives.",
     "models": [
       {
         "model": "(^|[./])openai\\.gpt-(6(\\.[0-9]+)?|5\\.[4-9])(-|$)",
@@ -42,10 +42,34 @@
         "source": "developers.openai.com/api/docs/models/gpt-5.3-codex: '400,000 context window', 'Maximum input tokens: 272,000'; gpt-5.2: '400,000 context window', '128,000 max output tokens' (read 2026-12-12)"
       },
       {
-        "model": "(^|[./:])gpt-4\\.1(-[0-9]{4}-[0-9]{2}-[0-9]{2})?$",
+        "model": "(^|[./:])gpt-4\\.1(-mini|-nano)?(-[0-9]{4}-[0-9]{2}-[0-9]{2})?$",
         "tokens": 1047576,
         "family": "gpt",
-        "source": "developers.openai.com/api/docs/models/gpt-4.1: '1,047,576 context window', deprecated (read 2026-12-12)"
+        "source": "developers.openai.com/api/docs/models/gpt-4.1: '1,047,576 context window', deprecated (read 2026-12-12); /gpt-4.1-mini and /gpt-4.1-nano: '1,047,576 context window', deprecated and shut down (read 2026-12-23)"
+      },
+      {
+        "model": "(^|[./:])gpt-4o(-mini)?(-[0-9]{4}-[0-9]{2}-[0-9]{2})?$",
+        "tokens": 128000,
+        "family": "gpt",
+        "source": "developers.openai.com/api/docs/models/gpt-4o: '128,000 context window', snapshots gpt-4o-2024-11-20, -08-06, -05-13; /gpt-4o-mini: '128,000 context window', snapshot gpt-4o-mini-2024-07-18 (read 2026-12-23)"
+      },
+      {
+        "model": "(^|[./:])gpt-4-turbo(-[0-9]{4}-[0-9]{2}-[0-9]{2})?$",
+        "tokens": 128000,
+        "family": "gpt",
+        "source": "developers.openai.com/api/docs/models/gpt-4-turbo: '128,000 context window', snapshot gpt-4-turbo-2024-04-09, shut down (read 2026-12-23). FOUND ON OPENBOT CLOUD, 23 Dec 2026: a person's 'nika/GPT-4-turbo' at an OpenAI-compatible address was counted in Codex's 272,000 fallback window, so a long conversation was refused before it was compacted"
+      },
+      {
+        "model": "(^|[./:])gpt-4(-0613|-0314)?$",
+        "tokens": 8192,
+        "family": "gpt",
+        "source": "developers.openai.com/api/docs/models/gpt-4: '8,192 context window', snapshots gpt-4-0613 and gpt-4-0314, shut down (read 2026-12-23)"
+      },
+      {
+        "model": "(^|[./:])gpt-3\\.5-turbo(-0125|-1106)?$",
+        "tokens": 16385,
+        "family": "gpt",
+        "source": "developers.openai.com/api/docs/models/gpt-3.5-turbo: '16,385 context window', snapshots gpt-3.5-turbo-0125 and -1106, shut down (read 2026-12-23)"
       },
       {
         "model": "(^|[./:])o[34](-|$)",
@@ -90,11 +114,17 @@
         "source": "aistudio.google.com/docs/models/gemini-3.8-flash, /gemini-3.5-flash-lite and /gemini-3.1-pro-preview: input token limit 1,048,576 (read 2026-12-12)"
       },
       {
+        "model": "(^|[./:])gemini-3\\.6-flash(-[0-9]{3})?$",
+        "tokens": 1048576,
+        "family": "gemini",
+        "source": "aistudio.google.com/docs/models/gemini-3.6-flash: input token limit 1,048,576 (read 2026-12-22)"
+      },
+      {
         "model": "(^|[./:])gemini-3(\\.[0-9])?-(flash|flash-lite|flash-preview)(-[0-9]{3})?$",
         "tokens": 1048576,
         "family": "gemini",
         "verified": false,
-        "source": "models.dev/api.json: 1,048,576 for gemini-3.7-flash, 3.6-flash, 3.5-flash, 3.1-flash-lite and 3-flash-preview; Google's models page lists them without a limit (aistudio.google.com/docs/models, read 2026-12-12)"
+        "source": "models.dev/api.json: 1,048,576 for gemini-3.7-flash, 3.5-flash, 3.1-flash-lite and 3-flash-preview; Google's models page lists them without a limit (aistudio.google.com/docs/models, read 2026-12-12)"
       },
       {
         "model": "(^|[./])xai\\.grok-4\\.7(-|$)",

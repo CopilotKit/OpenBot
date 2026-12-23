@@ -440,4 +440,4 @@ def test_every_family_has_a_verified_window():
             assert row["family"] in verified, row["id"]
     for family in MODEL_CALL_ROUTES["bedrock-other"]["model_families"]:
         assert family["family"] in named, family["family"]
-    assert table_window("google/gemini-3.6-flash") is None, "an entry not verified is unknown"
+    assert table_window("google/gemini-3.7-flash") is None, "an entry not verified is unknown"

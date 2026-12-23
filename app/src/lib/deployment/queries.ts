@@ -104,6 +104,12 @@ export type DeploymentCapabilities = {
    */
   eventWakeUps?: boolean;
   /**
+   * Whether something a Bot found opens on a page of its own, where the person's first reply starts
+   * its conversation (workOnCheckInItem's `reply`). Absent from a server older than it, and false
+   * where Work on it makes tasks: an item then opens where it did before.
+   */
+  itemConversations?: boolean;
+  /**
    * Whether the audit trail's list and export take `search`, so the Activity page's search box asks
    * the server over the whole trail and Export CSV holds what the table shows. Absent from a server
    * older than it, which ignores `search`: there the box narrows only the rows already loaded.
@@ -792,6 +798,7 @@ export function deploymentCapabilitiesQueryOptions() {
         hostTokenApps: body.hostTokenApps === true,
         midTurnMessages: body.midTurnMessages === true,
         eventWakeUps: body.eventWakeUps === true,
+        itemConversations: body.itemConversations === true,
         auditSearch: body.auditSearch === true,
         auditFacets: body.auditFacets === true,
         tokenUsage: body.tokenUsage === true,
@@ -999,6 +1006,15 @@ export function useMidTurnMessages(): boolean {
 export function useEventWakeUps(): boolean {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   return capabilities.data?.eventWakeUps === true;
+}
+
+/**
+ * Whether something a Bot found opens on its own page here: true only once the server has said so,
+ * so an older server is never sent a reply it doesn't take.
+ */
+export function useItemConversations(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.itemConversations === true;
 }
 
 /** {@link offersMemory} for a route guard, which has the query client and no component. */

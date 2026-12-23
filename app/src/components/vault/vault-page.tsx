@@ -56,7 +56,7 @@ export function VaultPage() {
       )}
       {personal ? (
         <PageSection
-          description="Your apps and models use these keys, and a saved key can't be viewed again."
+          description="Your connectors and models use these keys, and a saved key can't be viewed again."
           title="Keys"
         >
           <CredentialsList />

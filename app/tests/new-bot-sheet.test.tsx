@@ -753,7 +753,7 @@ test("a person with no apps to give is asked nothing about apps", async () => {
   const { view } = await opened();
   await view.findByLabelText("Name");
   await settle();
-  expect(view.queryByText("Apps it can use")).toBeNull();
+  expect(view.queryByText("Connectors it can use")).toBeNull();
 });
 
 /** On the details step the sheet opens on, with a name typed. */
@@ -895,7 +895,7 @@ test("personal: the sheet lists every app that is turned on, with nothing to unt
     <NewBotSheet open onClose={() => {}} onCreated={() => {}} />,
     "personal",
   );
-  const list = await view.findByRole("list", { name: "Apps it can use" });
+  const list = await view.findByRole("list", { name: "Connectors it can use" });
   expect(
     Array.from(list.querySelectorAll("li")).map((item) => item.textContent),
   ).toEqual([
@@ -905,13 +905,15 @@ test("personal: the sheet lists every app that is turned on, with nothing to unt
     "Routinese.g. “every weekday at 9, send me…”Open Routines",
   ]);
   expect(
+    view.getByText(
+      "Enabled connectors are available to every Bot. Manage them in Connectors in the sidebar.",
+    ),
+  ).toBeTruthy();
+  expect(
     within(list)
       .getByRole("link", { name: "Open Routines" })
       .getAttribute("href"),
   ).toBe("/routines");
-  expect(
-    view.getByText("Every Bot can use every app you connect in Apps."),
-  ).toBeTruthy();
   expect(view.queryAllByRole("checkbox")).toHaveLength(0);
 });
 
@@ -1236,7 +1238,7 @@ test("a Bot started from the Business Intelligence template is made with its nam
     view.getByText("From the Business Intelligence template"),
   ).toBeTruthy();
   expect(view.getByTestId("new-bot-template").textContent).toContain(
-    "Give it the app that holds your data. It comes with the skill /explain-figure.",
+    "Give it the connector that holds your data. It comes with the skill /explain-figure.",
   );
   // Their data app is on the form, ticked, as for any new Bot.
   expect(

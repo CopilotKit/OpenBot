@@ -448,7 +448,7 @@ test("OpenBot for Business lists where it runs first, governance and the audit t
       [
         "Top-to-bottom enterprise governance",
         "A full audit trail, with export",
-        "Controls over models, apps and networks",
+        "Controls over models, connectors and networks",
         "Rules every Bot follows",
         "Policies in plain English, tested on past activity",
       ],
@@ -532,7 +532,7 @@ test("before the move, the apps that must be reconnected are listed by name, abo
     "1 routine",
     "64 files",
   ]);
-  const apps = view.getByRole("list", { name: "Apps to reconnect" });
+  const apps = view.getByRole("list", { name: "Accounts to reconnect" });
   expect([...apps.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
     "Gmail, sam@example.comUsed by Inbox helper",
     "Slack",
@@ -542,7 +542,7 @@ test("before the move, the apps that must be reconnected are listed by name, abo
     view.getByText("Sign-ins can't move, so you'll sign in to each one again."),
   ).toBeTruthy();
   // An older shell names no apps that move connected: none is said.
-  expect(view.queryByText("These apps come across connected")).toBe(null);
+  expect(view.queryByText("These connectors stay connected")).toBe(null);
   const move = view.getByRole("button", { name: "Move to OpenBot Cloud" });
   // The notice comes before the button a person presses.
   expect(
@@ -582,20 +582,20 @@ test("before the move, the apps that come across connected are said apart from t
   answers.move_preview = { ...PREVIEW, carried: [FIREFLIES, POSTHOG] };
   const view = await launch();
   const carried = await view.findByRole("list", {
-    name: "Apps that move connected",
+    name: "Connectors that stay connected",
   });
   expect(
     [...carried.querySelectorAll("li")].map((li) => li.textContent),
   ).toEqual(["FirefliesUsed by Standup", "PostHog"]);
   expect(
-    view.getByRole("heading", { name: "These apps come across connected" }),
+    view.getByRole("heading", { name: "These connectors stay connected" }),
   ).toBeTruthy();
   expect(
     view.getByText(
       "Their keys are sealed so only your OpenBot Cloud account can read them.",
     ),
   ).toBeTruthy();
-  const reconnect = view.getByRole("list", { name: "Apps to reconnect" });
+  const reconnect = view.getByRole("list", { name: "Accounts to reconnect" });
   expect(
     [...reconnect.querySelectorAll("li")].map(
       (li) => li.querySelector(".move-app-name")?.textContent,
@@ -603,7 +603,7 @@ test("before the move, the apps that come across connected are said apart from t
   ).toEqual(["Gmail, sam@example.com", "Slack", "Google Drive"]);
   expect(
     view.getByRole("heading", {
-      name: "You'll reconnect these apps in OpenBot Cloud",
+      name: "You'll reconnect these accounts in OpenBot Cloud",
     }),
   ).toBeTruthy();
   // What the person acts on first: the apps to sign in to again, then the AI key, then the apps
@@ -647,20 +647,20 @@ test("a finished move says which apps came across connected, and one it couldn't
   );
   await view.findByRole("heading", { name: "You're on OpenBot Cloud" });
   const carried = view.getByRole("list", {
-    name: "Apps that came across connected",
+    name: "Connectors that stayed connected",
   });
   expect(
     [...carried.querySelectorAll("li")].map((li) => li.textContent),
   ).toEqual(["FirefliesUsed by Standup"]);
   expect(
-    view.getByRole("heading", { name: "These apps came across connected" }),
+    view.getByRole("heading", { name: "These connectors stayed connected" }),
   ).toBeTruthy();
   expect(
     view.getByText("Your Bots can use them in OpenBot Cloud as before."),
   ).toBeTruthy();
   // Nothing to press on an app that came across connected.
   expect(carried.querySelectorAll("button")).toHaveLength(0);
-  const reconnect = view.getByRole("list", { name: "Apps to reconnect" });
+  const reconnect = view.getByRole("list", { name: "Accounts to reconnect" });
   const wiki = [...reconnect.querySelectorAll("li")].find((li) =>
     li.textContent?.startsWith("Team wiki"),
   );
@@ -684,7 +684,7 @@ test("a finished move says which apps came across connected, and one it couldn't
       .getAllByRole("button", { name: /^Reconnect / })
       .map((button) => button.getAttribute("aria-label")),
   ).toEqual([
-    "Reconnect Gmail",
+    "Reconnect Gmail, sam@example.com",
     "Reconnect Slack",
     "Reconnect Google Drive",
     "Reconnect Team wiki",
@@ -806,7 +806,7 @@ test("the move shows each stage, and Cancel while signing in goes back with noth
   expect(view.queryByRole("button", { name: "Cancel" })).toBe(null);
 });
 
-test("a finished move says what it removed and one Reconnect per app, each opening that app in OpenBot Cloud's connections", async () => {
+test("a finished move names each account in its Reconnect action and opens its existing Cloud address", async () => {
   const view = await atConfirm();
   answers.move_to_cloud = { ...MOVED, connectAi: false };
   await userEvent.click(
@@ -820,7 +820,7 @@ test("a finished move says what it removed and one Reconnect per app, each openi
   expect(view.getByText(MOVED.notes[0] as string)).toBeTruthy();
   const reconnect = view.getAllByRole("button", { name: /^Reconnect / });
   expect(reconnect.map((button) => button.getAttribute("aria-label"))).toEqual([
-    "Reconnect Gmail",
+    "Reconnect Gmail, sam@example.com",
     "Reconnect Slack",
     "Reconnect Google Drive",
   ]);
@@ -935,12 +935,14 @@ test("a finished move that still needs the person's AI leads with Connect your A
   await view.findByRole("heading", { name: "You're on OpenBot Cloud" });
   expect(view.getByText("18.4 GB of OpenBot files removed")).toBeTruthy();
   const first = view.getByRole("heading", { name: "Connect your AI first" });
-  const then = view.getByRole("heading", { name: "Then reconnect your apps" });
+  const then = view.getByRole("heading", {
+    name: "Then reconnect your accounts",
+  });
   expect(
     first.compareDocumentPosition(then) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   // The apps are still named, as what comes next, with nothing on them to press.
-  const apps = view.getByRole("list", { name: "Apps to reconnect" });
+  const apps = view.getByRole("list", { name: "Accounts to reconnect" });
   expect([...apps.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
     "Gmail, sam@example.comUsed by Inbox helper",
     "Slack",

@@ -285,7 +285,7 @@ describe.skipIf(!asked)("add_custom_mcp's cards", () => {
             }
 
             const approval = cards["approval-add"];
-            expect(approval?.title).toBe("Add Sandbar as an app");
+            expect(approval?.title).toBe("Add Sandbar as a connector");
             expect(approval?.app).toBe("Sandbar");
             expect(approval?.address).toBe("https://api.sandbar.com/mcp");
             expect(approval?.text).toContain("Can't use it");
@@ -295,7 +295,7 @@ describe.skipIf(!asked)("add_custom_mcp's cards", () => {
 
             expect(cards.running).toMatchObject({
               state: "running",
-              title: "Add custom MCP",
+              title: "Add custom MCP connector",
               badge: "Adding",
               app: "Sandbar",
               live: null,
@@ -306,7 +306,10 @@ describe.skipIf(!asked)("add_custom_mcp's cards", () => {
               app: "Sandbar",
               address: "https://api.sandbar.com/mcp",
               live: "not_connected",
-              link: { text: "Open in Apps", href: "/connections/sandbar" },
+              link: {
+                text: "Open in Connectors",
+                href: "/connections/sandbar",
+              },
             });
             // Its one press, named "Connect Sandbar" to a screen reader.
             expect(cards["sign-in"]?.buttons).toEqual(["Connect"]);
