@@ -8244,14 +8244,33 @@ fn stop_for_uninstall(asked: uninstall::Asked) -> i32 {
         println!("OpenBot didn't finish stopping in time. Uninstalling anyway.");
         std::process::exit(1);
     });
-    let root = last_launched_root().unwrap_or_else(stack::default_root);
-    let failures = uninstall::stop_with(&mut ThisComputerAtUninstall, &root, asked, &mut |line| {
+    let failures = uninstall_as_built(native_provider_as_built(), asked, &mut |line| {
         println!("{line}")
     });
     for failure in &failures {
         println!("{failure} {}", uninstall::UNINSTALLING_ANYWAY);
     }
     i32::from(!failures.is_empty())
+}
+
+/// The native provider this build runs (`NativeHost::from_build`), `None` in a Regular build. The
+/// error is why a native package can't run here.
+fn native_provider_as_built() -> Result<Option<&'static str>, String> {
+    native_vnext::NativeHost::from_build()
+        .map(|host| host.map(|host| host.provider_name()))
+        .map_err(|problem| problem.detail.unwrap_or(problem.said))
+}
+
+/// What the uninstaller's stop does for the build it belongs to: `native` is
+/// `native_provider_as_built`. Every failed step's plain line is returned.
+fn uninstall_as_built(
+    native: Result<Option<&str>, String>,
+    asked: uninstall::Asked,
+    say: &mut dyn FnMut(&str),
+) -> Vec<String> {
+    let _ = native;
+    let root = last_launched_root().unwrap_or_else(stack::default_root);
+    uninstall::stop_with(&mut ThisComputerAtUninstall, &root, asked, say)
 }
 
 /// The app's identifier as built, the name of each folder Tauri keeps for it. Beside an installed
@@ -35044,5 +35063,112 @@ fn main() {
         );
         none_outlived(&bin, asked);
         let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[cfg(test)]
+mod uninstall_tests {
+    use super::*;
+
+    const PROVIDER: &str = "embedded-postgres";
+
+    /// A native installation's data, as Start leaves it: the record, the database, the Computer's
+    /// disk, the DPAPI secrets, the parts and the logs. Each path returned.
+    fn native_data(data: &Path, logs: &Path) -> Vec<PathBuf> {
+        let root = data.join(PROVIDER);
+        let files = vec![
+            root.join(uninstall::NATIVE_RECORD),
+            root.join("postgres").join("data").join("PG_VERSION"),
+            root.join("computer-vm").join("data.qcow2"),
+            root.join(".secrets").join("KEY_ENCRYPTION_KEY.dpapi"),
+            data.join("parts").join("runtime").join("manifest.json"),
+            logs.join(PROVIDER).join("desktop.log"),
+        ];
+        for file in &files {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, b"native").unwrap();
+        }
+        files
+    }
+
+    /// An older (Regular) OpenBot's installation folder: its record and its settings.
+    fn older_openbot(root: &Path) -> Vec<PathBuf> {
+        let files = vec![root.join(".openbot-deployment"), root.join(".env")];
+        std::fs::create_dir_all(root).unwrap();
+        for file in &files {
+            std::fs::write(file, b"older").unwrap();
+        }
+        files
+    }
+
+    fn present(files: &[PathBuf]) -> Vec<&PathBuf> {
+        files.iter().filter(|file| file.exists()).collect()
+    }
+
+    /**
+    Dave's review of #4300: the Windows uninstaller's stop had no native case. On a PC with a native
+    Self-Contained OpenBot and an older OpenBot's folder, "Delete the application data" removed the
+    older one's folder (`~\OpenBot`) and left native's data. Run on a throwaway Windows box only: it
+    writes and removes the real `%LOCALAPPDATA%\OpenBot\Self-Contained` and `%USERPROFILE%\OpenBot`.
+    `OPENBOT_TEST_THROWAWAY_BOX=1` and `--ignored` run it.
+    */
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "writes the real native and Regular folders: a throwaway Windows box only"]
+    fn a_native_uninstall_with_the_data_removes_natives_data_and_nothing_else() {
+        assert_eq!(
+            std::env::var("OPENBOT_TEST_THROWAWAY_BOX").as_deref(),
+            Ok("1"),
+            "a throwaway box only"
+        );
+        let layout = openbot_desktop_lib::native_dirs::current().unwrap();
+        let native = native_data(&layout.data.path(), &layout.logs);
+        let older = older_openbot(&stack::default_root());
+        let mut said = Vec::new();
+
+        // Without "Delete the application data": nothing goes.
+        let kept = uninstall_as_built(
+            Ok(Some(PROVIDER)),
+            uninstall::Asked { delete_data: false },
+            &mut |line| said.push(line.to_owned()),
+        );
+        println!("KEEP: failures={kept:?} said={said:?}");
+        println!(
+            "KEEP: native present {}/{}",
+            present(&native).len(),
+            native.len()
+        );
+        println!(
+            "KEEP: older present {}/{}",
+            present(&older).len(),
+            older.len()
+        );
+        assert_eq!(present(&native).len(), native.len(), "native's data stays");
+        assert_eq!(
+            present(&older).len(),
+            older.len(),
+            "the older OpenBot stays"
+        );
+
+        said.clear();
+        let deleted = uninstall_as_built(
+            Ok(Some(PROVIDER)),
+            uninstall::Asked { delete_data: true },
+            &mut |line| said.push(line.to_owned()),
+        );
+        println!("DELETE: failures={deleted:?} said={said:?}");
+        println!("DELETE: native present {:?}", present(&native));
+        println!("DELETE: older present {:?}", present(&older));
+        assert_eq!(
+            present(&older).len(),
+            older.len(),
+            "the older OpenBot's data was removed"
+        );
+        assert_eq!(
+            present(&native),
+            Vec::<&PathBuf>::new(),
+            "native's data stayed"
+        );
+        assert!(deleted.is_empty(), "{deleted:?}");
     }
 }
