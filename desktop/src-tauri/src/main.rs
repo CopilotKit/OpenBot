@@ -3583,8 +3583,15 @@ fn hold_below_security_floor<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         if !desktop_connected::is_connected(&app) {
             let shell = app.state::<Shell>();
             let local = shell.local_install();
-            // Its stop is said in its own folder: Regular's, or native's own.
-            let root = local.root().filter(|_| local.installed());
+            // Its stop is said in its own folder: Regular's, or native's own. Native stops what
+            // this app runs whatever its record says: one it can't read, or that is gone, still
+            // leaves the services running. Its folder only names the stop in the log.
+            let root = match &local {
+                local_openbot::LocalInstall::Regular(_) => {
+                    local.root().filter(|_| local.installed())
+                }
+                _ => Some(local.root().unwrap_or_else(stack::default_root)),
+            };
             if let Some(root) = root {
                 local.hold_left_running(&app, &root);
                 let asked = std::time::Instant::now();
@@ -9560,8 +9567,8 @@ enum Showing {
 }
 
 /// How the window shows the OpenBot here: through the front of the one this app runs, else from
-/// the installation's ports. Waits for a Start that holds the native backend, so never on the
-/// event-loop thread.
+/// the installation's ports. Never waits for a Start that holds the native backend
+/// (`Shell::local`).
 fn showing<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<Showing, Problem> {
     #[cfg(any(
         all(target_os = "macos", target_arch = "aarch64"),
@@ -12167,7 +12174,13 @@ fn show_status_in_app<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
             // (`owned_app_entry`).
             owned_app_entry(&shell, &root, &address, &url)
         }
-        Err(_) => return false,
+        Err(problem) => {
+            log::info!(
+                "[status] no OpenBot page to show this computer's settings in, so the Status window opens: {}",
+                logging::Failure::described(&problem)
+            );
+            return false;
+        }
     };
     if window.navigate(load).is_err() {
         return false;
@@ -16740,12 +16753,18 @@ fn settle_change_ai_connection(shell: &Shell, stopped: bool, change_ai_connectio
 pub(crate) fn ai_connection_now<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> openbot_desktop_lib::ai_connection::AiConnection {
-    let shell = app.state::<Shell>();
-    let root = shell.local().root().map_or_else(
-        || cleanup_root(&shell, &stack::default_root()),
-        Path::to_path_buf,
-    );
-    openbot_desktop_lib::ai_connection::read(&root)
+    openbot_desktop_lib::ai_connection::read(&kept_root(&app.state::<Shell>()))
+}
+
+/// The installation this computer's AI connection is kept in: the running one, or the one this
+/// build keeps here (`LocalInstall::root`), native's own when native isn't running.
+fn kept_root(shell: &Shell) -> PathBuf {
+    shell
+        .local()
+        .root()
+        .map(Path::to_path_buf)
+        .or_else(|| shell.local_install().root())
+        .unwrap_or_else(|| cleanup_root(shell, &stack::default_root()))
 }
 
 /*
@@ -16774,11 +16793,7 @@ fn running_here(shell: &Shell) -> Result<local_openbot::LocalOpenBot, String> {
 /// The installation a sign-in keeps what it gets in: the running one, or the one selected.
 fn sign_in_root<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf, String> {
     desktop_connected::nothing_here(app)?;
-    let shell = app.state::<Shell>();
-    Ok(shell.local().root().map_or_else(
-        || cleanup_root(&shell, &stack::default_root()),
-        Path::to_path_buf,
-    ))
+    Ok(kept_root(&app.state::<Shell>()))
 }
 
 /**
@@ -16829,12 +16844,10 @@ pub(crate) async fn finish_plan_sign_in_now(
     match plan {
         Plan::Claude => {
             let token = finish_claude_sign_in(code).await?;
-            tauri::async_runtime::spawn_blocking(move || {
-                openbot_desktop_lib::ai_connection::signed_in_to_claude(&root, &token)
-            })
-            .await
-            .map_err(|error| error.to_string())?
-            .map_err(|problem| problem.said)
+            tauri::async_runtime::spawn_blocking(move || keep_claude_sign_in(&app, &root, &token))
+                .await
+                .map_err(|error| error.to_string())?
+                .map_err(|problem| problem.said)
         }
         Plan::ChatGpt => {
             let store = finish_chatgpt_sign_in(app).await?;
@@ -16849,6 +16862,20 @@ pub(crate) async fn finish_plan_sign_in_now(
             .map_err(|_| "OpenBot couldn't save the ChatGPT sign-in. Try again.".to_string())
         }
     }
+}
+
+/// A Claude plan's sign-in, kept at `root`; where the connection already is the plan, the OpenBot
+/// running there takes it now (`LocalOpenBot::take_claude_sign_in`).
+fn keep_claude_sign_in<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    root: &Path,
+    token: &str,
+) -> Result<(), Problem> {
+    if openbot_desktop_lib::ai_connection::signed_in_to_claude(root, token)? {
+        let shell = app.state::<Shell>();
+        shell.local().take_claude_sign_in(&shell, root)?;
+    }
+    Ok(())
 }
 
 /// Stop a plan's sign-in the person has left.
