@@ -67,24 +67,75 @@ pub(super) async fn native_evaluation_license<R: tauri::Runtime>(
         let (root, verifier) = prepared_license(&window)?.ok_or_else(|| {
             Problem::refusal("Prepare the native installation before getting a license.")
         })?;
-        // Renew any held evaluation licence, whatever is left of it: Ops renews one it issued
-        // even after it has expired.
-        let previous = verifier
-            .held_evaluation(&root, None)?
-            .map(|(held, _)| held.token);
-        match obtain_evaluation_license(
-            &root,
-            &verifier,
-            previous.as_ref(),
-            accepted.as_ref(),
-            &attempt,
-        )? {
+        match account_step_licence(&root, &verifier, accepted.as_ref(), &attempt)? {
             Obtained::Imported(status) => Ok(status),
             Obtained::Blocked(reason) => Err(blocked_problem(&reason)),
+            // Never for the account step's write (`Keep::Always`).
+            Obtained::Superseded => Err(could_not_get()),
         }
     })
     .await
     .map_err(|_| could_not_check())?
+}
+
+/**
+The account step's licence write (`native_evaluation_license`). The person is here because they
+asked for it, so it goes first: a renewal Start began beside itself is cancelled (its CLI call holds
+the one CLI slot, up to the CLI's 10-minute renewal limit when CopilotKit can't be reached), and what
+this writes is kept whatever was written meanwhile.
+*/
+pub(super) fn account_step_licence(
+    root: &Path,
+    verifier: &Verifier,
+    accepted: Option<&local_eval::EulaVersion>,
+    attempt: &str,
+) -> Result<Obtained, Problem> {
+    supersede_background_renewal();
+    // Renew any held evaluation licence, whatever is left of it: Ops renews one it issued
+    // even after it has expired.
+    let previous = verifier
+        .held_evaluation(root, None)?
+        .map(|(held, _)| held.token);
+    obtain_evaluation_license(
+        root,
+        verifier,
+        previous.as_ref(),
+        accepted,
+        attempt,
+        Keep::Always,
+    )
+}
+
+/// The attempt of the renewal running beside Start, while it runs.
+static BACKGROUND_RENEWAL: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// A new attempt for the renewal beside Start, which the account step can cancel.
+pub(super) fn begin_background_renewal() -> String {
+    let attempt = format!("native-start-licence-renewal-{}", uuid::Uuid::new_v4());
+    *BACKGROUND_RENEWAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(attempt.clone());
+    attempt
+}
+
+pub(super) fn end_background_renewal(attempt: &str) {
+    let mut running = BACKGROUND_RENEWAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if running.as_deref() == Some(attempt) {
+        *running = None;
+    }
+}
+
+fn supersede_background_renewal() {
+    let running = BACKGROUND_RENEWAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    if let Some(attempt) = running {
+        log::info!("[licence] the account step supersedes the renewal running beside Start");
+        local_eval::cancel(&attempt);
+    }
 }
 
 /// What asking the CLI for an evaluation licence came to.
@@ -92,12 +143,43 @@ pub(super) enum Obtained {
     Imported(Status),
     /// The CLI requested nothing: the reason it gave.
     Blocked(String),
+    /// Another write replaced the licence while this one was being renewed: its result was
+    /// discarded, and the store keeps the newer one.
+    Superseded,
+}
+
+/// Whether what the CLI wrote is imported when the store no longer holds the licence it renewed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Keep {
+    /// The account step's, and the scv1 move's carry: always.
+    Always,
+    /// A renewal of the held licence: only while the store still holds it.
+    IfStillHeld,
+}
+
+static LICENCE_STORE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/**
+The native licence store, held only for a read-compare-write of it, never across a CLI or network
+call: the import after the CLI wrote a licence (`obtain_evaluation_license`) and the scv1 move's
+carry (`carry_scv1_licence`). A renewal (`Keep::IfStillHeld`) discards its result when the store no
+longer holds the licence it renewed: the account step wrote a newer one while it was in flight.
+*/
+struct LicenceStore(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
+
+fn hold_licence_store() -> LicenceStore {
+    LicenceStore(
+        LICENCE_STORE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    )
 }
 
 /**
 Ask the bundled CLI for an evaluation licence (`local native-license`), renewing `previous` when
-given, and import what it wrote. The licence passes through a private folder in the installation
-only for the CLI's write, and both files are removed whatever happens.
+given, and import what it wrote, as `keep` says. The licence passes through a private folder of this
+call's own in the installation only for the CLI's write, removed whatever happens: two writes at once
+never share files.
 */
 pub(super) fn obtain_evaluation_license(
     root: &Path,
@@ -105,16 +187,19 @@ pub(super) fn obtain_evaluation_license(
     previous: Option<&Zeroizing<String>>,
     accepted: Option<&local_eval::EulaVersion>,
     attempt: &str,
+    keep: Keep,
 ) -> Result<Obtained, Problem> {
-    let exchange = root.join(".evaluation-license");
-    native_lifecycle::create_private(&exchange, true)?;
+    let parent = root.join(".evaluation-license");
+    native_lifecycle::create_private(&parent, true)?;
+    let exchange = parent.join(uuid::Uuid::new_v4().simple().to_string());
+    native_lifecycle::create_private(&exchange, false)?;
     let license_file = exchange.join("license");
     let previous_file = exchange.join("previous");
     let clear = || {
         let _ = std::fs::remove_file(&license_file);
         let _ = std::fs::remove_file(&previous_file);
+        let _ = std::fs::remove_dir(&exchange);
     };
-    clear();
     let result = (|| {
         if let Some(previous) = previous {
             let mut file = native_lifecycle::private_record(&previous_file)?;
@@ -140,6 +225,19 @@ pub(super) fn obtain_evaluation_license(
                 let token = Zeroizing::new(
                     std::fs::read_to_string(&license_file).map_err(|_| could_not_get())?,
                 );
+                let _store = hold_licence_store();
+                if keep == Keep::IfStillHeld
+                    && openbot_desktop_lib::native_operator_license::held_token(root)?
+                        .as_ref()
+                        .map(|held| held.as_str())
+                        != previous.map(|previous| previous.as_str())
+                {
+                    log::info!(
+                        "[licence] the licence was replaced while this renewal ran; its result \
+                         is discarded"
+                    );
+                    return Ok(Obtained::Superseded);
+                }
                 let status = verifier.import(root, token, None)?;
                 log::info!(
                     "[licence] native evaluation licence {}",
@@ -180,6 +278,8 @@ pub(super) fn carry_scv1_licence(
         #[serde(default)]
         state: Option<String>,
     }
+    // The read-compare-write of the store; released before any renewal from CopilotKit.
+    let store = hold_licence_store();
     // Only where scv2 has none: a licence it already holds stays.
     match verifier.status(root, None) {
         Ok(Status::Valid { .. }) => {
@@ -214,7 +314,9 @@ pub(super) fn carry_scv1_licence(
         },
     };
     let token = Zeroizing::new(token.trim().to_owned());
-    match verifier.import(root, token.clone(), None) {
+    let imported = verifier.import(root, token.clone(), None);
+    drop(store);
+    match imported {
         Ok(status) => {
             log::info!("[scv1 move] the licence from the previous OpenBot carried over");
             Ok(Some(status))
@@ -224,8 +326,16 @@ pub(super) fn carry_scv1_licence(
                 "[scv1 move] the previous OpenBot's licence didn't import ({}); renewing it",
                 refused.said
             );
-            match obtain_evaluation_license(root, verifier, Some(&token), None, "scv1-move") {
+            match obtain_evaluation_license(
+                root,
+                verifier,
+                Some(&token),
+                None,
+                "scv1-move",
+                Keep::Always,
+            ) {
                 Ok(Obtained::Imported(status)) => Ok(Some(status)),
+                Ok(Obtained::Superseded) => Ok(None),
                 Ok(Obtained::Blocked(reason)) => {
                     log::warn!(
                         "[scv1 move] CopilotKit didn't renew the previous OpenBot's licence \

@@ -103,6 +103,8 @@ mod native_parts_bin_tests;
 #[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
 mod native_preflight_tests;
 #[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
+mod native_relaunch_licence_tests;
+#[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
 mod scv1_licence_tests;
 #[cfg(all(
     test,
@@ -13537,19 +13539,42 @@ fn already_configured<R: tauri::Runtime>(
     root: String,
 ) -> Result<AlreadyConfigured, Problem> {
     let setup_root = stack::root_from(&root);
-    let preflight = native_preflight(&app, Some(&setup_root))?;
+    let host = native_host(&app)?;
+    // A record that fails its checks reads as not configured: setup runs, and the window still
+    // gets the saved values. Elsewhere such a record "is still an installation here"
+    // (`LocalInstall::installed`), so nothing here removes or replaces it. The preflight reads the
+    // same record (`NativeHost::root`), so it is not asked then: it would fail the same way.
+    let installation = match host {
+        Some(host) => match native_lifecycle::installation_id(&setup_root, host, None) {
+            Ok(installation) => Some(installation),
+            Err(problem) => {
+                log::warn!(
+                    "[setup] the native installation record failed its checks; setup runs: {}",
+                    problem.detail.as_deref().unwrap_or(&problem.said)
+                );
+                None
+            }
+        },
+        None => Some(None),
+    };
+    let preflight = match installation {
+        Some(_) => native_preflight(&app, Some(&setup_root))?,
+        None => None,
+    };
     let mut configured = already_configured_for_root(root);
-    if let Some(host) = native_host(&app)? {
-        let installation = native_lifecycle::installation_id(&setup_root, host, None)?;
-        native_resume(&mut configured, installation);
-    }
-    if cfg!(all(target_os = "macos", target_arch = "aarch64")) && preflight.is_some() {
-        if let Some(host) =
-            native_host(&app)?.filter(|host| host.provider_name() == "embedded-postgres")
+    if let (Some(host), Some(installation)) = (host, installation) {
+        if cfg!(all(target_os = "macos", target_arch = "aarch64"))
+            && preflight.is_some()
+            && host.provider_name() == "embedded-postgres"
         {
-            configured.native_mac_fresh_setup =
-                (!native_lifecycle::prepared_at(&setup_root, host, None)?).then_some(true);
+            configured.native_mac_fresh_setup = installation.is_none().then_some(true);
         }
+        native_resume(&mut configured, installation, || {
+            match native_operator_license_commands::license_verifier(host, Some(&setup_root))? {
+                Some((root, verifier)) => verifier.status(&root, None),
+                None => Ok(openbot_desktop_lib::native_operator_license::Status::Missing),
+            }
+        });
     }
     configured.auto_start = !app
         .state::<Shell>()
@@ -13575,13 +13600,44 @@ other, such as an endpoint whose native Start ran before Start kept its address 
 installed with no saved choice: the window goes to its AI step, with what it still knows filled in,
 and never Starts on a connection it can't name (seen on Windows: "Enter a valid http:// or https://
 address for your model endpoint", after the AI step was skipped).
+
+Only while its licence (`licence`, read only when the rest would resume) is valid. One that has
+ended, is missing or can't be read leaves the relaunch to setup, whose account step sends it to
+CopilotKit sign-in, which renews it, as Regular's relaunch does. Seen in review: a relaunch resumed
+on an ended licence, Start refused it ("Open OpenBot setup to renew it"), and every relaunch skipped
+setup again, so the person never reached the sign-in that renews it.
 */
-fn native_resume(configured: &mut AlreadyConfigured, installation: Option<String>) {
+fn native_resume(
+    configured: &mut AlreadyConfigured,
+    installation: Option<String>,
+    licence: impl FnOnce() -> Result<openbot_desktop_lib::native_operator_license::Status, Problem>,
+) {
+    use openbot_desktop_lib::native_operator_license::Status;
     let Some(stack) = installation else {
         return;
     };
     if configured.saved.model.is_none() || configured.local_eval.is_some() {
         return;
+    }
+    match licence() {
+        Ok(Status::Valid { .. }) => {}
+        Ok(held) => {
+            log::info!(
+                "[setup] the native licence is {}; setup runs its account step",
+                match held {
+                    Status::Missing => "missing",
+                    _ => "ended",
+                }
+            );
+            return;
+        }
+        Err(problem) => {
+            log::warn!(
+                "[setup] the native licence could not be read; setup runs its account step: {}",
+                problem.detail.as_deref().unwrap_or(&problem.said)
+            );
+            return;
+        }
     }
     let launch = preparation::Launch {
         harness: Some(harness::HarnessChoice {

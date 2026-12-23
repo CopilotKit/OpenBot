@@ -91,12 +91,18 @@ export function NativeEvaluationAccount({
     }
   }, []);
 
+  /** Each check, numbered: only the latest one's answer or failure counts. */
+  const latestCheck = useRef(0);
+
   /** Read the held licence and open the step it calls for. */
   const check = useCallback(() => {
+    const thisCheck = ++latestCheck.current;
+    const current = () => alive.current && latestCheck.current === thisCheck;
     setSeen({ at: "checking" });
-    // A read that never answers offers Try again; a late answer still counts.
+    // A read that never answers offers Try again; a late answer still counts, until Try again
+    // starts another read. A read Try again replaced never changes the step, answer or failure.
     const timer = setTimeout(() => {
-      if (alive.current)
+      if (current())
         setSeen((now) =>
           now.at === "checking"
             ? {
@@ -111,14 +117,14 @@ export function NativeEvaluationAccount({
     readStatus().then(
       (status) => {
         clearTimeout(timer);
-        if (!alive.current) return;
+        if (!current()) return;
         if (status === null) setSeen({ at: "legacy" });
         else if (status === "valid") go();
         else setSeen({ at: "account" });
       },
       (error) => {
         clearTimeout(timer);
-        if (alive.current) setSeen({ at: "unread", problem: asProblem(error) });
+        if (current()) setSeen({ at: "unread", problem: asProblem(error) });
       },
     );
     return timer;
