@@ -468,6 +468,10 @@ struct SavedConfiguration {
     /// A ChatGPT sign-in an earlier version saved, which has to be done again
     /// (`env::chatgpt_sign_in_changed`). The window says so above the sign-in.
     chatgpt_sign_in_changed: bool,
+    /// The endpoint was saved with no key, as one that needs none is (`SavedIntent`: no
+    /// `CompatibleEndpointApiKey`). Read only here (`usable_saved_connection`), never sent.
+    #[serde(skip)]
+    keyless_endpoint: bool,
 }
 
 #[derive(Serialize)]
@@ -13678,7 +13682,13 @@ fn usable_saved_connection(configured: &AlreadyConfigured) -> bool {
     let saved = &configured.saved;
     match saved.model {
         None | Some(ModelIntent::GoogleOauth) => false,
-        Some(ModelIntent::CompatibleEndpoint) => named("OPENAI_BASE_URL") && named("BOT_MODEL"),
+        // Its key saved for the address it names (`modelApiKeys.compatible`, as `recordedModel`
+        // marks it saved), or none needed: an endpoint saved with no key starts with none.
+        Some(ModelIntent::CompatibleEndpoint) => {
+            named("OPENAI_BASE_URL")
+                && named("BOT_MODEL")
+                && (saved.model_api_keys.compatible == Some(true) || saved.keyless_endpoint)
+        }
         Some(ModelIntent::XaiOauth | ModelIntent::CloudflareOauth) => named("BOT_MODEL"),
         Some(ModelIntent::OpenAiApiKey) => saved.model_api_keys.openai == Some(true),
         Some(ModelIntent::AnthropicApiKey) => saved.model_api_keys.anthropic == Some(true),
@@ -13785,6 +13795,11 @@ fn already_configured_for_root(root: String) -> AlreadyConfigured {
             },
             model: intent.model,
             chatgpt_sign_in_changed: openbot_env::chatgpt_sign_in_changed(&root),
+            keyless_endpoint: intent.model
+                == Some(openbot_desktop_lib::saved_intent::ModelIntent::CompatibleEndpoint)
+                && !intent
+                    .categories
+                    .contains(&Category::CompatibleEndpointApiKey),
         },
         values,
     }
