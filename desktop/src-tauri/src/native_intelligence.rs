@@ -336,7 +336,7 @@ impl Intelligence {
         // The record keeps naming the runtime that last migrated this database until migrations
         // succeed on this one (below): a failed first Start on a new runtime leaves it unchanged.
         let id = installation_id(root, host, None)?.ok_or_else(|| {
-            Problem::refusal("Prepare the native installation before importing a license.")
+            Problem::refusal("Prepare the native installation before getting a license.")
         })?;
         let lock = hold_installation(root)?;
         let bun = spelled(&profile.verified_resource(BUN, true)?);

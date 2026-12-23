@@ -128,8 +128,8 @@ first screen and keeps its finished install.
 ### Native Self-Contained on Apple silicon
 
 A package built for the native profile runs the same window with these differences. The
-person-facing steps are in [Set up OpenBot Desktop with a deployment
-license](using-openbot.md#set-up-openbot-desktop-with-a-deployment-license).
+person-facing steps are in [Set up OpenBot Desktop with no container
+engine](using-openbot.md#set-up-openbot-desktop-with-no-container-engine).
 
 - **Welcome's disk figure.** What this computer needs says "10 GB of free disk space for setup"
   when the native side reports `nativeMacFreshSetup` in `already_configured`, and "20 GB of free
@@ -157,43 +157,13 @@ license](using-openbot.md#set-up-openbot-desktop-with-a-deployment-license).
   `.openbot-local-evaluation-identity.json` (installation id and organization, 0600) and passes it
   to the Platform as `APP_LOCAL_DEMO_IDENTITY_FILE` with `APP_LOCAL_DEMO_NATIVE_INSTALLATION`, which
   the Platform requires to run an evaluation license natively.
-- **Deployment license, the alternative.** **I have an operator-issued license** on the Account
-  step opens **Deployment license** (`desktop/src/NativeOperatorLicense.tsx`). While Install prepares, or after preparation fails,
-  the screen is **Getting OpenBot ready on this computer** and says "Preparing the local
-  installation…": the **Deployment license** heading and its instruction show only with the field.
-  Then it takes the **Operator-issued license** and **Import license**
-  (`native_operator_license_import`). **Continue** shows once the license is valid and goes to AI.
-  The choice is kept (local storage), so the Account step opens on this screen again; until a
-  license is valid the screen also shows **Sign in to CopilotKit instead**, which removes the kept
-  choice and returns to the evaluation sign-in. A failed preparation shows its problem with **Retry preparation**. A legacy build, whose shell
-  has no such command, keeps its Account step. The window shows nothing while the status read is
-  pending. If the shell does not answer within 10 seconds, or the read fails, the screen becomes
-  **Checking this installation** ("OpenBot could not check this installation yet."). It shows the
-  problem, such as "OpenBot did not hear back from the local installation.", with **Retry**. Retry
-  reads the status again, and a good answer clears the problem. The status is read again when
-  preparation changes. If that later read times out or fails after an earlier read answered, the
-  **Deployment license** screen stays and shows the problem with **Retry**. The import form shows
-  only after a read answered a status other than "preparing". While Install prepares, the shell
-  answers "preparing", so on a first install the screen shows only the problem and **Retry**, and
-  the form shows when a Retry gets an answer. An installation prepared earlier answers its license
-  status at once, so its form stays, and the person can import while Install still prepares. An
-  import makes every status read that started before the import answered out of date, whether the
-  import succeeds or fails. That read's answer, its failure and its 10-second wait never change the
-  screen after the import answers. A read that starts after the import answered counts as usual:
-  its answer updates the screen, and its failure or timeout shows with **Retry**. The one
-  exception is a verified license: a read that fails or times out never hides it, so the screen
-  keeps "Deployment license verified." and **Continue**, with no problem and no **Retry**. The
-  window logs that failure (`console.warn`). The answer "OpenBot could not verify the prepared
-  native installation." also shows **Retry**. A failed import always shows its problem, also beside
-  a verified license, and the form stays so the person can import again. If the import made a
-  status read out of date, the screen also shows **Retry** to read the status again. A read that
-  failed during the import keeps its problem, unless a later read answered before the import
-  failed, or the license is verified (then the failure is only logged, as above). A problem that a
-  read showed before the import also stays after a failed import, even when a read answered during
-  the import. **Retry** recovers: a good answer clears that problem. Otherwise a failed import
-  shows no **Retry**. The
-  import's problem stays until the next import: a good answer to **Retry** clears only what a
-  status read said. A failed preparation shows **Retry preparation** instead.
+- **No pasted license.** Regular has no way to paste a license, so native has none either: the
+  Account step is only the evaluation sign-in above. A legacy build, whose shell has no
+  `native_operator_license_status`, keeps its Account step. The window shows nothing while the
+  status read is pending. If the shell does not answer within 10 seconds, or the read fails, the
+  screen shows the problem, such as "OpenBot did not hear back from the local installation.",
+  with **Try again**, which reads the status again (and prepares again first when preparation
+  failed).
 - **Native Start and Finishing setup.** Continue on AI calls `start_stack` for the native root
   (`startNative` in `desktop/src/App.tsx`). Finishing setup says "Starting the local services…",
   then "OpenBot's local services are running." with **Open OpenBot** (`show_openbot`) and the

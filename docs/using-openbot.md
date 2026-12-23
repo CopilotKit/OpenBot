@@ -820,19 +820,18 @@ out, the bar waits until it's done.
 In OpenBot Desktop, when the app itself has an update, its own bar shows instead. Its **Update and
 restart** brings the new version of both.
 
-## Set up OpenBot Desktop with a deployment license
+## Set up OpenBot Desktop with no container engine
 
 Some OpenBot Desktop builds for Apple silicon Macs run OpenBot (Self-Contained) natively, with
 no container engine. They get their license the same way as other builds: you sign in to
 CopilotKit and accept the evaluation agreement, and OpenBot gets the free 30-day license for you.
-If your operator issued a license for the installation, you can use it instead. Setup goes like
-this:
+Setup goes like this:
 
 1. **Where OpenBot runs.** Choose **OpenBot (Self-Contained)**. Under **What this computer needs**,
    these builds ask for **10 GB of free disk space for setup** on a first setup. Other builds,
    Windows, and a Mac where this installation was already prepared ask for **20 GB of free disk
    space**. Press **Install**. The installer does not include the Computer image. OpenBot
-   downloads it at the first Start (step 5).
+   downloads it at the first Start (step 4).
 2. **Account.** OpenBot opens CopilotKit's sign-in in your browser. Approve it. If the evaluation
    agreement shows, read it and press **Accept**. OpenBot then gets the free 30-day license
    ("Getting your free license key…") and goes on to AI. If OpenBot is still getting
@@ -844,31 +843,11 @@ this:
    tries again a day later. If a license has ended and can't be renewed at Start, Start says why:
    check the internet connection, or open setup again to sign in or accept the agreement.
 
-   To use a license your operator issued, press **I have an operator-issued license** on this step
-   and go on as below. Until a license is verified there, the **Deployment license** screen offers
-   **Sign in to CopilotKit instead**, which forgets that choice and takes you back to signing in for
-   the free license.
-3. **Deployment license.** First the screen says **Getting OpenBot ready on this computer** and
-   "Preparing the local installation…" while OpenBot downloads what it needs. Then the
-   **Deployment license** screen shows. Paste the license your operator issued into **Operator-issued license** and press
-   **Import license**. Once it says "Deployment license verified.", press **Continue**. If the saved
-   license has expired, the screen says so: import a new one. If preparing fails, the screen says
-   why, with **Retry preparation**. The window stays blank while OpenBot checks the installation.
-   If the check gets no answer within 10 seconds, or fails, the screen says **Checking this
-   installation** and shows the problem, such as "OpenBot did not hear back from the local
-   installation.". Press **Retry** to check again. When the check works, the problem goes away.
-   OpenBot also checks again when preparing finishes. If that check gets no answer or fails, the
-   license screen stays and shows the problem with **Retry**. On a first install, press **Retry**:
-   when the check works, **Operator-issued license** shows and you can import the license. If this
-   computer was set up before, **Operator-issued license** already shows beside **Retry**, and you
-   can import the license at once. Once the screen says "Deployment license verified.", a check
-   that started before the import finished does not change it, and a check that fails or gets no
-   answer does not hide it: press **Continue**. If an import fails, the screen says why, also when
-   a license was verified before, and you can import again. If a check was running during the
-   import, **Retry** also shows, to check again. The reason the import failed stays on the screen
-   until you import again.
-4. **AI.** Choose an AI provider and give its key, as on any other setup.
-5. **Finishing setup.** OpenBot starts its local services ("Starting the local services…"). When it
+   The window stays blank while OpenBot checks the license this computer has. If the check gets no
+   answer within 10 seconds, or fails, the screen shows the problem, such as "OpenBot did not hear
+   back from the local installation.". Press **Try again** to check again.
+3. **AI.** Choose an AI provider and give its key, as on any other setup.
+4. **Finishing setup.** OpenBot starts its local services ("Starting the local services…"). When it
    says "OpenBot's local services are running.", press **Open OpenBot**. The usage-data choice is on
    this screen too. If starting fails, the screen says why, with **Retry**, or **Back** to change
    the AI provider.

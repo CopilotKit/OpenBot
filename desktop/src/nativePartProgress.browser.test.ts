@@ -429,18 +429,27 @@ describe.skipIf(!asked)("native part progress on the setup screens", () => {
             mode: "value",
             value: { status: "preparing" },
           });
-          localStorage.setItem("openbot.nativeLicense.operator", "1");
+          // Signed in with the agreement accepted: the licence step waits on preparation.
+          control?.setAnswer("sign_in_to_copilotkit", {
+            mode: "value",
+            value: { signedIn: true },
+          });
+          control?.setAnswer("local_eval_terms", {
+            mode: "value",
+            value: { status: "not-required" },
+          });
         });
         await page
           .getByRole("button", { name: "Install", exact: true })
           .click();
         await page
-          .getByRole("heading", {
-            name: "Getting OpenBot ready on this computer",
-          })
+          .getByRole("heading", { name: "Your OpenBot license" })
           .waitFor();
         await page
-          .getByText("Preparing the local installation…", { exact: true })
+          .getByText(
+            "You’re signed in. Getting OpenBot ready on this computer…",
+            { exact: true },
+          )
           .waitFor();
         expect(await bar(page)).toBeNull();
 

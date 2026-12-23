@@ -294,11 +294,9 @@ pub(super) fn enrollment_blocker(host: &NativeHost, selected: &Path) -> Problem 
         .and_then(|()| host.root(Some(selected)))
         .and_then(|root| prepared_at(&root, host, None));
     match prepared {
-        Ok(false) => {
-            Problem::refusal("Prepare the native installation before importing a license.")
-        }
+        Ok(false) => Problem::refusal("Prepare the native installation before getting a license."),
         Ok(true) => Problem::refusal(
-            "Import an operator-issued license before starting this native installation.",
+            "Sign in to CopilotKit for a license before starting this native installation.",
         ),
         Err(problem) => problem,
     }
