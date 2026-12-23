@@ -87,8 +87,8 @@ export const GATES: Record<GateId, Gate> = {
     setupRow: "always",
   },
   appDirectory: {
-    subject: "Connecting apps",
-    name: "connecting apps",
+    subject: "Connecting accounts",
+    name: "connecting accounts",
     plural: false,
     switch: null,
     setupRow: "always",

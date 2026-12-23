@@ -256,7 +256,8 @@ export function whatName(event: AuditEvent): string {
  * was nobody's approval (see {@link givenWithoutAsking}).
  */
 export function whatText(event: AuditEvent, storedNames = true): string {
-  if (!storedNames && givenWithoutAsking(event)) return "Let a Bot use an app";
+  if (!storedNames && givenWithoutAsking(event))
+    return "Let a Bot use a connector";
   const action = actionOf(event);
   if (action) return auditActionWords(action);
   const change =
@@ -872,10 +873,10 @@ function notConnectedLine(prompt: ConnectPrompt, storedNames: boolean): string {
       ? `The Bot needed more of ${prompt.title} to ${prompt.need.replace(/^to\s+/i, "").replace(/[\s.]+$/, "")}.`
       : `The Bot needed more of ${prompt.title} than it was given.`;
   if (prompt.reason === "reconnect")
-    return `${prompt.title} is no longer connected. Reconnect it in Apps.`;
+    return `${prompt.title} is no longer connected. Reconnect it in Connectors in the sidebar.`;
   if (prompt.reason === "shared")
     return `${prompt.title} uses a shared account nobody has connected yet. Ask an admin to connect it.`;
-  return `${prompt.title} isn't connected. Connect it in Apps.`;
+  return `${prompt.title} isn't connected. Connect it in Connectors in the sidebar.`;
 }
 
 /**
@@ -907,6 +908,16 @@ function approvalText(event: AuditEvent): string | undefined {
     return typeof behaviour === "string"
       ? GATE_DECISIONS[behaviour]
       : undefined;
+  }
+  // Skip approvals turned on or off, by whom and where: what a row it let through is read beside.
+  if (event.eventType === "approval.settings_changed") {
+    const changed = payload.changed as { skipApprovals?: unknown } | undefined;
+    const skip = changed?.skipApprovals;
+    const where =
+      payload.layer === "bot" ? "for this Bot" : "for one conversation";
+    if (skip === true) return `Turned on Skip approvals ${where}`;
+    if (skip === false) return `Turned off Skip approvals ${where}`;
+    if (skip === null) return "Follows the Bot's Skip approvals again";
   }
   // An admin's guidance for auto-review, saved or taken away. Nothing was decided about an action.
   if (event.eventType === "approval.guidance_changed")
@@ -948,6 +959,7 @@ const PERSON_DECISIONS: Record<string, string> = {
 const SOURCE_DECISIONS: Record<string, string> = {
   "auto_mode:allow": "Allowed by auto mode",
   "auto_mode:deny": "Held back by auto mode",
+  "skip_approvals:allow": "Allowed: approvals were skipped",
   "tool_permission:allow": "Always allowed for this action",
   "tool_permission:ask": "Asked a person first: set to always ask",
   "tool_permission:deny": "Blocked for this action",

@@ -455,7 +455,7 @@ async function open(
   await page.goto(`${ORIGIN}/?${search}`);
   await page.locator("[data-page]").waitFor();
   if (shown.banners) {
-    await page.locator('aside[aria-label="Apps to reconnect"]').waitFor();
+    await page.locator('aside[aria-label="Connectors to reconnect"]').waitFor();
     await page.locator('aside[aria-label="Self-host OpenBot"]').waitFor();
   }
   await shown.prepare?.(page);
@@ -979,12 +979,12 @@ describe.skipIf(!asked)("the sidebar and the window's buttons", () => {
         });
         // Reconnect leads to the list, where the bar no longer shows.
         await page
-          .locator('aside[aria-label="Apps to reconnect"] a', {
+          .locator('aside[aria-label="Connectors to reconnect"] a', {
             hasText: "Reconnect",
           })
           .click();
         await page
-          .locator('aside[aria-label="Apps to reconnect"]')
+          .locator('aside[aria-label="Connectors to reconnect"]')
           .waitFor({ state: "detached" });
       } finally {
         await page.close();

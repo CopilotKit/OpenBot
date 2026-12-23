@@ -71,7 +71,7 @@ export function useConnectApp(
         queryKey: connectionsQueryOptions().queryKey,
       });
     } catch (thrown) {
-      setError(failureOf(thrown, "Couldn't connect that app."));
+      setError(failureOf(thrown, "Couldn't connect that account."));
     } finally {
       // A tab claimed for a press that opened no sign-in (refused, a form first, connected at once).
       consent.drop();

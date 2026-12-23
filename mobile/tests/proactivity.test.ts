@@ -427,7 +427,7 @@ describe("the first look, live", () => {
     const conversation = source("app", "conversation.tsx");
     expect(conversation).toContain("readLiveCheckIn(message.text) !== null");
     expect(conversation).toContain(
-      "Looking across your apps and Bots for what needs you.",
+      "Looking across your connectors and Bots for what needs you.",
     );
     // A step's answer that raised an item is drawn as its card, here and in a shared conversation alike.
     expect(conversation).toContain("<StepCard text={message.text}");

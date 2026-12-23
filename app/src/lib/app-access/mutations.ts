@@ -297,7 +297,7 @@ export function approveBotAppMutationOptions(queryClient: QueryClient) {
           variables.app,
           { "Idempotency-Key": idempotencyKey() },
           actionsBody(variables.actions),
-          { fallback: "Couldn't turn that app on. Try again." },
+          { fallback: "Couldn't turn that connector on. Try again." },
         ),
       ),
     /*
@@ -333,7 +333,7 @@ export async function giveBotApp(variables: {
     variables.app,
     { "Idempotency-Key": variables.key ?? idempotencyKey() },
     actionsBody(variables.actions),
-    { fallback: "Couldn't give that app to this Bot." },
+    { fallback: "Couldn't give that connector to this Bot." },
   );
   return { granted: given.given };
 }
@@ -378,7 +378,7 @@ export async function takeBackBotAppFor(variables: {
     variables.agentId,
     variables.app,
     { "Idempotency-Key": variables.key ?? idempotencyKey() },
-    { fallback: "Couldn't take that app back." },
+    { fallback: "Couldn't take that connector back." },
   );
   return { revoked: taken.takenBack };
 }

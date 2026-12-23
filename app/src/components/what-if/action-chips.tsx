@@ -235,7 +235,7 @@ export function ActionChips({
       <MenuChip
         chip="surface"
         title="Uses"
-        value={action.surface === "app" ? "An app" : "Its computer"}
+        value={action.surface === "app" ? "A connector" : "Its computer"}
       >
         <DropdownMenuRadioGroup
           onValueChange={(value) =>
@@ -254,7 +254,7 @@ export function ActionChips({
           }
           value={action.surface}
         >
-          <DropdownMenuRadioItem value="app">An app</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="app">A connector</DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="computer">
             Its computer
           </DropdownMenuRadioItem>
@@ -266,7 +266,7 @@ export function ActionChips({
           <MenuChip
             chip="app"
             empty={!app}
-            title="App"
+            title="Connector"
             value={app?.name ?? "Choose"}
           >
             <DropdownMenuRadioGroup
@@ -305,7 +305,9 @@ export function ActionChips({
               />
             ) : (
               <p className="px-1.5 py-1 text-muted-foreground text-sm">
-                {app ? "This app lists no tools." : "Choose an app first."}
+                {app
+                  ? "This connector lists no tools."
+                  : "Choose a connector first."}
               </p>
             )}
           </PopoverChip>

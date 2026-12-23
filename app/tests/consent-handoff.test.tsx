@@ -451,12 +451,14 @@ describe.skipIf(!asked)("a sign-in through Composio", () => {
       ).toBe(1);
       const text = (await step.textContent()) ?? "";
       expect(text).toContain(
-        "OpenBot connects to your apps through Composio, the service that holds those connections for OpenBot.",
+        "OpenBot connects to your account through Composio, the service that holds your connections for OpenBot.",
       );
       expect(text).toContain(
         "Next, Google will ask you to allow Composio to access your Google Account.",
       );
-      expect(text).toContain("You can disconnect Gmail any time in Apps.");
+      expect(text).toContain(
+        "You can disconnect Gmail any time in Connectors.",
+      );
       expect(await countdown(page)).toBe(`Taking you to Google in ${SECONDS}`);
       expect(server.connects).toEqual(["composio-gmail"]);
 

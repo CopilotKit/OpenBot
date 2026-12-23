@@ -42,8 +42,8 @@ const ANSWER = /^Here is what I can tell/;
 const CASES = {
   several: {
     words:
-      "The Bot answered without its apps, its skills and some of its tools, because they didn't load. It tries again with your next message.",
-    buttons: ["Open Apps", "Open Skills"],
+      "The Bot answered without its connectors, its skills and some of its tools, because they didn't load. It tries again with your next message.",
+    buttons: ["Open Connectors", "Open Skills"],
   },
   one: {
     words:

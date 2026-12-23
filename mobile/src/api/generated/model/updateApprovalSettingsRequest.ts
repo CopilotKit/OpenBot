@@ -14,6 +14,11 @@ export type UpdateApprovalSettingsRequest = {
   /** The mode for members who haven't chosen one, or null to go back to OpenBot's own default. */
   defaultMode?: ApprovalModeChoice | null;
   autoModeAvailable?: boolean;
+  /**
+   * Whether members may turn on Skip approvals, or null to go back to OpenBot's own default.
+   * @nullable
+   */
+  skipApprovalsAvailable?: boolean | null;
 } & (
   | { enforceAutoReview: boolean }
   | { customRulesEnabled: boolean }
@@ -21,4 +26,5 @@ export type UpdateApprovalSettingsRequest = {
   | { actionKinds: ApprovalActionKinds }
   | { defaultMode: ApprovalModeChoice | null }
   | { autoModeAvailable: boolean }
+  | { skipApprovalsAvailable: boolean | null }
 );

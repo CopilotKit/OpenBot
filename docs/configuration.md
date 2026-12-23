@@ -157,7 +157,7 @@ behind it: on xAI's row the engine calls the Responses API, stateless, as xAI as
 | `AGENT_STALL_TIMEOUT_MS` | `330000` (5.5 minutes)         | How long a Bot's stream may produce nothing before OpenBot ends that request and carries the turn on once, in milliseconds. Silence, not duration. Never less than `BOT_MODEL_SILENCE_SECONDS` plus 30 seconds (330000 by default): a shorter value, the default included, is raised to that, since a thinking model is silent that long. `0` turns the watch off. A value that is not a whole number of zero or more refuses to start. |
 | `BOT_APP_CALL_SILENCE_SECONDS` | `300`                    | How long a Bot's call to an app may go without a sign of life before OpenBot stops waiting for it and tells the Bot the call failed, in seconds. Progress the app reports and data arriving on the call both count, so a call that keeps showing life runs as long as it needs. A value that is not a whole number from 1 to 86400 refuses to start. |
 | `BOT_APP_CALLS_AT_ONCE` | `6`                              | How many of one run's calls to one app may be out at once, its subagents' calls included. Calls to different apps never wait on each other. A value that is not a whole number of 1 or more refuses to start. |
-| `BOT_MODEL_SILENCE_SECONDS` | `300`                       | How long a model provider may send nothing in the middle of an answer before the model gateway gives up on the call, in seconds. Silence, not duration. A value that is not a whole number from 60 to 86400 refuses to start. |
+| `BOT_MODEL_SILENCE_SECONDS` | `300`                       | How long a model provider may send nothing before the model gateway gives up on the call, in seconds: while a reply has yet to begin (295 by default) and in the middle of one. Silence, not duration. The call is made once more, then the person is told. A value that is not a whole number from 60 to 86400 refuses to start. |
 | `AGENT_TOOL_TOKEN`   | unset; `start.sh` generates one    | The secret a framework Bot presents when it calls a tool back through this server. |
 | `MODEL_GATEWAY_TOKEN` | unset; `scripts/start.sh` and OpenBot Desktop mint one | The token the engines present to the server's model gateway, which adds the AI connection's live key and the provider's prompt-cache marks to each call, so no engine holds a provider key and a long job reads its history back from the cache. Give the server and the engines the same value; `scripts/start.sh` writes it to `.env` and points the engines at the gateway. Unset, each engine uses its own provider keys and caches only what its framework asks for. The gateway refuses it where the deployment may hold more than one organization, since it names none. |
 | `OPENBOT_TOOL_URL`   | `http://127.0.0.1:3001/api/agent-tools/call`; Compose passes `http://host.docker.internal:3001/api/agent-tools/call`, and `scripts/start.sh` passes `http://server:3001/api/agent-tools/call` | Read by the framework Bots (the LangGraph harness and the other Python Bots): where they call a tool back through this server, an app's or one of OpenBot's own they were sent (the page read, a skill, the plan and the rest a built-in Bot holds). Set it when the server is not on that address, as when it runs in a container or on another port. |
@@ -266,6 +266,26 @@ watched at twice `BOT_MODEL_SILENCE_SECONDS` and a minute more, or this value if
 model that goes quiet is reported by the model gateway first. `0` switches the watch off and nothing
 is watched. See [If your Bot goes quiet](agent-frameworks.md#if-your-bot-goes-quiet).
 
+**`BOT_MODEL_SILENCE_SECONDS`** is how long OpenBot waits on a model provider that sends nothing. It
+covers two waits:
+
+- **Before the reply begins**, counted from when the call reaches OpenBot. Headers with nothing after
+  them don't count as a beginning. This wait is 295 seconds by default, five less than the setting's
+  300, so that OpenBot ends the call, and can name the provider, before a caller with a five-minute
+  limit of its own hangs up. A value under 295 is used as it is.
+- **In the middle of a reply**, counted from the last byte. This wait is the whole value. Any byte
+  counts, a provider's keep-alive included, so a long answer is never cut for being long.
+
+When either runs out, the call is made once more. If that is silent too, the turn ends and the person
+is told that the model provider didn't respond in time. At the default, that is about ten minutes for
+a provider that never replies.
+
+Raise it for a model that is slow to begin, such as a large one on your own hardware. Above 300, both
+waits are the value you set, for the built-in Bot and for an agent of yours that calls its model
+through OpenBot and waits that long itself. It doesn't help a Bot on the LangGraph (TypeScript)
+engine: its own connection gives up after 300 seconds of silence, whatever this is set to. The
+silence allowed on every Bot's stream rises with it (`AGENT_STALL_TIMEOUT_MS`, above).
+
 **`AGENT_TOOL_TOKEN`** exists because a framework Bot runs its own loop in its own process and still
 may not reach a vendor directly. It calls the deployment that granted the tool, which is where the
 grant, the policy and the audit row live. Absent, no Bot may call tools back, and it is told so
@@ -325,14 +345,14 @@ To rotate the secret, do one of these:
   `(OpenBot)` config for the app and replace the client secret. The shared account, its grants and
   every Bot that uses it stay as they are. Set the new value in the environment as well, so a config
   created later carries it.
-- **Turn the app off and on again.** Set the new values, restart, then on the app's page under Apps
+- **Turn the app off and on again.** Set the new values, restart, then on the connector's page under Connectors
   turn **Enable for this organization** off and back on. Turning it off deletes the config at Composio
   and ends the shared account and every Bot's grant on the app. Turning it on creates a new config
   with the new client. Then make the app shared, connect the team account and grant it to Bots again.
 
 An app on its own client connects only as one shared account. Because the credential is this
 deployment's client, a personal account would give anyone who can see the app its full access, so
-**Connect** refuses one and the screens don't offer it. Make the app shared on its page under Apps, and
+**Connect** refuses one and the screens don't offer it. Make the connector shared on its page under Connectors, and
 an administrator connects it there.
 
 ### How many database connections
@@ -620,6 +640,31 @@ names its API; the API and the configuration still call the provider `xai`.
 | Privatemode AI | `https://proxyless-api.privatemode.ai/v1` | `glm-latest` | A Privatemode AI API key. |
 | Amazon Bedrock | `https://bedrock-runtime.<region>.amazonaws.com/openai/v1`, in the AWS Region the row asks for. | `global.anthropic.claude-sonnet-5-5`, Claude Sonnet 5.5's global inference profile. | An Amazon Bedrock API key, made on the Bedrock console's [API keys page](https://console.aws.amazon.com/bedrock/home#/api-keys/long-term/create). |
 
+#### A model on your own computer (Ollama, LM Studio)
+
+On OpenBot Desktop, your Bots can run on a model server on the same computer. In Settings, AI
+providers, choose **Any OpenAI-compatible endpoint** and type:
+
+| Server | Address | Model name | Key |
+| ------ | ------- | ---------- | --- |
+| Ollama | `http://localhost:11434/v1` | The name `ollama list` shows, such as `llama3.2:latest` | Leave it empty |
+| LM Studio | `http://localhost:1234/v1` | The model's name in LM Studio | Leave it empty, unless you set one |
+
+Keep the server's own settings as they are: Ollama listens on this computer only
+([Ollama's FAQ](https://docs.ollama.com/faq)), and OpenBot Desktop reaches it there on macOS and
+Windows. `localhost`, `127.0.0.1` and `[::1]` all work, and the address stays as you typed it. If
+OpenBot says it couldn't reach the address, start the model server and press **Connect** again.
+
+- **OpenBot Cloud** runs on another computer, so it refuses `localhost` and every private address
+  ("localhost is on a private network, so OpenBot won't reach it."). That includes OpenBot Desktop
+  while it is connected to OpenBot Cloud. Use an OpenBot that runs on your computer, or give the
+  model server an address the internet reaches, with a key.
+- **Self-hosted OpenBot in a container** dials `localhost` as the container itself. Set
+  `OPENBOT_THIS_MACHINE_CONTAINER_HOST=host.docker.internal` for the Compose file, which gives the
+  server `OPENBOT_THIS_MACHINE_HOST`. With Docker Engine on Linux that name is Docker's bridge
+  address, which a server listening on `127.0.0.1` alone doesn't answer: have Ollama listen there
+  too, with `OLLAMA_HOST=172.17.0.1:11434` (or your bridge's address).
+
 #### Amazon Bedrock
 
 Amazon Bedrock's row asks for two things: the AWS Region your Bots' models run in, and a Bedrock API
@@ -647,8 +692,8 @@ OpenRouter names its models `vendor/model`, as its [model list](https://openrout
 gives them ([OpenRouter quickstart](https://openrouter.ai/docs/quickstart)). A LiteLLM proxy
 answers OpenAI's API under `/v1` on port 4000 ([LiteLLM proxy](https://docs.litellm.ai/docs/proxy/quick_start)),
 and its model names are the ones its config sets. On OpenBot Desktop a proxy on this machine
-(`localhost`) is reached from OpenBot's containers as the machine itself. On OpenBot Cloud a
-private address is refused, so the proxy needs an address the internet reaches.
+(`localhost`) is reached as [a model on your own computer](#a-model-on-your-own-computer-ollama-lm-studio)
+is. On OpenBot Cloud a private address is refused, so the proxy needs an address the internet reaches.
 
 Without the picker, the same gateways are addressed the usual way:
 
@@ -1030,7 +1075,7 @@ expired, or whose admin has not granted OpenBot access to the system or to OpenB
 so in those words.
 Marking a server this way needs Microsoft sign-in configured. Adding the same server again without
 `entraScope` keeps the mark; send `"entraScope": null` to reach it on a token again. The server's
-page under Apps shows the mark and its scope.
+page under Connectors shows the mark and its scope.
 
 **Apps can call OpenBot with an Entra token.** An app that signed somebody in with Entra asks for a
 token to `MICROSOFT_OAUTH_API_SCOPE` and sends it as `Authorization: Bearer <token>` on any API or
@@ -1221,7 +1266,7 @@ It is on where `OPENBOT_EMBED_HOST_TOKEN_KEY` is set: OpenBot signs with that ke
 public half. Without the key, `hostToken` is refused with a `400` that names both
 `OPENBOT_EMBED_ISSUER` and `OPENBOT_EMBED_HOST_TOKEN_KEY`. A server that already has it can still be
 replaced: send `"hostToken": null`. An administrator sets it per server, in their own organization.
-In the app: on Admin → Apps → **Add custom MCP**, fill in **Token endpoint**; or, on the page of a
+In the app: on Admin → Connectors → **Add custom MCP connector**, fill in **Token endpoint**; or, on the page of a
 server already added by URL, open **Reach as the person asking** (or **How this is reached**, to
 change or stop it). Both appear only where `getDeployment` answers `hostTokenApps: true`. A server
 that has an access token of its own can't also be reached this way: `replaceApp` keeps its token
@@ -1671,7 +1716,7 @@ The chart sets the server's environment from them. You don't set these by hand:
 | `SUPERVISOR_TOKEN`                   | Bearer token required by the supervisor. The supervisor refuses to start without it.     |
 | `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` | Local-only private-host browsing when `true`. A deployment running with `NODE_ENV=production` refuses to start while it is set. Cloud metadata addresses are refused either way. |
 | `AGENT_ENDPOINT_ALLOWED_HOSTS`       | Private addresses an agent may be registered at, comma separated; unset (none) by default. Host, optionally with a port. Exact match; no wildcards. Never-allowed addresses cannot be named. An entry that is a URL or holds a `*` refuses to start. |
-| `OPENBOT_THIS_MACHINE_HOST`          | For a server in a container on the person's own machine: the host name that container reaches the machine by. An agent registered at a loopback address (`localhost`, `127.x`, `[::1]`) is dialled through it; the address as typed is what is checked and stored. OpenBot Desktop sets `host.docker.internal`. Unset (the default) dials addresses as written. A value with a scheme, port or path refuses to start. |
+| `OPENBOT_THIS_MACHINE_HOST`          | For a server in a container on the person's own machine: the host name that container reaches the machine by. An agent, or an AI provider or transcription service, at a loopback address (`localhost`, `127.x`, `[::1]`) is dialled through it; the address as typed is what is checked, stored and shown. OpenBot Desktop sets `host.docker.internal`. Unset (the default) dials addresses as written. A value with a scheme, port or path refuses to start. |
 | `AGENT_COMPUTER_POLICY`              | JSON action policy: `{"mode":"enforce","deny":[...],"allow":[...]}`. `mode` is `enforce` or `dry-run`. Each rule is a Cedar policy (starting `forbid` in `deny`, `permit` in `allow`) or a CEL expression, accepted for 12 months; see [Browser action governance](architecture.md#browser-action-governance). Invalid JSON, an invalid policy, a Cedar rule that doesn't validate against OpenBot's schema, or a Cedar rule in the wrong list refuses to start. |
 | `COMPUTER_RUNTIME`                   | Set to `runsc` to run supervised computers under gVisor.                                  |
 | `COMPUTER_SANDBOX`                   | Set to `on` to enable Chromium's own sandbox where the host permits user namespaces. Which way it went is printed at start-up. Compose's `agent-computer` service does not pass it from `.env`, and the supervisor does not forward it to the computers it creates: in Compose put it in `egress.env` (see below), which reaches the shared computer, and on Helm in `computers.extraEnv`. |

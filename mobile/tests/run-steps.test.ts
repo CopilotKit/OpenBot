@@ -371,4 +371,11 @@ test("a run of steps is said in one phrase, counted by kind, as the web app's fo
       { label: "Used a tool", kind: "tool" },
     ]),
   ).toBe("Used Gmail and used 1 tool");
+  expect(
+    summarise([
+      { label: "Send email", kind: "connector", app: "Gmail" },
+      { label: "Read email", kind: "connector", app: "Gmail" },
+      { label: "Post a message", kind: "connector", app: "Slack" },
+    ]),
+  ).toBe("Used 2 connectors");
 });

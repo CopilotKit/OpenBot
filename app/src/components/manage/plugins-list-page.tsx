@@ -188,12 +188,12 @@ export function PluginsListPage({
       action={
         mayAddServer ? (
           <PageAddButton link={{ to: "/admin/plugins/new" }}>
-            Add custom MCP
+            Add custom MCP connector
           </PageAddButton>
         ) : undefined
       }
       description="Connect services for your company, then choose which Bots can use each service’s tools."
-      title="Apps"
+      title="Connectors"
     >
       {/* Pending, error, empty, rows — pending first, so no sentence asserts anything mid-fetch. */}
       {plugins.isPending || catalogue.isPending ? null : plugins.error ||
@@ -201,7 +201,7 @@ export function PluginsListPage({
         <p className="mt-12 text-destructive text-sm" role="alert">
           {loadFailure(
             [plugins.error, catalogue.error],
-            "Couldn't load apps. Try again in a moment.",
+            "Couldn't load connectors. Try again in a moment.",
           )}
         </p>
       ) : (
@@ -288,11 +288,11 @@ export function PluginsListPage({
 
           <PageSection
             description="Reviewed, first-party servers. Open one to connect it."
-            title="Explore apps"
+            title="Explore connectors"
           >
             {explore.length === 0 ? (
-              <PageEmpty icon={IconCircleCheck} title="All connected">
-                Every app in the catalogue is connected.
+              <PageEmpty icon={IconCircleCheck} title="All connectors added">
+                Every connector in this catalog is already added to OpenBot.
               </PageEmpty>
             ) : (
               <PageRows>
@@ -331,7 +331,7 @@ export function PluginsListPage({
 
           <PageSection
             description={moreAppsSectionDescription(provider)}
-            title="More apps"
+            title="More connectors"
           >
             <PageRows>
               {/*
@@ -357,7 +357,9 @@ export function PluginsListPage({
                   </RowMark>
                   <ItemContent>
                     <ItemTitle>{moreApps.title}</ItemTitle>
-                    <ItemDescription>{moreApps.description}</ItemDescription>
+                    <ItemDescription className="line-clamp-none">
+                      {moreApps.description}
+                    </ItemDescription>
                   </ItemContent>
                   <ItemActions>
                     <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
@@ -372,7 +374,9 @@ export function PluginsListPage({
                   </RowMark>
                   <ItemContent>
                     <ItemTitle>{moreApps.title}</ItemTitle>
-                    <ItemDescription>{moreApps.description}</ItemDescription>
+                    <ItemDescription className="line-clamp-none">
+                      {moreApps.description}
+                    </ItemDescription>
                   </ItemContent>
                 </Item>
               )}

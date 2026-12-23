@@ -331,7 +331,7 @@ describe("Browse apps, an app nobody can connect on this OpenBot", () => {
       directory = [docusign, linear];
       const { view, user } = browse(edition, place, role);
       // Searched for, as a person looking for it would: "e" is in both apps' names or descriptions.
-      await user.type(await view.findByLabelText("Search apps"), "e");
+      await user.type(await view.findByLabelText("Search connectors"), "e");
       const row = await view.findByTestId("directory-docusign");
       expect(within(row).getByTestId("not-available").textContent).toBe(said);
       expect(within(row).queryAllByRole("button")).toHaveLength(0);
@@ -353,7 +353,7 @@ describe("Browse apps, for somebody who connects as they add", () => {
     const { view, user, history } = browse("personal", "connections");
 
     await user.click(
-      await view.findByRole("button", { name: "Browse all apps" }),
+      await view.findByRole("button", { name: "Browse all connectors" }),
     );
     const row = await view.findByTestId("directory-posthog");
     // The sign-in is still the row's own action, and its count is the sign-in's.

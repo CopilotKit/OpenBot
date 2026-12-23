@@ -13,7 +13,7 @@ const BROKER_RETURN = ["status", "connected_account_id"];
  * "Not connected" with no word about what had happened.
  */
 export const BROKER_SIGN_IN_FAILED =
-  "The sign-in didn't finish, so nothing was saved. It was cancelled, or the app turned it down. Connect again.";
+  "The sign-in didn't finish, so nothing was saved. It was cancelled, or the connector turned it down. Connect again.";
 
 /** Whether the address the page came back to carries the broker's report that the sign-in failed. */
 export function brokerReportedFailure(searchStr: string): boolean {
