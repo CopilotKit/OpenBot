@@ -957,7 +957,8 @@ fn renew_evaluation_if_due(
     let token = due.token;
     // The account step cancels this renewal by its attempt (`account_step_licence`): its CLI call
     // holds the one CLI slot, for up to the CLI's renewal limit when CopilotKit can't be reached.
-    let renewal = begin_background_renewal();
+    // Only this installation's account step cancels it (`supersede_background_renewal`).
+    let renewal = begin_background_renewal(&root);
     let renewal_id = renewal.clone();
     let spawned = std::thread::Builder::new()
         .name("evaluation-renewal".into())
@@ -972,9 +973,18 @@ fn renew_evaluation_if_due(
                 &renewal,
                 Keep::IfStillHeld,
             );
-            end_background_renewal(&renewal);
+            let superseded = end_background_renewal(&renewal);
             match renewed {
                 Ok(Obtained::Imported(_)) => {
+                    let _ = fs::remove_file(root.join(RENEWAL_ATTEMPT));
+                }
+                // The account step took over (and may yet fail: offline, sign-in left): this
+                // renewal never got its answer, so the next Start tries again, not a day later.
+                _ if superseded => {
+                    log::info!(
+                        "[licence] the account step superseded this renewal; the next Start \
+                         tries again"
+                    );
                     let _ = fs::remove_file(root.join(RENEWAL_ATTEMPT));
                 }
                 Ok(Obtained::Superseded) => {
@@ -1704,6 +1714,245 @@ printf '%s\n' '{{"version":1,"command":"local native-license","status":"complete
             issued,
             "the renewal's result replaced the licence sign-in got"
         );
+    }
+
+    /// The developer-build CLI as `script` with the call it is (1, 2, ...) in `$n`, then the
+    /// completed answer. `{license}` and `{previous}` are its arguments.
+    fn cli_by_call(home: &Path, script: &str) {
+        let counter = home.join("calls");
+        cli_runs(
+            home,
+            &format!(
+                r#"license=; previous=
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --license-file) license="$2"; shift ;;
+        --previous-license-file) previous="$2"; shift ;;
+    esac
+    shift
+done
+printf 'x\n' >> '{counter}'
+n=$(wc -l < '{counter}' | tr -d ' ')
+{script}
+printf '%s\n' '{{"version":1,"command":"local native-license","status":"completed","license":{{"licenseFileWritten":true,"renewed":true}},"nextAction":null,"error":null,"diagnostics":[]}}'
+"#,
+                counter = counter.display()
+            ),
+        );
+    }
+
+    fn held(root: &Path) -> String {
+        openbot_desktop_lib::vault::recall(root, "NATIVE_OPERATOR_LICENSE")
+            .unwrap()
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    }
+
+    fn wait_for_renewal() {
+        let deadline = Instant::now() + Duration::from_secs(45);
+        while super::RENEWING.load(std::sync::atomic::Ordering::SeqCst) && Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /**
+    The account step cancels the renewal Start began beside itself (`supersede_background_renewal`).
+    Seen in review: that cancelled renewal still counted as tried, so when the account step then
+    failed too (offline, sign-in left), no Start renewed the licence for a day; and the cancel was
+    process-wide, so the account step of one installation cancelled another installation's renewal.
+
+    Real path: `renew_evaluation_if_due` and `account_step_licence` on two installations, the licence
+    store, Bun with the real helper's contract, and the CLI run as a developer build runs it.
+    */
+    #[test]
+    fn a_superseded_renewal_is_retried_and_only_its_own_installation_supersedes_it() {
+        use crate::native_operator_license_commands::account_step_licence;
+        if crate::test_support::isolated_process(
+            "native_intelligence::renewal_tests::a_superseded_renewal_is_retried_and_only_its_own_installation_supersedes_it",
+        ) {
+            return;
+        }
+        let Some(bun) = bun() else {
+            eprintln!("skipped: no bun on PATH and no OPENBOT_OPERATOR_BUN");
+            return;
+        };
+        let home = crate::test_support::temp_root("renewal-superseded");
+        fs::create_dir_all(&home).unwrap();
+        let helper = home.join("helper.mjs");
+        fs::write(
+            &helper,
+            "import { readFileSync } from \"node:fs\";\n\
+             process.stdout.write(readFileSync(0, \"utf8\").trim());\n",
+        )
+        .unwrap();
+        let verifier = Verifier::from_verified_resources(bun.clone(), helper.clone());
+        let renewing = {
+            let (bun, helper) = (bun.clone(), helper.clone());
+            move || Verifier::from_verified_resources(bun, helper)
+        };
+        let now = time::OffsetDateTime::now_utc();
+        let (first, second) = (home.join("first"), home.join("second"));
+        for root in [&first, &second] {
+            fs::create_dir_all(root).unwrap();
+            verifier
+                .import(
+                    root,
+                    zeroize::Zeroizing::new(licence("valid", now + time::Duration::days(10))),
+                    None,
+                )
+                .unwrap();
+        }
+        let held_at_first = held(&first);
+        let (renewed, signed_in) = (home.join("renewed"), home.join("signed-in"));
+        let renewed_licence = licence("valid", now + time::Duration::days(29));
+        let signed_in_licence = licence("valid", now + time::Duration::days(30));
+        fs::write(&renewed, &renewed_licence).unwrap();
+        fs::write(&signed_in, &signed_in_licence).unwrap();
+        // 1: the first renewal hangs (CopilotKit out of reach). 2: the account step fails.
+        // 3: the next renewal answers after a moment. 4: the second installation's account step.
+        cli_by_call(
+            &home,
+            &format!(
+                r#"case "$n" in
+    1) sleep 30; exit 1 ;;
+    2) exit 1 ;;
+    3) sleep 3; cp '{renewed}' "$license" || exit 1 ;;
+    *) cp '{signed_in}' "$license" || exit 1 ;;
+esac"#,
+                renewed = renewed.display(),
+                signed_in = signed_in.display()
+            ),
+        );
+        let attempt = first.join(super::RENEWAL_ATTEMPT);
+
+        // Start renews the first installation's licence beside itself; its account step takes
+        // over, and fails.
+        let started = super::renew_evaluation_if_due(&verifier, renewing.clone(), &first, None);
+        std::thread::sleep(Duration::from_millis(500));
+        let failed = account_step_licence(&first, &verifier, None, "account-step-first").is_err();
+        wait_for_renewal();
+        let backoff_after_superseded = attempt.exists();
+
+        // The next Start renews again; meanwhile the second installation's account step runs.
+        let again = super::renew_evaluation_if_due(&verifier, renewing, &first, None);
+        std::thread::sleep(Duration::from_millis(500));
+        let second_step = account_step_licence(&second, &verifier, None, "account-step-second");
+        wait_for_renewal();
+        let first_renewed = held(&first) == renewed_licence;
+        let second_signed_in = held(&second) == signed_in_licence;
+        let calls = fs::read_to_string(home.join("calls"))
+            .unwrap_or_default()
+            .lines()
+            .count();
+        println!(
+            "Start: {started:?}; the account step failed: {failed}; a day's backoff kept after the \
+             superseded renewal: {backoff_after_superseded}; next Start: {again:?}; the first \
+             installation renewed: {first_renewed} (was {}); the second installation's account \
+             step: {}, its licence the one it got: {second_signed_in}; CLI calls: {calls}",
+            held(&first) == held_at_first,
+            second_step.is_ok()
+        );
+        let _ = fs::remove_dir_all(&home);
+
+        assert!(matches!(started, Ok(())) && failed);
+        assert!(
+            !backoff_after_superseded,
+            "a renewal the account step superseded still holds off the next Start for a day"
+        );
+        assert!(matches!(again, Ok(())), "{again:?}");
+        assert!(
+            first_renewed,
+            "the second installation's account step cancelled the first installation's renewal"
+        );
+        assert!(second_signed_in);
+    }
+
+    /**
+    Each licence write keeps copies of the licence tokens in a folder of its own under
+    `.evaluation-license`. Seen in review: a Desktop killed during the CLI call left its folder for
+    good, with the tokens in plain text, and a folder the CLI left anything else in was never
+    removed either.
+
+    Real path: `account_step_licence` (`native_evaluation_license`), the licence store, Bun with the
+    real helper's contract, and the CLI run as a developer build runs it, leaving a file of its own.
+    */
+    #[test]
+    fn a_licence_write_leaves_no_copies_of_the_licence_behind() {
+        use crate::native_operator_license_commands::account_step_licence;
+        if crate::test_support::isolated_process(
+            "native_intelligence::renewal_tests::a_licence_write_leaves_no_copies_of_the_licence_behind",
+        ) {
+            return;
+        }
+        let Some(bun) = bun() else {
+            eprintln!("skipped: no bun on PATH and no OPENBOT_OPERATOR_BUN");
+            return;
+        };
+        let home = crate::test_support::temp_root("licence-exchange-left");
+        fs::create_dir_all(&home).unwrap();
+        let helper = home.join("helper.mjs");
+        fs::write(
+            &helper,
+            "import { readFileSync } from \"node:fs\";\n\
+             process.stdout.write(readFileSync(0, \"utf8\").trim());\n",
+        )
+        .unwrap();
+        let verifier = Verifier::from_verified_resources(bun, helper);
+        let now = time::OffsetDateTime::now_utc();
+        let root = home.join("installation");
+        fs::create_dir_all(&root).unwrap();
+        let held_licence = licence("valid", now + time::Duration::days(20));
+        verifier
+            .import(&root, zeroize::Zeroizing::new(held_licence.clone()), None)
+            .unwrap();
+        // What a Desktop killed during the CLI call left: its folder, with the licence in it.
+        let exchange = root.join(".evaluation-license");
+        let killed = exchange.join("0123456789abcdef0123456789abcdef");
+        fs::create_dir_all(&killed).unwrap();
+        fs::write(killed.join("previous"), &held_licence).unwrap();
+        // The CLI renews the licence it is handed, and leaves a file of its own beside it.
+        cli_by_call(
+            &home,
+            r#"cp "$previous" "$license" || exit 1
+cp "$previous" "$license.partial""#,
+        );
+        let written = account_step_licence(&root, &verifier, None, "account-step").is_ok();
+        let left: Vec<String> = walk(&exchange);
+        println!("the account step's write succeeded: {written}; left under .evaluation-license: {left:?}");
+        let _ = fs::remove_dir_all(&home);
+
+        assert!(written);
+        assert!(
+            left.is_empty(),
+            "copies of the licence were left behind: {left:?}"
+        );
+    }
+
+    /// Every path under `dir`, relative to it.
+    fn walk(dir: &Path) -> Vec<String> {
+        let mut found = Vec::new();
+        let mut pending = vec![dir.to_path_buf()];
+        while let Some(next) = pending.pop() {
+            let Ok(entries) = fs::read_dir(&next) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                found.push(
+                    path.strip_prefix(dir)
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned(),
+                );
+                if path.is_dir() {
+                    pending.push(path);
+                }
+            }
+        }
+        found.sort();
+        found
     }
 }
 
