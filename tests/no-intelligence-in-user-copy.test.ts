@@ -265,6 +265,11 @@ const COPILOTKIT_ALLOWED: { file: string; text: string; why: string }[] = [
     why: "managed updates: the same list once the license is paid, until OpenBot restarts (the glossary's named exception)",
   },
   {
+    file: "app/src/lib/management/sharing.ts",
+    text: "also sends CopilotKit events of its own",
+    why: "managed updates: the company the runtime's own events go to, under the list of what a trial shares (the glossary's named exception)",
+  },
+  {
     file: "app/src/routes/_authed/admin/management.tsx",
     text: "The window is agreed with CopilotKit",
     why: "managed updates: who the maintenance window is agreed with, the same words as the approval page",

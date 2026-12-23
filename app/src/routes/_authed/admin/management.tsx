@@ -61,7 +61,11 @@ import {
   type ManagementStatus,
   managementQueryOptions,
 } from "@/lib/management/queries";
-import { NEVER_SHARED, SHARED_ON_A_TRIAL } from "@/lib/management/sharing";
+import {
+  ALSO_SHARED,
+  NEVER_SHARED,
+  SHARED_ON_A_TRIAL,
+} from "@/lib/management/sharing";
 import { relativeTime } from "@/lib/relative-time";
 import { queryClient } from "@/query-client";
 
@@ -421,6 +425,7 @@ function RequiredOnATrial({ paidNow }: { paidNow: boolean }) {
           ))}
         </PageRows>
       </PageSection>
+      <PageSection description={ALSO_SHARED} title="Also shared" />
       <PageSection description={NEVER_SHARED} title="Never shared" />
     </>
   );

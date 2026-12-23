@@ -49,11 +49,12 @@ sent is the same as on a trial.
 **Nobody has to approve it.** The trial's terms are the approval, so OpenBot connects by itself when
 it starts, with no code.
 
-**It can't be turned off or sent elsewhere.** Admin → Managed updates says **Required on a trial** in
-place of Stop and Disconnect, and the server refuses both. Each of these has to stay as it is by
-default. When one isn't, the chart refuses to install where the license is in its values, and
-otherwise the server refuses to start. Either way, one sentence names the setting and the value it
-needs (`kubectl describe pod` shows the server's):
+**It can't be turned off or sent elsewhere**, except the events from CopilotKit's runtime, which
+[one setting](#events-from-copilotkits-runtime) turns off on a trial too. Admin → Managed updates says
+**Required on a trial** in place of Stop and Disconnect, and the server refuses both. Each of these
+has to stay as it is by default. When one isn't, the chart refuses to install where the license is in
+its values, and otherwise the server refuses to start. Either way, one sentence names the setting and
+the value it needs (`kubectl describe pod` shows the server's):
 
 | Setting (`openbot.` in front on the bundle) | Needs |
 | --- | --- |
@@ -225,8 +226,9 @@ that isn't connected never asks: put its new license in by hand.
 heartbeat and over the same connection:
 
 - each day's counts: people, organizations and Bots in total and new, invitations accepted, how many
-  people were active that day, week and month, runs by what started them, by app and by how they
-  ended, and how many of each week's new people came back;
+  people were active that day, week and month, runs by what started them, by where they came from (the
+  web app, OpenBot Desktop, the API or elsewhere) and by how they ended, and how many of each week's
+  new people came back;
 - each day's token counts, by organization (its opaque id, never its name), model provider and model;
 - health: request rate, errors and latency by route pattern, database reachability and connection
   counts, refused sign-ins, and the readiness and restarts of OpenBot's pods, each named by the random
@@ -268,7 +270,7 @@ sampled, and the id of your license, which is in the license key. So CopilotKit 
 customer's license an event came from. None carries what anybody wrote, a person, a Bot's name, a
 conversation or a secret. With [product telemetry](TELEMETRY.md) on, they carry the deployment's id too.
 
-On a paid license you can turn them off. None of the other settings on this page does it: not
+You can turn them off, on any license. None of the other settings on this page does it: not
 `management.enabled=false`, and not Disconnect. Set this in your values, then upgrade:
 
 ```yaml
@@ -422,7 +424,8 @@ hand (`helm upgrade openbot-agent oci://ghcr.io/copilotkit/charts/openbot-agent 
 1. **Your product values in a Secret.** Flux installs your release from these values, not from the
    ones Helm keeps, so put the values you install OpenBot with in a Secret in `openbot-system`
    (default name `openbot-values`, key `values.yaml`). From then on a new license key goes there too, in
-   place of the old one, and OpenBot restarts with it. Then restart the backend
+   place of the old one, and OpenBot restarts with it by itself, which can take about 10 minutes. Then
+   restart the backend
    (`kubectl --namespace openbot rollout restart deployment/openbot-intelligence-app-api`): until it
    restarts it stays on the old key, and some memory goes missing once that key has ended.
 2. **How your database is backed up** before an upgrade that migrates it: `backup.kind`

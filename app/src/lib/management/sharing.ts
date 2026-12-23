@@ -44,5 +44,12 @@ export const SHARED_ON_A_TRIAL: readonly {
   },
 ];
 
+/**
+ * What CopilotKit's runtime sends by itself. Not among what a trial has to share: one setting turns it
+ * off on any licence (docs/managed-upgrades.md, "Events from CopilotKit's runtime").
+ */
+export const ALSO_SHARED =
+  "The library that runs your Bots also sends CopilotKit events of its own: that OpenBot started, and that a run was asked for, started, ended or failed. They carry an ID from your license key, and nothing anyone wrote. A setting in your install turns them off.";
+
 export const NEVER_SHARED =
   "Conversations, files, prompts and secrets are never sent. Only a bug report carries anything a person wrote, and only what they chose to send.";

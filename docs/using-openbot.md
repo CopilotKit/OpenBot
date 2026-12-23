@@ -893,8 +893,8 @@ sent, OpenBot says who to write to instead.
    - **Your backend is installed separately** (a self-hosted Intelligence of its own): leave out
      the `&&` and the last line, give the backend the new key and restart it.
    - **CopilotKit runs your upgrades:** put the new key in the Secret that holds your values instead of
-     running the upgrade. Once OpenBot has restarted, run the last line
-     ([more](managed-upgrades.md#letting-copilotkit-run-your-upgrades)).
+     running the upgrade. OpenBot then restarts by itself, which can take about 10 minutes. Once it
+     has, run the last line ([more](managed-upgrades.md#letting-copilotkit-run-your-upgrades)).
 
 The install guide has these steps in full:
 [When the trial is ending](https://open.bot/resources/enterprise-agent-guide#when-the-trial-is-ending).

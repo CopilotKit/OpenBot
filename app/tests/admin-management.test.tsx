@@ -34,7 +34,9 @@ import { settleReactWork } from "./settle-react-work";
 const { ManagementPage } = await import("@/routes/_authed/admin/management");
 const { useAdminSections } = await import("@/components/admin/admin-sections");
 const { managementQueryOptions } = await import("@/lib/management/queries");
-const { SHARED_ON_A_TRIAL } = await import("@/lib/management/sharing");
+const { ALSO_SHARED, SHARED_ON_A_TRIAL } = await import(
+  "@/lib/management/sharing"
+);
 
 const NativeResponse = globalThis.Response;
 
@@ -1031,6 +1033,9 @@ for (const [name, body] of Object.entries(STATES)) {
       expect(trial.getByText(row.title)).toBeTruthy();
       expect(trial.getByText(row.description)).toBeTruthy();
     }
+    // What the runtime sends by itself can be turned off, so it is never in the list above.
+    expect(trial.getByText("Also shared")).toBeTruthy();
+    expect(trial.getByText(ALSO_SHARED)).toBeTruthy();
     expect(trial.getByText("Never shared")).toBeTruthy();
     expect(trial.queryByRole("button", { name: STOPS })).toBeNull();
     expect(trial.queryByText("Turn off managed updates")).toBeNull();
