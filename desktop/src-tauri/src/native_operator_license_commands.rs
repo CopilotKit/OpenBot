@@ -263,7 +263,7 @@ pub(super) fn carry_scv1_licence(
     }
 }
 
-fn blocked_problem(reason: &str) -> Problem {
+pub(super) fn blocked_problem(reason: &str) -> Problem {
     Problem::refusal(match reason {
         "authentication_required" => "Sign in again, then try again.",
         "eula_acceptance_required" => "Accept the current evaluation agreement, then try again.",

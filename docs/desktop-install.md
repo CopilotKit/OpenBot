@@ -148,9 +148,12 @@ license](using-openbot.md#set-up-openbot-desktop-with-a-deployment-license).
   --license-file` (with `--previous-license-file` when an evaluation license is held), imports the
   result into the native license store, and removes the file. A blocked answer
   (`authentication_required`, `eula_acceptance_required`, `eula_unavailable`) is shown with
-  **Try again** and **Sign in again**. Each Start renews an evaluation license that has 15 days or
-  fewer left (`native_intelligence::renew_evaluation_if_due`, no acceptance sent). A renewal that
-  fails keeps a license that still works; an ended one stops Start. Start writes
+  **Try again** and **Sign in again**. Start renews an evaluation license that has 15 days or
+  fewer left (`native_intelligence::renew_evaluation_if_due`, no acceptance sent). For a license
+  that still works the renewal runs on its own thread and Start does not wait; a failure is logged,
+  keeps the license, and `.openbot-evaluation-renewal-attempt` holds the next try off for a day. An
+  ended license is renewed before Start goes on; if it can't be, Start stops with the cause (the
+  blocked reason, or no connection to CopilotKit). Start writes
   `.openbot-local-evaluation-identity.json` (installation id and organization, 0600) and passes it
   to the Platform as `APP_LOCAL_DEMO_IDENTITY_FILE` with `APP_LOCAL_DEMO_NATIVE_INSTALLATION`, which
   the Platform requires to run an evaluation license natively.
@@ -160,7 +163,9 @@ license](using-openbot.md#set-up-openbot-desktop-with-a-deployment-license).
   installation…": the **Deployment license** heading and its instruction show only with the field.
   Then it takes the **Operator-issued license** and **Import license**
   (`native_operator_license_import`). **Continue** shows once the license is valid and goes to AI.
-  A failed preparation shows its problem with **Retry preparation**. A legacy build, whose shell
+  The choice is kept (local storage), so the Account step opens on this screen again; until a
+  license is valid the screen also shows **Sign in to CopilotKit instead**, which removes the kept
+  choice and returns to the evaluation sign-in. A failed preparation shows its problem with **Retry preparation**. A legacy build, whose shell
   has no such command, keeps its Account step. The window shows nothing while the status read is
   pending. If the shell does not answer within 10 seconds, or the read fails, the screen becomes
   **Checking this installation** ("OpenBot could not check this installation yet."). It shows the

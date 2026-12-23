@@ -210,10 +210,12 @@ impl Intelligence {
             Problem::refusal("Prepare the native installation before importing a license.")
         })?;
         let lock = hold_installation(root)?;
-        let verifier = Verifier::from_verified_resources(
-            spelled(&profile.verified_resource(BUN, true)?),
-            spelled(&profile.verified_resource("intelligence/bin/operator-license.mjs", false)?),
-        );
+        let bun = spelled(&profile.verified_resource(BUN, true)?);
+        let helper =
+            spelled(&profile.verified_resource("intelligence/bin/operator-license.mjs", false)?);
+        let verifier = Verifier::from_verified_resources(bun.clone(), helper.clone());
+        // The same verified helper, for a renewal that goes on after Start.
+        let renewing = move || Verifier::from_verified_resources(bun, helper);
         let org_file = root.join(".openbot-intelligence-organization");
         let prior = match fs::symlink_metadata(&org_file) {
             Ok(metadata) if private_file(&org_file, &metadata) && metadata.len() < 256 => {
@@ -226,7 +228,7 @@ impl Intelligence {
         if matches!(verifier.status(root, prior.as_deref())?, Status::Missing) {
             return Err(enrollment_blocker(host, root));
         }
-        renew_evaluation_if_due(&verifier, root, prior.as_deref())?;
+        renew_evaluation_if_due(&verifier, renewing, root, prior.as_deref())?;
         let license = verifier.verify_for_launch(root, prior.as_deref())?;
         if prior.is_none() {
             let mut file = private_record(&org_file)?;
@@ -638,37 +640,104 @@ fn prepare_database(
     )
 }
 
+/// When Start last began a renewal of a licence that still works and it has not succeeded since:
+/// its modification time. Start begins no other for `RENEWAL_BACKOFF` after it.
+const RENEWAL_ATTEMPT: &str = ".openbot-evaluation-renewal-attempt";
+const RENEWAL_BACKOFF: Duration = Duration::from_secs(24 * 60 * 60);
+const RENEWAL: &str = "native-start-licence-renewal";
+/// A renewal of a licence that still works is running in this process.
+static RENEWING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /**
-Renew a held local evaluation licence that ends within 15 days, or has ended, before Start uses it,
-as Regular renews its stack's (`local renew`). Without an agreement accepted: CopilotKit renews then
-only where it asks for no acceptance, and otherwise the account step asks the person. A renewal that
-does not happen leaves a licence that still works in place; one that has ended stops Start with
-the way back.
+Renew a held local evaluation licence that ends within 15 days, or has ended, as Regular renews its
+stack's (`local renew`). Without an agreement accepted: CopilotKit renews then only where it asks
+for no acceptance, and otherwise the account step asks the person.
+
+A licence that still works never holds Start up: its renewal runs beside Start (`renewing` makes its
+verifier), at most once a day, and a failure is logged and leaves the licence in place. Seen in
+review: Start waited on the CLI for up to its 10-minute renewal limit on every Start in the last 15
+days when CopilotKit could not be reached. One that has ended stops Start, saying why it could not be
+renewed and keeping the cause.
 */
 fn renew_evaluation_if_due(
     verifier: &Verifier,
+    renewing: impl FnOnce() -> Verifier + Send + 'static,
     root: &Path,
     prior: Option<&str>,
 ) -> Result<(), Problem> {
+    use crate::native_operator_license_commands::{
+        blocked_problem, obtain_evaluation_license, Obtained,
+    };
+    use std::sync::atomic::Ordering;
     let Some(due) =
         verifier.evaluation_renewal_due(root, prior, time::OffsetDateTime::now_utc())?
     else {
         return Ok(());
     };
-    let renewed = crate::native_operator_license_commands::obtain_evaluation_license(
-        root,
-        verifier,
-        Some(&due.token),
-        None,
-        "native-start-licence-renewal",
-    );
-    match renewed {
-        Ok(crate::native_operator_license_commands::Obtained::Imported(_)) => Ok(()),
-        Ok(_) | Err(_) if due.still_valid => Ok(()),
-        _ => Err(Problem::refusal(
-            "The evaluation license has ended. Open OpenBot setup and sign in again to renew it.",
-        )),
+    if !due.still_valid {
+        return match obtain_evaluation_license(root, verifier, Some(&due.token), None, RENEWAL) {
+            Ok(Obtained::Imported(_)) => Ok(()),
+            Ok(Obtained::Blocked(reason)) => {
+                let mut ended = Problem::refusal(format!(
+                    "The evaluation license has ended. Open OpenBot setup to renew it. {}",
+                    blocked_problem(&reason).said
+                ));
+                ended.detail = Some(format!("renewal blocked: {reason}"));
+                Err(ended)
+            }
+            Err(failed) => {
+                log::warn!(
+                    "[licence] Start could not renew the ended evaluation licence: {failed:?}"
+                );
+                let mut ended = Problem::refusal(
+                    "The evaluation license has ended, and OpenBot could not renew it with \
+                     CopilotKit. Check the internet connection, then start again.",
+                );
+                ended.detail = Some(failed.detail.unwrap_or(failed.said));
+                Err(ended)
+            }
+        };
     }
+    let attempt = root.join(RENEWAL_ATTEMPT);
+    let tried_recently = fs::symlink_metadata(&attempt)
+        .and_then(|metadata| metadata.modified())
+        .ok()
+        .and_then(|at| at.elapsed().ok())
+        .is_some_and(|since| since < RENEWAL_BACKOFF);
+    if tried_recently || RENEWING.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    let _ = fs::remove_file(&attempt);
+    if let Err(problem) = private_record(&attempt) {
+        log::warn!(
+            "[licence] could not record the evaluation licence renewal attempt: {problem:?}"
+        );
+    }
+    let root = root.to_path_buf();
+    let token = due.token;
+    let spawned = std::thread::Builder::new()
+        .name("evaluation-renewal".into())
+        .spawn(move || {
+            match obtain_evaluation_license(&root, &renewing(), Some(&token), None, RENEWAL) {
+                Ok(Obtained::Imported(_)) => {
+                    let _ = fs::remove_file(root.join(RENEWAL_ATTEMPT));
+                }
+                Ok(Obtained::Blocked(reason)) => log::warn!(
+                    "[licence] the evaluation licence, which still works, was not renewed: \
+                     {reason}; next try in a day"
+                ),
+                Err(failed) => log::warn!(
+                    "[licence] the evaluation licence, which still works, was not renewed: \
+                     {failed:?}; next try in a day"
+                ),
+            }
+            RENEWING.store(false, Ordering::SeqCst);
+        });
+    if let Err(error) = spawned {
+        RENEWING.store(false, Ordering::SeqCst);
+        log::warn!("[licence] could not begin the evaluation licence renewal: {error}");
+    }
+    Ok(())
 }
 
 /// Desktop-written evidence that a local evaluation licence runs on this native installation:
@@ -1086,6 +1155,165 @@ fn lifecycle(detail: impl std::fmt::Display) -> Problem {
         "OpenBot could not complete that action.",
         detail.to_string(),
     )
+}
+
+#[cfg(all(test, unix))]
+mod renewal_tests {
+    use openbot_desktop_lib::native_operator_license::Verifier;
+    use sha2::{Digest, Sha256};
+    use std::{
+        fs,
+        path::{Path, PathBuf},
+        time::{Duration, Instant},
+    };
+
+    /// Bun, for the verifier helper: `OPENBOT_OPERATOR_BUN`, or the first `bun` on PATH.
+    fn bun() -> Option<PathBuf> {
+        if let Some(bun) = std::env::var_os("OPENBOT_OPERATOR_BUN") {
+            return Some(PathBuf::from(bun));
+        }
+        std::env::split_paths(&std::env::var_os("PATH")?)
+            .map(|dir| dir.join("bun"))
+            .find(|bun| bun.is_file())
+    }
+
+    /// A licence as the stand-in helper reads it: the verdict the real helper would give.
+    fn licence(status: &str, expires_at: time::OffsetDateTime) -> String {
+        serde_json::json!({
+            "status": status,
+            "orgId": "org_a",
+            "expiresAt": expires_at
+                .format(&time::format_description::well_known::Rfc3339)
+                .unwrap(),
+            "evaluation": true,
+        })
+        .to_string()
+    }
+
+    /// The CLI as a developer build runs it (`OPENBOT_DEV_LOCAL_EVAL_*`): `/bin/sh` with `script`.
+    fn cli_runs(dir: &Path, body: &str) {
+        let script = dir.join("copilotkit.sh");
+        fs::write(&script, body).unwrap();
+        let digest = |path: &Path| format!("{:x}", Sha256::digest(fs::read(path).unwrap()));
+        std::env::set_var("OPENBOT_DEV_LOCAL_EVAL_PROGRAM", "/bin/sh");
+        std::env::set_var(
+            "OPENBOT_DEV_LOCAL_EVAL_PROGRAM_SHA256",
+            digest(Path::new("/bin/sh")),
+        );
+        std::env::set_var("OPENBOT_DEV_LOCAL_EVAL_ENTRY", &script);
+        std::env::set_var("OPENBOT_DEV_LOCAL_EVAL_ENTRY_SHA256", digest(&script));
+    }
+
+    /**
+    Start's evaluation renewal, on the real path: the licence store, Bun running a helper with the
+    real helper's stdin/stdout contract (it reads the verdict from the token instead of checking a
+    signature), and the CLI run as a developer build runs it, standing in for CopilotKit.
+
+    A licence with 10 days left whose renewal never answers (a black-holed connection) must not hold
+    Start up. A licence that has ended and cannot be renewed because the CLI fails (offline) must not
+    tell the person to sign in again, and keeps the cause.
+    */
+    #[test]
+    fn start_never_waits_on_a_renewal_and_an_ended_licence_says_why() {
+        if crate::test_support::isolated_process(
+            "native_intelligence::renewal_tests::start_never_waits_on_a_renewal_and_an_ended_licence_says_why",
+        ) {
+            return;
+        }
+        let Some(bun) = bun() else {
+            eprintln!("skipped: no bun on PATH and no OPENBOT_OPERATOR_BUN");
+            return;
+        };
+        let home = crate::test_support::temp_root("start-renewal");
+        fs::create_dir_all(&home).unwrap();
+        let helper = home.join("helper.mjs");
+        fs::write(
+            &helper,
+            "import { readFileSync } from \"node:fs\";\n\
+             process.stdout.write(readFileSync(0, \"utf8\").trim());\n",
+        )
+        .unwrap();
+        let verifier = Verifier::from_verified_resources(bun.clone(), helper.clone());
+        let now = time::OffsetDateTime::now_utc();
+
+        // 10 days left; CopilotKit never answers (the CLI hangs, as on a black-holed connection).
+        let valid = home.join("valid");
+        fs::create_dir_all(&valid).unwrap();
+        verifier
+            .import(
+                &valid,
+                zeroize::Zeroizing::new(licence("valid", now + time::Duration::days(10))),
+                None,
+            )
+            .unwrap();
+        let ran = home.join("ran");
+        cli_runs(
+            &home,
+            &format!("printf x >> '{}'\nsleep 8\nexit 1\n", ran.display()),
+        );
+        let (sent, heard) = std::sync::mpsc::channel();
+        let started = Instant::now();
+        {
+            let (root, bun, helper) = (valid.clone(), bun.clone(), helper.clone());
+            std::thread::spawn(move || {
+                let verifier = Verifier::from_verified_resources(bun.clone(), helper.clone());
+                let renewing = move || Verifier::from_verified_resources(bun, helper);
+                let _ = sent.send(super::renew_evaluation_if_due(
+                    &verifier, renewing, &root, None,
+                ));
+            });
+        }
+        let returned = heard.recv_timeout(Duration::from_secs(5));
+        let waited = started.elapsed();
+        println!("10 days left, renewal black-holed: Start went on after {waited:?}: {returned:?}");
+        // Once that renewal has failed, the next Start the same day does not try again.
+        std::thread::sleep(Duration::from_secs(10));
+        let renewing = {
+            let (bun, helper) = (bun.clone(), helper.clone());
+            move || Verifier::from_verified_resources(bun, helper)
+        };
+        let again = super::renew_evaluation_if_due(&verifier, renewing.clone(), &valid, None);
+        std::thread::sleep(Duration::from_millis(500));
+        let runs = fs::read_to_string(&ran).unwrap_or_default().len();
+        println!("the next Start: {again:?}; the CLI ran {runs} time(s)");
+
+        // Ended, and the CLI fails as it does offline.
+        let ended = home.join("ended");
+        fs::create_dir_all(&ended).unwrap();
+        openbot_desktop_lib::vault::remember(
+            &ended,
+            "NATIVE_OPERATOR_LICENSE",
+            &licence("expired", now - time::Duration::days(1)),
+        )
+        .unwrap();
+        cli_runs(&home, "exit 1\n");
+        let offline = super::renew_evaluation_if_due(&verifier, renewing.clone(), &ended, None);
+        println!("ended, offline: {offline:?}");
+
+        // Ended, and CopilotKit asks for the current agreement first.
+        cli_runs(
+            &home,
+            "printf '%s\\n' '{\"version\":1,\"command\":\"local native-license\",\"status\":\"blocked\",\"license\":null,\"nextAction\":{\"reason\":\"eula_acceptance_required\"},\"error\":null,\"diagnostics\":[]}'\nexit 2\n",
+        );
+        let agreement = super::renew_evaluation_if_due(&verifier, renewing, &ended, None);
+        println!("ended, agreement to accept: {agreement:?}");
+        let _ = fs::remove_dir_all(&home);
+
+        assert!(
+            matches!(returned, Ok(Ok(()))) && waited < Duration::from_secs(5),
+            "Start waited on the renewal: {returned:?} after {waited:?}"
+        );
+        assert!(matches!(again, Ok(())), "{again:?}");
+        assert_eq!(runs, 1, "a renewal that failed is not retried the same day");
+        let offline = offline.unwrap_err();
+        assert!(
+            !offline.said.contains("sign in again") && offline.said.contains("internet"),
+            "{offline:?}"
+        );
+        assert!(offline.detail.is_some(), "the cause is kept: {offline:?}");
+        let agreement = agreement.unwrap_err();
+        assert!(agreement.said.contains("agreement"), "{agreement:?}");
+    }
 }
 
 #[cfg(test)]
