@@ -6183,8 +6183,9 @@ impl ProfilesTar {
             "openbot-move-profiles-{}",
             uuid::Uuid::new_v4().simple()
         ));
-        private_folder(&folder)
-            .map_err(|error| format!("could not make a private folder for the profiles: {error}"))?;
+        private_folder(&folder).map_err(|error| {
+            format!("could not make a private folder for the profiles: {error}")
+        })?;
         Ok(Self {
             folder: Some(folder),
             file: None,

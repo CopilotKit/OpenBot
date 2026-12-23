@@ -15,8 +15,7 @@ use std::time::{Duration, Instant};
 use windows::core::{BOOL, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
     LocalFree, SetHandleInformation, ERROR_ALREADY_EXISTS, ERROR_INSUFFICIENT_BUFFER, GENERIC_ALL,
-    GENERIC_READ,
-    GENERIC_WRITE, HANDLE, HANDLE_FLAG_INHERIT, HLOCAL, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    GENERIC_READ, GENERIC_WRITE, HANDLE, HANDLE_FLAG_INHERIT, HLOCAL, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows::Win32::NetworkManagement::IpHelper::{
     GetExtendedTcpTable, MIB_TCPROW_OWNER_PID, MIB_TCPTABLE_OWNER_PID, MIB_TCP_STATE_ESTAB,
@@ -29,14 +28,13 @@ use windows::Win32::Security::Authorization::{
 };
 use windows::Win32::Security::{
     AddAccessAllowedAceEx, AddAce, CreateRestrictedToken, CreateWellKnownSid, EqualSid, GetAce,
-    GetLengthSid, GetSecurityDescriptorControl, GetTokenInformation, InitializeAcl,
-    IsWellKnownSid, SetTokenInformation, TokenDefaultDacl, TokenOwner, TokenUser, ACE_FLAGS,
-    ACL_REVISION, TOKEN_DEFAULT_DACL,
-    WinBuiltinAdministratorsSid, WinBuiltinPowerUsersSid, WinLocalSystemSid, ACCESS_ALLOWED_ACE,
-    ACE_HEADER, ACL, DACL_SECURITY_INFORMATION, DISABLE_MAX_PRIVILEGE, OWNER_SECURITY_INFORMATION,
+    GetLengthSid, GetSecurityDescriptorControl, GetTokenInformation, InitializeAcl, IsWellKnownSid,
+    SetTokenInformation, TokenDefaultDacl, TokenOwner, TokenUser, WinBuiltinAdministratorsSid,
+    WinBuiltinPowerUsersSid, WinLocalSystemSid, ACCESS_ALLOWED_ACE, ACE_FLAGS, ACE_HEADER, ACL,
+    ACL_REVISION, DACL_SECURITY_INFORMATION, DISABLE_MAX_PRIVILEGE, OWNER_SECURITY_INFORMATION,
     PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, SECURITY_MAX_SID_SIZE, SE_DACL_PROTECTED,
-    SID_AND_ATTRIBUTES, TOKEN_ADJUST_DEFAULT, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_OWNER,
-    TOKEN_QUERY, TOKEN_USER, WELL_KNOWN_SID_TYPE,
+    SID_AND_ATTRIBUTES, TOKEN_ADJUST_DEFAULT, TOKEN_ASSIGN_PRIMARY, TOKEN_DEFAULT_DACL,
+    TOKEN_DUPLICATE, TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER, WELL_KNOWN_SID_TYPE,
 };
 use windows::Win32::Storage::FileSystem::{
     CreateDirectoryW, CreateFileW, FileAttributeTagInfo, GetFileInformationByHandle,
@@ -589,8 +587,7 @@ impl Suspended {
         let application = wide_z(executable.as_os_str())?;
         let directory = wide_z(directory.as_os_str())?;
         let env = environment(env)?;
-        let job =
-            own(unsafe { CreateJobObjectW(None, PCWSTR::null()) }.map_err(io::Error::other)?);
+        let job = own(unsafe { CreateJobObjectW(None, PCWSTR::null()) }.map_err(io::Error::other)?);
         let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
         limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         let job_handle = handle(&job);
@@ -704,14 +701,8 @@ impl JobProcess {
         log: Option<&crate::native_log::Log>,
     ) -> io::Result<Self> {
         let token = restricted_token()?;
-        let created = Suspended::create(
-            executable,
-            args,
-            env,
-            directory,
-            log,
-            Some(handle(&token)),
-        )?;
+        let created =
+            Suspended::create(executable, args, env, directory, log, Some(handle(&token)))?;
         if !created.in_job() {
             // Still suspended, and its handle held: it never ran.
             let _ = unsafe { TerminateProcess(handle(&created.process), 1) };
@@ -865,8 +856,8 @@ fn add_user_to_default_dacl(token: HANDLE, user: PSID) -> io::Result<()> {
         }
         aces += usize::from(unsafe { &*raw.cast::<ACE_HEADER>() }.AceSize);
     }
-    let added = size_of::<ACCESS_ALLOWED_ACE>() - size_of::<u32>()
-        + unsafe { GetLengthSid(user) } as usize;
+    let added =
+        size_of::<ACCESS_ALLOWED_ACE>() - size_of::<u32>() + unsafe { GetLengthSid(user) } as usize;
     let size = (size_of::<ACL>() + aces + added).next_multiple_of(size_of::<u32>());
     let mut acl = vec![0usize; size.div_ceil(size_of::<usize>())];
     let new = acl.as_mut_ptr().cast::<ACL>();
@@ -892,15 +883,8 @@ fn add_user_to_default_dacl(token: HANDLE, user: PSID) -> io::Result<()> {
 fn well_known_sid(kind: WELL_KNOWN_SID_TYPE) -> io::Result<Vec<usize>> {
     let mut length = SECURITY_MAX_SID_SIZE;
     let mut sid = vec![0usize; (length as usize).div_ceil(size_of::<usize>())];
-    unsafe {
-        CreateWellKnownSid(
-            kind,
-            None,
-            Some(PSID(sid.as_mut_ptr().cast())),
-            &mut length,
-        )
-    }
-    .map_err(io::Error::other)?;
+    unsafe { CreateWellKnownSid(kind, None, Some(PSID(sid.as_mut_ptr().cast())), &mut length) }
+        .map_err(io::Error::other)?;
     Ok(sid)
 }
 

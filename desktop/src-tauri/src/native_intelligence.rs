@@ -72,6 +72,8 @@ use openbot_desktop_lib::{
 };
 use recorder::RecorderRelay;
 use serde_json::{json, Value};
+#[cfg(target_os = "macos")]
+use std::os::unix::ffi::OsStringExt as _;
 use std::{
     ffi::{OsStr, OsString},
     fs::{self, File},
@@ -88,8 +90,6 @@ use std::{
     process::{Child, Stdio},
     thread,
 };
-#[cfg(target_os = "macos")]
-use std::os::unix::ffi::OsStringExt as _;
 use uuid::Uuid;
 #[cfg(windows)]
 pub(super) use windows::Postgres;
@@ -1524,7 +1524,12 @@ mod leftover_postmaster_tests {
         let socket = root.join("s");
         fs::create_dir_all(&socket).unwrap();
         assert!(Command::new(bin.join("initdb"))
-            .args(["-D".as_ref(), data.as_os_str(), "-A".as_ref(), "trust".as_ref()])
+            .args([
+                "-D".as_ref(),
+                data.as_os_str(),
+                "-A".as_ref(),
+                "trust".as_ref()
+            ])
             .arg("--no-sync")
             .output()
             .unwrap()
@@ -1546,7 +1551,11 @@ mod leftover_postmaster_tests {
             let deadline = Instant::now() + Duration::from_secs(30);
             loop {
                 if let Ok(text) = fs::read_to_string(data.join("postmaster.pid")) {
-                    if let Some(pid) = text.lines().next().and_then(|line| line.trim().parse().ok()) {
+                    if let Some(pid) = text
+                        .lines()
+                        .next()
+                        .and_then(|line| line.trim().parse().ok())
+                    {
                         return pid;
                     }
                 }
@@ -1589,7 +1598,10 @@ mod leftover_postmaster_tests {
         let now: u32 = lock();
         assert_eq!(now, next.id());
         thread::sleep(Duration::from_secs(1));
-        assert!(next.try_wait().unwrap().is_none(), "the next PostgreSQL stopped");
+        assert!(
+            next.try_wait().unwrap().is_none(),
+            "the next PostgreSQL stopped"
+        );
         unsafe { libc::kill(next.id() as libc::pid_t, libc::SIGINT) };
         next.wait().unwrap();
         fs::remove_dir_all(&root).unwrap();
