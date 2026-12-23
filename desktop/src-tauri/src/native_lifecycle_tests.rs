@@ -3961,6 +3961,338 @@ fn native_restart_applies_a_ready_runtime_update() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/**
+SCv1/SCv2 PARITY, ON A REAL NATIVE START: three things Regular does that native did not.
+
+1. CAPABILITY DATA. Regular's server reads models.dev beside the provider's listing, so each model
+   it lists says how hard it can think. Native set `OPENBOT_MODEL_CAPABILITIES_URL=off`: a listed
+   model said nothing. `OPENBOT_TEST_MODELS_ENDPOINT` is an OpenAI-compatible base URL that lists
+   models (`/models`), which the connection names; models.dev itself must answer.
+2. A SHARE LINK AFTER A RELAUNCH. Every artifact's link is on the artifacts host. Regular keeps its
+   port (`ARTIFACTS_PORT`) across Starts; native took a port of the system's once per app process,
+   so a link copied before a relaunch led nowhere after it. The relaunch here is a Stop and a Start
+   with the front given back, as a quit and an open of the app leave it.
+3. RESTART TO UPDATE. An update check gets a newer runtime ready beside the running one; the update
+   offer the page reads (`update_offer`) must say so (`restartToUpdate`), and the page's Restart
+   (`desktop_page::restart`, the banner's button) must apply it, after which nothing waits.
+   `OPENBOT_TEST_PUBLISH_NEWER_RUNTIME` publishes runtime N+1, as for
+   `native_restart_applies_a_ready_runtime_update`.
+
+As `native_restart_keeps_the_database_and_an_update_stop_ends_every_child`:
+`OPENBOT_TEST_PARTS_POLICY`, `OPENBOT_TEST_NATIVE_LICENSE`, `OPENBOT_TEST_KEEP_HOME`.
+*/
+#[cfg(unix)]
+#[test]
+#[ignore = "requires a keyed parts policy, its feed serving a runtime and a guest, a newer runtime to publish, a license, a models endpoint and models.dev"]
+fn native_matches_regular_on_capabilities_share_links_and_restart_to_update() {
+    use openbot_desktop_lib::native_parts::{self, PartKind};
+    openbot_desktop_lib::native_vnext_process::set_test_patience(patience_secs());
+    let env = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
+    let publish = env("OPENBOT_TEST_PUBLISH_NEWER_RUNTIME");
+    let endpoint = env("OPENBOT_TEST_MODELS_ENDPOINT");
+    let home = test_support::temp_root("native-parity-misc");
+    fs::create_dir_all(&home).unwrap();
+    std::env::set_var("HOME", &home);
+    let host = native_vnext::testing::feed_host();
+    let shell = Shell::default();
+    assert!(shell
+        .native_host
+        .set(Ok(Some(native_vnext::testing::feed_host())))
+        .is_ok());
+    let app = tauri::test::mock_builder()
+        .manage(shell)
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .unwrap();
+    let shell = app.state::<Shell>();
+    let _stop_on_panic = StopNativeOnPanic(|| {
+        let _ = stop_native_intelligence(&app.state::<Shell>());
+    });
+    let root = host.root(None).unwrap();
+    prepare_native(&shell, &host, &root).unwrap();
+    let (root, verifier) = native_operator_license_commands::license_verifier(&host, Some(&root))
+        .unwrap()
+        .unwrap();
+    verifier
+        .import(
+            &root,
+            zeroize::Zeroizing::new(
+                fs::read_to_string(env("OPENBOT_TEST_NATIVE_LICENSE"))
+                    .unwrap()
+                    .trim()
+                    .to_owned(),
+            ),
+            None,
+        )
+        .unwrap();
+    let model: ChosenModel = serde_json::from_value(serde_json::json!({
+        "provider": "openai-compatible",
+        "login": "endpoint",
+        "baseUrl": endpoint,
+        "model": "gpt-5",
+        "apiKey": "synthetic-models-fixture",
+    }))
+    .unwrap();
+    native_start_locked(&shell, || start_native(&shell, &host, &root, model.clone())).unwrap();
+
+    let server = || {
+        let servers = live_fixture_children()
+            .into_iter()
+            .filter(|(_, program)| program.ends_with("openbot/bin/openbot"))
+            .map(|(pid, _)| pid)
+            .collect::<Vec<_>>();
+        match servers.as_slice() {
+            [pid] => *pid,
+            other => panic!("expected one OpenBot server, found {other:?}"),
+        }
+    };
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    // The person, signed in through the front as the window is: its one-time entry, then the
+    // cookies it sets, by hand (this crate's reqwest keeps none).
+    let signed_in = || {
+        let front = shell.native_front.lock().unwrap().clone().unwrap();
+        let origin = front.origin().to_owned();
+        let mut url = tauri::async_runtime::block_on(front.issue_entry("/"))
+            .unwrap()
+            .to_string();
+        let mut cookies = std::collections::BTreeMap::new();
+        for _ in 0..6 {
+            let jar = cookies
+                .iter()
+                .map(|(name, value)| format!("{name}={value}"))
+                .collect::<Vec<_>>()
+                .join("; ");
+            let answer = client.get(&url).header("Cookie", jar).send().unwrap();
+            for set in answer.headers().get_all("set-cookie") {
+                let pair = set.to_str().unwrap().split(';').next().unwrap();
+                if let Some((name, value)) = pair.split_once('=') {
+                    cookies.insert(name.trim().to_owned(), value.trim().to_owned());
+                }
+            }
+            match answer.headers().get("location") {
+                Some(next) => {
+                    let next = next.to_str().unwrap();
+                    url = if next.starts_with('/') {
+                        format!("{origin}{next}")
+                    } else {
+                        next.to_owned()
+                    };
+                }
+                None => break,
+            }
+        }
+        let jar = cookies
+            .iter()
+            .map(|(name, value)| format!("{name}={value}"))
+            .collect::<Vec<_>>()
+            .join("; ");
+        (origin, jar)
+    };
+    let (origin, jar) = signed_in();
+    let api = |method: reqwest::Method, path: &str, body: Option<serde_json::Value>| {
+        let write = method != reqwest::Method::GET;
+        let mut request = client
+            .request(method, format!("{origin}{path}"))
+            .header("Cookie", &jar)
+            .header("Origin", &origin);
+        if write {
+            request = request.header("Idempotency-Key", uuid::Uuid::new_v4().to_string());
+        }
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        let answer = request.send().unwrap();
+        let status = answer.status().as_u16();
+        let text = answer.text().unwrap();
+        (
+            status,
+            serde_json::from_str::<serde_json::Value>(&text).unwrap_or(text.into()),
+        )
+    };
+    let mut wrong = Vec::new();
+
+    // 1. Capability data, in the composer's model list.
+    println!(
+        "[1] server OPENBOT_MODEL_CAPABILITIES_URL={:?}",
+        server_setting(server(), "OPENBOT_MODEL_CAPABILITIES_URL")
+    );
+    let models_path = "/api/v2/organizations/default/model-catalogue";
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
+    let models = loop {
+        let models = api(reqwest::Method::GET, models_path, None);
+        if has_key(&models.1, "efforts") || std::time::Instant::now() >= deadline {
+            break models;
+        }
+        // exact-wait: the server reads the listing and models.dev in the background after start
+        std::thread::sleep(std::time::Duration::from_secs(3));
+    };
+    let shown = models.1.to_string();
+    println!(
+        "[1] GET model-catalogue: {} {}",
+        models.0,
+        &shown[..shown.len().min(700)]
+    );
+    if !has_key(&models.1, "efforts") {
+        wrong.push("[1] no listed model carries capability data (efforts)".to_owned());
+    }
+
+    // 2. A share link, then a relaunch.
+    let made = api(
+        reqwest::Method::POST,
+        "/api/v2/organizations/default/artifacts",
+        Some(serde_json::json!({
+            "title": "Parity share link",
+            "kind": "document",
+            "content": { "markdown": "# Shared before the relaunch" },
+        })),
+    );
+    let artifact = find_string(&made.1, "id").unwrap_or_else(|| panic!("no artifact: {made:?}"));
+    let sharing = api(
+        reqwest::Method::GET,
+        &format!("/api/v2/organizations/default/artifacts/{artifact}/sharing"),
+        None,
+    );
+    let link = find_link(&sharing.1, &artifact).unwrap_or_else(|| {
+        let host = server_setting(server(), "ARTIFACTS_PUBLIC_HOST").unwrap();
+        format!("http://{host}/{artifact}")
+    });
+    let open = |link: &str| match client.get(link).send() {
+        Ok(answer) => format!("{}", answer.status().as_u16()),
+        Err(error) => format!("unreachable ({error})"),
+    };
+    let before = open(&link);
+    println!(
+        "[2] artifact {artifact} sharing {} link {link}: {before}",
+        sharing.0
+    );
+    let _ = stop_native_intelligence(&shell);
+    // Quitting the app gives its front, and the port its links are on, back, once everything it
+    // started has exited.
+    drop(shell.native_front.lock().unwrap().take());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    while live_fixture_children()
+        .iter()
+        .any(|(_, program)| !program.ends_with("bin/ps"))
+        && std::time::Instant::now() < deadline
+    {
+        // exact-wait: polls this process's own children after Stop, as a quit waits for them
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    native_start_locked(&shell, || start_native(&shell, &host, &root, model.clone())).unwrap();
+    let after = open(&link);
+    println!(
+        "[2] after the relaunch: artifacts host {:?}, the link: {after}",
+        server_setting(server(), "ARTIFACTS_PUBLIC_HOST")
+    );
+    if after != before {
+        wrong.push(format!(
+            "[2] the share link answered {before} before the relaunch and {after} after it"
+        ));
+    }
+
+    // 3. Restart to update.
+    let offer = || {
+        serde_json::to_value(tauri::async_runtime::block_on(desktop_page::update_offer(
+            app.handle().clone(),
+        )))
+        .unwrap()["restartToUpdate"]
+            .clone()
+    };
+    let parts = host.parts_root().unwrap();
+    let active = || {
+        native_parts::read_active(&parts, PartKind::Runtime)
+            .unwrap()
+            .unwrap()
+            .current
+    };
+    let started_on = active();
+    let nothing_ready = offer();
+    let mut words = publish.split_whitespace();
+    let published = std::process::Command::new(words.next().unwrap())
+        .args(words)
+        .status()
+        .unwrap();
+    assert!(published.success(), "publishing runtime N+1 failed");
+    let (runtime, _) = native_lifecycle::refresh_parts(&host, &root);
+    let ready = runtime
+        .unwrap()
+        .expect("the update check found no newer runtime");
+    let offered = offer();
+    println!(
+        "[3] runtime {} active; offer restartToUpdate before {nothing_ready}, with {ready} ready {offered}",
+        started_on.sequence
+    );
+    if nothing_ready != serde_json::json!(false) || offered != serde_json::json!(true) {
+        wrong.push(format!(
+            "[3] the offer said restartToUpdate {nothing_ready} with nothing ready and {offered} with runtime {ready} ready"
+        ));
+    }
+    let restarted = tauri::async_runtime::block_on(desktop_page::restart(app.handle().clone()));
+    let now_on = active();
+    let afterwards = offer();
+    println!(
+        "[3] the page's Restart: {restarted:?}; runtime {} active; offer restartToUpdate {afterwards}",
+        now_on.sequence
+    );
+    if restarted.is_err() || now_on.sequence != ready || afterwards != serde_json::json!(false) {
+        wrong.push(format!(
+            "[3] Restart {restarted:?} left runtime {} active (ready {ready}), offer {afterwards}",
+            now_on.sequence
+        ));
+    }
+
+    let _ = stop_native_intelligence(&shell);
+    if std::env::var_os("OPENBOT_TEST_KEEP_HOME").is_some() {
+        println!("kept HOME {}", home.display());
+    } else {
+        native_vnext::testing::remove_home(&home);
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The first string under `key` anywhere in `value`.
+fn find_string(value: &serde_json::Value, key: &str) -> Option<String> {
+    match value {
+        serde_json::Value::Object(map) => map
+            .get(key)
+            .and_then(|found| found.as_str().map(str::to_owned))
+            .or_else(|| map.values().find_map(|inner| find_string(inner, key))),
+        serde_json::Value::Array(items) => items.iter().find_map(|inner| find_string(inner, key)),
+        _ => None,
+    }
+}
+
+/// Whether `key` holds a non-empty array anywhere in `value`.
+fn has_key(value: &serde_json::Value, key: &str) -> bool {
+    match value {
+        serde_json::Value::Object(map) => {
+            map.get(key)
+                .and_then(serde_json::Value::as_array)
+                .is_some_and(|found| !found.is_empty())
+                || map.values().any(|inner| has_key(inner, key))
+        }
+        serde_json::Value::Array(items) => items.iter().any(|inner| has_key(inner, key)),
+        _ => false,
+    }
+}
+
+/// The first address in `value` that names `artifact`: its link.
+fn find_link(value: &serde_json::Value, artifact: &str) -> Option<String> {
+    match value {
+        serde_json::Value::String(text) if text.starts_with("http") && text.contains(artifact) => {
+            Some(text.clone())
+        }
+        serde_json::Value::Object(map) => map.values().find_map(|inner| find_link(inner, artifact)),
+        serde_json::Value::Array(items) => {
+            items.iter().find_map(|inner| find_link(inner, artifact))
+        }
+        _ => None,
+    }
+}
+
 /// The port a server this process started answers on: the `PORT` it was started with.
 #[cfg(unix)]
 fn server_port(pid: u32) -> u16 {

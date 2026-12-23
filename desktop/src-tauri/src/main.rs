@@ -2376,14 +2376,7 @@ fn start_native_openbot(
     let connection = native_connection(root, model)?;
     let mut stored_front = shell.native_front.lock().unwrap();
     if stored_front.is_none() {
-        let front = openbot_desktop_lib::native_owned_front::NativeOwnedFront::reserve().map_err(
-            |error| {
-                Problem::with(
-                    "Could not reserve the native OpenBot address.",
-                    error.to_string(),
-                )
-            },
-        )?;
+        let front = reserve_native_front(root)?;
         *stored_front = Some(std::sync::Arc::new(front));
     }
     let front = stored_front.as_ref().unwrap().clone();
@@ -2395,6 +2388,44 @@ fn start_native_openbot(
         .cloned()
         .unwrap_or_else(|| std::sync::Arc::new(std::collections::BTreeMap::new));
     intelligence.start_openbot(root, connection, front, usage)
+}
+
+/**
+The native front, with its artifacts host on the installation's `ARTIFACTS_PORT`, as Regular
+publishes its artifacts host (`env::Ports`, 3011 until a Start records another), and the port it got
+recorded there for the next launch. Every artifact's link (a share link among them) is on that host:
+on a port of the system's each launch, a link copied before a relaunch no longer opened. A port the
+last run recorded is waited for while it lets go, as Regular's Start waits (`Ports::for_start`).
+*/
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn reserve_native_front(
+    root: &Path,
+) -> Result<openbot_desktop_lib::native_owned_front::NativeOwnedFront, Problem> {
+    let artifacts = openbot_env::Ports::read(root).unwrap_or_default().artifacts;
+    if openbot_env::Ports::recorded(root).is_ok_and(|own| own.contains(&artifacts)) {
+        openbot_env::wait_for_own_ports(vec![artifacts], openbot_env::OWN_PORTS_PATIENCE);
+    }
+    let front = openbot_desktop_lib::native_owned_front::NativeOwnedFront::reserve_at(artifacts)
+        .map_err(|error| {
+            Problem::with(
+                "Could not reserve the native OpenBot address.",
+                error.to_string(),
+            )
+        })?;
+    let port = std::collections::BTreeMap::from([(
+        "ARTIFACTS_PORT".to_owned(),
+        front.artifacts_port().to_string(),
+    )]);
+    openbot_env::write(&root.join(".env"), &port, &Default::default()).map_err(|error| {
+        Problem::with(
+            "OpenBot could not record the artifacts address for its next start.",
+            error.to_string(),
+        )
+    })?;
+    Ok(front)
 }
 
 /**
@@ -4452,13 +4483,59 @@ fn app_update_status<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> app_update
     // An offer closed before comes back once the company's OpenBot moves past this app.
     follow_company_release(app);
     let config = app.path().app_config_dir().ok();
-    app_update::status(
+    let mut status = app_update::status(
         &app.state::<Shell>().app_update,
         &app.package_info().version,
         config.as_deref(),
         app_update_feed(app).is_some(),
         this_app_place(app).needs_move(),
-    )
+    );
+    status.restart_to_update = native_restart_to_update(app);
+    status
+}
+
+/**
+Whether the OpenBot running here would apply a ready update on Restart (`native_update_to_apply`):
+the banner then offers Restart to update. A native update downloads beside the running one and is
+switched to by the next Start, so until now it waited, unsaid, for a Restart nobody was asked for.
+Never waits on a Start or a Stop that holds the native backend: the banner asks again in a minute.
+*/
+fn native_restart_to_update<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    {
+        let shell = app.state::<Shell>();
+        if !matches!(shell.local(), local_openbot::LocalOpenBot::Native { .. }) {
+            return false;
+        }
+        let running = shell
+            .native_intelligence
+            .try_lock()
+            .ok()
+            .and_then(|intelligence| intelligence.as_ref()?.openbot_connection())
+            .is_some();
+        // On a thread of its own: the parts store holds a blocking HTTP client, whose runtime must
+        // not be dropped on the async runtime the page's command runs on.
+        running
+            && native_host(app).ok().flatten().is_some_and(|host| {
+                std::thread::scope(|scope| {
+                    scope
+                        .spawn(|| native_lifecycle::update_waiting(host))
+                        .join()
+                        .unwrap_or(false)
+                })
+            })
+    }
+    #[cfg(not(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )))]
+    {
+        let _ = app;
+        false
+    }
 }
 
 /// Close the offer on `version` until a newer one comes out.

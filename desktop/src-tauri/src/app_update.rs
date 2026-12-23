@@ -1004,6 +1004,10 @@ pub struct Status {
     /// person moves it nothing downloads, so a page keeps Update and restart as it was, and the
     /// dialog says how it went.
     pub moves_first: bool,
+    /// Whether the OpenBot running here has an update downloaded and ready, which its Restart
+    /// applies (native: a runtime or Computer image an update check got ready, `update_waiting`).
+    /// Regular, and a native one with nothing ready, never has one.
+    pub restart_to_update: bool,
 }
 
 /**
@@ -1058,6 +1062,7 @@ pub fn status(
         installing,
         updates_itself,
         moves_first,
+        restart_to_update: false,
     }
 }
 
@@ -2014,6 +2019,7 @@ mod tests {
                 "updatesItself": false,
                 "ready": null,
                 "movesFirst": false,
+                "restartToUpdate": false,
             })
         );
         let release = status(&Known::default(), &v("0.3.2"), None, true, false);

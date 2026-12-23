@@ -306,7 +306,6 @@ impl OpenBot {
             pair("TRUSTED_ORIGINS", front.origin()),
             pair("AGENT_COMPUTER_URL", &computer.origin),
             pair("COMPUTER_TOKEN", &**computer.token),
-            pair("OPENBOT_MODEL_CAPABILITIES_URL", "off"),
             pair("APP_DIST_DIR", spelled(app.parent().unwrap())),
             pair("ARTIFACTS_KIT_DIR", spelled(kit.parent().unwrap())),
             pair("TENANT_PACKAGE_DIR", spelled(tenant.parent().unwrap())),
