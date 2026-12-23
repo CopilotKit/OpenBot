@@ -6,8 +6,8 @@
     "workflowRun": null
   },
   "amd64": {
-    "sha256": "900fa1459f4871a559bdc5e5b634fa91f1e39fa1c466ea35fc51da69ca37660c",
-    "manifestSha256": "19a8558b935881845bd96f45dbadeea83f32eeb4e9bd591748a42e5abc827ea0",
+    "sha256": "080ebe0ac3ba218eade0983984403d5e112c0099bf4f775285b8b0ab951208ef",
+    "manifestSha256": "2dab9151265780a4182fdae0796536b9512a556886b1a5678141eef3a7ed0bac",
     "workflowRun": null
   }
 }
