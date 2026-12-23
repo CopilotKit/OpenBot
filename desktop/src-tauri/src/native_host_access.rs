@@ -24,8 +24,6 @@
 //!
 //! A guest without that agent never answers its control port's hello, so `ensure_ready` refuses
 //! and nothing runs: there is no fallback to running anything on this computer outside the guest.
-// Windows plugs no share yet (see `create`), so the plugging half is unused there.
-#![cfg_attr(windows, allow(dead_code))]
 
 use std::{
     collections::{HashMap, HashSet},
@@ -72,8 +70,6 @@ const NO_AGENT: &str = "The Computer's guest has no folder-share agent";
 /// The agent is not answering yet (the guest is still starting, or the agent is slow or
 /// restarting): trying again shortly is the fix.
 const NOT_UP: &str = "The Computer's folder-share agent is not answering yet";
-/// Windows serves no folder share yet.
-const NOT_ON_WINDOWS: &str = "The Computer cannot open folders on Windows yet";
 /// Desktop's own deadline passed with no answer from the guest.
 const TIMED_OUT: &str = "Host operation timed out";
 const NOT_CONFIRMED: &str = "the guest did not confirm it stopped";
@@ -264,22 +260,10 @@ fn is_share_id(name: &str) -> bool {
 
 impl SandboxBackend for ComputerGuest {
     fn ensure_ready(&self) -> HostAccessResult<()> {
-        // Windows: nothing to connect to for an operation that cannot run (see `create`).
-        if cfg!(windows) {
-            return Err(not_on_windows());
-        }
         self.agent().map(drop)
     }
 
     fn create(&self, _: &HostAccessConfig, job: &SandboxJob<'_>) -> HostAccessResult<()> {
-        // Windows: the confined share's file layer (no-follow walks on Windows handles) is not
-        // built yet, so nothing is plugged and nothing runs.
-        #[cfg(windows)]
-        {
-            let _ = job;
-            Err(not_on_windows())
-        }
-        #[cfg(unix)]
         {
             let ports = Arc::clone(self.ports()?);
             let share = openbot_desktop_lib::folder_share::Share::open(job.root, job.writable)
@@ -465,11 +449,6 @@ impl SandboxBackend for ComputerGuest {
                     restart OpenBot."
                 .into();
         }
-        if raw.starts_with(NOT_ON_WINDOWS) {
-            return "Nothing ran: folders aren't available to the Computer on Windows yet. Tell \
-                    the person that OpenBot cannot open their folders on this computer yet."
-                .into();
-        }
         if raw.starts_with(TIMED_OUT) {
             if raw.contains(NOT_CONFIRMED) {
                 return format!(
@@ -491,12 +470,6 @@ impl SandboxBackend for ComputerGuest {
          Tell the person the reason is in OpenBot's log (Settings, This computer, Open log folder)."
             .into()
     }
-}
-
-/// Windows serves no folder share yet: nothing is made and nothing runs.
-#[cfg_attr(unix, allow(dead_code))]
-fn not_on_windows() -> HostAccessError {
-    HostAccessError::Runtime(format!("{NOT_ON_WINDOWS}, so nothing ran."))
 }
 
 /// The broker's memory limit (`512m`, `1g`, plain bytes) in bytes, for the guest's cgroup.
@@ -855,10 +828,6 @@ mod tests {
         let mut config = config();
         config.operation_timeout = Duration::from_secs(30);
         let said = |raw: String| guest.public_failure(&raw, &config);
-        let HostAccessError::Runtime(windows) = not_on_windows() else {
-            unreachable!()
-        };
-        assert!(said(windows).contains("folders aren't available to the Computer on Windows"));
         let not_up = format!("{NOT_UP}: it did not answer hello within 10 s");
         assert!(said(not_up).contains("try again in a minute"));
         let stopped = format!("{TIMED_OUT} and was stopped.");

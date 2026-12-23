@@ -1,8 +1,9 @@
 // A real 9P2000.L client (github.com/hugelgupf/p9) driving Desktop's folder share server, for
-// tests/folder_share.rs. It connects to a Unix socket, runs one scenario, and prints one JSON line
-// per step: {"step":..., "errno":N, "value":...}. errno 0 means the step succeeded.
+// tests/folder_share.rs. It connects to a Unix socket (or tcp:HOST:PORT), runs one scenario, and
+// prints one JSON line per step: {"step":..., "errno":N, "value":...}. errno 0 means the step
+// succeeded.
 //
-// Usage: ninep-client <socket> ro|rw|setid|fifo|fids
+// Usage: ninep-client <socket>|tcp:<host:port> ro|rw|setid|fifo|fids
 package main
 
 import (
@@ -13,6 +14,7 @@ import (
 	"net"
 	"os"
 	"sort"
+	"strings"
 
 	"github.com/hugelgupf/p9/linux"
 	"github.com/hugelgupf/p9/p9"
@@ -151,7 +153,12 @@ func main() {
 		fmt.Fprintln(os.Stderr, "usage: ninep-client <socket> ro|rw|setid|fifo|fids")
 		os.Exit(2)
 	}
-	conn, err := net.Dial("unix", os.Args[1])
+	// "tcp:HOST:PORT" on Windows, where Desktop's share ports are loopback TCP; else a Unix socket.
+	network, address := "unix", os.Args[1]
+	if rest, ok := strings.CutPrefix(address, "tcp:"); ok {
+		network, address = "tcp", rest
+	}
+	conn, err := net.Dial(network, address)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
