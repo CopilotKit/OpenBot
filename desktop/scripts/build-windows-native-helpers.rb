@@ -14,7 +14,9 @@ require "zlib"
 #   intelligence/bin/buffer-guard.exe         bun --compile of app-api's buffer-guard-main.ts
 #   intelligence/bin/learning-queue-migrate.exe  bun --compile of learning-queue-migrate-main.ts
 #   openbot/bin/esbuild.exe                   @esbuild/win32-x64 at the version bun.lock pins
-# openbot-computer and qemu-egress are not built: Start does not run them on Windows.
+#   computer-vm/bin/qemu-egress.exe           go build of desktop/native-vnext/qemu-egress, the
+#                                             guest's governed uplink (the Mac bundle's qemu-egress)
+# openbot-computer is not built: Start does not run it on Windows.
 #
 # Usage: ruby build-windows-native-helpers.rb INTELLIGENCE_CHECKOUT POSTGRES_BIN_DIR EMPTY_OUTPUT
 
@@ -148,6 +150,20 @@ closure.each do |name|
     FileUtils.cp(File.join(postgres_bin, local), destination)
 end
 receipt["psql_closure"] = closure.sort
+
+# 4. qemu-egress: the guest's governed uplink, the same Go program the Mac bundle carries.
+EGRESS_SOURCE = File.expand_path("../native-vnext/qemu-egress", __dir__)
+egress = File.join(output, "computer-vm/bin/qemu-egress.exe")
+ensure_parent(egress)
+log, status = Open3.capture2e(
+    { "GOOS" => "windows", "GOARCH" => "amd64", "CGO_ENABLED" => "0", "GOFLAGS" => "-mod=readonly" },
+    "go", "build", "-trimpath", "-ldflags=-s -w -buildid=", "-o", egress, ".", chdir: EGRESS_SOURCE
+)
+puts log
+abort "go build failed for qemu-egress.exe" unless status.success? && File.file?(egress)
+pe_imports(egress) # aborts unless the output is an x64 PE32+ image
+go_version, = Open3.capture2("go", "env", "GOVERSION")
+receipt["qemu_egress"] = { "go" => go_version.strip }
 
 Dir.glob(File.join(output, "**/*")).sort.each do |path|
     next if File.directory?(path)

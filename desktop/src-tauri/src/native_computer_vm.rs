@@ -5,23 +5,19 @@ pub(super) use self::windows_host::random_hex;
 #[cfg(windows)]
 pub(crate) use self::windows_host::RecorderEndpoint;
 #[cfg(windows)]
-use self::windows_host::{
-    credential, free_port, pair, run, EgressCarrier, GuestRecorderRelay, GUEST_PORT,
-};
+use self::windows_host::{credential, free_port, pair, run, GuestRecorderRelay, GUEST_PORT};
 use crate::{
     native_host_access::{self, GuestPorts, PortStream},
     native_lifecycle::{create_private, make_active, part_store, parts_problem, private_record},
+    native_qemu_egress::{self, EgressCarrier},
     native_qemu_guest_ready::GuestReadiness,
     native_vnext::{NativeHost, Runtime},
 };
 #[cfg(unix)]
-use crate::{
-    native_intelligence::{
-        credential, free_port, pair, random_hex,
-        recorder::{GuestRecorderRelay, RecorderEndpoint, GUEST_PORT},
-        run,
-    },
-    native_qemu_egress::{self, EgressCarrier},
+use crate::native_intelligence::{
+    credential, free_port, pair, random_hex,
+    recorder::{GuestRecorderRelay, RecorderEndpoint, GUEST_PORT},
+    run,
 };
 use openbot_desktop_lib::{
     early_downloads::Progress,
@@ -179,7 +175,6 @@ impl ManagedComputer {
             profile.verify_resource_directory(directory)?;
         }
         let governed = profile.declares_resource(GUEST_POLICY_MARKER)?;
-        #[cfg(unix)]
         if governed != profile.declares_resource(native_qemu_egress::RESOURCE)? {
             return Err(problem(
                 "The native bundle must pair its guest policy and QEMU egress carrier.",
@@ -192,12 +187,9 @@ impl ManagedComputer {
                     "The native bundle has an unsupported QEMU guest policy.",
                 ));
             }
-            #[cfg(unix)]
             let carrier = profile.verified_resource(native_qemu_egress::RESOURCE, true)?;
-            // Windows holds the private uplink in-process; it carries no guest data yet.
-            #[cfg(windows)]
-            let carrier = PathBuf::new();
-            Some(carrier)
+            // Windows starts its programs from a plain path, never a `\\?\` one (see `plain`).
+            Some(plain(&carrier))
         } else {
             None
         };
@@ -1830,15 +1822,14 @@ fn iso9660(label: &str, files: &[(&str, &[u8])]) -> Vec<u8> {
 /// Windows counterparts of the Mac launcher's sidecar helpers.
 #[cfg(windows)]
 mod windows_host {
-    use openbot_desktop_lib::{native_vnext_process, problem::Problem, quiet};
+    use openbot_desktop_lib::{problem::Problem, quiet};
     use std::{
         ffi::{OsStr, OsString},
-        io::{self, Read},
-        net::{Ipv4Addr, Shutdown, TcpListener, TcpStream},
+        io,
+        net::{Ipv4Addr, TcpListener},
         path::Path,
         process::{Command, Output},
-        thread,
-        time::{Duration, Instant},
+        time::Duration,
     };
     use zeroize::Zeroizing;
 
@@ -1894,114 +1885,6 @@ mod windows_host {
             Ok(output)
         } else {
             Err(super::problem(format!("{step}: {}", output.status)))
-        }
-    }
-
-    /// The guest's private uplink endpoint. QEMU's stream netdev must connect for the sealed
-    /// guest's policy to come up; the link is proven to belong to the owned QEMU and its frames
-    /// are discarded, so the guest has no route out yet.
-    pub(crate) struct EgressCarrier {
-        listener: TcpListener,
-        qemu_pid: Option<u32>,
-        link: Option<(TcpStream, thread::JoinHandle<()>)>,
-        admitted: bool,
-    }
-
-    impl EgressCarrier {
-        pub(crate) fn launch(_: &Path, _: &Path) -> io::Result<Self> {
-            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-            listener.set_nonblocking(true)?;
-            Ok(Self {
-                listener,
-                qemu_pid: None,
-                link: None,
-                admitted: false,
-            })
-        }
-
-        pub(crate) fn port(&self) -> u16 {
-            self.listener
-                .local_addr()
-                .map_or(0, |address| address.port())
-        }
-
-        pub(crate) fn expect_owned_qemu(&mut self, pid: u32) -> io::Result<()> {
-            if pid < 2 || self.qemu_pid.is_some() {
-                return Err(io::ErrorKind::InvalidInput.into());
-            }
-            self.qemu_pid = Some(pid);
-            Ok(())
-        }
-
-        pub(crate) fn wait_for_link(&mut self, deadline: Instant) -> io::Result<()> {
-            let pid = self.qemu_pid.ok_or(io::ErrorKind::InvalidInput)?;
-            let (stream, peer) = loop {
-                match self.listener.accept() {
-                    Ok(accepted) => break accepted,
-                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                        if Instant::now() >= deadline {
-                            return Err(io::Error::new(
-                                io::ErrorKind::TimedOut,
-                                "QEMU private link did not connect",
-                            ));
-                        }
-                        thread::sleep(Duration::from_millis(20));
-                    }
-                    Err(error) => return Err(error),
-                }
-            };
-            native_vnext_process::verify_peer_process(pid, peer, stream.local_addr()?)?;
-            stream.set_nonblocking(false)?;
-            let mut reader = stream.try_clone()?;
-            let drain = thread::Builder::new()
-                .name("native-qemu-uplink".into())
-                .spawn(move || {
-                    let mut frames = [0u8; 16 * 1024];
-                    while matches!(reader.read(&mut frames), Ok(read) if read > 0) {}
-                })?;
-            self.link = Some((stream, drain));
-            Ok(())
-        }
-
-        pub(crate) fn admit_after_guest_policy(
-            &mut self,
-            verified_qemu_pid: u32,
-        ) -> io::Result<()> {
-            if self.link.is_none() || self.qemu_pid != Some(verified_qemu_pid) {
-                return Err(io::ErrorKind::PermissionDenied.into());
-            }
-            self.admitted = true;
-            Ok(())
-        }
-
-        pub(crate) fn prove_admitted(&mut self) -> io::Result<()> {
-            if self.admitted
-                && self
-                    .link
-                    .as_ref()
-                    .is_some_and(|(_, drain)| !drain.is_finished())
-            {
-                return Ok(());
-            }
-            Err(io::Error::new(
-                io::ErrorKind::BrokenPipe,
-                "The QEMU private link is no longer connected.",
-            ))
-        }
-
-        pub(crate) fn stop(&mut self) -> io::Result<()> {
-            // Windows does not wake a blocked recv on shutdown; the drain ends when QEMU closes
-            // its end, which Stop guarantees by ending the owned QEMU.
-            if let Some((stream, _drain)) = self.link.take() {
-                let _ = stream.shutdown(Shutdown::Both);
-            }
-            Ok(())
-        }
-    }
-
-    impl Drop for EgressCarrier {
-        fn drop(&mut self) {
-            let _ = self.stop();
         }
     }
 }
