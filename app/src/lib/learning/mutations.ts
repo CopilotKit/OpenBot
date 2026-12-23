@@ -573,13 +573,14 @@ export function savePersonalReviewMutationOptions(queryClient: QueryClient) {
 }
 
 /**
- * Switch automatic approval of the skills learned from your own recordings on or off. The switch
- * moves in the frame it is pressed in (`optimistically`), dimmed until the server answers, and goes
- * back with the server's reason when refused. The server's answer is the choice as saved, which
- * replaces the guess; every Learning read follows behind the screen.
+ * Switch automatic approval of the skills learned from your own recordings on or off. Not ahead of
+ * the server: on native Self-Contained a change counts only once Learning took it, so the switch
+ * stays where it was, dimmed, until the server answers, moves to the choice as saved, and stays put
+ * with the server's reason when refused. Every Learning read follows behind the screen.
  */
 export function saveAutoApproveMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
+    mutationKey: [...learningKeys.review, "auto-approve"],
     mutationFn: (autoApprove: boolean): Promise<PersonLearningChoices> =>
       updatePersonLearningSettings(
         organizationId(),
@@ -590,16 +591,16 @@ export function saveAutoApproveMutationOptions(queryClient: QueryClient) {
           fallback: "Couldn't save automatic approval. Try again.",
         },
       ),
-    ...optimistically<boolean, PersonalReview>(queryClient, {
-      mutationKey: [...learningKeys.review, "auto-approve"],
-      queryKey: learningKeys.review,
-      apply: (review, autoApprove) => ({ ...review, autoApprove }),
-      refresh: [learningKeys.all],
-    }),
     onSuccess: ({ autoApprove }) =>
       queryClient.setQueryData<PersonalReview>(
         learningKeys.review,
         (review) => review && { ...review, autoApprove },
       ),
+    // Not waited for: the switch is free again on the server's answer, with the reads still out.
+    onSettled: () => {
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: learningKeys.all }),
+      );
+    },
   });
 }

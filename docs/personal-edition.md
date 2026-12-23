@@ -234,7 +234,10 @@ has a container of its own. There is no one to share with, so **Ask to share** i
 **Approve new skills automatically** is on from the start, so you don't have to review each one. It
 approves what OpenBot proposes from your recordings and conversations. It runs when Skills opens,
 every 15 minutes, and when you switch it on. Turn it off on Skills to review each skill
-yourself. **Your recordings** on Teach a Bot lists what you have recorded, which needs the Platform
+yourself. Turning it off keeps the skills already published: remove one under **Your skills**. The
+switch shows the change only once it is saved, and says so when it couldn't be. On OpenBot
+Desktop, the Platform approves and publishes by your choice itself, and turning the switch back on
+doesn't approve what was learned while it was off. **Your recordings** on Teach a Bot lists what you have recorded, which needs the Platform
 0.16 with recordings switched on. Recordings can't be deleted from OpenBot.
 
 ### Admin
