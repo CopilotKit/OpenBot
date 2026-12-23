@@ -745,6 +745,7 @@ impl Intelligence {
         root: &Path,
         connection: Connection,
         front: Arc<NativeOwnedFront>,
+        usage: crate::native_openbot::UsageEnvironment,
     ) -> Result<(), Problem> {
         let report = self.report()?;
         let stack = report
@@ -771,6 +772,7 @@ impl Intelligence {
             connection,
             front,
             self.recorder.as_ref().map(RecorderRelay::endpoint),
+            usage,
         )?);
         Ok(())
     }

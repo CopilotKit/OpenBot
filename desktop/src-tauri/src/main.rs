@@ -159,6 +159,13 @@ struct Shell {
     ))]
     native_front:
         Mutex<Option<std::sync::Arc<openbot_desktop_lib::native_owned_front::NativeOwnedFront>>>,
+    /// The usage-data settings the native server is started with, as Regular's server is
+    /// (`desktop_telemetry::runtime_env`), set once the app's telemetry is (`native_openbot::UsageEnvironment`).
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    native_usage: std::sync::OnceLock<native_openbot::UsageEnvironment>,
     /// A native OpenBot server a test says runs, in place of `native_intelligence`'s
     /// (`local_openbot::testing`).
     #[cfg(all(
@@ -2358,7 +2365,13 @@ fn start_native_openbot(
     }
     let front = stored_front.as_ref().unwrap().clone();
     drop(stored_front);
-    intelligence.start_openbot(root, connection, front)
+    // With no app telemetry (the headless proof build), the server is told nothing, as before.
+    let usage = shell
+        .native_usage
+        .get()
+        .cloned()
+        .unwrap_or_else(|| std::sync::Arc::new(std::collections::BTreeMap::new));
+    intelligence.start_openbot(root, connection, front, usage)
 }
 
 /**
@@ -6707,6 +6720,8 @@ async fn start_stack<R: tauri::Runtime>(
                 ));
             }
             let status_app = app.clone();
+            let failures = desktop_telemetry::failures_recorded(&app);
+            setup_phase("start");
             let started = tauri::async_runtime::spawn_blocking(move || {
                 if harness.is_some() {
                     return Err(Problem::refusal(
@@ -6717,11 +6732,13 @@ async fn start_stack<R: tauri::Runtime>(
             })
             .await;
             ask_status_window_to_read(&status_app);
-            // The database, as it came up or as Start left it, as after Regular's Start.
-            desktop_telemetry::check_database(&status_app);
-            return started.map_err(|error| {
+            let started = started.map_err(|error| {
                 Problem::with("Native OpenBot Start failed.", error.to_string())
             })?;
+            native_start_said(&status_app, failures, &started);
+            // The database, as it came up or as Start left it, as after Regular's Start.
+            desktop_telemetry::check_database(&status_app);
+            return started;
         }
         #[cfg(not(any(
             all(target_os = "macos", target_arch = "aarch64"),
@@ -6736,6 +6753,49 @@ async fn start_stack<R: tauri::Runtime>(
     }
     #[cfg(not(openbot_native))]
     start_regular(app, root, api_url, gateway_ws_url, model, harness).await
+}
+
+/// A native Start in usage data, said as Regular's Start says it (`start_regular`,
+/// `start_stack_now`): `activated`, then the account link in the background, once it started; one
+/// `setup_failed` when it failed and no step said why; nothing for a refusal.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn native_start_said<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    failures: u64,
+    started: &Result<(), Problem>,
+) {
+    match started {
+        Ok(()) => {
+            desktop_telemetry::activated(app);
+            desktop_telemetry::link_account_after_start(app);
+        }
+        Err(problem) => desktop_telemetry::unreported_failure(
+            app,
+            failures,
+            current_setup_phase(),
+            problem,
+            refused_not_failed(problem),
+        ),
+    }
+}
+
+/// The native server is started with the usage-data settings Regular's server is started with,
+/// as they stand at each start (`native_openbot::UsageEnvironment`).
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn native_usage_follows_telemetry<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let telemetry = app.clone();
+    let _ = app
+        .state::<Shell>()
+        .native_usage
+        .set(std::sync::Arc::new(move || {
+            desktop_telemetry::runtime_env(&telemetry)
+        }));
 }
 
 /// Native Start on `connection` under the startup lock, then local folder access, as Regular's
@@ -19100,6 +19160,11 @@ fn main() {
             watch_for_app_updates(app.handle());
             get_updates_ready(app.handle());
             desktop_telemetry::initialize(app.handle());
+            #[cfg(any(
+                all(target_os = "macos", target_arch = "aarch64"),
+                all(target_os = "windows", target_arch = "x86_64")
+            ))]
+            native_usage_follows_telemetry(app.handle());
             desktop_stall::initialize(app.handle(), setup_page_stuck);
             // Connected to an OpenBot that runs elsewhere, no installation here is looked for.
             let connected = desktop_connected::is_connected(app.handle());
@@ -30921,6 +30986,217 @@ fn main() {
             .into_iter()
             .filter(|event| matches!(event, telemetry::EventData::SetupFailed { .. }))
             .collect()
+    }
+
+    /// Native Start says in usage data what Regular's Start says, and its server is started with
+    /// the usage-data settings Regular's is. Before, a native Start that failed sent no
+    /// `setup_failed`, one that started no `activated`, and the server was told neither that it
+    /// runs on Desktop (so a brief missed while the Mac slept was skipped, not caught up) nor the
+    /// opt-out.
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[test]
+    fn native_start_says_what_regular_start_says_in_usage_data() {
+        use std::os::unix::fs::PermissionsExt as _;
+        if crate::test_support::isolated_process(
+            "tests::native_start_says_what_regular_start_says_in_usage_data",
+        ) {
+            return;
+        }
+        std::env::remove_var("COPILOTKIT_TELEMETRY_DISABLED");
+        std::env::remove_var("DO_NOT_TRACK");
+        let home = temp_root("native-start-usage-home");
+        std::fs::create_dir_all(&home).unwrap();
+        std::env::set_var("HOME", &home);
+        let host = native_vnext::testing::host("embedded-postgres");
+        // A prepared installation, as Prepare leaves it, with no runtime in the parts store: Start
+        // gets past the installation and fails choosing the runtime.
+        let root = host.root(None).unwrap();
+        std::fs::create_dir_all(root.join("postgres")).unwrap();
+        let record = root.join(".openbot-native-vnext.json");
+        std::fs::write(
+            &record,
+            serde_json::to_vec(&serde_json::json!({
+                "version": 1, "provider": "embedded-postgres",
+                "manifest_sha256": "a".repeat(64),
+                "installation_id": uuid::Uuid::new_v4().to_string()
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        for (path, mode) in [
+            (&root, 0o700),
+            (&root.join("postgres"), 0o700),
+            (&record, 0o600),
+        ] {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+        let shell = Shell::default();
+        assert!(shell.native_host.set(Ok(Some(host))).is_ok());
+        let app = tauri::test::mock_builder()
+            .manage(shell)
+            .manage(desktop_telemetry::DesktopTelemetry::for_tests(
+                temp_root("native-start-usage-telemetry"),
+                true,
+            ))
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        native_usage_follows_telemetry(app.handle());
+        let usage = || (app.state::<Shell>().native_usage.get().unwrap())();
+
+        // The server is told what Regular's is told: Desktop, and the installation's identity.
+        assert_eq!(usage(), desktop_telemetry::runtime_env(app.handle()));
+        assert_eq!(
+            usage().get("OPENBOT_DISTRIBUTION").map(String::as_str),
+            Some("desktop")
+        );
+        assert!(usage().contains_key("CPK_TELEMETRY_ID"), "{:?}", usage());
+
+        // A Start that failed is one `setup_failed`, through the app's own command.
+        start_through_the_command(&app, &root).expect_err("no runtime to start");
+        assert_eq!(setup_failures(&app).len(), 1, "{:?}", setup_failures(&app));
+        // A Start that started is `activated`; a refusal says nothing.
+        native_start_said(app.handle(), 0, &Ok(()));
+        native_start_said(
+            app.handle(),
+            desktop_telemetry::failures_recorded(app.handle()),
+            &Err(Problem::refusal(
+                "Finish updating OpenBot before starting native services.",
+            )),
+        );
+        let state = app.state::<desktop_telemetry::DesktopTelemetry>();
+        assert!(state
+            .queued()
+            .iter()
+            .any(|event| matches!(event, telemetry::EventData::Activated)));
+        assert_eq!(setup_failures(&app).len(), 1, "a refusal is not a failure");
+
+        // Usage data turned off: the next start hands the server the opt-out and no identity.
+        desktop_telemetry::set_usage_data_in(
+            &temp_root("native-start-usage-settings"),
+            Some(&state),
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            usage()
+                .get("COPILOTKIT_TELEMETRY_DISABLED")
+                .map(String::as_str),
+            Some("1")
+        );
+        assert!(!usage().contains_key("CPK_TELEMETRY_ID"), "{:?}", usage());
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    /// By hand only: a native Start through the app's own command on a prepared, licensed
+    /// installation in `OPENBOT_TEST_LIVE_HOME`, with usage data sent to the loopback sink
+    /// `OPENBOT_TEST_LIVE_SINK` and the AI on the aimock at `OPENBOT_TEST_LIVE_AIMOCK`. It writes
+    /// the server's address and install token to the private file `OPENBOT_TEST_LIVE_API`, holds
+    /// the installation until `OPENBOT_TEST_LIVE_STOP` exists (at most 30 minutes), and stops it.
+    /// `OPENBOT_TEST_LIVE_OPT_OUT` turns usage data off in Settings first.
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[test]
+    #[ignore = "drives a real prepared native installation (OPENBOT_TEST_LIVE_HOME)"]
+    fn live_native_start_usage_data() {
+        use std::io::Write as _;
+        use std::os::unix::fs::OpenOptionsExt as _;
+        let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
+        let home = PathBuf::from(var("OPENBOT_TEST_LIVE_HOME"));
+        std::env::set_var("HOME", &home);
+        std::env::set_var("COPILOTKIT_TELEMETRY_URL", var("OPENBOT_TEST_LIVE_SINK"));
+        std::env::remove_var("COPILOTKIT_TELEMETRY_DISABLED");
+        std::env::remove_var("DO_NOT_TRACK");
+        // The build's own parts policy (`OPENBOT_NATIVE_PARTS_POLICY`), the one that prepared it.
+        let host = native_vnext::NativeHost::from_build()
+            .unwrap()
+            .expect("build with OPENBOT_NATIVE_PARTS_POLICY");
+        let root = host.root(None).unwrap();
+        let shell = Shell::default();
+        assert!(shell.native_host.set(Ok(Some(host))).is_ok());
+        let app = tauri::test::mock_builder()
+            .manage(shell)
+            .manage(desktop_telemetry::DesktopTelemetry::for_tests_sending(
+                home.join("desktop-telemetry"),
+                true,
+                var("OPENBOT_TEST_LIVE_SINK"),
+            ))
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        // `OPENBOT_TEST_LIVE_BASE`: the server gets what it got before, no usage environment.
+        if std::env::var_os("OPENBOT_TEST_LIVE_BASE").is_none() {
+            native_usage_follows_telemetry(app.handle());
+        }
+        let telemetry = app.state::<desktop_telemetry::DesktopTelemetry>();
+        if std::env::var_os("OPENBOT_TEST_LIVE_OPT_OUT").is_some() {
+            desktop_telemetry::set_usage_data_in(
+                &home.join("desktop-settings"),
+                Some(&telemetry),
+                false,
+            )
+            .unwrap();
+        }
+        let started = tauri::async_runtime::block_on(start_stack(
+            app.handle().clone(),
+            root.display().to_string(),
+            String::new(),
+            String::new(),
+            ChosenModel {
+                provider: "openai-compatible".into(),
+                login: "endpoint".into(),
+                api_key: Some("synthetic-aimock-fixture".into()),
+                base_url: Some(var("OPENBOT_TEST_LIVE_AIMOCK")),
+                container_base_url: None,
+                model: Some("gpt-5.6-terra".into()),
+                token: None,
+                saved: Some(false),
+            },
+            None,
+        ));
+        println!(
+            "LIVE native Start: {:?}",
+            started
+                .as_ref()
+                .map_err(|problem| (&problem.said, &problem.detail))
+        );
+        telemetry.deliver();
+        if started.is_ok() {
+            let (api, token) = app
+                .state::<Shell>()
+                .native_intelligence
+                .lock()
+                .unwrap()
+                .as_ref()
+                .and_then(|intelligence| intelligence.openbot_api())
+                .unwrap();
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(var("OPENBOT_TEST_LIVE_API"))
+                .unwrap();
+            writeln!(file, "{api}\n{token}").unwrap();
+            println!("LIVE native server at {api}");
+            let stop = PathBuf::from(var("OPENBOT_TEST_LIVE_STOP"));
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(30 * 60);
+            while !stop.exists() && std::time::Instant::now() < until {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+            }
+        }
+        if let Some(mut intelligence) = app
+            .state::<Shell>()
+            .native_intelligence
+            .lock()
+            .unwrap()
+            .take()
+        {
+            println!(
+                "LIVE native Stop: {:?}",
+                intelligence
+                    .stop()
+                    .map(|_| ())
+                    .map_err(|problem| problem.said)
+            );
+        }
+        telemetry.deliver();
     }
 
     /// A failed row's window says a fixed sentence ("This part stopped."), and the real error goes

@@ -79,6 +79,16 @@ const DATABASE_POOL: [(&str, &str); 1] = [("OPENBOT_DATABASE_IDLE_SECONDS", "10"
 /// OpenBot's file store, in the installation.
 const FILES_FOLDER: &str = "openbot-objects";
 
+/**
+The usage-data settings the server is started with, read again at every start: the ones Regular's
+server gets from `desktop_telemetry::runtime_env` (`compose_environment`, through
+`telemetry.compose.yml`). That is the installation's usage-data identity and `OPENBOT_DISTRIBUTION=desktop`,
+which the server reads to catch up a brief or routine missed while the computer slept
+(`schedules/missed-times.ts`), or the opt-out (`COPILOTKIT_TELEMETRY_DISABLED=1`) when the person
+turned usage data off. Read at each start, so a Restart takes a change made since, as Regular's does.
+*/
+pub(super) type UsageEnvironment = Arc<dyn Fn() -> BTreeMap<String, String> + Send + Sync>;
+
 pub(super) struct OpenBot {
     server: Arc<Mutex<OwnedChild>>,
     front: Arc<NativeOwnedFront>,
@@ -94,6 +104,7 @@ pub(super) struct OpenBot {
     program: PathBuf,
     root: PathBuf,
     base: Vec<(OsString, OsString)>,
+    usage: UsageEnvironment,
     connection: Connection,
     port: u16,
 }
@@ -135,6 +146,7 @@ impl OpenBot {
         connection: Connection,
         front: Arc<NativeOwnedFront>,
         recorder: Option<RecorderEndpoint>,
+        usage: UsageEnvironment,
     ) -> Result<Self, Problem> {
         let program = profile.verified_resource(name::OPENBOT, true)?;
         let rustfs = profile.verified_resource(name::RUSTFS, true)?;
@@ -296,7 +308,7 @@ impl OpenBot {
         if let Some(recorder) = &recorder {
             environment.extend(recorder.environment());
         }
-        let server = launch_server(&program, root, &environment, &connection, port)?;
+        let server = launch_server(&program, root, &environment, &usage, &connection, port)?;
         let mut openbot = Self {
             server: Arc::new(Mutex::new(server)),
             front,
@@ -308,6 +320,7 @@ impl OpenBot {
             program,
             root: root.to_path_buf(),
             base: environment,
+            usage,
             connection,
             port,
         };
@@ -413,21 +426,28 @@ impl OpenBot {
         let mut server = self.server.lock().unwrap();
         server.stop().map_err(openbot_problem)?;
         let port = free_port()?;
-        let (started, port, connection, outcome) =
-            match launch_server(&self.program, &self.root, &self.base, &connection, port) {
-                Ok(started) => (started, port, connection, Ok(())),
-                Err(refused) => {
-                    let port = free_port()?;
-                    let started = launch_server(
-                        &self.program,
-                        &self.root,
-                        &self.base,
-                        &self.connection,
-                        port,
-                    )?;
-                    (started, port, self.connection.clone(), Err(refused))
-                }
-            };
+        let (started, port, connection, outcome) = match launch_server(
+            &self.program,
+            &self.root,
+            &self.base,
+            &self.usage,
+            &connection,
+            port,
+        ) {
+            Ok(started) => (started, port, connection, Ok(())),
+            Err(refused) => {
+                let port = free_port()?;
+                let started = launch_server(
+                    &self.program,
+                    &self.root,
+                    &self.base,
+                    &self.usage,
+                    &self.connection,
+                    port,
+                )?;
+                (started, port, self.connection.clone(), Err(refused))
+            }
+        };
         *server = started;
         drop(server);
         self.port = port;
@@ -521,15 +541,18 @@ fn status(server: &mut OwnedChild, path: &str, token: Option<&str>) -> Result<u1
     code.parse().map_err(openbot_problem)
 }
 
-/// The server process, started on `base` and `connection`, answering on `port`.
+/// The server process, started on `base`, the usage-data settings as they stand now (`usage`) and
+/// `connection`, answering on `port`.
 fn launch_server(
     program: &Path,
     root: &Path,
     base: &[(OsString, OsString)],
+    usage: &UsageEnvironment,
     connection: &Connection,
     port: u16,
 ) -> Result<OwnedChild, Problem> {
     let mut environment = base.to_vec();
+    environment.extend(usage().into_iter().map(|(name, value)| pair(name, value)));
     environment.extend([
         pair("PORT", port.to_string()),
         pair("SERVER_PORT", port.to_string()),
