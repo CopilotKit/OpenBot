@@ -186,6 +186,7 @@ From the release after v1.1.2, both charts install a management agent into the n
 - **Bug reports are separate.** When a person presses Report a bug, CopilotKit gets what they wrote and any files they chose to attach.
 - **What it does.** It can restart a workload and write a support bundle to a volume in your cluster, on commands CopilotKit signs. It upgrades nothing until you set managed upgrades up, and then only in a maintenance window, after a verified backup.
 - **How to turn it off.** On a trial license you can't: a trial always shares all of the above. With a paid license, set `management.enabled=false` (`openbot.management.enabled=false` on `openbot-bundle`), or have an admin press Disconnect on Admin → Managed updates. Connect there turns it back on.
+- **CopilotKit's runtime sends events of its own.** On a trial and on a paid license, the library that runs your Bots tells CopilotKit that OpenBot started, and that a run was asked for, started, ended or failed. The events go to `https://telemetry.copilotkit.ai` and carry an id from your license key, and nothing anybody wrote. Neither `management.enabled=false` nor Disconnect stops them. With a paid license, `COPILOTKIT_TELEMETRY_DISABLED` set to `"1"` in `config.extraEnv` (`openbot.config.extraEnv` on `openbot-bundle`) does.
 
 [CopilotKit management on Kubernetes](docs/managed-upgrades.md) lists every field that leaves your cluster and how to set up managed upgrades.
 

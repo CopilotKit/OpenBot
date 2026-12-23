@@ -436,8 +436,10 @@ The server refuses to start rather than running half-configured. The message nam
 
   OpenBot restarts with the new key, and nothing is lost. This also works after the old key has
   ended. The last line restarts the backend too: until it restarts it stays on the old key, and some
-  memory goes missing once that key has ended. "When the trial is ending" in
-  https://open.bot/resources/enterprise-agent-guide.md says how they get a new key.
+  memory goes missing once that key has ended. Where CopilotKit runs their upgrades, they put the new
+  key in the Secret that holds their values instead of running the upgrade. OpenBot picks it up by
+  itself, which can take about 10 minutes. Once it has restarted, run the last line. "When the trial
+  is ending" in https://open.bot/resources/enterprise-agent-guide.md says how they get a new key.
 
 - "OpenBot needs Intelligence <version> or later, and the one at INTELLIGENCE_API_URL is missing
   ...": a self-hosted Intelligence older than this OpenBot needs. Update Intelligence.
