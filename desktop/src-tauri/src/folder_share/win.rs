@@ -57,13 +57,13 @@ use windows::{
             FileAttributeTagInfo, FileBasicInfo, FileIdBothDirectoryInfo,
             FileIdBothDirectoryRestartInfo, GetFileInformationByHandle,
             GetFileInformationByHandleEx, ReOpenFile, SetFileInformationByHandle,
-            BY_HANDLE_FILE_INFORMATION, DELETE, FILE_ACCESS_RIGHTS, FILE_ATTRIBUTE_DIRECTORY,
-            FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT,
-            FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS,
-            FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
-            FILE_ID_BOTH_DIR_INFO, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
-            FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TRAVERSE, FILE_WRITE_ATTRIBUTES,
-            FILE_WRITE_DATA, SYNCHRONIZE,
+            BY_HANDLE_FILE_INFORMATION, DELETE, FILE_ACCESS_RIGHTS, FILE_ADD_SUBDIRECTORY,
+            FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_READONLY,
+            FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO,
+            FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ,
+            FILE_GENERIC_WRITE, FILE_ID_BOTH_DIR_INFO, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES,
+            FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TRAVERSE,
+            FILE_WRITE_ATTRIBUTES, FILE_WRITE_DATA, SYNCHRONIZE,
         },
         System::{
             Ioctl::FSCTL_GET_REPARSE_POINT,
@@ -90,6 +90,8 @@ const DIRECTORY_ACCESS: u32 =
 const NAME_SURROGATE: u32 = 0x2000_0000;
 const IO_REPARSE_TAG_MOUNT_POINT: u32 = 0xA000_0003;
 const IO_REPARSE_TAG_SYMLINK: u32 = 0xA000_000C;
+/// A symlink WSL (and Git for Windows) makes: a version, then the target in UTF-8.
+const IO_REPARSE_TAG_LX_SYMLINK: u32 = 0xA000_001D;
 /// 100 ns intervals from 1601 to 1970.
 const UNIX_EPOCH_AS_FILETIME: i64 = 116_444_736_000_000_000;
 
@@ -97,8 +99,10 @@ const UNIX_EPOCH_AS_FILETIME: i64 = 116_444_736_000_000_000;
 const ERROR_INVALID_FUNCTION: i32 = 1;
 const ERROR_TOO_MANY_OPEN_FILES: i32 = 4;
 const ERROR_ACCESS_DENIED: i32 = 5;
+const ERROR_SHARING_VIOLATION: i32 = 32;
 const ERROR_NOT_SUPPORTED: i32 = 50;
 const ERROR_INVALID_PARAMETER: i32 = 87;
+const ERROR_INVALID_NAME: i32 = 123;
 const ERROR_NO_MORE_FILES: i32 = 18;
 const ERROR_CANT_RESOLVE_FILENAME: i32 = 1921;
 
@@ -128,6 +132,47 @@ pub(super) fn host_name(name: &[u8]) -> Result<Name, u32> {
     }
     let text = std::str::from_utf8(name).map_err(|_| errno::EINVAL)?;
     Ok(Name(text.encode_utf16().collect()))
+}
+
+/// Whether Win32 programs could not open a file by this name. The share's NT opens can make
+/// one, but Explorer and most programs then cannot open, rename or delete it: a name ending in a
+/// dot or a space, one with a character Win32 refuses, or a DOS device name (`CON`, `nul.txt`,
+/// `COM1`, ...), whatever follows its first dot.
+fn unusable_in_win32(name: &Name) -> bool {
+    let text = String::from_utf16_lossy(&name.0);
+    if text.ends_with(['.', ' ']) || text.chars().any(|c| c < ' ' || "<>\"|?*".contains(c)) {
+        return true;
+    }
+    let base = text
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches(' ')
+        .to_ascii_uppercase();
+    let numbered = |prefix: &str| {
+        base.strip_prefix(prefix).is_some_and(|rest| {
+            let mut rest = rest.chars();
+            matches!(
+                (rest.next(), rest.next()),
+                (Some('0'..='9' | '¹' | '²' | '³'), None)
+            )
+        })
+    };
+    matches!(
+        base.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || numbered("COM")
+        || numbered("LPT")
+}
+
+/// A name for something new in the folder: refused (`EINVAL`, as Linux's vfat refuses a name it
+/// cannot store) when Win32 programs could not open it.
+fn new_name(name: &Name) -> io::Result<()> {
+    if unusable_in_win32(name) {
+        Err(os_error(ERROR_INVALID_NAME))
+    } else {
+        Ok(())
+    }
 }
 
 /// The Linux errno for a host error: Win32 error codes, as `io::Error` carries them here.
@@ -428,6 +473,9 @@ fn file_access(flags: u32) -> u32 {
 /// `create`, truncated only once it is known to be a regular file of the folder.
 fn open_file_with(dir: &Node, name: &Name, flags: u32, create: bool) -> io::Result<Held<File>> {
     use super::dotl;
+    if create {
+        new_name(name)?;
+    }
     let disposition = match (create, flags & dotl::EXCL != 0) {
         (false, _) => FILE_OPEN,
         (true, true) => FILE_CREATE,
@@ -572,6 +620,15 @@ pub(super) fn read_link(dir: &Node, name: &Name) -> io::Result<Vec<u8>> {
             .try_into()
             .unwrap(),
     );
+    if tag == IO_REPARSE_TAG_LX_SYMLINK {
+        // After the header (tag, data length, reserved): a version, then the target as WSL
+        // wrote it, in UTF-8 with `/`.
+        let end = 8 + u16_at(4)?;
+        return buffer
+            .get(12..end)
+            .map(<[u8]>::to_vec)
+            .ok_or_else(|| os_error(ERROR_INVALID_PARAMETER));
+    }
     let path_buffer = match tag {
         IO_REPARSE_TAG_SYMLINK => 20,
         IO_REPARSE_TAG_MOUNT_POINT => 16,
@@ -600,6 +657,7 @@ pub(super) fn read_link(dir: &Node, name: &Name) -> io::Result<Vec<u8>> {
 }
 
 pub(super) fn make_dir(dir: &Node, name: &Name, _mode: u32) -> io::Result<()> {
+    new_name(name)?;
     open_raw(
         dir,
         name,
@@ -614,18 +672,11 @@ pub(super) fn make_dir(dir: &Node, name: &Name, _mode: u32) -> io::Result<()> {
 /// The owner's write bit, as the read-only attribute. Directories keep theirs (on Windows it
 /// marks a customized folder, not a read-only one).
 pub(super) fn set_permissions(file: &File, mode: u32) -> io::Result<()> {
-    let reopened = unsafe {
-        ReOpenFile(
-            handle(file),
-            FILE_READ_ATTRIBUTES.0 | FILE_WRITE_ATTRIBUTES.0,
-            windows::Win32::Storage::FileSystem::FILE_SHARE_MODE(SHARE_ALL),
-            windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES(
-                FILE_FLAG_BACKUP_SEMANTICS.0 | FILE_FLAG_OPEN_REPARSE_POINT.0,
-            ),
-        )
-    }
-    .map_err(|error| win32(Err(error)).unwrap_err())?;
-    let node = unsafe { OwnedHandle::from_raw_handle(reopened.0 as RawHandle) };
+    let node = reopen(
+        file,
+        FILE_READ_ATTRIBUTES.0 | FILE_WRITE_ATTRIBUTES.0,
+        FILE_FLAG_OPEN_REPARSE_POINT.0,
+    )?;
     let mut basic = FILE_BASIC_INFO::default();
     win32(unsafe {
         GetFileInformationByHandleEx(
@@ -638,23 +689,48 @@ pub(super) fn set_permissions(file: &File, mode: u32) -> io::Result<()> {
     if basic.FileAttributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0 {
         return Ok(());
     }
-    let mut attributes = if mode & 0o200 == 0 {
+    let attributes = if mode & 0o200 == 0 {
         basic.FileAttributes | FILE_ATTRIBUTE_READONLY.0
     } else {
-        basic.FileAttributes & !FILE_ATTRIBUTE_READONLY.0
+        without_read_only(basic.FileAttributes)
     };
     if attributes == basic.FileAttributes {
         return Ok(());
     }
-    if attributes == 0 {
-        // Zero means "unchanged" here; a file with no other attribute is NORMAL.
-        attributes = FILE_ATTRIBUTE_NORMAL.0;
+    set_attributes(&node, attributes)
+}
+
+/// `attributes` without read-only, as a change of attributes: zero means "unchanged" there, so a
+/// file left with no other attribute is NORMAL. Any other attribute (ARCHIVE, say) is kept.
+fn without_read_only(attributes: u32) -> u32 {
+    match attributes & !FILE_ATTRIBUTE_READONLY.0 {
+        0 => FILE_ATTRIBUTE_NORMAL.0,
+        kept => kept,
     }
+}
+
+fn set_attributes(node: &impl AsRawHandle, attributes: u32) -> io::Result<()> {
     let change = FILE_BASIC_INFO {
         FileAttributes: attributes,
         ..Default::default()
     };
-    set_basic(&node, &change)
+    set_basic(node, &change)
+}
+
+/// `node` opened again for `access`, never through a link at it unless `flags` say.
+fn reopen(node: &impl AsRawHandle, access: u32, flags: u32) -> io::Result<OwnedHandle> {
+    let reopened = unsafe {
+        ReOpenFile(
+            handle(node),
+            access,
+            windows::Win32::Storage::FileSystem::FILE_SHARE_MODE(SHARE_ALL),
+            windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES(
+                FILE_FLAG_BACKUP_SEMANTICS.0 | flags,
+            ),
+        )
+    }
+    .map_err(|error| win32(Err(error)).unwrap_err())?;
+    Ok(unsafe { OwnedHandle::from_raw_handle(reopened.0 as RawHandle) })
 }
 
 fn set_basic(node: &impl AsRawHandle, basic: &FILE_BASIC_INFO) -> io::Result<()> {
@@ -702,21 +778,7 @@ pub(super) fn set_times(
             &open_raw(dir, name, FILE_WRITE_ATTRIBUTES.0, FILE_OPEN, 0, false)?,
             &change,
         ),
-        None => {
-            let reopened = unsafe {
-                ReOpenFile(
-                    handle(dir),
-                    FILE_WRITE_ATTRIBUTES.0,
-                    windows::Win32::Storage::FileSystem::FILE_SHARE_MODE(SHARE_ALL),
-                    windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES(
-                        FILE_FLAG_BACKUP_SEMANTICS.0,
-                    ),
-                )
-            }
-            .map_err(|error| win32(Err(error)).unwrap_err())?;
-            let node = unsafe { OwnedHandle::from_raw_handle(reopened.0 as RawHandle) };
-            set_basic(&node, &change)
-        }
+        None => set_basic(&reopen(dir, FILE_WRITE_ATTRIBUTES.0, 0)?, &change),
     }
 }
 
@@ -770,16 +832,28 @@ pub(super) fn unlink(dir: &Node, name: &Name, directory: bool) -> io::Result<()>
     match set_information(&node, &flags.to_le_bytes(), FileDispositionInformationEx) {
         Err(error) if unsupported(&error) => {
             // FILE_DISPOSITION_INFORMATION { DeleteFile: TRUE }, on a file system without POSIX
-            // deletes. A read-only file is made writable first, as unlink ignores the bit.
-            if tag.FileAttributes & FILE_ATTRIBUTE_READONLY.0 != 0 {
-                let change = FILE_BASIC_INFO {
-                    FileAttributes: (tag.FileAttributes & !FILE_ATTRIBUTE_READONLY.0)
-                        .max(FILE_ATTRIBUTE_NORMAL.0),
-                    ..Default::default()
-                };
-                let _ = set_basic(&node, &change);
+            // deletes (FAT, exFAT). A read-only node is made writable first, as unlink ignores
+            // the bit, through a handle that may change attributes (the deleting one may not),
+            // and made read-only again if it still could not be deleted.
+            let delete = || set_information(&node, &[1], FileDispositionInformation);
+            if tag.FileAttributes & FILE_ATTRIBUTE_READONLY.0 == 0 {
+                return delete();
             }
-            set_information(&node, &[1], FileDispositionInformation)
+            let Ok(attributes) = reopen(
+                &node,
+                FILE_WRITE_ATTRIBUTES.0,
+                FILE_FLAG_OPEN_REPARSE_POINT.0,
+            ) else {
+                return delete();
+            };
+            if set_attributes(&attributes, without_read_only(tag.FileAttributes)).is_err() {
+                return delete();
+            }
+            let deleted = delete();
+            if deleted.is_err() {
+                let _ = set_attributes(&attributes, tag.FileAttributes);
+            }
+            deleted
         }
         other => other,
     }
@@ -809,7 +883,12 @@ fn as_bytes(buffer: &[u64], length: usize) -> &[u8] {
     unsafe { std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), length) }
 }
 
+/// Rename `old` in `from` to `new` in `to`, replacing what is there. Windows refuses to rename a
+/// directory while anything under it is open, by the guest or by any program (WSL's drive mounts
+/// refuse it too); Linux calls a directory in use busy, so that reads as `EBUSY`, not as a
+/// permission the person never set.
 pub(super) fn rename(from: &Node, old: &Name, to: &Node, new: &Name) -> io::Result<()> {
+    new_name(new)?;
     let node = open_raw(
         from,
         old,
@@ -826,17 +905,31 @@ pub(super) fn rename(from: &Node, old: &Name, to: &Node, new: &Name) -> io::Resu
         to,
         new,
     );
-    match set_information(&node, as_bytes(&posix, length), FileRenameInformationEx) {
+    let renamed = match set_information(&node, as_bytes(&posix, length), FileRenameInformationEx) {
         Err(error) if unsupported(&error) => {
             // The older form: its first byte is ReplaceIfExists.
             let classic = rename_buffer(1, to, new);
             set_information(&node, as_bytes(&classic, length), FileRenameInformation)
         }
         other => other,
+    };
+    match renamed {
+        // The node opened for DELETE, and its new folder takes a directory: so what refused it
+        // is something open under it.
+        Err(error)
+            if error.raw_os_error() == Some(ERROR_ACCESS_DENIED)
+                && tag_info(&node)
+                    .is_ok_and(|tag| kind_of(tag.FileAttributes, tag.ReparseTag) == Kind::Dir)
+                && reopen(to, FILE_ADD_SUBDIRECTORY.0, 0).is_ok() =>
+        {
+            Err(os_error(ERROR_SHARING_VIOLATION))
+        }
+        other => other,
     }
 }
 
 pub(super) fn hard_link(dir: &Node, name: &Name, to: &Node, new: &Name) -> io::Result<()> {
+    new_name(new)?;
     let node = open_raw(
         dir,
         name,
