@@ -40,7 +40,7 @@ var (
 	gatewayV6 = netip.MustParseAddr("2001:db8:1::1")
 )
 
-func serve(ctx context.Context, link *net.UnixConn, admission <-chan struct{}, dial dialDestination, resolve dnsResolver, linked func() error) error {
+func serve(ctx context.Context, link net.Conn, admission <-chan struct{}, dial dialDestination, resolve dnsResolver, linked func() error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	endpoint := channel.New(maxSessions, maxFrame, tcpip.LinkAddress(gatewayMAC))

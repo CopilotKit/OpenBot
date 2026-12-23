@@ -14,9 +14,9 @@ SHA256 = /\A[0-9a-f]{64}\z/
 # The Windows installer can never carry it (NSIS refuses a file that large), so its bundled tree
 # may leave it out; when it is there, staging moves it out the same way.
 # The Windows profile also names the helpers native Start runs (psql, Graphile Migrate, the buffer
-# guard, the Learning queue migration and esbuild; build-windows-native-helpers.rb builds them).
-# It needs no openbot-computer or qemu-egress: Windows runs the managed guest and holds its uplink
-# in-process.
+# guard, the Learning queue migration, esbuild and the guest's qemu-egress uplink;
+# build-windows-native-helpers.rb builds them). It needs no openbot-computer: Windows runs the
+# managed guest.
 PROFILES = {
     "aarch64-apple-darwin" => {
         executables: %w[
@@ -33,6 +33,7 @@ PROFILES = {
         executables: %w[
             computer-vm/bin/qemu-system-x86_64.exe
             computer-vm/bin/qemu-img.exe
+            computer-vm/bin/qemu-egress.exe
             database/bin/postgres.exe
             intelligence/bin/intelligence-api.exe
             openbot/bin/openbot.exe

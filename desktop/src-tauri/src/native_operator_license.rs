@@ -95,6 +95,11 @@ impl VerifiedLicense {
     }
 }
 
+/// The licence the store holds now, unverified: for telling whether another write replaced it.
+pub fn held_token(root: &Path) -> Result<Option<Zeroizing<String>>, Problem> {
+    Ok(vault::recall(root, VAULT_NAME)?.map(Zeroizing::new))
+}
+
 impl Verifier {
     pub fn from_verified_resources(bun: PathBuf, script: PathBuf) -> Self {
         Self { bun, script }
