@@ -1,7 +1,7 @@
 # CopilotKit management on Kubernetes
 
 A self-hosted team install of OpenBot on Kubernetes connects to CopilotKit's management service by
-default. This page says when that happens, exactly what leaves your cluster, how to turn it off (a
+default. This page says when that happens, what is sent to CopilotKit, how to turn it off (a
 [trial license](#on-a-trial-license) always reports), and how to let CopilotKit run your upgrades,
 which is a separate step you take on purpose. It applies to the charts published from the release after v1.1.2; earlier charts install no agent.
 
@@ -20,6 +20,9 @@ trial agrees to that before the key is issued. A paid license keeps every choice
 - **Usage, as counts only:** people (total, new, active by day, week and month), organizations, Bots,
   runs and how they ended, retention.
 - **Token counts** per organization id, provider and model. No cost, no person, no team.
+- **Events from CopilotKit's runtime**, the library that runs your Bots: that OpenBot started, and that
+  a run was asked for, started, ended or failed. They carry an id from your license key, so CopilotKit
+  can tell which customer's license they came from ([every field](#events-from-copilotkits-runtime)).
 - **Results of commands** CopilotKit sends (a restart, a support bundle, which stays in your cluster).
 - **Bug reports**, only when a person presses Report a bug: what they wrote, and any files they chose
   to attach.
@@ -33,6 +36,9 @@ OpenBot Cloud, never by a self-hosted install.
 - **Connection:** the license key itself, the install's host name and address.
 - **Check-in every minute:** OpenBot and chart versions, which parts are running and healthy, upgrade
   state.
+- **Events from CopilotKit's runtime**, the library that runs your Bots: that OpenBot started, and that
+  a run was asked for, started, ended or failed. They carry an id from your license key, so CopilotKit
+  can tell which customer's license they came from ([every field](#events-from-copilotkits-runtime)).
 - **Results of commands** CopilotKit sends (a restart, a support bundle, which stays in your cluster).
 - **Bug reports**, only when a person presses Report a bug.
 
@@ -245,6 +251,37 @@ person, an organization or a tenant is removed before it leaves. No logs or trac
 The day's usage and token counts go with those metrics, the same ones as on a trial. On any license
 but a trial, `config.productAnalytics=false` turns them off.
 
+### Events from CopilotKit's runtime
+
+OpenBot runs its Bots with CopilotKit's open source runtime, `@copilotkit/runtime`. That library sends
+its own events, on a trial and on a paid license, from OpenBot's server to
+`https://telemetry.copilotkit.ai`:
+
+- OpenBot started;
+- a run was asked for, or a page connected to a conversation;
+- a run started, ended, or failed, with a fixed code in place of the error's words;
+- which agent framework a Bot uses, from a fixed list, with its adapter's version and whether it is
+  reached over HTTP.
+
+Each one also carries the time, the library's name and version, that it came from OpenBot, how it was
+sampled, and the id of your license, which is in the license key. So CopilotKit can tell which
+customer's license an event came from. None carries what anybody wrote, a person, a Bot's name, a
+conversation or a secret. With [product telemetry](TELEMETRY.md) on, they carry the deployment's id too.
+
+On a paid license you can turn them off. None of the other settings on this page does it: not
+`management.enabled=false`, and not Disconnect. Set this in your values, then upgrade:
+
+```yaml
+openbot: # on the openbot chart, leave this line out and move the rest left
+  config:
+    extraEnv:
+      - name: COPILOTKIT_TELEMETRY_DISABLED
+        value: "1"
+```
+
+If your values already have a `config.extraEnv` list, add the entry to it. The same setting turns off
+product telemetry.
+
 **What never leaves:** conversations, messages, files, prompts, Bot settings, people's names or
 email addresses, secrets, logs and database contents. The agent never reads Secrets in OpenBot's
 namespace, and logs no token, key or certificate.
@@ -268,7 +305,8 @@ helm upgrade openbot <chart> --reuse-values --set management.enabled=false      
 helm upgrade openbot <chart> --reuse-values --set openbot.management.enabled=false  # openbot-bundle
 ```
 
-An install opted out this way makes no connection to `fleet.bot.copilotkit.ai`. The namespace
+An install opted out this way makes no connection to `fleet.bot.copilotkit.ai`. The runtime's own
+events have [a switch of their own](#events-from-copilotkits-runtime). The namespace
 `openbot-system` and the Secret `openbot-agent-credentials` stay; delete them if you want nothing
 left. The agent was part of the `openbot` release, so that upgrade removed it and there is no
 `openbot-agent` release to uninstall. To have CopilotKit retire the install and revoke its

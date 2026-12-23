@@ -257,8 +257,9 @@ function NewKeySteps({ ended }: { ended: boolean }) {
               memory goes missing once that key has ended.
             </p>
             <p>
-              Is your backend installed separately? Leave the last line out,
-              give the backend the new key and restart it.
+              Is your backend installed separately? Leave out the{" "}
+              <InlineCode>&amp;&amp;</InlineCode> and the last line, give the
+              backend the new key and restart it.
             </p>
             <p>
               Does OpenBot by CopilotKit run your upgrades? Put the new key in

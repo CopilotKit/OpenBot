@@ -890,8 +890,8 @@ sent, OpenBot says who to write to instead.
    The last line restarts the backend too: until it restarts it stays on the old key, and some memory
    goes missing once that key has ended.
 
-   - **Your backend is installed separately** (a self-hosted Intelligence of its own): leave the last
-     line out, give the backend the new key and restart it.
+   - **Your backend is installed separately** (a self-hosted Intelligence of its own): leave out
+     the `&&` and the last line, give the backend the new key and restart it.
    - **CopilotKit runs your upgrades:** put the new key in the Secret that holds your values instead of
      running the upgrade. Once OpenBot has restarted, run the last line
      ([more](managed-upgrades.md#letting-copilotkit-run-your-upgrades)).
