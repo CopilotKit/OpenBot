@@ -85,11 +85,17 @@ def guest_policy_dropin(recorder_ports, split_data)
         "Environment=PATH=/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin",
         "Environment=BUN_INSTALL=/usr/local PLAYWRIGHT_BROWSERS_PATH=/ms-playwright NODE_PATH=/usr/local/lib/node_modules",
         "Environment=HOME=/home/pwuser WORKSPACE_DIR=/workspace PROFILES_DIR=/profiles",
-        # Only what `sudo openbot-apt` needs as root: sudo (setuid, setgid, audit_write) and dpkg's
-        # unpacking (chown, fowner, fsetid). The empty line drops the unit's own, longer list. The
-        # Computer itself, as pwuser, holds none. No NoNewPrivileges: it would stop sudo.
+        # Only what `sudo openbot-apt` needs as root: sudo (setuid, setgid, audit_write), dpkg's
+        # unpacking (chown, fowner, fsetid), and dac_override for apt's own folders, which it keeps
+        # owned by _apt with mode 0700 (lists/partial, archives/partial). Without dac_override,
+        # `sudo openbot-apt update` failed on a recipe-built guest (23 Dec 2026, a local archive):
+        # "Problem unlinking the file /var/lib/apt/lists/partial/... (13: Permission denied)", and
+        # every install after it found no package. Regular's supervisor grants the same
+        # (supervisor/src/docker.ts, PACKAGE_CAPABILITIES). The empty line drops the unit's own,
+        # longer list. The Computer itself, as pwuser, holds none. No NoNewPrivileges: it would
+        # stop sudo.
         "CapabilityBoundingSet=",
-        "CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_FSETID CAP_SETUID CAP_SETGID CAP_AUDIT_WRITE"
+        "CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_FSETID CAP_SETUID CAP_SETGID CAP_AUDIT_WRITE"
     ])
     if split_data
         lines << "BindPaths=/run/openbot-vnext-guest-data/data/workspace:/workspace"
