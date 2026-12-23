@@ -42,7 +42,6 @@ import {
   moveOffered,
 } from "./MoveToCloud";
 import { NativeEvaluationAccount } from "./NativeEvaluationAccount";
-import { NativeOperatorLicense } from "./NativeOperatorLicense";
 import { NativeStartSteps, nativeStartBegins } from "./NativePartProgress";
 import { REGULAR } from "./nativeBuild";
 import { PausePodman, PodmanGoAhead } from "./PodmanGoAhead";
@@ -2086,8 +2085,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
         </SetupPage>
       );
     }
-    // Native Self-Contained signs in for its evaluation licence as Regular does. Pasting an
-    // operator-issued licence is the secondary choice on that step.
+    // Native Self-Contained signs in for its evaluation licence as Regular does.
     return (
       <NativeEvaluationAccount
         root={root.trim()}
@@ -2096,17 +2094,6 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
         onRetry={() => void beginLocalInstall()}
         onContinue={nativeContinue}
         legacy={legacyAccount}
-        operatorLicense={(signInInstead) => (
-          <NativeOperatorLicense
-            preparation={preparation?.status}
-            failure={displayedFailure}
-            onRetry={() => void beginLocalInstall()}
-            onContinue={nativeContinue}
-            alternative={signInInstead}
-          >
-            {legacyAccount}
-          </NativeOperatorLicense>
-        )}
       />
     );
   }

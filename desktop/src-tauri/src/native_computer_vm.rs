@@ -810,8 +810,9 @@ fn prepare_disk(state: &Path, tool: &Path, base: &Path, name: &str) -> Result<Pa
     }
     let mut info = image_info(tool, &disk)?;
     if moved_backing(&info, base) {
-        // The installation was moved (`native_relocate`): the overlay names the same verified
-        // base where it used to be. Point it at the base where it is now; only the header changes.
+        // The overlay names the same verified base at another path (the installation's folder
+        // was moved, or an earlier build kept it elsewhere). Point it at the base where it is
+        // now; only the header changes.
         run(
             Command::new(tool)
                 .env_clear()

@@ -44,29 +44,12 @@ pub(super) async fn native_operator_license_status<R: tauri::Runtime>(
     .map_err(|_| could_not_check())?
 }
 
-#[tauri::command]
-pub(super) async fn native_operator_license_import<R: tauri::Runtime>(
-    window: WebviewWindow<R>,
-    token: String,
-) -> Result<Status, Problem> {
-    let token = Zeroizing::new(token);
-    require_setup_page(&window)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let (root, verifier) = prepared_license(&window)?.ok_or_else(|| {
-            Problem::refusal("Prepare the native installation before importing a license.")
-        })?;
-        verifier.import(&root, token, None)
-    })
-    .await
-    .map_err(|_| could_not_check())?
-}
-
 /**
 The native Self-Contained account step's licence, as Regular's account step gets one: the 30-day
 local evaluation licence from CopilotKit, for the account the person signed in with, under the
 agreement they accepted in the window (`accepted_eula_version`, only ever from their click). A held
-evaluation licence is renewed rather than replaced. Imported into the native licence store, where
-Start reads it, exactly as a pasted operator licence is.
+evaluation licence is renewed rather than replaced. Kept in the native licence store, where Start
+reads it.
 */
 #[tauri::command]
 pub(super) async fn native_evaluation_license<R: tauri::Runtime>(
@@ -281,7 +264,7 @@ fn require_setup_page<R: tauri::Runtime>(window: &WebviewWindow<R>) -> Result<()
     desktop_connected::local_only(app)?;
     if window.label() != "main" || !window.url().is_ok_and(|url| on_setup_page(app, &url)) {
         return Err(Problem::refusal(
-            "Import a deployment license from OpenBot’s Self-Contained setup.",
+            "Get a license from OpenBot’s Self-Contained setup.",
         ));
     }
     Ok(())
@@ -292,7 +275,7 @@ fn prepared_license<R: tauri::Runtime>(
 ) -> Result<Option<(PathBuf, Verifier)>, Problem> {
     let app = window.app_handle();
     let host = native_host(app)?.ok_or_else(|| {
-        Problem::refusal("This installation does not use operator-issued deployment licenses.")
+        Problem::refusal("This installation does not use the Self-Contained license store.")
     })?;
     let selected = app.state::<Shell>().selected_root.lock().unwrap().clone();
     license_verifier(host, selected.as_deref())

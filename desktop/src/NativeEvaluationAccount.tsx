@@ -6,7 +6,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { localStore } from "../../shared/browser-storage";
 import { CopilotKitAccount } from "./CopilotKitAccount";
 import { NativePartProgress } from "./NativePartProgress";
 import { asProblem, InlineFailure, type Problem } from "./Problem";
@@ -17,28 +16,15 @@ type LicenseStatus = "preparing" | "missing" | "valid" | "expired";
 const STATUS = "native_operator_license_status";
 /** How often the step looks again while the installation is still being prepared. */
 const PREPARING_POLL_MS = 2000;
-/** As long as the operator license screen waits for a status read. */
+/** How long the step waits for a status read before it offers Try again. */
 const STATUS_WAIT_MS = 10_000;
-/** Kept in this window's storage once the person chooses their operator's license. */
-export const OPERATOR_CHOICE = "openbot.nativeLicense.operator";
-
-function chosenOperatorLicense(): boolean {
-  return localStore().getItem(OPERATOR_CHOICE) === "1";
-}
-
-function chooseOperatorLicense() {
-  localStore().setItem(OPERATOR_CHOICE, "1");
-}
-
-/** The person went back to signing in: the step opens on sign-in again from now on. */
-function forgetOperatorLicense() {
-  localStore().removeItem(OPERATOR_CHOICE);
-}
 
 type Seen =
   | { at: "checking" }
   /** A build or shell with no native licence step: Regular's own account step. */
   | { at: "legacy" }
+  /** The held licence could not be read: Try again reads it again. */
+  | { at: "unread"; problem: Problem }
   /** Sign in and accept the agreement, as Regular's account step does. */
   | { at: "account" }
   /** Signed in and agreed: getting the evaluation licence from CopilotKit. */
@@ -49,9 +35,7 @@ type Seen =
       problem: Problem;
       /** Preparing the installation failed, not the licence: Try again prepares it again. */
       preparation?: boolean;
-    }
-  /** The person chose to paste a licence their operator issued. */
-  | { at: "operator" };
+    };
 
 /**
  * The native Self-Contained account step. It gets the licence the way Regular does: the person signs
@@ -60,8 +44,7 @@ type Seen =
  * (`native_evaluation_license`). Start renews it before it ends.
  *
  * A licence already held passes straight through, as a signed-in Regular account with the agreement
- * accepted does. Pasting a licence an operator issued stays available as a secondary choice
- * (`operatorLicense`). A shell without the native licence step gets Regular's step (`legacy`).
+ * accepted does. A shell without the native licence step gets Regular's step (`legacy`).
  */
 export function NativeEvaluationAccount({
   root,
@@ -70,7 +53,6 @@ export function NativeEvaluationAccount({
   onRetry,
   onContinue,
   legacy,
-  operatorLicense,
 }: {
   root: string;
   preparation: "preparing" | "complete" | "failed" | undefined;
@@ -80,13 +62,8 @@ export function NativeEvaluationAccount({
   onRetry: () => void;
   onContinue: () => void;
   legacy: ReactNode;
-  /** The operator license screen, offering `signInInstead` as its way back to signing in. */
-  operatorLicense: (signInInstead: ReactNode) => ReactNode;
 }) {
-  // Someone who chose their operator's license once is shown it again, as they left this step.
-  const [seen, setSeen] = useState<Seen>(() =>
-    chosenOperatorLicense() ? { at: "operator" } : { at: "checking" },
-  );
+  const [seen, setSeen] = useState<Seen>({ at: "checking" });
   const preparationNow = useRef(preparation);
   preparationNow.current = preparation;
   const failureNow = useRef(failure);
@@ -114,14 +91,22 @@ export function NativeEvaluationAccount({
     }
   }, []);
 
-  useEffect(() => {
-    alive.current = true;
-    if (chosenOperatorLicense()) return;
-    // A read that fails or never answers goes to the operator license screen, which shows the
-    // problem with Retry and tells a legacy shell from a native one when it answers.
+  /** Read the held licence and open the step it calls for. */
+  const check = useCallback(() => {
+    setSeen({ at: "checking" });
+    // A read that never answers offers Try again; a late answer still counts.
     const timer = setTimeout(() => {
       if (alive.current)
-        setSeen((now) => (now.at === "checking" ? { at: "operator" } : now));
+        setSeen((now) =>
+          now.at === "checking"
+            ? {
+                at: "unread",
+                problem: {
+                  said: "OpenBot did not hear back from the local installation.",
+                },
+              }
+            : now,
+        );
     }, STATUS_WAIT_MS);
     readStatus().then(
       (status) => {
@@ -131,16 +116,22 @@ export function NativeEvaluationAccount({
         else if (status === "valid") go();
         else setSeen({ at: "account" });
       },
-      () => {
+      (error) => {
         clearTimeout(timer);
-        if (alive.current) setSeen({ at: "operator" });
+        if (alive.current) setSeen({ at: "unread", problem: asProblem(error) });
       },
     );
+    return timer;
+  }, [readStatus, go]);
+
+  useEffect(() => {
+    alive.current = true;
+    const timer = check();
     return () => {
       clearTimeout(timer);
       alive.current = false;
     };
-  }, [readStatus, go]);
+  }, [check]);
 
   /** Signed in and agreed: once the installation is prepared, get the licence and import it. */
   const issue = useCallback(
@@ -189,39 +180,7 @@ export function NativeEvaluationAccount({
   );
 
   if (seen.at === "legacy") return legacy;
-  // The choice is kept, so the step opens here again: it is also where it is taken back. Seen in
-  // review: once chosen, nothing ever led back to the free evaluation license.
-  if (seen.at === "operator")
-    return operatorLicense(
-      <div className="row">
-        <button
-          type="button"
-          className="quiet"
-          onClick={() => {
-            forgetOperatorLicense();
-            setSeen({ at: "account" });
-          }}
-        >
-          Sign in to CopilotKit instead
-        </button>
-      </div>,
-    );
   if (seen.at === "checking") return null;
-
-  const operatorChoice = (
-    <div className="row">
-      <button
-        type="button"
-        className="quiet"
-        onClick={() => {
-          chooseOperatorLicense();
-          setSeen({ at: "operator" });
-        }}
-      >
-        I have an operator-issued license
-      </button>
-    </div>
-  );
 
   if (seen.at === "account")
     return (
@@ -229,7 +188,6 @@ export function NativeEvaluationAccount({
         <CopilotKitAccount
           root={root}
           connectsApps={false}
-          alternative={operatorChoice}
           onDone={(accepted) => void issue(accepted)}
         />
       </main>
@@ -243,6 +201,22 @@ export function NativeEvaluationAccount({
         ) : (
           <StatusLine>Getting your free license key…</StatusLine>
         ))}
+      {seen.at === "unread" && (
+        <>
+          <InlineFailure problem={seen.problem} />
+          <div className="row">
+            <button
+              type="button"
+              onClick={() => {
+                if (preparationNow.current === "failed") onRetry();
+                check();
+              }}
+            >
+              Try again
+            </button>
+          </div>
+        </>
+      )}
       {seen.at === "failed" && (
         <>
           <InlineFailure problem={seen.problem} />
@@ -264,7 +238,6 @@ export function NativeEvaluationAccount({
               Sign in again
             </button>
           </div>
-          {operatorChoice}
         </>
       )}
     </SetupPage>

@@ -1,5 +1,6 @@
-//! Intake for an existing operator-issued deployment license. Verification through
-//! the packaged vNext verifier is separate from proving the running API is entitled.
+//! The native licence store: the evaluation licence from CopilotKit sign-in, or the licence
+//! carried from scv1. Verification through the packaged vNext verifier is separate from
+//! proving the running API is entitled.
 
 use crate::{problem::Problem, vault};
 use serde::{Deserialize, Serialize};
@@ -318,7 +319,7 @@ fn require_bound_org(root: &Path, expected: Option<&str>, found: &str) -> Result
 }
 
 fn credential_refused() -> Problem {
-    Problem::refusal("Enter a valid self-hosted deployment license issued to your organization.")
+    Problem::refusal("This license is not a valid license for your organization.")
 }
 
 fn verifier_failed() -> Problem {

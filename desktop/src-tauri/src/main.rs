@@ -18590,7 +18590,6 @@ fn main() {
             setup_heartbeat,
             page_error,
             native_operator_license_commands::native_operator_license_status,
-            native_operator_license_commands::native_operator_license_import,
             native_operator_license_commands::native_evaluation_license,
             local_eval_terms,
             connect_copilotkit_apps,

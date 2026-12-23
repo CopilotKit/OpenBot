@@ -44,7 +44,6 @@ export const COMMANDS = [
   "local_eval_steps",
   "local_eval_terms",
   "native_evaluation_license",
-  "native_operator_license_import",
   "native_operator_license_status",
   "local_eval_update_step",
   "move_destinations",

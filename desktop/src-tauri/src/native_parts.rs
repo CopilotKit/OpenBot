@@ -3,7 +3,8 @@
 //! Two parts, one structure (spec §2.1, §2.3): the backend **runtime** (`tar.zst`, unpacked) and the
 //! Agent Computer **guest** (`qcow2`). Each comes from a signed descriptor, named in the parts policy
 //! that is compiled into Desktop (`PartsPolicy::compiled`), and lands in its own `PartStore` under
-//! `~/OpenBot-native/parts/<part>/`. Desktop itself updates through the Tauri updater, not here.
+//! `parts/<part>/` in the native data folder (`native_dirs`, on macOS
+//! `~/Library/Application Support/OpenBot/Self-Contained/`). Desktop itself updates through the Tauri updater, not here.
 //!
 //! The earlier guest-only delivery, made generic over the part: the same envelope
 //! (Ed25519 `verify_strict` over the exact payload bytes), strict JSON, exact HTTPS URLs inside the
@@ -72,6 +73,9 @@ const REFRESH_LOCK: &str = "refresh.lock";
 /// How long Start's pick waits for an update check. Past it, Start runs on the newest part ready
 /// then, as before, and the check's part waits for the next Start.
 const REFRESH_WAIT: Duration = Duration::from_secs(30 * 60);
+/// How long an update check waits for `REFRESH_LOCK` before it takes the holder for another check.
+/// Start's pick holds it only for a moment, to see whether a check is fetching.
+const PROBE_WAIT: Duration = Duration::from_secs(2);
 
 /// Test seam type for `BEFORE_RUNTIME_RENAME`.
 #[cfg(test)]
@@ -1042,7 +1046,8 @@ type DerivedFiles = Box<dyn Fn(&str) -> Vec<PathBuf> + Send + Sync>;
 
 impl PartStore {
     /// Open (creating them private) `parts_root` and `parts_root/<kind>/`. The parent of
-    /// `parts_root` (`~/OpenBot-native`) must already exist. `client`: from `PartsPolicy::client`.
+    /// `parts_root` (the native data folder, `native_dirs`) must already exist. `client`: from
+    /// `PartsPolicy::client`.
     pub fn open(
         parts_root: &Path,
         kind: PartKind,
@@ -1160,13 +1165,19 @@ impl PartStore {
         }
         // A newer part is to be fetched. Until it is ready, a Start that picks its part now waits
         // for it (`cached`). Another check already fetching it has nothing to add: this one returns.
-        let Some(_checking) = self.try_lock(REFRESH_LOCK)? else {
-            log::info!(
-                "[native parts] {}: another update check is already fetching {}",
-                self.kind.as_str(),
-                descriptor.sequence
-            );
-            return Ok(None);
+        // Start's pick probes this lock for a moment, so a short wait tells that probe apart from
+        // a check, which holds it for a whole download.
+        let _checking = match self.lock_within(REFRESH_LOCK, PROBE_WAIT) {
+            Ok(lock) => lock,
+            Err(DeliveryError::RetryableMissing(_)) => {
+                log::info!(
+                    "[native parts] {}: another update check is already fetching {}",
+                    self.kind.as_str(),
+                    descriptor.sequence
+                );
+                return Ok(None);
+            }
+            Err(error) => return Err(error),
         };
         // The check that held the lock may have just made this part ready.
         if !self.wanted(&descriptor)? {
@@ -2054,7 +2065,8 @@ impl PartStore {
     }
 }
 
-/// `~/OpenBot-native/parts`, beside the installation root, given `~/OpenBot-native`.
+/// `<data>/parts`, beside each provider's installation root, given the native data folder
+/// (`native_dirs`).
 pub fn parts_root(home_native: &Path) -> PathBuf {
     home_native.join("parts")
 }
@@ -2092,7 +2104,7 @@ pub fn read_active(
 
 /// Replace `parts_root/<kind>/active.json` atomically (staged file, fsync, rename, directory
 /// fsync), creating the private `parts_root` and `parts_root/<kind>/` if needed (their parent,
-/// `~/OpenBot-native`, must already exist). The only writer of the record (`PartStore::switch`
+/// the native data folder, must already exist). The only writer of the record (`PartStore::switch`
 /// and `roll_back` use it, under the store's lock).
 pub fn write_active(
     parts_root: &Path,
