@@ -1144,8 +1144,6 @@ impl PartStore {
         progress: &dyn Progress,
     ) -> Result<Option<ReadyPart>, DeliveryError> {
         self.check_context(ctx)?;
-        // Until the newer part is ready: a Start that picks its part now waits for it (`cached`).
-        let _checking = self.lock_within(REFRESH_LOCK, REFRESH_WAIT)?;
         {
             let _state = self.lock(STATE_LOCK)?;
             let state = self.state()?;
@@ -1154,25 +1152,43 @@ impl PartStore {
                 return Ok(None);
             }
         }
+        // No lock yet: a slow or silent source must not hold up a Start when nothing newer is
+        // known to be coming.
         let descriptor = self.policy.fetch_descriptor(self.kind, &self.client)?;
+        if !self.wanted(&descriptor)? {
+            return Ok(None);
+        }
+        // A newer part is to be fetched. Until it is ready, a Start that picks its part now waits
+        // for it (`cached`). Another check already fetching it has nothing to add: this one returns.
+        let Some(_checking) = self.try_lock(REFRESH_LOCK)? else {
+            log::info!(
+                "[native parts] {}: another update check is already fetching {}",
+                self.kind.as_str(),
+                descriptor.sequence
+            );
+            return Ok(None);
+        };
+        // The check that held the lock may have just made this part ready.
+        if !self.wanted(&descriptor)? {
+            return Ok(None);
+        }
+        self.acquire_verified(descriptor, ctx, progress, crate::deployment::retry_waits())
+            .map(Some)
+    }
+
+    /// `refresh`: the descriptor names a part that is not marked failed and not ready here yet.
+    fn wanted(&self, descriptor: &VerifiedDescriptor) -> Result<bool, DeliveryError> {
         if self
             .active()?
             .is_some_and(|record| record.failed.contains(&descriptor.sequence))
         {
-            return Ok(None);
+            return Ok(false);
         }
-        {
-            let _state = self.lock(STATE_LOCK)?;
-            let state = self.state()?;
-            state.check(&descriptor)?;
-            if state.versions.contains_key(&descriptor.sequence)
-                && self.looks_present(&descriptor)?
-            {
-                return Ok(None);
-            }
-        }
-        self.acquire_verified(descriptor, ctx, progress, crate::deployment::retry_waits())
-            .map(Some)
+        let _state = self.lock(STATE_LOCK)?;
+        let state = self.state()?;
+        state.check(descriptor)?;
+        Ok(!(state.versions.contains_key(&descriptor.sequence)
+            && self.looks_present(descriptor)?))
     }
 
     /// The newest ready compatible part at or above the floor and not marked failed, with no
@@ -1180,7 +1196,8 @@ impl PartStore {
     ///
     /// An update check fetching a newer part (`refresh`, from launch or the schedule) is waited
     /// for first: Start would otherwise run on the part that check is replacing, and the newer one
-    /// would wait for a restart nobody is asked for.
+    /// would wait for a restart nobody is asked for. A check still asking its source what is
+    /// newest holds nothing, so Start never waits on a slow or offline source.
     pub fn cached(&self, ctx: &VerifyContext) -> Result<Option<ReadyPart>, DeliveryError> {
         self.check_context(ctx)?;
         if self.try_lock(REFRESH_LOCK)?.is_none() {
