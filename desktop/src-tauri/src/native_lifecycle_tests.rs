@@ -3799,6 +3799,230 @@ fn server_port(pid: u32) -> u16 {
         .unwrap_or_else(|| panic!("server {pid} shows no PORT"))
 }
 
+/// A setting the server `pid` (one this process started) was started with.
+#[cfg(unix)]
+fn server_setting(pid: u32, name: &str) -> Option<String> {
+    let output = std::process::Command::new("/bin/ps")
+        .args(["-E", "-ww", "-o", "command=", "-p", &pid.to_string()])
+        .env_clear()
+        .output()
+        .unwrap();
+    let prefix = format!("{name}=");
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .split_whitespace()
+        .find_map(|word| word.strip_prefix(&prefix).map(str::to_owned))
+}
+
+/// How many connections this process holds open to 127.0.0.1:`port`.
+#[cfg(unix)]
+fn connections_to(port: u16) -> usize {
+    let output = std::process::Command::new("/usr/sbin/lsof")
+        .args([
+            "-nP",
+            "-a",
+            "-p",
+            &std::process::id().to_string(),
+            "-iTCP",
+            "-sTCP:ESTABLISHED",
+        ])
+        .env_clear()
+        .output()
+        .unwrap();
+    let to = format!("->127.0.0.1:{port} ");
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter(|line| line.contains(&to))
+        .count()
+}
+
+/**
+A REAL NATIVE START, then the server started again outside Start, two ways (cluster K5):
+
+1. The Claude plan signed in to again, the connection already being the plan (after the plan
+   refused the last token): the server must hold the new token. Native's server reads no hand-over
+   file, only its own environment, so it kept the refused token until the next Start.
+2. A change of connection the server will not start on: it is started again on its earlier
+   connection, on another port. Folder access followed the server only when the change succeeded,
+   so it kept asking the dead port until the next Start. Here the server started on the new
+   connection is held stopped (SIGSTOP) until its start times out, as a server that never answers.
+
+Whether folder access follows: the connections this process holds to the server's port, less
+those left once folder access stops.
+
+As `native_restart_keeps_the_database_and_an_update_stop_ends_every_child`:
+`OPENBOT_TEST_PARTS_POLICY`, `OPENBOT_TEST_NATIVE_LICENSE`.
+*/
+#[cfg(unix)]
+#[test]
+#[ignore = "requires a keyed parts policy, its feed serving a runtime and a guest, and a license"]
+fn native_server_takes_a_new_claude_sign_in_and_folder_access_follows_it_when_refused() {
+    openbot_desktop_lib::native_vnext_process::set_test_patience(patience_secs());
+    let home = test_support::temp_root("native-k5-server-moves");
+    fs::create_dir_all(&home).unwrap();
+    std::env::set_var("HOME", &home);
+    let host = native_vnext::testing::feed_host();
+    let shell = Shell::default();
+    assert!(shell
+        .native_host
+        .set(Ok(Some(native_vnext::testing::feed_host())))
+        .is_ok());
+    let app = tauri::test::mock_builder()
+        .manage(shell)
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .unwrap();
+    let shell = app.state::<Shell>();
+    let _stop_on_panic = StopNativeOnPanic(|| {
+        let _ = stop_native_intelligence(&app.state::<Shell>());
+    });
+    let root = host.root(None).unwrap();
+    prepare_native(&shell, &host, &root).unwrap();
+    let license = std::env::var_os("OPENBOT_TEST_NATIVE_LICENSE")
+        .expect("set OPENBOT_TEST_NATIVE_LICENSE to a license the feed's runtime accepts");
+    let (root, verifier) = native_operator_license_commands::license_verifier(&host, Some(&root))
+        .unwrap()
+        .unwrap();
+    verifier
+        .import(
+            &root,
+            zeroize::Zeroizing::new(fs::read_to_string(license).unwrap().trim().to_owned()),
+            None,
+        )
+        .unwrap();
+    let first = "sk-ant-oat01-synthetic-k5-first";
+    let model: ChosenModel = serde_json::from_value(serde_json::json!({
+        "provider": "anthropic", "login": "plan", "token": first
+    }))
+    .unwrap();
+    native_start_locked(&shell, || start_native(&shell, &host, &root, model)).unwrap();
+    local_openbot::start_host_access(
+        &shell,
+        std::sync::Arc::new(openbot_desktop_lib::host_access::DenyAllApprovalUi),
+    )
+    .unwrap();
+
+    let servers = || {
+        live_fixture_children()
+            .into_iter()
+            .filter(|(_, program)| program.ends_with("openbot/bin/openbot"))
+            .map(|(pid, _)| pid)
+            .collect::<Vec<_>>()
+    };
+    let server = || match servers().as_slice() {
+        [pid] => *pid,
+        other => panic!("expected one OpenBot server, found {other:?}"),
+    };
+    // Folder access's own connections to the server at `port`: those that go when it stops.
+    let broker_on = |port: u16| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while connections_to(port) == 0 && std::time::Instant::now() < deadline {
+            // exact-wait: folder access's long poll reaches the server it asks.
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        connections_to(port)
+    };
+    let mut wrong = Vec::new();
+    let started = server();
+    let token = server_setting(started, "CLAUDE_CODE_OAUTH_TOKEN");
+    let intent = openbot_desktop_lib::saved_intent::SavedIntent::read(&root).model;
+    println!(
+        "started: server {started} on {}, token first: {}, intent {intent:?}, folder access asks it: {}",
+        server_port(started),
+        token.as_deref() == Some(first),
+        broker_on(server_port(started)) > 0
+    );
+    assert_eq!(token.as_deref(), Some(first));
+    assert_eq!(
+        intent,
+        Some(openbot_desktop_lib::saved_intent::ModelIntent::ClaudePlan)
+    );
+
+    // 1. Signed in to the Claude plan again.
+    let second = "sk-ant-oat01-synthetic-k5-second";
+    let signed_in = keep_claude_sign_in(app.handle(), &root, second);
+    let after = server();
+    let held = server_setting(after, "CLAUDE_CODE_OAUTH_TOKEN");
+    println!(
+        "signed in again: {:?}; server {started} -> {after}, holds the new token: {}, the first: {}",
+        signed_in.as_ref().map_err(|problem| &problem.said),
+        held.as_deref() == Some(second),
+        held.as_deref() == Some(first)
+    );
+    if held.as_deref() != Some(second) {
+        wrong.push(format!(
+            "after signing in again the server holds {}",
+            if held.as_deref() == Some(first) {
+                "the refused token"
+            } else {
+                "no token"
+            }
+        ));
+    }
+
+    // 2. A change the server will not start on.
+    let before = server();
+    let hold = std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while std::time::Instant::now() < deadline {
+            let fresh = live_fixture_children()
+                .into_iter()
+                .filter(|(pid, program)| *pid != before && program.ends_with("openbot/bin/openbot"))
+                .map(|(pid, _)| pid)
+                .next();
+            if let Some(pid) = fresh {
+                // The new server never answers: its start runs out.
+                unsafe { libc::kill(pid as i32, libc::SIGSTOP) };
+                return Some(pid);
+            }
+            // exact-wait: watches for the server this test's change starts.
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        None
+    });
+    let changed = shell.local().settle_ai_connection(
+        &shell,
+        &openbot_desktop_lib::ai_connection::Change {
+            provider: "openai".into(),
+            login: "api-key".into(),
+            model: None,
+            endpoint_host: None,
+        },
+    );
+    let held_stopped = hold.join().unwrap();
+    let now = server();
+    let port = server_port(now);
+    let asked = broker_on(port);
+    let broker = shell.host_access.lock().unwrap().take();
+    if let Some(broker) = &broker {
+        let _ = broker.stop();
+    }
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    let left = connections_to(port);
+    println!(
+        "refused change: {:?}; held stopped {held_stopped:?}; server {before} -> {now} on {port}; connections to it {asked}, {left} once folder access stopped",
+        changed.as_ref().map(|_| "taken").map_err(|problem| &problem.said),
+    );
+    if held_stopped.is_none() || changed.is_ok() {
+        wrong.push("the change was not refused: no server was held".into());
+    }
+    if now == before {
+        wrong.push("the refused change did not start the server again".into());
+    }
+    if broker.is_none() || asked <= left {
+        wrong.push(format!(
+            "folder access does not ask the server on its new port {port}"
+        ));
+    }
+
+    let _ = stop_native_intelligence(&shell);
+    if std::env::var_os("OPENBOT_TEST_KEEP_HOME").is_some() {
+        println!("kept HOME {}", home.display());
+    } else {
+        native_vnext::testing::remove_home(&home);
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// The runtime's real PostgreSQL takes the settings Start gives it, and with them reads and writes
 /// itself (no `io worker` processes) and admits the connections both servers can open.
 /// `OPENBOT_TEST_RUNTIME_DIR`: a runtime tree (`database/bin/{initdb,postgres}`).

@@ -503,6 +503,107 @@ fn a_raised_security_floor_stops_a_running_native_installation() {
     );
 }
 
+/// The same, when the installation's record can no longer be read as prepared (removed, or a check
+/// it fails): the floor's stop asked first whether the native installation was set up, and stopped
+/// nothing when it read as not, so the back end Start launched kept running below the floor.
+#[test]
+fn a_raised_security_floor_stops_native_whatever_its_record_says() {
+    if test_support::isolated_process(
+        "native_preflight_tests::a_raised_security_floor_stops_native_whatever_its_record_says",
+    ) {
+        return;
+    }
+    let fixture = NativeFixture::new("native-security-floor-record");
+    let app = fixture.app();
+    let started = tauri::async_runtime::block_on(native_intelligence_command(
+        app.handle().clone(),
+        None,
+        local_eval::Action::Start,
+        None,
+    ));
+    assert!(started.is_ok(), "native Start failed: {:?}", started.err());
+    assert_eq!(
+        fixture.running().len(),
+        2,
+        "Start did not run the native services"
+    );
+    // The record goes: the installation now reads as not prepared (`prepared_at` is Ok(false)).
+    fs::remove_file(fixture.root.join(".openbot-native-vnext.json")).unwrap();
+
+    raise_security_floor(&app);
+    hold_below_security_floor(app.handle());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while (native_owned(&app) || !fixture.running().is_empty())
+        && std::time::Instant::now() < deadline
+    {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let left = fixture.running();
+    println!(
+        "after the floor's stop, record removed: owned={}, running: {left:?}",
+        native_owned(&app)
+    );
+    if native_owned(&app) {
+        let _ = stop_native_intelligence(&app.state::<Shell>());
+    }
+    assert!(
+        left.is_empty(),
+        "the security floor left the native installation running: {left:?}"
+    );
+}
+
+/**
+A Start holds the native back end's lock for minutes (`start_native`). The Status window
+(`show_status_in_app`), Settings' AI model row (`ai_connection_now`) and a plan's sign-in
+(`sign_in_root`) asked who runs here through that lock, so each waited for the whole Start. And
+with native not running, the row and the sign-in read Regular's folder (`~/OpenBot`), not native's
+own installation, so a sign-in in setup was kept where native's Start never reads it.
+*/
+#[test]
+fn a_start_holding_the_native_backend_never_holds_status_or_a_sign_in() {
+    if test_support::isolated_process(
+        "native_preflight_tests::a_start_holding_the_native_backend_never_holds_status_or_a_sign_in",
+    ) {
+        return;
+    }
+    let fixture = NativeFixture::new("native-held-backend");
+    let app = fixture.app();
+    let handle = app.handle().clone();
+    let kept = sign_in_root(&handle).unwrap();
+    println!(
+        "native not running: a sign-in is kept in {}, native's installation is {}",
+        kept.display(),
+        fixture.root.display()
+    );
+
+    let shell = app.state::<Shell>();
+    // As a Start does.
+    let held = shell.native_intelligence.lock().unwrap();
+    let (said, heard) = std::sync::mpsc::channel();
+    let asking = std::thread::spawn(move || {
+        let asked = std::time::Instant::now();
+        let _ = ai_connection_now(&handle);
+        let row = asked.elapsed();
+        let _ = sign_in_root(&handle);
+        let sign_in = asked.elapsed();
+        let _ = show_status_in_app(&handle);
+        let _ = said.send((row, sign_in, asked.elapsed()));
+    });
+    let answered = heard.recv_timeout(std::time::Duration::from_secs(2));
+    drop(held);
+    let _ = asking.join();
+    println!(
+        "while a Start holds the backend: answered after (AI row, sign-in, Status) {answered:?}"
+    );
+    assert_eq!(
+        kept, fixture.root,
+        "with native not running, a sign-in is kept outside native's installation"
+    );
+    let (_, _, all) =
+        answered.expect("the Status window, the AI row and a sign-in waited for the Start");
+    assert!(all < std::time::Duration::from_millis(500), "took {all:?}");
+}
+
 /// The back end's own Start (`native_intelligence_command`, the one local_eval drives) keeps the
 /// update rules the full Start keeps (spec §6):
 /// 1. A complete snapshot left by an update that stopped part way is put back before the back end
