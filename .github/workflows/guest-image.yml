@@ -1,0 +1,144 @@
+name: Guest image
+
+# Builds the native Self-Contained Computer's guest image (base.qcow2) from scratch, for arm64 (the Mac)
+# and amd64 (Windows), with desktop/native-vnext/guest-image/build-image.rb: Ubuntu from one frozen
+# snapshot verified against the committed archive key, the released OpenBot Computer by digest, and the
+# repository's guest layers. Each build checks the finished image (check-image.rb) and uploads it with
+# its SHA256SUMS and its receipt (what it was built from, the file manifest's sha256, the build tools).
+#
+# Started by hand, from main only, and every build job waits in the protected guest-image environment
+# for a second person to approve it: the person who starts a run is never the only one who releases its
+# image. The repository then pins the image's sha256 in desktop/native-vnext/guest-image/pinned.json,
+# and native-part-publish.yml publishes a guest only from a successful run of this workflow whose
+# receipt matches that pin.
+#
+# A run fails when the recipe's Ubuntu snapshot is older than 30 days, or when its OpenBot Computer is
+# not the current OpenBot release (check-release-pin.rb).
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: guest-image
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -eo pipefail {0}
+
+jobs:
+  check:
+    name: Check the recipe is fresh
+    if: github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The snapshot is at most 30 days old
+        run: |
+          ruby -rjson -rtime -e '
+            stamp = JSON.parse(File.read(ARGV[0])).dig("distribution", "snapshot")
+            age = (Time.now - Time.strptime(stamp + "+0000", "%Y%m%dT%H%M%SZ%z")) / 86_400
+            abort "::error::The Ubuntu snapshot #{stamp} is #{age.round(1)} days old: move recipe.json to a fresh date" if age > 30
+            puts "Snapshot #{stamp}, #{age.round(1)} days old"
+          ' desktop/native-vnext/guest-image/recipe.json
+      - name: The Computer is the current OpenBot release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ruby desktop/native-vnext/guest-image/check-release-pin.rb
+
+  build:
+    name: Build ${{ matrix.arch }}
+    needs: check
+    if: github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
+    environment: guest-image
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: depot-ubuntu-24.04-arm-16
+            llvm: LLVM-23.1.7-Linux-ARM64
+            llvm_sha256: c857d14fc85529a275f37299592886b6e15054200c33694527a07f34fc216260
+          - arch: amd64
+            runner: depot-ubuntu-24.04-16
+            llvm: LLVM-23.1.7-Linux-X64
+            llvm_sha256: bfee2ae6c504a25959214f4af7bfaa7e29b4aaef54f98f59daa3385449c5baf0
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      ARCH: ${{ matrix.arch }}
+      LLVM: ${{ matrix.llvm }}
+      LLVM_SHA256: ${{ matrix.llvm_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the build tools
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            ruby mmdebstrap umoci skopeo mtools dosfstools gpg gpgv qemu-utils e2fsprogs fdisk zstd python3
+      - name: Retry the cosign installer's downloads on any error
+        run: |
+          mkdir -p "$RUNNER_TEMP/cosign-curl"
+          printf '%s\n' retry-all-errors 'retry-delay = 10' 'retry-max-time = 120' > "$RUNNER_TEMP/cosign-curl/.curlrc"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        env:
+          CURL_HOME: ${{ runner.temp }}/cosign-curl
+        with:
+          cosign-release: v2.6.5
+      # build.rb compiles the guest policy and helpers with exactly LLVM 23.1.7: the official release,
+      # pinned by its sha256.
+      - name: Install LLVM 23.1.7
+        run: |
+          # not cached: a 1 GB toolchain pinned by sha256, read once per build
+          curl --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 600 --connect-timeout 20 \
+            --fail --silent --show-error --proto '=https' --location --output "$RUNNER_TEMP/llvm.tar.zst" \
+            "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/$LLVM.tar.zst"
+          echo "$LLVM_SHA256  $RUNNER_TEMP/llvm.tar.zst" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/llvm"
+          tar --zstd -xf "$RUNNER_TEMP/llvm.tar.zst" -C "$RUNNER_TEMP/llvm" --strip-components=1
+          rm "$RUNNER_TEMP/llvm.tar.zst"
+      - name: Build the guest layers
+        env:
+          OPENBOT_BPF_CLANG: ${{ runner.temp }}/llvm/bin/clang
+          OPENBOT_BPF_LLD: ${{ runner.temp }}/llvm/bin/ld.lld
+        run: ruby desktop/native-vnext/qemu-guest/build.rb "$RUNNER_TEMP/overlay" --arch="$ARCH" --split-data
+      - name: Build the image
+        run: |
+          sudo --preserve-env=PATH ruby desktop/native-vnext/guest-image/build-image.rb --arch "$ARCH" \
+            --overlay "$RUNNER_TEMP/overlay" --out "$RUNNER_TEMP/out" --max-snapshot-age-days 30 \
+            --cosign "$(command -v cosign)"
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/out"
+      - name: Check the finished image
+        run: sudo ruby desktop/native-vnext/guest-image/check-image.rb "$RUNNER_TEMP/out/guest-$ARCH.qcow2"
+      - name: Record the run in the receipt
+        run: |
+          ruby -rjson -e '
+            receipt = JSON.parse(File.read(ARGV[0]))
+            receipt["workflowRun"] = { "repository" => ENV["GITHUB_REPOSITORY"], "runId" => ENV["GITHUB_RUN_ID"].to_i,
+                                       "runAttempt" => ENV["GITHUB_RUN_ATTEMPT"].to_i, "commit" => ENV["GITHUB_SHA"],
+                                       "ref" => ENV["GITHUB_REF"] }
+            receipt["llvm"] = { "release" => ENV["LLVM"], "sha256" => ENV["LLVM_SHA256"] }
+            File.write(ARGV[0], JSON.pretty_generate(receipt) + "\n")
+          ' "$RUNNER_TEMP/out/guest-$ARCH.receipt.json"
+          cat "$RUNNER_TEMP/out/SHA256SUMS"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: guest-image-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/out/guest-${{ matrix.arch }}.qcow2
+            ${{ runner.temp }}/out/guest-${{ matrix.arch }}.receipt.json
+            ${{ runner.temp }}/out/manifest-${{ matrix.arch }}.tsv
+            ${{ runner.temp }}/out/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 90
+          compression-level: 0

@@ -6,8 +6,11 @@ name: Native part publish
 #   runtime  the backend runtime: built from the approved native input on the macOS signing runner,
 #            every Mach-O signed with Developer ID and the archive's contents notarized
 #            (build-native-runtime.rb), then signed into a descriptor (publish-native-part.rb).
-#   guest    a sealed Agent Computer guest, given as an HTTPS URL pinned by its SHA-256. Its firmware and
-#            boot policy are read from the channel's published runtime, so the two always match.
+#   guest    an Agent Computer guest built by a successful Guest image run on main (guest-image.yml),
+#            named by guest_run_id: its image, receipt and SHA256SUMS must agree, and match the sha256
+#            desktop/native-vnext/guest-image/pinned.json pins, and its Computer must be the current
+#            OpenBot release. Its firmware and boot policy are read from the channel's published
+#            runtime, so the two always match.
 #   desktop  the native Desktop's own update feed: a native signing run's updater archive and
 #            native/desktop/<host_target>/latest/latest.json (publish-native-desktop-update.rb), which
 #            stock builds never read.
@@ -87,12 +90,8 @@ on:
         type: string
         default: split-data-v1
         required: false
-      guest_url:
-        description: HTTPS URL of the sealed guest QCOW2 (guest publish)
-        type: string
-        required: false
-      guest_sha256:
-        description: SHA-256 of the sealed guest QCOW2 (guest publish)
+      guest_run_id:
+        description: The successful Guest image run (guest-image.yml on main) whose image this publishes; its receipt must match guest-image/pinned.json (guest publish)
         type: string
         required: false
       republish_from:
@@ -153,8 +152,7 @@ jobs:
       HOST_TARGET: ${{ inputs.host_target }}
       SEQUENCE: ${{ inputs.sequence }}
       MINIMUM: ${{ inputs.minimum_eligible_sequence }}
-      GUEST_URL: ${{ inputs.guest_url }}
-      GUEST_SHA256: ${{ inputs.guest_sha256 }}
+      GUEST_RUN_ID: ${{ inputs.guest_run_id }}
       REPUBLISH_FROM: ${{ inputs.republish_from }}
       REPUBLISH_PUBLIC_KEY: ${{ inputs.republish_public_key }}
       DESKTOP_RUN_ID: ${{ inputs.desktop_run_id }}
@@ -177,8 +175,7 @@ jobs:
             exit 0
           fi
           if [[ "$PART" == guest ]]; then
-            [[ "$GUEST_URL" == https://* ]] || refuse "guest_url must be HTTPS"
-            [[ "$GUEST_SHA256" =~ ^[0-9a-f]{64}$ ]] || refuse "guest_sha256 must be 64 lowercase hex"
+            [[ "$GUEST_RUN_ID" =~ ^[1-9][0-9]*$ ]] || refuse "guest needs guest_run_id, a Guest image run"
           fi
           if [[ "$PART" == runtime && "$HOST_TARGET" != aarch64-apple-darwin ]]; then
             refuse "A $HOST_TARGET runtime cannot be published yet: build-native-runtime.rb has no Authenticode step before its manifest"
@@ -386,6 +383,8 @@ jobs:
     environment: native-part-publish
     permissions:
       contents: read
+      # Read the Guest image run named by guest_run_id, and download its artifact.
+      actions: read
     env:
       PART: ${{ inputs.part }}
       MODE: ${{ inputs.mode }}
@@ -396,8 +395,8 @@ jobs:
       LAUNCHER: ${{ inputs.launcher }}
       DATABASE_LAYOUT: ${{ inputs.database_layout }}
       DATA_LAYOUT: ${{ inputs.data_layout }}
-      GUEST_URL: ${{ inputs.guest_url }}
-      GUEST_SHA256: ${{ inputs.guest_sha256 }}
+      GUEST_RUN_ID: ${{ inputs.guest_run_id }}
+      GUEST_ARCH: ${{ inputs.host_target == 'x86_64-pc-windows-msvc' && 'amd64' || 'arm64' }}
       REPUBLISH_FROM: ${{ inputs.republish_from }}
       REPUBLISH_PUBLIC_KEY: ${{ inputs.republish_public_key }}
       PUBLIC_KEY: ${{ vars.OPENBOT_NATIVE_PARTS_PUBLIC_KEY }}
@@ -422,14 +421,54 @@ jobs:
         with:
           name: native-runtime-${{ inputs.host_target }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/runtime-out
-      - name: Download the sealed guest
+      # A guest is published only as a Guest image run on main built it: never from a URL or a sha256
+      # typed into the dispatch. Its receipt must match the sha256 the repository pins.
+      - name: The guest run is a successful Guest image run on main
         if: inputs.part == 'guest' && inputs.mode == 'publish'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          # not cached: a sealed guest given by hand for this one run, not a tool CI installs
-          curl --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 600 --connect-timeout 20 \
-            --fail --silent --show-error --proto '=https' \
-            --output "$RUNNER_TEMP/guest.qcow2" "$GUEST_URL"
-          echo "$GUEST_SHA256  $RUNNER_TEMP/guest.qcow2" | sha256sum --check --strict
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GUEST_RUN_ID" > "$RUNNER_TEMP/guest-run.json"
+          ruby -rjson -e '
+            run = JSON.parse(File.read(ARGV[0]))
+            problems = []
+            problems << "is #{run["path"]}" unless run["path"] == ".github/workflows/guest-image.yml"
+            problems << "ran on #{run["head_branch"]}" unless run["head_branch"] == "main" && run["event"] == "workflow_dispatch"
+            problems << "came from #{run.dig("head_repository", "full_name")}" unless run.dig("head_repository", "full_name") == ENV["GITHUB_REPOSITORY"]
+            problems << "ended #{run["conclusion"]}" unless run["conclusion"] == "success"
+            abort "::error::Run #{run["id"]} is not a successful Guest image run on main: it #{problems.join(", ")}" unless problems.empty?
+            puts "Guest image run #{run["id"]} at #{run["head_sha"]}"
+          ' "$RUNNER_TEMP/guest-run.json"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.part == 'guest' && inputs.mode == 'publish'
+        with:
+          name: guest-image-${{ env.GUEST_ARCH }}
+          run-id: ${{ inputs.guest_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/guest-run
+      - name: The guest is the build's own, and the one the repository pins
+        if: inputs.part == 'guest' && inputs.mode == 'publish'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ruby -rjson -rdigest -e '
+            dir, arch, run_id, pin_file = ARGV
+            image = File.join(dir, "guest-#{arch}.qcow2")
+            receipt = JSON.parse(File.read(File.join(dir, "guest-#{arch}.receipt.json")))
+            pinned = JSON.parse(File.read(pin_file)).fetch(arch)
+            actual = Digest::SHA256.file(image).hexdigest
+            sums = File.read(File.join(dir, "SHA256SUMS")).split
+            problems = []
+            problems << "the image is #{actual}, its receipt says #{receipt["sha256"]}" unless actual == receipt["sha256"]
+            problems << "SHA256SUMS says #{sums.first}" unless sums.first == actual
+            problems << "the receipt is from run #{receipt.dig("workflowRun", "runId")}" unless receipt.dig("workflowRun", "runId") == run_id.to_i
+            problems << "pinned.json pins #{pinned["sha256"]}" unless pinned["sha256"] == actual
+            problems << "pinned.json pins manifest #{pinned["manifestSha256"]}, the receipt has #{receipt["manifestSha256"]}" unless pinned["manifestSha256"] == receipt["manifestSha256"]
+            abort "::error::Refusing to publish this guest: #{problems.join("; ")}" unless problems.empty?
+            puts "guest-#{arch}.qcow2 #{actual}: run #{run_id}, receipt and pinned.json agree"
+          ' "$RUNNER_TEMP/guest-run" "$GUEST_ARCH" "$GUEST_RUN_ID" desktop/native-vnext/guest-image/pinned.json
+          ruby desktop/native-vnext/guest-image/check-release-pin.rb "$RUNNER_TEMP/guest-run/guest-$GUEST_ARCH.receipt.json"
+          mv "$RUNNER_TEMP/guest-run/guest-$GUEST_ARCH.qcow2" "$RUNNER_TEMP/guest.qcow2"
       # A guest boots with the channel's runtime: its firmware and boot policy are that runtime's
       # provides, read from the published runtime descriptor once its signature is checked.
       - name: Read the published runtime's provides
