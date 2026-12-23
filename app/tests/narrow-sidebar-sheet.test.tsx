@@ -283,11 +283,11 @@ test("Plugins opens Skills and stays current when switching to Apps", async () =
       .getByRole("tab", { name: "Skills" })
       .getAttribute("aria-selected"),
   ).toBe("true");
-  await app.user.click(within(tabs).getByRole("tab", { name: "Apps" }));
+  await app.user.click(within(tabs).getByRole("tab", { name: "Connectors" }));
   expect(app.router.state.location.pathname).toBe("/connections");
   expect(
     within(tabs)
-      .getByRole("tab", { name: "Apps" })
+      .getByRole("tab", { name: "Connectors" })
       .getAttribute("aria-selected"),
   ).toBe("true");
   const again = await app.openSheet();
@@ -297,7 +297,7 @@ test("Plugins opens Skills and stays current when switching to Apps", async () =
       .getAttribute("aria-current"),
   ).toBe("page");
   expect(within(again).queryByRole("link", { name: "Skills" })).toBeNull();
-  expect(within(again).queryByRole("link", { name: "Apps" })).toBeNull();
+  expect(within(again).queryByRole("link", { name: "Connectors" })).toBeNull();
 });
 
 test("picking Bots in the narrow sheet closes it on the Bots page, and the sheet opens again on the Bots panel", async () => {

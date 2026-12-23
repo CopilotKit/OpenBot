@@ -29,7 +29,7 @@ export const UPDATE_KIND_WORDS = {
 } as const;
 
 /** The section where an admin chooses where they hear about requests for apps. */
-export const APP_REQUESTS_TITLE = "Requests for apps";
+export const APP_REQUESTS_TITLE = "Requests for connectors";
 
 /** Every kind of update by its title on the screen, the admin's requests for apps included. */
 export const UPDATE_KIND_TITLES: Readonly<Record<string, string>> = {

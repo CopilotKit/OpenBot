@@ -6,7 +6,7 @@ Bot has, and where each part is set, is in [How OpenBot works](how-openbot-works
 
 ## Your first time in OpenBot
 
-The first time you sign in, OpenBot shows how Bots can work in your apps. On a wide window, the
+The first time you sign in, OpenBot shows how Bots can work with the services you use. On a wide window, the
 preview beside setup shows your name and avatar, organization, connections and preferences as you
 set them up. The dashes show your progress through the screens that apply to you.
 
@@ -20,13 +20,13 @@ set them up. The dashes show your progress through the screens that apply to you
    **Everyone at [organization name]**. After connecting, choose **Continue** or **Add more** where
    your OpenBot supports several providers. OpenBot Cloud requires a working AI to continue. Other
    installations may offer **Skip for now**.
-4. **Apps.** Connect the available apps you want your Bots to use. An app opens its sign-in in a new
-   tab when possible. On OpenBot Cloud, setup offers up to ten popular apps available here. If you
-   can add apps to your organization, you can add an app and sign in with one press. In an
-   organization with locked-down apps, members can connect accounts for apps an admin has already
-   added. You can also connect accounts later in Apps in the sidebar.
+4. **Connectors.** Connect accounts for the services you want your Bots to use. Sign-in opens in a new
+   tab when possible. On OpenBot Cloud, setup offers up to ten popular connectors available here. If you
+   can add connectors to your organization, you can add a connector and sign in with one press. In an
+   organization with locked-down connectors, members can connect accounts for connectors an admin has already
+   added. You can also connect accounts later in Connectors in the sidebar.
 5. **Preferences.** Set **Ask before** to **Every change** to approve every change a Bot makes to
-   your apps, websites and files, routine edits included. Turn on notifications to hear when a Bot finishes or needs
+   your connectors, websites and files, routine edits included. Turn on notifications to hear when a Bot finishes or needs
    your approval. The controls OpenBot can offer are also in Settings.
 6. **OpenBot for Business.** Explore running OpenBot for your organization. Choose **Book a demo**
    to open the calendar in place of the workspace preview. **Back** and **Not now** stay with the
@@ -158,7 +158,7 @@ about what it was given instead, is left out.
 On a long job, one of many parts such as working through a list one by one or research across many
 sources, a Bot keeps a checklist above its work, and you watch each step tick off as it goes. Once
 the answer is in, the checklist folds away with the rest of the work. A short task (a question, or
-something done in a few steps, even across several apps) has no checklist: the Bot just does it.
+something done in a few steps, even across several connectors) has no checklist: the Bot just does it.
 
 ## When a Bot goes round in circles
 
@@ -188,9 +188,9 @@ It checks:
 - a person quoted as saying or asking something;
 - a time in a recorded call, which has to fall inside a call the Bot read and before its end;
 - an amount written against a record in a table, such as a deal's value, which has to match what the
-  app says for that record. Totals and averages the Bot worked out are fine.
+  connector says for that record. Totals and averages the Bot worked out are fine.
 
-A source is anything the Bot read: an app's answer, a helper's answer, something it read back, your
+A source is anything the Bot read: a connector's answer, a helper's answer, something it read back, your
 own messages and its instructions. What the Bot wrote itself, such as a file on its computer or a
 draft it saved earlier, is not a source.
 
@@ -282,27 +282,27 @@ change it.
 ## When part of a Bot didn't load
 
 When a Bot starts working on your message, it reads what it usually has: your instructions, your
-memory, its skills, its apps, its computer, what it knows about you, and its other tools. If one of
+memory, its skills, its connectors, its computer, what it knows about you, and its other tools. If one of
 them can't be read, or takes too long, the Bot answers without it. It doesn't stop and leave you
 with no answer, the same way Claude Code goes on without a tool server that failed to connect.
 
 A note above the answer then says which part it went without, and whether it failed or took too
-long: "The Bot answered without its apps and its skills, because they didn't load." The answer may
-know less than usual. For example, it may not follow your instructions or use an app it normally
+long: "The Bot answered without its connectors and its skills, because they didn't load." The answer may
+know less than usual. For example, it may not follow your instructions or use a connector it normally
 would.
 
 - Nothing is lost. Your next message reads every part again, so the part usually comes back by
   itself. To get this answer with it, send your message again.
-- The note's buttons open the screen that sets each part up: **Apps** in the sidebar, **Skills**,
+- The note's buttons open the screen that sets each part up: **Connectors** in the sidebar, **Skills**,
   **Memory**, **Computer** in Settings, or **Settings** for your instructions and what the Bot
   knows about you. If the same part keeps not loading, check it's set up there, or ask an admin.
 - Every Bot gets the note, built in or connected. A Bot you connected can say the same of its own
   parts, and the note is drawn the same way.
 
-An app can also stop answering while the Bot is working. A Bot only reaches an app when it uses
-it, so an app that is down shows up then: "The Bot couldn't reach Notion, so it went on without
-it." The note sits above what the Bot says next and names each app once. Usually the app is down
-for a while, or its sign-in needs renewing. Open **Apps** in the sidebar to check its connection
+A connector can also stop answering while the Bot is working. A Bot only reaches a connector when it uses
+it, so a connector that is down shows up then: "The Bot couldn't reach Notion, so it went on without
+it." The note sits above what the Bot says next and names each connector once. Usually the connector is down
+for a while, or its sign-in needs renewing. Open **Connectors** in the sidebar to check its connection
 and reconnect it, then ask again.
 
 You can also ask any Bot what the note means.
@@ -346,6 +346,13 @@ each wait down, such as "Retrying in 12s". **Stop** ends it. If the provider sti
 the turn stops and says why, and you can ask the Bot to carry on. A routine or other work nobody is
 watching keeps trying for a few minutes, then stops and says why.
 
+When the provider turns a turn down, whether your message, a routine or a connector event started it,
+the conversation says why under the turn. It says the same when you reload or come back later, on any
+device. **Continue** is there only when carrying on can work. When the sentence asks for a new
+conversation, **New conversation** under it opens one; when it asks for something else, such as
+another model, do that first. If OpenBot can't read the reason back, the turn says only that the Bot
+stopped before it finished.
+
 When a Bot you connected runs into a problem on its own side, the turn says so in one sentence that
 names the Bot, and you can send your message again to try again. What the Bot itself said about the
 problem is under **Details**, beneath that sentence; press it to read it.
@@ -362,15 +369,17 @@ If it calls its model through OpenBot, those calls are refused in the same words
 
 ## Where keys go
 
+Apps is now **Connectors**. Your accounts and permissions haven’t changed.
+
 Where you add a key, token or secret depends on what uses it. An API key a service gave you never
-goes in the Vault: you add it with its app. A Bot never sees any of them, and none is ever typed
+goes in the Vault: you add it with its connector. A Bot never sees any of them, and none is ever typed
 into a conversation.
 
-- **An API key or token for an app listed under Browse apps** goes on that app's own tile: open
-  **Plugins → Apps**, press **Browse apps**, find the app, press its tile, which says **Connect**,
+- **An API key or token for a connector listed under Browse connectors** goes on that connector's own tile: open
+  **Plugins → Connectors**, press **Browse connectors**, find the connector, press its tile, which says **Connect**,
   and enter its key when it asks for one.
-- **An API key or token for any other service**, such as Luma's, goes in **Add custom MCP**. Open
-  **Plugins → Apps**, open **Add app**, choose **Add custom MCP**, type a **Name** and the **Server
+- **An API key or token for any other service**, such as Luma's, goes in **Add custom MCP connector**. Open
+  **Plugins → Connectors**, open **Add connector**, choose **Add custom MCP connector**, type a **Name** and the **Server
   address** the service gives for its MCP server, and paste the key into **Key**. If the service reads its key from a header of
   its own, such as `x-api-key`, type that header in **Key header**. In the team edition only an admin
   can give a server a key, because every Bot in the organization would use it, so ask an admin. A
@@ -380,7 +389,7 @@ into a conversation.
   **Vault**, as a credential of type **Model** (see [When your AI can't answer](#when-your-ai-cant-answer)).
 - **A website login** goes in your **Vault**, when a Bot signs in to a site and you tick **Save to
   Vault**. In the team edition the Vault holds website logins only; it is not the place for a
-  service's API key, and nothing saved there reaches an app.
+  service's API key, and nothing saved there reaches a connector.
 - **A key for a script to reach OpenBot** is one you make, not one you save: Settings, under **API
   keys**, then **Create key**.
 
@@ -721,7 +730,7 @@ minutes.
 ## When a feature isn't available
 
 Some features need something set up where OpenBot runs: Slack and Microsoft Teams, text messages, an
-address for email triggers, computers and browsers for Bots, connecting apps from the directory, and
+address for email triggers, computers and browsers for Bots, adding connectors from the directory, and
 somewhere to keep artifacts. OpenBot tells you which of two things is in the way:
 
 - **"isn't available on this OpenBot yet".** It isn't set up where your OpenBot runs, for anybody,
@@ -734,7 +743,7 @@ somewhere to keep artifacts. OpenBot tells you which of two things is in the way
   for you in Permissions, with **Open Permissions** to change it.
 
 A Bot's **Reaching you** says this for each of Slack, Microsoft Teams and text messages, and so do
-**Settings**, **Notifications**, a routine's email trigger, **Teach a Bot** and an app's page.
+**Settings**, **Notifications**, a routine's email trigger, **Teach a Bot** and a connector's page.
 
 ## Move around
 
@@ -907,7 +916,7 @@ help** and include the logs from **Copy logs**. In OpenBot's own window, use **R
 ## Save code changes to GitHub
 
 Any Bot can work on code in a GitHub repository and save what it changed, through your GitHub
-connection. Connect GitHub under **Apps** first; a private repository works if your GitHub account
+connection. Connect GitHub under **Connectors** first; a private repository works if your GitHub account
 can open it. Ask in a conversation, for example "Rebase pull request 214 onto main and point it at
 main". The Bot can:
 
@@ -999,7 +1008,7 @@ otherwise, the Bots you can change. Over the last 30 days, it shows how many Bot
 many are active, how many conversations they ran in against the 30 days before, and how many people
 used them. An admin sees the organization's **Usage** instead, with its estimated spend (see "See how
 a Bot is used, in Bot Admin" below), and a **Spend** column in the list. Under the figures,
-**Requests** lists the apps people asked for on the Bots you look after, to approve or decline. Each
+**Requests** lists the connectors people asked for on the Bots you look after, to approve or decline. Each
 Bot's row shows who it is shared with (its owner first on blue, then teams and people; hold the
 pointer over one for their name), its conversations, and whether it is **Active** (used in the last
 30 days), **New** (made in the last 30 days and not used yet) or **Quiet**. Somebody else's private
@@ -1032,7 +1041,7 @@ you, it says "you": "Set up by you", "Result for you", "Morgan Reyes (you)" in a
     **Instructions & skills**.
   - **Routines & triggers**: the work it starts by itself ("2 routines · 1 trigger", or "No
     routines or triggers"). Opens **Routines & triggers**.
-  - **Connectors**: the apps it can use ("No apps", "3 apps"), and when it asks first. Opens
+  - **Connectors**: the connectors it can use ("No connectors", "3 connectors"), and when it asks first. Opens
     **Connectors**.
   - **Private computer**: "One per person, only for this Bot", **On** or **Off**: each person gets a
     computer of their own that only this Bot uses. Opens **Connectors**, where it is switched.
@@ -1049,7 +1058,7 @@ you, it says "you": "Set up by you", "Result for you", "Morgan Reyes (you)" in a
   [How OpenBot works](how-openbot-works.md).
 - **Routines & triggers**: everything that runs the Bot on its own, whoever set it up. See "A Bot's
   routines and triggers, in Bot Admin" in [Routines](routines.md).
-- **Connectors**: its apps, each action's level (Allowed, Ask first or Off), and the apps people
+- **Connectors**: its connectors, each action's level (Allowed, Ask first or Off), and the connectors people
   asked for. See "A Bot's connectors (Bot admin)" in [Approvals](approvals.md).
 - **Sharing**: who can use it, as a User or a Bot admin, its owner, and its shared conversations and
   learning. See "Roles on a Bot (Bot Admin)" in [Coworkers](coworkers.md).
@@ -1057,7 +1066,7 @@ you, it says "you": "Set up by you", "Result for you", "Morgan Reyes (you)" in a
   and, for your organization's admins alone, its audit log and traces. See the next sections.
 
 With Bot admin, a link to one of a Bot's own pages (its Overview, Settings, Skills, Routines,
-Proactivity, Apps, Approvals, Sharing or Activity) opens the matching tab in Bot admin, if you set
+Proactivity, Connectors, Approvals, Sharing or Activity) opens the matching tab in Bot admin, if you set
 that Bot up. Anybody else it is shared with keeps the Bot's own page, as everyone does where Bot admin
 isn't offered.
 

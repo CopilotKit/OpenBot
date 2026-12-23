@@ -172,7 +172,8 @@ export function ProposedBotCard({
       </p>
 
       <p className="mt-2 text-muted-foreground text-xs">
-        It starts private, with no apps. Apps are added on its page afterwards.
+        It starts private, with no connectors. You can give it access from
+        Connectors in its settings.
       </p>
 
       {refusal ? (

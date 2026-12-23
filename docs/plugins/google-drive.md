@@ -12,7 +12,7 @@ Program; the REST API underneath has been generally available since 2015, so thi
 The tool names match Google's MCP server exactly, so a later swap back to it would keep every grant.
 
 This built-in connector is no longer listed in either edition: a person finds Google Drive in the
-broker's directory (Composio or Arcade) instead, so the same app isn't listed twice. An install that
+broker's directory (Composio or Arcade) instead, so the same connector isn't listed twice. An install that
 already added this connector keeps it listed and working, and this page is for those.
 
 Setting it up takes two people, and neither can do the other's half:

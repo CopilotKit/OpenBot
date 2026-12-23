@@ -14,7 +14,7 @@ export function managePaths(edition: "team" | "personal", hosted = false) {
   if (edition === "personal") {
     return {
       /** What the list of apps is called where a back button names it. */
-      pluginsLabel: "Apps",
+      pluginsLabel: "Connectors",
       plugins: () => linkOptions({ to: "/connections" }),
       plugin: (key: string) =>
         linkOptions({ to: "/connections/$key", params: { key } }),
@@ -59,7 +59,7 @@ export function managePaths(edition: "team" | "personal", hosted = false) {
     };
   }
   return {
-    pluginsLabel: "Apps",
+    pluginsLabel: "Connectors",
     plugins: () => linkOptions({ to: "/admin/plugins" }),
     plugin: (key: string) =>
       linkOptions({ to: "/admin/plugins/$key", params: { key } }),

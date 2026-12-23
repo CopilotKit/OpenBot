@@ -17,7 +17,7 @@ function AddEventPage() {
   return (
     <ProactivityScreen
       agentId={agentId}
-      description="Choose something that happens in an app to wake this Bot between its looks."
+      description="Choose an event from a connector to wake this Bot between its scheduled checks."
       title="Add event"
     >
       {(agent) => <AddEventScreen agent={agent} />}

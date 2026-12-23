@@ -552,7 +552,7 @@ export function wakeUpLine(
   >,
 ): { title: string; description: string } {
   return {
-    title: wakeUp.eventName.trim() || "An app event",
+    title: wakeUp.eventName.trim() || "A connector event",
     description: [
       wakeUp.condition?.trim() || "Every time",
       wakeUp.enabled ? null : "Off",

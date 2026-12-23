@@ -461,10 +461,10 @@ describe.skipIf(!asked)(
       await anaFrame.getByText("Hello, Ana Ruiz.").waitFor();
       await anaFrame.getByRole("button", { name: "Find the plan" }).click();
       await ana
-        .getByRole("dialog", { name: "Let this page use your apps?" })
+        .getByRole("dialog", { name: "Let this page use your connectors?" })
         .waitFor();
       await shoot(ana, "viewer-consent-apps-light-1280");
-      await answer(ana, "Let this page use your apps?", "Allow");
+      await answer(ana, "Let this page use your connectors?", "Allow");
       await anaFrame
         .getByText('Google Drive: [{"name":"Roadmap (roadmap)"}]')
         .waitFor();
@@ -475,7 +475,9 @@ describe.skipIf(!asked)(
       await style(ana);
       await ana.getByRole("menuitem", { name: "Page permissions" }).click();
       const permissions = ana.getByRole("dialog", { name: "Page permissions" });
-      await permissions.getByText("Allowed, with Atlas's apps.").waitFor();
+      await permissions
+        .getByText("Allowed, with Atlas's connectors.")
+        .waitFor();
       await permissions.getByText("Not allowed.").waitFor();
       await shoot(ana, "viewer-permissions-light-1280");
       await ana.keyboard.press("Escape");
@@ -608,7 +610,7 @@ describe.skipIf(!asked)(
             .click();
           await viewer
             .getByRole("dialog", { name: "Page permissions" })
-            .getByText("Allowed, with Atlas's apps.")
+            .getByText("Allowed, with Atlas's connectors.")
             .waitFor();
           await shoot(viewer, `viewer-permissions-${theme}-${width}`);
 
@@ -627,7 +629,7 @@ describe.skipIf(!asked)(
 
           const consent = await open(context, "?view=consent");
           await consent
-            .getByRole("dialog", { name: "Let this page use your apps?" })
+            .getByRole("dialog", { name: "Let this page use your connectors?" })
             .waitFor();
           await shoot(consent, `consent-${theme}-${width}`);
 

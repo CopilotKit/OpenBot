@@ -447,7 +447,7 @@ removes as soon as it has read the key. The key goes to the protected store as
 `COMPOSIO_PROVISIONED_API_KEY`, never to `.env`, and Start passes it to the server as
 `COMPOSIO_API_KEY`. The app never reads the CLI's session.
 
-It runs on the Account step once the person is signed in, where a failure shows Connect apps and
+It runs on the Account step once the person is signed in, where a failure shows Set up connectors and
 Continue, and on every Start of an installation with the local Platform that still has no key. An
 installation signed in under 0.3.0 gets its key on its next Start. Ops replays the same key for an
 installation, so a retry never makes a second project. A failure never stops Start: OpenBot starts

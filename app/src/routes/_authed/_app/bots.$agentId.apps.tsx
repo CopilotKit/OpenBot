@@ -19,8 +19,8 @@ function AppsPage() {
   return (
     <BotSubpage
       agentId={agentId}
-      description="Manage the apps this Bot can use. Connect your accounts under Apps in the sidebar."
-      title="Apps"
+      description="Manage the connectors this Bot can use. Connect your accounts under Connectors in the sidebar."
+      title="Connectors"
     >
       {(agent) => <AppsSections agent={agent} />}
     </BotSubpage>

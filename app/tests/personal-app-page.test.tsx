@@ -257,9 +257,9 @@ describe("an app's page in the personal edition", () => {
     expect(view.queryByRole("link", { name: /search/ })).toBeNull();
   });
 
-  test("goes back to Connections", async () => {
+  test("goes back to Connectors", async () => {
     const view = draw("personal", [notionServer]);
-    const back = await view.findByRole("button", { name: /Apps/ });
+    const back = await view.findByRole("button", { name: "Connectors" });
     expect(back.getAttribute("href")).toBe("/connections");
   });
 });
@@ -358,7 +358,7 @@ describe("Gmail's page in the personal edition", () => {
     ).toBeTruthy();
     const text = view.container.textContent ?? "";
     expect(text).not.toContain("documents");
-    expect(text).not.toContain("connector");
+    expect(text).not.toMatch(/\bapps?\b/i);
     expect(text).not.toContain("Composio");
   });
 
@@ -527,7 +527,9 @@ describe("turning an app off from its own page", () => {
     expect(writes.filter((write) => write.startsWith("DELETE"))).toEqual([
       `DELETE ${appPath("composio-exa")}`,
     ]);
-    expect(view.queryByText("Not an app")).toBeNull();
+    expect(
+      view.queryByRole("heading", { name: "Connector unavailable" }),
+    ).toBeNull();
   });
 
   test("a catalogue app stays on its page, off, with Connect to turn it back on", async () => {
@@ -545,7 +547,9 @@ describe("turning an app off from its own page", () => {
       await view.findByRole("button", { name: "Connect Notion" }),
     ).toBeTruthy();
     expect(router.state.location.pathname).toBe("/connections/notion");
-    expect(view.queryByText("Not an app")).toBeNull();
+    expect(
+      view.queryByRole("heading", { name: "Connector unavailable" }),
+    ).toBeNull();
   });
 
   test("disconnecting your account leaves the app on, on its page, with Connect", async () => {

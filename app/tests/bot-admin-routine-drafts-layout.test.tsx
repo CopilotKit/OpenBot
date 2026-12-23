@@ -190,7 +190,7 @@ const testOf = (page: Page) =>
 /** Opens More triggers; resolves once the Bot's apps are listed. */
 async function openPicker(page: Page) {
   await page.getByRole("button", { name: "More triggers" }).click();
-  await page.getByRole("tablist", { name: "Connected apps" }).waitFor();
+  await page.getByRole("tablist", { name: "Connected services" }).waitFor();
 }
 
 /** Picks Gmail's new email from More triggers; resolves once the routine is listed, open. */

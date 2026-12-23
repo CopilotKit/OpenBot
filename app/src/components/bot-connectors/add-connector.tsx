@@ -53,15 +53,18 @@ export function AddConnector({
   if (apps.error || onBot.error)
     return (
       <p className="text-destructive text-sm" role="alert">
-        {loadFailure([apps.error, onBot.error], "Couldn't load your apps.")}
+        {loadFailure(
+          [apps.error, onBot.error],
+          "Couldn't load available connectors.",
+        )}
       </p>
     );
   const have = new Set(onBot.data.map((connector) => connector.appId));
   const offered = apps.data.filter((app) => !have.has(app.id));
   if (offered.length === 0)
     return (
-      <PageEmpty icon={IconPlug} title="No more apps to add">
-        This Bot already uses every app your organization added.
+      <PageEmpty icon={IconPlug} title="No more connectors to add">
+        This Bot already has access to every connector your organization added.
       </PageEmpty>
     );
   const typed = search.trim().toLowerCase();
@@ -75,9 +78,9 @@ export function AddConnector({
     <div className="flex flex-col gap-3">
       {offered.length > SEARCH_FROM ? (
         <SearchInput
-          aria-label="Search apps"
+          aria-label="Search connectors"
           onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search apps"
+          placeholder="Search connectors"
           value={search}
         />
       ) : null}

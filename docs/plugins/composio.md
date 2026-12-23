@@ -1,11 +1,11 @@
 # Composio
 
-Composio is a broker. It holds people's accounts for a few hundred apps — Slack, Linear, Gmail,
-HubSpot and the long tail behind them — and publishes each app's actions as tools this deployment
+Composio is a broker. It holds people's accounts for a few hundred connectors — Slack, Linear, Gmail,
+HubSpot and the long tail behind them — and publishes each connector's actions as tools this deployment
 can call on somebody's behalf. There is no OAuth client to register, no secret to paste and no
 redirect URI to match character for character, because the account does not live here: the person
 consents to Composio, and Composio holds what comes back. A Bot with a brokered action granted
-reaches the app **as the person asking**, the same as every other per-person connector here, so two
+reaches the connector **as the person asking**, the same as every other per-person connector here, so two
 people asking the same question get the answers their own accounts can see.
 
 Setting it up takes three hands, and none of them can do another's:
@@ -13,15 +13,15 @@ Setting it up takes three hands, and none of them can do another's:
 | Who              | Does                                                                       | Where                                                             |
 | ---------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------- |
 | Whoever deploys  | Runs automatic setup or supplies `COMPOSIO_API_KEY`                         | The deployment's environment, or `secrets.composioApiKey` in the Helm chart. There is no screen for it |
-| An administrator | Enables an app                                                             | `/admin/plugins/composio`                                         |
+| An administrator | Enables a connector                                                             | `/admin/plugins/composio`                                         |
 | An administrator | Grants its actions to a Bot                                                | `/admin/plugins/composio-<slug>`, then that page's per-Bot screen |
-| Each person      | Connects their own account to that app                                     | `/connections`                                    |
-| An administrator | Chooses Personal or Shared for an app, and connects a Shared app's account | `/admin/plugins/composio-<slug>`                                  |
-| Each person      | Asks for access to an app a Bot needs and only an administrator can fix    | The Bot's page, or the card in a conversation                     |
+| Each person      | Connects their own account to that connector                                     | `/connections`                                    |
+| An administrator | Chooses Personal or Shared for a connector, and connects a Shared connector's account | `/admin/plugins/composio-<slug>`                                  |
+| Each person      | Asks for access to a connector a Bot needs and only an administrator can fix    | The Bot's page, or the card in a conversation                     |
 | An administrator | Approves or dismisses that request — approving does the change            | `/admin/plugins/composio-<slug>`                                  |
 
-The administrator rows above are for an organization whose apps are locked down. While its apps are
-open, which is the default (**Giving apps** on Admin's Apps page), anybody may connect an app from
+The administrator rows above are for an organization whose connectors are locked down. While its connectors are
+open, which is the default (**Giving Bots access to connectors** on Admin's Connectors page), anybody may add a connector from
 the directory at `/connections/browse/composio`, which adds it for everyone, and a Bot's owner may
 give it to their own Bot. Locked down, a member asks an administrator for it instead.
 
@@ -30,36 +30,36 @@ and nothing else. No administrator, however permissioned, can turn Composio on f
 `/admin/plugins/composio` is where a key that is already set gets used rather than where one is set.
 
 There is deliberately no way for an administrator to connect an account **as somebody else**. A
-Shared app is a different thing: its account belongs to the deployment, not to any person, the audit
-trail says so on every call, and an administrator connects it as the team, from the app's own page.
+Shared connector is a different thing: its account belongs to the deployment, not to any person, the audit
+trail says so on every call, and an administrator connects it as the team, from the connector's own page.
 
 ## The key
 
 `COMPOSIO_API_KEY` is one key for the whole deployment, and it is optional. It is the only Composio
-setting most deployments need: nothing is set per person, and the one setting per app is the client
-an app on a server-to-server grant needs (see [the 56 that are not
+setting most deployments need: nothing is set per person, and the one setting per connector is the client
+a connector on a server-to-server grant needs (see [the 56 that are not
 offered](#the-56-that-are-not-offered)). One key does not mean one shared account:
 Composio keeps people apart by a user id sent with every call, so one person's connections are never
 reachable from another's.
 
 ### Automatic project setup
 
-In OpenBot Desktop, once you sign in to CopilotKit, OpenBot connects this installation's apps.
+In OpenBot Desktop, once you sign in to CopilotKit, OpenBot sets up this installation's connectors.
 The CopilotKit CLI bundled with the app uses its own sign-in to create or reuse the installation's
 isolated Composio project. The app saves the project key in protected local storage and supplies it
 to the server when you start or restart OpenBot. No terminal or key copying is needed. If it fails,
-the Account step offers Connect apps to try again or Continue to go on without them, and every Start tries
-again by itself; OpenBot starts with apps unavailable until it succeeds. An installation that
+the Account step offers Set up connectors to try again or Continue to go on without them, and every Start tries
+again by itself; OpenBot starts with connectors unavailable until it succeeds. An installation that
 signed in with an earlier release gets its key on its next Start. A `COMPOSIO_API_KEY` you put in
 `.env` or the environment always wins over a provisioned key, and OpenBot never moves or removes
-it. Individual apps still require their own account consent after an administrator enables them.
+it. Individual connectors still require their own account consent after an administrator enables them.
 See [Desktop install](../desktop-install.md#apps-through-composio) for where each part lives.
 
 The source-checkout flow below requires a compatible published CopilotKit CLI.
 
 After `npx --yes copilotkit@latest login`, `bash scripts/start.sh` provisions Composio before
 starting services. This step is best-effort, like Learning setup. If it cannot complete,
-`start.sh` prints the helper's reason and starts OpenBot with apps unavailable. To prepare only
+`start.sh` prints the helper's reason and starts OpenBot with connectors unavailable. To prepare only
 this connection, or to retry, run:
 
 ```sh
@@ -84,13 +84,13 @@ A supplied `COMPOSIO_API_KEY` is left intact. `OPENBOT_BROKER_PROVIDER=arcade`, 
 without an explicit Composio selection, also skips provisioning. Learning setup and container
 creation are independent. No parent Composio organization credential is stored in OpenBot; its
 runtime receives only the provisioned project's key. That key is still deployment-wide: this does
-not create a separate Composio project for each OpenBot organization or person. Enabling an app
-continues to create or reuse that project's app authorization config.
+not create a separate Composio project for each OpenBot organization or person. Enabling a connector
+continues to create or reuse that project's connector authorization config.
 
 The helper needs a CopilotKit CLI release that supports `integrations composio provision` and a
 CopilotKit deployment with the hosted provisioning service enabled. Missing `npx`, an older CLI,
 an expired sign-in, unavailable provisioning or a network error makes `bun run setup:composio`
-exit with a sanitized action to take, and `start.sh` then starts OpenBot with apps unavailable.
+exit with a sanitized action to take, and `start.sh` then starts OpenBot with connectors unavailable.
 Sign in again and rerun `bun run setup:composio`; the saved identity is retained. Preparing `.env`
 with your own project key remains supported.
 
@@ -104,18 +104,18 @@ at boot to find out, so the first real request is what says whether it works. `c
 is how an operator asks that question deliberately rather than by watching somebody else fail.
 
 Unset is a supported state for launches without setup. What is on screen with no key is exactly
-one row, on `/admin/plugins` under the **More apps** heading, titled *Browse apps* and reading *Not
-set up. Set COMPOSIO_API_KEY on this deployment to browse its apps.* It has no chevron and it is not
+one row, on `/admin/plugins` under the **More connectors** heading, titled *Browse connectors* and reading *Not
+set up. Set COMPOSIO_API_KEY on this deployment to browse its connectors.* It has no chevron and it is not
 a link, because there is nowhere to go until the key is set. It names the setting rather than hiding
 the feature, so an administrator can find out what it wants, and because the heading above it stays
 too, the handful of reviewed connectors does not read as the whole story.
 
-That row is the whole of it. There is no directory to browse, no picker, no brokered app on
+That row is the whole of it. There is no directory to browse, no picker, no brokered connector on
 anybody's Connections page, and no Composio tool for a Bot to call.
 
-An app enabled while a key was set and then left without one keeps its row and its grants. Its page
+A connector enabled while a key was set and then left without one keeps its row and its grants. Its page
 says the key is missing, and its calls refuse with a sentence saying the same — distinguished, as
-everywhere else here, from "the app advertises nothing".
+everywhere else here, from "the connector advertises nothing".
 
 ### Asking what this key can see
 
@@ -127,34 +127,34 @@ COMPOSIO_API_KEY=... bun run composio:smoke -- --user <id> [--call]
 says why. It is a command of the server image (`openbot composio-smoke`), which the script runs in a
 one-off server container with this checkout's `.env`, and in a deployment it runs where the key is.
 It answers the question no page can: whether *this* key opens *this* project. A
-key with no project behind it, a project with no authorization config for the app, and a person who
+key with no project behind it, a project with no authorization config for the connector, and a person who
 never finished the consent page all leave a product that looks configured and answers nothing.
 
 **It separates the key from the person, which is two of those three and not all of them.** The
 catalogue read answers for the key: a key Composio rejects, and a project whose catalogue does not
-carry the app, both stop the run with the vendor's own sentence. The connection read answers for the
-person. What it does not separate is the authorization config — an app no administrator has enabled
+carry the connector, both stop the run with the vendor's own sentence. The connection read answers for the
+person. What it does not separate is the authorization config — a connector no administrator has enabled
 here has no config for anybody to connect against, so it reads exactly like a person who never
 finished consenting, and the no-connection line says so rather than blaming the person. Check the
-app's page under `/admin/plugins` to tell those two apart; enabling an app is what creates the
+connector's page under `/admin/plugins` to tell those two apart; enabling a connector is what creates the
 config. Making the script itself distinguish them would need a read-only auth-config listing on the
 broker seam, which does not exist yet — the seam has `ensureAuthConfig` and `deleteAuthConfig`, both
 of which write, and a read-only diagnostic must not create the object it was asked to look for.
 
-**It names every app's resolved connection kind, and tallies the kinds, because a silent failure
-lives exactly there.** One line per app carries the slug, the kind this deployment resolved it to
-and its action count — and for a `fields` app the scheme too, `fields: API_KEY`, because which of
-API_KEY, BASIC, BEARER_TOKEN or BASIC_WITH_JWT an app resolved to decides what the connect form
+**It names every connector's resolved connection kind, and tallies the kinds, because a silent failure
+lives exactly there.** One line per connector carries the slug, the kind this deployment resolved it to
+and its action count — and for a `fields` connector the scheme too, `fields: API_KEY`, because which of
+API_KEY, BASIC, BEARER_TOKEN or BASIC_WITH_JWT a connector resolved to decides what the connect form
 asks somebody to type. The kind is read off the catalogue row rather than derived a second time
-here, so a diagnostic can never disagree with the product about how an app connects. Under the
+here, so a diagnostic can never disagree with the product about how a connector connects. Under the
 lines is a tally: `Kinds: consent 121, self-registering 86, fields 1243, no auth 34, unsupported
 56.` Every known kind is seeded at zero so the zeros print, which is the whole point of it —
 resolution reads a malformed `auth_schemes` as an empty list, so a vendor renaming or reshaping
-that field resolves *every* app to `unsupported`, and the picker hides unsupported apps. From
+that field resolves *every* connector to `unsupported`, and the picker hides unsupported connectors. From
 every other angle that failure says nothing: the catalogue lists its usual four figures, the
-directory answers 200, not one app is offered. `Kinds: consent 0, self-registering 0, fields 0,
+directory answers 200, not one connector is offered. `Kinds: consent 0, self-registering 0, fields 0,
 no auth 0, unsupported 1540` is that state, and it reads as one without anybody scrolling. The
-per-app lines are what to grep afterwards for the app the report was run about.
+per-app lines are what to grep afterwards for the connector the report was run about.
 
 It is all reads. It mints no connect link and starts no session, because a link is a bearer
 capability and a diagnostic that printed one would leave somebody's mailbox in a terminal scrollback.
@@ -175,65 +175,65 @@ that finished, `1` for a run that stopped, and `2` for a missing `--user`.
 
 ## What an administrator does
 
-### 1. Find the app, and read its action count
+### 1. Find the connector, and read its action count
 
 At `/admin/plugins/composio`, search Composio's directory. The directory is read to its end — page
 by page, following Composio's own cursor — and searched in this process rather than at the vendor,
 so what is on screen is a whole listing and not a page of one.
 
-**It is the whole CONNECTABLE listing, which is not the whole catalogue.** The apps that want an
+**It is the whole CONNECTABLE listing, which is not the whole catalogue.** The connectors that want an
 OAuth application registered by whoever runs this deployment are filtered out before the search
-runs: 56 of the 1540 apps Composio published on 2026-09-13, hidden because there is nowhere here to
+runs: 56 of the 1540 connectors Composio published on 2026-09-13, hidden because there is nowhere here to
 put a client id and secret, and a **Connect** button that could only ever meet a refusal is worse than
-an app that is honestly absent. Every other kind is offered. What each of those kinds asks, and of
+a connector that is honestly absent. Every other kind is offered. What each of those kinds asks, and of
 whom, is the section after this one. Composio's own tooling, which its catalogue lists beside the
-apps (Composio, Composio Search and Browser Tool), is left out too, and a request to enable one is
+connectors (Composio, Composio Search and Browser Tool), is left out too, and a request to enable one is
 refused as not listed. One enabled before it was left out keeps working.
 
-Each row carries the app's **action count**, and that number is worth reading before pressing
+Each row carries the connector's **action count**, and that number is worth reading before pressing
 **Connect**. Slack publishes 167 actions, 73 of them reads — several times more than a model handles
-well. There is no cap: grants remain the only ceiling, so a large app is possible and merely never
+well. There is no cap: grants remain the only ceiling, so a large connector is possible and merely never
 accidental.
 
-### 2. Enable the app
+### 2. Enable the connector
 
-**Connect** on a directory row enables the app and goes straight on to the presser's own consent
+**Connect** on a directory row enables the connector and goes straight on to the presser's own consent
 screen or key form in the same press; there is no press that only adds. It takes the slug, which has to be one the directory itself answered with — a slug that arrived
-from a caller and was written into a row's url would become the app every future call runs in.
+from a caller and was written into a row's url would become the connector every future call runs in.
 
 **The authorization config is created here, not on somebody's first click, and it is created
 first.** The SDK's own one-call shortcut would have made one on demand, at Composio's managed
 defaults and under a name of its choosing, the first time any person pressed Connect. Creating it at
 enable time, named for this deployment, makes it an object an operator can see in their Composio
-dashboard from the moment the app exists — and tighten there, without a code change. It comes before
+dashboard from the moment the connector exists — and tighten there, without a code change. It comes before
 anything is written here, so a failure leaves no row behind and pressing the button again is the
-whole recovery. Which KIND of config is created depends on how the app connects, and the app that
+whole recovery. Which KIND of config is created depends on how the connector connects, and the connector that
 needs no authentication gets none at all, because Composio refuses to hold one for it — that is the
 next section.
 
 An account is then attached **against that config**, whether by a link minted for a consent screen
-or by a key somebody types, which is why nothing mints a config later: an app whose config was
+or by a key somebody types, which is why nothing mints a config later: a connector whose config was
 deleted at the dashboard refuses at Connect, naming the administrator's step, rather than quietly
 acquiring a second one that nobody here named or can find.
 
 Then one ordinary `mcp_servers` row — id `composio-<slug>`, url `composio://<slug>`, provenance
 `composio`, vendor Composio, title from the directory, and no credential of any kind — and then the
-app's actions, recorded with each one's effect, destructive marker and version, so a bad key is
+connector's actions, recorded with each one's effect, destructive marker and version, so a bad key is
 reported to the administrator who just pressed the button rather than the first time a Bot calls
 something. The audit row is the existing `configuration.changed` / `mcp_server_added`, marked
 `provenance: "composio"`.
 
-Nothing arrives switched on. Enabling an app names no Bot, and a switch drawn in the on position for
+Nothing arrives switched on. Enabling a connector names no Bot, and a switch drawn in the on position for
 a grant nobody made is the one thing this codebase is most consistently careful about.
 
 ### 3. Grant actions to a Bot
 
-Enabling the app gives no Bot access to it. From the app's page at `/admin/plugins/composio-<slug>`,
+Enabling the connector gives no Bot access to it. From the connector's page at `/admin/plugins/composio-<slug>`,
 open one Bot to get a screen listing every action with a switch each — searchable, split into reads
 and writes, with *turn on every read-only action* as the one bulk action, which says how many tools
 that Bot will then carry before it does it. The same screen takes a sentence instead, such as
 "Reads everything and writes drafts, but never sends or deletes": **Choose actions** turns it into
-an exact set of the app's actions, shows which turn on and off, and changes nothing until **Save
+an exact set of the connector's actions, shows which turn on and off, and changes nothing until **Save
 changes**. Every call then checks the grant, evaluates the action policy, and writes an audit row.
 
 A destructive action renders as danger, and asks before it runs, as deleting does (see
@@ -242,13 +242,13 @@ destructive is not claiming to be safe, so the absence of the marker is drawn pl
 An action Composio labels nothing about at all is recorded as an unclassified write, as Arcade's
 action with no flags is: it asks wherever changes ask, and no background read calls it.
 
-## The four ways an app connects
+## The four ways a connector connects
 
-Composio's catalogue is not one flow wearing one name. Some apps end at a consent screen the person
+Composio's catalogue is not one flow wearing one name. Some connectors end at a consent screen the person
 has seen a hundred times; most end at a box asking for an API key they have to go and find; a few
-ask nothing of anybody at all. Measured against the live catalogue on 2026-09-13, 1540 apps:
+ask nothing of anybody at all. Measured against the live catalogue on 2026-09-13, 1540 connectors:
 
-| Apps | How it connects                                 | What it asks, and of whom                                      |
+| Connectors | How it connects                                 | What it asks, and of whom                                      |
 | ---: | ----------------------------------------------- | -------------------------------------------------------------- |
 |  121 | Composio's own consent screen                   | Nothing of anybody here. Composio holds the credentials        |
 |   86 | OAuth that registers itself                     | Nothing of anybody at all. A client is minted during consent    |
@@ -257,37 +257,37 @@ ask nothing of anybody at all. Measured against the live catalogue on 2026-09-13
 |   56 | An OAuth application registered by the operator | Not offered here at all — see the last section below           |
 
 **Only the first row of that table used to work.** Every authorization config was created as
-`use_composio_managed_auth`, which is the right object for the apps Composio itself holds developer
-credentials with and the wrong one for everything else. For a self-registering app the failure was
-loud — Composio has no client of its own to manage, so it answered 404 and the app simply could not
-be added. An app that needs no authentication failed in the vendor's own words, because Composio
-will not hold a config for one at all. And for a key app it was quiet and worse: the config was
+`use_composio_managed_auth`, which is the right object for the connectors Composio itself holds developer
+credentials with and the wrong one for everything else. For a self-registering connector the failure was
+loud — Composio has no client of its own to manage, so it answered 404 and the connector simply could not
+be added. A connector that needs no authentication failed in the vendor's own words, because Composio
+will not hold a config for one at all. And for a key connector it was quiet and worse: the config was
 accepted, and every person enabled onto it was then sent to a consent screen that had nothing to ask
 them for.
 
-**Which kind an app is, is derived once and then recorded.** The derivation reads what the catalogue
+**Which kind a connector is, is derived once and then recorded.** The derivation reads what the catalogue
 already publishes — `no_auth`, `composio_managed_auth_schemes`, `auth_schemes` — and the picker and
 the connect screen both read that one answer rather than each guessing for themselves. The order is
 `no_auth` first, and that is not a preference: Composio refuses outright to hold an authorization
-config for an app that needs none, so nothing else an app publishes beside it can be acted on. Then
+config for a connector that needs none, so nothing else a connector publishes beside it can be acted on. Then
 managed OAuth, because it asks the person for nothing; then self-registering OAuth, which asks
 nobody for anything; then a scheme whose secret the person already holds. Linear publishes managed
 OAuth *and* an API key, and resolves to the consent flow for exactly that reason.
 
-The resolved answer is written onto the app's row (`mcp_servers.auth_scheme`) when an administrator
+The resolved answer is written onto the connector's row (`mcp_servers.auth_scheme`) when an administrator
 enables it, and every later step — the form, the connect call, the disconnect sentence, the call
 gate — reads the row rather than the catalogue. A connection is a lasting attachment to the
-authorization config it was made against, so a vendor that starts publishing a new scheme for an app
+authorization config it was made against, so a vendor that starts publishing a new scheme for a connector
 next month must not move live connections onto a different flow. Enabling it again therefore
 does not rewrite the scheme, with one exception: where nobody has connected there is nothing to
 strand, so the rewrite happens and is how an operator picks up a vendor's change without removing
-the app.
+the connector.
 
-**A key app whose vendor runs its own sign-in server is connected there instead.** Where an app
+**A key connector whose vendor runs its own sign-in server is connected there instead.** Where a connector
 would otherwise ask for a key and its vendor runs its own MCP server that signs people in (a
 reviewed list of about 130, PostHog's among them), Connect adds the vendor's server by its address
 and opens the vendor's sign-in, as a [server added by URL](mcp-by-url.md) does. Where the directory
-has a sibling app that signs in through the vendor (`POSTHOG_MCP` beside the key-only `POSTHOG`),
+has a sibling connector that signs in through the vendor (`POSTHOG_MCP` beside the key-only `POSTHOG`),
 that one is connected instead. Only where neither exists does Connect ask for the key.
 
 ### Composio's consent screen, and an OAuth app that registers itself
@@ -296,36 +296,36 @@ These two are one flow from here, which is why the earlier sections describe the
 distinguishing them: a link is minted, the person leaves for a page at Composio, and they come back
 to a page this deployment chose. Nobody types anything and nobody registers anything.
 
-They differ only in the object created at enable time. A managed app gets
+They differ only in the object created at enable time. A managed connector gets
 `use_composio_managed_auth` and rides on the developer app Composio registered with the vendor. A
-self-registering app gets `use_custom_auth` with `DCR_OAUTH` **and no credentials at all**, because
+self-registering connector gets `use_custom_auth` with `DCR_OAUTH` **and no credentials at all**, because
 there are none to hold: the client is registered with the vendor at the moment somebody consents.
-The 86 apps in that row need credentials from nobody — not from Composio, not from whoever runs this
+The 86 connectors in that row need credentials from nobody — not from Composio, not from whoever runs this
 deployment — and they were unreachable here purely because the wrong kind of config was being asked
 for.
 
 ### A secret the person already holds
 
 This is most of the catalogue, and it is the kind that has no consent screen in it. **Connect** on a
-key app does not leave OpenBot: it asks Composio what the app wants, draws those boxes, and the
+key connector does not leave OpenBot: it asks Composio what the connector wants, draws those boxes, and the
 press after that carries what was typed in them.
 
-The boxes are the app's own. Their names, labels, help text, defaults and which of them are secret
-are published per app by Composio (one key for most apps, a key and a workspace subdomain for
+The boxes are the connector's own. Their names, labels, help text, defaults and which of them are secret
+are published per connector by Composio (one key for most connectors, a key and a workspace subdomain for
 Shopify, two values for Firecrawl), and the names are sent back exactly as they came, because a
-name renamed on the way through is a box somebody filled in that no app ever reads. Only the words
+name renamed on the way through is a box somebody filled in that no connector ever reads. Only the words
 a person reads change: a generic label is put in plain words ("Access token" for "Bearer Token",
 "Web address" for "Base URL"), help text that names Composio says OpenBot, and above the boxes the
-form says where the key comes from, with a link to the app's own page for it where one is known. A
+form says where the key comes from, with a link to the connector's own page for it where one is known. A
 field Composio marks as not user-visible is not drawn. A field of any type other than text, or one
 with no name at all, is a refusal rather than a box drawn blind: somebody typing a path into a box
 labelled *Certificate* and being told they are connected is the failure that guard exists to stop.
-A submitted name the app does not publish is refused too, rather than dropped — a stale form
+A submitted name the connector does not publish is refused too, rather than dropped — a stale form
 connected with the half that still matches is an account every screen here draws as working.
 
 **What is typed in is held by Composio and never by this deployment.** The values arrive on one
 request, travel to Composio in the next call, and are gone when the handler returns. They are not
-written to a table (`brokered_connections` goes on being a row that names an app and a person and
+written to a table (`brokered_connections` goes on being a row that names a connector and a person and
 nothing else), not to a log line, not into an error body, and not into the audit row, which records
 the field *names* that were filled and never a value. The one rule this connector reverses for them
 is its own: everywhere else a vendor's thrown object is carried along as `cause` because it holds
@@ -341,8 +341,8 @@ on.
 comes back `ACTIVE`, and stays `ACTIVE` forever after. Left there, "connected" would mean "typed
 something", and the first failure would arrive hours later inside a Bot's answer to somebody.
 
-So a key connection is followed by exactly one call: a read-only, argument-less action the app
-itself publishes, chosen by this deployment from the metadata recorded when the app was enabled and
+So a key connection is followed by exactly one call: a read-only, argument-less action the connector
+itself publishes, chosen by this deployment from the metadata recorded when the connector was enabled and
 never from anything a request said. Both conditions are load-bearing and neither implies the other.
 Read, because a probe must not change anything — and "read" here means Composio labelled the action
 `readOnlyHint`, since everything unlabelled is recorded as a write. Argument-less, because at that
@@ -351,7 +351,7 @@ invented, and an invented one turns *is this key good* into *does this identifie
 together are not belt and braces: the first argument-less action on Stripe's own list is
 `STRIPE_CREATE_BILLING_METER_EVENT_SESSION`, so a probe chosen on "takes no arguments" alone would
 write to somebody's account to find out whether their key works. An identity-shaped name is
-preferred where the app publishes one, and most apps publish some other safe read instead.
+preferred where the connector publishes one, and most connectors publish some other safe read instead.
 
 It is the only call in this deployment that reaches a vendor without a Bot, a grant check, a policy
 evaluation, content inspection or an `mcp.call_*` row, because there is no Bot to check a grant for.
@@ -368,13 +368,13 @@ over that trail were written assuming otherwise.
 
 What the page then says is the moment it last looked, never a present tense: *Connected with your
 key. Last checked 13 Sep.* Three outcomes are possible and the page keeps them apart. The probe ran
-and answered, and the row is verified as of that instant. The probe ran and the app answered with a
+and answered, and the row is verified as of that instant. The probe ran and the connector answered with a
 failure, and the account stays: the row is recorded unchecked under the action the check spent, and
-the press reports what the app said. Or there was nothing to try (the app publishes no action that
+the press reports what the connector said. Or there was nothing to try (the connector publishes no action that
 passes both conditions, or none at a version this deployment recorded), in which case the key is
 kept and the page says so: *Connected with your key. It hasn't been checked with Perplexity. At the
-time, Perplexity had no safe way to check a key. That's about the app, not your key.* A person with
-a perfectly good key must not be told the vendor rejected it because an app's listing was thin. A
+time, Perplexity had no safe way to check a key. That's about the connector, not your key.* A person with
+a perfectly good key must not be told the vendor rejected it because a connector's listing was thin. A
 connect whose check could not reach Composio at all is recorded the same unchecked way, with the
 attempt on the trail.
 
@@ -396,23 +396,23 @@ action that was tried records the same state for whoever reads the trail a week 
 sentence one person read once outlives nothing.
 
 **Which of the three a row is in is a fact about the action a check actually spent, and the page
-keeps it across a reload.** The flag alone cannot say: `false` is both *this app published nothing
+keeps it across a reload.** The flag alone cannot say: `false` is both *this connector published nothing
 safe to try a key on* and *your key failed a check and the account is still standing*.
 So the connections read carries two fields beside the flag and the date, and they answer two
 different questions. `probe` is the action the last check SPENT, written down by that check and read
 back off the row — a fact about the past, and what the row's sentence is drawn from. `checkable` is
-whether the app publishes anything safe to spend a key on TODAY, asked of the app and kept as a yes
+whether the connector publishes anything safe to spend a key on TODAY, asked of the connector and kept as a yes
 or no — a fact about the present, and what the Re-check button is drawn from. Neither is a weaker
 spelling of the other, and a screen that asks either of them the other's question breaks in the way
 the other field exists to prevent. A re-check or a key just handed over names the action it was
 actually spent on, and that answer wins over the recorded one, because an answer is a newer record
 of the same thing and a check that has just run must not be overruled by a read taken before it. A
 re-check that fails records the row unchecked under the action it spent and is answered as a
-refusal carrying the app's own sentence, so the person reads what came back and not only a row
+refusal carrying the connector's own sentence, so the person reads what came back and not only a row
 that changed its wording.
 
 While the name was derived on every read, an administrator's Refresh could rewrite what a check had
-found. Somebody connects a key to an app that publishes nothing safe to try it on, and the row
+found. Somebody connects a key to a connector that publishes nothing safe to try it on, and the row
 honestly says the key was accepted unchecked. Then an administrator presses Refresh, which is the
 very press this transport tells them to make when an action appears or gains the version that makes
 it callable. The derivation names an action, and from that page load on the row draws the sentence
@@ -428,10 +428,10 @@ redraw one word on a page they were passing through. **Re-check** is a button, a
 probe against the account that already exists: it creates nothing, and a check that fails leaves
 their account alone, because taking the account away would destroy the thing they are trying to
 repair. It is drawn on a key connection and on nothing else, and the
-one state it is withheld in is an app with nothing to check a key against today, where pressing it
-could only ask for the same answer again. That question is asked of the app and never of the record:
-a key accepted when the app published nothing records no action, permanently and correctly, and a
-button withheld on that record stays withheld even after a Refresh has given the app something to
+one state it is withheld in is a connector with nothing to check a key against today, where pressing it
+could only ask for the same answer again. That question is asked of the connector and never of the record:
+a key accepted when the connector published nothing records no action, permanently and correctly, and a
+button withheld on that record stays withheld even after a Refresh has given the connector something to
 try — while pressing that button is the only thing in the product that could ever put an action into
 the record. A key that has just failed a check keeps its button, because that is the person most
 likely to have gone and fixed something.
@@ -440,12 +440,12 @@ likely to have gone and fixed something.
 `manage_my_connections` with `check_key`: the same operation the button calls, in the person's own
 account, one read-only call, with a card that says so. It destroys nothing, so it follows the
 person's own approval settings rather than asking every time, and a routine may run it with the
-card. A key the app turns down comes back in the same words the page shows after Re-check.
+card. A key the connector turns down comes back in the same words the page shows after Re-check.
 
 ### Disconnecting a key does not end it at the vendor
 
-Disconnect promises that an account ends at Composio and not only here, and for a consent app that
-is the whole truth: the grant dies at the provider. For a key app there is nothing upstream to end.
+Disconnect promises that an account ends at Composio and not only here, and for a consent connector that
+is the whole truth: the grant dies at the provider. For a key connector there is nothing upstream to end.
 The account goes at Composio, and the key is still live at the vendor and still works for anyone
 holding it — including whoever else it was already pasted into. So the sentence differs and names
 the step this deployment cannot take: *Disconnected. Your key still works at Perplexity. Change it
@@ -457,68 +457,68 @@ The audit row says the same thing in its own half of the sentence. `vendorRevoca
 Recording otherwise would be the one thing that field exists not to do: claim a withdrawal nobody
 asked for and nobody could have made.
 
-### An app that needs no authentication has no account, and the gate has to know
+### A connector that needs no authentication has no account, and the gate has to know
 
-Thirty-four apps need no authentication at all, and Composio refuses to hold an authorization config
+Thirty-four connectors need no authentication at all, and Composio refuses to hold an authorization config
 for one of them — *"Cannot create an auth config for toolkit hackernews because it does not require
-authentication."* Enabling such an app is therefore the `mcp_servers` row and its actions and
-nothing else: no config, no consent, no account. Its row on the Connections page says the app
+authentication."* Enabling such a connector is therefore the `mcp_servers` row and its actions and
+nothing else: no config, no consent, no account. Its row on the Connections page says the connector
 needs none and carries no button, not even a disabled one, because there is no act to offer and a
 greyed control announces a step somebody is missing when they are not.
 
 **The call gate had to learn about this, and the alternative was worse than it looks.** A brokered
-call is decided on one row: the app and the person in `brokered_connections` are the whole of the
-permission. A no-auth app can never have one, so the gate reads the app's recorded scheme beside the
-row it already loads and lets a `NO_AUTH` app through with none. Writing a row anyway would have
+call is decided on one row: the connector and the person in `brokered_connections` are the whole of the
+permission. A no-auth connector can never have one, so the gate reads the connector's recorded scheme beside the
+row it already loads and lets a `NO_AUTH` connector through with none. Writing a row anyway would have
 been the easy fix and would have poisoned the table: every row in it means *this person granted this
-deployment access to their account at this app*, and that is how offboarding, the audit trail and
+deployment access to their account at this connector*, and that is how offboarding, the audit trail and
 disconnect all read it. Rows where nobody consented and no account exists are indistinguishable, a
 year later, from rows where somebody did.
 
 ### The 56 that are not offered
 
-Fifty-six apps want an OAuth application registered by whoever runs this deployment — a client id
-and a client secret, obtained from each vendor in turn, per app. They are filtered out of the
+Fifty-six connectors want an OAuth application registered by whoever runs this deployment — a client id
+and a client secret, obtained from each vendor in turn, per connector. They are filtered out of the
 picker, so an administrator never meets a **Connect** button that cannot work; where one is reached
-anyway, the refusal comes before anything is written and names what the app is asking for.
+anyway, the refusal comes before anything is written and names what the connector is asking for.
 
 They are hidden here rather than at the vendor, because the filter is a fact about what this
 deployment can drive and not about what Composio publishes. **A screen to hold a client id and
-secret for a brokered app is a deliberate non-goal, and this sentence exists so that its absence
+secret for a brokered connector is a deliberate non-goal, and this sentence exists so that its absence
 does not read as an oversight.** The whole argument of this connector is that there is no OAuth
-client to register and no secret to paste, and an app that requires both is asking for the thing the
-broker was adopted to avoid. One app in thirteen was connectable before this change; these 56 are
+client to register and no secret to paste, and a connector that requires both is asking for the thing the
+broker was adopted to avoid. One connector in thirteen was connectable before this change; these 56 are
 what is left out now, and they are named here so that an operator who goes looking for a Slack-like
-app and does not find it knows which question they are asking.
+connector and does not find it knows which question they are asking.
 
 **A server-to-server grant is the one exception, and it is set in the environment, not on a page.**
-Some of these apps also publish `S2S_OAUTH2`, a client-credentials grant: Composio exchanges a client
+Some of these connectors also publish `S2S_OAUTH2`, a client-credentials grant: Composio exchanges a client
 id and secret for the token itself, with no consent screen and no redirect. Shopify is one, and
 publishes nothing Composio manages. Set `COMPOSIO_<SLUG>_CLIENT_ID` and
 `COMPOSIO_<SLUG>_CLIENT_SECRET` (for Shopify, `COMPOSIO_SHOPIFY_CLIENT_ID` and
-`COMPOSIO_SHOPIFY_CLIENT_SECRET`; a dash in the slug becomes an underscore) and the app is offered
-like a key app: enabling it creates its authorization config with that client, and connecting asks
+`COMPOSIO_SHOPIFY_CLIENT_SECRET`; a dash in the slug becomes an underscore) and the connector is offered
+like a key connector: enabling it creates its authorization config with that client, and connecting asks
 only for the fields Composio publishes for the connection, such as Shopify's store subdomain. Both
-variables or neither: one alone is no client, and the app stays hidden. An app that also accepts a
-plain key still asks for the key. Where the variables are missing, the refusal for such an app names
+variables or neither: one alone is no client, and the connector stays hidden. A connector that also accepts a
+plain key still asks for the key. Where the variables are missing, the refusal for such a connector names
 them, and an enable that finds them gone is refused rather than creating a config with no client.
 
-Such an app connects only as one [shared account](#shared-apps). The person connecting types only
+Such a connector connects only as one [shared account](#shared-connectors). The person connecting types only
 what the connection names, such as Shopify's store subdomain, and the credential is the deployment's
-client, so a personal account would give anyone who can see the app the organization's full
-access. **Connect** refuses a personal account, and the Connections page and the app's page under Apps
-don't offer one: an administrator makes the app shared, connects the team account, and grants it to
+client, so a personal account would give anyone who can see the connector the organization's full
+access. **Connect** refuses a personal account, and the Connections page and the connector's page under Connectors
+don't offer one: an administrator makes the connector shared, connects the team account, and grants it to
 Bots. To change the client later, see
 [rotating the client](../configuration.md#rotating-a-composio-apps-own-client).
 
-## Shared apps
+## Shared connectors
 
-An app is Personal or Shared, never both. Personal is what every app was before: each person connects
+A connector is Personal or Shared, never both. Personal is what every connector was before: each person connects
 their own account and a Bot acts as whoever asked. Shared means one account, connected once by an
-administrator, that every Bot granted the app acts as — a company GitHub bot, a support inbox, a
+administrator, that every Bot granted the connector acts as — a company GitHub bot, a support inbox, a
 service account in Linear or HubSpot.
 
-**Switching** is on the app's page. It names what it will end — every person's account when going to
+**Switching** is on the connector's page. It names what it will end — every person's account when going to
 Shared, the shared one when going back — and ends nothing until it is confirmed. If the vendor refuses
 to end one account, the switch does not happen and the vendor's sentence is shown.
 
@@ -527,22 +527,22 @@ browser already has open, which is often their own. The page shows the vendor's 
 when the vendor publishes one, and says who connected it. Removing that administrator later does not
 end the shared account — it is the deployment's — so check that it is not theirs before they leave.
 
-**Who may use it is approved per Bot.** When an administrator grants a Shared app's action to a Bot,
+**Who may use it is approved per Bot.** When an administrator grants a Shared connector's action to a Bot,
 they approve who may steer a run that uses the account: only its owner, the people and groups it is
 published to (as they are listed at that moment; groups by name, so the directory decides who is in
 them), or everyone — and separately, whether outside input (email, Slack, webhooks, any trigger other
 than a schedule or Run now) may. Every call is checked against that, including runs handed on from
 another Bot, which are judged by what started the first run.
 
-**Owners can decide, if an administrator lets them.** While the organization's apps are open (the
-default), a Bot's owner can give a Shared app to a Bot they own unless an administrator keeps the
-app to admins on its page. Locked down, only an administrator gives one unless the app's page says
+**Owners can decide, if an administrator lets them.** While the organization's connectors are open (the
+default), a Bot's owner can give a Shared connector to a Bot they own unless an administrator keeps the
+connector to admins on its page. Locked down, only an administrator gives one unless the connector's page says
 Bot owners can give it to their Bots. An owner who gives
 it to a Bot they own also sets who may use the account through that Bot: the people who can use the
 Bot when they give it (only the owner for a private Bot, its published audience for a Team Bot),
 and never outside input. No separate approval is needed. The trail records it as
-`shared_use.owner_approved`, naming the owner, the Bot and the app. Taking the app back, or the
-administrator switching the app back to admins only, withdraws that audience
+`shared_use.owner_approved`, naming the owner, the Bot and the connector. Taking the connector back, or the
+administrator switching the connector back to admins only, withdraws that audience
 (`shared_use.owner_withdrawn`); an audience an administrator approved stays.
 
 **Widening a Bot later** — publishing it further, assigning it to a group, making it public, adding a
@@ -551,7 +551,7 @@ owner did, the screen says the shared calls will be refused and offers Request a
 that is refused files the same request on its own. Requests wait in the Approvals inbox under Shared
 account requests.
 
-**Writes ask first.** Making an app Shared adds a team rule that asks the person before any write
+**Writes ask first.** Making a connector Shared adds a team rule that asks the person before any write
 through it. An administrator can remove the rule like any other.
 
 **The vendor sees only the team account.** Its own logs cannot say who asked. This deployment's audit
@@ -560,12 +560,12 @@ the deployment's account.
 
 ## What each person does
 
-At `/connections`, a brokered app appears beside the OAuth connectors once an
-administrator has enabled it. Open it and press **Connect**. On a consent app — and on one whose
+At `/connections`, a brokered connector appears beside the OAuth connectors once an
+administrator has enabled it. Open it and press **Connect**. On a consent connector — and on one whose
 OAuth client registers itself, which is the same trip from here — that leaves OpenBot for Composio's
-consent screen and returns to the same page, or, for an administrator who started from the app's own
+consent screen and returns to the same page, or, for an administrator who started from the connector's own
 page under `/admin/plugins`, back to that page, because leaving a page mid-task and being returned
-to a different one is the round trip this exists to remove. On an app whose secret the person
+to a different one is the round trip this exists to remove. On a connector whose secret the person
 already holds, **Connect** goes nowhere: it opens a form and asks for it. The rest of this section
 is about the trip; the section above is about the form.
 
@@ -595,7 +595,7 @@ is live. The page asks on return, and asks again on load, so a row that drifted 
 the source of truth and the row here is a cache of it.
 
 **A failure at Composio arrives as the vendor's own sentence, unless it names Composio.** A wrong
-key, a revoked one, an app whose authorization config was deleted at the dashboard: each of those
+key, a revoked one, a connector whose authorization config was deleted at the dashboard: each of those
 comes back as the one sentence the vendor wrote (*Invalid API key provided.*), with everything that
 traveled beside it left where it was. On the routes a person calls (connect, confirm, re-check,
 disconnect), a sentence that names Composio was written for an operator who can open Composio's
@@ -606,30 +606,30 @@ the vendor's thrown object, which is an entire HTTP response including headers a
 the vendor reported a failure and said nothing about it, the sentence is this deployment's own and
 names the step to take rather than echoing a placeholder.
 
-**A person can connect more than one account of an app.** Once an app is connected, its page under
-Connections (and, for an administrator's own account, the app's page under Admin's Apps) offers
+**A person can connect more than one account of a connector.** Once a connector is connected, its page under
+Connections (and, for an administrator's own account, the connector's page under Admin's Connectors) offers
 **Connect another account**: two Gmail mailboxes, a work calendar beside a personal one. Composio
 files every account a person holds under one user id and tells them apart by a connected account
 id, and a call names which account it runs in, so which mailbox a Bot reads is never Composio's
 choice. The page lists each account by its address, with **Make default** beside each. A Bot uses
 the account a request names, and the default where none is named: the first one connected, until
-the person picks another. A Shared app's team account is one account; connecting a different one
+the person picks another. A Shared connector's team account is one account; connecting a different one
 means disconnecting the one that stands first.
 
 ### Disconnecting
 
 **Disconnect**, on the same page, revokes at Composio first and deletes the row second. The account
-ends at Composio, not just here — which, for an app whose secret somebody typed, is all it can end,
+ends at Composio, not just here — which, for a connector whose secret somebody typed, is all it can end,
 and the page says so rather than letting *disconnected* be read as *revoked*. Revoke-then-delete is
 the ordering everywhere in this connector, so a failure between the two leaves access dead rather
 than live and unreachable; pressing Disconnect again is the whole recovery. Audited as
 `mcp.account_disconnected`. With several accounts connected, each has its own Disconnect that ends
 only that account, and the last one goes through the whole disconnect.
 
-## What an app is for one person on one Bot
+## What a connector is for one person on one Bot
 
-Every app a Bot holds is in one of eight states for the person looking, and the server decides which
-— from the app's row, the grants, the person's own connection and the team account — so the Bot's
+Every connector a Bot holds is in one of eight states for the person looking, and the server decides which
+— from the connector's row, the grants, the person's own connection and the team account — so the Bot's
 page and a card in a conversation say the same thing a call would find:
 
 | State                  | Means                                                                      | Next step                         |
@@ -637,21 +637,21 @@ page and a card in a conversation say the same thing a call would find:
 | `ready`                | Usable now: their own account, a connected team account, or no account     | None                              |
 | `not_connected`        | Enabled and granted; used under each person's account, and theirs is not connected | **Connect**, the Connections flow |
 | `reconnect`            | Connected once; the credential was withdrawn, or the vendor refused the key at the last check | **Reconnect** |
-| `shared_not_connected` | A Shared app whose team account is not connected, or whose key was refused | **Request access**                |
-| `shared_not_approved`  | A Shared app whose team account is connected, on a Bot that reaches more people than an administrator approved for that account | For the Bot's owner, **Request approval**, which asks an administrator when pressed (`createSharedUseRequest`); a refused call files that request itself, and the card then says it waits for an admin. Nobody else can ask |
+| `shared_not_connected` | A Shared connector whose team account is not connected, or whose key was refused | **Request access**                |
+| `shared_not_approved`  | A Shared connector whose team account is connected, on a Bot that reaches more people than an administrator approved for that account | For the Bot's owner, **Request approval**, which asks an administrator when pressed (`createSharedUseRequest`); a refused call files that request itself, and the card then says it waits for an admin. Nobody else can ask |
 | `disabled`             | Switched off: no row, no `COMPOSIO_API_KEY`, or something only an administrator can supply is missing | **Request access** |
 | `not_granted`          | Enabled, and this Bot holds none of its actions                            | **Request access**                |
-| `owner_grantable`      | Enabled, this Bot holds none of its actions, and the person looking owns the Bot and the app lets owners give it | **Give** the app to the Bot, connecting first where needed |
+| `owner_grantable`      | Enabled, this Bot holds none of its actions, and the person looking owns the Bot and the connector lets owners give it | **Give** the connector to the Bot, connecting first where needed |
 
-Two answers sit beside the state. `cannotConnect` is set for an app the directory lists that this
-deployment can't connect at all. Most are apps whose company lets people sign in only through apps
+Two answers sit beside the state. `cannotConnect` is set for a connector the directory lists that this
+deployment can't connect at all. Most are connectors whose company lets people sign in only through apps
 registered with it, and Composio holds no such registration for them, so the sentence says that is
 the company's rule and that OpenBot has to be registered with it first. Its state stays `disabled`,
 but the card shows that sentence and no button, for an admin as much as anybody, there is nothing
-to request, and a Bot that asks is told the same sentence. Browse apps lists these apps last, marked
+to request, and a Bot that asks is told the same sentence. Browse connectors lists these connectors last, marked
 **Not available** with the same sentence and nothing to press (`listAppDirectory` with
 `unavailable=true`), as ChatGPT and Claude list a connector that isn't available to you. `restrictedBy: app_not_approved` is set where the
-organization allows only approved apps (the MCP allowlist) and an app nobody has added isn't one:
+organization allows only approved connectors (the MCP allowlist) and a connector nobody has added isn't one:
 adding it is then an admin's, so the card offers **Request access**, never a one-press add the
 allowlist would refuse.
 
@@ -660,23 +660,23 @@ Connections page reads. Nothing asks the vendor per page load, so an account end
 Composio's dashboard reads as `ready` until the next call or re-check finds out — and the call that
 finds out is refused with a card offering **Reconnect** (below).
 
-On the Bot's page, Connect opens the app's consent screen in a new tab through the same connect route
-Connections uses, and the row turns ready once the connection is recorded. An app connected with a typed
-key, and Reconnect on a Composio consent app (whose row has to be disconnected before a new account
-can be attached), go to the app's own page under `/connections` instead. Reconnect on a key app
+On the Bot's page, Connect opens the connector's consent screen in a new tab through the same connect route
+Connections uses, and the row turns ready once the connection is recorded. A connector connected with a typed
+key, and Reconnect on a Composio consent connector (whose row has to be disconnected before a new account
+can be attached), go to the connector's own page under `/connections` instead. Reconnect on a key connector
 opens the key form there, and the new key replaces the old one.
 
 ### In a conversation
 
-A Bot that needs an app it cannot use puts a card in the transcript naming the app, its state and the
+A Bot that needs a connector it cannot use puts a card in the transcript naming the connector, its state and the
 next step, drawn from the same state as the Bot's page:
 
-- a call refused because the person has not connected the app;
-- a call refused because a Shared app's team account is not connected — **Request access** rather
+- a call refused because the person has not connected the connector;
+- a call refused because a Shared connector's team account is not connected — **Request access** rather
   than the sentence "Ask an administrator to connect it.";
-- a call Composio answered with "no connected account" — **Reconnect**, or for a Shared app a line
+- a call Composio answered with "no connected account" — **Reconnect**, or for a Shared connector a line
   saying an administrator has to connect it again;
-- the `show_app_access` tool, which every Bot holds and is told to call for an app it holds nothing
+- the `show_app_access` tool, which every Bot holds and is told to call for a connector it holds nothing
   for, switched off or not granted — **Request access**.
 
 The card asks `GET /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}` for the Bot that made the call when it is
@@ -684,38 +684,38 @@ drawn, so a card scrolled back to later shows what is true now. The one case it 
 word over the live state is the lost account, which the server cannot see; a connection made after
 the refusal ends that. The card is drawn in the transcript, never folded into the "Used N tools" line.
 
-`GET /api/v2/organizations/{organizationId}/bots/{botId}/apps` lists every app the Bot holds,
-including a grant whose app is gone; `.../bots/{botId}/apps/{appId}` answers for one app by key or
+`GET /api/v2/organizations/{organizationId}/bots/{botId}/apps` lists every connector the Bot holds,
+including a grant whose connector is gone; `.../bots/{botId}/apps/{appId}` answers for one connector by key or
 by name, held or not.
-Both answer only for a Bot the person may use. Connections lists only enabled apps on its own tab
-(**Your apps**), and every one of them, connected or not: an app an admin added for everybody is on
-each member's **Your apps** at once, saying **Not connected** with **Connect** until they sign in, and
+Both answer only for a Bot the person may use. Connections lists only enabled connectors on its own tab
+(**Your connectors**), and every one of them, connected or not: a connector an admin added for everybody is on
+each member's **Your connectors** at once, saying **Not connected** with **Connect** until they sign in, and
 one press starts the sign-in. A Bot names the ones still to connect too (`manage_my_connections`
-`list`, `toConnect`). The directory (**Browse apps**) is readable by anybody signed in, and while the
-organization's apps are open anybody may add what they find there.
+`list`, `toConnect`). The directory (**Browse connectors**) is readable by anybody signed in, and while the
+organization's connectors are open anybody may add what they find there.
 
 ### Requesting access
 
 Where only an administrator can fix it, **Request access** files a request. The person names the Bot
-and the app; what is asked for comes from the state — `enable` for `disabled`, `grant` for
+and the connector; what is asked for comes from the state — `enable` for `disabled`, `grant` for
 `not_granted`, `connect_shared` for `shared_not_connected` — so a request cannot ask for something
-the app does not need. Asking twice answers with the request already waiting: one pending request
-per person, app, Bot and kind, held by a unique index rather than a check, so two replicas cannot
+the connector does not need. Asking twice answers with the request already waiting: one pending request
+per person, connector, Bot and kind, held by a unique index rather than a check, so two replicas cannot
 both file one. A person can withdraw their own.
 
-Requests wait on the app's own page under `/admin/plugins`, and all of them at the top of the
-Apps list, with a count on each app's row — an app nobody has switched on has no page of its own. They
+Requests wait on the connector's own page under `/admin/plugins`, and all of them at the top of the
+Connectors list, with a count on each connector's row — a connector nobody has switched on has no page of its own. They
 show who asked and for which Bot — they asked — and nothing about anybody's connections.
 **Approve** does what was asked in the same press:
 
-- **enable** switches the app on through the same path as the directory's Connect, then grants it to
+- **enable** switches the connector on through the same path as the directory's Connect, then grants it to
   the Bot;
-- **grant** grants the Bot the actions the request named; where it named none, every action the app
-  advertises while the organization's apps are open, and its read-only actions while they are
-  locked down. It records the Shared approval a grant from the app's
+- **grant** grants the Bot the actions the request named; where it named none, every action the connector
+  advertises while the organization's connectors are open, and its read-only actions while they are
+  locked down. It records the Shared approval a grant from the connector's
   page would record;
 - **connect_shared** is approved once the team account is connected, which only the consent screen
-  on the app's page can do.
+  on the connector's page can do.
 
 What only an administrator can type — a missing `COMPOSIO_API_KEY`, a curated connector's OAuth
 client or token — is refused with the step to take, and the request stays pending. **Dismiss**
@@ -723,7 +723,7 @@ changes nothing but the request. Filing, withdrawing, approving, dismissing and 
 audited as `app_access.*`.
 
 This is a different thing from the Shared account requests above: those ask an administrator to
-approve who may use a team account that is already connected; these ask for the app, the grant or
+approve who may use a team account that is already connected; these ask for the connector, the grant or
 the account itself.
 
 ## The two paths that end somebody else's access
@@ -731,10 +731,10 @@ the account itself.
 Both of these used to stop at this deployment's own tables, which was the only thing they could do
 while there was nothing to revoke with. Both now reach the broker.
 
-**Removing the app** revokes every person's connection to it at Composio, clears the rows, and then
-deletes the authorization config that enabling created. For an app whose secret people typed, that
+**Removing the connector** revokes every person's connection to it at Composio, clears the rows, and then
+deletes the authorization config that enabling created. For a connector whose secret people typed, that
 withdrawal again reaches only as far as Composio: their keys stay live at the vendor, and nobody is
-told to rotate one, because nobody here is looking at the screen. Re-adding the app afterwards starts empty
+told to rotate one, because nobody here is looking at the screen. Re-adding the connector afterwards starts empty
 rather than silently restoring everybody who had connected before.
 
 **Removing the person** revokes each of their brokered connections at Composio before clearing the
@@ -751,7 +751,7 @@ pre-emptively. Stated plainly:
 > **The vendor-side grant is as wide as Composio's own app asks for, and this deployment's grants
 > are the entire narrowing.**
 
-This page is where that is stated. The app's own screen does not repeat it — worth knowing, because
+This page is where that is stated. The connector's own screen does not repeat it — worth knowing, because
 an operator who reads only the screen will not meet it.
 
 This is the position Notion is already in. What keeps a Bot's reach small is which actions are
@@ -759,21 +759,21 @@ switched on for it, and nothing at the vendor stands behind that.
 
 ## Blast radius
 
-One vendor ends up holding every person's connection to every app — which is the deal any broker
-offers, and should be chosen rather than discovered. A Shared app moves the radius from one person's
+One vendor ends up holding every person's connection to every connector — which is the deal any broker
+offers, and should be chosen rather than discovered. A Shared connector moves the radius from one person's
 account to the team's: anyone the approval admits acts as that account. The approval and the
 ask-before-write rule are the narrowing.
 
 ## Not built yet
 
-**Every write through a Shared app asks alike.** The ask-before-write rule on a Shared app asks
+**Every write through a Shared connector asks alike.** The ask-before-write rule on a Shared connector asks
 before every write the same way, whatever Composio labels it.
 
-**No way to give a Bot a whole large app to search.** A Bot carries only the actions granted to it.
+**No way to give a Bot a whole large connector to search.** A Bot carries only the actions granted to it.
 An administrator can pick many at once, by the read-only bulk action or by describing them in a
-sentence, and a Bot whose run would carry more than 50 tools keeps its app tools behind a
-search over what it was granted. There is no path that lets a Bot search and run an app's actions
-without each one being granted, which is why an app's action count is worth reading before it is
+sentence, and a Bot whose run would carry more than 50 tools keeps its connector tools behind a
+search over what it was granted. There is no path that lets a Bot search and run a connector's actions
+without each one being granted, which is why a connector's action count is worth reading before it is
 enabled rather than afterwards.
 
 ## See also

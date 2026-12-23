@@ -189,6 +189,6 @@ test("an app an admin gave this Bot is on, and not yours to switch off", async (
 test("somebody else's Bot has no Your apps section", async () => {
   serving([]);
   const view = draw({ ...BOT, mine: false });
-  await view.findByText("Apps it can use");
-  expect(view.queryByText("Your apps")).toBeNull();
+  await view.findByText("Connectors it can use");
+  expect(view.queryByText("Your connectors")).toBeNull();
 });
