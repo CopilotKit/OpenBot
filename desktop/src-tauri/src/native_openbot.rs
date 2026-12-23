@@ -115,6 +115,11 @@ impl Connection {
         }
     }
 
+    /// The credential it runs on: what the Learning agent's model comes from (`learning_model`).
+    pub(super) fn credential(&self) -> &ModelCredential {
+        &self.credential
+    }
+
     /// A connection changed in the app, named as the page names it.
     pub(super) fn changed(credential: ModelCredential, provider: &str, login: &str) -> Self {
         Self {
@@ -122,6 +127,16 @@ impl Connection {
             named: Some(ai_connection::named(provider, login)),
         }
     }
+}
+
+/**
+What the server needs for the Learning agent's plan endpoint (`learning_model`): the port it answers
+on, which the backend gave the agent before the server started and every restart keeps, and the
+installation's Learning secret, when the licence has Learning.
+*/
+pub(super) struct ServerLearning<'a> {
+    pub(super) port: u16,
+    pub(super) token: Option<&'a str>,
 }
 
 impl OpenBot {
@@ -135,6 +150,7 @@ impl OpenBot {
         connection: Connection,
         front: Arc<NativeOwnedFront>,
         recorder: Option<RecorderEndpoint>,
+        learning: ServerLearning<'_>,
     ) -> Result<Self, Problem> {
         let program = profile.verified_resource(name::OPENBOT, true)?;
         let rustfs = profile.verified_resource(name::RUSTFS, true)?;
@@ -239,7 +255,8 @@ impl OpenBot {
             STANDARD.encode(bytes)
         })?;
         let host_token = Zeroizing::new(random_hex());
-        let port = free_port()?;
+        // The port the backend gave the Learning agent's plan endpoint, kept across restarts.
+        let port = learning.port;
         #[cfg(unix)]
         let path = std::env::join_paths([
             bun.parent().unwrap(),
@@ -295,6 +312,11 @@ impl OpenBot {
         environment.push(pair("ARTIFACTS_PUBLIC_HOST", front.artifacts_host()));
         if let Some(recorder) = &recorder {
             environment.extend(recorder.environment());
+        }
+        // What the Learning agent proves itself with on the plan endpoint, as Regular's Compose
+        // gives its server `LEARNING_MODEL_TOKEN` (`docker-compose.yml`).
+        if let Some(token) = learning.token {
+            environment.push(pair("OPENBOT_LEARNING_MODEL_TOKEN", token));
         }
         let server = launch_server(&program, root, &environment, &connection, port)?;
         let mut openbot = Self {
@@ -376,7 +398,7 @@ impl OpenBot {
 
     The native server holds a plan's sign-in in its own environment (see [`model_environment`]),
     which a running process cannot be given, so a connection that changes that environment starts
-    the server again: on a new port, inside the same handle the front and the Recorder hold, so the
+    the server again: on its own port, inside the same handle the front and the Recorder hold, so the
     page, its session, the database and the Computer carry on. One that changes nothing restarts
     nothing. A server that will not start on the new connection is started on the old one again,
     and the refusal is answered.
@@ -406,25 +428,38 @@ impl OpenBot {
         &self.connection
     }
 
-    /// Stop the server and start it on `connection`: on a new port, inside the same handle the
-    /// front and the Recorder hold. One that will not start on `connection` is started on the
-    /// connection it ran on again, and the refusal is answered.
+    /// Stop the server and start it on `connection`: on its own port, which the Learning agent's
+    /// plan endpoint names (`ServerLearning`), inside the same handle the front and the Recorder
+    /// hold. One that will not start on `connection` is started on the connection it ran on again,
+    /// on its own port or else a new one, and the refusal is answered.
     fn start_server_again(&mut self, connection: Connection) -> Result<(), Problem> {
         let mut server = self.server.lock().unwrap();
         server.stop().map_err(openbot_problem)?;
-        let port = free_port()?;
+        let port = self.port;
         let (started, port, connection, outcome) =
             match launch_server(&self.program, &self.root, &self.base, &connection, port) {
                 Ok(started) => (started, port, connection, Ok(())),
                 Err(refused) => {
-                    let port = free_port()?;
-                    let started = launch_server(
+                    let (started, port) = match launch_server(
                         &self.program,
                         &self.root,
                         &self.base,
                         &self.connection,
                         port,
-                    )?;
+                    ) {
+                        Ok(started) => (started, port),
+                        Err(_) => {
+                            let port = free_port()?;
+                            let started = launch_server(
+                                &self.program,
+                                &self.root,
+                                &self.base,
+                                &self.connection,
+                                port,
+                            )?;
+                            (started, port)
+                        }
+                    };
                     (started, port, self.connection.clone(), Err(refused))
                 }
             };

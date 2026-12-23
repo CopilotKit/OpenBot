@@ -2318,11 +2318,40 @@ fn launch_native(
     root: &Path,
     model: NativeConnection,
 ) -> Result<(), Problem> {
+    // The connection first: the backend gives its Learning agent the model it comes to.
+    let connection = native_connection(root, model)?;
     let intelligence = owned.insert(native_intelligence::Intelligence::launch(
-        host, runtime, root,
+        host,
+        runtime,
+        root,
+        connection.credential(),
     )?);
     remember_selected_root(shell, root);
-    start_native_openbot(shell, intelligence, root, model)
+    start_native_openbot(
+        shell,
+        intelligence,
+        root,
+        NativeConnection::Kept(connection),
+    )
+}
+
+/// The connection `model` comes to: the setup window's choice, resolved and kept, or the one kept.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn native_connection(
+    root: &Path,
+    model: NativeConnection,
+) -> Result<native_openbot::Connection, Problem> {
+    Ok(match model {
+        NativeConnection::Chosen(model) => {
+            let model = start_stack_credential(root, model)?;
+            persist_native_model_choice(root, &model)?;
+            native_openbot::Connection::chosen(model)
+        }
+        NativeConnection::Kept(connection) => connection,
+    })
 }
 
 /// OpenBot and its Computer, on the running backend `intelligence`.
@@ -2336,14 +2365,7 @@ fn start_native_openbot(
     root: &Path,
     model: NativeConnection,
 ) -> Result<(), Problem> {
-    let connection = match model {
-        NativeConnection::Chosen(model) => {
-            let model = start_stack_credential(root, model)?;
-            persist_native_model_choice(root, &model)?;
-            native_openbot::Connection::chosen(model)
-        }
-        NativeConnection::Kept(connection) => connection,
-    };
+    let connection = native_connection(root, model)?;
     let mut stored_front = shell.native_front.lock().unwrap();
     if stored_front.is_none() {
         let front = openbot_desktop_lib::native_owned_front::NativeOwnedFront::reserve().map_err(
@@ -15315,8 +15337,12 @@ async fn native_intelligence_command<R: tauri::Runtime>(
                             "Start OpenBot to finish its update before starting its local backend alone.",
                         ));
                     }
+                    // The backend alone: no sign-in yet, so its Learning agent has no model.
                     *owned = Some(native_intelligence::Intelligence::launch(
-                        host, runtime, &root,
+                        host,
+                        runtime,
+                        &root,
+                        &openbot_desktop_lib::env::ModelCredential::None,
                     )?);
                     remember_selected_root(&shell, &root);
                 }

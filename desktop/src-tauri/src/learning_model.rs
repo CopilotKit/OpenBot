@@ -170,6 +170,51 @@ pub fn host_gateway_in(getent: &str) -> Option<std::net::Ipv4Addr> {
         })
 }
 
+/**
+The Learning agent's settings for `learning`, as the CLI makes them from the same file for the
+cluster's agent (`localInstallValues`, Intelligence `apps/cli/src/services/local-values.ts`):
+`LEARNING_AGENT_MODEL`, the endpoint and its key or the provider's own key, and the limits. For the
+native API, which runs the agent as its own child and hands it only `LEARNING_AGENT_MODEL*` and the
+names in `LEARNING_AGENT_ENV_NAMES` (Intelligence `apps/app-api/src/learning-agent-child.ts`), a
+provider key is named there too. Empty for no model. The endpoint is passed as given: the agent runs
+on this machine, so the cluster's loopback swap does not apply.
+*/
+pub fn agent_environment(learning: &Learning) -> Vec<(String, String)> {
+    let Learning::Model(config) = learning else {
+        return Vec::new();
+    };
+    let text = |name: &str| config.get(name).and_then(Value::as_str).map(str::trim);
+    let Some(model) = text("model").filter(|model| model.contains('/')) else {
+        return Vec::new();
+    };
+    let mut env = vec![("LEARNING_AGENT_MODEL".to_string(), model.to_string())];
+    let base_url = text("baseUrl").filter(|url| !url.is_empty());
+    if let Some(url) = base_url {
+        env.push(("LEARNING_AGENT_MODEL_BASE_URL".into(), url.into()));
+    }
+    for (field, name) in [
+        ("contextWindow", "LEARNING_AGENT_MODEL_CONTEXT_WINDOW"),
+        ("maxTokens", "LEARNING_AGENT_MODEL_MAX_TOKENS"),
+    ] {
+        if let Some(value) = config.get(field).and_then(Value::as_u64) {
+            env.push((name.into(), value.to_string()));
+        }
+    }
+    let key_name = match (base_url, model.split('/').next()) {
+        (Some(_), _) => Some("LEARNING_AGENT_MODEL_API_KEY"),
+        (None, Some("openai")) => Some("OPENAI_API_KEY"),
+        (None, Some("anthropic")) => Some("ANTHROPIC_API_KEY"),
+        (None, _) => None,
+    };
+    if let (Some(name), Some(key)) = (key_name, text("apiKey").filter(|key| !key.is_empty())) {
+        env.push((name.into(), key.into()));
+        if !name.starts_with("LEARNING_AGENT_MODEL") {
+            env.push(("LEARNING_AGENT_ENV_NAMES".into(), name.into()));
+        }
+    }
+    env
+}
+
 /// The folder the model file is handed over in, beside the installation's other handoffs.
 const HANDOFF: &str = ".openbot-learning";
 const HANDOFF_FILE: &str = "model.json";
