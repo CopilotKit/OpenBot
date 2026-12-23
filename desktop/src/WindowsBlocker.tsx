@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
+import { REGULAR } from "./nativeBuild";
 import { asProblem, Failure, type Problem } from "./Problem";
 import { SetupPage } from "./SetupPage";
 import { StatusLine } from "./SetupProgress";
@@ -10,7 +11,8 @@ export type Blocker =
   | "virtual-machine-platform-disabled"
   | "virtualization-disabled"
   | "nested-virtualization-unavailable"
-  | "not-administrator";
+  | "not-administrator"
+  | "hypervisor-platform-disabled";
 
 /**
  * What running a blocker's fix came to: Windows restarts before it counts, or it already does, or
@@ -77,6 +79,15 @@ const SCREENS: Record<
       asks: "Windows will ask for an administrator's name and password so OpenBot can turn it on. Then Windows needs one restart.",
     },
     administrator: "someone-else",
+  },
+  // Native Self-Contained only: its Computer runs on this feature, and it needs no WSL.
+  "hypervisor-platform-disabled": {
+    title: "Turn on Windows Hypervisor Platform",
+    why: "OpenBot needs a Windows feature called Windows Hypervisor Platform to run. It's a one-time setup.",
+    fix: {
+      asks: "Windows will ask for your permission so OpenBot can turn it on. Then Windows needs one restart.",
+    },
+    administrator: "you",
   },
   "virtualization-disabled": {
     title: "Turn on virtualization",
@@ -285,7 +296,7 @@ export function WindowsBlocker({
  * not running yet never lets setup carry on into a Docker that cannot start.
  */
 export function WindowsRestart({
-  lede = "Windows Subsystem for Linux is set up. Windows needs to restart before OpenBot can use it. OpenBot opens again after you sign back in.",
+  lede = `${REGULAR ? "Windows Subsystem for Linux" : "Windows Hypervisor Platform"} is set up. Windows needs to restart before OpenBot can use it. OpenBot opens again after you sign back in.`,
 }: {
   lede?: string;
 }) {

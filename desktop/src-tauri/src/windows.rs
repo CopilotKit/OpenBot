@@ -57,6 +57,9 @@ pub enum Blocker {
     NestedVirtualizationUnavailable,
     /// The account cannot elevate.
     NotAdministrator,
+    /// Native Self-Contained only: the Windows Hypervisor Platform feature is off, and QEMU's only
+    /// accelerator there is WHPX (`native_computer_vm`), so the Computer cannot start.
+    HypervisorPlatformDisabled,
 }
 
 impl Blocker {
@@ -107,6 +110,12 @@ impl Blocker {
                  `dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart`, \
                  and `wsl --install`. Restart Windows, then start OpenBot again in your own account."
             }
+            Blocker::HypervisorPlatformDisabled => {
+                "Windows Hypervisor Platform is switched off. Open Windows Terminal or PowerShell \
+                 as an administrator, run `dism.exe /online /enable-feature \
+                 /featurename:HypervisorPlatform /all /norestart`, restart Windows, and start \
+                 OpenBot again."
+            }
         }
     }
 
@@ -116,7 +125,10 @@ impl Blocker {
     pub fn ours_to_fix(self) -> bool {
         matches!(
             self,
-            Blocker::WslAbsent | Blocker::WslNoKernel | Blocker::VirtualMachinePlatformDisabled
+            Blocker::WslAbsent
+                | Blocker::WslNoKernel
+                | Blocker::VirtualMachinePlatformDisabled
+                | Blocker::HypervisorPlatformDisabled
         )
     }
 }
@@ -553,6 +565,118 @@ fn answered_in_time(
     }
 }
 
+/// What a probe printed, `None` when it did not answer in time (`answered_in_time`).
+type Ask<'a> = dyn FnMut(&str, &str, &[&str]) -> Result<Option<String>, Problem> + 'a;
+
+/// Firmware or hypervisor virtualization: asked first by both checks, because nothing else can be
+/// fixed while it is off.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn virtualization_blocker(ask: &mut Ask<'_>) -> Result<Option<Blocker>, Problem> {
+    // A running hypervisor is positive virtualization evidence even when firmware reports False.
+    // Stop converts CIM non-terminating errors into failed probes instead of partial answers.
+    let virtualization = "Windows virtualization support (powershell)";
+    let Some(reported) = ask(
+        virtualization,
+        "powershell",
+        &[
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "$ErrorActionPreference = 'Stop'; \
+         'hypervisor=' + (Get-CimInstance Win32_ComputerSystem).HypervisorPresent; \
+         'firmware=' + ((Get-CimInstance Win32_Processor | \
+           ForEach-Object { $_.VirtualizationFirmwareEnabled }) -contains $true)",
+        ],
+    )?
+    else {
+        return Ok(None);
+    };
+    let lines: Vec<_> = reported.lines().map(str::trim).collect();
+    let [hypervisor, firmware] = lines.as_slice() else {
+        return Err(detection_failed(
+            virtualization,
+            format!("Unexpected probe output: {reported}"),
+        ));
+    };
+    let hypervisor = hypervisor.strip_prefix("hypervisor=").ok_or_else(|| {
+        detection_failed(
+            virtualization,
+            format!("Missing hypervisor result: {reported}"),
+        )
+    })?;
+    let firmware = firmware.strip_prefix("firmware=").ok_or_else(|| {
+        detection_failed(
+            virtualization,
+            format!("Missing firmware result: {reported}"),
+        )
+    })?;
+    Ok((!virtualization_available(
+        probe_bool(virtualization, hypervisor)?,
+        probe_bool(virtualization, firmware)?,
+    ))
+    .then_some(Blocker::VirtualizationDisabled))
+}
+
+/**
+What is in the way of native Self-Contained on this Windows, which needs no WSL: its Computer is
+QEMU with `accel=whpx` and no fallback (`native_computer_vm`), so the one Windows feature it needs
+is Windows Hypervisor Platform. Virtualization first, as `blocker_with` asks it; then that feature.
+No WSL, Virtual Machine Platform or kernel question, and no administrator question: Windows's own
+prompt asks a standard account for an administrator's password, as it does for every fix.
+*/
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn native_blocker_with(
+    mut run: impl FnMut(&str, &[&str]) -> std::io::Result<std::process::Output>,
+) -> Result<Option<Blocker>, Problem> {
+    let mut ask = |operation: &str, program: &str, args: &[&str]| {
+        answered_in_time(operation, run(program, args))
+            .map(|output| probe_text(operation, output))
+            .transpose()
+    };
+    if let Some(blocker) = virtualization_blocker(&mut ask)? {
+        return Ok(Some(blocker));
+    }
+    let whpx_feature = "the Windows Hypervisor Platform feature state (powershell)";
+    let enabled = ask(
+        whpx_feature,
+        "powershell",
+        &[
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            &optional_feature_probe_command("HypervisorPlatform"),
+        ],
+    )?
+    .map(|said| probe_feature_enabled(whpx_feature, &said))
+    .transpose()?;
+    Ok((enabled == Some(false)).then_some(Blocker::HypervisorPlatformDisabled))
+}
+
+/// `native_blocker_with` on this machine, each probe bounded as `blocker`'s are. The feature probe
+/// has no usage-data name of its own (`probe_of` would file it as the WSL service), so only
+/// "Windows is busy" and the virtualization probe's timings are passed on.
+#[cfg(target_os = "windows")]
+pub fn native_blocker(tell: &dyn Fn(Heard)) -> Result<Option<Blocker>, Problem> {
+    let passed_on = |heard: Heard| match heard {
+        Heard::Probe {
+            probe: crate::telemetry::WindowsProbeKind::WslService,
+            ..
+        } => {}
+        heard => tell(heard),
+    };
+    let mut probing = Probing {
+        limits: PROBE_LIMITS,
+        tell: &passed_on,
+        servicing_timed_out: false,
+    };
+    native_blocker_with(|program, args| probing.run(program.as_ref(), program, args))
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn native_blocker(_tell: &dyn Fn(Heard)) -> Result<Option<Blocker>, Problem> {
+    Ok(None)
+}
+
 /// The native adapter above only supplies process execution and the legacy kernel-file check.
 /// Keeping the decision path shared lets failure tests run without touching Windows components.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
@@ -567,47 +691,8 @@ fn blocker_with(
             .transpose()
     };
 
-    // A running hypervisor is positive virtualization evidence even when firmware reports False.
-    // Stop converts CIM non-terminating errors into failed probes instead of partial answers.
-    let virtualization = "Windows virtualization support (powershell)";
-    if let Some(reported) = ask(
-        virtualization,
-        "powershell",
-        &[
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "$ErrorActionPreference = 'Stop'; \
-         'hypervisor=' + (Get-CimInstance Win32_ComputerSystem).HypervisorPresent; \
-         'firmware=' + ((Get-CimInstance Win32_Processor | \
-           ForEach-Object { $_.VirtualizationFirmwareEnabled }) -contains $true)",
-        ],
-    )? {
-        let lines: Vec<_> = reported.lines().map(str::trim).collect();
-        let [hypervisor, firmware] = lines.as_slice() else {
-            return Err(detection_failed(
-                virtualization,
-                format!("Unexpected probe output: {reported}"),
-            ));
-        };
-        let hypervisor = hypervisor.strip_prefix("hypervisor=").ok_or_else(|| {
-            detection_failed(
-                virtualization,
-                format!("Missing hypervisor result: {reported}"),
-            )
-        })?;
-        let firmware = firmware.strip_prefix("firmware=").ok_or_else(|| {
-            detection_failed(
-                virtualization,
-                format!("Missing firmware result: {reported}"),
-            )
-        })?;
-        if !virtualization_available(
-            probe_bool(virtualization, hypervisor)?,
-            probe_bool(virtualization, firmware)?,
-        ) {
-            return Ok(Some(Blocker::VirtualizationDisabled));
-        }
+    if let Some(blocker) = virtualization_blocker(&mut ask)? {
+        return Ok(Some(blocker));
     }
 
     /*
@@ -881,6 +966,26 @@ if ($LASTEXITCODE -eq 0) { exit 0 }
 if ($LASTEXITCODE -ne 0) { throw "wsl.exe --update failed (exit $LASTEXITCODE)" }
 exit 0"#;
 
+impl Fix {
+    /// What this fix sets up, as its failure names it.
+    pub fn sets_up(self) -> &'static str {
+        if self.script == ENABLE_WHPX {
+            "Windows Hypervisor Platform"
+        } else {
+            "Windows Subsystem for Linux"
+        }
+    }
+}
+
+/// Native Self-Contained's one Windows feature, through DISM as `ENABLE_WSL` turns on its own; 3010
+/// is "done, restart needed". Nothing about WSL.
+const ENABLE_WHPX: &str = r#"$ErrorActionPreference = 'Continue'
+& dism.exe /online /enable-feature /featurename:HypervisorPlatform /all /norestart /quiet | Out-Null
+if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) {
+  throw "dism.exe could not turn on HypervisorPlatform (exit $LASTEXITCODE)"
+}
+exit 0"#;
+
 impl Blocker {
     /// How OpenBot clears this itself, or None when it cannot: firmware is not Windows's to change.
     ///
@@ -898,6 +1003,11 @@ impl Blocker {
             }),
             Blocker::WslNoKernel => Some(Fix {
                 script: UPDATE_WSL,
+                elevated: true,
+                restart: true,
+            }),
+            Blocker::HypervisorPlatformDisabled => Some(Fix {
+                script: ENABLE_WHPX,
                 elevated: true,
                 restart: true,
             }),
@@ -1098,8 +1208,10 @@ fn fixed(
         // A decision, not a failure: the window says OpenBot needs it, and asks again.
         Some(DECLINED) => Ok(Fixed::Declined),
         status => Err(Problem::with(
-            "OpenBot could not set up Windows Subsystem for Linux. Try again, or run the commands \
-             yourself.",
+            format!(
+                "OpenBot could not set up {}. Try again, or run the commands yourself.",
+                fix.sets_up()
+            ),
             log.filter(|log| !log.trim().is_empty())
                 .unwrap_or_else(|| format!("exit {status:?}: {}", stderr.trim())),
         )),
@@ -1109,12 +1221,13 @@ fn fixed(
 /// Run a blocker's fix and say what came of it. `scratch` holds the elevated script's error log.
 #[cfg(target_os = "windows")]
 pub fn run_fix(fix: Fix, scratch: &Path) -> Result<Fixed, Problem> {
-    std::fs::create_dir_all(scratch).map_err(|error| {
+    let failed = |error: std::io::Error| {
         Problem::with(
-            "OpenBot could not set up Windows Subsystem for Linux.",
+            format!("OpenBot could not set up {}.", fix.sets_up()),
             error.to_string(),
         )
-    })?;
+    };
+    std::fs::create_dir_all(scratch).map_err(failed)?;
     let log = scratch.join("windows-fix-error.txt");
     let _ = std::fs::remove_file(&log);
     let script = if fix.elevated {
@@ -1132,12 +1245,7 @@ pub fn run_fix(fix: Fix, scratch: &Path) -> Result<Fixed, Problem> {
         ])
         .arg(encoded(&script))
         .output()
-        .map_err(|error| {
-            Problem::with(
-                "OpenBot could not set up Windows Subsystem for Linux.",
-                error.to_string(),
-            )
-        })?;
+        .map_err(failed)?;
     fixed(
         fix,
         output.status.code(),
@@ -3240,12 +3348,96 @@ mod tests {
             Blocker::WslNoKernel,
             Blocker::VirtualMachinePlatformDisabled,
             Blocker::NotAdministrator,
+            Blocker::HypervisorPlatformDisabled,
         ] {
             let fix = blocker.fix().unwrap();
             assert!(fix.elevated && fix.restart, "{blocker:?}");
         }
         assert_eq!(Blocker::VirtualizationDisabled.fix(), None);
         assert_eq!(Blocker::NestedVirtualizationUnavailable.fix(), None);
+    }
+
+    /// Native Self-Contained's check, against what Windows answers: virtualization, then Windows
+    /// Hypervisor Platform's state, and nothing about WSL, Virtual Machine Platform or a kernel.
+    fn native_check_where(
+        hypervisor_present: &str,
+        whpx_state: &str,
+    ) -> (Result<Option<Blocker>, Problem>, Vec<String>) {
+        let mut asked = Vec::new();
+        let found = native_blocker_with(|program, args| {
+            asked.push(format!("{program} {}", args.join(" ")));
+            let stdout = if args.iter().any(|arg| arg.contains("Win32_ComputerSystem")) {
+                format!("hypervisor={hypervisor_present}\nfirmware=False")
+            } else if args
+                .iter()
+                .any(|arg| arg.contains("Name = 'HypervisorPlatform'"))
+            {
+                whpx_state.to_string()
+            } else {
+                panic!("native asked something it does not need: {program} {args:?}")
+            };
+            Ok(probe_output(0, &stdout, ""))
+        });
+        (found, asked)
+    }
+
+    #[test]
+    fn native_asks_for_windows_hypervisor_platform_and_never_wsl() {
+        for (whpx_state, expected) in [
+            ("2", Some(Blocker::HypervisorPlatformDisabled)),
+            ("3", Some(Blocker::HypervisorPlatformDisabled)),
+            ("1", None),
+        ] {
+            let (found, asked) = native_check_where("True", whpx_state);
+            assert_eq!(found.unwrap(), expected, "InstallState {whpx_state}");
+            assert_eq!(asked.len(), 2, "{asked:?}");
+            assert!(
+                !asked.iter().any(|said| said.contains("wsl")
+                    || said.contains("Subsystem-Linux")
+                    || said.contains("VirtualMachinePlatform")
+                    || said.contains("S-1-5-32-544")),
+                "{asked:?}"
+            );
+        }
+        let (found, asked) = native_check_where("False", "2");
+        assert_eq!(found.unwrap(), Some(Blocker::VirtualizationDisabled));
+        assert_eq!(asked.len(), 1, "firmware first: {asked:?}");
+        assert!(
+            native_check_where("True", "4").0.is_err(),
+            "Unknown is not Disabled"
+        );
+    }
+
+    #[test]
+    fn windows_hypervisor_platform_has_its_own_screen_fix_and_restart() {
+        let blocker: Blocker = serde_json::from_str("\"hypervisor-platform-disabled\"").unwrap();
+        assert_eq!(blocker, Blocker::HypervisorPlatformDisabled);
+        assert!(blocker.ours_to_fix());
+        assert!(blocker.instruction().contains(
+            "`dism.exe /online /enable-feature /featurename:HypervisorPlatform /all /norestart`"
+        ));
+        let fix = blocker.fix().unwrap();
+        assert!(fix.elevated && fix.restart);
+        assert!(fix
+            .script
+            .contains("/featurename:HypervisorPlatform /all /norestart"));
+        assert!(
+            fix.script.contains("3010"),
+            "a restart-needed DISM exit is success"
+        );
+        assert!(!fix.script.to_ascii_lowercase().contains("wsl"));
+        // Its failure names the feature it was turning on, not WSL.
+        let failed = fixed(fix, Some(5), None, "dism").unwrap_err();
+        assert!(
+            failed
+                .said
+                .starts_with("OpenBot could not set up Windows Hypervisor Platform."),
+            "{failed:?}"
+        );
+        assert_eq!(
+            Blocker::WslAbsent.fix().unwrap().sets_up(),
+            "Windows Subsystem for Linux"
+        );
     }
 
     #[test]

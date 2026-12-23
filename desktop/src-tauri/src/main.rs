@@ -2431,6 +2431,11 @@ const DOCKER_SLOW: std::time::Duration = std::time::Duration::from_secs(3);
 /// already answers, which proves it can. Only on Windows, the one place either is asked. `tell`
 /// hears that Windows's own servicing holds the check, and of probes that ran long or timed out.
 fn windows_blocker_here(tell: &dyn Fn(win::Heard)) -> Result<Option<win::Blocker>, Problem> {
+    // Native Self-Contained runs no WSL, Docker or Podman: its Computer is QEMU on WHPX, so it
+    // asks for Windows Hypervisor Platform instead (`win::native_blocker`).
+    if cfg!(openbot_native) {
+        return win::native_blocker(tell);
+    }
     win::blocker(tell).map(|found| {
         found.or_else(|| {
             if !cfg!(target_os = "windows") {
@@ -2507,20 +2512,24 @@ async fn windows_blocker_from<R: tauri::Runtime>(
     if cfg!(target_os = "windows") {
         use telemetry::WindowsStageOutcome as Outcome;
         let outcome = match &result {
-            Ok(None) => Outcome::Ready,
-            Ok(Some(win::Blocker::WslAbsent)) => Outcome::WslAbsent,
-            Ok(Some(win::Blocker::WslNoKernel)) => Outcome::WslNoKernel,
+            Ok(None) => Some(Outcome::Ready),
+            Ok(Some(win::Blocker::WslAbsent)) => Some(Outcome::WslAbsent),
+            Ok(Some(win::Blocker::WslNoKernel)) => Some(Outcome::WslNoKernel),
             Ok(Some(win::Blocker::VirtualMachinePlatformDisabled)) => {
-                Outcome::VirtualMachinePlatformDisabled
+                Some(Outcome::VirtualMachinePlatformDisabled)
             }
-            Ok(Some(win::Blocker::VirtualizationDisabled)) => Outcome::VirtualizationDisabled,
+            Ok(Some(win::Blocker::VirtualizationDisabled)) => Some(Outcome::VirtualizationDisabled),
             Ok(Some(win::Blocker::NestedVirtualizationUnavailable)) => {
-                Outcome::NestedVirtualizationUnavailable
+                Some(Outcome::NestedVirtualizationUnavailable)
             }
-            Ok(Some(win::Blocker::NotAdministrator)) => Outcome::NotAdministrator,
-            Err(_) => Outcome::CheckFailed,
+            Ok(Some(win::Blocker::NotAdministrator)) => Some(Outcome::NotAdministrator),
+            // Not in the usage-data contract yet: not sent rather than sent as something else.
+            Ok(Some(win::Blocker::HypervisorPlatformDisabled)) => None,
+            Err(_) => Some(Outcome::CheckFailed),
         };
-        desktop_telemetry::record(&app, telemetry::EventData::WindowsStage { outcome });
+        if let Some(outcome) = outcome {
+            desktop_telemetry::record(&app, telemetry::EventData::WindowsStage { outcome });
+        }
     }
     result
 }
@@ -2582,10 +2591,12 @@ fn windows_blocker_instruction(blocker: win::Blocker) -> String {
 /// restart has happened rather than trusting a feature that reads as on but is not yet running.
 #[tauri::command]
 async fn windows_fix(app: tauri::AppHandle, blocker: win::Blocker) -> Result<win::Fixed, Problem> {
-    let failed = |detail: String| {
+    let sets_up = blocker
+        .fix()
+        .map_or("Windows Subsystem for Linux", win::Fix::sets_up);
+    let failed = move |detail: String| {
         Problem::with(
-            "OpenBot could not set up Windows Subsystem for Linux. Try again, or run the commands \
-             yourself.",
+            format!("OpenBot could not set up {sets_up}. Try again, or run the commands yourself."),
             detail,
         )
     };
