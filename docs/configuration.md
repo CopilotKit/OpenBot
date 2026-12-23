@@ -167,7 +167,7 @@ behind it: on xAI's row the engine calls the Responses API, stateless, as xAI as
 | `STAGED_ATTACHMENT_HOURS` | `24`                          | How many hours an attachment may sit unsent before the server deletes it, as part of the scheduled work it does itself. A fraction is a fraction of an hour. A value that is not a number greater than zero refuses to start. On Helm, `attachments.culler.olderThanHours`. |
 | `OPENBOT_TOOL_GUIDES` | unset                             | Path to a JSON file of `{ "<ACTION>": guide }` that replaces or adds to the guides OpenBot ships for Composio actions; `null` for an action puts the app's own words back. Read once. A file that cannot be read is logged and left out, and the shipped guides are used. |
 | `OPENBOT_GENERATIVE_UI` | unset (capability on)               | Set `false` or `0` to stop Bots from answering with generated interfaces. |
-| `OPENBOT_SELF_HOST_BANNER` | unset (banner on)               | Set `false` or `0` to hide the bar offering help self-hosting OpenBot, for everybody. It never shows on a paid Intelligence plan, and each person can also close it for themselves. |
+| `OPENBOT_SELF_HOST_BANNER` | unset (banner on)               | Set `false` or `0` to hide the bar offering help self-hosting OpenBot, for everybody. It never shows on an OpenBot with its own license or on a paid Intelligence plan, and each person can also close it for themselves. |
 | `OPENBOT_UPDATE_CHECK` | unset (on)                        | An OpenBot your company runs looks once a day for a newer release of itself and tells its admins in Admin. `off`, `false` or `0` stops it: nothing is looked up and Admin shows nothing, as an installation with no way out to the internet wants. See [Checking for a newer OpenBot](#checking-for-a-newer-openbot). |
 | `OPENBOT_BUG_REPORTS` | unset (on)                          | From OpenBot 1.2.14, Report a bug sends the report to CopilotKit. `off` turns bug reporting off for the whole install: no app offers Report a bug, and the server refuses one. On Helm, `config.bugReports.enabled: false`. See [Bug reports](#bug-reports). |
 | `OPENBOT_PERSONAL_AI` | unset (off)                       | Lets each person connect an AI of their own, ahead of the one this OpenBot sets for everyone: `keys` for their own API key or address, `on` to add signing in with their own ChatGPT or Claude plan or xAI account. Anyone who connects none keeps using this OpenBot's. Unset or `off` keeps this OpenBot's AI as the only one. Any other value refuses to start, and so does any value but `off` with `OPENBOT_EDITION=personal`. On Helm, `config.personalAi`. See [Each person's own AI](#each-persons-own-ai). |
@@ -215,7 +215,9 @@ CopilotKit's help self-hosting OpenBot, linking to the OpenBot for Business page
 preferences, so it stays closed on every device they sign in from. Set `false` or `0` to hide it for everybody, which suits a fork running
 OpenBot for its own organization. Any other value, or none, leaves it on.
 
-Left on, it still never shows on a deployment that pays for Intelligence. The server reads the
+Left on, it still never shows on an OpenBot that runs on a license of its own, a trial or a paid
+one, before or after its end: that OpenBot is self-hosted already. Nor does it show on a deployment
+that pays for Intelligence. The server reads the
 deployment's Intelligence entitlement and hides the bar when it is active on a paid plan (`pro`,
 `team`, `team_self_hosted` or `enterprise`) or comes from an AWS Marketplace license. A free or
 developer plan, an inactive entitlement, and one that cannot be read all show it. The answer is

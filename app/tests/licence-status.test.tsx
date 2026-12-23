@@ -22,6 +22,7 @@ import {
   setSystemTime,
   test,
 } from "bun:test";
+import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -61,6 +62,8 @@ let role: "admin" | "member";
 /** The deployment's `licenceStatus`; undefined is a server older than the field. */
 let licenceStatus: boolean | undefined;
 let licence: Licence;
+/** What the runtime's `info` says of the license, which CopilotKit's own provider reads. */
+let runtimeLicence: string;
 let personId: string;
 /** What the extension request is answered with; undefined is sent. */
 let refusal: { status: number; code: string; detail: string } | undefined;
@@ -142,6 +145,13 @@ const server = setupServer(
         )
       : HttpResponse.json({ status: "sent" });
   }),
+  http.get("*/api/copilotkit/info", () =>
+    HttpResponse.json({
+      version: "1.92.0",
+      agents: {},
+      licenseStatus: runtimeLicence,
+    }),
+  ),
   http.all("*", () => HttpResponse.json({ status: 404 }, { status: 404 })),
 );
 
@@ -155,6 +165,7 @@ beforeEach(() => {
   role = "admin";
   licenceStatus = true;
   licence = endsIn(12.5);
+  runtimeLicence = "unknown";
   personId = "priya";
   refusal = undefined;
   reads = 0;
@@ -209,7 +220,9 @@ function show(path = "/") {
   });
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router as never} />
+      <CopilotKitProvider runtimeUrl="http://openbot.invalid/api/copilotkit">
+        <RouterProvider router={router as never} />
+      </CopilotKitProvider>
     </QueryClientProvider>,
   );
   return { ...view, router };
@@ -368,6 +381,37 @@ describe("who the bar tells, and from when", () => {
     expect(
       within(shown).queryByRole("button", { name: "Ask for more time" }),
     ).toBeNull();
+  });
+});
+
+/*
+ * FOUND 22 DEC 2026: on a license that had ended, CopilotKit's own provider told everybody, members
+ * too, to renew at copilotkit.ai/pricing, in red over every screen. The server now says `unknown` to
+ * the app of an OpenBot with its own license, and the provider draws nothing on that.
+ */
+describe("once a license has ended, only OpenBot's own bar speaks of it", () => {
+  const notice = (view: View) => view.queryByText(/copilotkit\.ai\/pricing/);
+
+  test.each([
+    ["an admin", "admin", 1],
+    ["a member", "member", 0],
+  ] as const)("to %s", async (_who, as, bars) => {
+    role = as;
+    licence = endsIn(-3);
+    const view = show();
+    await settled(view);
+    await waitFor(() =>
+      expect(view.queryAllByRole("complementary", bar)).toHaveLength(bars),
+    );
+    expect(notice(view)).toBeNull();
+  });
+
+  // The provider does draw one here on the word it used to be told, so its absence above means something.
+  test("told the license expired, the provider draws its own notice", async () => {
+    runtimeLicence = "expired";
+    role = "member";
+    const view = show();
+    await waitFor(() => expect(notice(view)).not.toBeNull());
   });
 });
 
