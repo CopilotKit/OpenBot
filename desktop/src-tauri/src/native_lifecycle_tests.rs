@@ -86,7 +86,6 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
             connect_local_eval,
             connect_copilotkit_apps,
             list_local_eval,
-            native_operator_license_commands::native_operator_license_import,
             native_operator_license_commands::native_operator_license_status
         ])
         .build(tauri::test::mock_context(tauri::test::noop_assets()))
@@ -177,7 +176,7 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
     if !test_openbot {
         assert_eq!(
             attempt().unwrap_err()["said"],
-            "Prepare the native installation before importing a license."
+            "Prepare the native installation before getting a license."
         );
     }
     prepare().unwrap();
@@ -219,14 +218,16 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         let profile = &runtime;
         let status = || invoke("native_operator_license_status", serde_json::json!({}));
         assert_eq!(status().unwrap()["status"], "missing");
+        // The fixture licence goes into the native licence store, as the account step's
+        // evaluation licence does; the status read verifies it.
         let license = zeroize::Zeroizing::new(fs::read_to_string(path).unwrap());
-        let enrolled = invoke(
-            "native_operator_license_import",
-            serde_json::json!({ "token": license.as_str() }),
+        openbot_desktop_lib::vault::remember(
+            directory,
+            "NATIVE_OPERATOR_LICENSE",
+            license.trim(),
         )
         .unwrap();
-        assert_eq!(enrolled["status"], "valid");
-        assert_eq!(status().unwrap(), enrolled);
+        assert_eq!(status().unwrap()["status"], "valid");
         let start_openbot = |aimock: &str| {
             invoke(
                 "start_stack",
@@ -465,14 +466,6 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         return;
     }
     let setup = attempt();
-    let invalid = invoke(
-        "native_operator_license_import",
-        serde_json::json!({ "token": "not-a-deployment-license" }),
-    );
-    assert_eq!(
-        invalid.unwrap_err()["said"],
-        "Enter a valid self-hosted deployment license issued to your organization."
-    );
     let start = invoke(
         "start_stack",
         serde_json::json!({
@@ -486,11 +479,11 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
     native_vnext::testing::remove_home(&home);
     assert_eq!(
         setup.unwrap_err()["said"],
-        "Import an operator-issued license before starting this native installation."
+        "Sign in to CopilotKit for a license before starting this native installation."
     );
     assert_eq!(
         start.unwrap_err()["said"],
-        "Import an operator-issued license before starting this native installation."
+        "Sign in to CopilotKit for a license before starting this native installation."
     );
 }
 
@@ -1537,7 +1530,7 @@ fn prepare_downloads_the_runtime_from_the_parts_feed() {
     println!("FEED Start before a license: {started:?}");
     assert_eq!(
         started.unwrap_err()["said"],
-        "Import an operator-issued license before starting this native installation."
+        "Sign in to CopilotKit for a license before starting this native installation."
     );
     assert!(!command_log.exists(), "a container tool ran");
     assert!(!home.join("OpenBot").exists());

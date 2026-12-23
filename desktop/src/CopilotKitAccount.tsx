@@ -137,10 +137,7 @@ export function CopilotKitAccount({
   engineUpdating = false,
   retried = 0,
   connectsApps = true,
-  alternative,
 }: {
-  /** Another way through this step, offered below its own actions on every screen of it. */
-  alternative?: ReactNode;
   /**
    * Signed in and agreed, connect this installation's apps before moving on. Native Self-Contained
    * has no automatic app setup yet (`connect_copilotkit_apps` refuses it), so it moves on at once.
@@ -716,7 +713,6 @@ export function CopilotKitAccount({
             >
               {interaction}
               {actions}
-              {alternative}
             </div>
           </div>
         </div>
