@@ -2220,11 +2220,40 @@ fn prepare_native(
     all(target_os = "macos", target_arch = "aarch64"),
     all(target_os = "windows", target_arch = "x86_64")
 ))]
+// The proof build's headless setup and the tests: Start and Restart use `start_native_on`.
+#[cfg_attr(not(any(test, openbot_native_proof)), allow(dead_code))]
 fn start_native(
     shell: &Shell,
     host: &native_vnext::NativeHost,
     root: &Path,
     model: ChosenModel,
+) -> Result<(), Problem> {
+    start_native_on(shell, host, root, NativeConnection::Chosen(model))
+}
+
+/// The AI connection a native Start runs OpenBot on.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+#[derive(Clone)]
+enum NativeConnection {
+    /// The model the setup window chose, kept as Start keeps it.
+    Chosen(ChosenModel),
+    /// The connection the server ran on before a Restart stopped it to apply an update.
+    Kept(native_openbot::Connection),
+}
+
+/// `start_native` on `connection`.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn start_native_on(
+    shell: &Shell,
+    host: &native_vnext::NativeHost,
+    root: &Path,
+    model: NativeConnection,
 ) -> Result<(), Problem> {
     let root = host.root(Some(root))?;
     let mut owned = shell.native_intelligence.lock().unwrap();
@@ -2287,7 +2316,7 @@ fn launch_native(
     host: &native_vnext::NativeHost,
     runtime: native_vnext::Runtime,
     root: &Path,
-    model: ChosenModel,
+    model: NativeConnection,
 ) -> Result<(), Problem> {
     let intelligence = owned.insert(native_intelligence::Intelligence::launch(
         host, runtime, root,
@@ -2305,10 +2334,16 @@ fn start_native_openbot(
     shell: &Shell,
     intelligence: &mut native_intelligence::Intelligence,
     root: &Path,
-    model: ChosenModel,
+    model: NativeConnection,
 ) -> Result<(), Problem> {
-    let model = start_stack_credential(root, model)?;
-    persist_native_model_choice(root, &model)?;
+    let connection = match model {
+        NativeConnection::Chosen(model) => {
+            let model = start_stack_credential(root, model)?;
+            persist_native_model_choice(root, &model)?;
+            native_openbot::Connection::chosen(model)
+        }
+        NativeConnection::Kept(connection) => connection,
+    };
     let mut stored_front = shell.native_front.lock().unwrap();
     if stored_front.is_none() {
         let front = openbot_desktop_lib::native_owned_front::NativeOwnedFront::reserve().map_err(
@@ -2323,7 +2358,7 @@ fn start_native_openbot(
     }
     let front = stored_front.as_ref().unwrap().clone();
     drop(stored_front);
-    intelligence.start_openbot(root, native_openbot::Connection::chosen(model), front)
+    intelligence.start_openbot(root, connection, front)
 }
 
 /**
@@ -3713,8 +3748,8 @@ fn watch_security_floor<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 /// Check for a newer signed backend runtime and Computer image at launch and every 12 to 18
 /// minutes after, on the same cadence as the security floor (a schedule of its own). The app
 /// itself updates from its own feed (`watch_for_app_updates`; a native build's is its native feed,
-/// see `signed-build.ts`). A newer part is downloaded beside the running one, and the next Start
-/// (Restart = Stop, then Start) switches to it (spec §5).
+/// see `signed-build.ts`). A newer part is downloaded beside the running one, and the next Start,
+/// or a Restart (then Stop, then Start: `restart_openbot_now`), switches to it (spec §5).
 fn watch_part_updates<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     let handle = app.clone();
     let watching = std::thread::Builder::new()
@@ -6673,33 +6708,12 @@ async fn start_stack<R: tauri::Runtime>(
             }
             let status_app = app.clone();
             let started = tauri::async_runtime::spawn_blocking(move || {
-                let shell = app.state::<Shell>();
-                native_start_locked(&shell, || {
-                    // Again under the lock the floor's one stop takes: a floor that rose while this
-                    // Start waited for it found nothing running to stop, so this Start must not launch.
-                    if security_floor_block(&app).is_some() {
-                        return Err(Problem::refusal(
-                            "Finish updating OpenBot before starting native services.",
-                        ));
-                    }
-                    let host = native_host(&app)?.expect("the native build cannot change");
-                    if harness.is_some() {
-                        return Err(Problem::refusal(
-                            "This native preview uses OpenBot’s built-in Bot.",
-                        ));
-                    }
-                    start_native(&shell, host, &root, model)
-                        // Local folder access, as Regular's Start starts it with its containers.
-                        .and_then(|()| {
-                            local_openbot::start_host_access(
-                                &shell,
-                                std::sync::Arc::new(desktop_host_access::NativeApproval(
-                                    app.clone(),
-                                )),
-                            )
-                        })
-                        .inspect(|()| openbot_desktop_lib::native_part_progress::finished())
-                })
+                if harness.is_some() {
+                    return Err(Problem::refusal(
+                        "This native preview uses OpenBot’s built-in Bot.",
+                    ));
+                }
+                start_native_locked_with_folder_access(&app, &root, NativeConnection::Chosen(model))
             })
             .await;
             ask_status_window_to_read(&status_app);
@@ -6722,6 +6736,52 @@ async fn start_stack<R: tauri::Runtime>(
     }
     #[cfg(not(openbot_native))]
     start_regular(app, root, api_url, gateway_ws_url, model, harness).await
+}
+
+/// Native Start on `connection` under the startup lock, then local folder access, as Regular's
+/// Start starts it with its containers. Start, and a Restart that applies an update, run this.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn start_native_locked_with_folder_access<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    root: &Path,
+    connection: NativeConnection,
+) -> Result<(), Problem> {
+    let shell = app.state::<Shell>();
+    native_start_locked(&shell, || {
+        start_native_with_folder_access(app, &shell, root, connection)
+    })
+}
+
+/// `start_native_locked_with_folder_access`'s work, under the startup lock its caller holds.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn start_native_with_folder_access<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    shell: &Shell,
+    root: &Path,
+    connection: NativeConnection,
+) -> Result<(), Problem> {
+    // Again under the lock the floor's one stop takes: a floor that rose while this Start
+    // waited for it found nothing running to stop, so this Start must not launch.
+    if security_floor_block(app).is_some() {
+        return Err(Problem::refusal(
+            "Finish updating OpenBot before starting native services.",
+        ));
+    }
+    let host = native_host(app)?.expect("the native build cannot change");
+    start_native_on(shell, host, root, connection)
+        .and_then(|()| {
+            local_openbot::start_host_access(
+                shell,
+                std::sync::Arc::new(desktop_host_access::NativeApproval(app.clone())),
+            )
+        })
+        .inspect(|()| openbot_desktop_lib::native_part_progress::finished())
 }
 
 /// Regular's Start (scv1): Docker or Podman Compose. Not in a native build (`regular_removed`).
@@ -12836,11 +12896,61 @@ Restart the OpenBot running here, Regular or native (`LocalOpenBot::restart`).
 Compose's own `restart` kept the container as it was made, and Compose documents that a restart
 applies no change to the configuration or environment: a changed `.env` never reached the server.
 Held under `Shell::startup`, as Start and Stop are, so neither runs while the server is made again.
+
+Native with an update ready ("Restart to update OpenBot": a runtime or Computer image an update
+check downloaded) restarts as Stop, then Start (spec §5), so Start switches to it, with its checks
+and its rollback. Both run under the one startup lock, so no other Start, Stop or update's stop
+runs between them, and a Stop asked meanwhile (counted by `guest_stops`) cancels the Start, as it
+cancels any Start.
 */
 fn restart_openbot_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(), Problem> {
     let shell = app.state::<Shell>();
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    let stops = native_computer_vm::guest_stops();
     let _startup = shell.startup.lock().unwrap();
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    if let Some((root, connection)) = native_update_to_apply(app, &shell) {
+        log::info!("[restart] an update is ready: Stop, then Start");
+        if let Some(failed) = stop_native_intelligence_held(&shell).intelligence {
+            return Err(Problem::refusal(failed));
+        }
+        return native_start_held(stops, || {
+            start_native_with_folder_access(app, &shell, &root, NativeConnection::Kept(connection))
+        });
+    }
     shell.local().restart(app)
+}
+
+/// Native running with an update ready: its installation, and the connection its server runs on,
+/// which the Start after the Stop runs it on again.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn native_update_to_apply<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    shell: &Shell,
+) -> Option<(PathBuf, native_openbot::Connection)> {
+    let local_openbot::LocalOpenBot::Native { root } = shell.local() else {
+        return None;
+    };
+    let host = native_host(app).ok().flatten()?;
+    if !native_lifecycle::update_waiting(host) {
+        return None;
+    }
+    let connection = shell
+        .native_intelligence
+        .lock()
+        .unwrap()
+        .as_ref()?
+        .openbot_connection()?;
+    Some((root, connection))
 }
 
 /// Stop, as the menu used to offer it: everything, Intelligence included if OpenBot started it.
@@ -15132,6 +15242,19 @@ fn native_start_locked<T>(
 ) -> Result<T, Problem> {
     let stops = native_computer_vm::guest_stops();
     let _startup = shell.startup.lock().unwrap();
+    native_start_held(stops, start)
+}
+
+/// `native_start_locked`'s work, with the startup lock already held, for the Stops counted
+/// (`guest_stops`) before it was taken: a Stop counted since then cancels it.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn native_start_held<T>(
+    stops: u64,
+    start: impl FnOnce() -> Result<T, Problem>,
+) -> Result<T, Problem> {
     let stopped = || native_computer_vm::guest_stops() != stops;
     if stopped() {
         return Err(StartAttempt::cancelled());
@@ -15155,6 +15278,15 @@ fn stop_native_intelligence(shell: &Shell) -> Stopped {
     // Before the lock: a Start downloading the Computer image under it gives the lock up.
     native_computer_vm::stop_guest_download();
     let _startup = shell.startup.lock().unwrap();
+    stop_native_intelligence_held(shell)
+}
+
+/// `stop_native_intelligence`'s work, with the startup lock already held.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn stop_native_intelligence_held(shell: &Shell) -> Stopped {
     // Folder access first, as Regular's Stop retires it before the server: it ends every grant and
     // anything running in the Computer before the Computer goes.
     if let Some(broker) = shell.host_access.lock().unwrap().take() {

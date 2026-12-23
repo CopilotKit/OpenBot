@@ -3773,6 +3773,187 @@ fn native_restart_keeps_the_database_and_an_update_stop_ends_every_child() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/**
+RESTART APPLIES A READY UPDATE, ON A REAL NATIVE START.
+
+An update check downloads a newer runtime beside the running one and says "Restart to update
+OpenBot". Restart (the Status window's, Settings → Computer's) only started the server process
+again, on the runtime it ran on: only Start switched runtimes, so the update waited for a Stop and a
+Start nobody was asked for.
+
+Started on runtime N, the feed then serves N+1 (`OPENBOT_TEST_PUBLISH_NEWER_RUNTIME`: a command,
+split on spaces, that publishes it) and the update check makes it ready. Restart must run Stop,
+then Start: the active runtime moves to N+1 with N as its previous, the database and the server
+run from N+1's folder, and the server answers the same deployment from the same data.
+
+As `native_restart_keeps_the_database_and_an_update_stop_ends_every_child`:
+`OPENBOT_TEST_PARTS_POLICY`, `OPENBOT_TEST_NATIVE_LICENSE`, `OPENBOT_TEST_KEEP_HOME`.
+*/
+#[cfg(unix)]
+#[test]
+#[ignore = "requires a keyed parts policy, its feed serving a runtime and a guest, a newer runtime to publish, and a license"]
+fn native_restart_applies_a_ready_runtime_update() {
+    use openbot_desktop_lib::native_parts::{self, PartKind};
+    openbot_desktop_lib::native_vnext_process::set_test_patience(patience_secs());
+    let publish = std::env::var("OPENBOT_TEST_PUBLISH_NEWER_RUNTIME")
+        .expect("set OPENBOT_TEST_PUBLISH_NEWER_RUNTIME to a command that publishes runtime N+1");
+    let home = test_support::temp_root("native-restart-applies-update");
+    fs::create_dir_all(&home).unwrap();
+    std::env::set_var("HOME", &home);
+    let host = native_vnext::testing::feed_host();
+    let shell = Shell::default();
+    assert!(shell
+        .native_host
+        .set(Ok(Some(native_vnext::testing::feed_host())))
+        .is_ok());
+    let app = tauri::test::mock_builder()
+        .manage(shell)
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .unwrap();
+    let shell = app.state::<Shell>();
+    let _stop_on_panic = StopNativeOnPanic(|| {
+        let _ = stop_native_intelligence(&app.state::<Shell>());
+    });
+    let root = host.root(None).unwrap();
+    prepare_native(&shell, &host, &root).unwrap();
+    let license = std::env::var_os("OPENBOT_TEST_NATIVE_LICENSE")
+        .expect("set OPENBOT_TEST_NATIVE_LICENSE to a license the feed's runtime accepts");
+    let (root, verifier) = native_operator_license_commands::license_verifier(&host, Some(&root))
+        .unwrap()
+        .unwrap();
+    verifier
+        .import(
+            &root,
+            zeroize::Zeroizing::new(fs::read_to_string(license).unwrap().trim().to_owned()),
+            None,
+        )
+        .unwrap();
+    let model: ChosenModel = serde_json::from_str(
+        r#"{"provider":"openai-compatible","login":"endpoint","baseUrl":"http://127.0.0.1:4010/v1","model":"gpt-5.6-terra","apiKey":"synthetic-aimock-fixture"}"#,
+    )
+    .unwrap();
+    native_start_locked(&shell, || start_native(&shell, &host, &root, model)).unwrap();
+
+    let parts = host.parts_root().unwrap();
+    let active = || {
+        native_parts::read_active(&parts, PartKind::Runtime)
+            .unwrap()
+            .unwrap()
+    };
+    let running = || {
+        live_fixture_children()
+            .into_iter()
+            .filter(|(_, program)| !program.ends_with("bin/ps"))
+            .collect::<Vec<_>>()
+    };
+    let programs = |name: &str| {
+        running()
+            .into_iter()
+            .filter(|(_, program)| program.ends_with(name))
+            .collect::<Vec<_>>()
+    };
+    let server = || match programs("openbot/bin/openbot").as_slice() {
+        [(pid, _)] => *pid,
+        other => panic!("expected one OpenBot server, found {other:?}"),
+    };
+    let token = native_intelligence::credential(
+        &root,
+        "NATIVE_OPENBOT_INSTALL_TOKEN",
+        native_intelligence::random_hex,
+    )
+    .unwrap();
+    let client = reqwest::blocking::Client::new();
+    let ask = |pid: u32, path: &str| {
+        let answer = client
+            .get(format!("http://127.0.0.1:{}{path}", server_port(pid)))
+            .header("X-OpenBot-Install-Token", token.as_str())
+            .send()
+            .unwrap();
+        (answer.status().as_u16(), answer.text().unwrap())
+    };
+    let started_on = active().current;
+    let deployment = ask(server(), "/api/v2/organizations/default/deployment");
+    println!(
+        "started on runtime {} ({}): database {:?}",
+        started_on.sequence,
+        started_on.identity,
+        programs("database/bin/postgres")
+    );
+    assert_eq!(deployment.0, 200, "{}", deployment.1);
+
+    let mut words = publish.split_whitespace();
+    let published = std::process::Command::new(words.next().unwrap())
+        .args(words)
+        .status()
+        .unwrap();
+    assert!(published.success(), "publishing runtime N+1 failed");
+    let (runtime, guest) = native_lifecycle::refresh_parts(&host, &root);
+    let ready = runtime
+        .unwrap()
+        .expect("the update check found no newer runtime");
+    println!("update check: runtime {ready} ready, Computer image {guest:?}");
+    assert_eq!(
+        active().current,
+        started_on,
+        "the update check switched the runtime"
+    );
+
+    let mut wrong = Vec::new();
+    let asked = std::time::Instant::now();
+    let restarted = restart_openbot_now(app.handle());
+    let record = active();
+    let database = programs("database/bin/postgres");
+    println!(
+        "restart {restarted:?} after {:.1}s: runtime current {} ({}), previous {:?}; database {database:?}",
+        asked.elapsed().as_secs_f64(),
+        record.current.sequence,
+        record.current.identity,
+        record.previous.as_ref().map(|previous| previous.sequence),
+    );
+    if let Err(problem) = &restarted {
+        wrong.push(format!("restart refused: {}", problem.said));
+    }
+    if record.current.sequence != ready {
+        wrong.push(format!(
+            "restart left runtime {} active, not the ready {ready}",
+            record.current.sequence
+        ));
+    }
+    if record.previous.as_ref() != Some(&started_on) {
+        wrong.push(format!(
+            "runtime {} is not kept as previous: {:?}",
+            started_on.sequence, record.previous
+        ));
+    }
+    if database.is_empty()
+        || database.iter().any(|(_, program)| {
+            !program
+                .to_string_lossy()
+                .contains(record.current.identity.as_str())
+        })
+    {
+        wrong.push(format!(
+            "the database does not run from runtime {}'s folder: {database:?}",
+            record.current.sequence
+        ));
+    }
+    if restarted.is_ok() {
+        let after = ask(server(), "/api/v2/organizations/default/deployment");
+        println!("restarted server deployment: {}", after.0);
+        if after != deployment {
+            wrong.push("the restarted server answers another deployment".into());
+        }
+    }
+
+    let _ = stop_native_intelligence(&shell);
+    if std::env::var_os("OPENBOT_TEST_KEEP_HOME").is_some() {
+        println!("kept HOME {}", home.display());
+    } else {
+        native_vnext::testing::remove_home(&home);
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// The port a server this process started answers on: the `PORT` it was started with.
 #[cfg(unix)]
 fn server_port(pid: u32) -> u16 {

@@ -889,6 +889,32 @@ fn clean_keeps_a_ready_part_newer_than_the_active_one() {
     assert!(ready[1].path.exists() && newer.path.exists());
 }
 
+/// What Restart asks before it chooses Stop, then Start over a server-only restart: a part an
+/// update check made ready that the next Start switches to (`waiting`, as `cached` picks).
+#[test]
+#[cfg(unix)]
+fn a_ready_part_newer_than_the_active_one_is_waiting_for_the_next_start() {
+    let fixture = Fixture::new("waiting");
+    let (archive, manifest) = fixture.version("a");
+    let first = fixture.install(1, &archive, &manifest).unwrap();
+    // Ready, never made active (Prepare's first part before Start): nothing to switch from.
+    assert_eq!(fixture.store.waiting().unwrap(), None);
+    fixture.store.switch(&first).unwrap();
+    assert_eq!(fixture.store.waiting().unwrap(), None);
+    // What `refresh` leaves: a newer part ready beside the running one.
+    let (archive, manifest) = fixture.version("b");
+    let second = fixture.install(2, &archive, &manifest).unwrap();
+    assert_eq!(fixture.store.waiting().unwrap(), Some(2));
+    assert_eq!(fixture.store.cached(&VERIFY).unwrap().unwrap().sequence, 2);
+    // Start switched to it: nothing waits.
+    let before = fixture.store.active().unwrap().unwrap();
+    fixture.store.switch(&second).unwrap();
+    assert_eq!(fixture.store.waiting().unwrap(), None);
+    // It failed and was rolled back: Start keeps the first, so nothing waits either.
+    fixture.store.roll_back(&before, 2).unwrap();
+    assert_eq!(fixture.store.waiting().unwrap(), None);
+}
+
 #[test]
 #[cfg(unix)]
 fn clean_never_deletes_a_part_between_its_install_and_its_record() {

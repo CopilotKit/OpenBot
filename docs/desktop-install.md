@@ -188,7 +188,16 @@ engine](using-openbot.md#set-up-openbot-desktop-with-no-container-engine).
 - **Computer image updates.** `watch_guest_updates` checks the feed at launch and every 12 to 18
   minutes. `GuestCache::refresh` does nothing until a first image is ready, because the first
   download belongs to Start. After that, it downloads a newer image beside the running Computer,
-  and the next Start uses it.
+  and the next Start uses it. A newer backend runtime is downloaded the same way.
+- **Restart applies a ready update.** When a newer runtime or Computer image is ready (Desktop's
+  log says "Restart to update OpenBot"; the app shows no notice of it yet), **Restart** (Settings
+  → Computer, the Status window) stops OpenBot and starts it again, so Start switches to the new
+  part, with its checks and its rollback. Its data stays; PostgreSQL itself stops and starts
+  again, and a new runtime may migrate it, so this Restart takes longer than a plain one. With no
+  update ready, Restart starts only the OpenBot server again (`restart_openbot_now` in
+  `main.rs`). Whether a part is ready is read from the parts store's records alone: a ready
+  Computer image the running runtime cannot use still makes Restart stop and start, and Start then
+  keeps the image it has.
 
 ## Usage data and account attribution
 

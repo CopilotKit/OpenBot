@@ -400,6 +400,12 @@ impl OpenBot {
         self.start_server_again(self.connection.clone())
     }
 
+    /// The AI connection the server runs on now: what a Restart that applies an update starts
+    /// it on again.
+    pub(super) fn connection(&self) -> &Connection {
+        &self.connection
+    }
+
     /// Stop the server and start it on `connection`: on a new port, inside the same handle the
     /// front and the Recorder hold. One that will not start on `connection` is started on the
     /// connection it ran on again, and the refusal is answered.

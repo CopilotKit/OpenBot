@@ -565,6 +565,28 @@ pub(super) fn switch_runtime_to_newest(host: &NativeHost) -> Result<Option<Runti
     Runtime::active_manifest_only(host)
 }
 
+/// Whether an update check made a runtime or Computer image ready that the next Start switches
+/// to ("Restart to update OpenBot"). A store that cannot be read counts as nothing waiting.
+pub(super) fn update_waiting(host: &NativeHost) -> bool {
+    [PartKind::Runtime, PartKind::Guest]
+        .into_iter()
+        .any(|kind| {
+            match part_store(host, kind)
+                .and_then(|store| store.waiting().map_err(|error| parts_problem(kind, error)))
+            {
+                Ok(waiting) => waiting.is_some(),
+                Err(problem) => {
+                    log::warn!(
+                        "[native parts] {}: could not read whether an update is ready: {}",
+                        kind.as_str(),
+                        problem.detail.as_deref().unwrap_or(&problem.said)
+                    );
+                    false
+                }
+            }
+        })
+}
+
 /// Update time (spec §5), for a prepared installation: refresh each part, runtime first. Each
 /// reads its channel descriptor (one request when nothing is new) and downloads a newer
 /// compatible sequence beside the running one, verified and marked ready; the running services

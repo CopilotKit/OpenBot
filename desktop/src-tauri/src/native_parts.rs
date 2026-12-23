@@ -1235,6 +1235,20 @@ impl PartStore {
         Ok(None)
     }
 
+    /// The ready sequence `cached` would try first, when it is not the active one: a part an
+    /// update check made ready, which the next Start switches to. Read from the store's records
+    /// alone, without checking the part; `cached` still checks it at that Start.
+    pub fn waiting(&self) -> Result<Option<u64>, DeliveryError> {
+        let Some(active) = self.active()? else {
+            return Ok(None);
+        };
+        Ok(self
+            .candidates(None, &active.failed)?
+            .first()
+            .copied()
+            .filter(|newest| *newest != active.current.sequence))
+    }
+
     /// This store's active record, if any part has been made active.
     pub fn active(&self) -> Result<Option<ActiveRecord>, DeliveryError> {
         read_active_in(&self.directory, self.kind)

@@ -725,6 +725,13 @@ impl Intelligence {
         self.openbot()?.restart()
     }
 
+    /// The AI connection the OpenBot server that runs now is on, if one runs.
+    pub(super) fn openbot_connection(&self) -> Option<Connection> {
+        self.openbot
+            .as_ref()
+            .map(|openbot| openbot.connection().clone())
+    }
+
     /// The OpenBot server that runs on this backend.
     fn openbot(&mut self) -> Result<&mut OpenBot, Problem> {
         self.openbot
