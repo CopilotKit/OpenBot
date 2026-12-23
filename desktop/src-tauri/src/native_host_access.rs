@@ -40,6 +40,7 @@ use std::{
 };
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
+use openbot_desktop_lib::folder_share::Share;
 use openbot_desktop_lib::host_access::{
     timed_out_sentence, HostAccessConfig, HostAccessError, HostAccessResult, Isolation, Ran,
     SandboxBackend, SandboxJob,
@@ -328,10 +329,15 @@ impl SandboxBackend for ComputerGuest {
     fn create(&self, _: &HostAccessConfig, job: &SandboxJob<'_>) -> HostAccessResult<()> {
         {
             let ports = Arc::clone(self.ports()?);
-            let share = openbot_desktop_lib::folder_share::Share::open(job.root, job.writable)
-                .map_err(|error| {
-                    HostAccessError::Runtime(format!("Could not open the folder to share: {error}"))
-                })?;
+            // The folder is opened, and checked to be the one granted, here, once: the share
+            // then serves this open folder, so nothing done to its path later redirects it.
+            let share = match job.identity {
+                Some(identity) => Share::open_pinned(job.root, identity, job.writable),
+                None => Share::open(job.root, job.writable),
+            }
+            .map_err(|error| {
+                HostAccessError::Runtime(format!("Could not open the folder to share: {error}"))
+            })?;
             let number = NEXT_SHARE.fetch_add(1, Ordering::SeqCst);
             let id = format!("{SHARE_ID_PREFIX}{number}");
             let stream = ports.plug(&id).map_err(|error| {
@@ -902,6 +908,7 @@ mod tests {
             name: "op",
             instance_label: "label",
             root: std::path::Path::new("/"),
+            identity: None,
             writable: false,
             script: "true",
         };
@@ -1097,6 +1104,7 @@ mod tests {
             name: "op-held-open",
             instance_label: "label",
             root: &folder,
+            identity: None,
             writable: false,
             script: "true",
         };
@@ -1172,6 +1180,7 @@ mod tests {
             name: "op-teardown",
             instance_label: "label",
             root: &folder,
+            identity: None,
             writable: false,
             script: "true",
         };
@@ -1241,6 +1250,7 @@ mod tests {
                 name: &name,
                 instance_label: "label",
                 root: &folder,
+                identity: None,
                 writable: false,
                 script: "cat /approved/hello.txt; sleep 3",
             };
@@ -1283,6 +1293,7 @@ mod tests {
             name: "op-hung",
             instance_label: "label",
             root: &folder,
+            identity: None,
             writable: false,
             script: "true",
         };

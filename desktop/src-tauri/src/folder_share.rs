@@ -8,6 +8,10 @@
 //!   refused. A symlink can be seen and read (`readlink`, whose text the guest's kernel resolves
 //!   inside the guest), but never walked through or opened, so a symlink in the folder, or one
 //!   swapped in between two steps, leads nowhere outside it.
+//! - The root itself is opened the same way, one component at a time from `/` (on Windows, from
+//!   its volume's root), so a symlink or junction at any folder above it is refused too. A grant
+//!   records the folder's identity (`folder_identity`), and `Share::open_pinned` refuses any other
+//!   folder found at its path. The share then serves the open root, never its path again.
 //! - A read-only share refuses every change here, on the host, whatever open flags or requests
 //!   the guest sends (`EROFS`). A writable one still refuses symlinks, device nodes and extended
 //!   attributes (`EPERM`).
@@ -59,6 +63,7 @@ use std::{
         fd::{AsRawFd, FromRawFd, OwnedFd},
         unix::{ffi::OsStrExt, fs::FileExt},
     },
+    path::Component,
 };
 
 /// A host descriptor: a file descriptor on Unix, a handle on Windows.
@@ -507,14 +512,43 @@ fn write_all_at(file: &File, mut data: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
+/// What a folder is, whatever its path: its device and inode on Mac and Linux, its volume and
+/// file ID on Windows. Recorded when a folder is granted, and compared when it is shared.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FolderIdentity {
+    volume: u64,
+    node: u64,
+}
+
+/// The identity of the folder at the canonical path `root`, opened as `Share::open` opens it: a
+/// link at any component of the path is refused.
+pub fn folder_identity(root: &Path) -> io::Result<FolderIdentity> {
+    let root = open_root(root)?;
+    identity_of(&root)
+}
+
 impl Share {
-    /// `root` is the grant's canonical folder. It is opened here, refusing a symlink.
+    /// `root` is the grant's canonical folder. It is opened here one component at a time,
+    /// refusing a symlink (or, on Windows, a junction) at any of them.
     pub fn open(root: &Path, writable: bool) -> io::Result<Self> {
         raise_descriptor_limit();
         Ok(Share {
             root: Arc::new(open_root(root)?),
             writable,
         })
+    }
+
+    /// As `open`, and refused unless the folder opened is still the one `identity` names (see
+    /// `folder_identity`). The share then serves that open folder, never the path again.
+    pub fn open_pinned(root: &Path, identity: FolderIdentity, writable: bool) -> io::Result<Self> {
+        let share = Share::open(root, writable)?;
+        if identity_of(&share.root)? != identity {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "the shared folder is no longer the one that was granted",
+            ));
+        }
+        Ok(share)
     }
 
     /// Serve 9P2000.L on `input`/`output` until the other end closes it. A malformed message
@@ -1119,20 +1153,43 @@ fn too_many_open() -> io::Error {
     io::Error::from_raw_os_error(libc::EMFILE)
 }
 
-/// The grant's root, refusing a symlink.
+/// The grant's root, opened one component at a time from `/`, as names inside the share are:
+/// a symlink at any component, not only the last, is refused. `root` is canonical and absolute.
 #[cfg(unix)]
 fn open_root(root: &Path) -> io::Result<Held<Node>> {
-    let path = CString::new(root.as_os_str().as_bytes())?;
+    let mut parts = root.components();
+    if parts.next() != Some(Component::RootDir) {
+        return Err(io::Error::from_raw_os_error(libc::EINVAL));
+    }
     let slot = Slot::take()?;
     let fd = cvt(unsafe {
         libc::open(
-            path.as_ptr(),
-            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            c"/".as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
         )
     })?;
-    Ok(Held {
+    let mut dir = Held {
         inner: unsafe { OwnedFd::from_raw_fd(fd) },
         _slot: slot,
+    };
+    for part in parts {
+        let Component::Normal(name) = part else {
+            return Err(io::Error::from_raw_os_error(libc::EINVAL));
+        };
+        dir = open_dir(&dir, &CString::new(name.as_bytes())?)?;
+    }
+    Ok(dir)
+}
+
+/// What an open folder is, whatever its path: its device and inode.
+#[cfg(unix)]
+fn identity_of(fd: &OwnedFd) -> io::Result<FolderIdentity> {
+    let mut stat = MaybeUninit::<libc::stat>::uninit();
+    cvt(unsafe { libc::fstat(fd.as_raw_fd(), stat.as_mut_ptr()) })?;
+    let stat = unsafe { stat.assume_init() };
+    Ok(FolderIdentity {
+        volume: stat.st_dev as u64,
+        node: stat.st_ino as u64,
     })
 }
 
@@ -1631,8 +1688,12 @@ mod tests {
     impl Guest {
         /// A share of `root`, attached as the guest's uid 1000.
         fn attach(root: &Path, writable: bool) -> Self {
+            Guest::serving(Share::open(root, writable).unwrap())
+        }
+
+        /// A connection to `share`, attached as the guest's uid 1000.
+        fn serving(share: Share) -> Self {
             let (guest, host) = pair();
-            let share = Share::open(root, writable).unwrap();
             let server = thread::spawn(move || {
                 let input = host.try_clone()?;
                 share.serve(input, host)
@@ -2471,6 +2532,110 @@ mod tests {
         assert_eq!(
             u32::from_le_bytes(statfs[..4].try_into().unwrap()),
             V9FS_MAGIC
+        );
+    }
+
+    /// An outer writable grant `work`, a link `docs` in it to a folder outside it, and a nested
+    /// grant `work/proj/app`. The outside folder also has an `app`.
+    struct Nested {
+        folders: Folders,
+        work: PathBuf,
+        app: PathBuf,
+    }
+
+    impl Nested {
+        fn new() -> Self {
+            let folders = Folders::new();
+            let work = folders.base.join("work");
+            let app = work.join("proj/app");
+            fs::create_dir_all(&app).unwrap();
+            fs::write(app.join("notes.txt"), "app notes").unwrap();
+            fs::create_dir_all(folders.outside.join("app")).unwrap();
+            fs::write(folders.outside.join("app/notes.txt"), "outside notes").unwrap();
+            symlink(&folders.outside, work.join("docs")).unwrap();
+            Nested { folders, work, app }
+        }
+
+        /// `proj` moved aside and the link `docs` renamed into its place, through the outer
+        /// share, as the guest can.
+        fn swap_proj_for_the_link(&self) {
+            let mut outer = Guest::attach(&self.work, true);
+            for (from, to) in [(&b"proj"[..], &b"proj-old"[..]), (b"docs", b"proj")] {
+                outer
+                    .expect(t::TRENAMEAT, |m| {
+                        m.u32(ROOT);
+                        m.string(from);
+                        m.u32(ROOT);
+                        m.string(to);
+                    })
+                    .unwrap();
+            }
+        }
+
+        /// Refused, or else what the share served as `notes.txt`.
+        fn served_notes(share: io::Result<Share>) -> Result<String, io::Error> {
+            let mut guest = Guest::serving(share?);
+            assert_eq!(guest.walk(ROOT, 2, &["notes.txt"]), Ok(1));
+            guest.lopen(2, 0).unwrap();
+            Ok(String::from_utf8(guest.read(2).unwrap()).unwrap())
+        }
+    }
+
+    /// A folder above a nested grant, renamed into a link through an outer writable grant,
+    /// leaves the nested grant unopenable: never the folder the link points to.
+    #[test]
+    fn a_link_above_the_granted_folder_is_never_followed() {
+        let nested = Nested::new();
+        assert_eq!(
+            Nested::served_notes(Share::open(&nested.app, true)).unwrap(),
+            "app notes"
+        );
+        nested.swap_proj_for_the_link();
+        let served = Nested::served_notes(Share::open(&nested.app, true));
+        assert!(served.is_err(), "the share served {served:?}");
+        assert_eq!(
+            fs::read_to_string(nested.folders.outside.join("app/notes.txt")).unwrap(),
+            "outside notes"
+        );
+    }
+
+    /// A check of the path that passes, then a swap before the share opens: the open itself
+    /// refuses, so nothing between a check and the use can redirect it.
+    #[test]
+    fn a_swap_after_the_path_was_checked_is_refused_when_the_share_opens() {
+        let nested = Nested::new();
+        assert_eq!(fs::canonicalize(&nested.app).unwrap(), nested.app);
+        nested.swap_proj_for_the_link();
+        let served = Nested::served_notes(Share::open(&nested.app, false));
+        assert!(served.is_err(), "the share served {served:?}");
+    }
+
+    /// The folder granted is pinned by what it is: the same folder opens; a link above it, or a
+    /// plain folder of the same name moved into its place, is refused.
+    #[test]
+    fn a_pinned_share_opens_only_the_folder_that_was_granted() {
+        let nested = Nested::new();
+        let granted = folder_identity(&nested.app).unwrap();
+        assert_eq!(
+            Nested::served_notes(Share::open_pinned(&nested.app, granted, true)).unwrap(),
+            "app notes"
+        );
+        nested.swap_proj_for_the_link();
+        assert!(folder_identity(&nested.app).is_err());
+        let served = Nested::served_notes(Share::open_pinned(&nested.app, granted, true));
+        assert!(served.is_err(), "the share served {served:?}");
+        // A real folder, not a link, at the same path: still not the one granted.
+        fs::rename(nested.work.join("proj"), nested.work.join("docs")).unwrap();
+        fs::create_dir_all(&nested.app).unwrap();
+        fs::write(nested.app.join("notes.txt"), "moved in").unwrap();
+        let served = Nested::served_notes(Share::open_pinned(&nested.app, granted, true));
+        assert!(served.is_err(), "the share served {served:?}");
+        // The granted folder itself, back in place, opens again.
+        fs::remove_dir_all(nested.work.join("proj")).unwrap();
+        fs::rename(nested.work.join("proj-old"), nested.work.join("proj")).unwrap();
+        assert_eq!(
+            Nested::served_notes(Share::open_pinned(&nested.app, granted, true)).unwrap(),
+            "app notes"
         );
     }
 }

@@ -26,11 +26,11 @@ use std::{
     io,
     mem::{offset_of, size_of},
     os::windows::{
-        ffi::OsStringExt,
+        ffi::{OsStrExt, OsStringExt},
         fs::{FileExt, OpenOptionsExt},
         io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle},
     },
-    path::Path,
+    path::{Component, Path, PathBuf},
     ptr,
 };
 use windows::{
@@ -438,8 +438,40 @@ fn stat_of(node: &impl AsRawHandle) -> io::Result<Stat> {
     })
 }
 
-/// The grant's root, refusing a link.
+/// The grant's root, opened one component at a time from its volume's root, as names inside the
+/// share are: a symlink or junction at any component, not only the last, is refused. `root` is
+/// canonical (`\\?\C:\...`).
 pub(super) fn open_root(root: &Path) -> io::Result<Held<Node>> {
+    let mut volume = PathBuf::new();
+    let mut names = Vec::new();
+    for part in root.components() {
+        match part {
+            Component::Prefix(_) | Component::RootDir if names.is_empty() => volume.push(part),
+            Component::Normal(name) => names.push(Name(name.encode_wide().collect())),
+            _ => return Err(os_error(ERROR_INVALID_NAME)),
+        }
+    }
+    if !volume.has_root() {
+        return Err(os_error(ERROR_INVALID_NAME));
+    }
+    let mut dir = open_volume_root(&volume)?;
+    for name in &names {
+        dir = open_dir(&dir, name)?;
+    }
+    Ok(dir)
+}
+
+/// What an open folder is, whatever its path: its volume and file ID.
+pub(super) fn identity_of(node: &Node) -> io::Result<super::FolderIdentity> {
+    let (volume, node) = file_id(node)?;
+    Ok(super::FolderIdentity {
+        volume: u64::from(volume),
+        node,
+    })
+}
+
+/// A volume's root directory (`\\?\C:\`), refusing a link.
+fn open_volume_root(root: &Path) -> io::Result<Held<Node>> {
     let slot = Slot::take()?;
     let open = |follow: bool| {
         let mut flags = FILE_FLAG_BACKUP_SEMANTICS.0;

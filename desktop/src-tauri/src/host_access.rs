@@ -18,7 +18,7 @@ use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::{Address, Engine};
-use crate::folder_share::{write_file_in, BACKUP_FOLDER};
+use crate::folder_share::{folder_identity, write_file_in, FolderIdentity, BACKUP_FOLDER};
 use crate::quiet::said as command_said;
 
 #[cfg(test)]
@@ -226,6 +226,10 @@ pub struct SandboxJob<'a> {
     pub instance_label: &'a str,
     /// The grant's folder, canonical and already checked against the forbidden paths.
     pub root: &'a Path,
+    /// What that folder was when it was granted. A backend that opens the folder itself refuses
+    /// any other (see `folder_share::Share::open_pinned`). Every grant has one; `None` is for
+    /// tests that make a job by hand.
+    pub identity: Option<FolderIdentity>,
     /// Whether the folder is shared writable. Read-only otherwise, enforced by the backend.
     pub writable: bool,
     /// The shell script to run, with the folder at `APPROVED_MOUNT` and `WORKSPACE_MOUNT` as its
@@ -348,6 +352,8 @@ struct LocalGrant {
     actor_id: String,
     bot_name: Option<String>,
     root: PathBuf,
+    /// What `root` was when the person granted it. See `SandboxJob::identity`.
+    identity: Option<FolderIdentity>,
     revoked: bool,
 }
 
@@ -1599,6 +1605,9 @@ impl Inner {
                 "That folder is a link to another folder. Choose the folder itself.".into(),
             ));
         }
+        let identity = folder_identity(&root).map_err(|_| {
+            HostAccessError::Denied("That folder cannot be granted to a Bot.".into())
+        })?;
         self.ensure_operation_fresh(operation)?;
         if self.operation_was_canceled(&operation.operation_id) {
             return Err(HostAccessError::Denied(
@@ -1629,6 +1638,7 @@ impl Inner {
                 actor_id: operation.actor_id.clone(),
                 bot_name: operation.bot_name.clone(),
                 root,
+                identity: Some(identity),
                 revoked: false,
             },
         );
@@ -2138,6 +2148,7 @@ impl Inner {
                     name: &name,
                     instance_label: &self.instance_label,
                     root: &grant.root,
+                    identity: grant.identity,
                     writable,
                     script,
                 },
@@ -2526,6 +2537,7 @@ fn append_container_create_args(
         name,
         instance_label,
         root,
+        identity: _,
         writable,
         script,
     } = *job;
@@ -3996,6 +4008,7 @@ mod tests {
             name: "case",
             instance_label: "test-instance",
             root,
+            identity: None,
             writable: false,
             script,
         };
@@ -4575,6 +4588,7 @@ mod tests {
                         actor_id: "actor".into(),
                         bot_name: Some("Research Bot".into()),
                         root: temp_root("host-access-late-allow"),
+                        identity: None,
                         revoked: false,
                     },
                 )]),
@@ -4678,6 +4692,7 @@ mod tests {
             actor_id: "actor".into(),
             bot_name: Some("Research Bot".into()),
             root: temp_root("host-access-stale-dialog"),
+            identity: None,
             revoked: false,
         };
         let inner = Arc::new(Inner {
@@ -5085,6 +5100,7 @@ mod tests {
                         actor_id: "actor".into(),
                         bot_name: Some("Research Bot".into()),
                         root: temp_root("host-access-shown"),
+                        identity: None,
                         revoked: false,
                     },
                 )]),
@@ -5427,6 +5443,7 @@ mod tests {
                         actor_id: "actor".into(),
                         bot_name: None,
                         root: temp_root("host-access-grant"),
+                        identity: None,
                         revoked: false,
                     },
                 )]),
@@ -5688,6 +5705,7 @@ mod tests {
                 actor_id: "actor".into(),
                 bot_name: Some("Research Bot".into()),
                 root: root.clone(),
+                identity: None,
                 revoked: false,
             },
         );
@@ -6520,6 +6538,7 @@ mod seam {
                     actor_id: "actor-seam".into(),
                     bot_name: Some("Seam Bot".into()),
                     root: root.clone(),
+                    identity: None,
                     revoked: false,
                 },
             );
@@ -6828,6 +6847,7 @@ mod live {
                     actor_id: "actor-live".into(),
                     bot_name: Some("Live Bot".into()),
                     root: root.clone(),
+                    identity: None,
                     revoked: false,
                 },
             );
