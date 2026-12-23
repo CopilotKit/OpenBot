@@ -160,12 +160,15 @@ export function NativeOperatorLicense({
   failure,
   onRetry,
   onContinue,
+  alternative,
   children,
 }: {
   preparation: "preparing" | "complete" | "failed" | undefined;
   failure: Problem | null;
   onRetry: () => void;
   onContinue: () => void;
+  /** The other way to get a license: signing in to CopilotKit for the free evaluation one. */
+  alternative?: ReactNode;
   children: ReactNode;
 }) {
   const [screen, dispatch] = useReducer(step, START);
@@ -326,6 +329,7 @@ export function NativeOperatorLicense({
           </button>
         </div>
       )}
+      {status !== "valid" && alternative}
     </SetupPage>
   );
 }

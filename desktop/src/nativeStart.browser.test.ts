@@ -387,6 +387,73 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
     }, 30_000);
   }
 
+  /*
+   * The AI choice is recorded before native Start runs (`record_ai_connection_chosen`). Seen in
+   * review: while that call was out, the window showed Regular's connect screen, with Regular's
+   * own actions, and a call that never answered left it there.
+   */
+  test("the native Start screen shows while the AI choice is recorded", async () => {
+    const page = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+    });
+    try {
+      await open(page);
+      await page.evaluate(() => {
+        const control = globalThis.__workbench;
+        control?.setAnswer("native_operator_license_status", {
+          mode: "value",
+          value: { status: "valid" },
+        });
+        control?.setAnswer("record_ai_connection_chosen", { mode: "never" });
+        control?.setAnswer("start_stack", { mode: "never" });
+      });
+      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await page.getByText("Anthropic", { exact: true }).click();
+      await page
+        .getByRole("tab", { name: "Use an API key", exact: true })
+        .click();
+      await page
+        .getByLabel("Anthropic API key", { exact: true })
+        .fill("isolated-model-fixture");
+      await page.getByRole("button", { name: "Continue", exact: true }).click();
+      await page
+        .getByRole("heading", { name: "Finishing setup" })
+        .waitFor({ timeout: 2_000 });
+      await page
+        .getByText("Starting the local services…", { exact: true })
+        .waitFor({ timeout: 2_000 });
+      await settled(page);
+      const heading = await page.evaluate(
+        () => document.querySelector("h1")?.textContent ?? null,
+      );
+      const starts = () =>
+        page.evaluate(
+          () =>
+            globalThis.__workbench
+              ?.calls()
+              .filter(({ command }) => command === "start_stack").length,
+        );
+      expect({ heading, starts: await starts() }).toEqual({
+        heading: "Finishing setup",
+        starts: 0,
+      });
+      // Recorded: Start runs, on the same screen.
+      await page.evaluate(() => {
+        globalThis.__workbench?.setAnswer("record_ai_connection_chosen", {
+          mode: "value",
+          value: null,
+        });
+      });
+      await page.waitForTimeout(200);
+      expect(await starts()).toBe(1);
+      await page
+        .getByText("Starting the local services…", { exact: true })
+        .waitFor({ timeout: 2_000 });
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
   // The same window from a native build, which leaves Regular's own setup out (`nativeBuild.ts`).
   for (const native of [false, true])
     test(`Status Start after the services stopped starts them again${native ? " in a native build" : ""}`, async () => {
