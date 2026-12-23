@@ -73,10 +73,24 @@ The server refuses the same in its own variables: `OPENBOT_MANAGEMENT_ENABLED`,
 `OPENBOT_BUG_REPORTS_URL`.
 
 **CopilotKit can run your upgrades on a trial too**, through the agent's own release
-([below](#letting-copilotkit-run-your-upgrades)). That agent also always reports to CopilotKit, about
-every two minutes or more often, whatever its `management.url`, `enrollment.url` and
-`heartbeatIntervalSeconds` say. Once the default agent is left out, OpenBot starts on a trial only
-while that release is installed and not `paused`.
+([below](#letting-copilotkit-run-your-upgrades)). Once the default agent is left out, OpenBot starts
+on a trial only while that release is installed and not `paused`, and it always reports to CopilotKit
+as the default agent does:
+
+| Setting of the `openbot-agent` release | On a trial |
+| --- | --- |
+| `enrollment.url`, `enrollment.trustCa`, `heartbeatIntervalSeconds` | Any. The agent checks in with CopilotKit about every two minutes or more often, whatever they say. |
+| `management.url` | Unset, or CopilotKit's own address, `https://fleet.bot.copilotkit.ai` |
+| `enrollment.serverUrl` | Your server's internal address |
+| `otel.enabled`, `otel.serverMetrics.enabled` | `true` |
+| `otel.serverMetrics.port` | `internal-status` |
+| `otel.interval` | `120s` or less, in seconds (`60s` by default), `1m` or `2m` |
+| `otel.namespaces` | Empty, or a list with OpenBot's own namespace in it |
+| `otel.trustCa` | `false` |
+
+When one isn't, the OpenBot server refuses to start and names it, as above. Changing one never stops
+a server that is running: it counts when a server next starts. Until then CopilotKit sees that the
+reports stopped.
 
 **A network that blocks CopilotKit doesn't stop a trial.** OpenBot starts and keeps running, and
 tries to reach CopilotKit again by itself. CopilotKit sees only that no install is reporting for that
@@ -153,6 +167,11 @@ over mutual TLS. Its fields are fixed in [`shared/management-contract.ts`](../sh
 - whether upgrades are set up (`on` or `not-set-up`);
 - with upgrades set up, the readiness, reason and message of the Flux HelmRelease that installs
   OpenBot.
+
+Beside those, its headers say what this version of the agent is able to do: which signed commands it
+can read, and that it can report usage. The last is sent on every license and says nothing about your
+install; whether usage is sent depends on the license, as this page says. Once upgrades are set up,
+they also name the release manifest it already holds and the agent chart it runs from.
 
 **Command results.** The service can send two commands to the default agent: restart a workload,
 and write a support bundle. A command runs only if CopilotKit's Ed25519 signature on it verifies, it
