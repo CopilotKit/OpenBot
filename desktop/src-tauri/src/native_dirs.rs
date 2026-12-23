@@ -13,8 +13,7 @@ license and secrets) and `parts/` (the downloaded runtime and Computer image). N
 cache: the parts are kept so a Start needs no network, so they stay with the data. Windows uses the
 local, not the roaming, application data: the data is large and belongs to this machine.
 
-Before, all of it lived in `~/OpenBot-native/` on every system (`legacy`); `native_relocate` moves an
-installation from there once, before anything runs. Regular OpenBot's folders are not here.
+Regular OpenBot's folders are not here.
 */
 
 use std::path::{Path, PathBuf};
@@ -41,8 +40,6 @@ pub struct Layout {
     pub data: Location,
     /// The logs, one folder per provider.
     pub logs: PathBuf,
-    /// Where all of it lived before this layout: `~/OpenBot-native`.
-    pub legacy: Location,
 }
 
 /// Which system's conventions to follow.
@@ -64,15 +61,10 @@ impl System {
 
 const PRODUCT: &str = "OpenBot";
 const EDITION: &str = "Self-Contained";
-const LEGACY: &str = "OpenBot-native";
 
 /// The layout for `system`, from the person's home folder and, on Windows, their local application
 /// data folder (`%LOCALAPPDATA%`). None on Windows without one.
 pub fn layout(system: System, home: &Path, local_app_data: Option<&Path>) -> Option<Layout> {
-    let legacy = Location {
-        anchor: home.to_path_buf(),
-        relative: PathBuf::from(LEGACY),
-    };
     match system {
         System::MacOs => {
             let library = home.join("Library");
@@ -85,7 +77,6 @@ pub fn layout(system: System, home: &Path, local_app_data: Option<&Path>) -> Opt
                         .join(EDITION),
                 },
                 logs: library.join("Logs").join(PRODUCT).join(EDITION),
-                legacy,
             })
         }
         System::Windows => {
@@ -97,7 +88,6 @@ pub fn layout(system: System, home: &Path, local_app_data: Option<&Path>) -> Opt
             Some(Layout {
                 logs: data.path().join("logs"),
                 data,
-                legacy,
             })
         }
     }
@@ -134,8 +124,8 @@ pub fn data_under_home(home: &Path) -> PathBuf {
 }
 
 /// The log folder for the installation at `root`: under the system's log folder, by provider, when
-/// `root` is a provider folder in this layout's data folder. Anywhere else (an installation still
-/// in `~/OpenBot-native` because it could not be moved, a test's own folder), `<root>/logs`.
+/// `root` is a provider folder in this layout's data folder. Anywhere else (a test's own folder),
+/// `<root>/logs`.
 pub fn logs_for(root: &Path) -> PathBuf {
     logs_in(current().as_ref(), root)
 }
@@ -175,7 +165,6 @@ mod tests {
             mac.logs,
             Path::new("/Users/pat/Library/Logs/OpenBot/Self-Contained")
         );
-        assert_eq!(mac.legacy.path(), Path::new("/Users/pat/OpenBot-native"));
 
         // Windows: the local (not roaming) application data, with the logs inside it.
         let home = Path::new(r"C:\Users\pat");
@@ -190,14 +179,13 @@ mod tests {
             windows.logs,
             local.join("OpenBot").join("Self-Contained").join("logs")
         );
-        assert_eq!(windows.legacy.path(), home.join("OpenBot-native"));
         assert!(!windows.data.path().to_string_lossy().contains("Roaming"));
         // No local application data folder: no layout, never a guess.
         assert_eq!(layout(System::Windows, home, None), None);
     }
 
     /// A provider folder in the data folder logs to the system's log folder; any other folder,
-    /// such as an installation left in `~/OpenBot-native`, keeps its own `logs`.
+    /// such as a test's own, keeps its own `logs`.
     #[test]
     fn logs_follow_the_installation() {
         let mac = layout(System::MacOs, Path::new("/Users/pat"), None).unwrap();
@@ -206,8 +194,8 @@ mod tests {
             logs_in(Some(&mac), &root),
             Path::new("/Users/pat/Library/Logs/OpenBot/Self-Contained/embedded-postgres")
         );
-        let legacy = mac.legacy.path().join("embedded-postgres");
-        assert_eq!(logs_in(Some(&mac), &legacy), legacy.join("logs"));
+        let elsewhere = Path::new("/tmp/test-root/embedded-postgres");
+        assert_eq!(logs_in(Some(&mac), elsewhere), elsewhere.join("logs"));
 
         let home = Path::new(r"C:\Users\pat");
         let local = home.join("AppData").join("Local");
