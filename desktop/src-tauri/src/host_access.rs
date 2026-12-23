@@ -2703,7 +2703,8 @@ fn timed_out(config: &HostAccessConfig) -> HostAccessError {
     HostAccessError::Sandbox(timed_out_sentence(config))
 }
 
-fn timed_out_sentence(config: &HostAccessConfig) -> String {
+/// What the Bot hears when an operation outran `operation_timeout`. Also the native guest's.
+pub fn timed_out_sentence(config: &HostAccessConfig) -> String {
     format!(
         "The command ran for more than {} seconds, so the local sandbox stopped it. Anything it \
          changed before then stays changed. Split the work into shorter commands.",
