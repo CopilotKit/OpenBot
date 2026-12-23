@@ -930,8 +930,8 @@ fn renew_evaluation_if_due(
                     "[licence] Start could not renew the ended evaluation licence: {failed:?}"
                 );
                 let mut ended = Problem::refusal(
-                    "The evaluation license has ended, and OpenBot could not renew it with \
-                     CopilotKit. Check the internet connection, then start again.",
+                    "The evaluation license has ended, and OpenBot could not renew it. Check \
+                     the internet connection, then start again.",
                 );
                 ended.detail = Some(failed.detail.unwrap_or(failed.said));
                 Err(ended)
@@ -1429,7 +1429,8 @@ fn lifecycle(detail: impl std::fmt::Display) -> Problem {
     )
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod renewal_tests {
     use openbot_desktop_lib::native_operator_license::Verifier;
     use sha2::{Digest, Sha256};
@@ -1956,7 +1957,8 @@ cp "$previous" "$license.partial""#,
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod leftover_postmaster_tests {
     use super::*;
 
