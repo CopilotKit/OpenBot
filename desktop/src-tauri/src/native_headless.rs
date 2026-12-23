@@ -584,8 +584,10 @@ impl openbot_desktop_lib::host_access::HostApprovalUi for ProofApproval {
 /// `OPENBOT_NATIVE_SETUP_FOLDER_PROBE=<folder>`: run the broker's own folder scripts in the
 /// running Computer guest through the folder share (`native_host_access::ComputerGuest`), as
 /// the broker runs them for a granted folder, and print one `folder-probe` line per operation:
-/// list, read, a read through a symlink out of the folder, a write to a read-only grant, and,
-/// after each is removed, whether the guest still has any share port (`info qtree`).
+/// list, read, a read through a symlink out of the folder, a write to a read-only grant, a write
+/// to a writable grant, directory renames and names Windows programs cannot open (`edge`), a
+/// read-only file removed on a FAT volume when one is given, and, after each is removed, whether
+/// the guest still has any share port (`info qtree`).
 /// Proof builds only.
 fn folder_probe(shell: &Shell, folder: &Path) -> Result<(), Problem> {
     use crate::native_host_access::{ComputerGuest, GuestPorts};
@@ -628,40 +630,67 @@ fn folder_probe(shell: &Shell, folder: &Path) -> Result<(), Problem> {
         serde_json::json!({"describe": guest.describe()}),
     );
     ready?;
-    let cases: [(&str, bool, &str, &[u8]); 5] = [
+    // `OPENBOT_NATIVE_SETUP_FOLDER_PROBE_FAT=<folder>`: a folder on a FAT or exFAT volume, which
+    // has no POSIX delete, for the read-only remove case.
+    let fat = std::env::var_os("OPENBOT_NATIVE_SETUP_FOLDER_PROBE_FAT")
+        .map(|fat| {
+            Path::new(&fat).canonicalize().map_err(|error| {
+                Problem::with("The FAT probe folder is missing.", error.to_string())
+            })
+        })
+        .transpose()?;
+    let mut cases: Vec<(&str, bool, &str, &[u8], &Path)> = vec![
         (
             "list",
             false,
             "find /approved -maxdepth 1 -mindepth 1 -printf '%f\\n' | sort | head -200",
             b"",
+            &folder,
         ),
-        ("read", false, "cat -- /approved/notes.txt", b""),
+        ("read", false, "cat -- /approved/notes.txt", b"", &folder),
         (
             "escape-read",
             false,
             "cat -- /approved/escape/secret.txt",
             b"",
+            &folder,
         ),
         (
             "read-only-write",
             false,
             "cat > /approved/made-by-guest.txt",
             b"must not land",
+            &folder,
         ),
         (
             "writable-write",
             true,
             "cat > /approved/written-by-guest.txt",
             b"written through the share",
+            &folder,
         ),
+        // A directory renamed after the guest browsed it, from inside it, and with a file in it
+        // open; then names Windows programs cannot open, which must not be made.
+        ("edge", true, EDGE_SCRIPT, b"", &folder),
     ];
+    if let Some(fat) = &fat {
+        // A read-only file removed, as unlink ignores the bit.
+        cases.push((
+            "fat-read-only-remove",
+            true,
+            "cd /approved && echo ro > ro.txt && chmod a-w ro.txt && ls -l ro.txt && rm -f ro.txt \
+             && echo ro-remove=ok",
+            b"",
+            fat,
+        ));
+    }
     let mut all = true;
-    for (index, (name, writable, script, stdin)) in cases.into_iter().enumerate() {
+    for (index, (name, writable, script, stdin, root)) in cases.into_iter().enumerate() {
         let job_name = format!("probe-{index}-{name}");
         let job = SandboxJob {
             name: &job_name,
             instance_label: "probe",
-            root: &folder,
+            root,
             writable,
             script,
         };
@@ -688,6 +717,12 @@ fn folder_probe(shell: &Shell, folder: &Path) -> Result<(), Problem> {
             "read-only-write" => {
                 exit_code.is_some_and(|code| code != 0)
                     && !folder.join("made-by-guest.txt").exists()
+            }
+            "edge" => exit_code == Some(0) && edge_as_expected(&output),
+            "fat-read-only-remove" => {
+                exit_code == Some(0)
+                    && output.contains("ro-remove=ok")
+                    && !root.join("ro.txt").exists()
             }
             _ => {
                 exit_code == Some(0)
@@ -719,6 +754,57 @@ fn folder_probe(shell: &Shell, folder: &Path) -> Result<(), Problem> {
             "A folder probe did not answer as expected.",
         ))
     }
+}
+
+/// The folder probe's `edge` step: one `<check>=ok` or `<check>=fail: <error>` line per check.
+const EDGE_SCRIPT: &str = r#"cd /approved || exit 9
+rm -rf edge
+mkdir -p edge/d/sub/deep edge/c/sub/deep edge/o/sub/deep || exit 9
+echo inner > edge/o/sub/deep/f
+cd edge || exit 9
+check() { name=$1; shift; if out=$("$@" 2>&1); then echo "$name=ok"; else echo "$name=fail: $out"; fi; }
+ls -R d > /dev/null
+check browsed-rename mv d d-renamed
+(cd c/sub/deep && check cwd-rename mv ../../../c ../../../c-renamed)
+exec 3< o/sub/deep/f
+check open-rename mv o o-renamed
+exec 3<&-
+for n in 'trail.' 'trail ' CON nul aux.txt COM1 lpt1.log 'a?b'; do
+    check "make[$n]" sh -c ': > "$1"' sh "$n"
+done
+check 'make[dir.]' mkdir -- dir.
+echo plain > plain.txt
+check 'rename-to[PRN]' mv plain.txt PRN
+exit 0
+"#;
+
+/// Linux renames a directory however the guest holds it. Windows refuses a directory with
+/// something under it open, as it does for any Windows program; that must then read as busy, not
+/// as a permission the person never set. No name Windows programs cannot open is made.
+fn edge_as_expected(output: &str) -> bool {
+    let line = |check: &str| {
+        output
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("{check}=")))
+            .unwrap_or("missing")
+            .to_owned()
+    };
+    let renamed_or_busy = |check: &str| {
+        let said = line(check);
+        said == "ok" || said.contains("Device or resource busy")
+    };
+    line("browsed-rename") == "ok"
+        && renamed_or_busy("cwd-rename")
+        && renamed_or_busy("open-rename")
+        && output
+            .lines()
+            .filter(|line| line.starts_with("make[") || line.starts_with("rename-to["))
+            .count()
+            == 10
+        && output
+            .lines()
+            .filter(|line| line.starts_with("make[") || line.starts_with("rename-to["))
+            .all(|line| line.contains("=fail: ") && line.contains("Invalid argument"))
 }
 
 fn print_probe(step: &str, ok: bool, detail: serde_json::Value) {
