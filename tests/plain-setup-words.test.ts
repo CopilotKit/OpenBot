@@ -61,11 +61,6 @@ const ALLOWED: { file: string; word: RegExp; why: string }[] = [
     why: "the Windows blocker's own failures, about the feature the person turns on",
   },
   {
-    file: "desktop/src-tauri/src/main.rs",
-    word: /\bWSL\b|Windows Subsystem for Linux/,
-    why: "the Windows blocker's fix failing, with the commands the person can run instead",
-  },
-  {
     file: "desktop/src/CopilotKitAccount.tsx",
     word: /Podman/,
     why: "the person switches to Docker Desktop or Podman",
