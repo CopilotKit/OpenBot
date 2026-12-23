@@ -2454,6 +2454,7 @@ mod password_log_tests {
         let deadline = Instant::now() + Duration::from_secs(30);
         while !socket.join(".s.PGSQL.5432").exists() {
             assert!(Instant::now() < deadline, "PostgreSQL did not start");
+            // exact-wait: waits for this test's own PostgreSQL socket.
             thread::sleep(Duration::from_millis(50));
         }
         thread::sleep(Duration::from_millis(300));
