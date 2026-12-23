@@ -24,7 +24,8 @@
  * upgrade after it goes through. helm-controller fails as v1.7.1 does with no retries
  * (internal/reconcile/upgrade.go, atomic_release.go): a render that fails stores no Helm release, so it
  * tries again by itself; an upgrade that was applied and then not waited out stores a failed one, and it
- * tries no more until it is asked to reset.
+ * tries no more until it is asked to reset. The agent asks once, when every server runs that release and
+ * is healthy.
  */
 import {
   afterAll,
@@ -140,14 +141,14 @@ afterAll(() => {
   rmSync(pki.directory, { recursive: true, force: true });
 });
 
-function agent(): ReadyAgent {
+function agent(window: AgentConfig["window"] = null): ReadyAgent {
   const config = AgentConfig.parse({
     managementUrl: url || "https://127.0.0.1:1",
     installId,
     cloud: "other",
     commandPublicKey:
       fleet?.publicKey || Buffer.alloc(32, 7).toString("base64"),
-    window: null,
+    window,
     agentNamespace: SYSTEM,
     product: {
       chart: "openbot",
@@ -329,10 +330,17 @@ async function cluster(candidate: ReturnType<typeof next>) {
     refuses: false,
     /** Applied, and the servers come up only after Helm gave up waiting: a failed release is stored. */
     givesUp: false,
-    stored: null as { digest: string; status: string } | null,
+    /** The Helm releases it stored, newest first. */
+    history: [] as {
+      status: string;
+      ociDigest: string;
+      configDigest: string;
+    }[],
     upgradeFailures: 0,
     /** Helm upgrades run. */
     attempts: 0,
+    /** Every reset it acted on. */
+    resets: [] as string[],
   };
   /** The pinned chart's release goes on, as the chart declares it. */
   const apply = (manifest: ReturnType<typeof next>) => {
@@ -367,23 +375,51 @@ async function cluster(candidate: ReturnType<typeof next>) {
       "openbot",
     )?.spec.ref?.digest;
     const manifest = charts.get(digest ?? "");
+    /** The digest of the values it composes: here, the agent's pins alone. */
+    const configDigest = `sha256:${new Bun.CryptoHasher("sha256")
+      .update(
+        api.object("ConfigMap", SYSTEM, "openbot-agent-pins")?.data[
+          "values.yaml"
+        ] ?? "",
+      )
+      .digest("hex")}`;
+    const [stored] = flux.history;
+    const same =
+      stored?.ociDigest === digest && stored?.configDigest === configDigest;
     const say = (status: string, reason: string, message: string) => {
       release.status = {
         ...release.status,
         observedGeneration: release.metadata.generation,
         ...(token ? { lastHandledReconcileAt: token } : {}),
+        ...(reset ? { lastHandledResetAt: reset } : {}),
         lastAttemptedRevisionDigest: digest,
+        lastAttemptedConfigDigest: configDigest,
         upgradeFailures: flux.upgradeFailures,
-        history: flux.stored
-          ? [{ status: flux.stored.status, ociDigest: flux.stored.digest }]
-          : [],
-        conditions: [{ type: "Ready", status, reason, message }],
+        history: structuredClone(flux.history),
+        conditions: [
+          { type: "Ready", status, reason, message },
+          ...(flux.upgradeFailures > 0
+            ? [
+                {
+                  type: "Stalled",
+                  status: "True",
+                  reason: "RetriesExceeded",
+                  message: "Failed to upgrade after 1 attempt(s)",
+                },
+              ]
+            : []),
+        ],
       };
     };
-    // Another chart, or a reset asked for, and the failures counted before no longer count.
-    if (reset || release.status?.lastAttemptedRevisionDigest !== digest)
+    // Another chart, other values or a reset asked for, and the failures counted before no longer count.
+    if (reset) flux.resets.push(reset);
+    if (
+      reset ||
+      release.status?.lastAttemptedRevisionDigest !== digest ||
+      release.status?.lastAttemptedConfigDigest !== configDigest
+    )
       flux.upgradeFailures = 0;
-    if (flux.stored?.digest === digest && flux.stored?.status === "deployed")
+    if (same && stored?.status === "deployed")
       return say("True", "UpgradeSucceeded", "Helm upgrade succeeded");
     if (flux.upgradeFailures > 0)
       return say(
@@ -401,10 +437,11 @@ async function cluster(candidate: ReturnType<typeof next>) {
     if (manifest) apply(manifest);
     const failed = manifest !== undefined && flux.givesUp;
     if (failed) flux.upgradeFailures++;
-    flux.stored = {
-      digest: digest ?? "",
+    flux.history.unshift({
       status: failed ? "failed" : "deployed",
-    };
+      ociDigest: digest ?? "",
+      configDigest,
+    });
     return failed
       ? say(
           "False",
@@ -474,8 +511,11 @@ function kept(api: FakeKubeApi) {
   };
 }
 /** An agent on that cluster; `checksIn` is one heartbeat and whatever it starts, to its end. */
-function agentOn(c: Awaited<ReturnType<typeof cluster>>) {
-  const ready = agent();
+function agentOn(
+  c: Awaited<ReturnType<typeof cluster>>,
+  window?: AgentConfig["window"],
+) {
+  const ready = agent(window);
   const logs: { message: string; fields?: Record<string, unknown> }[] = [];
   const management = new ManagementAgent(
     ready,
@@ -577,7 +617,7 @@ describe("an upgrade that stopped and then finished without the agent", () => {
     c.flux.refuses = true;
     await agentOn(c).checksIn();
     expect(kept(c.api).journal.phase).toBe("recovery-required");
-    expect(c.flux.stored).toBeNull();
+    expect(c.flux.history).toEqual([]);
     c.flux.refuses = false;
     c.fluxLooksAgain();
     expect(
@@ -637,6 +677,50 @@ describe("an upgrade that stopped and then finished without the agent", () => {
       },
       TEST_TIMEOUT_MS,
     );
+
+  test(
+    "is recorded in a journal of its own when the upgrade that stopped was to another release",
+    async () => {
+      const candidate = next(false);
+      const c = await cluster(candidate);
+      fleet.desired = await named(candidate, TO_CHART);
+      c.flux.refuses = true;
+      await agentOn(c).checksIn();
+      const stopped = kept(c.api).journal;
+      expect(stopped.toVersion).toBe("v1.2.1");
+      // A person moves Flux on to v1.2.2, which upgrades from v1.2.0 too, and it is signed for now.
+      const later = afterNext();
+      later.upgrade.fromVersions = ["v1.2.0", "v1.2.1"];
+      later.compatibility.database.from = [
+        published.compatibility.database.to as never,
+        candidate.compatibility.database.to as never,
+      ];
+      fleet.desired = await named(later, AFTER_CHART);
+      c.flux.refuses = false;
+      const source = c.api.object("OCIRepository", SYSTEM, "openbot");
+      if (source) source.spec.ref.digest = AFTER_CHART;
+      c.fluxLooksAgain();
+      const { checksIn } = agentOn(c);
+      for (let i = 0; i < 3; i++) await checksIn();
+      const { state, journal } = kept(c.api);
+      expect(state.accepted.version).toBe("v1.2.2");
+      expect(state.previous.version).toBe("v1.2.0");
+      expect(journal).toMatchObject({
+        phase: "accepted",
+        fromVersion: "v1.2.0",
+        toVersion: "v1.2.2",
+        backupReference: "none",
+      });
+      expect(journal.operation).not.toBe(stopped.operation);
+      expect(journal.error).toBeUndefined();
+      // What stopped is still told, and named.
+      expect(status()?.journal).toContain(
+        "The upgrade to v1.2.1 had stopped: ",
+      );
+      expect(status()?.journal).toContain("execution error");
+    },
+    TEST_TIMEOUT_MS,
+  );
 
   type Cluster = Awaited<ReturnType<typeof finishedByFlux>>;
   const server = (c: Cluster) => {
@@ -768,4 +852,253 @@ describe("an upgrade that stopped and then finished without the agent", () => {
     },
     TEST_TIMEOUT_MS,
   );
+
+  /**
+   * v1.2.1 applied, its servers up only after Flux gave up on them (slow, or refusing to start until the
+   * agent's own release was upgraded): every server runs it and is healthy, and Flux says it failed and
+   * tries no more, however often it looks.
+   */
+  async function fluxGaveUp() {
+    const candidate = next(false);
+    const c = await cluster(candidate);
+    fleet.desired = await named(candidate, TO_CHART);
+    c.flux.givesUp = true;
+    await agentOn(c).checksIn();
+    expect(kept(c.api).journal.phase).toBe("recovery-required");
+    c.flux.givesUp = false;
+    c.fluxLooksAgain();
+    expect(c.flux.attempts).toBe(1);
+    expect(
+      c.api
+        .object("HelmRelease", SYSTEM, "openbot")
+        ?.status.conditions.map(
+          (condition: { reason: string }) => condition.reason,
+        ),
+    ).toEqual(["UpgradeFailed", "RetriesExceeded"]);
+    return c;
+  }
+  const BY_HAND =
+    "flux reconcile helmrelease openbot -n openbot-system --reset";
+
+  for (const cleared of [false, true])
+    test(
+      `asks Flux once to run a release it gave up on, records it once Flux says Ready, and the next upgrade goes through${cleared ? ", where a person had removed journal.json" : ""}`,
+      async () => {
+        const c = await fluxGaveUp();
+        if (cleared)
+          delete c.api.object("ConfigMap", SYSTEM, "openbot-agent-state")?.data[
+            "journal.json"
+          ];
+        const pods = serverPods(c.api);
+        const generation = server(c).metadata.generation;
+        const { checksIn } = agentOn(c);
+        const written: string[] = [];
+        c.api.intercept = (request) => {
+          if (!["get", "list", "watch"].includes(request.verb))
+            written.push(`${request.kind}/${request.name}`);
+          return undefined;
+        };
+        await checksIn();
+        expect(c.flux.resets).toHaveLength(1);
+        // Asked, and nothing recorded on the strength of it: Flux Ready and two check-ins come first.
+        expect(kept(c.api).state.accepted.version).toBe("v1.2.0");
+        await checksIn();
+        expect(kept(c.api).state.accepted.version).toBe("v1.2.0");
+        await checksIn();
+        expect(kept(c.api).state.accepted.version).toBe("v1.2.1");
+        expect(kept(c.api).state.previous.version).toBe("v1.2.0");
+        await checksIn();
+        expect(status()?.state).toBe("idle");
+        // One request, one more Helm upgrade, no server touched, and nothing else written.
+        expect(c.flux.resets).toHaveLength(1);
+        expect(c.flux.attempts).toBe(2);
+        expect(serverPods(c.api)).toEqual(pods);
+        expect(server(c).metadata.generation).toBe(generation);
+        expect([...new Set(written)].sort()).toEqual([
+          "ConfigMap/openbot-agent-state",
+          "HelmRelease/openbot",
+        ]);
+
+        fleet.desired = await named(afterNext(), AFTER_CHART);
+        await checksIn();
+        expect(kept(c.api).state.accepted.version).toBe("v1.2.2");
+        expect(kept(c.api).state.previous.version).toBe("v1.2.1");
+      },
+      TEST_TIMEOUT_MS,
+    );
+
+  for (const cleared of [false, true])
+    test(
+      `asks Flux no second time when the one try fails too, across restarts of the agent${cleared ? " and with journal.json removed" : ""}, and says what to do`,
+      async () => {
+        const c = await fluxGaveUp();
+        c.flux.givesUp = true;
+        for (let i = 0; i < 4; i++) {
+          // A new agent each time.
+          await agentOn(c).checksIn();
+          if (cleared)
+            delete c.api.object("ConfigMap", SYSTEM, "openbot-agent-state")
+              ?.data["journal.json"];
+        }
+        expect(c.flux.resets).toHaveLength(1);
+        expect(c.flux.attempts).toBe(2);
+        expect(kept(c.api).state.accepted.version).toBe("v1.2.0");
+        // A check-in reports what the one before it found.
+        const { checksIn } = agentOn(c);
+        await checksIn();
+        await checksIn();
+        const said = JSON.stringify(status());
+        if (!cleared) {
+          expect(status()?.state).toBe("recovery-required");
+          expect(said).toContain("It won't ask again");
+          expect(said).toContain("context deadline exceeded");
+        }
+        expect(c.flux.resets).toHaveLength(1);
+        expect(said).toContain(BY_HAND);
+      },
+      TEST_TIMEOUT_MS,
+    );
+
+  test(
+    "an agent stopped between writing the request down and sending it sends that one, and no other",
+    async () => {
+      const c = await fluxGaveUp();
+      c.api.intercept = (request) =>
+        request.kind === "HelmRelease" && request.verb === "patch"
+          ? Response.json(
+              {
+                kind: "Status",
+                apiVersion: "v1",
+                status: "Failure",
+                message: "etcdserver: request timed out",
+                reason: "InternalError",
+                code: 500,
+              },
+              { status: 500 },
+            )
+          : undefined;
+      await agentOn(c).checksIn();
+      expect(c.flux.resets).toEqual([]);
+      const { token } = kept(c.api).journal.fluxReset;
+      c.api.intercept = undefined;
+      const { checksIn } = agentOn(c);
+      for (let i = 0; i < 4; i++) await checksIn();
+      expect(c.flux.resets).toEqual([token]);
+      expect(kept(c.api).state.accepted.version).toBe("v1.2.1");
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  /** A window three days from now. */
+  const closed = () => ({
+    weekday: (new Date().getUTCDay() + 3) % 7,
+    startUtc: "00:00",
+    hours: 4,
+  });
+  const NOT_ASKED: {
+    what: string;
+    make?: (c: Cluster) => unknown;
+    window?: () => AgentConfig["window"];
+    says?: string;
+  }[] = [
+    { what: "a paused agent", make: (c) => changeState(c, { paused: true }) },
+    {
+      what: "a pause in the signed desired state",
+      make: () => {
+        fleet.paused = true;
+      },
+    },
+    {
+      what: "a HelmRelease a person suspended",
+      make: (c) => {
+        const release = c.api.object("HelmRelease", SYSTEM, "openbot");
+        if (release) release.spec.suspend = true;
+      },
+    },
+    {
+      what: "a release rolled back from",
+      make: (c) => changeState(c, { rolledBackFrom: "v1.2.1" }),
+    },
+    {
+      what: "outside the maintenance window",
+      window: closed,
+      says: "when the maintenance window opens",
+    },
+    {
+      what: "a value changed since the attempt",
+      make: (c) => {
+        const pins = c.api.object("ConfigMap", SYSTEM, "openbot-agent-pins");
+        const values = JSON.parse(pins?.data["values.yaml"]);
+        if (pins)
+          pins.data["values.yaml"] = JSON.stringify({
+            ...values,
+            replicaCount: 7,
+          });
+      },
+      says: "the values Flux reads aren't the ones the agent gave it",
+    },
+    {
+      what: "a failure with other values than the ones last attempted",
+      make: (c) => {
+        const release = c.api.object("HelmRelease", SYSTEM, "openbot");
+        if (release)
+          release.status.history[0].configDigest = `sha256:${"c".repeat(64)}`;
+      },
+      says: BY_HAND,
+    },
+    {
+      what: "a failure of another release",
+      make: (c) => {
+        const release = c.api.object("HelmRelease", SYSTEM, "openbot");
+        if (release)
+          release.status.history[0].ociDigest = `sha256:${"d".repeat(64)}`;
+      },
+      says: BY_HAND,
+    },
+    {
+      what: "an upgrade the journal isn't about",
+      make: (c) => {
+        const data = c.api.object(
+          "ConfigMap",
+          SYSTEM,
+          "openbot-agent-state",
+        )?.data;
+        data["journal.json"] = JSON.stringify({
+          ...JSON.parse(data["journal.json"]),
+          toVersion: "v1.1.9",
+        });
+      },
+      says: "the upgrade that stopped was another one",
+    },
+    {
+      what: "a server that isn't healthy",
+      make: (c) => {
+        server(c).status.availableReplicas = REPLICAS - 1;
+      },
+      says: "the server's rollout isn't finished",
+    },
+    {
+      what: "a release a newer signed one has replaced",
+      make: async () => {
+        fleet.desired = await named(afterNext(), AFTER_CHART);
+      },
+      says: "Flux isn't on v1.2.2",
+    },
+  ];
+  for (const { what, make, window, says } of NOT_ASKED)
+    test(
+      `asks Flux nothing: ${what}`,
+      async () => {
+        const c = await fluxGaveUp();
+        await make?.(c);
+        const { checksIn } = agentOn(c, window?.());
+        for (let i = 0; i < 4; i++) await checksIn();
+        expect(c.flux.resets).toEqual([]);
+        expect(c.flux.attempts).toBe(1);
+        expect(kept(c.api).state.accepted.version).toBe("v1.2.0");
+        expect(status()?.state).toBe("recovery-required");
+        if (says) expect(status()?.journal).toContain(says);
+      },
+      TEST_TIMEOUT_MS,
+    );
 });

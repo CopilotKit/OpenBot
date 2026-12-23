@@ -62,9 +62,11 @@ import {
   ChartRefused,
   Flux,
   type FluxView,
+  gaveUpOn,
   pinnedOf,
   ready,
   SIGNATURE_CHECK_SECONDS,
+  stalled,
 } from "./flux";
 import { operationId, runJob } from "./jobs";
 import {
@@ -86,6 +88,7 @@ import {
 import {
   type AcceptedRelease,
   type AgentState,
+  type AskedJournal,
   type CommandLedger,
   HANDLED_COMMANDS_MAX,
   journalBlocks,
@@ -742,7 +745,11 @@ export class ManagementAgent {
     }
     const found = await this.runs(from, release, manifest, flux);
     if (found.against) {
-      const why = `${release.version} is not recorded as accepted: ${found.against}`;
+      const why =
+        this.askedAndFailed(release, journal, flux) ??
+        (found.fluxGaveUp
+          ? await this.askFluxOnce(from, release, manifest, journal, flux)
+          : `${release.version} is not recorded as accepted: ${found.against}`);
       this.notTaken = why;
       // Not what runs, and nothing stopped: an upgrade like any other.
       if (!found.running && !stopped) return false;
@@ -756,11 +763,20 @@ export class ManagementAgent {
       this.notTaken = why;
       return true;
     }
-    const note = `${release.version} was already running and healthy, so the agent recorded it as accepted without upgrading anything${journal?.error && stopped ? `. The upgrade had stopped: ${journal.error}` : ""}`;
-    const { error: _stoppedOn, ...rest } =
-      journal && stopped
-        ? journal
-        : this.newJournal(from.version, release.version);
+    // The stopped upgrade's own journal goes on only when it was to this release: a person can have
+    // moved Flux on to another one since, and that one's record must not name this one.
+    const own =
+      journal &&
+      stopped &&
+      journal.fromVersion === from.version &&
+      journal.toVersion === release.version;
+    const stoppedOn = stopped
+      ? `. The upgrade${own ? "" : ` to ${journal?.toVersion}`} had stopped: ${journal?.error ?? "no reason was kept"}`
+      : "";
+    const note = `${release.version} was already running and healthy, so the agent recorded it as accepted without upgrading anything${stoppedOn}`;
+    const { error: _stoppedOn, ...rest } = own
+      ? journal
+      : this.newJournal(from.version, release.version);
     // The journal first: stopped between the two, the next check-ins find the same and finish it.
     await this.store.saveJournal({
       ...rest,
@@ -779,15 +795,119 @@ export class ManagementAgent {
   }
 
   /**
+   * EVERY SERVER RUNS THE RELEASE AND IS HEALTHY, AND FLUX HAS GIVEN UP ON IT: the servers came up
+   * after Flux stopped waiting. Flux then never tries again by itself, and Helm's last steps may not
+   * have run, so the release is not accepted as it is. Flux is asked, once, to run the same upgrade
+   * again. That is the only thing the agent changes, and `takeUp` still wants Flux to say Ready, and
+   * two healthy check-ins, before it records anything.
+   *
+   * Once per release: the journal keeps the request's token before it is sent, and one that can't be
+   * kept isn't sent. An agent that stopped between the two sends that same token, which Flux acts on
+   * once however often it is sent. Only inside the
+   * maintenance window, and only for the failure of the upgrade the journal is about (or, where a
+   * person removed the journal, of the upgrade from the accepted release). Never while paused,
+   * suspended or rolled back: `reconcile` stops before this.
+   *
+   * Returns what the status says.
+   */
+  private async askFluxOnce(
+    from: AcceptedRelease,
+    release: AcceptedRelease,
+    manifest: ReleaseManifest,
+    journal: PromotionJournal | null,
+    { helmRelease }: FluxView,
+  ) {
+    const running = `every server runs ${release.version} and is healthy, but Flux gave up on it before they were`;
+    const waiting = `${running}. The agent asked Flux once to run it again and is waiting for its answer`;
+    const byHand = this.resetByHand();
+    const said = helmRelease ? ready(helmRelease)?.message : undefined;
+    const asked = (journal as AskedJournal | null)?.fluxReset;
+    const earlier = asked?.digest === release.digest ? asked.token : undefined;
+    const sent =
+      helmRelease?.metadata.annotations?.["reconcile.fluxcd.io/resetAt"];
+    if (earlier && sent && Date.parse(sent) >= Date.parse(earlier))
+      return waiting;
+    if (!helmRelease || !gaveUpOn(helmRelease, release.digest))
+      return `${running}. Flux tried this release more than once, or with other values, so the agent doesn't ask it again. Look at what Flux says, then run: ${byHand}`;
+    if (
+      journalBlocks(journal) &&
+      (journal?.fromVersion !== from.version ||
+        journal.toVersion !== release.version)
+    )
+      return `${running}, and the upgrade that stopped was another one`;
+    try {
+      if (
+        !(await this.flux.pinned(
+          this.pinsFor(manifest) as unknown as Record<string, unknown>,
+        ))
+      )
+        return `${running}, and the values Flux reads aren't the ones the agent gave it for this release`;
+      if (!this.insideWindow())
+        return `${running}. The agent asks Flux once to run it again when the maintenance window opens`;
+      const token = earlier ?? new Date().toISOString();
+      const noted: AskedJournal = {
+        ...(journal && journalBlocks(journal)
+          ? journal
+          : {
+              ...this.newJournal(from.version, release.version),
+              phase: "recovery-required",
+              databaseMayHaveChanged: true,
+              error: `Flux could not apply the release: ${said ?? "it gave no reason"}`,
+            }),
+        fluxReset: { digest: release.digest, token },
+      };
+      await this.store.saveJournal(noted);
+      this.log("asking Flux once to run a release it gave up on again", {
+        release: release.version,
+        token,
+      });
+      await this.flux.resetRelease(token);
+      return waiting;
+    } catch (error) {
+      return `${running}, and the agent couldn't ask Flux to run it again: ${error instanceof Error ? error.message : error}. Run: ${byHand}`;
+    }
+  }
+
+  /** The one request `askFluxOnce` made for `release` was answered, and Flux gave up again: what the
+   * status says then, with what a person does. Null otherwise. */
+  private askedAndFailed(
+    release: AcceptedRelease,
+    journal: PromotionJournal | null,
+    { helmRelease }: FluxView,
+  ) {
+    const asked = (journal as AskedJournal | null)?.fluxReset;
+    const handled = helmRelease?.status?.lastHandledResetAt;
+    if (
+      asked?.digest !== release.digest ||
+      !helmRelease ||
+      // A person's own reset, later than the agent's, is an answer too.
+      handled === undefined ||
+      Date.parse(handled) < Date.parse(asked.token) ||
+      !stalled(helmRelease)
+    )
+      return null;
+    return `the agent asked Flux once to run ${release.version} again, and that failed too. It won't ask again. Fix what Flux names, then run: ${this.resetByHand()}. Flux says: ${ready(helmRelease)?.message ?? "no reason"}`;
+  }
+
+  private resetByHand() {
+    return `flux reconcile helmrelease ${this.config.product.helmRelease} -n ${this.config.agentNamespace} --reset`;
+  }
+
+  /**
    * What speaks against `release` being what runs, whole and healthy, or null; and whether its image
-   * is what the server runs at all. Whatever can't be read speaks against it.
+   * is what the server runs at all. Whatever can't be read speaks against it. `fluxGaveUp`: nothing
+   * does but Flux, whose attempt at this very chart failed.
    */
   private async runs(
     from: AcceptedRelease,
     release: AcceptedRelease,
     manifest: ReleaseManifest,
     { helmRelease }: FluxView,
-  ): Promise<{ running: boolean; against: string | null }> {
+  ): Promise<{
+    running: boolean;
+    against: string | null;
+    fluxGaveUp?: boolean;
+  }> {
     let running = false;
     const no = (against: string) => ({ running, against });
     try {
@@ -803,23 +923,24 @@ export class ManagementAgent {
       );
       if (!plan.allowed) return no(plan.reasons.join("; "));
       const condition = helmRelease ? ready(helmRelease) : undefined;
-      if (
-        !helmRelease ||
-        helmRelease.spec.suspend === true ||
-        helmRelease.status?.observedGeneration !==
-          helmRelease.metadata.generation ||
-        helmRelease.status?.lastAttemptedRevisionDigest !== release.digest ||
-        condition?.status !== "True"
-      )
-        return no(
-          `Flux doesn't say it is Ready (${condition?.reason ?? "no Ready condition"}: ${condition?.message ?? ""})`,
-        );
+      const onIt =
+        helmRelease !== null &&
+        helmRelease.spec.suspend !== true &&
+        helmRelease.status?.observedGeneration ===
+          helmRelease.metadata.generation &&
+        helmRelease.status?.lastAttemptedRevisionDigest === release.digest;
+      const notReady = `Flux doesn't say it is Ready (${condition?.reason ?? "no Ready condition"}: ${condition?.message ?? ""})`;
+      const gaveUp =
+        onIt && condition?.status === "False" && stalled(helmRelease);
+      if (!onIt || (condition?.status !== "True" && !gaveUp))
+        return no(notReady);
       if (!(await this.cluster.serverRolledOut(target)))
         return no("the server's rollout isn't finished");
       const identity = await readIdentity(this.config, this.cluster);
       if (!identity) return no("no server says which release it is");
       if (!identityMatches(identity, manifest))
         return no(`the server says it is ${identity.version ?? "unknown"}`);
+      if (gaveUp) return { ...no(notReady), fluxGaveUp: true };
       return { running, against: null };
     } catch (error) {
       return no(error instanceof Error ? error.message : String(error));
