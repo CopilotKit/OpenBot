@@ -1,13 +1,26 @@
 import { describe, expect } from "bun:test";
+import { readFileSync } from "node:fs";
 import { setDefaultTimeout, test } from "../../tests/support/browser-test";
 import {
   asked,
   browser,
+  buildWindow,
   open,
   type Page,
   settled,
   withSetupWindow,
 } from "./setupLayout.browser.harness";
+
+/**
+ * What the shell reads back at a relaunch after a finished move (`already_configured`), as the
+ * real Rust path writes and reads it (`scv1_relaunch_tests.rs`, which keeps this file current).
+ */
+const relaunchAfterMove: unknown = JSON.parse(
+  readFileSync(
+    new URL("./scv1MovedRelaunch.fixture.json", import.meta.url),
+    "utf8",
+  ),
+);
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);
@@ -254,6 +267,82 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
       }
     });
   }
+
+  /*
+   * The move finished (journal: removed), and Desktop is launched again. Seen on Windows and on the
+   * Mac: setup ran again from its first screen, and its AI step was empty, though the key the move
+   * carried was still kept. Like Regular, the relaunch starts again by itself on that connection.
+   */
+  test("a relaunch after the move finished starts on the carried AI connection, with no setup", async () => {
+    const served = await buildWindow({ VITE_OPENBOT_NATIVE: "true" });
+    const page = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+    });
+    try {
+      await page.addInitScript(`
+        globalThis.__headings = [];
+        new MutationObserver(() => {
+          for (const heading of document.querySelectorAll("h1, h2")) {
+            const said = heading.textContent ?? "";
+            if (!globalThis.__headings.includes(said))
+              globalThis.__headings.push(said);
+          }
+        }).observe(document, { childList: true, subtree: true, characterData: true });
+        let control;
+        Object.defineProperty(globalThis, "__workbench", {
+          configurable: true,
+          get: () => control,
+          set: (next) => {
+            control = next;
+            next.setAnswer("scv1_move_pending", { mode: "value", value: null });
+            next.setAnswer("already_running", { mode: "value", value: false });
+            next.setAnswer("already_configured", {
+              mode: "value",
+              value: ${JSON.stringify(relaunchAfterMove)},
+            });
+            next.setAnswer("start_stack", { mode: "never" });
+          },
+        });
+      `);
+      await open(page, "", served);
+      const seen = () =>
+        page.evaluate(() => ({
+          headings: (globalThis as { __headings?: string[] }).__headings,
+          buttons: [...document.querySelectorAll("button")].map(
+            (button) => button.textContent,
+          ),
+          starts: globalThis.__workbench
+            ?.calls()
+            .filter(({ command }) => command === "start_stack")
+            .map(({ args }) => (args as { model?: unknown })?.model),
+        }));
+      await page
+        .getByText("Starting the local services…", { exact: true })
+        .waitFor({ timeout: 6_000 })
+        .catch(async (error) => {
+          throw new Error(
+            `The relaunch after the move did not start by itself: ${JSON.stringify(await seen())}`,
+            { cause: error },
+          );
+        });
+      await settled(page);
+      const shown = await seen();
+      console.log(`relaunch after the move: ${JSON.stringify(shown)}`);
+      expect(shown.headings).not.toContain("Set up OpenBot");
+      expect(shown.buttons).not.toContain("Install");
+      expect(shown.starts).toEqual([
+        expect.objectContaining({
+          provider: "openai-compatible",
+          login: "endpoint",
+          baseUrl: "http://127.0.0.1:4010/v1",
+          model: "gpt-4o",
+          saved: true,
+        }),
+      ]);
+    } finally {
+      await page.close();
+    }
+  });
 
   test("a failure after everything moved offers only Retry", async () => {
     const page = await browser.newPage({
