@@ -463,6 +463,29 @@ impl Steps<'_> {
         command.args(["--no-env-file", script]);
         command
     }
+
+    /// A bundled script that runs psql as the owner from `PSQL_DATABASE_URL`.
+    fn owner_script(&self, script: &str) -> Command {
+        let mut command = self.bun(script);
+        command.env("PSQL_DATABASE_URL", self.owner);
+        command
+    }
+
+    /// `check-applied-migrations`: every applied committed migration still matches its file.
+    fn check_applied_migrations(&self) -> Command {
+        let mut command = self.owner_script("./check-applied-migrations.mjs");
+        command.arg("migrations/committed");
+        command
+    }
+
+    /// `provision-runtime-login`: the runtime role and its unprivileged login.
+    fn provision_runtime_login(&self, runtime: &str) -> Command {
+        let mut command = self.owner_script("./provision-runtime-login.js");
+        command
+            .env("RUNTIME_DATABASE_URL", runtime)
+            .env("RUNTIME_ROLE", super::PLATFORM_ROLE);
+        command
+    }
 }
 
 /// `migrate.sh` step by step, then the runtime login and `bootstrap-self-hosted.sh`'s SQL.
@@ -528,10 +551,7 @@ pub(super) fn prepare_database(
 
     // Step 0: every applied committed migration still matches its file.
     run(
-        steps
-            .bun("./check-applied-migrations.mjs")
-            .arg("migrations/committed")
-            .env("PSQL_DATABASE_URL", owner),
+        &mut steps.check_applied_migrations(),
         "Check applied backend migrations",
     )?;
 
@@ -666,10 +686,7 @@ pub(super) fn prepare_database(
 
     // Step 1b: the same check after migrating.
     run(
-        steps
-            .bun("./check-applied-migrations.mjs")
-            .arg("migrations/committed")
-            .env("PSQL_DATABASE_URL", owner),
+        &mut steps.check_applied_migrations(),
         "Check applied backend migrations",
     )?;
 
@@ -740,11 +757,7 @@ pub(super) fn prepare_database(
         "Migrate the Learning queue",
     )?;
     run(
-        steps
-            .bun("./provision-runtime-login.js")
-            .env("PSQL_DATABASE_URL", owner)
-            .env("RUNTIME_DATABASE_URL", runtime)
-            .env("RUNTIME_ROLE", super::PLATFORM_ROLE),
+        &mut steps.provision_runtime_login(runtime),
         "Provision an unprivileged backend database login",
     )?;
     bootstrap_self_hosted(&steps, &migrations, scratch, key, org, config_b64)
@@ -1003,5 +1016,68 @@ mod credential_tests {
             !text.contains(&password),
             "PostgreSQL's log holds the OpenBot login's password"
         );
+    }
+
+    /**
+    Start's bundled migration scripts (the applied-migration check and the runtime login) run psql
+    as the owner. They log in with the owner's password, and no command line holds it, as with
+    Desktop's own psql calls.
+
+    `OPENBOT_TEST_POSTGRES_BIN` also holds `bun.exe`, as the bundle's `intelligence/bin` does.
+    `OPENBOT_TEST_MIGRATIONS`: the staged `app-db-migrations` folder with its dependencies.
+    */
+    #[test]
+    #[ignore = "needs PostgreSQL, bun and the migration scripts: OPENBOT_TEST_POSTGRES_BIN, OPENBOT_TEST_MIGRATIONS"]
+    fn the_migration_scripts_log_in_with_the_owner_password_outside_the_command_line() {
+        let (bin, root) = cluster();
+        let migrations = PathBuf::from(std::env::var("OPENBOT_TEST_MIGRATIONS").unwrap());
+        let psql = bin.join("psql.exe");
+        let mut postgres =
+            Postgres::start_program(&bin.join("postgres.exe"), &root, &psql).unwrap();
+        postgres
+            .admin_query(
+                &psql,
+                "postgres",
+                &format!(
+                    "CREATE SCHEMA cpki AUTHORIZATION {owner}; CREATE SCHEMA learning_queue AUTHORIZATION {owner};",
+                    owner = postgres.user
+                ),
+            )
+            .unwrap();
+        let owner = postgres.url(&postgres.user, "", "postgres").unwrap();
+        let runtime = postgres
+            .url(
+                "openbot_runtime_check",
+                &super::super::random_hex(),
+                "postgres",
+            )
+            .unwrap();
+        let (owner_url, owner_password) = super::super::without_password(&owner).unwrap();
+        let scratch = root.join("scratch");
+        create_private(&scratch, false).unwrap();
+        let steps = Steps {
+            migrations: &migrations,
+            scratch: &scratch,
+            root: &root,
+            path: search_path(&bin).unwrap(),
+            owner: owner.as_str(),
+            owner_url,
+            owner_password,
+            psql: psql.clone(),
+            bun: bin.join("bun.exe"),
+        };
+        let checked = run(
+            &mut steps.check_applied_migrations(),
+            "Check applied backend migrations",
+        );
+        let provisioned = run(
+            &mut steps.provision_runtime_login(runtime.as_str()),
+            "Provision an unprivileged backend database login",
+        );
+        postgres.stop().unwrap();
+        drop(postgres);
+        let _ = fs::remove_dir_all(&root);
+        checked.unwrap();
+        provisioned.unwrap();
     }
 }
