@@ -26,8 +26,8 @@ name: Native part publish
 # (check-republish-source.rb), and an object published below its own channel's live floor is
 # refused.
 #
-# Started by hand only. Without "publish" a run only builds and signs, and keeps the layout as a
-# workflow artifact, so it can be checked first.
+# Started by hand only. Without "publish" a run is a dry run: it builds, signs and makes every check,
+# then removes the signed layout. It keeps no signed descriptor as an artifact.
 #
 # Publish order, so Desktop never reads a descriptor (or a feed) whose download is not served yet: the
 # immutable object, then the immutable descriptors/<sequence>.json, check the distribution serves both
@@ -128,7 +128,7 @@ on:
         type: string
         required: false
       publish:
-        description: Upload to downloads.copilotkit.ai. Off builds and signs, and keeps the layout as an artifact only.
+        description: Upload to downloads.copilotkit.ai. Off is a dry run - every check, and no signed layout is kept.
         type: boolean
         default: false
         required: false
@@ -1081,7 +1081,14 @@ jobs:
             --signing-key-env OPENBOT_NATIVE_PARTS_SIGNING_KEY --expect-public-key "$PUBLIC_KEY" \
             --output "$RUNNER_TEMP/layout"
           rm -rf "$RUNNER_TEMP/guest.qcow2" "$RUNNER_TEMP/republish-object" "$RUNNER_TEMP/runtime-out"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      # A dry run keeps no signed descriptor: its checks ran above, and only a published part is kept.
+      - name: Remove a dry run's signed layout
+        if: ${{ !inputs.publish }}
+        run: |
+          rm -rf "$RUNNER_TEMP/layout"
+          echo "Dry run: every check passed; the signed layout was removed, not kept"
+      - if: inputs.publish
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-${{ inputs.part }}-${{ inputs.host_target }}-${{ inputs.channel }}-${{ inputs.sequence }}
           path: ${{ runner.temp }}/layout
