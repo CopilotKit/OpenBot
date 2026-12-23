@@ -48,6 +48,33 @@ describe("release manifest v1", () => {
     if (valid) expect(parseReleaseManifest(input).schemaVersion).toBe(1);
     else expect(() => parseReleaseManifest(input)).toThrow();
   });
+  test("reads what the bundle's Intelligence database becomes, when the release says", () => {
+    const m = fixture();
+    expect(m.compatibility.intelligenceDatabase).toBeUndefined();
+    const said = parseReleaseManifest({
+      ...m,
+      compatibility: {
+        ...m.compatibility,
+        intelligenceDatabase: { to: "20261201_learning_runs" },
+      },
+    });
+    expect(said.compatibility.intelligenceDatabase).toEqual({
+      to: "20261201_learning_runs",
+    });
+    for (const intelligenceDatabase of [
+      {},
+      { to: "" },
+      { to: 18 },
+      { to: "x", from: [] },
+      "x",
+    ])
+      expect(() =>
+        parseReleaseManifest({
+          ...m,
+          compatibility: { ...m.compatibility, intelligenceDatabase },
+        }),
+      ).toThrow("compatibility.intelligenceDatabase");
+  });
   test("accepts an exact source and digest-pinned fork release", () => {
     expect(fixture().distribution.repository).toBe("acme/openbot");
     expect(planUpgrade(installed(), fixture(), policy).allowed).toBe(true);
