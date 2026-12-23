@@ -192,7 +192,7 @@ card show as they happen, with no reload, for any Bot.
 | Answer | What it does |
 | --- | --- |
 | **Allow once** | The Bot does it this time. The next one asks again. |
-| **Allow for this conversation** | The Bot does it now, and does the same action again in this conversation without asking: the same Bot, the same tool, the same place and the same account. It doesn't reach another conversation, another Bot or another tool. It ends when you turn it off (the line above the message box says what is allowed, with **Turn off**) or delete the conversation. |
+| **Allow for this conversation** | The Bot does it now, and does the same action again in this conversation without asking: the same Bot, the same tool, the same place and the same account. It covers the subagents the Bot starts for this conversation too, whichever of them asked. It doesn't reach another conversation, another Bot or another tool. It ends when you turn it off (the line above the message box says what is allowed, with **Turn off**) or delete the conversation. |
 | **Always allow for this Bot** | The Bot does it now, and does the same action again in any conversation from now on without asking: the same Bot, the same tool (in your own browser, the same site) and the same account. Another Bot still asks. It is saved as one of your rules in Settings → Approvals, which names the Bot, and you can remove it there. The answered card says **Always allowed for** and the Bot's name. |
 | **Deny** | The Bot doesn't do it, and is told you said no. |
 
@@ -207,6 +207,9 @@ it's because you can't give it on that card:
   action;
 - **Allow once** in a shared conversation you can read but not post in: you can stop the action
   there, not allow it.
+
+A routine's or a check-in's subagents, and a Bot somebody else owns that yours hands work to, don't
+share the conversation's answers: they still ask.
 
 In a shared conversation only the person who asked the Bot gets the card; everyone else sees which
 Bot is waiting on whom, with nothing to press.
