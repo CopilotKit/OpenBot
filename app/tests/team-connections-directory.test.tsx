@@ -347,7 +347,7 @@ async function search(
   term: string,
 ): Promise<HTMLElement> {
   const box = await drawn.view.findByRole("searchbox", {
-    name: "Search apps",
+    name: "Search connectors",
   });
   await drawn.user.type(box, term);
   return box;
@@ -392,7 +392,7 @@ describe("Browse apps on the team edition's Connections", () => {
       expect(view.queryByTestId("directory-notion")).toBeNull(),
     );
     await user.type(
-      view.getByRole("searchbox", { name: "Search apps" }),
+      view.getByRole("searchbox", { name: "Search connectors" }),
       "notion",
     );
     await view.findByTestId("directory-notion");
@@ -405,10 +405,10 @@ describe("Browse apps on the team edition's Connections", () => {
   test("is there for an admin, and opens Browse apps under Connections, where one Connect adds and connects", async () => {
     const drawn = draw("admin");
     const browse = await drawn.view.findByTestId("account-browse");
-    expect(browse.textContent).toContain("Browse apps");
+    expect(browse.textContent).toContain("Browse connectors");
     expect(browse.getAttribute("href")).toBe("/connections/browse/composio");
     await drawn.user.click(browse);
-    await drawn.view.findByRole("heading", { name: "Plugins" });
+    await drawn.view.findByRole("heading", { name: "Connectors", level: 1 });
     expect(drawn.history.location.pathname).toBe(
       "/connections/browse/composio",
     );
@@ -425,9 +425,9 @@ describe("Browse apps on the team edition's Connections", () => {
   test("apps locked down: is there for a member, says they ask an admin, and Request asks with no Bot", async () => {
     const drawn = draw("member");
     const browse = await drawn.view.findByTestId("account-browse");
-    expect(browse.textContent).toContain("Browse apps");
+    expect(browse.textContent).toContain("Browse connectors");
     await drawn.user.click(browse);
-    await drawn.view.findByRole("heading", { name: "Plugins" });
+    await drawn.view.findByRole("heading", { name: "Connectors", level: 1 });
     const row = await drawn.view.findByTestId("directory-slack");
     await drawn.user.click(
       within(row).getByRole("button", { name: "Request Slack" }),
@@ -570,7 +570,7 @@ describe("apps open, a member adds and connects in one press", () => {
     const browse = await drawn.view.findByTestId("account-browse");
     await waitFor(() => expect(browse.textContent).not.toContain("admin"));
     await drawn.user.click(browse);
-    await drawn.view.findByRole("heading", { name: "Plugins" });
+    await drawn.view.findByRole("heading", { name: "Connectors", level: 1 });
     expect(drawn.view.container.textContent).not.toContain("ask an admin");
     const row = await drawn.view.findByTestId("directory-slack");
     await drawn.user.click(
@@ -598,13 +598,13 @@ describe("apps open, a member adds and connects in one press", () => {
     lockedDown = false;
     const open = draw("member");
     await open.user.click(
-      await open.view.findByRole("button", { name: "Add app" }),
+      await open.view.findByRole("button", { name: "Add connector" }),
     );
     const add = await open.view.findByRole("menuitem", {
-      name: "Add custom MCP",
+      name: "Add custom MCP connector",
     });
     expect(add.getAttribute("href")).toBe("/connections/new");
-    const browse = open.view.getByRole("tab", { name: "Browse apps" });
+    const browse = open.view.getByRole("tab", { name: "Browse connectors" });
     expect(browse.getAttribute("href")).toBe("/connections/browse/composio");
     cleanup();
 
@@ -612,16 +612,18 @@ describe("apps open, a member adds and connects in one press", () => {
     const locked = draw("member");
     await locked.view.findByTestId("account-browse");
     await settleReactWork();
-    expect(locked.view.queryByRole("button", { name: "Add app" })).toBeNull();
+    expect(
+      locked.view.queryByRole("button", { name: "Add connector" }),
+    ).toBeNull();
   });
 
   test("Browse apps offers Add custom MCP in the same Add menu", async () => {
     const drawn = draw("admin", "/connections/browse/composio");
     await drawn.user.click(
-      await drawn.view.findByRole("button", { name: "Add app" }),
+      await drawn.view.findByRole("button", { name: "Add connector" }),
     );
     const add = await drawn.view.findByRole("menuitem", {
-      name: "Add custom MCP",
+      name: "Add custom MCP connector",
     });
     expect(add.getAttribute("href")).toBe("/connections/new");
   });

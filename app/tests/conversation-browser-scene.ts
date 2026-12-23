@@ -93,9 +93,12 @@ export type ConversationServer = {
 export async function startConversationServer({
   answer: answered,
   fixture = "composer-long-paste.fixture.tsx",
+  also,
 }: {
   answer: string;
   fixture?: string;
+  /** What this test's server answers itself, asked first: undefined leaves it to the scene. */
+  also?: (request: Request) => Promise<Response | undefined>;
 }): Promise<ConversationServer> {
   let firstRunInCreate = false;
   let scene = freshScene();
@@ -186,6 +189,8 @@ export async function startConversationServer({
 
   /** What the server answers at the API's and the runtime's addresses. */
   async function answer(request: Request): Promise<Response | undefined> {
+    const own = await also?.(request.clone());
+    if (own) return own;
     const path = new URL(request.url).pathname;
     if (path === "/api/copilotkit/info")
       return json({

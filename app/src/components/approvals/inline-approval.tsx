@@ -243,7 +243,8 @@ export function InlineApproval({
                   handOff && choice === "deny"
                     ? "Don't do it"
                     : choiceWords(choice, site).label,
-                description: choiceWords(choice, site).description,
+                description: choiceWords(choice, site, request?.action)
+                  .description,
               }))}
               submitting={decision.isPending}
               title={heading}

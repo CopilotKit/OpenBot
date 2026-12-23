@@ -26,7 +26,7 @@ import { useOnePress } from "@/lib/one-press";
  * row's right-click menu in the list, and This conversation beside it) opens this dialog, the same
  * search of the person's Bots the composer's switcher has, and picking a Bot moves it at once, as
  * picking a project does in both. The Bot chosen gets the whole conversation as its own history
- * (updateConversation's botId), and answers from then on with its own instructions, apps and memory.
+ * (updateConversation's botId), and answers from then on with its own instructions, connectors and memory.
  * A Bot connected over AG-UI is moved to exactly as a built-in one is.
  *
  * Its routines go with it, as ChatGPT ties a scheduled task to its chat. The first Bot's proactive
@@ -85,9 +85,9 @@ export function MoveConversationDialog({
           <DialogTitle>Move conversation</DialogTitle>
           <DialogDescription>
             The Bot you choose gets everything said so far. It answers from now
-            on with its own instructions, apps and memory. Routines set in this
-            conversation go with it. {bot?.name ?? "The Bot it has now"} keeps
-            its own memory, proactive checks and goals.
+            on with its own instructions, connectors and memory. Routines set in
+            this conversation go with it. {bot?.name ?? "The Bot it has now"}{" "}
+            keeps its own memory, proactive checks and goals.
           </DialogDescription>
         </DialogHeader>
         {/* 4px less margin and 4px of padding: the body scrolls, and the search box's focus ring would be cut. */}

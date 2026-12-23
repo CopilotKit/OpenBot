@@ -281,8 +281,8 @@ test("an owner giving their Bot an app, and taking it back, reads as that", asyn
   ]);
   const lines = whats(view.container);
   expect(lines.map((line) => line.textContent)).toEqual([
-    "Give a Bot an app",
-    "Take an app from a Bot",
+    "Give a Bot a connector",
+    "Take a connector from a Bot",
   ]);
   expect(view.container.textContent).not.toContain("Share");
 });

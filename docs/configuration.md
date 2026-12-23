@@ -348,14 +348,14 @@ To rotate the secret, do one of these:
   `(OpenBot)` config for the app and replace the client secret. The shared account, its grants and
   every Bot that uses it stay as they are. Set the new value in the environment as well, so a config
   created later carries it.
-- **Turn the app off and on again.** Set the new values, restart, then on the app's page under Apps
+- **Turn the app off and on again.** Set the new values, restart, then on the connector's page under Connectors
   turn **Enable for this organization** off and back on. Turning it off deletes the config at Composio
   and ends the shared account and every Bot's grant on the app. Turning it on creates a new config
   with the new client. Then make the app shared, connect the team account and grant it to Bots again.
 
 An app on its own client connects only as one shared account. Because the credential is this
 deployment's client, a personal account would give anyone who can see the app its full access, so
-**Connect** refuses one and the screens don't offer it. Make the app shared on its page under Apps, and
+**Connect** refuses one and the screens don't offer it. Make the connector shared on its page under Connectors, and
 an administrator connects it there.
 
 ### How many database connections
@@ -1078,7 +1078,7 @@ expired, or whose admin has not granted OpenBot access to the system or to OpenB
 so in those words.
 Marking a server this way needs Microsoft sign-in configured. Adding the same server again without
 `entraScope` keeps the mark; send `"entraScope": null` to reach it on a token again. The server's
-page under Apps shows the mark and its scope.
+page under Connectors shows the mark and its scope.
 
 **Apps can call OpenBot with an Entra token.** An app that signed somebody in with Entra asks for a
 token to `MICROSOFT_OAUTH_API_SCOPE` and sends it as `Authorization: Bearer <token>` on any API or
@@ -1269,7 +1269,7 @@ It is on where `OPENBOT_EMBED_HOST_TOKEN_KEY` is set: OpenBot signs with that ke
 public half. Without the key, `hostToken` is refused with a `400` that names both
 `OPENBOT_EMBED_ISSUER` and `OPENBOT_EMBED_HOST_TOKEN_KEY`. A server that already has it can still be
 replaced: send `"hostToken": null`. An administrator sets it per server, in their own organization.
-In the app: on Admin → Apps → **Add custom MCP**, fill in **Token endpoint**; or, on the page of a
+In the app: on Admin → Connectors → **Add custom MCP connector**, fill in **Token endpoint**; or, on the page of a
 server already added by URL, open **Reach as the person asking** (or **How this is reached**, to
 change or stop it). Both appear only where `getDeployment` answers `hostTokenApps: true`. A server
 that has an access token of its own can't also be reached this way: `replaceApp` keeps its token

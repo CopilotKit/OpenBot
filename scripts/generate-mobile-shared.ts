@@ -42,6 +42,8 @@
  * - approval-outcomes.ts: shared/approval-outcomes.ts, word for word, so a step the person declined, or one
  *   skipped for nobody to approve, reads on the phone as it does in the web app. The phone kept its own copy of
  *   one sentence, which went stale the day the sentence changed.
+ * - approval-settings-words.ts: shared/approval-settings-words.ts, word for word, so Skip approvals means and still
+ *   asks about the same things on the phone as it does in the web app.
  * - feature-gates.ts: shared/feature-gates.ts, word for word, so a feature this OpenBot doesn't have set up
  *   reads on the phone as it does in the web app ("Slack isn't available on this OpenBot yet."), never sending
  *   anybody to an admin who can't turn it on. The phone kept its own sentence, which did.
@@ -77,6 +79,7 @@ export const COPIED = [
   "ai-provider-brands.ts",
   "approval-choices.ts",
   "approval-outcomes.ts",
+  "approval-settings-words.ts",
   "feature-gates.ts",
   "outside-steps.ts",
   "retry-wait.ts",

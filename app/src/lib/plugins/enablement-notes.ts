@@ -65,12 +65,12 @@ export function consentBreadth(
   if (actionCount <= 0) return null;
   if (permissionCount === 0) {
     return actionCount === 1
-      ? "This app has a single action, and approving it approves the app."
-      : `Approving any action in this app approves all ${actionCount} of them.`;
+      ? "This connector has a single action, and approving it approves the connector."
+      : `Approving any action in this connector approves all ${actionCount} of them.`;
   }
   const permissions = `${permissionCount} separate ${permissionCount === 1 ? "permission" : "permissions"}`;
   const actions = `${actionCount} ${actionCount === 1 ? "action" : "actions"}`;
-  const base = `This app uses ${permissions} across ${actions}.`;
+  const base = `This connector uses ${permissions} across ${actions}.`;
   const unscoped = actionCount - scopedActionCount;
   if (unscoped <= 0) return base;
   return unscoped === 1
@@ -171,8 +171,8 @@ export function consentCopy(
       alsoEnables: [],
       sentence:
         all === 1
-          ? `This app cannot separate permissions; approving this approves its single action. ${grants}`
-          : `This app cannot separate permissions; approving this approves all ${all}. ${grants}`,
+          ? `This connector cannot separate permissions; approving this approves its single action. ${grants}`
+          : `This connector cannot separate permissions; approving this approves all ${all}. ${grants}`,
     };
   }
   if (scopes.length === 0) {

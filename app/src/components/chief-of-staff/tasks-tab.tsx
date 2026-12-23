@@ -269,7 +269,7 @@ const ASK_WORDS: Record<string, string> = {
 /** What an entry being handled is on. Unknown values say nothing. */
 const WAITING_WORDS: Record<string, string> = {
   working: "Working on it",
-  app: "Waiting on an app",
+  app: "Waiting on a connector",
   bot: "Waiting on another Bot",
   approval: "Finishing the rest, approval set aside",
 };

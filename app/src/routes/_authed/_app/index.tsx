@@ -14,6 +14,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { AgentCard } from "@/components/agents/agent-card";
+import { useDraftSkipApprovals } from "@/components/approvals/skip-approvals";
 import {
   Composer,
   type ComposerDraft,
@@ -240,10 +241,28 @@ function RouteComponent() {
    * Bot's New conversation found the message already sent still in the box.
    */
   const draftKey = lockedBot ? `home-bot-${lockedBot.id}` : "home";
+  /**
+   * The Bot named in the box before sending, with `@` or by name in its words: null while it goes to
+   * the default Bot.
+   */
+  const [mentioned, setMentioned] = useState<string | null>(null);
+  /*
+   * The Bot the first message goes to when the box already says: locked to it, or named with `@`.
+   * The picker shows that Bot's default, which is what the first message runs on, and only the
+   * models it allows, where Bot Admin narrows it.
+   */
+  const addressed =
+    lockedBot ??
+    (mentioned ? agents?.find((agent) => agent.id === mentioned) : undefined);
+  /** The default Bot: who a message with no `@` goes to. */
+  const fallback = fallbackBot(agents);
+  // How the conversation will ask, picked before it exists and saved before its first message runs.
+  const goesTo = (addressed ?? fallback)?.id;
+  const skipApprovals = useDraftSkipApprovals(goesTo ? [goesTo] : []);
   // The box's message is kept in its draft until its conversation has it; a suggestion has no draft.
-  const typedStart = useStartChannel(draftKey);
+  const typedStart = useStartChannel(draftKey, skipApprovals.choice);
   const { pending } = typedStart;
-  const suggested = useStartChannel();
+  const suggested = useStartChannel(undefined, skipApprovals.choice);
   const router = useRouter();
   const navigate = useNavigate();
   // A start that failed behind its placeholder comes back here: its words in the box, its reason
@@ -301,8 +320,6 @@ function RouteComponent() {
   const { commands: skillCommands, botsFor } = useAnyBotSkillCommands(
     agents?.map((agent) => agent.id) ?? [],
   );
-  /** The default Bot: who a message with no `@` goes to. */
-  const fallback = fallbackBot(agents);
   /** The Bot the box's words speak to by name, which a send with no `@` goes to (`pickBotFor`). */
   const namedByWords = (text: string) => {
     const named = addressedByName(text, agents);
@@ -313,19 +330,6 @@ function RouteComponent() {
    * the catalogue's default, or on the Bot's own when the box already names one, and is saved with the conversation the Bot answers in, before the first
    * message runs, as `/channel/new` saves it.
    */
-  /**
-   * The Bot named in the box before sending, with `@` or by name in its words: null while it goes to
-   * the default Bot.
-   */
-  const [mentioned, setMentioned] = useState<string | null>(null);
-  /*
-   * The Bot the first message goes to when the box already says: locked to it, or named with `@`.
-   * The picker shows that Bot's default, which is what the first message runs on, and only the
-   * models it allows, where Bot Admin narrows it.
-   */
-  const addressed =
-    lockedBot ??
-    (mentioned ? agents?.find((agent) => agent.id === mentioned) : undefined);
   const models = usePickerCatalogue({ botId: addressed?.id });
   const draftModel = usePickedBotModel(models.data, agents, addressed);
   const { pickFor } = draftModel;
@@ -591,19 +595,22 @@ function RouteComponent() {
                 onAddressedChange={setMentioned}
                 {...(lockedBot ? {} : { addressedByWords: namedByWords })}
                 modelPicker={
-                  <ModelPicker
-                    // A Bot connected from outside OpenBot picks its own model: nothing to pick here.
-                    catalogue={
-                      addressed?.runsOnOpenBotModel === false
-                        ? undefined
-                        : models.data
-                    }
-                    defaultModel={draftModel.defaultModel}
-                    defaultPick={draftModel.defaultPick}
-                    disabled={!fallback}
-                    onChange={draftModel.choose}
-                    value={draftModel.value}
-                  />
+                  <>
+                    <ModelPicker
+                      // A Bot connected from outside OpenBot picks its own model: nothing to pick here.
+                      catalogue={
+                        addressed?.runsOnOpenBotModel === false
+                          ? undefined
+                          : models.data
+                      }
+                      defaultModel={draftModel.defaultModel}
+                      defaultPick={draftModel.defaultPick}
+                      disabled={!fallback}
+                      onChange={draftModel.choose}
+                      value={draftModel.value}
+                    />
+                    {skipApprovals.picker}
+                  </>
                 }
                 {...(restored
                   ? {

@@ -230,7 +230,7 @@ function Groups({
           {
             key: "memory",
             title: memory.title,
-            description: "The apps it keeps records from.",
+            description: "The connectors it keeps records from.",
             value: memory.summary,
             link: page(memory),
           },
@@ -243,7 +243,7 @@ function Groups({
       title: "Connectors",
       description: connectors.data
         ? connectorsNote(connectors.data)
-        : "The apps it can use, and when it asks first.",
+        : "The connectors it can use and when it asks first.",
       value: answer(connectors, connectorsValue),
       link: tab("/bot-admin/$botId/connectors"),
     },

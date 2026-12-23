@@ -405,7 +405,9 @@ describe("Add custom MCP: a server reached as the person asking", () => {
     await user.type(view.getByLabelText(/^Token endpoint/), ENDPOINT);
     // The person's token is the key: no key field once there is an endpoint.
     await waitFor(() => expect(view.queryByLabelText(/^Key/)).toBeNull());
-    await user.click(view.getByRole("button", { name: "Add custom MCP" }));
+    await user.click(
+      view.getByRole("button", { name: "Add custom MCP connector" }),
+    );
     await waitFor(() =>
       expect(replaced).toEqual([
         {
@@ -446,7 +448,9 @@ describe("Add custom MCP: a server reached as the person asking", () => {
       "https://mcp.example.com/mcp",
     );
     await user.type(view.getByLabelText(/^Token endpoint/), ENDPOINT);
-    await user.click(view.getByRole("button", { name: "Add custom MCP" }));
+    await user.click(
+      view.getByRole("button", { name: "Add custom MCP connector" }),
+    );
     await waitFor(() => expect(replaced.map((call) => call.id)).toEqual([id]));
   });
 

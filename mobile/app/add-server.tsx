@@ -28,7 +28,7 @@ import { useAction } from "../src/use-action";
 import { useLoad } from "../src/use-load";
 import { loadYourConnections } from "../src/your-apps";
 
-const TITLE = "Add custom MCP";
+const TITLE = "Add custom MCP connector";
 
 /**
  * Add custom MCP, opened from Connections' +: an MCP server OpenBot doesn't list, added by its address (createApp
@@ -97,15 +97,11 @@ export default function AddServer() {
       <SheetTitle title={TITLE} />
       <ScrollScreen className="gap-5 pt-3">
         <Text tone="muted">
-          Give your Bots the tools of an MCP server OpenBot doesn't list, from
-          its address. If it asks you to sign in, you'll go to its sign-in page
-          next.
+          Enter the address of an MCP server to add its tools to OpenBot. If it
+          asks you to sign in, you'll go to its sign-in page next.
         </Text>
         {about.data && !mayAdd ? (
-          <Notice
-            tone="info"
-            message="Only an admin can add a server. Ask an admin to add it."
-          />
+          <Notice tone="info" message="Ask an admin to add this connector." />
         ) : null}
         <Notice message={action.error || about.error} />
         <TextField isRequired isInvalid={Boolean(shown.title)}>

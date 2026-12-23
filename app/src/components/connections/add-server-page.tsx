@@ -56,7 +56,7 @@ import { queryClient } from "@/query-client";
 type Refusal = Extract<AddServerByUrlOutcome, { added: false }>;
 
 /**
- * Connections, Add custom MCP: an MCP server OpenBot doesn't list, added by its address.
+ * Connections, Add custom MCP connector: an MCP server OpenBot doesn't list, added by its address.
  *
  * Its own screen rather than a dialog over the tiles, because it takes a name, an address and, for
  * some servers, a key (the layout skill's Procedure 5). The server decides the rest. OpenBot asks it
@@ -89,12 +89,12 @@ export function AddServerPage({
   const admin = from === "admin";
   const back = reconnect
     ? {
-        label: "Your apps to reconnect",
+        label: "Connectors to reconnect",
         linkProps: { to: "/reconnect" as const },
       }
     : admin
-      ? { label: "Apps", linkProps: { to: "/admin/plugins" as const } }
-      : { label: "Apps", linkProps: { to: "/connections" as const } };
+      ? { label: "Connectors", linkProps: { to: "/admin/plugins" as const } }
+      : { label: "Connectors", linkProps: { to: "/connections" as const } };
   /** A server's own page, under the list this form was opened from. */
   const openServer = (key: string) =>
     admin
@@ -329,11 +329,11 @@ export function AddServerPage({
 
   if (!mayAdd)
     return (
-      <PageShell backButton={back} title="Add custom MCP">
+      <PageShell backButton={back} title="Add custom MCP connector">
         <PageCard>
           <p className="text-sm" data-testid="add-server-admin-only">
             {withAdmins(
-              "Only an admin can add a server. Ask an admin to add it.",
+              "Only an admin can add a custom MCP connector.",
               admins,
             )}
           </p>
@@ -349,9 +349,9 @@ export function AddServerPage({
           ? `Add ${title} at the address it had before, and its key if it needs one.`
           : reconnect && title
             ? `${title} was added by its address in OpenBot on your computer. Add it here with the same address, and its key if it needs one.`
-            : "Give your Bots the tools of an MCP server OpenBot doesn't list, from its address. If it asks you to sign in, you'll go to its sign-in page next."
+            : "Enter the address of an MCP server to add it as a connector. If the server asks you to sign in, you'll go to its sign-in page next."
       }
-      title="Add custom MCP"
+      title="Add custom MCP connector"
     >
       <form
         noValidate
@@ -383,7 +383,7 @@ export function AddServerPage({
                       ? "Opening sign-in…"
                       : isSubmitting || add.isPending
                         ? "Adding…"
-                        : "Add custom MCP"}
+                        : "Add custom MCP connector"}
                   </Button>
                 )}
               </form.Subscribe>

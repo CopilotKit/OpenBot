@@ -16,7 +16,7 @@ const asks = (tool: string, args?: unknown, target?: unknown) =>
 
 test("cutting off one of your connections says which kind of thing goes", () => {
   const said: Record<string, string> = {
-    disconnect_app: "disconnect one of your apps",
+    disconnect_app: "disconnect one of your connectors",
     disconnect_account: "disconnect one of your accounts",
     default_account: "change which account your Bots use",
     remove_ai: "remove your own AI",

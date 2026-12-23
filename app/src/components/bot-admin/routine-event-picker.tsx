@@ -28,7 +28,7 @@ import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 
 /** What the picker says when the Bot has no app whose events can start a routine. */
-const NO_APPS = "None of this Bot's apps can start a routine yet.";
+const NO_APPS = "None of this Bot's connectors can start a routine yet.";
 
 /**
  * More triggers, beside the description box: a routine an event in one of the Bot's connected apps
@@ -104,11 +104,11 @@ function EventCatalogue({
         className="font-medium text-muted-foreground text-xs"
         id={`${botId}-from-apps`}
       >
-        From connected apps
+        From connected services
       </h3>
       {catalogue.isPending ? (
         <p className="text-muted-foreground text-sm" role="status">
-          Loading this Bot's apps…
+          Loading this Bot's connectors…
         </p>
       ) : catalogue.error ? (
         <p className="text-destructive text-sm" role="alert">
@@ -125,7 +125,7 @@ function EventCatalogue({
           value={shown.appId}
         >
           <TabsList
-            aria-label="Connected apps"
+            aria-label="Connected services"
             className="h-auto w-full flex-wrap justify-start gap-1 group-data-horizontal/tabs:h-auto"
           >
             {apps.map((app) => (
@@ -219,7 +219,7 @@ function EventCatalogue({
         params={{ botId }}
         to="/bot-admin/$botId/connectors"
       >
-        Connect another app
+        Manage this Bot's connectors
       </Link>
     </section>
   );

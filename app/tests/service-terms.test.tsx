@@ -1137,7 +1137,7 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
           window,
         );
         try {
-          await heading(page, "Connect your apps");
+          await heading(page, "Connect your accounts");
           await expectSettled(() =>
             page.locator("[data-app]").allTextContents(),
           ).toEqual(popularCloudApps.map(({ name }) => name));

@@ -41,7 +41,7 @@ test("each change names the agent or the Bot it changes", () => {
   ).toBe("change which agents Scout works with");
 });
 
-test("no change is named as an app's tool on OpenBot settings, with or without its preview", () => {
+test("no change is named as a connector's tool on OpenBot settings, with or without its preview", () => {
   for (const action of ["change", "delete", "set_delegation"])
     expect(asks({ action })).not.toMatch(/OpenBot settings|_/);
 });
