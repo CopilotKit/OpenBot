@@ -1780,32 +1780,44 @@ pub(crate) fn owner_only_sddl(user_sid: &str, inherit: bool) -> String {
 }
 
 /**
-Whether a DACL read back from a file or folder, in SDDL, is the owner-only one: present, protected
-(`P`, nothing inherited from above), and exactly two entries, full control (`FA`) for the person by
-their SID and for SYSTEM (`SY`). Anything else is not private: no DACL (exFAT and FAT32 keep none,
-and Windows still reports setting one as done), an empty answer, a third entry, or other rights.
+Whether a DACL read back from a file or folder, in SDDL, is the owner-only one that was set
+(`expected`, the DACL set, written as text by the same Windows call, so both name each account the
+same way: the built-in Administrator as `LA`, not by its SID). Both must be present, protected
+(`P`, nothing inherited from above), and exactly two entries, full control (`FA`) for the person and
+for SYSTEM (`SY`), and the two must name the same accounts. Anything else is not private: no DACL
+(exFAT and FAT32 keep none, and Windows still reports setting one as done), an empty answer, a third
+entry, or other rights.
 */
 #[cfg(any(windows, test))]
-pub(crate) fn owner_only_kept(sddl: &str, user_sid: &str) -> bool {
-    let Some(dacl) = sddl.split_once("D:").map(|(_, dacl)| dacl) else {
-        return false;
-    };
+pub(crate) fn owner_only_kept(read_back: &str, expected: &str) -> bool {
+    match (
+        owner_only_trustees(read_back),
+        owner_only_trustees(expected),
+    ) {
+        (Some(got), Some(want)) => want.contains(&"SY") && want[0] != want[1] && got == want,
+        _ => false,
+    }
+}
+
+/// The two accounts of an owner-only DACL in SDDL, sorted, or none where it isn't one: protected,
+/// exactly two entries, each allowing full control and inherited from nothing.
+#[cfg(any(windows, test))]
+fn owner_only_trustees(sddl: &str) -> Option<Vec<&str>> {
+    let dacl = sddl.split_once("D:")?.1;
     let (flags, entries) = dacl.split_once('(').unwrap_or((dacl, ""));
     if !flags.contains('P') || flags.contains("NO_ACCESS_CONTROL") {
-        return false;
+        return None;
     }
     let mut who = Vec::new();
     for entry in entries.split('(') {
         let fields: Vec<&str> = entry.trim_end_matches(')').split(';').collect();
         if fields.len() != 6 || fields[0] != "A" || fields[2] != "FA" || fields[1].contains("ID") {
-            return false;
+            return None;
         }
         who.push(fields[5]);
     }
     who.sort_unstable();
-    let mut want = vec![user_sid, "SY"];
-    want.sort_unstable();
-    user_sid != "SY" && user_sid != "S-1-5-18" && who == want
+    (who.len() == 2).then_some(who)
 }
 
 /// Setting `owner_only_sddl`'s ACL on a path, as the person this app runs as.
@@ -1873,9 +1885,8 @@ pub(crate) mod owner_only_acl {
     /// keeps no permissions (exFAT, FAT32, some network drives) reports the set as done; the read-back
     /// is what fails there.
     pub(crate) fn protect(path: &Path, inherit: bool) -> std::io::Result<()> {
-        let sid = current_user_sid()?;
-        set(path, &sid, inherit)?;
-        if super::owner_only_kept(&dacl_sddl(path)?, &sid) {
+        let expected = set(path, &current_user_sid()?, inherit)?;
+        if super::owner_only_kept(&dacl_sddl(path)?, &expected) {
             Ok(())
         } else {
             Err(std::io::Error::other(
@@ -1906,8 +1917,17 @@ pub(crate) mod owner_only_acl {
         if descriptor.0.is_null() {
             return Ok(String::new());
         }
+        let sddl = descriptor_sddl(descriptor);
+        // SAFETY: allocated by GetNamedSecurityInfoW with LocalAlloc.
+        unsafe { LocalFree(Some(HLOCAL(descriptor.0))) };
+        sddl
+    }
+
+    /// A descriptor's DACL in SDDL, as Windows writes it: the same call for what is set and what
+    /// is read back, so both name each account the same way (the built-in Administrator as `LA`).
+    fn descriptor_sddl(descriptor: PSECURITY_DESCRIPTOR) -> std::io::Result<String> {
         let mut text = PWSTR::null();
-        // SAFETY: the descriptor read above; `text` is allocated by the call and freed below.
+        // SAFETY: a valid descriptor; `text` is allocated by the call and freed below.
         let converted = unsafe {
             ConvertSecurityDescriptorToStringSecurityDescriptorW(
                 descriptor,
@@ -1922,15 +1942,13 @@ pub(crate) mod owner_only_acl {
             // SAFETY: the NUL-terminated string the call made.
             unsafe { text.to_string() }.map_err(std::io::Error::other)
         });
-        // SAFETY: both allocated by the calls above with LocalAlloc; freeing null is a no-op.
-        unsafe {
-            LocalFree(Some(HLOCAL(text.0.cast())));
-            LocalFree(Some(HLOCAL(descriptor.0)));
-        }
+        // SAFETY: allocated by the call above with LocalAlloc; freeing null is a no-op.
+        unsafe { LocalFree(Some(HLOCAL(text.0.cast()))) };
         sddl
     }
 
-    fn set(path: &Path, sid: &str, inherit: bool) -> std::io::Result<()> {
+    /// Sets `owner_only_sddl`'s DACL on `path`, and answers it in SDDL as Windows writes it.
+    fn set(path: &Path, sid: &str, inherit: bool) -> std::io::Result<String> {
         let sddl = HSTRING::from(super::owner_only_sddl(sid, inherit));
         let mut descriptor = PSECURITY_DESCRIPTOR::default();
         // SAFETY: a valid SDDL string; `descriptor` is allocated by the call and freed below.
@@ -1970,7 +1988,7 @@ pub(crate) mod owner_only_acl {
             if status != ERROR_SUCCESS {
                 return Err(std::io::Error::from_raw_os_error(status.0 as i32));
             }
-            Ok(())
+            descriptor_sddl(descriptor)
         })();
         // SAFETY: allocated by ConvertStringSecurityDescriptorToSecurityDescriptorW with LocalAlloc.
         unsafe { LocalFree(Some(HLOCAL(descriptor.0))) };
@@ -2203,7 +2221,8 @@ mod tests {
     #[test]
     fn only_the_owner_only_dacl_read_back_counts_as_private() {
         let sid = "S-1-5-21-1004336348-1177238915-682003330-1001";
-        let kept = |sddl: &str| owner_only_kept(sddl, sid);
+        let set = owner_only_sddl(sid, false);
+        let kept = |sddl: &str| owner_only_kept(sddl, &set);
         assert!(kept(&format!("D:PAI(A;;FA;;;{sid})(A;;FA;;;SY)")));
         assert!(kept(&format!("D:PAI(A;OICI;FA;;;{sid})(A;OICI;FA;;;SY)")));
         assert!(kept(&owner_only_sddl(sid, false)));
@@ -2225,7 +2244,20 @@ mod tests {
         assert!(!kept(&format!("D:PAI(A;;FR;;;{sid})(A;;FA;;;SY)")));
         assert!(!kept(&format!("D:PAI(D;;FA;;;{sid})(A;;FA;;;SY)")));
         assert!(!kept("D:PAI(A;;FA;;;SY)(A;;FA;;;SY)"));
-        assert!(!owner_only_kept("D:PAI(A;;FA;;;SY)(A;;FA;;;SY)", "SY"));
+        let system = "D:P(A;;FA;;;SY)(A;;FA;;;SY)";
+        assert!(!owner_only_kept(system, system));
+        // The built-in Administrator: Windows writes it as `LA`, in what was set and in what it
+        // reads back alike. Another account read back is still refused.
+        let administrator = "D:P(A;;FA;;;LA)(A;;FA;;;SY)";
+        assert!(owner_only_kept(
+            "D:PAI(A;;FA;;;LA)(A;;FA;;;SY)",
+            administrator
+        ));
+        assert!(!owner_only_kept(
+            &format!("D:PAI(A;;FA;;;{sid})(A;;FA;;;SY)"),
+            administrator
+        ));
+        assert!(!kept("D:PAI(A;;FA;;;LA)(A;;FA;;;SY)"));
     }
 
     /// What Windows itself says the plan's record and a file the server later makes beside it
