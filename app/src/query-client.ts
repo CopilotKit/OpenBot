@@ -31,6 +31,7 @@ import {
   queryRetryDelayMs,
   retryWhileConnectionLost,
 } from "@/lib/desktop/connection-lost";
+import { withCancellationNoted } from "@/lib/cancelled-reads";
 import { askAgainAfterMs, tooManyRequests } from "@/lib/load-failure";
 import {
   currentOrganizationId,
@@ -245,8 +246,16 @@ class OpenBotQueryClient extends QueryClient {
       queryHash === undefined
         ? undefined
         : (cache.get(queryHash) as AnyQuery | undefined);
+    const queryFn = resolved.queryFn;
     return {
       ...resolved,
+      // A read cancelled on purpose is never reported as an error (`lib/cancelled-reads.ts`).
+      ...(typeof queryFn === "function"
+        ? {
+            queryFn: (context: Parameters<typeof queryFn>[0]) =>
+              queryFn(withCancellationNoted(context)),
+          }
+        : {}),
       ...retryWhileConnectionLost<TError>(
         this,
         (failureCount, error) => {
