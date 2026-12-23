@@ -596,7 +596,11 @@ export function saveAutoApproveMutationOptions(queryClient: QueryClient) {
         learningKeys.review,
         (review) => review && { ...review, autoApprove },
       ),
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: learningKeys.all }),
+    // Not waited for: the switch is free again on the server's answer, with the reads still out.
+    onSettled: () => {
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: learningKeys.all }),
+      );
+    },
   });
 }
