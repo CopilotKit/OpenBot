@@ -2199,6 +2199,11 @@ mod tests {
                 })
                 .map(drop)
         };
+        // Walked to first, as a Linux guest's kernel does before it renames: so the share holds
+        // them open.
+        assert_eq!(guest.walk(ROOT, 3, &["a"]), Ok(1));
+        assert_eq!(guest.walk(ROOT, 4, &["empty"]), Ok(1));
+        assert_eq!(guest.walk(ROOT, 5, &["full"]), Ok(1));
         assert_eq!(rename(&mut guest, b"a", b"full"), Err(errno::ENOTEMPTY));
         assert!(root.join("a/x/f").is_file() && root.join("full/y").is_dir());
         assert_eq!(rename(&mut guest, b"a", b"empty"), Ok(()));
