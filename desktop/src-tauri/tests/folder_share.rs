@@ -1,30 +1,62 @@
 //! Desktop's folder share server, driven by a real 9P2000.L client: `github.com/hugelgupf/p9`
 //! (in `tests/ninep-client`), the protocol the guest's Linux kernel speaks. The guest's own kernel
-//! client is proven in the native Start run (`host-share-desktop.md`).
-#![cfg(unix)]
+//! client is proven in the native Start run (`host-share-desktop.md`). On Windows the share is
+//! served over loopback TCP, as Desktop's share ports are there.
 
 use openbot_desktop_lib::folder_share::Share;
 use serde_json::Value;
+#[cfg(unix)]
 use std::{
     ffi::CString,
-    fs,
     io::{BufRead, BufReader},
     os::unix::{
         ffi::OsStrExt,
         fs::{symlink, OpenOptionsExt, PermissionsExt},
         net::UnixListener,
     },
+    process::{Child, Stdio},
+    time::{Duration, Instant},
+};
+use std::{
+    fs,
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::Command,
     sync::{Mutex, MutexGuard},
     thread,
-    time::{Duration, Instant},
 };
 
 const EROFS: i64 = 30;
 const EPERM: i64 = 1;
+#[cfg(unix)]
 const EMFILE: i64 = 24;
 const ELOOP: i64 = 40;
+
+/// A symlink at `link` to `target`: a directory link when the target is a directory. (Windows
+/// needs Developer Mode or an administrator for this.)
+#[cfg(windows)]
+fn symlink(target: impl AsRef<Path>, link: PathBuf) -> std::io::Result<()> {
+    let target = target.as_ref();
+    if target.is_dir() {
+        std::os::windows::fs::symlink_dir(target, link)
+    } else {
+        std::os::windows::fs::symlink_file(target, link)
+    }
+}
+
+/// A listener for one share connection, and the address the client is given for it.
+#[cfg(unix)]
+fn listen(base: &Path, scenario: &str) -> (UnixListener, String) {
+    let socket = base.join(format!("{scenario}.sock"));
+    let listener = UnixListener::bind(&socket).unwrap();
+    (listener, socket.to_string_lossy().into_owned())
+}
+
+#[cfg(windows)]
+fn listen(_: &Path, _: &str) -> (std::net::TcpListener, String) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("tcp:{}", listener.local_addr().unwrap());
+    (listener, address)
+}
 
 /// One test serves at a time: the shares' descriptor budget is the whole process's, and one test
 /// fills it on purpose.
@@ -45,8 +77,12 @@ fn scratch(name: &str) -> PathBuf {
     base
 }
 
-/// The client, built once per test into `base`.
+/// The client, built once per test into `base`, or one already built for this host
+/// (`OPENBOT_TEST_NINEP_CLIENT`, for a test binary built on another machine).
 fn client(base: &Path) -> PathBuf {
+    if let Some(built) = std::env::var_os("OPENBOT_TEST_NINEP_CLIENT") {
+        return PathBuf::from(built);
+    }
     let binary = base.join("ninep-client");
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ninep-client");
     let built = Command::new("go")
@@ -77,15 +113,14 @@ fn grant(base: &Path) -> PathBuf {
 
 /// Serve `root` once on a fresh socket and run the client's `scenario` against it.
 fn run(base: &Path, client: &Path, root: &Path, writable: bool, scenario: &str) -> Vec<Value> {
-    let socket = base.join(format!("{scenario}.sock"));
-    let listener = UnixListener::bind(&socket).unwrap();
+    let (listener, address) = listen(base, scenario);
     let share = Share::open(root, writable).unwrap();
     let server = thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
         share.serve(stream.try_clone().unwrap(), stream)
     });
     let output = Command::new(client)
-        .arg(&socket)
+        .arg(&address)
         .arg(scenario)
         .output()
         .unwrap();
@@ -137,6 +172,7 @@ fn assert_confined(steps: &[Value]) {
 
 /// Serve `root` on a fresh socket and start the client's `scenario` against it, with its stdin
 /// and stdout piped, for the scenarios the test steps through while they run.
+#[cfg(unix)]
 fn start(
     base: &Path,
     client: &Path,
@@ -144,15 +180,14 @@ fn start(
     writable: bool,
     scenario: &str,
 ) -> (Child, thread::JoinHandle<std::io::Result<()>>) {
-    let socket = base.join(format!("{scenario}.sock"));
-    let listener = UnixListener::bind(&socket).unwrap();
+    let (listener, address) = listen(base, scenario);
     let share = Share::open(root, writable).unwrap();
     let server = thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
         share.serve(stream.try_clone().unwrap(), stream)
     });
     let child = Command::new(client)
-        .arg(&socket)
+        .arg(&address)
         .arg(scenario)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -162,6 +197,7 @@ fn start(
     (child, server)
 }
 
+#[cfg(unix)]
 fn mode_of(path: &Path) -> u32 {
     fs::symlink_metadata(path).unwrap().permissions().mode() & 0o7777
 }
@@ -169,6 +205,7 @@ fn mode_of(path: &Path) -> u32 {
 /// FOUND IN REVIEW: the guest's chmod reached the host's `fchmod` with set-user-id, set-group-id
 /// and sticky bits intact, so a script in the guest could leave a setuid file in a person's
 /// folder. Only the permission bits are applied.
+#[cfg(unix)]
 #[test]
 fn a_guest_chmod_sets_no_setid_or_sticky_bit_on_the_host() {
     let _serial = serial();
@@ -186,6 +223,7 @@ fn a_guest_chmod_sets_no_setid_or_sticky_bit_on_the_host() {
 /// FOUND IN REVIEW: a chmod on a FIFO in a writable grant opened it with a blocking open, so the
 /// share's thread waited for a writer forever (and stopping the share waited on that thread).
 /// It is refused at once, and the share keeps answering.
+#[cfg(unix)]
 #[test]
 fn a_guest_chmod_on_a_fifo_is_refused_without_blocking_the_share() {
     let _serial = serial();
@@ -228,6 +266,7 @@ fn a_guest_chmod_on_a_fifo_is_refused_without_blocking_the_share() {
 /// break everything else Desktop opens. The share keeps to a budget well under the limit: the
 /// guest is refused (EMFILE) at the budget, Desktop still opens files, and once the guest lets
 /// go of its fids the share works again.
+#[cfg(unix)]
 #[test]
 fn a_guest_holding_many_fids_cannot_use_up_desktops_descriptors() {
     let _serial = serial();

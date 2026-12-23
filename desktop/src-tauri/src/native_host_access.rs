@@ -27,14 +27,12 @@
 //! shortly. Only a Computer with no managed guest, or an agent that refuses this protocol, is
 //! "no agent" (`NO_AGENT`): the Bot is told to update. Either way nothing runs: there is no
 //! fallback to running anything on this computer outside the guest.
-// Windows plugs no share yet (see `create`), so the plugging half is unused there.
-#![cfg_attr(windows, allow(dead_code))]
 
 use std::{
     collections::{HashMap, HashSet},
     io::{self, BufRead, BufReader, Read, Write},
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Condvar, Mutex,
     },
     thread,
@@ -67,6 +65,9 @@ const HELLO_REPEAT: Duration = Duration::from_secs(2);
 /// After `timeout_ms`, how long Desktop waits for an answer, then after a cancel (protocol §3.6).
 const ANSWER_GRACE: Duration = Duration::from_secs(5);
 const UNPLUG_WAIT: Duration = Duration::from_secs(5);
+/// How often a share's server looks up from a quiet connection to see whether its operation
+/// was removed.
+const SHARE_WAKE: Duration = Duration::from_millis(200);
 
 // What a Runtime failure from this backend starts with or says, so `public_failure` can tell the
 // Bot what happened and what to do.
@@ -75,8 +76,6 @@ const NO_AGENT: &str = "The Computer's guest has no folder-share agent";
 /// The agent is not answering yet (the guest is still starting, or the agent is slow or
 /// restarting): trying again shortly is the fix.
 const NOT_UP: &str = "The Computer's folder-share agent is not answering yet";
-/// Windows serves no folder share yet.
-const NOT_ON_WINDOWS: &str = "The Computer cannot open folders on Windows yet";
 /// Desktop's own deadline passed with no answer from the guest.
 const TIMED_OUT: &str = "Host operation timed out";
 const NOT_CONFIRMED: &str = "the guest did not confirm it stopped";
@@ -133,7 +132,36 @@ struct Operation {
     script: String,
     /// The share's connection, shut down to end its server.
     stream: PortStream,
+    /// Set when the operation is removed, so the server ends though the connection stays open.
+    stopped: Arc<AtomicBool>,
     server: Option<thread::JoinHandle<()>>,
+}
+
+/// The share server's side of its connection. On Windows a shutdown does not wake a read that is
+/// already waiting, and QEMU's chardev-remove leaves the connection open, so `remove` once waited
+/// for Windows to drop the connection itself (2 minutes, FOUND ON THE WINDOWS HOST). Reads wake
+/// every `SHARE_WAKE`; once the operation is removed, the connection reads as ended.
+struct ShareInput {
+    stream: PortStream,
+    stopped: Arc<AtomicBool>,
+}
+
+impl Read for ShareInput {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        loop {
+            if self.stopped.load(Ordering::SeqCst) {
+                return Ok(0);
+            }
+            match self.stream.read(buffer) {
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                    ) => {}
+                read => return read,
+            }
+        }
+    }
 }
 
 static NEXT_SHARE: AtomicU64 = AtomicU64::new(1);
@@ -269,22 +297,10 @@ fn is_share_id(name: &str) -> bool {
 
 impl SandboxBackend for ComputerGuest {
     fn ensure_ready(&self) -> HostAccessResult<()> {
-        // Windows: nothing to connect to for an operation that cannot run (see `create`).
-        if cfg!(windows) {
-            return Err(not_on_windows());
-        }
         self.agent().map(drop)
     }
 
     fn create(&self, _: &HostAccessConfig, job: &SandboxJob<'_>) -> HostAccessResult<()> {
-        // Windows: the confined share's file layer (no-follow walks on Windows handles) is not
-        // built yet, so nothing is plugged and nothing runs.
-        #[cfg(windows)]
-        {
-            let _ = job;
-            Err(not_on_windows())
-        }
-        #[cfg(unix)]
         {
             let ports = Arc::clone(self.ports()?);
             let share = openbot_desktop_lib::folder_share::Share::open(job.root, job.writable)
@@ -296,8 +312,19 @@ impl SandboxBackend for ComputerGuest {
             let stream = ports.plug(&id).map_err(|error| {
                 HostAccessError::Runtime(format!("Could not add the folder share chardev: {error}"))
             })?;
-            let (input, output) = match (stream.try_clone(), stream.try_clone()) {
-                (Ok(input), Ok(output)) => (input, output),
+            let stopped = Arc::new(AtomicBool::new(false));
+            let input = stream.try_clone().and_then(|input| {
+                input.set_read_timeout(Some(SHARE_WAKE))?;
+                Ok(input)
+            });
+            let (input, output) = match (input, stream.try_clone()) {
+                (Ok(input), Ok(output)) => (
+                    ShareInput {
+                        stream: input,
+                        stopped: Arc::clone(&stopped),
+                    },
+                    output,
+                ),
                 (Err(error), _) | (_, Err(error)) => {
                     let _ = ports.qmp("chardev-remove", json!({"id": id}));
                     return Err(HostAccessError::Runtime(format!(
@@ -328,6 +355,7 @@ impl SandboxBackend for ComputerGuest {
                     writable: job.writable,
                     script: job.script.to_owned(),
                     stream,
+                    stopped,
                     server: Some(server),
                 },
             );
@@ -409,6 +437,7 @@ impl SandboxBackend for ComputerGuest {
             }
         }
         let unplugged = self.unplug(operation.number);
+        operation.stopped.store(true, Ordering::SeqCst);
         let _ = operation.stream.shutdown(std::net::Shutdown::Both);
         if let Some(server) = operation.server.take() {
             let _ = server.join();
@@ -462,11 +491,6 @@ impl SandboxBackend for ComputerGuest {
                     restart OpenBot."
                 .into();
         }
-        if raw.starts_with(NOT_ON_WINDOWS) {
-            return "Nothing ran: folders aren't available to the Computer on Windows yet. Tell \
-                    the person that OpenBot cannot open their folders on this computer yet."
-                .into();
-        }
         if raw.starts_with(NOT_STARTED) {
             return "Nothing ran: the Computer did not start the command in time. Try again; if it \
                     keeps failing, ask the person to restart OpenBot."
@@ -493,12 +517,6 @@ impl SandboxBackend for ComputerGuest {
          Tell the person the reason is in OpenBot's log (Settings, This computer, Open log folder)."
             .into()
     }
-}
-
-/// Windows serves no folder share yet: nothing is made and nothing runs.
-#[cfg_attr(unix, allow(dead_code))]
-fn not_on_windows() -> HostAccessError {
-    HostAccessError::Runtime(format!("{NOT_ON_WINDOWS}, so nothing ran."))
 }
 
 /// The broker's memory limit (`512m`, `1g`, plain bytes) in bytes, for the guest's cgroup.
@@ -874,10 +892,6 @@ mod tests {
         let mut config = config();
         config.operation_timeout = Duration::from_secs(30);
         let said = |raw: String| guest.public_failure(&raw, &config);
-        let HostAccessError::Runtime(windows) = not_on_windows() else {
-            unreachable!()
-        };
-        assert!(said(windows).contains("folders aren't available to the Computer on Windows"));
         let not_up = format!("{NOT_UP}: it did not answer hello within 10 s");
         assert!(said(not_up).contains("try again in a minute"));
         let stopped = format!("{TIMED_OUT} and was stopped.");
@@ -960,6 +974,75 @@ mod tests {
         let answer = control.answer("op", Duration::from_secs(5)).unwrap();
         assert_eq!(answer["type"], "result", "{answer}");
         agent.join().unwrap();
+    }
+
+    /// A guest whose share connection QEMU keeps open after the port and chardev are removed (as
+    /// QEMU on Windows does): the far end of each plugged connection is held here, never closed.
+    struct HeldOpenPorts {
+        far_ends: Mutex<Vec<PortStream>>,
+        agent: Mutex<Option<Arc<Control>>>,
+    }
+
+    impl GuestPorts for HeldOpenPorts {
+        fn qmp(&self, command: &str, _: Value) -> io::Result<Value> {
+            // No device is left in the guest once removed; every other command succeeds.
+            Ok(match command {
+                "qom-list" | "query-chardev" => json!([]),
+                _ => json!({}),
+            })
+        }
+
+        fn plug(&self, _: &str) -> io::Result<PortStream> {
+            #[cfg(unix)]
+            let (near, far) = PortStream::pair()?;
+            #[cfg(windows)]
+            let (near, far) = {
+                let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+                let near = PortStream::connect(listener.local_addr()?)?;
+                (near, listener.accept()?.0)
+            };
+            self.far_ends.lock().unwrap().push(far);
+            Ok(near)
+        }
+
+        fn control(&self) -> io::Result<PortStream> {
+            Err(io::ErrorKind::NotConnected.into())
+        }
+
+        fn agent_slot(&self) -> &Mutex<Option<Arc<Control>>> {
+            &self.agent
+        }
+    }
+
+    /// FOUND ON THE WINDOWS HOST: each folder operation took 2 minutes, because removing it
+    /// waited for its share server, whose read a shutdown does not wake on Windows, until Windows
+    /// dropped the connection QEMU kept open. Removing an operation ends its server at once.
+    #[test]
+    fn removing_an_operation_ends_its_share_though_the_guest_keeps_the_connection_open() {
+        let folder = std::env::temp_dir().join(format!("openbot-held-open-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let ports = Arc::new(HeldOpenPorts {
+            far_ends: Mutex::new(Vec::new()),
+            agent: Mutex::new(None),
+        });
+        let guest = ComputerGuest::new(Some(ports.clone() as Arc<dyn GuestPorts>));
+        let job = SandboxJob {
+            name: "op-held-open",
+            instance_label: "label",
+            root: &folder,
+            writable: false,
+            script: "true",
+        };
+        guest.create(&config(), &job).unwrap();
+        // The share is serving: the guest's side is connected and quiet, as after an unmount.
+        thread::sleep(Duration::from_millis(300));
+        let started = Instant::now();
+        guest.remove("op-held-open").unwrap();
+        let took = started.elapsed();
+        assert!(took < Duration::from_secs(3), "remove took {took:?}");
+        guest.verify_none_left("label").unwrap();
+        assert_eq!(ports.far_ends.lock().unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]
