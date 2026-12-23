@@ -49,7 +49,11 @@ class FakeSocket {
   }
 }
 
-const token = (runId: string | null = null) => ({
+const token = (
+  runId: string | null = null,
+  lastRun?: { id: string; outcome: string | null; endedAt: string | null },
+) => ({
+  ...(lastRun ? { lastRun } : {}),
   joinToken: "jt",
   expiresAt: "2026-11-26T10:00:30.000Z",
   threadId: "t1",
@@ -71,11 +75,13 @@ function watch(
 ) {
   const events: [string, boolean][] = [];
   const caught: (string | null)[] = [];
+  const failed: [string, string][] = [];
   const watcher = watchConversation(
     "c1",
     {
       onEvent: (event, replayed) => events.push([event.type, replayed]),
       onCaughtUp: (runId) => caught.push(runId),
+      onLastRunFailed: (runId, said) => failed.push([runId, said]),
     },
     {
       joinToken: joinToken as never,
@@ -88,7 +94,7 @@ function watch(
       ...more,
     },
   );
-  return { events, caught, watcher };
+  return { events, caught, failed, watcher };
 }
 
 test("the socket is the token's address on this server, with the token, and the access token on the upgrade", () => {
@@ -302,5 +308,64 @@ test("a conversation whose Bot hasn't started is still asked for again, by its c
   FakeSocket.opened[0]?.onopen?.();
   // From the run's start: no last event is named.
   expect(FakeSocket.opened[0]?.sent[0]?.[4]).toEqual({});
+  watcher.stop();
+});
+
+const ENDED = "2026-12-22T10:00:00.000Z";
+const REFUSED =
+  "Claude couldn't read this conversation. Start a new conversation to keep going.";
+
+test("a conversation opened after its last run failed says why, once, however often the socket opens again", async () => {
+  const asked: string[] = [];
+  const { failed, watcher } = watch(
+    async () => token(null, { id: "r1", outcome: "failed", endedAt: ENDED }),
+    {
+      whyFailed: async (_conversation, runId) => {
+        asked.push(runId);
+        return REFUSED;
+      },
+    },
+  );
+  await tick();
+  await tick();
+  expect(failed).toEqual([["r1", REFUSED]]);
+  FakeSocket.opened[0].frame("expired", { reason: "time" });
+  await new Promise((resolve) => setTimeout(resolve, 1_100));
+  await tick();
+  expect(FakeSocket.opened).toHaveLength(2);
+  expect(asked).toEqual(["r1"]);
+  watcher.stop();
+});
+
+test("nothing is said of a run that didn't fail, one the server gives no reason for, or while another is going", async () => {
+  for (const [answer, why] of [
+    [token(null, { id: "r1", outcome: "succeeded", endedAt: ENDED }), REFUSED],
+    [token(null, { id: "r1", outcome: "cancelled", endedAt: ENDED }), REFUSED],
+    [token("r2", { id: "r1", outcome: "failed", endedAt: ENDED }), REFUSED],
+    [token(null, { id: "r1", outcome: "failed", endedAt: ENDED }), null],
+    [token(null), REFUSED],
+  ] as const) {
+    const { failed, watcher } = watch(async () => answer, {
+      whyFailed: async () => why,
+    });
+    await tick();
+    await tick();
+    expect(failed).toEqual([]);
+    watcher.stop();
+  }
+});
+
+test("why an old run failed, answered after the person sent again, is not said", async () => {
+  let answer: (said: string) => void = () => {};
+  const { failed, watcher } = watch(
+    async () => token(null, { id: "r1", outcome: "failed", endedAt: ENDED }),
+    { whyFailed: () => new Promise((resolve) => (answer = resolve)) },
+  );
+  await tick();
+  await tick();
+  watcher.reconnect();
+  answer(REFUSED);
+  await tick();
+  expect(failed).toEqual([]);
   watcher.stop();
 });
