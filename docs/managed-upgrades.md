@@ -92,6 +92,31 @@ When one isn't, the OpenBot server refuses to start and names it, as above. Chan
 a server that is running: it counts when a server next starts. Until then CopilotKit sees that the
 reports stopped.
 
+**Pausing that release on a trial can take OpenBot down.** While it is `paused`, the servers already
+running keep serving, but one that restarts or moves to another node doesn't start again until you
+unpause it (`paused=false` on that release; the server prints the command). Once every server has
+restarted, none is left. Don't pause it for longer than you need.
+
+**A trial can upgrade like any other install.** With the default agent there is nothing else to do. If
+the agent is a release of its own, upgrade that one first, then OpenBot:
+
+```sh
+helm upgrade openbot-agent oci://ghcr.io/copilotkit/charts/openbot-agent -n openbot-system \
+  --version <release> --reset-then-reuse-values
+```
+
+When CopilotKit runs your upgrades, the agent does this itself, unless you set
+`selfUpgrade.enabled=false`. The order matters because an `openbot-agent` release older than 1.3.3
+doesn't tell OpenBot that it is there, so on a trial OpenBot 1.3.3 or later doesn't start beside it. In
+the other order, `helm upgrade` stops before it changes anything and prints this command, and the same
+upgrade goes through after it. Argo CD, `helm template` and `--dry-run=client` can't check that: there
+the new servers wait and say the same, the old ones keep serving, and the new ones start once the
+agent's release is upgraded. Don't set `management.agent.enabled=true` while you have that release:
+Helm refuses it, because the agent belongs to the other one.
+
+If CopilotKit's upgrade is the one that stopped, upgrade the agent's release in the same way. OpenBot
+then goes on to the new release by itself.
+
 **A network that blocks CopilotKit doesn't stop a trial.** OpenBot starts and keeps running, and
 tries to reach CopilotKit again by itself. CopilotKit sees only that no install is reporting for that
 trial, not why.
@@ -327,6 +352,13 @@ A changed manifest, or an agent that has just started, gets the full text again.
 The agent never moves to a release older than the one it runs: going back is the signed rollback
 command, to the release it ran before. A refusal shows on the agent's status line in the heartbeat
 and in its log.
+
+**An upgrade that stopped and then finished by itself.** Flux can finish an upgrade after the agent
+stopped waiting for it. The agent then records that release as accepted, and later upgrades go on. It
+does so only when the release is the signed one, Flux says it is Ready, every server runs it and is
+healthy, and all of that holds at two check-ins in a row. It changes nothing else, and never does this
+while upgrades are paused. The console and the agent's log say that the release was already running.
+Until then the status line says what is missing.
 
 **The agent upgrades itself first.** Each release names its own `openbot-agent` chart, and before
 the product moves, inside the window, the agent moves its own release to it, so the release's agent
