@@ -27,7 +27,7 @@
 #   4. The new tree must pass the floor and Homebrew checks build-native-runtime.rb makes; then its
 #      manifest is written over the new bytes. Executable flags and every other file are kept.
 # Build tools may come from anywhere, Homebrew included (pkg-config); meson and ninja come from a
-# private venv. Nothing they are or link ships.
+# private venv, installed from hash-pinned wheels. Nothing they are or link ships.
 # Writes OUT/embedded-postgres/ and OUT/receipt.json. CACHE keeps downloads and builds between runs.
 require "digest"
 require "fileutils"
@@ -40,6 +40,7 @@ require_relative "native_mac_macho"
 require_relative "native_egress_build"
 require_relative "native_input_sources"
 require_relative "native_runtime_shipping"
+require_relative "native_build_pins"
 
 MAC_TARGET = "aarch64-apple-darwin"
 BUN_VERSION = "1.4.4"
@@ -125,8 +126,8 @@ MARKERS = {
     NativeRuntimeShipping::RECORDER => NativeRuntimeShipping::RECORDER_PROFILE,
 }.freeze
 LICENSE_FILE = /\A(?:COPYING|LICEN[CS]E|COPYRIGHT|README\.license)/i
-# QEMU's configure also needs tomli on the Xcode Python (3.9).
-BUILD_TOOLS = %w[meson==1.10.1 ninja==1.13.0 packaging==25.0 tomli==2.2.1].freeze
+# meson, ninja, packaging and tomli, each pinned to its wheel's SHA-256 (native_build_pins.rb).
+BUILD_TOOLS = NativeBuildPins.build_tool_requirements
 SDK_FFI = "usr/include/ffi"
 # Built against the newest SDK for an older minimum, a call to an API above the minimum compiles
 # to a weak import that is NULL on the older macOS. These make such a call, outside an
@@ -205,10 +206,10 @@ def build_computer(cache, minimum)
     FileUtils.mkdir_p(logs)
     tools = File.join(cache, "build-tools")
     tools_stamp = File.join(tools, ".installed")
-    unless File.file?(tools_stamp) && File.read(tools_stamp) == BUILD_TOOLS.join(" ")
+    unless File.file?(tools_stamp) && File.read(tools_stamp) == BUILD_TOOLS
         run("/usr/bin/python3", "-m", "venv", tools) unless File.executable?(File.join(tools, "bin/pip"))
-        run(File.join(tools, "bin/pip"), "install", "--quiet", *BUILD_TOOLS, log: File.join(logs, "tools.log"))
-        File.write(tools_stamp, BUILD_TOOLS.join(" "))
+        NativeBuildPins.install_build_tools(tools, log: File.join(logs, "tools.log"))
+        File.write(tools_stamp, BUILD_TOOLS)
     end
     sdk = run("xcrun", "--show-sdk-path").strip
     # The SDK has libffi but no pkg-config file for it; GLib finds it through this one.

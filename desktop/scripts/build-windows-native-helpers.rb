@@ -6,6 +6,7 @@ require "open3"
 require "rubygems/package"
 require "tmpdir"
 require "zlib"
+require_relative "native_build_pins"
 
 # Builds the Windows x64 native helpers that the native Start path runs, the same way the
 # Mac bundle builds them, into an empty output tree laid out like the bundled resources:
@@ -20,7 +21,7 @@ require "zlib"
 #
 # Usage: ruby build-windows-native-helpers.rb INTELLIGENCE_CHECKOUT POSTGRES_BIN_DIR EMPTY_OUTPUT
 
-BUN_TARGET = "bun-windows-x64-v1.4.4"
+BUN_TARGET = "bun-windows-x64-v#{NativeBuildPins::WINDOWS_BUN.fetch(:version)}"
 LOCK = File.expand_path("../../bun.lock", __dir__)
 BUN_HELPERS = {
     "intelligence/bin/graphile-migrate.exe" => "node_modules/graphile-migrate/dist/cli.js",
@@ -88,14 +89,21 @@ head, status = Open3.capture2("git", "-C", intelligence, "rev-parse", "HEAD")
 abort "Cannot read the Intelligence commit" unless status.success?
 receipt["intelligence_commit"] = head.strip
 
-# 1. Bun helpers, built as the Mac payload builds them (minified standalone executables).
+# 1. Bun helpers, built as the Mac payload builds them (minified standalone executables), onto the
+#    official Windows Bun release verified against its pinned SHA-256, never one bun downloads itself.
+bun_cache = Dir.mktmpdir("bun-windows-x64-")
+at_exit { FileUtils.rm_rf(bun_cache) }
+windows_bun = NativeBuildPins.windows_bun(bun_cache)
+pe_imports(windows_bun) # aborts unless it is an x64 PE32+ image
+receipt["bun"] = NativeBuildPins::WINDOWS_BUN.slice(:version, :url, :sha256).transform_keys(&:to_s)
 BUN_HELPERS.each do |relative, entry|
     source = File.join(intelligence, entry)
     abort "Missing entry #{source}" unless File.file?(source)
     destination = File.join(output, relative)
     ensure_parent(destination)
     log, status = Open3.capture2e(
-        "bun", "build", "--compile", "--minify", "--target=#{BUN_TARGET}", source,
+        "bun", "build", "--compile", "--minify", "--target=#{BUN_TARGET}",
+        "--compile-executable-path=#{windows_bun}", source,
         "--outfile", destination, chdir: intelligence
     )
     puts log
