@@ -16,8 +16,8 @@ MAC_EXECUTABLES = %w[
 ].freeze
 MAC_DATA = [GUEST, MAC_FIRMWARE, "computer-vm/share/edk2-arm-vars.fd", MARKER].freeze
 WINDOWS_EXECUTABLES = %w[
-    computer-vm/bin/qemu-system-x86_64.exe computer-vm/bin/qemu-img.exe database/bin/postgres.exe
-    intelligence/bin/intelligence-api.exe openbot/bin/openbot.exe intelligence/bin/psql.exe
+    computer-vm/bin/qemu-system-x86_64.exe computer-vm/bin/qemu-img.exe computer-vm/bin/qemu-egress.exe
+    database/bin/postgres.exe intelligence/bin/intelligence-api.exe openbot/bin/openbot.exe intelligence/bin/psql.exe
     intelligence/bin/graphile-migrate.exe intelligence/bin/buffer-guard.exe
     intelligence/bin/learning-queue-migrate.exe openbot/bin/esbuild.exe
 ].freeze
