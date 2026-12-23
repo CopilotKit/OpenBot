@@ -102,6 +102,8 @@ const ERROR_INVALID_FUNCTION: i32 = 1;
 const ERROR_TOO_MANY_OPEN_FILES: i32 = 4;
 const ERROR_ACCESS_DENIED: i32 = 5;
 const ERROR_SHARING_VIOLATION: i32 = 32;
+const ERROR_FILE_EXISTS: i32 = 80;
+const ERROR_ALREADY_EXISTS: i32 = 183;
 const ERROR_NOT_SUPPORTED: i32 = 50;
 const ERROR_INVALID_PARAMETER: i32 = 87;
 const ERROR_INVALID_NAME: i32 = 123;
@@ -167,13 +169,33 @@ fn unusable_in_win32(name: &Name) -> bool {
         || numbered("LPT")
 }
 
-/// A name for something new in the folder: refused (`EINVAL`, as Linux's vfat refuses a name it
-/// cannot store) when Win32 programs could not open it.
-fn new_name(name: &Name) -> io::Result<()> {
-    if unusable_in_win32(name) {
-        Err(os_error(ERROR_INVALID_NAME))
-    } else {
-        Ok(())
+/// A name about to be made in `dir`: refused (`EINVAL`, as Linux's vfat refuses a name it cannot
+/// store) when Win32 programs could not open it. Only a name that is not there yet is made: one
+/// already on the host (made by WSL, say) answers as itself, so `Ok(true)` says it is there.
+fn new_name(dir: &Node, name: &Name) -> io::Result<bool> {
+    if !unusable_in_win32(name) {
+        return Ok(false);
+    }
+    match open_raw(dir, name, FILE_READ_ATTRIBUTES.0, FILE_OPEN, 0, false) {
+        Ok(_) => Ok(true),
+        Err(error) if matches!(error.raw_os_error(), Some(2 | 3)) => {
+            Err(os_error(ERROR_INVALID_NAME))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// What `name` in `dir` is, and whether it is `node` itself, or `None` when there is nothing by
+/// that name. A node that cannot be identified counts as `node`, so it is never removed for it.
+fn kind_at(dir: &Node, name: &Name, node: &Node) -> io::Result<Option<(Kind, bool)>> {
+    match open_raw(dir, name, FILE_READ_ATTRIBUTES.0, FILE_OPEN, 0, false) {
+        Ok(found) => {
+            let tag = tag_info(&found)?;
+            let same = !matches!((file_id(&found), file_id(node)), (Ok(a), Ok(b)) if a != b);
+            Ok(Some((kind_of(tag.FileAttributes, tag.ReparseTag), same)))
+        }
+        Err(error) if matches!(error.raw_os_error(), Some(2 | 3)) => Ok(None),
+        Err(error) => Err(error),
     }
 }
 
@@ -484,13 +506,14 @@ fn file_access(flags: u32) -> u32 {
 /// `create`, truncated only once it is known to be a regular file of the folder.
 fn open_file_with(dir: &Node, name: &Name, flags: u32, create: bool) -> io::Result<Held<File>> {
     use super::dotl;
-    if create {
-        new_name(name)?;
-    }
-    let disposition = match (create, flags & dotl::EXCL != 0) {
-        (false, _) => FILE_OPEN,
+    let exclusive = flags & dotl::EXCL != 0;
+    // Such a name already there is opened, never made (or exists, with O_EXCL).
+    let there = create && new_name(dir, name)?;
+    let disposition = match (create && !there, exclusive) {
         (true, true) => FILE_CREATE,
         (true, false) => FILE_OPEN_IF,
+        (false, true) if there => return Err(os_error(ERROR_FILE_EXISTS)),
+        (false, _) => FILE_OPEN,
     };
     let (node, kind) = open_node(
         dir,
@@ -668,7 +691,9 @@ pub(super) fn read_link(dir: &Node, name: &Name) -> io::Result<Vec<u8>> {
 }
 
 pub(super) fn make_dir(dir: &Node, name: &Name, _mode: u32) -> io::Result<()> {
-    new_name(name)?;
+    if new_name(dir, name)? {
+        return Err(os_error(ERROR_FILE_EXISTS));
+    }
     open_raw(
         dir,
         name,
@@ -862,8 +887,10 @@ pub(super) fn unlink(dir: &Node, name: &Name, directory: bool) -> io::Result<()>
             ) else {
                 return delete();
             };
-            if file_id(&attributes).ok() != file_id(&node).ok() {
-                return delete();
+            // Both known and equal; a node that cannot be identified is never changed.
+            match (file_id(&attributes), file_id(&node)) {
+                (Ok(again), Ok(held)) if again == held => {}
+                _ => return delete(),
             }
             if set_attributes(&attributes, without_read_only(tag.FileAttributes)).is_err() {
                 return delete();
@@ -902,12 +929,15 @@ fn as_bytes(buffer: &[u64], length: usize) -> &[u8] {
     unsafe { std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), length) }
 }
 
-/// Rename `old` in `from` to `new` in `to`, replacing what is there. Windows refuses to rename a
+/// Rename `old` in `from` to `new` in `to`, replacing what is there, as Linux's rename(2) does.
+/// Windows refuses to replace a directory: an empty one is removed first and the rename tried
+/// again, and one with something in it is `ENOTEMPTY`. Windows also refuses to rename a
 /// directory while anything under it is open, by the guest or by any program (WSL's drive mounts
 /// refuse it too); Linux calls a directory in use busy, so that reads as `EBUSY`, not as a
 /// permission the person never set.
 pub(super) fn rename(from: &Node, old: &Name, to: &Node, new: &Name) -> io::Result<()> {
-    new_name(new)?;
+    // Such a name already there is replaced, not made.
+    new_name(to, new)?;
     let node = open_raw(
         from,
         old,
@@ -924,7 +954,8 @@ pub(super) fn rename(from: &Node, old: &Name, to: &Node, new: &Name) -> io::Resu
         to,
         new,
     );
-    let renamed = match set_information(&node, as_bytes(&posix, length), FileRenameInformationEx) {
+    let attempt = || match set_information(&node, as_bytes(&posix, length), FileRenameInformationEx)
+    {
         Err(error) if unsupported(&error) => {
             // The older form: its first byte is ReplaceIfExists.
             let classic = rename_buffer(1, to, new);
@@ -932,18 +963,48 @@ pub(super) fn rename(from: &Node, old: &Name, to: &Node, new: &Name) -> io::Resu
         }
         other => other,
     };
-    match renamed {
-        // The node opened for DELETE, and its new folder takes a directory: so what refused it
-        // is something open under it.
+    // Ok(the result) unless Windows refused it as it refuses a directory in the way or in use:
+    // ACCESS_DENIED (NTFS), or the name existing (the older form, on FAT and exFAT). That is Err.
+    let denied = |result: io::Result<()>| match result {
         Err(error)
-            if error.raw_os_error() == Some(ERROR_ACCESS_DENIED)
-                && tag_info(&node)
-                    .is_ok_and(|tag| kind_of(tag.FileAttributes, tag.ReparseTag) == Kind::Dir)
-                && may_add_directory(to) =>
+            if matches!(
+                error.raw_os_error(),
+                Some(ERROR_ACCESS_DENIED | ERROR_FILE_EXISTS | ERROR_ALREADY_EXISTS)
+            ) =>
         {
-            Err(os_error(ERROR_SHARING_VIOLATION))
+            Err(error)
         }
-        other => other,
+        other => Ok(other),
+    };
+    let error = match denied(attempt()) {
+        Ok(result) => return result,
+        Err(error) => error,
+    };
+    let is_dir =
+        tag_info(&node).is_ok_and(|tag| kind_of(tag.FileAttributes, tag.ReparseTag) == Kind::Dir);
+    if !is_dir {
+        return Err(error);
+    }
+    // ACCESS_DENIED with nothing in the way, the node opened for DELETE, and its new folder takes
+    // a directory: so what refused it is something open under it.
+    let busy = |error: io::Error| {
+        if error.raw_os_error() == Some(ERROR_ACCESS_DENIED) && may_add_directory(to) {
+            os_error(ERROR_SHARING_VIOLATION)
+        } else {
+            error
+        }
+    };
+    match kind_at(to, new, &node) {
+        // Windows never replaces a directory. Linux replaces an empty one: remove it (a
+        // directory with anything in it is ENOTEMPTY, and stays), then rename again.
+        Ok(Some((Kind::Dir, false))) => {
+            unlink(to, new, true)?;
+            denied(attempt()).unwrap_or_else(|error| Err(busy(error)))
+        }
+        // Linux's answer for a directory renamed onto anything else.
+        Ok(Some((Kind::File | Kind::Link, false))) => Err(os_error(267)),
+        Ok(None) => Err(busy(error)),
+        _ => Err(error),
     }
 }
 
@@ -972,7 +1033,8 @@ fn may_add_directory(dir: &Node) -> bool {
 }
 
 pub(super) fn hard_link(dir: &Node, name: &Name, to: &Node, new: &Name) -> io::Result<()> {
-    new_name(new)?;
+    // Such a name already there is EEXIST below, as for any name.
+    new_name(to, new)?;
     let node = open_raw(
         dir,
         name,
