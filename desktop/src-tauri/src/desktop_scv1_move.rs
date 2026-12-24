@@ -297,7 +297,9 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
     let people = scv1_people_now(&app, &scv1).await;
     tauri::async_runtime::spawn_blocking(move || {
         let done = finish_removal(&folder, &scv1, || {
-            remove_scv1(&scv1, Some((&native, &folder)), move || people, None)
+            remove_scv1(&scv1, Some((&native, &folder)), move || people, None, || {
+                uninstall_scv1(&scv1)
+            })
         });
         // Not removed: stopped, and nothing of it deleted.
         if done.is_err() {
@@ -1492,6 +1494,7 @@ impl moving::Here for Scv1Here {
                 .map(|(native, folder)| (native.as_path(), folder.as_path())),
             move || scv1_people(&engine, &root),
             person.as_deref(),
+            || uninstall_scv1(&self.root),
         ) {
             Removal::Removed(left) => left,
             Removal::Kept { said, holder, .. } => {
@@ -1645,6 +1648,7 @@ fn remove_scv1(
     places: Option<(&Path, &Path)>,
     people: impl FnOnce() -> Result<String, String>,
     person: Option<&str>,
+    uninstall: impl FnOnce() -> Vec<String>,
 ) -> Removal {
     let folder = places.map(|(_, folder)| folder);
     let carried = places.is_some_and(|(native, folder)| {
@@ -1658,7 +1662,7 @@ fn remove_scv1(
                 Some(folder) => begin_removal(folder, root),
                 None => Err("the move's journal has no folder".to_owned()),
             },
-            || uninstall_scv1(root),
+            uninstall,
         )
     })
 }
@@ -2628,44 +2632,152 @@ mod tests {
         (base, scv1, folder)
     }
 
+    /// The earlier OpenBot's database as a launch finds it: who uses it, and what it ran since the
+    /// export started, or why it can't answer.
+    struct Regular {
+        people: Result<&'static str, &'static str>,
+        ran: Result<Option<&'static str>, &'static str>,
+    }
+
+    /// Its database after `compose down`: it answers nothing.
+    const DOWN: Regular = Regular {
+        people: Err("the database isn't running"),
+        ran: Err("the database isn't running"),
+    };
+
+    /// A journal in a new folder that says scv1 moved with its AI keys carried, with its removal
+    /// begun or not, and a native data folder beside it.
+    fn carried_journal(begun: bool) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
+        let (base, scv1, folder) = moved_journal(begun);
+        let mut journal = Journal::for_source(&folder, &scv1);
+        journal.record(&folder, Step::Credentials).unwrap();
+        let native = base.join("Self-Contained");
+        std::fs::create_dir_all(&native).unwrap();
+        (base, scv1, folder, native)
+    }
+
+    /// A launch that finds the move on record finishing the removal, as `scv1_move_run` does:
+    /// `finish_removal` over `remove_scv1`, with `regular` as its database answers and an
+    /// uninstaller that only records it ran.
+    fn resume_at_launch(
+        folder: &Path,
+        scv1: &Path,
+        native: &Path,
+        regular: &Regular,
+    ) -> Resumed {
+        let people = regular.people.map(str::to_owned).map_err(str::to_owned);
+        let uninstalled = std::cell::Cell::new(false);
+        let begun_first = std::cell::Cell::new(false);
+        let done = finish_removal(folder, scv1, || {
+            remove_scv1(scv1, Some((native, folder)), move || people, None, || {
+                begun_first.set(Journal::for_source(folder, scv1).removal_begun);
+                uninstalled.set(true);
+                Vec::new()
+            })
+        });
+        let (notes, said) = match done {
+            Ok(done) => (Some(done.notes), None),
+            Err(problem) => (None, Some(problem.said)),
+        };
+        Resumed {
+            notes,
+            said,
+            uninstalled: uninstalled.get(),
+            begun_first: begun_first.get(),
+            journal: Journal::for_source(folder, scv1),
+        }
+    }
+
     /**
-    The removal began, was cut short, and at the next launch who uses the earlier OpenBot can't be
-    read. Part of it may be gone, so it says so as it is, deletes nothing more, and the next try
-    runs only the removal again, which finishes once one person is there.
+    OpenBot quit while removing the earlier OpenBot: the removal is on record as begun, and its
+    containers are already down, so its database answers nothing. The next launch finishes the
+    removal, and Removed is on record; it isn't held on a question that database can no longer
+    answer, at that launch or at any Retry.
     */
     #[test]
-    fn a_partly_removed_earlier_openbot_says_so_and_is_asked_again_when_who_uses_it_cant_be_read() {
-        let (base, scv1, folder) = moved_journal(true);
-        let unread = resume_removal(&folder, &scv1, Err("the database isn't running"));
+    fn a_removal_cut_short_after_it_began_finishes_at_the_next_launch() {
+        let (base, scv1, folder, native) = carried_journal(true);
+        let first = resume_at_launch(&folder, &scv1, &native, &DOWN);
         println!(
-            "begun, unreadable: uninstalled {}, said {:?}, journal {:?}",
-            unread.uninstalled, unread.said, unread.journal
+            "begun, database down: uninstalled {}, said {:?}, journal {:?}",
+            first.uninstalled, first.said, first.journal
         );
-        let next = unread.journal.next();
-        let alone = resume_removal(
-            &folder,
-            &scv1,
-            Ok("user=dev-local-user\nmember=dev-local-user\n"),
-        );
+        let retry = resume_at_launch(&folder, &scv1, &native, &DOWN);
         println!(
-            "asked again, one person: uninstalled {}, journal {:?}",
-            alone.uninstalled, alone.journal
+            "Retry, database down: uninstalled {}, said {:?}, journal {:?}",
+            retry.uninstalled, retry.said, retry.journal
         );
         let _ = std::fs::remove_dir_all(&base);
 
         assert!(
-            !unread.uninstalled,
-            "uninstalled though who uses it couldn't be read"
+            first.uninstalled || retry.uninstalled,
+            "the removal never finished: said {:?}",
+            retry.said
         );
-        assert_eq!(unread.notes, None, "answered as a finished move");
-        assert_eq!(unread.said.as_deref(), Some(PARTLY_REMOVED));
-        assert_eq!(unread.journal.kept.as_deref(), Some(PARTLY_REMOVED));
-        assert_eq!(next, Next::RemoveOnly, "the next try doesn't remove again");
+        assert!(first.uninstalled, "the next launch didn't finish the removal");
+        assert_eq!(first.notes, Some(Vec::new()), "said {:?}", first.said);
+        assert!(first.journal.has(Step::Removed), "{:?}", first.journal);
+        assert_eq!(first.journal.next(), Next::Nothing);
+    }
+
+    /// A journal that can't be read says nothing of how far the move got: whatever it held, the
+    /// removal deletes nothing.
+    #[test]
+    fn an_unreadable_journal_deletes_nothing_at_the_next_launch() {
+        let (base, scv1, folder, native) = carried_journal(true);
+        std::fs::write(folder.join(scv1_move::JOURNAL), b"{ not a journal").unwrap();
+        let unread = resume_at_launch(&folder, &scv1, &native, &DOWN);
+        println!(
+            "journal unreadable: uninstalled {}, said {:?}",
+            unread.uninstalled, unread.said
+        );
+        let _ = std::fs::remove_dir_all(&base);
+        assert!(!unread.uninstalled, "deleted with the journal unreadable");
+        assert_eq!(unread.notes, None);
+    }
+
+    /**
+    OpenBot quit after the move was on record and before its removal began. At the next launch
+    taking the export server down failed, so it kept running, and a message came in after the
+    export. That message isn't in what moved: nothing is deleted, and the next try moves again.
+    */
+    #[test]
+    fn a_message_after_the_export_keeps_the_earlier_openbot_when_the_removal_resumes() {
+        let (base, scv1, folder, native) = carried_journal(false);
+        let late = Regular {
+            people: Ok("user=dev-local-user\nmember=dev-local-user\n"),
+            ran: Ok(Some("runs since the export started: bot_runs")),
+        };
+        let resumed = resume_at_launch(&folder, &scv1, &native, &late);
+        println!(
+            "moved, not begun, a run since the export: uninstalled {}, said {:?}, journal {:?}",
+            resumed.uninstalled, resumed.said, resumed.journal
+        );
+        let unread = {
+            let (base, scv1, folder, native) = carried_journal(false);
+            let unread = Regular {
+                people: Ok("user=dev-local-user\nmember=dev-local-user\n"),
+                ran: Err("the export's start wasn't marked"),
+            };
+            let resumed = resume_at_launch(&folder, &scv1, &native, &unread);
+            let _ = std::fs::remove_dir_all(&base);
+            resumed
+        };
+        println!(
+            "moved, not begun, runs unread: uninstalled {}, said {:?}",
+            unread.uninstalled, unread.said
+        );
+        let _ = std::fs::remove_dir_all(&base);
+
         assert!(
-            alone.uninstalled,
-            "asked again with one person there, it wasn't finished"
+            !resumed.uninstalled,
+            "the earlier OpenBot was deleted with a message that came after the export"
         );
-        assert!(alone.journal.has(Step::Removed), "{:?}", alone.journal);
+        assert!(!resumed.journal.removal_begun, "{:?}", resumed.journal);
+        assert_eq!(resumed.notes, None, "answered as a finished move");
+        assert_eq!(resumed.journal.next(), Next::Move);
+        assert!(!unread.uninstalled, "deleted though what it ran couldn't be read");
+        assert_eq!(unread.journal.next(), Next::Move);
     }
 
     /**
