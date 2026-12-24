@@ -418,6 +418,71 @@ fn tcp_names(pid: u32, port: u16, timeout: Duration) -> io::Result<String> {
     Ok(names)
 }
 
+/**
+The executable of every process listening on TCP `port`, or None when one of them is not this user's
+or its executable can't be read: a separate process (the Recorder's native host) proving which
+program holds a port before it sends that program a secret. Empty when nothing listens.
+*/
+pub fn listener_executables(port: u16) -> io::Result<Option<Vec<std::path::PathBuf>>> {
+    let mut lsof = Command::new("/usr/sbin/lsof")
+        .args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-Fp"])
+        .env_clear()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    if !wait_for_exit(&mut lsof, INVENTORY_TIMEOUT)? {
+        let _ = lsof.kill();
+        let _ = lsof.wait();
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "listener inspection timed out",
+        ));
+    }
+    let status = lsof.wait()?;
+    let mut listing = String::new();
+    if let Some(output) = lsof.stdout.take() {
+        output.take(32768).read_to_string(&mut listing)?;
+    }
+    if !status.success() {
+        if status.code() == Some(1) && listing.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        return Err(io::Error::other("listener inspection failed"));
+    }
+    let me = unsafe { libc::getuid() };
+    let mut executables = Vec::new();
+    for pid in listing
+        .lines()
+        .filter_map(|line| line.strip_prefix('p')?.parse::<i32>().ok())
+    {
+        let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::zeroed();
+        let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
+        let read = unsafe {
+            libc::proc_pidinfo(
+                pid,
+                libc::PROC_PIDTBSDINFO,
+                0,
+                info.as_mut_ptr().cast(),
+                size,
+            )
+        };
+        if read != size || unsafe { info.assume_init() }.pbi_uid != me {
+            return Ok(None);
+        }
+        let mut path = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        let length =
+            unsafe { libc::proc_pidpath(pid, path.as_mut_ptr().cast(), path.len() as u32) };
+        if length <= 0 {
+            return Ok(None);
+        }
+        path.truncate(length as usize);
+        use std::os::unix::ffi::OsStringExt as _;
+        executables.push(OsString::from_vec(path).into());
+    }
+    Ok(Some(executables))
+}
+
 fn fixed_health_check(stream: &mut TcpStream, path: &str, deadline: Instant) -> io::Result<bool> {
     stream.set_write_timeout(Some(remaining(deadline)?.min(POLL_SOCKET)))?;
     write!(

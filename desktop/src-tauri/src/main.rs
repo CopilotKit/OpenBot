@@ -13831,22 +13831,141 @@ fn last_launched_root() -> Option<PathBuf> {
 fn recorder_host_environment() -> recorder_host::HostEnvironment {
     let root = last_launched_root();
     if let Some(url) = recorder_host_test_app_url() {
-        let port = reqwest::Url::parse(&url)
-            .ok()
-            .and_then(|url| url.port_or_known_default());
-        return recorder_host::HostEnvironment {
-            installed: Box::new(|| true),
-            app_answers: Box::new(move || port.is_some_and(recorder_ping_app_answers)),
-            app_url: Box::new(move || Some(url.clone())),
-            // The test's own OpenBot, given its token the way start.sh gives it, in the environment.
-            install_token: Box::new(|| {
-                std::env::var(openbot_desktop_lib::install_token::NAME)
-                    .ok()
-                    .filter(|token| !token.is_empty())
-            }),
-            // The test's own OpenBot is not one Start mints for.
-            token_put_in_address: Box::new(|| {}),
-        };
+        return recorder_host_test_environment(url);
+    }
+    recorder_host_environment_at(root)
+}
+
+// In its own file, beside the host's environment it drives.
+#[cfg(test)]
+mod recorder_host_native_tests;
+
+/// The native server's install token, as Start keeps it in the installation's vault
+/// (`native_openbot`): what the native front adds to the server's protected requests.
+const NATIVE_INSTALL_TOKEN: &str = "NATIVE_OPENBOT_INSTALL_TOKEN";
+
+/// Whether every listener on `port` is a process running this very program, OpenBot Desktop, as the
+/// native front is (`native_owned_front`, on `Ports.app`). The host is a process of its own, run by
+/// the browser from the same executable, and holds no front: this is its proof that a token it sends
+/// to the port reaches this Desktop and nothing else. On the Mac only this user's processes count.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn native_front_held_by_this_desktop(port: u16) -> bool {
+    let Ok(me) = std::env::current_exe().and_then(|exe| exe.canonicalize()) else {
+        return false;
+    };
+    match openbot_desktop_lib::native_vnext_process::listener_executables(port) {
+        Ok(Some(found)) => {
+            !found.is_empty()
+                && found
+                    .iter()
+                    .all(|exe| exe.canonicalize().is_ok_and(|exe| exe == me))
+        }
+        Ok(None) => false,
+        Err(error) => {
+            eprintln!("[recorder-host] could not see who holds the app's port: {error}");
+            false
+        }
+    }
+}
+
+#[cfg(not(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+)))]
+fn native_front_held_by_this_desktop(_: u16) -> bool {
+    false
+}
+
+/**
+The host's environment for a native Self-Contained installation at `root`: its OpenBot is the front
+this Desktop holds on `Ports.app`, which passes the install's token on to the server as Regular's
+server takes it. So a handoff is Regular's: the front's address, once the port is proved this
+Desktop's, then a connect code asked of it with the token from the native vault.
+*/
+fn native_recorder_host_environment(root: PathBuf) -> recorder_host::HostEnvironment {
+    let app = move |root: &Path| openbot_env::Ports::read(root).ok().map(|ports| ports.app);
+    let ping_root = root.clone();
+    let token_root = root.clone();
+    // The token is read only once `app_url` proved the port this Desktop's.
+    let proved = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let proving = proved.clone();
+    recorder_host::HostEnvironment {
+        installed: Box::new(|| true),
+        // The front answers nothing without the window's session, so a ping asks only whether
+        // something takes connections on the port: it proves nothing and sends nothing.
+        app_answers: Box::new(move || {
+            app(&ping_root).is_some_and(|port| {
+                std::net::TcpStream::connect_timeout(
+                    &(std::net::Ipv4Addr::LOCALHOST, port).into(),
+                    recorder_host::PING_PROBE_PATIENCE,
+                )
+                .is_ok()
+            })
+        }),
+        app_url: Box::new(move || {
+            let port = app(&root)?;
+            if !native_front_held_by_this_desktop(port) {
+                return None;
+            }
+            proving.store(true, std::sync::atomic::Ordering::SeqCst);
+            Some(format!("http://127.0.0.1:{port}"))
+        }),
+        install_token: Box::new(move || {
+            if !proved.load(std::sync::atomic::Ordering::SeqCst) {
+                return None;
+            }
+            openbot_desktop_lib::vault::recall(&token_root, NATIVE_INSTALL_TOKEN).unwrap_or_else(
+                |error| {
+                    eprintln!(
+                        "[recorder-host] could not read the install's token: {}",
+                        error.said
+                    );
+                    None
+                },
+            )
+        }),
+        // The native front is entered by a code the window gets; no address carries the token.
+        token_put_in_address: Box::new(|| {}),
+    }
+}
+
+/// Whether `root` is a native Self-Contained installation: its vault holds the native server's
+/// install token, which only a native Start writes.
+fn native_installation(root: &Path) -> bool {
+    matches!(
+        openbot_desktop_lib::vault::recall(root, NATIVE_INSTALL_TOKEN),
+        Ok(Some(_))
+    )
+}
+
+/// The host's environment for a test's own OpenBot at `url` (`recorder_host_test_app_url`).
+fn recorder_host_test_environment(url: String) -> recorder_host::HostEnvironment {
+    let port = reqwest::Url::parse(&url)
+        .ok()
+        .and_then(|url| url.port_or_known_default());
+    recorder_host::HostEnvironment {
+        installed: Box::new(|| true),
+        app_answers: Box::new(move || port.is_some_and(recorder_ping_app_answers)),
+        app_url: Box::new(move || Some(url.clone())),
+        // The test's own OpenBot, given its token the way start.sh gives it, in the environment.
+        install_token: Box::new(|| {
+            std::env::var(openbot_desktop_lib::install_token::NAME)
+                .ok()
+                .filter(|token| !token.is_empty())
+        }),
+        // The test's own OpenBot is not one Start mints for.
+        token_put_in_address: Box::new(|| {}),
+    }
+}
+
+/// The host's environment for the installation at `root`, the one last launched.
+fn recorder_host_environment_at(root: Option<PathBuf>) -> recorder_host::HostEnvironment {
+    // A native installation's OpenBot is this Desktop's front, not a container.
+    if let Some(native) = root.clone().filter(|root| native_installation(root)) {
+        return native_recorder_host_environment(native);
     }
     let installed = root.is_some();
     let ping_root = root.clone();
@@ -19045,6 +19164,18 @@ fn main() {
     if notice::launched_by_link(args.iter().map(|arg| arg.to_string_lossy().into_owned())) {
         notice::let_running_openbot_come_forward();
     }
+    // QEMU starting the Recorder's guest bridge for one guest connection (Windows native; see
+    // `GuestRecorderRelay::start`): carry it and exit, before anything of the app.
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    if args
+        .get(1)
+        .is_some_and(|argument| argument == native_intelligence::recorder::BRIDGE_FLAG)
+    {
+        std::process::exit(native_intelligence::recorder::guest_bridge(&args[2..]));
+    }
     // Chrome, Edge or Chromium starting the Recorder's native messaging host: answer it and exit, before
     // anything of the app (the single-instance plugin would forward this launch to a running app).
     if let Some(origin) = recorder_host::caller_origin(&args) {
@@ -19984,7 +20115,7 @@ mod check_for_updates_tests {
         let entry = &entry[..entry.find("\n}\n").unwrap()];
         assert!(entry.contains("install_token::carries_token(&entered)"));
         assert!(entry.contains("install_token::note_put_in_address(root)"));
-        let host = &main[main.find("\nfn recorder_host_environment(").unwrap()..];
+        let host = &main[main.find("\nfn recorder_host_environment_at(").unwrap()..];
         let host = &host[..host.find("\n}\n").unwrap()];
         assert!(host.contains("install_token::note_put_in_address(root)"));
     }

@@ -3,9 +3,11 @@
 #[cfg(windows)]
 pub(super) use self::windows_host::random_hex;
 #[cfg(windows)]
-pub(crate) use self::windows_host::RecorderEndpoint;
+use self::windows_host::{credential, free_port, pair, run};
 #[cfg(windows)]
-use self::windows_host::{credential, free_port, pair, run, GuestRecorderRelay, GUEST_PORT};
+pub(crate) use crate::native_intelligence::recorder::RecorderEndpoint;
+#[cfg(windows)]
+use crate::native_intelligence::recorder::{GuestRecorderRelay, GUEST_PORT};
 #[cfg(unix)]
 use crate::native_intelligence::{
     credential, free_port, pair, random_hex,
@@ -1825,30 +1827,12 @@ mod windows_host {
     use openbot_desktop_lib::{problem::Problem, quiet};
     use std::{
         ffi::{OsStr, OsString},
-        io,
         net::{Ipv4Addr, TcpListener},
         path::Path,
         process::{Command, Output},
         time::Duration,
     };
     use zeroize::Zeroizing;
-
-    /// The Recorder relay is Mac-only; a Windows Computer never receives an endpoint.
-    pub(crate) enum RecorderEndpoint {}
-
-    pub(crate) struct GuestRecorderRelay;
-
-    pub(crate) const GUEST_PORT: u16 = 0;
-
-    impl GuestRecorderRelay {
-        pub(crate) fn start(endpoint: &RecorderEndpoint, _: &Path) -> io::Result<(Self, String)> {
-            match *endpoint {}
-        }
-
-        pub(crate) fn seed_relay() -> String {
-            String::new()
-        }
-    }
 
     pub(crate) fn free_port() -> Result<u16, Problem> {
         TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
