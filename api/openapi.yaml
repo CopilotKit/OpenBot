@@ -16,6 +16,8 @@ info:
 
     An organization can require its members to sign in through their company's identity provider. A member who hasn't is held out of it: every operation under its address answers 403 with the code SSO_REQUIRED (category permission, not retryable), whose detail tells them to sign in with their work email. getCompanySignIn alone still answers, and says which providers they can use.
 
+    An organization's administrator can suspend a member (suspendPerson). Until they are reactivated, every operation under its address answers them 403 with the code MEMBERSHIP_SUSPENDED (category permission, not retryable), whose detail tells them to ask an administrator, and an open WebSocket into it closes with the code 4405.
+
     Every signed-in operation can answer 429 with the code RATE_LIMITED (category rate_limit, retryable) when the caller, a person, an API key or an organization, asks faster than this OpenBot answers for it. Wait the whole seconds its Retry-After header gives, then try again. The limit is counted in fixed windows: a client asking steadily below it is never refused, however long it runs. An answer under /api/v2 that the limit counted says what is left of the caller's window in `X-RateLimit-Limit` (the requests the window lets through), `X-RateLimit-Remaining` (how many are left) and `X-RateLimit-Reset` (when it starts again, in seconds since the Unix epoch), and so does the 429 it refuses with. An OpenBot of several servers counts on each, so the numbers are the server's that answered.
 
     OpenBot's own apps name themselves on every request in the header `OpenBot-Client`: `<kind>/<version>`, where kind is web, desktop, mobile or recorder, such as `OpenBot-Client: desktop/1.1.0`. A header may name more than one, separated by spaces: OpenBot Desktop adds its own to the one its window's page sent. getDeployment says which API versions this OpenBot serves and the oldest release of each app it serves (minimumClients). Every other operation under /api/v2 refuses an app older than that with 400 and the code CLIENT_UPDATE_REQUIRED, whose problem names the app (client) and its minimum (minimumVersion) and whose detail tells the person to update OpenBot. When that minimum was raised because of a security problem in older releases, the problem also says security: true, and getDeployment lists it under securityMinimumClients. A program of your own need not send the header; without it nothing is refused for a version.
@@ -1144,6 +1146,150 @@ paths:
                 $ref: '#/components/schemas/PersonResponse'
               examples:
                 restored:
+                  $ref: '#/components/examples/ChangedPerson'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/PersonNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/sign-out:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    post:
+      tags:
+        - People
+      operationId: signOutPerson
+      summary: Sign a person out of all devices
+      description: 'End a member''s sign-ins, from their next request: their browser sessions, and the apps they are signed in to (the phone app, OpenBot Desktop and the command line), whose access and refresh tokens stop working together. They can sign in again. Their API keys and everything of theirs stay. Only an administrator may do this, never to themselves: they use deleteSession. For somebody who belongs to other organizations too, only the sign-ins that work in this one end; the ones that work in another organization are left, and signedInElsewhere says so. To end a person''s access to this organization however they are signed in, suspend them.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - people:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The person, signed out.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignOutPersonResponse'
+              examples:
+                signedOut:
+                  $ref: '#/components/examples/SignedOutPerson'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/PersonNotFound'
+        '409':
+          $ref: '#/components/responses/PersonSuspensionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/suspend:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    post:
+      tags:
+        - People
+      operationId: suspendPerson
+      summary: Pause a person's access
+      description: 'Suspend a member of the organization: from their next request they have no access to it, however they are signed in, and every request they make in it answers 403 with the code MEMBERSHIP_SUSPENDED. Their open connections close, their runs stop, and nothing scheduled runs for them. Nothing of theirs is deleted: their role, teams, connections, Bots, conversations, files, settings and API keys stay as they are, and reactivatePerson gives it all back. Their other organizations are not affected. Only an administrator may do this, never to themselves, never to somebody the deployment''s configuration names as an administrator, and to an owner only as an owner. Suspending somebody already suspended changes nothing and records nothing.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - people:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The person, suspended.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonResponse'
+              examples:
+                suspended:
+                  $ref: '#/components/examples/SuspendedPerson'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/PersonNotFound'
+        '409':
+          $ref: '#/components/responses/PersonSuspensionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/reactivate:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    post:
+      tags:
+        - People
+      operationId: reactivatePerson
+      summary: Give a suspended person their access back
+      description: 'End a member''s suspension. They have the access they had, with the same role, from their next request, and their scheduled work runs again. Nothing else ends a suspension: not signing in again, not a directory, and not being removed and added back. Only an administrator may do this. Reactivating somebody who is not suspended changes nothing and records nothing.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - people:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The person, with their access back.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonResponse'
+              examples:
+                reactivated:
                   $ref: '#/components/examples/ChangedPerson'
         '400':
           $ref: '#/components/responses/InvalidRequest'
@@ -42746,6 +42892,9 @@ components:
         configuredAdmin:
           type: boolean
           description: 'Whether the deployment''s configuration names them as an administrator, which nobody can change here: they stay an administrator and keep their access.'
+        suspended:
+          type: boolean
+          description: 'Whether an administrator suspended them: they have no access to this organization until they are reactivated, and keep everything of theirs. Absent from a server that can''t suspend.'
     PersonPage:
       type: object
       required:
@@ -45491,6 +45640,17 @@ components:
           maxLength: 4096
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    SignOutPersonResponse:
+      type: object
+      required:
+        - person
+        - signedInElsewhere
+      properties:
+        person:
+          $ref: '#/components/schemas/Person'
+        signedInElsewhere:
+          type: boolean
+          description: Whether they are still signed in somewhere through another organization of theirs, which this organization can't end.
     ServiceTermsVersionId:
       type: string
       minLength: 1
@@ -74331,6 +74491,27 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    PersonSuspensionConflict:
+      description: 'An administrator asking it of themselves, or a suspension that isn''t allowed: of somebody the deployment''s configuration names as an administrator, or of an owner by somebody who isn''t one. Or the Idempotency-Key was used for a different request.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            ownAccess:
+              value:
+                type: https://open.bot/errors/conflict
+                title: The request conflicts with the current state.
+                status: 409
+                detail: You can't suspend yourself.
+                code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     ServiceTermsConflict:
       description: The version sent isn't the current one, so the person has to read the new terms first (SERVICE_TERMS_CHANGED). Or this OpenBot has no terms to agree to (SERVICE_TERMS_NONE). Or the Idempotency-Key was already used for a different request.
       headers:
@@ -84808,6 +84989,45 @@ components:
             name: Research Assistant
             owner: null
         nextCursor: eyJ2IjoxLCJvIjoiZGVmYXVsdCJ9
+    SignedOutPerson:
+      summary: Signed out everywhere.
+      value:
+        person:
+          id: 2fn8w1c6y4tq7h0mbe3s
+          email: sam.ortiz@acme.com
+          name: Sam Ortiz
+          image: null
+          role: member
+          needsName: false
+          onboarding:
+            step: 3
+            completedAt: '2026-11-05T10:02:47.000Z'
+          providers:
+            - microsoft
+          lastSignedInAt: '2026-11-13T17:41:30.000Z'
+          revoked: false
+          suspended: false
+          configuredAdmin: false
+        signedInElsewhere: false
+    SuspendedPerson:
+      summary: Suspended, with everything of theirs kept.
+      value:
+        person:
+          id: 2fn8w1c6y4tq7h0mbe3s
+          email: sam.ortiz@acme.com
+          name: Sam Ortiz
+          image: null
+          role: member
+          needsName: false
+          onboarding:
+            step: 3
+            completedAt: '2026-11-05T10:02:47.000Z'
+          providers:
+            - microsoft
+          lastSignedInAt: '2026-11-13T17:41:30.000Z'
+          revoked: false
+          suspended: true
+          configuredAdmin: false
     ServiceTermsToAgreeExample:
       summary: OpenBot Cloud, for somebody who hasn't agreed yet.
       value:

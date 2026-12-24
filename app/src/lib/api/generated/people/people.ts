@@ -58,7 +58,9 @@ import type {
   PersonPage,
   PersonRemovalConflictResponse,
   PersonResponse,
+  PersonSuspensionConflictResponse,
   Preferences,
+  ReactivatePersonHeaders,
   RequestAccountDeletionHeaders,
   RequestAccountDeletionRequest,
   RestorePersonAccessHeaders,
@@ -67,7 +69,10 @@ import type {
   ServiceTerms,
   ServiceTermsConflictResponse,
   SignInUnavailableResponse,
+  SignOutPersonHeaders,
+  SignOutPersonResponse,
   StandingInstructions,
+  SuspendPersonHeaders,
   TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
@@ -1039,6 +1044,391 @@ export const useRestorePersonAccess = <
     getRestorePersonAccessMutationOptions(options),
     queryClient,
   );
+};
+export const getSignOutPersonUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/sign-out`;
+};
+
+/**
+ * End a member's sign-ins, from their next request: their browser sessions, and the apps they are signed in to (the phone app, OpenBot Desktop and the command line), whose access and refresh tokens stop working together. They can sign in again. Their API keys and everything of theirs stay. Only an administrator may do this, never to themselves: they use deleteSession. For somebody who belongs to other organizations too, only the sign-ins that work in this one end; the ones that work in another organization are left, and signedInElsewhere says so. To end a person's access to this organization however they are signed in, suspend them.
+ * @summary Sign a person out of all devices
+ */
+export const signOutPerson = async (
+  organizationId: string,
+  personId: string,
+  headers: SignOutPersonHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<SignOutPersonResponse> => {
+  return apiRequest<SignOutPersonResponse>(
+    getSignOutPersonUrl(organizationId, personId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(headers, options?.headers),
+    },
+  );
+};
+
+export const getSignOutPersonMutationKey = () => ["signOutPerson"] as const;
+
+export const getSignOutPersonMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | PersonNotFoundResponse
+    | PersonSuspensionConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof signOutPerson>>,
+    TError,
+    SignOutPersonMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof signOutPerson>>,
+  TError,
+  SignOutPersonMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSignOutPersonMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof signOutPerson>>,
+    SignOutPersonMutationVariables
+  > = (props) => {
+    const { organizationId, personId, headers } = props ?? {};
+
+    return signOutPerson(organizationId, personId, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SignOutPersonMutationResult = NonNullable<
+  Awaited<ReturnType<typeof signOutPerson>>
+>;
+
+export type SignOutPersonMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | PersonNotFoundResponse
+  | PersonSuspensionConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type SignOutPersonMutationVariables = {
+  organizationId: string;
+  personId: string;
+  headers: SignOutPersonHeaders;
+};
+
+/**
+ * End a member's sign-ins, from their next request: their browser sessions, and the apps they are signed in to (the phone app, OpenBot Desktop and the command line), whose access and refresh tokens stop working together. They can sign in again. Their API keys and everything of theirs stay. Only an administrator may do this, never to themselves: they use deleteSession. For somebody who belongs to other organizations too, only the sign-ins that work in this one end; the ones that work in another organization are left, and signedInElsewhere says so. To end a person's access to this organization however they are signed in, suspend them.
+ * @summary Sign a person out of all devices
+ */
+export const useSignOutPerson = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | PersonNotFoundResponse
+    | PersonSuspensionConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof signOutPerson>>,
+      TError,
+      SignOutPersonMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof signOutPerson>>,
+  TError,
+  SignOutPersonMutationVariables,
+  TContext
+> => {
+  return useMutation(getSignOutPersonMutationOptions(options), queryClient);
+};
+export const getSuspendPersonUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/suspend`;
+};
+
+/**
+ * Suspend a member of the organization: from their next request they have no access to it, however they are signed in, and every request they make in it answers 403 with the code MEMBERSHIP_SUSPENDED. Their open connections close, their runs stop, and nothing scheduled runs for them. Nothing of theirs is deleted: their role, teams, connections, Bots, conversations, files, settings and API keys stay as they are, and reactivatePerson gives it all back. Their other organizations are not affected. Only an administrator may do this, never to themselves, never to somebody the deployment's configuration names as an administrator, and to an owner only as an owner. Suspending somebody already suspended changes nothing and records nothing.
+ * @summary Pause a person's access
+ */
+export const suspendPerson = async (
+  organizationId: string,
+  personId: string,
+  headers: SuspendPersonHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<PersonResponse> => {
+  return apiRequest<PersonResponse>(
+    getSuspendPersonUrl(organizationId, personId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(headers, options?.headers),
+    },
+  );
+};
+
+export const getSuspendPersonMutationKey = () => ["suspendPerson"] as const;
+
+export const getSuspendPersonMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | PersonNotFoundResponse
+    | PersonSuspensionConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof suspendPerson>>,
+    TError,
+    SuspendPersonMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof suspendPerson>>,
+  TError,
+  SuspendPersonMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSuspendPersonMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof suspendPerson>>,
+    SuspendPersonMutationVariables
+  > = (props) => {
+    const { organizationId, personId, headers } = props ?? {};
+
+    return suspendPerson(organizationId, personId, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SuspendPersonMutationResult = NonNullable<
+  Awaited<ReturnType<typeof suspendPerson>>
+>;
+
+export type SuspendPersonMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | PersonNotFoundResponse
+  | PersonSuspensionConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type SuspendPersonMutationVariables = {
+  organizationId: string;
+  personId: string;
+  headers: SuspendPersonHeaders;
+};
+
+/**
+ * Suspend a member of the organization: from their next request they have no access to it, however they are signed in, and every request they make in it answers 403 with the code MEMBERSHIP_SUSPENDED. Their open connections close, their runs stop, and nothing scheduled runs for them. Nothing of theirs is deleted: their role, teams, connections, Bots, conversations, files, settings and API keys stay as they are, and reactivatePerson gives it all back. Their other organizations are not affected. Only an administrator may do this, never to themselves, never to somebody the deployment's configuration names as an administrator, and to an owner only as an owner. Suspending somebody already suspended changes nothing and records nothing.
+ * @summary Pause a person's access
+ */
+export const useSuspendPerson = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | PersonNotFoundResponse
+    | PersonSuspensionConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof suspendPerson>>,
+      TError,
+      SuspendPersonMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof suspendPerson>>,
+  TError,
+  SuspendPersonMutationVariables,
+  TContext
+> => {
+  return useMutation(getSuspendPersonMutationOptions(options), queryClient);
+};
+export const getReactivatePersonUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/reactivate`;
+};
+
+/**
+ * End a member's suspension. They have the access they had, with the same role, from their next request, and their scheduled work runs again. Nothing else ends a suspension: not signing in again, not a directory, and not being removed and added back. Only an administrator may do this. Reactivating somebody who is not suspended changes nothing and records nothing.
+ * @summary Give a suspended person their access back
+ */
+export const reactivatePerson = async (
+  organizationId: string,
+  personId: string,
+  headers: ReactivatePersonHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<PersonResponse> => {
+  return apiRequest<PersonResponse>(
+    getReactivatePersonUrl(organizationId, personId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(headers, options?.headers),
+    },
+  );
+};
+
+export const getReactivatePersonMutationKey = () =>
+  ["reactivatePerson"] as const;
+
+export const getReactivatePersonMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | PersonNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof reactivatePerson>>,
+    TError,
+    ReactivatePersonMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof reactivatePerson>>,
+  TError,
+  ReactivatePersonMutationVariables,
+  TContext
+> => {
+  const mutationKey = getReactivatePersonMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof reactivatePerson>>,
+    ReactivatePersonMutationVariables
+  > = (props) => {
+    const { organizationId, personId, headers } = props ?? {};
+
+    return reactivatePerson(organizationId, personId, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReactivatePersonMutationResult = NonNullable<
+  Awaited<ReturnType<typeof reactivatePerson>>
+>;
+
+export type ReactivatePersonMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | PersonNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type ReactivatePersonMutationVariables = {
+  organizationId: string;
+  personId: string;
+  headers: ReactivatePersonHeaders;
+};
+
+/**
+ * End a member's suspension. They have the access they had, with the same role, from their next request, and their scheduled work runs again. Nothing else ends a suspension: not signing in again, not a directory, and not being removed and added back. Only an administrator may do this. Reactivating somebody who is not suspended changes nothing and records nothing.
+ * @summary Give a suspended person their access back
+ */
+export const useReactivatePerson = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | PersonNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof reactivatePerson>>,
+      TError,
+      ReactivatePersonMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof reactivatePerson>>,
+  TError,
+  ReactivatePersonMutationVariables,
+  TContext
+> => {
+  return useMutation(getReactivatePersonMutationOptions(options), queryClient);
 };
 export const getAdvanceOnboardingUrl = (
   organizationId: string,

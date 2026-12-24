@@ -135,6 +135,12 @@ export const ListPeopleResponse = zod.object({
             .describe(
               "Whether the deployment's configuration names them as an administrator, which nobody can change here: they stay an administrator and keep their access.",
             ),
+          suspended: zod
+            .boolean()
+            .optional()
+            .describe(
+              "Whether an administrator suspended them: they have no access to this organization until they are reactivated, and keep everything of theirs. Absent from a server that can't suspend.",
+            ),
         })
         .describe(
           "Somebody in the organization. People are here because they signed in, not because they were invited: the identity provider decides who exists, and the organization decides what they may do. role, needsName, revoked and configuredAdmin are the server's verdicts; a client renders them and never recomputes them.",
@@ -249,6 +255,12 @@ export const GetPersonResponse = zod.object({
         .boolean()
         .describe(
           "Whether the deployment's configuration names them as an administrator, which nobody can change here: they stay an administrator and keep their access.",
+        ),
+      suspended: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether an administrator suspended them: they have no access to this organization until they are reactivated, and keep everything of theirs. Absent from a server that can't suspend.",
         ),
     })
     .describe(
@@ -399,6 +411,12 @@ export const UpdatePersonResponse = zod.object({
         .describe(
           "Whether the deployment's configuration names them as an administrator, which nobody can change here: they stay an administrator and keep their access.",
         ),
+      suspended: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether an administrator suspended them: they have no access to this organization until they are reactivated, and keep everything of theirs. Absent from a server that can't suspend.",
+        ),
     })
     .describe(
       "Somebody in the organization. People are here because they signed in, not because they were invited: the identity provider decides who exists, and the organization decides what they may do. role, needsName, revoked and configuredAdmin are the server's verdicts; a client renders them and never recomputes them.",
@@ -517,6 +535,12 @@ export const RevokePersonAccessResponse = zod.object({
         .describe(
           "Whether the deployment's configuration names them as an administrator, which nobody can change here: they stay an administrator and keep their access.",
         ),
+      suspended: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether an administrator suspended them: they have no access to this organization until they are reactivated, and keep everything of theirs. Absent from a server that can't suspend.",
+        ),
     })
     .describe(
       "Somebody in the organization. People are here because they signed in, not because they were invited: the identity provider decides who exists, and the organization decides what they may do. role, needsName, revoked and configuredAdmin are the server's verdicts; a client renders them and never recomputes them.",
@@ -634,6 +658,389 @@ export const RestorePersonAccessResponse = zod.object({
         .boolean()
         .describe(
           "Whether the deployment's configuration names them as an administrator, which nobody can change here: they stay an administrator and keep their access.",
+        ),
+      suspended: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether an administrator suspended them: they have no access to this organization until they are reactivated, and keep everything of theirs. Absent from a server that can't suspend.",
+        ),
+    })
+    .describe(
+      "Somebody in the organization. People are here because they signed in, not because they were invited: the identity provider decides who exists, and the organization decides what they may do. role, needsName, revoked and configuredAdmin are the server's verdicts; a client renders them and never recomputes them.",
+    ),
+});
+
+/**
+ * End a member's sign-ins, from their next request: their browser sessions, and the apps they are signed in to (the phone app, OpenBot Desktop and the command line), whose access and refresh tokens stop working together. They can sign in again. Their API keys and everything of theirs stay. Only an administrator may do this, never to themselves: they use deleteSession. For somebody who belongs to other organizations too, only the sign-ins that work in this one end; the ones that work in another organization are left, and signedInElsewhere says so. To end a person's access to this organization however they are signed in, suspend them.
+ * @summary Sign a person out of all devices
+ */
+export const signOutPersonPathOrganizationIdMin = 1;
+
+export const signOutPersonPathPersonIdMin = 1;
+export const signOutPersonPathPersonIdMax = 200;
+
+export const signOutPersonPathPersonIdRegExp = new RegExp("\\S");
+
+export const SignOutPersonParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(signOutPersonPathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(signOutPersonPathPersonIdMin)
+    .max(signOutPersonPathPersonIdMax)
+    .regex(signOutPersonPathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+});
+
+export const signOutPersonHeaderIdempotencyKeyMin = 1;
+export const signOutPersonHeaderIdempotencyKeyMax = 128;
+
+export const SignOutPersonHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(signOutPersonHeaderIdempotencyKeyMin)
+    .max(signOutPersonHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const signOutPersonResponsePersonOnboardingOneStepMin = 0;
+export const signOutPersonResponsePersonOnboardingOneStepMax = 2147483647;
+
+export const SignOutPersonResponse = zod.object({
+  person: zod
+    .object({
+      id: zod.string().describe("The person's id."),
+      email: zod.string().describe("The address they sign in with."),
+      name: zod
+        .string()
+        .nullable()
+        .describe("What OpenBot calls them. Null when nothing has named them."),
+      image: zod
+        .string()
+        .nullable()
+        .describe(
+          "The picture their identity provider gave, when it gave one.",
+        ),
+      role: zod
+        .string()
+        .describe(
+          "The person's role as a member of the organization, as the server answers it. An owner or an admin governs it: its people, its sign-in and its policy. A member uses it. The list can grow: a client reads a role it doesn't know as a member.",
+        ),
+      needsName: zod
+        .boolean()
+        .describe(
+          "Whether they have still to choose what OpenBot calls them, because their name is missing or is only their address.",
+        ),
+      onboarding: zod
+        .union([
+          zod
+            .object({
+              step: zod
+                .int()
+                .min(signOutPersonResponsePersonOnboardingOneStepMin)
+                .max(signOutPersonResponsePersonOnboardingOneStepMax)
+                .describe(
+                  "The step they were last on, by the app's own number for it. 0 is not started.",
+                ),
+              completedAt: zod.iso
+                .datetime({ offset: true })
+                .nullable()
+                .describe(
+                  "When they finished it. Null until they do, which the apps read as onboarding still to do.",
+                ),
+            })
+            .describe("Where a person is in first-run onboarding."),
+          zod.null(),
+        ])
+        .describe(
+          "Where they are in first-run onboarding. Null where the deployment does not track it, which the apps read as nothing to finish.",
+        ),
+      providers: zod
+        .array(zod.string())
+        .describe(
+          "The identity providers they have signed in through. More than one is normal while a company moves between providers.",
+        ),
+      lastSignedInAt: zod.iso
+        .datetime({ offset: true })
+        .nullable()
+        .describe("When they last signed in. Null if never."),
+      revoked: zod
+        .boolean()
+        .describe(
+          "Whether an administrator removed their access. They keep their record and their history.",
+        ),
+      configuredAdmin: zod
+        .boolean()
+        .describe(
+          "Whether the deployment's configuration names them as an administrator, which nobody can change here: they stay an administrator and keep their access.",
+        ),
+      suspended: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether an administrator suspended them: they have no access to this organization until they are reactivated, and keep everything of theirs. Absent from a server that can't suspend.",
+        ),
+    })
+    .describe(
+      "Somebody in the organization. People are here because they signed in, not because they were invited: the identity provider decides who exists, and the organization decides what they may do. role, needsName, revoked and configuredAdmin are the server's verdicts; a client renders them and never recomputes them.",
+    ),
+  signedInElsewhere: zod
+    .boolean()
+    .describe(
+      "Whether they are still signed in somewhere through another organization of theirs, which this organization can't end.",
+    ),
+});
+
+/**
+ * Suspend a member of the organization: from their next request they have no access to it, however they are signed in, and every request they make in it answers 403 with the code MEMBERSHIP_SUSPENDED. Their open connections close, their runs stop, and nothing scheduled runs for them. Nothing of theirs is deleted: their role, teams, connections, Bots, conversations, files, settings and API keys stay as they are, and reactivatePerson gives it all back. Their other organizations are not affected. Only an administrator may do this, never to themselves, never to somebody the deployment's configuration names as an administrator, and to an owner only as an owner. Suspending somebody already suspended changes nothing and records nothing.
+ * @summary Pause a person's access
+ */
+export const suspendPersonPathOrganizationIdMin = 1;
+
+export const suspendPersonPathPersonIdMin = 1;
+export const suspendPersonPathPersonIdMax = 200;
+
+export const suspendPersonPathPersonIdRegExp = new RegExp("\\S");
+
+export const SuspendPersonParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(suspendPersonPathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(suspendPersonPathPersonIdMin)
+    .max(suspendPersonPathPersonIdMax)
+    .regex(suspendPersonPathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+});
+
+export const suspendPersonHeaderIdempotencyKeyMin = 1;
+export const suspendPersonHeaderIdempotencyKeyMax = 128;
+
+export const SuspendPersonHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(suspendPersonHeaderIdempotencyKeyMin)
+    .max(suspendPersonHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const suspendPersonResponsePersonOnboardingOneStepMin = 0;
+export const suspendPersonResponsePersonOnboardingOneStepMax = 2147483647;
+
+export const SuspendPersonResponse = zod.object({
+  person: zod
+    .object({
+      id: zod.string().describe("The person's id."),
+      email: zod.string().describe("The address they sign in with."),
+      name: zod
+        .string()
+        .nullable()
+        .describe("What OpenBot calls them. Null when nothing has named them."),
+      image: zod
+        .string()
+        .nullable()
+        .describe(
+          "The picture their identity provider gave, when it gave one.",
+        ),
+      role: zod
+        .string()
+        .describe(
+          "The person's role as a member of the organization, as the server answers it. An owner or an admin governs it: its people, its sign-in and its policy. A member uses it. The list can grow: a client reads a role it doesn't know as a member.",
+        ),
+      needsName: zod
+        .boolean()
+        .describe(
+          "Whether they have still to choose what OpenBot calls them, because their name is missing or is only their address.",
+        ),
+      onboarding: zod
+        .union([
+          zod
+            .object({
+              step: zod
+                .int()
+                .min(suspendPersonResponsePersonOnboardingOneStepMin)
+                .max(suspendPersonResponsePersonOnboardingOneStepMax)
+                .describe(
+                  "The step they were last on, by the app's own number for it. 0 is not started.",
+                ),
+              completedAt: zod.iso
+                .datetime({ offset: true })
+                .nullable()
+                .describe(
+                  "When they finished it. Null until they do, which the apps read as onboarding still to do.",
+                ),
+            })
+            .describe("Where a person is in first-run onboarding."),
+          zod.null(),
+        ])
+        .describe(
+          "Where they are in first-run onboarding. Null where the deployment does not track it, which the apps read as nothing to finish.",
+        ),
+      providers: zod
+        .array(zod.string())
+        .describe(
+          "The identity providers they have signed in through. More than one is normal while a company moves between providers.",
+        ),
+      lastSignedInAt: zod.iso
+        .datetime({ offset: true })
+        .nullable()
+        .describe("When they last signed in. Null if never."),
+      revoked: zod
+        .boolean()
+        .describe(
+          "Whether an administrator removed their access. They keep their record and their history.",
+        ),
+      configuredAdmin: zod
+        .boolean()
+        .describe(
+          "Whether the deployment's configuration names them as an administrator, which nobody can change here: they stay an administrator and keep their access.",
+        ),
+      suspended: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether an administrator suspended them: they have no access to this organization until they are reactivated, and keep everything of theirs. Absent from a server that can't suspend.",
+        ),
+    })
+    .describe(
+      "Somebody in the organization. People are here because they signed in, not because they were invited: the identity provider decides who exists, and the organization decides what they may do. role, needsName, revoked and configuredAdmin are the server's verdicts; a client renders them and never recomputes them.",
+    ),
+});
+
+/**
+ * End a member's suspension. They have the access they had, with the same role, from their next request, and their scheduled work runs again. Nothing else ends a suspension: not signing in again, not a directory, and not being removed and added back. Only an administrator may do this. Reactivating somebody who is not suspended changes nothing and records nothing.
+ * @summary Give a suspended person their access back
+ */
+export const reactivatePersonPathOrganizationIdMin = 1;
+
+export const reactivatePersonPathPersonIdMin = 1;
+export const reactivatePersonPathPersonIdMax = 200;
+
+export const reactivatePersonPathPersonIdRegExp = new RegExp("\\S");
+
+export const ReactivatePersonParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(reactivatePersonPathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(reactivatePersonPathPersonIdMin)
+    .max(reactivatePersonPathPersonIdMax)
+    .regex(reactivatePersonPathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+});
+
+export const reactivatePersonHeaderIdempotencyKeyMin = 1;
+export const reactivatePersonHeaderIdempotencyKeyMax = 128;
+
+export const ReactivatePersonHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(reactivatePersonHeaderIdempotencyKeyMin)
+    .max(reactivatePersonHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const reactivatePersonResponsePersonOnboardingOneStepMin = 0;
+export const reactivatePersonResponsePersonOnboardingOneStepMax = 2147483647;
+
+export const ReactivatePersonResponse = zod.object({
+  person: zod
+    .object({
+      id: zod.string().describe("The person's id."),
+      email: zod.string().describe("The address they sign in with."),
+      name: zod
+        .string()
+        .nullable()
+        .describe("What OpenBot calls them. Null when nothing has named them."),
+      image: zod
+        .string()
+        .nullable()
+        .describe(
+          "The picture their identity provider gave, when it gave one.",
+        ),
+      role: zod
+        .string()
+        .describe(
+          "The person's role as a member of the organization, as the server answers it. An owner or an admin governs it: its people, its sign-in and its policy. A member uses it. The list can grow: a client reads a role it doesn't know as a member.",
+        ),
+      needsName: zod
+        .boolean()
+        .describe(
+          "Whether they have still to choose what OpenBot calls them, because their name is missing or is only their address.",
+        ),
+      onboarding: zod
+        .union([
+          zod
+            .object({
+              step: zod
+                .int()
+                .min(reactivatePersonResponsePersonOnboardingOneStepMin)
+                .max(reactivatePersonResponsePersonOnboardingOneStepMax)
+                .describe(
+                  "The step they were last on, by the app's own number for it. 0 is not started.",
+                ),
+              completedAt: zod.iso
+                .datetime({ offset: true })
+                .nullable()
+                .describe(
+                  "When they finished it. Null until they do, which the apps read as onboarding still to do.",
+                ),
+            })
+            .describe("Where a person is in first-run onboarding."),
+          zod.null(),
+        ])
+        .describe(
+          "Where they are in first-run onboarding. Null where the deployment does not track it, which the apps read as nothing to finish.",
+        ),
+      providers: zod
+        .array(zod.string())
+        .describe(
+          "The identity providers they have signed in through. More than one is normal while a company moves between providers.",
+        ),
+      lastSignedInAt: zod.iso
+        .datetime({ offset: true })
+        .nullable()
+        .describe("When they last signed in. Null if never."),
+      revoked: zod
+        .boolean()
+        .describe(
+          "Whether an administrator removed their access. They keep their record and their history.",
+        ),
+      configuredAdmin: zod
+        .boolean()
+        .describe(
+          "Whether the deployment's configuration names them as an administrator, which nobody can change here: they stay an administrator and keep their access.",
+        ),
+      suspended: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether an administrator suspended them: they have no access to this organization until they are reactivated, and keep everything of theirs. Absent from a server that can't suspend.",
         ),
     })
     .describe(

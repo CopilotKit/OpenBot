@@ -18,6 +18,7 @@ import type {
   Preferences,
   RequestAccountDeletionRequest,
   ServiceTerms,
+  SignOutPersonResponse,
   StandingInstructions,
   UnexpectedErrorResponse,
   UpdatePersonRequest,
@@ -199,6 +200,81 @@ export const restorePersonAccess = async (
 ): Promise<PersonResponse> => {
   return apiRequest<PersonResponse>(
     getRestorePersonAccessUrl(organizationId, personId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+export const getSignOutPersonUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/sign-out`;
+};
+
+/**
+ * End a member's sign-ins, from their next request: their browser sessions, and the apps they are signed in to (the phone app, OpenBot Desktop and the command line), whose access and refresh tokens stop working together. They can sign in again. Their API keys and everything of theirs stay. Only an administrator may do this, never to themselves: they use deleteSession. For somebody who belongs to other organizations too, only the sign-ins that work in this one end; the ones that work in another organization are left, and signedInElsewhere says so. To end a person's access to this organization however they are signed in, suspend them.
+ * @summary Sign a person out of all devices
+ */
+export const signOutPerson = async (
+  organizationId: string,
+  personId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<SignOutPersonResponse> => {
+  return apiRequest<SignOutPersonResponse>(
+    getSignOutPersonUrl(organizationId, personId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+export const getSuspendPersonUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/suspend`;
+};
+
+/**
+ * Suspend a member of the organization: from their next request they have no access to it, however they are signed in, and every request they make in it answers 403 with the code MEMBERSHIP_SUSPENDED. Their open connections close, their runs stop, and nothing scheduled runs for them. Nothing of theirs is deleted: their role, teams, connections, Bots, conversations, files, settings and API keys stay as they are, and reactivatePerson gives it all back. Their other organizations are not affected. Only an administrator may do this, never to themselves, never to somebody the deployment's configuration names as an administrator, and to an owner only as an owner. Suspending somebody already suspended changes nothing and records nothing.
+ * @summary Pause a person's access
+ */
+export const suspendPerson = async (
+  organizationId: string,
+  personId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<PersonResponse> => {
+  return apiRequest<PersonResponse>(
+    getSuspendPersonUrl(organizationId, personId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+export const getReactivatePersonUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/reactivate`;
+};
+
+/**
+ * End a member's suspension. They have the access they had, with the same role, from their next request, and their scheduled work runs again. Nothing else ends a suspension: not signing in again, not a directory, and not being removed and added back. Only an administrator may do this. Reactivating somebody who is not suspended changes nothing and records nothing.
+ * @summary Give a suspended person their access back
+ */
+export const reactivatePerson = async (
+  organizationId: string,
+  personId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<PersonResponse> => {
+  return apiRequest<PersonResponse>(
+    getReactivatePersonUrl(organizationId, personId),
     {
       ...options,
       method: "POST",

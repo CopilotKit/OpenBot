@@ -290,6 +290,172 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/sign-out:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+    post:
+      tags: [People]
+      operationId: signOutPerson
+      summary: Sign a person out of all devices
+      description: >-
+        End a member's sign-ins, from their next request: their browser
+        sessions, and the apps they are signed in to (the phone app, OpenBot
+        Desktop and the command line), whose access and refresh tokens stop
+        working together. They can sign in again. Their API keys and
+        everything of theirs stay. Only an administrator may do this, never to
+        themselves: they use deleteSession. For somebody who belongs to other
+        organizations too, only the sign-ins that work in this one end; the
+        ones that work in another organization are left, and signedInElsewhere
+        says so. To end a person's access to this organization however they
+        are signed in, suspend them.
+      security:
+        - webSession: []
+        - appOAuth: [people:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The person, signed out.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignOutPersonResponse'
+              examples:
+                signedOut:
+                  $ref: '#/components/examples/SignedOutPerson'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/PersonNotFound'
+        '409':
+          $ref: '#/components/responses/PersonSuspensionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/suspend:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+    post:
+      tags: [People]
+      operationId: suspendPerson
+      summary: Pause a person's access
+      description: >-
+        Suspend a member of the organization: from their next request they
+        have no access to it, however they are signed in, and every request
+        they make in it answers 403 with the code MEMBERSHIP_SUSPENDED. Their
+        open connections close, their runs stop, and nothing scheduled runs
+        for them. Nothing of theirs is deleted: their role, teams,
+        connections, Bots, conversations, files, settings and API keys stay as
+        they are, and reactivatePerson gives it all back. Their other
+        organizations are not affected. Only an administrator may do this,
+        never to themselves, never to somebody the deployment's configuration
+        names as an administrator, and to an owner only as an owner.
+        Suspending somebody already suspended changes nothing and records
+        nothing.
+      security:
+        - webSession: []
+        - appOAuth: [people:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The person, suspended.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonResponse'
+              examples:
+                suspended:
+                  $ref: '#/components/examples/SuspendedPerson'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/PersonNotFound'
+        '409':
+          $ref: '#/components/responses/PersonSuspensionConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/reactivate:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+    post:
+      tags: [People]
+      operationId: reactivatePerson
+      summary: Give a suspended person their access back
+      description: >-
+        End a member's suspension. They have the access they had, with the
+        same role, from their next request, and their scheduled work runs
+        again. Nothing else ends a suspension: not signing in again, not a
+        directory, and not being removed and added back. Only an administrator
+        may do this. Reactivating somebody who is not suspended changes
+        nothing and records nothing.
+      security:
+        - webSession: []
+        - appOAuth: [people:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The person, with their access back.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonResponse'
+              examples:
+                reactivated:
+                  $ref: '#/components/examples/ChangedPerson'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/PersonNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/people/{personId}/onboarding/advance:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -1971,6 +2137,12 @@ components:
             Whether the deployment's configuration names them as an
             administrator, which nobody can change here: they stay an
             administrator and keep their access.
+        suspended:
+          type: boolean
+          description: >-
+            Whether an administrator suspended them: they have no access to this
+            organization until they are reactivated, and keep everything of
+            theirs. Absent from a server that can't suspend.
     PersonPage:
       type: object
       required: [people, nextCursor]
@@ -1993,6 +2165,17 @@ components:
       properties:
         person:
           $ref: '#/components/schemas/Person'
+    SignOutPersonResponse:
+      type: object
+      required: [person, signedInElsewhere]
+      properties:
+        person:
+          $ref: '#/components/schemas/Person'
+        signedInElsewhere:
+          type: boolean
+          description: >-
+            Whether they are still signed in somewhere through another
+            organization of theirs, which this organization can't end.
     GetPersonResponse:
       type: object
       required: [person, openbotVersion]
@@ -3359,6 +3542,31 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    PersonSuspensionConflict:
+      description: >-
+        An administrator asking it of themselves, or a suspension that isn't
+        allowed: of somebody the deployment's configuration names as an
+        administrator, or of an owner by somebody who isn't one. Or the
+        Idempotency-Key was used for a different request.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            ownAccess:
+              value:
+                type: https://open.bot/errors/conflict
+                title: The request conflicts with the current state.
+                status: 409
+                detail: You can't suspend yourself.
+                code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     ApiKeyNotFound:
       description: The person has no such API key, it was deleted, or the organization does not exist.
       headers:
@@ -3925,6 +4133,43 @@ components:
           lastSignedInAt: '2026-11-13T17:41:30.000Z'
           revoked: true
           configuredAdmin: false
+    SuspendedPerson:
+      summary: Suspended, with everything of theirs kept.
+      value:
+        person:
+          id: 2fn8w1c6y4tq7h0mbe3s
+          email: sam.ortiz@acme.com
+          name: Sam Ortiz
+          image: null
+          role: member
+          needsName: false
+          onboarding:
+            step: 3
+            completedAt: '2026-11-05T10:02:47.000Z'
+          providers: [microsoft]
+          lastSignedInAt: '2026-11-13T17:41:30.000Z'
+          revoked: false
+          suspended: true
+          configuredAdmin: false
+    SignedOutPerson:
+      summary: Signed out everywhere.
+      value:
+        person:
+          id: 2fn8w1c6y4tq7h0mbe3s
+          email: sam.ortiz@acme.com
+          name: Sam Ortiz
+          image: null
+          role: member
+          needsName: false
+          onboarding:
+            step: 3
+            completedAt: '2026-11-05T10:02:47.000Z'
+          providers: [microsoft]
+          lastSignedInAt: '2026-11-13T17:41:30.000Z'
+          revoked: false
+          suspended: false
+          configuredAdmin: false
+        signedInElsewhere: false
     StandingInstructionsExample:
       summary: Instructions in the person's own words.
       value:
