@@ -458,12 +458,17 @@ fn local_api(shell: &Shell) -> Result<(), Problem> {
     );
     let homes = Homes::of_this_computer()
         .ok_or_else(|| Problem::plain("This computer has no home folder."))?;
+    // The person's yes to syncing (`Saved::may_send`): asked in the window, which this process
+    // doesn't have. Setting OPENBOT_NATIVE_SETUP_LOCAL_API=1 is that yes here, as `ProofApproval`
+    // stands in for the host-access approval.
+    let allowed = || true;
     let synced = agent_sync::sync(
         Source::ClaudeCode,
         &homes,
         &mut SourceState::default(),
         "this-computer",
-        &mut upload::ImportApi::new(&api),
+        &mut upload::ImportApi::new(&api, &allowed),
+        &allowed,
         std::time::SystemTime::now(),
     )
     .map_err(|detail| Problem::with("Agent sync didn't reach the OpenBot here.", detail))?;
