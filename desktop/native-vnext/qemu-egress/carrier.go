@@ -27,6 +27,11 @@ type launcherControl struct {
 	// loopback (addresses.go, hostAliasV4), with every port of Desktop's process tree refused.
 	// Absent, or not this carrier's parent, the relay stays off.
 	Owner int `json:"owner,omitempty"`
+	// With Owner: OpenBot's own folders (its app, its data and runtime). A port whose listener's
+	// program lies in one is refused too, whoever started it. None, and the relay stays off.
+	Folders []string `json:"folders,omitempty"`
+	// With Owner: the only OpenBot ports the guest may reach through the relay (at most four).
+	Ports []uint16 `json:"ports,omitempty"`
 }
 
 func main() {
@@ -92,7 +97,8 @@ func launch(ctx context.Context, control io.Reader, out io.Writer, dial dialDest
 
 func readControl(ctx context.Context, control io.Reader, expected chan<- int, linkedReady <-chan struct{}, admitted chan<- struct{}, out io.Writer) error {
 	lines := bufio.NewScanner(control)
-	lines.Buffer(make([]byte, 1024), 1024)
+	// `expect` carries OpenBot's folders, so a line may be longer than the others.
+	lines.Buffer(make([]byte, 1024), 16*1024)
 	state := "expect"
 	for lines.Scan() {
 		var message launcherControl
@@ -105,7 +111,9 @@ func readControl(ctx context.Context, control io.Reader, expected chan<- int, li
 				return fmt.Errorf("invalid QEMU child PID")
 			}
 			if message.Owner > 1 && message.Owner == os.Getppid() {
-				relayOwner.Store(int64(message.Owner))
+				if relay, ok := newHostRelay(message.Owner, message.Folders, message.Ports); ok {
+					hostRelayOn.Store(relay)
+				}
 			}
 			select {
 			case expected <- message.PID:

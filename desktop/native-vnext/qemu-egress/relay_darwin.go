@@ -5,59 +5,97 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
 	"time"
 )
 
-const listenerLookupTimeout = 3 * time.Second
+// lsof over every process takes about 2.5 s on a busy Mac.
+const listenerLookupTimeout = 6 * time.Second
 
-// refuseOpenBotListener fails when the launching Desktop or one of its descendants listens on the
-// Mac's TCP port, and on any error finding out. Every address family and bind address counts: a
-// wildcard listener also takes 127.0.0.1. Only Desktop's own process tree is searched, which keeps
-// the check fast on a busy Mac; a listener outside it is the person's own.
-func refuseOpenBotListener(ctx context.Context, owner int, port uint16) error {
-	tree, err := processTree(ctx, owner)
-	if err != nil {
-		return fmt.Errorf("destination is unavailable to the guest: %w", err)
-	}
-	listening, err := treeListens(ctx, tree, port)
-	if err != nil {
-		return fmt.Errorf("destination is unavailable to the guest: %w", err)
-	}
-	if listening {
-		return fmt.Errorf("destination is unavailable to the guest")
-	}
-	return nil
-}
+// The Mac's side of refuseOpenBotListener (relay.go).
 
-// treeListens asks lsof whether any of `tree` holds a TCP listener on `port`.
-func treeListens(ctx context.Context, tree []int, port uint16) (bool, error) {
+// portListeners is the PID of every process of this user holding a TCP listener on `port`
+// (IPv4 and IPv6), from lsof. OpenBot's processes, leftovers included, run as this user; another
+// user's are the person's own system's. Not netstat: run without a terminal's session it can
+// print an empty table and succeed, which would read as "nobody listens".
+func portListeners(ctx context.Context, port uint16) ([]int, error) {
 	ctx, cancel := context.WithTimeout(ctx, listenerLookupTimeout)
 	defer cancel()
-	pids := make([]string, len(tree))
-	for index, pid := range tree {
-		pids[index] = strconv.Itoa(pid)
-	}
-	command := exec.CommandContext(ctx, "/usr/sbin/lsof", "-nP", "-a",
-		"-p", strings.Join(pids, ","), "-iTCP:"+strconv.Itoa(int(port)), "-sTCP:LISTEN", "-Fp")
+	command := exec.CommandContext(ctx, "/usr/sbin/lsof", "-nP", "-a", "-u", strconv.Itoa(os.Getuid()),
+		"-iTCP:"+strconv.Itoa(int(port)), "-sTCP:LISTEN", "-Fp")
 	command.Env = []string{}
 	var output bytes.Buffer
 	command.Stdout = &output
 	err := command.Run()
 	var exit *exec.ExitError
-	// lsof exits 1, printing nothing, when none of them listens on the port.
+	// lsof exits 1, printing nothing, when nobody listens on the port.
 	if errors.As(err, &exit) && exit.ExitCode() == 1 && output.Len() == 0 && ctx.Err() == nil {
-		return false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("read Desktop's listeners: %w", err)
+		return nil, fmt.Errorf("read the Mac's listeners: %w", err)
 	}
-	if !bytes.Contains(output.Bytes(), []byte("p")) {
-		return false, fmt.Errorf("read Desktop's listeners: no process named")
+	var pids []int
+	for _, line := range strings.Split(output.String(), "\n") {
+		if !strings.HasPrefix(line, "p") {
+			continue
+		}
+		pid, err := strconv.Atoi(line[1:])
+		if err != nil || pid < 1 {
+			return nil, fmt.Errorf("read the Mac's listeners: unexpected %q", line)
+		}
+		pids = append(pids, pid)
 	}
-	return true, nil
+	if len(pids) == 0 {
+		return nil, fmt.Errorf("read the Mac's listeners: no process named")
+	}
+	return pids, nil
+}
+
+// programPaths is the executable of each of `pids`, from lsof (the text file the kernel ran,
+// not what the process calls itself). A process it can't read fails the lookup.
+func programPaths(ctx context.Context, pids []int) ([]string, error) {
+	if len(pids) == 0 {
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, listenerLookupTimeout)
+	defer cancel()
+	listed := make([]string, len(pids))
+	for index, pid := range pids {
+		listed[index] = strconv.Itoa(pid)
+	}
+	command := exec.CommandContext(ctx, "/usr/sbin/lsof", "-nP", "-a", "-p", strings.Join(listed, ","), "-d", "txt", "-Fpn")
+	command.Env = []string{}
+	var output bytes.Buffer
+	command.Stdout = &output
+	err := command.Run()
+	var exit *exec.ExitError
+	// lsof exits 1 when one of the processes can't be read; what it read is checked below.
+	if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1 && ctx.Err() == nil) {
+		return nil, fmt.Errorf("read the listeners' programs: %w", err)
+	}
+	program := map[int]string{}
+	current := 0
+	for _, line := range strings.Split(output.String(), "\n") {
+		switch {
+		case strings.HasPrefix(line, "p"):
+			current, _ = strconv.Atoi(line[1:])
+		case strings.HasPrefix(line, "n") && current > 0 && program[current] == "":
+			// The first text file is the program itself; the rest are its libraries.
+			program[current] = line[1:]
+		}
+	}
+	paths := make([]string, 0, len(pids))
+	for _, pid := range pids {
+		if !strings.HasPrefix(program[pid], "/") {
+			return nil, fmt.Errorf("read the listeners' programs: process %d unreadable", pid)
+		}
+		paths = append(paths, program[pid])
+	}
+	return paths, nil
 }
 
 // processTree is `owner` and every process descended from it, from ps.
