@@ -343,10 +343,10 @@ Dir.mktmpdir(".windows-input-", out) do |work|
     if options[:pgvector] && !records.key?("database/lib/vector.dll")
         built = File.realpath(options[:pgvector])
         # The build's record must be the committed one (desktop/native-windows-pgvector-build.json).
-        abort "--pgvector's pgvector-build.json is not desktop/native-windows-pgvector-build.json at this commit" unless
-            File.binread(File.join(built, "pgvector-build.json")) ==
-            File.binread(File.join(src["openbot"], "desktop/native-windows-pgvector-build.json"))
+        # Compared as JSON: the build writes it on Windows with CRLF, and the repository keeps LF.
         record = JSON.parse(File.read(File.join(built, "pgvector-build.json")))
+        abort "--pgvector's pgvector-build.json is not desktop/native-windows-pgvector-build.json at this commit" unless
+            record == JSON.parse(File.read(File.join(src["openbot"], "desktop/native-windows-pgvector-build.json")))
         %w[pgvector postgresql].each do |name|
             abort "--pgvector was built from another #{name} (#{record.dig(name, 'digest')})" unless
                 record.dig(name, "digest") == WINDOWS_SOURCES.dig(name, :digest)

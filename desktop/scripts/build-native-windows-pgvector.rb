@@ -17,7 +17,7 @@
 # (the pins, the compiler, the Build Tools bootstrapper's signer, and each file's SHA-256). The
 # record of the build that ships is committed as desktop/native-windows-pgvector-build.json;
 # build-native-windows-input.rb takes OUT with --pgvector and refuses it unless its record is that
-# file, byte for byte, and every file matches it.
+# file (as JSON) and every file matches it.
 require "digest"
 require "fileutils"
 require "json"
