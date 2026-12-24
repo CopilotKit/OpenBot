@@ -1,0 +1,5 @@
+# The user the Computer runs as (User=1001 in 20-vnext-guest-policy.conf): uid and gid 1001 are
+# pwuser in the stock root, as in Regular. systemd resolves User= in the guest's own user database
+# before it enters the stock root, so the guest needs the same ids. No login, no home, no password.
+g openbot-computer 1001
+u openbot-computer 1001:1001 "OpenBot Computer (pwuser in the stock root)" /nonexistent /usr/sbin/nologin

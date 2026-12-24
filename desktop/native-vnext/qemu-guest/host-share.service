@@ -1,11 +1,13 @@
 [Unit]
 Description=OpenBot Desktop vNext host folder share agent
-Wants=systemd-sysusers.service
-After=systemd-sysusers.service
+Wants=systemd-sysusers.service systemd-modules-load.service
+After=systemd-sysusers.service systemd-modules-load.service
 
 [Service]
 Type=simple
-ExecStartPre=/usr/sbin/modprobe -a 9pnet_fd 9p
+# The 9p modules load at boot (modules-load.d/openbot-host-share.conf), so the agent needs no
+# module loading, and it never reads past file permissions by capability.
+CapabilityBoundingSet=~CAP_SYS_MODULE CAP_DAC_READ_SEARCH
 ExecStart=/usr/bin/python3 -I /usr/lib/openbot-vnext-qemu/host-share-agent.py
 Restart=always
 RestartSec=1

@@ -320,9 +320,20 @@ static INLINE int route_owned_connection(struct sock_addr *address, u32 mark)
         socket_set_option(address, socket_level, socket_mark, &mark, sizeof(mark)) == 0;
 }
 
+/* A Bot's UDP and ICMP, as its shell has them in Regular's computer container. They leave
+ * through the private uplink, which the firewall's route chain chooses and the carrier
+ * holds to the same address floor as TCP; on loopback they stay in the guest.
+ */
+static INLINE int datagram(u32 protocol)
+{
+    return protocol == 17 || protocol == 1 || protocol == 58;
+}
+
 SEC("cgroup/connect4")
 int connect4(struct sock_addr *address)
 {
+    if (datagram(address->protocol))
+        return 1;
     if (address->protocol != 6)
         return 0;
     if (ipv4_loopback(address->user_ip4))
@@ -337,6 +348,8 @@ int connect4(struct sock_addr *address)
 SEC("cgroup/connect6")
 int connect6(struct sock_addr *address)
 {
+    if (datagram(address->protocol))
+        return 1;
     if (address->protocol != 6)
         return 0;
     if (is_loopback6(address->user_ip6))
@@ -349,17 +362,17 @@ int connect6(struct sock_addr *address)
     return route_owned_connection(address, uplink_mark);
 }
 
-/* The chroot resolver uses TCP to the private DNS service. */
+/* The chroot resolver still uses TCP to the private DNS service; a Bot's own UDP is sent. */
 SEC("cgroup/sendmsg4")
 int sendmsg4(struct sock_addr *address)
 {
-    return 0;
+    return 1;
 }
 
 SEC("cgroup/sendmsg6")
 int sendmsg6(struct sock_addr *address)
 {
-    return 0;
+    return 1;
 }
 
 char proof_license[] SEC("license") = "GPL";

@@ -8,8 +8,8 @@ require "tmpdir"
 
 # Stock Computer executable and static guest target for each Linux guest architecture.
 ARCHITECTURES = {
-    "arm64" => { stock: "59aa7d36a3fc02477511332569ca563d1bcfd0d3c5c1a49a103745dfcaba638c", target: "aarch64-linux-gnu" },
-    "amd64" => { stock: "78c88aebfe7063ca70ccb4d625d71f205aec2801d2ef6b930329cd920cbe8a0c", target: "x86_64-linux-gnu" }
+    "arm64" => { stock: "0193eb0b2157038373d36314b7f40bc5ee1dd4c7a74dcc351a06d1d3310b3e76", target: "aarch64-linux-gnu" },
+    "amd64" => { stock: "5ea422bba1f9ee932ec3ab700977462e2711c230961d2427c6263cd2791e3d37", target: "x86_64-linux-gnu" }
 }.freeze
 LLVM_VERSION = "23.1.7"
 GUEST_ROOT = "/opt/openbot-managed-stock"
@@ -71,7 +71,33 @@ def guest_policy_dropin(recorder_ports, split_data)
         "Slice=openbotvnext.slice",
         "BindReadOnlyPaths=#{ASSET_DIR}/resolv.conf:/etc/resolv.conf",
         "BindReadOnlyPaths=#{GUEST_ROOT}/app/bin/openbot-computer:/app/bin/openbot-computer",
-        "CapabilityBoundingSet=~CAP_MKNOD CAP_NET_RAW CAP_BPF CAP_NET_ADMIN CAP_SYS_ADMIN CAP_SYS_PTRACE"
+        # As in Regular, whose s6 `computer` service starts it with `s6-setuidgid pwuser env -i ...`:
+        # the Computer, and so every Bot's shell, runs as pwuser (uid 1001 in the stock root), never
+        # root, and reaches root only through `sudo openbot-apt`, the one command the stock root's
+        # sudoers allows it. systemd resolves it in the guest's own user database, so
+        # computer.sysusers gives the guest the same uid and gid.
+        "User=1001",
+        "Group=1001",
+        # The environment Regular's `env -i` hands the Computer: the image's variables a shell needs,
+        # then the app's managed.env. The empty line drops the unit's own list (image.env with it).
+        "EnvironmentFile=",
+        "EnvironmentFile=/etc/openbot-computer/managed.env",
+        "Environment=PATH=/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin",
+        "Environment=BUN_INSTALL=/usr/local PLAYWRIGHT_BROWSERS_PATH=/ms-playwright NODE_PATH=/usr/local/lib/node_modules",
+        "Environment=HOME=/home/pwuser WORKSPACE_DIR=/workspace PROFILES_DIR=/profiles",
+        # Only what `sudo openbot-apt` needs as root: sudo (setuid, setgid, audit_write), dpkg's
+        # unpacking (chown, fowner, fsetid), and dac_override for apt's own folders, which it keeps
+        # owned by _apt with mode 0700 (lists/partial, archives/partial). Without dac_override,
+        # `sudo openbot-apt update` failed on a recipe-built guest (23 Dec 2026, a local archive):
+        # "Problem unlinking the file /var/lib/apt/lists/partial/... (13: Permission denied)", and
+        # every install after it found no package. Regular's supervisor grants the same
+        # (supervisor/src/docker.ts, PACKAGE_CAPABILITIES). The empty line drops the unit's own,
+        # longer list. The Computer itself, as pwuser, holds none. No NoNewPrivileges: it would
+        # stop sudo. CAP_NET_RAW, as Regular's compose gives agent-computer (`cap_add: NET_RAW`),
+        # so a `ping` a Bot installs works: its file capability, or the setuid bit dpkg falls back
+        # to, takes only what this set allows.
+        "CapabilityBoundingSet=",
+        "CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_FSETID CAP_SETUID CAP_SETGID CAP_AUDIT_WRITE CAP_NET_RAW"
     ])
     if split_data
         lines << "BindPaths=/run/openbot-vnext-guest-data/data/workspace:/workspace"
@@ -130,6 +156,7 @@ Dir.mktmpdir(".openbot-guest-", File.dirname(output)) do |temporary|
     install(root, "#{ASSET_DIR}/guest-ready", File.binread(reporter), mode: 0o755)
     install(root, "#{ASSET_DIR}/guest-policy.bpf.o", File.binread(object))
     install(root, "#{ASSET_DIR}/stock-computer.sha256", "#{stock_sha256}  #{GUEST_ROOT}/app/bin/openbot-computer\n")
+    # The Computer's own resolver keeps TCP; a Bot's `dig` or `nslookup` asks the same server over UDP.
     install(root, "#{ASSET_DIR}/resolv.conf", "nameserver 192.0.2.1\noptions use-vc timeout:2 attempts:1\n")
     install(root, "#{ASSET_DIR}/uplink.nft", File.binread(File.join(__dir__, "uplink.nft")))
     install(root, "/etc/systemd/network/10-openbot-egress.link", File.binread(File.join(__dir__, "uplink.link")))
@@ -146,7 +173,9 @@ Dir.mktmpdir(".openbot-guest-", File.dirname(output)) do |temporary|
         install(root, "#{ASSET_DIR}/host-share-agent.py", File.binread(File.join(__dir__, "host-share-agent.py")), mode: 0o755)
         install(root, "/etc/systemd/system/#{HOST_SHARE_SERVICE}", File.binread(File.join(__dir__, "host-share.service")))
         install(root, "/usr/lib/sysusers.d/openbot-host-share.conf", File.binread(File.join(__dir__, "host-share.sysusers")))
+        install(root, "/usr/lib/modules-load.d/openbot-host-share.conf", "9pnet_fd\n9p\n")
     end
+    install(root, "/usr/lib/sysusers.d/openbot-computer.conf", File.binread(File.join(__dir__, "computer.sysusers")))
     install(root, "/etc/systemd/system/#{SERVICE}.d/20-vnext-guest-policy.conf", guest_policy_dropin(recorder_ports, split_data))
     assets = Dir.glob("**/*", base: root).sort.select { |path| File.file?(File.join(root, path)) }
     manifest = {

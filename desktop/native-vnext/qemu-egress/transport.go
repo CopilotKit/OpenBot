@@ -22,6 +22,7 @@ import (
 	"gvisor.dev/gvisor/pkg/tcpip/network/ipv6"
 	"gvisor.dev/gvisor/pkg/tcpip/stack"
 	"gvisor.dev/gvisor/pkg/tcpip/transport/tcp"
+	"gvisor.dev/gvisor/pkg/tcpip/transport/udp"
 	"gvisor.dev/gvisor/pkg/waiter"
 )
 
@@ -40,13 +41,23 @@ var (
 	gatewayV6 = netip.MustParseAddr("2001:db8:1::1")
 )
 
-func serve(ctx context.Context, link net.Conn, admission <-chan struct{}, dial dialDestination, resolve dnsResolver, linked func() error) error {
+// Where guest traffic goes on this computer. Every destination meets the floor.
+type upstreams struct {
+	dial    dialDestination
+	resolve dnsResolver
+	// A Bot's UDP (DNS-style and general) and ICMP echo, as its shell has them in Regular.
+	dialUDP dialDestination
+	ping    pinger
+}
+
+func serve(ctx context.Context, link net.Conn, admission <-chan struct{}, up upstreams, linked func() error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	dial, resolve := up.dial, up.resolve
 	endpoint := channel.New(maxSessions, maxFrame, tcpip.LinkAddress(gatewayMAC))
 	network := stack.New(stack.Options{
 		NetworkProtocols:   []stack.NetworkProtocolFactory{arp.NewProtocol, ipv4.NewProtocol, ipv6.NewProtocol},
-		TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol},
+		TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol},
 	})
 	if err := configureNetwork(network, endpoint); err != nil {
 		network.Close()
@@ -71,6 +82,14 @@ func serve(ctx context.Context, link net.Conn, admission <-chan struct{}, dial d
 		forwardTCP(ctx, request, dial, resolve)
 	})
 	network.SetTransportProtocolHandler(tcp.ProtocolNumber, forwarder.HandlePacket)
+	datagrams := make(chan struct{}, maxSessions)
+	network.SetTransportProtocolHandler(udp.ProtocolNumber, udp.NewForwarder(network, func(request *udp.ForwarderRequest) bool {
+		return startUDP(ctx, request, &open, datagrams, up)
+	}).HandlePacket)
+	echoes := make(chan struct{}, maxEchoes)
+	echo := func(frame []byte) bool {
+		return answerEcho(ctx, frame, endpoint, &open, echoes, up.ping)
+	}
 	if err := linked(); err != nil {
 		cancel()
 		network.Close()
@@ -83,7 +102,7 @@ func serve(ctx context.Context, link net.Conn, admission <-chan struct{}, dial d
 		writeResult <- writeFrames(ctx, link, endpoint)
 		_ = link.Close()
 	}()
-	readErr := readFrames(link, endpoint, admission)
+	readErr := readFrames(link, endpoint, admission, echo)
 	cancel()
 	// A terminal read does not release a backpressured writer.
 	_ = link.Close()
@@ -226,7 +245,8 @@ func acceptTCP(ctx context.Context, request *tcp.ForwarderRequest) *gonet.TCPCon
 	return gonet.NewTCPConn(&notifications, incoming)
 }
 
-func readFrames(link io.Reader, endpoint *channel.Endpoint, admission <-chan struct{}) error {
+// `echo` takes a guest echo request itself (true), before the stack could answer it for any address.
+func readFrames(link io.Reader, endpoint *channel.Endpoint, admission <-chan struct{}, echo func([]byte) bool) error {
 	var prefix [4]byte
 	for {
 		if _, err := io.ReadFull(link, prefix[:]); err != nil {
@@ -242,7 +262,7 @@ func readFrames(link io.Reader, endpoint *channel.Endpoint, admission <-chan str
 		}
 		select {
 		case <-admission:
-			if !guestFrame(frame) {
+			if !guestFrame(frame) || (echo != nil && echo(frame)) {
 				continue
 			}
 		default:
@@ -266,13 +286,18 @@ func guestFrame(frame []byte) bool {
 			string(payload[8:14]) == guestMAC && bytes.Equal(payload[14:18], guestV4.AsSlice()) &&
 			bytes.Equal(payload[24:28], gatewayV4.AsSlice())
 	case uint16(ipv4.ProtocolNumber):
-		return target == gatewayMAC && len(payload) >= header.IPv4MinimumSize && payload[9] == byte(tcp.ProtocolNumber) &&
+		// TCP, UDP, and ICMP, of which `answerEcho` takes only an echo request and the rest is dropped.
+		return target == gatewayMAC && len(payload) >= header.IPv4MinimumSize &&
+			(payload[9] == byte(tcp.ProtocolNumber) || payload[9] == byte(udp.ProtocolNumber) || payload[9] == icmpV4) &&
 			bytes.Equal(payload[12:16], guestV4.AsSlice())
 	case uint16(ipv6.ProtocolNumber):
 		if len(payload) < header.IPv6MinimumSize || !bytes.Equal(payload[8:24], guestV6.AsSlice()) {
 			return false
 		}
-		if payload[6] == byte(tcp.ProtocolNumber) {
+		if payload[6] == byte(tcp.ProtocolNumber) || payload[6] == byte(udp.ProtocolNumber) {
+			return target == gatewayMAC
+		}
+		if payload[6] == icmpV6 && len(payload) > header.IPv6MinimumSize && payload[40] == icmpV6EchoRequest {
 			return target == gatewayMAC
 		}
 		// Only guest neighbor discovery for the gateway is needed on this link.

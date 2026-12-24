@@ -2397,11 +2397,13 @@ fn start_native_openbot(
 }
 
 /**
-The native front, with its artifacts host on the installation's `ARTIFACTS_PORT`, as Regular
-publishes its artifacts host (`env::Ports`, 3011 until a Start records another), and the port it got
-recorded there for the next launch. Every artifact's link (a share link among them) is on that host:
-on a port of the system's each launch, a link copied before a relaunch no longer opened. A port the
-last run recorded is waited for while it lets go, as Regular's Start waits (`Ports::for_start`).
+The native front, with the app on the installation's `APP_PORT` and its artifacts host on its
+`ARTIFACTS_PORT`, as Regular publishes them (`env::Ports`, 3010 and 3011 until a Start records
+others), and the ports it got recorded there for the next launch. The app's origin is where the
+WebView keeps the app's stored state (saved drafts, the chosen Bot, skins) and where a sign-in comes
+back to; every artifact's link (a share link among them) is on the artifacts host. On a port of the
+system's each launch, both were lost at every relaunch. A port the last run recorded is waited for
+while it lets go, as Regular's Start waits (`Ports::for_start`).
 */
 #[cfg(any(
     all(target_os = "macos", target_arch = "aarch64"),
@@ -2410,28 +2412,103 @@ last run recorded is waited for while it lets go, as Regular's Start waits (`Por
 fn reserve_native_front(
     root: &Path,
 ) -> Result<openbot_desktop_lib::native_owned_front::NativeOwnedFront, Problem> {
-    let artifacts = openbot_env::Ports::read(root).unwrap_or_default().artifacts;
-    if openbot_env::Ports::recorded(root).is_ok_and(|own| own.contains(&artifacts)) {
-        openbot_env::wait_for_own_ports(vec![artifacts], openbot_env::OWN_PORTS_PATIENCE);
+    let ports = openbot_env::Ports::read(root).unwrap_or_default();
+    let (app, artifacts) = (ports.app, ports.artifacts);
+    if let Ok(own) = openbot_env::Ports::recorded(root) {
+        let waiting = [app, artifacts]
+            .into_iter()
+            .filter(|port| own.contains(port))
+            .collect();
+        openbot_env::wait_for_own_ports(waiting, openbot_env::OWN_PORTS_PATIENCE);
     }
-    let front = openbot_desktop_lib::native_owned_front::NativeOwnedFront::reserve_at(artifacts)
-        .map_err(|error| {
-            Problem::with(
-                "Could not reserve the native OpenBot address.",
-                error.to_string(),
-            )
-        })?;
-    let port = std::collections::BTreeMap::from([(
-        "ARTIFACTS_PORT".to_owned(),
-        front.artifacts_port().to_string(),
-    )]);
-    openbot_env::write(&root.join(".env"), &port, &Default::default()).map_err(|error| {
+    let front =
+        openbot_desktop_lib::native_owned_front::NativeOwnedFront::reserve_at(app, artifacts)
+            .map_err(|error| {
+                Problem::with(
+                    "Could not reserve the native OpenBot address.",
+                    error.to_string(),
+                )
+            })?;
+    let ports = std::collections::BTreeMap::from([
+        ("APP_PORT".to_owned(), front.app_port().to_string()),
+        (
+            "ARTIFACTS_PORT".to_owned(),
+            front.artifacts_port().to_string(),
+        ),
+    ]);
+    openbot_env::write(&root.join(".env"), &ports, &Default::default()).map_err(|error| {
         Problem::with(
-            "OpenBot could not record the artifacts address for its next start.",
+            "OpenBot could not record the app's address for its next start.",
             error.to_string(),
         )
     })?;
     Ok(front)
+}
+
+#[cfg(all(
+    test,
+    any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )
+))]
+mod native_front_ports {
+    /**
+    FOUND IN THE SCv1/SCv2 PARITY AUDIT. The native front took a port of the system's for the app
+    at every launch, so the app's origin, and everything the WebView keeps for it (saved drafts, the
+    chosen Bot, skins), was new each time, and the OAuth return address moved. Regular keeps its
+    `APP_PORT`. Native now does too: the recorded port again on the next launch, and when somebody
+    else holds it, another one, recorded for the launch after.
+    */
+    #[test]
+    fn the_app_keeps_its_address_across_launches_and_moves_off_a_port_somebody_holds() {
+        let root = crate::test_support::temp_root("native-front-app-port");
+        std::fs::create_dir_all(&root).unwrap();
+        let free = || {
+            std::net::TcpListener::bind(("127.0.0.1", 0))
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port()
+        };
+        let (app, artifacts) = (free(), free());
+        std::fs::write(
+            root.join(".env"),
+            format!("APP_PORT={app}\nARTIFACTS_PORT={artifacts}\n"),
+        )
+        .unwrap();
+        let port_of = |front: &openbot_desktop_lib::native_owned_front::NativeOwnedFront| {
+            front
+                .origin()
+                .rsplit(':')
+                .next()
+                .unwrap()
+                .parse::<u16>()
+                .unwrap()
+        };
+        for launch in 0..2 {
+            let front = super::reserve_native_front(&root).unwrap();
+            assert_eq!(port_of(&front), app, "launch {launch}");
+            assert_eq!(front.artifacts_port(), artifacts, "launch {launch}");
+        }
+        // The last front lets its port go a moment after it is dropped, as a quit process does.
+        let patience = super::openbot_env::OWN_PORTS_PATIENCE;
+        assert!(super::openbot_env::wait_for_own_ports(vec![app], patience).is_empty());
+        let somebody = std::net::TcpListener::bind(("127.0.0.1", app)).unwrap();
+        let moved = super::reserve_native_front(&root).unwrap();
+        let elsewhere = port_of(&moved);
+        assert_ne!(elsewhere, app);
+        assert_eq!(
+            super::openbot_env::Ports::read(&root).unwrap().app,
+            elsewhere
+        );
+        drop(moved);
+        drop(somebody);
+        let after = super::reserve_native_front(&root).unwrap();
+        assert_eq!(port_of(&after), elsewhere);
+        drop(after);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }
 
 /**
@@ -12740,6 +12817,8 @@ fn native_desktop_status(
             status.app_port = tauri::Url::parse(front.origin())
                 .ok()
                 .and_then(|url| url.port());
+            // Its memory, as Regular's containers give theirs: the processes this app started.
+            status.processes = desktop_status::own_processes();
         }
     }
     // This session started it, so Restart is offered and nothing says it started before.
@@ -13760,22 +13839,141 @@ fn last_launched_root() -> Option<PathBuf> {
 fn recorder_host_environment() -> recorder_host::HostEnvironment {
     let root = last_launched_root();
     if let Some(url) = recorder_host_test_app_url() {
-        let port = reqwest::Url::parse(&url)
-            .ok()
-            .and_then(|url| url.port_or_known_default());
-        return recorder_host::HostEnvironment {
-            installed: Box::new(|| true),
-            app_answers: Box::new(move || port.is_some_and(recorder_ping_app_answers)),
-            app_url: Box::new(move || Some(url.clone())),
-            // The test's own OpenBot, given its token the way start.sh gives it, in the environment.
-            install_token: Box::new(|| {
-                std::env::var(openbot_desktop_lib::install_token::NAME)
-                    .ok()
-                    .filter(|token| !token.is_empty())
-            }),
-            // The test's own OpenBot is not one Start mints for.
-            token_put_in_address: Box::new(|| {}),
-        };
+        return recorder_host_test_environment(url);
+    }
+    recorder_host_environment_at(root)
+}
+
+// In its own file, beside the host's environment it drives.
+#[cfg(test)]
+mod recorder_host_native_tests;
+
+/// The native server's install token, as Start keeps it in the installation's vault
+/// (`native_openbot`): what the native front adds to the server's protected requests.
+const NATIVE_INSTALL_TOKEN: &str = "NATIVE_OPENBOT_INSTALL_TOKEN";
+
+/// Whether every listener on `port` is a process running this very program, OpenBot Desktop, as the
+/// native front is (`native_owned_front`, on `Ports.app`). The host is a process of its own, run by
+/// the browser from the same executable, and holds no front: this is its proof that a token it sends
+/// to the port reaches this Desktop and nothing else. On the Mac only this user's processes count.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn native_front_held_by_this_desktop(port: u16) -> bool {
+    let Ok(me) = std::env::current_exe().and_then(|exe| exe.canonicalize()) else {
+        return false;
+    };
+    match openbot_desktop_lib::native_vnext_process::listener_executables(port) {
+        Ok(Some(found)) => {
+            !found.is_empty()
+                && found
+                    .iter()
+                    .all(|exe| exe.canonicalize().is_ok_and(|exe| exe == me))
+        }
+        Ok(None) => false,
+        Err(error) => {
+            eprintln!("[recorder-host] could not see who holds the app's port: {error}");
+            false
+        }
+    }
+}
+
+#[cfg(not(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+)))]
+fn native_front_held_by_this_desktop(_: u16) -> bool {
+    false
+}
+
+/**
+The host's environment for a native Self-Contained installation at `root`: its OpenBot is the front
+this Desktop holds on `Ports.app`, which passes the install's token on to the server as Regular's
+server takes it. So a handoff is Regular's: the front's address, once the port is proved this
+Desktop's, then a connect code asked of it with the token from the native vault.
+*/
+fn native_recorder_host_environment(root: PathBuf) -> recorder_host::HostEnvironment {
+    let app = move |root: &Path| openbot_env::Ports::read(root).ok().map(|ports| ports.app);
+    let ping_root = root.clone();
+    let token_root = root.clone();
+    // The token is read only once `app_url` proved the port this Desktop's.
+    let proved = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let proving = proved.clone();
+    recorder_host::HostEnvironment {
+        installed: Box::new(|| true),
+        // The front answers nothing without the window's session, so a ping asks only whether
+        // something takes connections on the port: it proves nothing and sends nothing.
+        app_answers: Box::new(move || {
+            app(&ping_root).is_some_and(|port| {
+                std::net::TcpStream::connect_timeout(
+                    &(std::net::Ipv4Addr::LOCALHOST, port).into(),
+                    recorder_host::PING_PROBE_PATIENCE,
+                )
+                .is_ok()
+            })
+        }),
+        app_url: Box::new(move || {
+            let port = app(&root)?;
+            if !native_front_held_by_this_desktop(port) {
+                return None;
+            }
+            proving.store(true, std::sync::atomic::Ordering::SeqCst);
+            Some(format!("http://127.0.0.1:{port}"))
+        }),
+        install_token: Box::new(move || {
+            if !proved.load(std::sync::atomic::Ordering::SeqCst) {
+                return None;
+            }
+            openbot_desktop_lib::vault::recall(&token_root, NATIVE_INSTALL_TOKEN).unwrap_or_else(
+                |error| {
+                    eprintln!(
+                        "[recorder-host] could not read the install's token: {}",
+                        error.said
+                    );
+                    None
+                },
+            )
+        }),
+        // The native front is entered by a code the window gets; no address carries the token.
+        token_put_in_address: Box::new(|| {}),
+    }
+}
+
+/// Whether `root` is a native Self-Contained installation: its vault holds the native server's
+/// install token, which only a native Start writes.
+fn native_installation(root: &Path) -> bool {
+    matches!(
+        openbot_desktop_lib::vault::recall(root, NATIVE_INSTALL_TOKEN),
+        Ok(Some(_))
+    )
+}
+
+/// The host's environment for a test's own OpenBot at `url` (`recorder_host_test_app_url`).
+fn recorder_host_test_environment(url: String) -> recorder_host::HostEnvironment {
+    let port = reqwest::Url::parse(&url)
+        .ok()
+        .and_then(|url| url.port_or_known_default());
+    recorder_host::HostEnvironment {
+        installed: Box::new(|| true),
+        app_answers: Box::new(move || port.is_some_and(recorder_ping_app_answers)),
+        app_url: Box::new(move || Some(url.clone())),
+        // The test's own OpenBot, given its token the way start.sh gives it, in the environment.
+        install_token: Box::new(|| {
+            std::env::var(openbot_desktop_lib::install_token::NAME)
+                .ok()
+                .filter(|token| !token.is_empty())
+        }),
+        // The test's own OpenBot is not one Start mints for.
+        token_put_in_address: Box::new(|| {}),
+    }
+}
+
+/// The host's environment for the installation at `root`, the one last launched.
+fn recorder_host_environment_at(root: Option<PathBuf>) -> recorder_host::HostEnvironment {
+    // A native installation's OpenBot is this Desktop's front, not a container.
+    if let Some(native) = root.clone().filter(|root| native_installation(root)) {
+        return native_recorder_host_environment(native);
     }
     let installed = root.is_some();
     let ping_root = root.clone();
@@ -15248,11 +15446,15 @@ async fn local_eval_room() -> Option<local_eval::Shortfall> {
 /// it isn't a Podman machine on a Mac, or a bigger one isn't the answer.
 #[tauri::command]
 async fn podman_machine_plan(short: machine_size::Short) -> Option<machine_size::Plan> {
-    // A native build runs no Podman machine to resize.
+    // A native build has no Podman machine: its Computer's guest is sized and resized the same way.
     #[cfg(openbot_native)]
     {
-        let _ = short;
-        None
+        tauri::async_runtime::spawn_blocking(move || {
+            native_computer_vm::size::plan(&native_guest_root()?, &short)
+        })
+        .await
+        .ok()
+        .flatten()
     }
     #[cfg(not(openbot_native))]
     tauri::async_runtime::spawn_blocking(move || machine_size::plan_here(&short))
@@ -15277,17 +15479,35 @@ struct ResizeStopped {
 /// A failure is said plainly; Podman's own words are in the log.
 #[tauri::command]
 async fn resize_podman_machine(cpus: u64, memory_mib: u64) -> Result<(), ResizeStopped> {
-    // A native build runs no Podman machine to resize.
+    // A native build resizes its Computer's guest, from the Computer's next start.
     #[cfg(openbot_native)]
     {
-        let _ = (cpus, memory_mib);
-        Err(ResizeStopped {
-            said: regular_removed().said,
-            resized: false,
+        tauri::async_runtime::spawn_blocking(move || {
+            let root = native_guest_root().ok_or("no native installation")?;
+            native_computer_vm::size::resize(&root, machine_size::Size { cpus, memory_mib })
+        })
+        .await
+        .unwrap_or_else(|error| Err(error.to_string()))
+        .map_err(|error| {
+            log::warn!("[machine-size] could not resize the native Computer: {error}");
+            ResizeStopped {
+                said: "OpenBot couldn't resize its Computer.".to_string(),
+                resized: false,
+            }
         })
     }
     #[cfg(not(openbot_native))]
     resize_regular_podman_machine(cpus, memory_mib).await
+}
+
+/// The native installation whose Computer guest is sized (`native_computer_vm::size`).
+#[cfg(openbot_native)]
+fn native_guest_root() -> Option<std::path::PathBuf> {
+    native_vnext::NativeHost::from_build()
+        .ok()
+        .flatten()?
+        .root(None)
+        .ok()
 }
 
 #[cfg(not(openbot_native))]
@@ -18974,6 +19194,18 @@ fn main() {
     if notice::launched_by_link(args.iter().map(|arg| arg.to_string_lossy().into_owned())) {
         notice::let_running_openbot_come_forward();
     }
+    // QEMU starting the Recorder's guest bridge for one guest connection (Windows native; see
+    // `GuestRecorderRelay::start`): carry it and exit, before anything of the app.
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    if args
+        .get(1)
+        .is_some_and(|argument| argument == native_intelligence::recorder::BRIDGE_FLAG)
+    {
+        std::process::exit(native_intelligence::recorder::guest_bridge(&args[2..]));
+    }
     // Chrome, Edge or Chromium starting the Recorder's native messaging host: answer it and exit, before
     // anything of the app (the single-instance plugin would forward this launch to a running app).
     if let Some(origin) = recorder_host::caller_origin(&args) {
@@ -19913,7 +20145,7 @@ mod check_for_updates_tests {
         let entry = &entry[..entry.find("\n}\n").unwrap()];
         assert!(entry.contains("install_token::carries_token(&entered)"));
         assert!(entry.contains("install_token::note_put_in_address(root)"));
-        let host = &main[main.find("\nfn recorder_host_environment(").unwrap()..];
+        let host = &main[main.find("\nfn recorder_host_environment_at(").unwrap()..];
         let host = &host[..host.find("\n}\n").unwrap()];
         assert!(host.contains("install_token::note_put_in_address(root)"));
     }

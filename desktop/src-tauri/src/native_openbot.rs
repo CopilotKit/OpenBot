@@ -65,6 +65,10 @@ fn spelled(path: &Path) -> PathBuf {
 use crate::native_computer_vm::plain as spelled;
 
 use crate::native_intelligence::{OPENBOT_DATABASE as DB, OPENBOT_LOGIN as LOGIN};
+
+/// A file of the tenant package the native server runs (`TENANT_PACKAGE_DIR` is its folder):
+/// Regular's personal package, whose starter is the Personal Assistant.
+const TENANT_PACKAGE: &str = "openbot/examples/personal/channels.yaml";
 const BOTS: &str = "/api/v2/organizations/default/bots";
 const DEPLOYMENT: &str = "/api/v2/organizations/default/deployment";
 /// The server's database pools (its `databasePool` setting): Regular's sizes, the server's own
@@ -174,12 +178,16 @@ impl OpenBot {
         let psql = profile.verified_resource(PSQL, true)?;
         let app = profile.verified_resource("openbot/app/dist/index.html", false)?;
         let kit = profile.verified_resource("openbot/artifacts-kit/kit.json", false)?;
-        let tenant = profile.verified_resource("openbot/examples/fintech/channels.yaml", false)?;
+        let tenant = profile.verified_resource(TENANT_PACKAGE, false)?;
         profile.verified_resource(name::ESBUILD, true)?;
         profile.verified_resource("openbot/bin/openbot-artifacts-compiler.mjs", false)?;
         profile.verified_resource("openbot/server/drizzle/meta/_journal.json", false)?;
 
-        let computer = Computer::launch(profile, root, recorder.as_ref())?;
+        // The Bot's browser opens the app where the person's window does, as in Regular.
+        let app_port = reqwest::Url::parse(front.origin())
+            .ok()
+            .and_then(|origin| origin.port());
+        let computer = Computer::launch(profile, root, recorder.as_ref(), app_port.as_slice())?;
         // The setup window's steps from here: OpenBot's data, its files, its server, the checks.
         native_part_progress::step(Step::OpenbotData);
         let private_socket = postgres.seal_for_openbot(root, &psql)?;
@@ -598,6 +606,13 @@ fn server_environment(
     environment.extend([
         pair("PORT", port.to_string()),
         pair("SERVER_PORT", port.to_string()),
+        // As Regular's computer (`env.rs`, AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS): a Bot's browser
+        // may open the person's own local and LAN services, and reaches this Mac as
+        // `host.docker.internal` (the egress carrier's `hostAliasV4`). The navigation-only switch,
+        // not Regular's wider one: this server runs on the person's own computer, so it must not
+        // dial a Bot's endpoint at their loopback itself. Refused only under NODE_ENV=production,
+        // which this environment never sets.
+        pair("AGENT_COMPUTER_ALLOW_PRIVATE_NAVIGATION", "true"),
     ]);
     environment.extend(model_environment(connection, root, port));
     environment.extend(broker_environment(root));
@@ -1025,6 +1040,7 @@ impl Computer {
         profile: &Runtime,
         root: &Path,
         recorder: Option<&RecorderEndpoint>,
+        app_ports: &[u16],
     ) -> Result<Self, Problem> {
         #[cfg(test)]
         if std::env::var_os("OPENBOT_TEST_NATIVE_REQUIRE_MANAGED").is_none()
@@ -1033,7 +1049,7 @@ impl Computer {
             return Self::launch_transport(profile, root);
         }
         let token = credential(root, "NATIVE_OPENBOT_COMPUTER_TOKEN", random_hex)?;
-        let managed = ManagedComputer::launch(profile, root, &token, recorder)?;
+        let managed = ManagedComputer::launch_relaying(profile, root, &token, recorder, app_ports, None)?;
         Ok(Self {
             origin: managed.origin(),
             token,
@@ -1366,6 +1382,24 @@ mod model_parity_tests {
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
+    /**
+    FOUND IN THE SCv1/SCv2 PARITY AUDIT. Native ran the fintech package (General Assistant,
+    Knowledge, Risk Analyst), so a fresh install got the team edition's Bots, not Regular's
+    Personal Assistant. Its server is now given Regular's package (`env::compose`:
+    `TENANT_PACKAGE_DIR=../examples/personal`, relative to the server's folder), which the backend
+    part ships at the same place beside the server. The server seeds its starter only on the start
+    that creates the package's row, so a database moved from Regular keeps its own Bots.
+    */
+    #[test]
+    fn the_native_server_runs_regulars_personal_package() {
+        let regular = Path::new("../examples/personal");
+        let native = Path::new(TENANT_PACKAGE).parent().unwrap();
+        assert_eq!(
+            native,
+            Path::new("openbot").join(regular.strip_prefix("..").unwrap())
+        );
+    }
+
     /// The ChatGPT plan's sign-in is the file the server reads and renews, where Start keeps it.
     #[test]
     fn the_chatgpt_plan_hands_the_server_its_sign_in_file() {
@@ -1456,6 +1490,34 @@ mod model_parity_tests {
                 ("PICKED_HARNESS_SOURCE".to_owned(), "installed".to_owned()),
             ])
         );
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// FOUND IN THE SCv1/SCv2 PARITY AUDIT. Regular's computer opens the person's own local
+    /// services (`AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS=true`, env.rs); native's did not. Native takes
+    /// the navigation-only switch and never the wider one, which would let this host-side server
+    /// dial the person's loopback; the server refuses either under NODE_ENV=production.
+    #[test]
+    fn the_native_server_lets_a_bot_reach_this_macs_services_as_regular_does() {
+        let root = crate::test_support::temp_root("native-private-hosts");
+        fs::create_dir_all(&root).unwrap();
+        let env: BTreeMap<String, String> =
+            server_environment(&[], &Connection::chosen(ModelCredential::None), &root, PORT)
+                .into_iter()
+                .map(|(name, value)| {
+                    (
+                        name.to_string_lossy().into_owned(),
+                        value.to_string_lossy().into_owned(),
+                    )
+                })
+                .collect();
+        assert_eq!(
+            env.get("AGENT_COMPUTER_ALLOW_PRIVATE_NAVIGATION")
+                .map(String::as_str),
+            Some("true")
+        );
+        assert_eq!(env.get("AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS"), None);
+        assert_eq!(env.get("NODE_ENV"), None);
         fs::remove_dir_all(&root).unwrap();
     }
 

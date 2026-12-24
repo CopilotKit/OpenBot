@@ -93,9 +93,16 @@ func answerDNS(ctx context.Context, packet []byte, resolve dnsResolver) []byte {
 	case question.Class != dnsmessage.ClassINET || (question.Type != dnsmessage.TypeA && question.Type != dnsmessage.TypeAAAA):
 		reply.RCode = dnsmessage.RCodeNotImplemented
 	default:
-		lookup, cancel := context.WithTimeout(ctx, dnsTimeout)
-		addresses, err := resolve(lookup, name)
-		cancel()
+		var addresses []netip.Addr
+		var err error
+		if strings.EqualFold(name, hostAliasName) {
+			// This Mac, by the name Regular's Computer uses for it (see hostAliasV4).
+			addresses = []netip.Addr{hostAliasV4}
+		} else {
+			lookup, cancel := context.WithTimeout(ctx, dnsTimeout)
+			addresses, err = resolve(lookup, name)
+			cancel()
+		}
 		if err != nil {
 			var denied *net.DNSError
 			if errors.As(err, &denied) && denied.IsNotFound {

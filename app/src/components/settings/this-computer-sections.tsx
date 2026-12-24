@@ -129,8 +129,8 @@ function OpenBotSection({
                           ? null
                           : memory !== null
                             ? `${formatBytes(memory)} in use`
-                            : // Self-Contained has no containers to measure, as the Status window
-                              // says nothing of memory for it.
+                            : // Self-Contained on a Mac sends its own processes, measured
+                              // (`desktop_status::own_processes`); on Windows it sends none yet.
                               status.native
                               ? null
                               : "Couldn't measure memory use.",

@@ -176,6 +176,13 @@ engine](using-openbot.md#set-up-openbot-desktop-with-no-container-engine).
   Settings → Computer nor the Status window shows **Software OpenBot runs on**, because native runs
   on no container engine, and Copy diagnostics leaves out the engine. About says
   **OpenBot (Self-Contained)** once the installation is prepared.
+- **Network policy in the Computer.** The person's network policy applies to a Bot's TCP, through
+  the Computer's filter, as in Regular. It does not apply to UDP, DNS or ping: as in Regular's
+  container, a Bot can send those out without root, also under **deny all** or an allowlist. A
+  process that gets root or `CAP_NET_RAW` in the guest could also get around the TCP filter, as a
+  process in a container can with a raw socket (see [Architecture](architecture.md)). Desktop's
+  carrier still keeps every guest packet from this computer's own addresses, its networks'
+  broadcast, loopback and cloud metadata addresses.
 - **First-Start Computer download.** The installer does not carry the Computer image. The first
   Start downloads and verifies the signed image (`GuestCache::select` → `acquire_candidate`)
   under the startup lock. Stop and Quit end the download (`stop_guest_download`). The next Start

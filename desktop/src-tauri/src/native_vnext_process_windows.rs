@@ -910,6 +910,31 @@ pub fn process_image(pid: u32) -> io::Result<PathBuf> {
     )))
 }
 
+/**
+The executable of every process listening on TCP `port` (IPv4), or None when one of them can't be
+read: a separate process (the Recorder's native host) proving which program holds a port before it
+sends that program a secret. Empty when nothing listens.
+*/
+pub fn listener_executables(port: u16) -> io::Result<Option<Vec<PathBuf>>> {
+    let mut pids: Vec<u32> = tcp_rows()?
+        .iter()
+        .filter(|row| {
+            row.dwState == MIB_TCP_STATE_LISTEN.0 as u32 && tcp_port(row.dwLocalPort) == port
+        })
+        .map(|row| row.dwOwningPid)
+        .collect();
+    pids.sort_unstable();
+    pids.dedup();
+    let mut executables = Vec::new();
+    for pid in pids {
+        match process_image(pid) {
+            Ok(path) => executables.push(path),
+            Err(_) => return Ok(None),
+        }
+    }
+    Ok(Some(executables))
+}
+
 /// The arguments `pid` was started with, its own command line split as the C runtime splits it,
 /// when this user may ask.
 pub fn process_arguments(pid: u32) -> io::Result<Vec<OsString>> {

@@ -23,6 +23,15 @@ import (
 type launcherControl struct {
 	Operation string `json:"operation"`
 	PID       int    `json:"pid,omitempty"`
+	// The launching Desktop's own PID, on `expect` only: it turns on the relay to this Mac's
+	// loopback (addresses.go, hostAliasV4), with every port of Desktop's process tree refused.
+	// Absent, or not this carrier's parent, the relay stays off.
+	Owner int `json:"owner,omitempty"`
+	// With Owner: OpenBot's own folders (its app, its data and runtime). A port whose listener's
+	// program lies in one is refused too, whoever started it. None, and the relay stays off.
+	Folders []string `json:"folders,omitempty"`
+	// With Owner: the only OpenBot ports the guest may reach through the relay (at most four).
+	Ports []uint16 `json:"ports,omitempty"`
 }
 
 func main() {
@@ -36,6 +45,11 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+// The system's own UDP and echo, behind the same address floor as TCP.
+func systemUpstreams(dial dialDestination, resolve dnsResolver) upstreams {
+	return upstreams{dial: dial, resolve: resolve, dialUDP: literalDialUDP, ping: systemPing}
 }
 
 func launch(ctx context.Context, control io.Reader, out io.Writer, dial dialDestination, resolve dnsResolver) error {
@@ -83,12 +97,13 @@ func launch(ctx context.Context, control io.Reader, out io.Writer, dial dialDest
 		close(linkedReady)
 		return nil
 	}
-	return controlResult(ctx, controlStatus, serve(ctx, connection, admitted, dial, resolve, linked))
+	return controlResult(ctx, controlStatus, serve(ctx, connection, admitted, systemUpstreams(dial, resolve), linked))
 }
 
 func readControl(ctx context.Context, control io.Reader, expected chan<- int, linkedReady <-chan struct{}, admitted chan<- struct{}, out io.Writer) error {
 	lines := bufio.NewScanner(control)
-	lines.Buffer(make([]byte, 1024), 1024)
+	// `expect` carries OpenBot's folders, so a line may be longer than the others.
+	lines.Buffer(make([]byte, 1024), 16*1024)
 	state := "expect"
 	for lines.Scan() {
 		var message launcherControl
@@ -99,6 +114,11 @@ func readControl(ctx context.Context, control io.Reader, expected chan<- int, li
 		case "expect":
 			if message.PID < 2 {
 				return fmt.Errorf("invalid QEMU child PID")
+			}
+			if message.Owner > 1 && message.Owner == os.Getppid() {
+				if relay, ok := newHostRelay(message.Owner, message.Folders, message.Ports); ok {
+					hostRelayOn.Store(relay)
+				}
 			}
 			select {
 			case expected <- message.PID:
