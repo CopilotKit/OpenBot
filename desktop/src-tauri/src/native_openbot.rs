@@ -705,12 +705,28 @@ impl ByoHarness {
 }
 
 fn byo_harness(root: &Path, own_ports: &[u16]) -> Result<Option<ByoHarness>, Problem> {
-    let Ok(bytes) = fs::read(root.join(ai_connection::PICKED_HARNESS_FILE)) else {
-        return Ok(None);
+    // No file: nothing is picked. A file that is there but can't be read or isn't a pick, or an
+    // installed pick naming no engine this release installs, stops the start: never the default.
+    let path = root.join(ai_connection::PICKED_HARNESS_FILE);
+    let unreadable = |detail: String| {
+        Problem::with(
+            "The Bot engine you picked could not start.",
+            format!(
+                "OpenBot could not read which Bot engine it runs on ({}): {detail}",
+                path.display()
+            ),
+        )
     };
-    let Ok(file) = serde_json::from_slice::<ai_connection::PickedHarnessFile>(&bytes) else {
-        return Ok(None);
+    let bytes = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(unreadable(error.to_string())),
     };
+    let file = serde_json::from_slice::<ai_connection::PickedHarnessFile>(&bytes)
+        .map_err(|error| unreadable(error.to_string()))?;
+    if file.source == "installed" && ai_connection::NativePickedHarness::known(&file).is_none() {
+        return Err(engine_problem(&file.name, "This release does not install it."));
+    }
     if file.source != "byo" {
         return Ok(None);
     }
@@ -2130,6 +2146,28 @@ mod guest_engine_tests {
                 "The Bot engine you picked, An agent you already run, could not start."
             );
         }
+    }
+
+    /// No pick file is no pick. A pick file that is there but can't be read, isn't a pick, or names
+    /// no engine this release installs stops the Start: the Bot never quietly runs on the default.
+    #[test]
+    fn a_pick_that_is_there_but_cannot_be_read_stops_the_start() {
+        let missing = std::env::temp_dir().join(format!("ob-pick-{}", uuid::Uuid::new_v4().simple()));
+        fs::create_dir_all(&missing).unwrap();
+        assert_eq!(byo_harness(&missing, &[]).unwrap(), None, "no file is no pick");
+        for broken in ["", "{", "[]", r#"{"source":"installed","name":"No Such Engine"}"#] {
+            let root = byo_root("https://agent.example");
+            fs::write(root.join(ai_connection::PICKED_HARNESS_FILE), broken).unwrap();
+            let refused = byo_harness(&root, &[]).err().unwrap_or_else(|| {
+                panic!("a pick file reading {broken:?} was taken as no pick");
+            });
+            assert!(refused.said.starts_with("The Bot engine you picked"), "{}", refused.said);
+        }
+        let unreadable = byo_root("https://agent.example");
+        let file = unreadable.join(ai_connection::PICKED_HARNESS_FILE);
+        fs::remove_file(&file).unwrap();
+        fs::create_dir(&file).unwrap();
+        assert!(byo_harness(&unreadable, &[]).is_err(), "an unreadable pick was taken as no pick");
     }
 
     /// The gateway token, and every token of this start, stays away from a byo Bot: no guest engine
