@@ -601,7 +601,23 @@ fn server_environment(
     ]);
     environment.extend(model_environment(connection, root, port));
     environment.extend(broker_environment(root));
+    environment.extend(picked_harness_environment(root));
     environment
+}
+
+/**
+The Bot engine picked, as Regular's server is given it (`PICKED_HARNESS_*`), from native's own
+folder (`ai_connection::native_picked_harness`; the move from Regular carries it there before this
+start and before the Bots are imported): its name and source only. Nothing when none was picked,
+or the file names no engine this release installs.
+*/
+fn picked_harness_environment(root: &Path) -> Vec<(OsString, OsString)> {
+    ai_connection::native_picked_harness(root)
+        .map(|pick| pick.settings())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(name, value)| pair(name, value))
+        .collect()
 }
 
 /// The server process, started on `base`, the usage-data settings as they stand now (`usage`) and
@@ -1406,6 +1422,40 @@ mod model_parity_tests {
         }
         assert_eq!(env["ARCADE_API_KEY"], "synthetic-arcade");
         assert_eq!(env["OPENBOT_BROKER_PROVIDER"], "arcade");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A person moved from Regular on CrewAI: each start of the native server is given the pick
+    /// from native's folder, the engine's name and source only; with no pick, nothing.
+    #[test]
+    fn the_native_server_gets_the_picked_engine_by_name_and_source() {
+        let root = crate::test_support::temp_root("native-picked-engine");
+        fs::create_dir_all(root.join(".openbot")).unwrap();
+        let env = |root: &Path| -> BTreeMap<String, String> {
+            server_environment(&[], &Connection::chosen(ModelCredential::None), root, PORT)
+                .into_iter()
+                .map(|(name, value)| {
+                    (
+                        name.to_string_lossy().into_owned(),
+                        value.to_string_lossy().into_owned(),
+                    )
+                })
+                .filter(|(name, _)| name.starts_with("PICKED_HARNESS_"))
+                .collect()
+        };
+        assert!(env(&root).is_empty());
+        fs::write(
+            root.join(ai_connection::PICKED_HARNESS_FILE),
+            r#"{"image":"","url":"","containerUrl":"","kind":"","name":"CrewAI","source":"installed"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            env(&root),
+            BTreeMap::from([
+                ("PICKED_HARNESS_NAME".to_owned(), "CrewAI".to_owned()),
+                ("PICKED_HARNESS_SOURCE".to_owned(), "installed".to_owned()),
+            ])
+        );
         fs::remove_dir_all(&root).unwrap();
     }
 

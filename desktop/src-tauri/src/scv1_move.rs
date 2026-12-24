@@ -262,7 +262,36 @@ pub fn carry_credentials_with(
         })?;
         carried.push(file.to_owned());
     }
+    if carry_picked_harness(scv1, native)? {
+        carried.push(crate::ai_connection::PICKED_HARNESS_FILE.to_owned());
+    }
     Ok(carried)
+}
+
+/**
+The Bot engine scv1 was picked to run on (`ai_connection::PICKED_HARNESS_FILE`), into scv2's folder,
+so native Start gives the server the pick before the move imports the Bots, and a Bot on that
+engine keeps it. Only an engine this release installs, by name and source
+(`ai_connection::NativePickedHarness`), and only where scv2 has no pick of its own. Whether it was
+carried.
+*/
+fn carry_picked_harness(scv1: &Path, native: &Path) -> Result<bool, Problem> {
+    use crate::ai_connection::{
+        native_picked_harness, write_picked_harness_file, PICKED_HARNESS_FILE,
+    };
+    if native.join(PICKED_HARNESS_FILE).exists() {
+        return Ok(false);
+    }
+    let Some(pick) = native_picked_harness(scv1) else {
+        if scv1.join(PICKED_HARNESS_FILE).is_file() {
+            log::warn!(
+                "[scv1 move] the Bot engine picked before isn't one this OpenBot installs; not carried"
+            );
+        }
+        return Ok(false);
+    };
+    write_picked_harness_file(native, &pick.settings())?;
+    Ok(true)
 }
 
 /// The AI connection the setup window would send for a saved choice: provider and way in, and for
@@ -451,6 +480,109 @@ mod tests {
                 base_url: Some("http://127.0.0.1:4010/v1".into()),
                 model: Some("gpt-5.6-terra".into()),
             })
+        );
+        let _ = std::fs::remove_dir_all(from);
+        let _ = std::fs::remove_dir_all(to);
+    }
+
+    /**
+    A person on Regular who picked CrewAI moves to native: the pick arrives in native's folder with
+    the AI sign-ins, before native Start and the Bot import, so the server starts knowing it.
+    */
+    #[test]
+    fn carries_the_bot_engine_pick_into_native() {
+        let from = scv1("scv1-pick");
+        let to = temp_root("scv1-pick-native");
+        std::fs::create_dir_all(&to).unwrap();
+        // As Regular's Start writes it for CrewAI (`write_picked_harness_file`).
+        std::fs::create_dir_all(from.join(".openbot")).unwrap();
+        std::fs::write(
+            from.join(crate::ai_connection::PICKED_HARNESS_FILE),
+            r#"{"image":"ghcr.io/copilotkit/openbot/agent-crewai@sha256:00","url":"http://127.0.0.1:52106","containerUrl":"http://agent-harness:4202","kind":"","name":"CrewAI","source":"installed"}"#,
+        )
+        .unwrap();
+        let carried =
+            carry_credentials_with(&from, &to, &mut |_, _| Ok(None), &mut |_, _, _| Ok(()))
+                .unwrap();
+        assert!(
+            carried.contains(&crate::ai_connection::PICKED_HARNESS_FILE.to_owned()),
+            "carried: {carried:?}"
+        );
+        let landed: crate::ai_connection::PickedHarnessFile = serde_json::from_slice(
+            &std::fs::read(to.join(crate::ai_connection::PICKED_HARNESS_FILE))
+                .expect("the pick is in native's folder"),
+        )
+        .unwrap();
+        assert_eq!(landed.name, "CrewAI");
+        assert_eq!(landed.source, "installed");
+        // Regular's image and addresses name its own containers: none of them come along.
+        assert_eq!(
+            (
+                landed.image.as_str(),
+                landed.url.as_str(),
+                landed.container_url.as_str()
+            ),
+            ("", "", "")
+        );
+        // Native Start reads it as the engine's name and source.
+        assert_eq!(
+            crate::ai_connection::native_picked_harness(&to),
+            Some(crate::ai_connection::NativePickedHarness {
+                name: "CrewAI".into(),
+                source: "installed".into(),
+            })
+        );
+        assert_eq!(
+            crate::ai_connection::native_picked_harness(&to)
+                .unwrap()
+                .settings(),
+            BTreeMap::from([
+                ("PICKED_HARNESS_NAME".to_owned(), "CrewAI".to_owned()),
+                ("PICKED_HARNESS_SOURCE".to_owned(), "installed".to_owned()),
+            ])
+        );
+        // Anything but an engine this release installs is refused, and nothing lands.
+        for refused in [
+            r#"{"image":"x","url":"","containerUrl":"","kind":"","name":"Evil\nPICKED_HARNESS_URL=http://x","source":"installed"}"#,
+            r#"{"image":"","url":"https://agent.example","containerUrl":"","kind":"remote-ag-ui","name":"An agent you already run","source":"byo"}"#,
+            r#"{"image":"x","url":"","containerUrl":"","kind":"","name":"CrewAI","source":"elsewhere"}"#,
+            r#"{"name":"CrewAI"}"#,
+            "not json",
+        ] {
+            let other = temp_root("scv1-pick-refused");
+            std::fs::create_dir_all(&other).unwrap();
+            std::fs::write(
+                from.join(crate::ai_connection::PICKED_HARNESS_FILE),
+                refused,
+            )
+            .unwrap();
+            let carried =
+                carry_credentials_with(&from, &other, &mut |_, _| Ok(None), &mut |_, _, _| Ok(()))
+                    .unwrap();
+            assert!(
+                !carried.contains(&crate::ai_connection::PICKED_HARNESS_FILE.to_owned()),
+                "{refused}"
+            );
+            assert!(!other
+                .join(crate::ai_connection::PICKED_HARNESS_FILE)
+                .exists());
+            assert_eq!(crate::ai_connection::native_picked_harness(&other), None);
+            let _ = std::fs::remove_dir_all(other);
+        }
+        // A pick native already has is never replaced.
+        std::fs::write(
+            from.join(crate::ai_connection::PICKED_HARNESS_FILE),
+            r#"{"image":"x","url":"","containerUrl":"","kind":"","name":"LlamaIndex","source":"installed"}"#,
+        )
+        .unwrap();
+        assert!(
+            !carry_credentials_with(&from, &to, &mut |_, _| Ok(None), &mut |_, _, _| Ok(()))
+                .unwrap()
+                .contains(&crate::ai_connection::PICKED_HARNESS_FILE.to_owned())
+        );
+        assert_eq!(
+            crate::ai_connection::native_picked_harness(&to).map(|pick| pick.name),
+            Some("CrewAI".to_owned())
         );
         let _ = std::fs::remove_dir_all(from);
         let _ = std::fs::remove_dir_all(to);
