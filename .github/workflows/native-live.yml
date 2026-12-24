@@ -126,7 +126,10 @@ jobs:
       # runner's image carries the gem, as it carries QEMU. Nothing is installed here outside a
       # lockfile; the proof stops at once, saying so, when the gem is missing.
       # The proof stages the export's tools itself (stage-native-export-tools.rb), as the runtime
-      # publish does, and passes them to build-native-runtime.rb.
+      # publish does, and passes them to build-native-runtime.rb. It builds the web app from this
+      # commit (bun run --cwd app build), never taking the input's.
+      - uses: $/.github/actions/setup-bun
+      - run: bun install --frozen-lockfile
       - name: Native live lifecycle and artifacts proof
         env:
           INPUT: ${{ steps.native_input.outputs.input }}

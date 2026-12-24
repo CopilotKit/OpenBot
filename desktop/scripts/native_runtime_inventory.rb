@@ -55,15 +55,27 @@ def read_pinned(path, pin, label)
     bytes
 end
 
+MANIFEST_KEYS = %w[files intelligence_commit provider target version].freeze
+# A built runtime's manifest also names the web app: the commit it was built from and its tree digest
+# (native_app_build.rb). An input's may name them or not; build-native-runtime.rb writes them anew.
+APP_KEYS = %w[app_commit app_dist_tree_sha256].freeze
+
 def verify_manifest(bytes)
     manifest = JSON.parse(bytes)
     profile = manifest.is_a?(Hash) && PROFILES[manifest["target"]]
+    keys = manifest.is_a?(Hash) ? manifest.keys.sort : []
     abort "Expected an embedded PostgreSQL v1 resource manifest for a supported host target" unless
         profile &&
-        manifest.keys.sort == %w[files intelligence_commit provider target version] &&
+        (keys == MANIFEST_KEYS || keys == (MANIFEST_KEYS + APP_KEYS).sort) &&
         manifest["version"].eql?(1) && manifest["provider"] == PROFILE &&
         /\A[0-9a-f]{40}\z/.match?(manifest["intelligence_commit"].to_s) &&
         manifest["files"].is_a?(Hash)
+    if keys.include?("app_commit")
+        abort "The manifest's app_commit must be a full 40-digit commit" unless
+            /\A[0-9a-f]{40}\z/.match?(manifest["app_commit"].to_s)
+        abort "The manifest's app_dist_tree_sha256 must be a SHA-256" unless
+            SHA256.match?(manifest["app_dist_tree_sha256"].to_s)
+    end
 
     files = manifest.fetch("files")
     abort "The bundled manifest already names a guest policy" if files.key?(POLICY)

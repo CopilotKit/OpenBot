@@ -25,7 +25,9 @@
 #   it (or --archive). Its length and SHA-256 must match the receipt, and the SHA-256 of the
 #   archive's own manifest.json must be the receipt's manifest_sha256. The descriptor's `provides` are
 #   the receipt's: firmware is the SHA-256 of the runtime's EDK2 code image, boot_policy is the text of
-#   computer-vm/guest-policy-runtime.
+#   computer-vm/guest-policy-runtime. The web app at openbot/app/dist must be the release's: the
+#   manifest's app_commit is --release-commit, or no file under app/ differs between the two in
+#   --app-repo (this checkout by default), and its app_dist_tree_sha256 matches the archive's app files.
 # guest: --image is a sealed, standalone QCOW2, checked with --qemu-img. Its firmware and boot_policy
 #   come from --runtime-receipt (the runtime it boots with) or from --firmware and --boot-policy.
 #   Desktop accepts a guest only when both equal what the selected runtime provides.
@@ -63,6 +65,8 @@ require "open3"
 require "openssl"
 require "optparse"
 require "strscan"
+require "tmpdir"
+require_relative "native_app_build"
 require_relative "native_parts_format"
 
 GUEST_TARGETS = {
@@ -87,7 +91,7 @@ parser = OptionParser.new do |opts|
     opts.banner = <<~USAGE.chomp
         Usage:
           ruby publish-native-part.rb --part runtime --receipt RECEIPT.json [--archive runtime.tar.zst]
-              --launcher N --database-layout NAME COMMON
+              --launcher N --database-layout NAME --release-commit SHA [--app-repo DIR] COMMON
           ruby publish-native-part.rb --part guest --image GUEST.qcow2 --host-target TARGET --qemu-img PATH
               --launcher N --data-layout NAME (--runtime-receipt RECEIPT.json | --firmware ID --boot-policy ID)
               [--seal-receipt JSON] COMMON
@@ -129,6 +133,8 @@ parser = OptionParser.new do |opts|
     opts.on("--republish DESCRIPTOR") { |value| options[:republish] = value }
     opts.on("--republish-public-key BASE64") { |value| options[:republish_public_key] = value }
     opts.on("--object PATH") { |value| options[:object] = value }
+    opts.on("--release-commit SHA") { |value| options[:release_commit] = value }
+    opts.on("--app-repo DIR") { |value| options[:app_repo] = value }
 end
 begin
     parser.parse!(ARGV)
@@ -464,16 +470,16 @@ republishing = !options[:republish].nil?
 if republishing
     require_options(options, %i[channel sequence minimum origin republish_public_key object], "--republish")
     refuse_options(options, %i[receipt archive database_layout image qemu_img runtime_receipt firmware boot_policy
-        data_layout seal_receipt launcher], "--republish")
+        data_layout seal_receipt launcher release_commit app_repo], "--republish")
 elsif part == "runtime"
     require_options(options, %i[channel sequence minimum origin launcher], "Publishing")
-    require_options(options, %i[receipt database_layout], "--part runtime")
+    require_options(options, %i[receipt database_layout release_commit], "--part runtime")
     refuse_options(options, %i[image qemu_img runtime_receipt firmware boot_policy data_layout seal_receipt],
         "--part runtime")
 else
     require_options(options, %i[channel sequence minimum origin launcher], "Publishing")
     require_options(options, %i[image host_target qemu_img data_layout], "--part guest")
-    refuse_options(options, %i[receipt archive database_layout], "--part guest")
+    refuse_options(options, %i[receipt archive database_layout release_commit app_repo], "--part guest")
     unless options[:runtime_receipt].nil? ^ (options[:firmware].nil? && options[:boot_policy].nil?)
         abort "Give either --runtime-receipt or both --firmware and --boot-policy"
     end
@@ -650,6 +656,31 @@ elsif part == "runtime"
     unless manifest["target"] == host_target && manifest["provider"] == receipt["provider"]
         abort "The archive's manifest is for #{manifest['target']} #{manifest['provider']}, not the receipt's"
     end
+    # The web app it serves must be the release's: the manifest names the commit it was built from and
+    # the digest of its files, the digest matches the archive's app files and the manifest's records of
+    # them, and the commit is the release commit or one whose app/ is the same.
+    app_commit, app_tree = manifest.values_at(*NativeAppBuild::FIELDS)
+    abort "The runtime manifest has no app_commit" unless NativeAppBuild::COMMIT.match?(app_commit.to_s)
+    abort "The runtime manifest has no app_dist_tree_sha256" unless NativeAppBuild::TREE_SHA256.match?(app_tree.to_s)
+    Dir.mktmpdir("publish-native-part-app-") do |unpacked|
+        Open3.pipeline_r(["zstd", "-q", "-d", "-c", source],
+            ["tar", "-x", "-f", "-", "-C", unpacked, NativeAppBuild::DIST]) do |out, threads|
+            out.read
+            abort "The archive holds no #{NativeAppBuild::DIST}" unless threads.all? { |thread| thread.value.success? }
+        end
+        app_files, problem = NativeAppBuild.files(File.join(unpacked, NativeAppBuild::DIST))
+        abort "The archive's #{NativeAppBuild::DIST}: #{problem}" if problem
+        actual = NativeAppBuild.tree_sha256(app_files)
+        unless actual == app_tree
+            abort "The runtime manifest's app_dist_tree_sha256 #{app_tree} does not match the app's files (#{actual})"
+        end
+        unless NativeAppBuild.from_records(manifest.fetch("files")) == app_files
+            abort "The runtime manifest's records of #{NativeAppBuild::DIST} are not the archive's app files"
+        end
+    end
+    app_repo = File.expand_path(options[:app_repo] || File.join(__dir__, "../.."))
+    problem = NativeAppBuild.commit_problem(app_repo, app_commit, options.fetch(:release_commit))
+    abort problem if problem
 else
     # A regular, standalone QCOW2 (no backing file, no external data file, not encrypted, not corrupt),
     # checked with the rules Desktop applies, plus a `qemu-img check`.

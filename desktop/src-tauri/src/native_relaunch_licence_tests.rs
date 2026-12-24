@@ -97,6 +97,7 @@ fn a_relaunch_resumes_only_on_a_valid_licence_and_a_bad_record_reads_as_not_conf
     let manifest = serde_json::to_vec(&serde_json::json!({
         "version": 1, "target": "aarch64-apple-darwin", "provider": "embedded-postgres",
         "intelligence_commit": "a52a20fcccad2ae508f3c9ce909087c64854b559",
+        "app_commit": "0fe3bb7d6b8a8e1c4d5a96b1f2f3a4b5c6d7e8f9", "app_dist_tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "files": manifest_files
     }))
     .unwrap();

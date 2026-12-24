@@ -18,6 +18,8 @@ require "webrick/https"
 
 GATE = File.join(__dir__, "check-native-parts-release.rb")
 PUBLISHER = File.join(__dir__, "publish-native-part.rb")
+# The runtime carries an app built from the release commit itself.
+RELEASE_COMMIT = "e" * 40
 TARGET = "aarch64-apple-darwin"
 ORIGIN = "https://downloads.example.test"
 QEMU_IMG = ENV.fetch("QEMU_IMG", "qemu-img")
@@ -65,12 +67,16 @@ end
 # A runtime build's output: runtime.tar.zst with manifest.json at its root, and receipt.json.
 def make_runtime(directory)
     tree = File.join(directory, "runtime")
-    FileUtils.mkdir_p(File.join(tree, "openbot"))
+    FileUtils.mkdir_p(File.join(tree, "openbot/app/dist"))
     File.write(File.join(tree, "openbot/label.txt"), "gate\n")
+    File.write(File.join(tree, "openbot/app/dist/index.html"), "<p>gate</p>\n")
+    files = %w[openbot/label.txt openbot/app/dist/index.html].to_h do |name|
+        [name, { "sha256" => Digest::SHA256.file(File.join(tree, name)).hexdigest, "executable" => false }]
+    end
+    app_tree = Digest::SHA256.hexdigest("#{files.fetch('openbot/app/dist/index.html').fetch('sha256')}  index.html\n")
     manifest = JSON.pretty_generate({
         "version" => 1, "target" => TARGET, "provider" => "embedded-postgres", "intelligence_commit" => "b" * 40,
-        "files" => { "openbot/label.txt" => { "sha256" => Digest::SHA256.file(File.join(tree, "openbot/label.txt")).hexdigest,
-                                               "executable" => false } },
+        "app_commit" => RELEASE_COMMIT, "app_dist_tree_sha256" => app_tree, "files" => files.sort.to_h,
     }) + "\n"
     File.write(File.join(tree, "manifest.json"), manifest)
     run!("tar", "-c", "-f", File.join(directory, "runtime.tar"), "-C", tree, "manifest.json", "openbot")
@@ -124,7 +130,7 @@ Dir.mktmpdir("check-native-parts-release-test-") do |work|
     # stable: a runtime, then a guest made for it. mismatch: a guest whose firmware is not the runtime's.
     %w[stable mismatch].each do |channel|
         run!(RbConfig.ruby, PUBLISHER, "--part", "runtime", "--receipt", receipt, "--database-layout", "pg18-v1",
-            *common.call(channel))
+            "--release-commit", RELEASE_COMMIT, *common.call(channel))
     end
     run!(RbConfig.ruby, PUBLISHER, "--part", "guest", "--image", image, "--host-target", TARGET, "--qemu-img", QEMU_IMG,
         "--runtime-receipt", receipt, "--data-layout", "split-data-v1", *common.call("stable"))

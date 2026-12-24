@@ -102,9 +102,15 @@ export_tools = options[:export_tools] || path("export-tools").tap do |staged|
     run!(RbConfig.ruby, File.join(REPO, "desktop/scripts/stage-native-export-tools.rb"), "--target", TARGET,
         "--cache", path("export-tools-cache"), "--out", staged)
 end
+# The web app, built here from this checkout's commit (app/ must be clean), never taken from the input.
+app_commit = run!("git", "-C", REPO, "rev-parse", "HEAD").strip
+abort "app/ has changes this commit does not hold; the runtime's app must be built from a commit" unless
+    run!("git", "-C", REPO, "status", "--porcelain", "--", "app").strip.empty?
+run!("bun", "run", "--cwd", File.join(REPO, "app"), "build")
 runtime_out = path("runtime-out")
 run!(RbConfig.ruby, File.join(REPO, "desktop/scripts/build-native-runtime.rb"), "--input", options[:input],
-    "--manifest-sha256", options[:pin], "--target", TARGET, "--export-tools", export_tools, "--sign", "adhoc",
+    "--manifest-sha256", options[:pin], "--target", TARGET, "--export-tools", export_tools,
+    "--app-dist", File.join(REPO, "app/dist"), "--app-commit", app_commit, "--sign", "adhoc",
     "--out", runtime_out, "--label", "proof-ci")
 qemu_img = File.join(runtime_out, "runtime/computer-vm/bin/qemu-img")
 guest = File.join(options[:input], "computer-vm/base.qcow2")
@@ -139,7 +145,8 @@ common = ["--channel", CHANNEL, "--sequence", "1", "--minimum-eligible-sequence"
     "--launcher", "1", "--key", path("keys/proof.pem"), "--expect-public-key", public_key, "--root", path("feed")]
 publish = File.join(REPO, "desktop/scripts/publish-native-part.rb")
 run!(RbConfig.ruby, publish, "--part", "runtime", "--receipt", File.join(runtime_out, "receipt.json"),
-    "--archive", File.join(runtime_out, "runtime.tar.zst"), "--database-layout", "pg18-v1", *common,
+    "--archive", File.join(runtime_out, "runtime.tar.zst"), "--database-layout", "pg18-v1",
+    "--release-commit", app_commit, *common,
     "--receipt-out", path("publish-runtime.json"))
 run!(RbConfig.ruby, publish, "--part", "guest", "--image", guest, "--host-target", TARGET, "--qemu-img", qemu_img,
     "--runtime-receipt", File.join(runtime_out, "receipt.json"), "--data-layout", "split-data-v1", *common,

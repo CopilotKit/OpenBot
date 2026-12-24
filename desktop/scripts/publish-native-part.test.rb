@@ -17,6 +17,9 @@ TARGET = "aarch64-apple-darwin"
 ORIGIN = "https://127.0.0.1:48443"
 QEMU_IMG = ENV.fetch("QEMU_IMG", "qemu-img")
 SPKI_PREFIX = ["302a300506032b6570032100"].pack("H*")
+# The runtimes here carry an app built from the release commit itself; native-app-commit.test.rb
+# covers the app checks.
+RELEASE_COMMIT = "e" * 40
 
 def assert(condition, message)
     raise message unless condition
@@ -62,12 +65,16 @@ end
 # A runtime build's output: runtime.tar.zst holding manifest.json at its root, and receipt.json.
 def make_runtime(directory, label, provides: { "firmware" => "a" * 64, "boot_policy" => "stock-qemu-egress-v1" })
     tree = File.join(directory, "runtime")
-    FileUtils.mkdir_p(File.join(tree, "openbot"))
+    FileUtils.mkdir_p(File.join(tree, "openbot/app/dist"))
     File.write(File.join(tree, "openbot/label.txt"), "#{label}\n")
+    File.write(File.join(tree, "openbot/app/dist/index.html"), "<p>#{label}</p>\n")
+    files = %w[openbot/label.txt openbot/app/dist/index.html].to_h do |name|
+        [name, { "sha256" => Digest::SHA256.file(File.join(tree, name)).hexdigest, "executable" => false }]
+    end
+    app_tree = Digest::SHA256.hexdigest("#{files.fetch('openbot/app/dist/index.html').fetch('sha256')}  index.html\n")
     manifest = JSON.pretty_generate({
         "version" => 1, "target" => TARGET, "provider" => "embedded-postgres", "intelligence_commit" => "b" * 40,
-        "files" => { "openbot/label.txt" => { "sha256" => Digest::SHA256.file(File.join(tree, "openbot/label.txt")).hexdigest,
-                                               "executable" => false } },
+        "app_commit" => RELEASE_COMMIT, "app_dist_tree_sha256" => app_tree, "files" => files.sort.to_h,
     }) + "\n"
     File.write(File.join(tree, "manifest.json"), manifest)
     tar = File.join(directory, "runtime.tar")
@@ -87,7 +94,7 @@ end
 def runtime_arguments(root, receipt, key, sequence, minimum = "1")
     ["--part", "runtime", "--root", root, "--receipt", receipt, "--sequence", sequence.to_s,
         "--minimum-eligible-sequence", minimum, "--channel", "proof", "--origin", ORIGIN, "--launcher", "1",
-        "--database-layout", "pg17-v1", "--key", key]
+        "--database-layout", "pg17-v1", "--release-commit", RELEASE_COMMIT, "--key", key]
 end
 
 def layout(part, sha256, sequence)

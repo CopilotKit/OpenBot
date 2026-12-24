@@ -3,7 +3,13 @@
 #
 #   ruby build-native-runtime.rb --input DIR --manifest-sha256 PIN \
 #       --target aarch64-apple-darwin|x86_64-pc-windows-msvc \
-#       --export-tools DIR --sign adhoc|developer-id:IDENTITY|none --out DIR [--label TEXT]
+#       --export-tools DIR --app-dist DIR --app-commit SHA \
+#       --sign adhoc|developer-id:IDENTITY|none --out DIR [--label TEXT]
+#
+# --app-dist is the web app (`bun run --cwd app build`'s app/dist) built from --app-commit, the full
+# commit it was built from. It replaces any app the input carries at openbot/app/dist, and the
+# runtime manifest records app_commit and app_dist_tree_sha256 (NativeAppBuild.tree_sha256 over its
+# files), which publish-native-part.rb checks against the release commit.
 #
 # Steps (spec section 7.1, steps 1-5):
 #   1. Verify the input: the pinned manifest, then every file's SHA-256 and mode. On Apple
@@ -26,6 +32,7 @@ require "json"
 require "open3"
 require "optparse"
 require "tmpdir"
+require_relative "native_app_build"
 require_relative "native_mac_macho"
 require_relative "native_runtime_inventory"
 
@@ -51,7 +58,8 @@ EXPORT_WEAK_IMPORTS_UNREAD = %r{\A#{EXPORT}/ms-playwright/chromium_headless_shel
 
 def usage
     "Usage: ruby build-native-runtime.rb --input DIR --manifest-sha256 PIN " \
-        "--target #{PROFILES.keys.join('|')} --export-tools DIR --sign adhoc|developer-id:IDENTITY|none " \
+        "--target #{PROFILES.keys.join('|')} --export-tools DIR --app-dist DIR --app-commit SHA " \
+        "--sign adhoc|developer-id:IDENTITY|none " \
         "--out DIR [--label TEXT]"
 end
 
@@ -137,14 +145,16 @@ parser = OptionParser.new do |opts|
     opts.on("--out DIR") { |value| options[:out] = value }
     opts.on("--label TEXT") { |value| options[:label] = value }
     opts.on("--export-tools DIR") { |value| options[:export_tools] = value }
+    opts.on("--app-dist DIR") { |value| options[:app_dist] = value }
+    opts.on("--app-commit SHA") { |value| options[:app_commit] = value }
 end
 begin
     parser.parse!(ARGV)
 rescue OptionParser::ParseError => error
     abort "#{error.message}\n#{usage}"
 end
-missing = %i[input pin target export_tools sign out].reject { |key| options[key] }
-flag = { pin: "manifest-sha256", export_tools: "export-tools" }
+missing = %i[input pin target export_tools app_dist app_commit sign out].reject { |key| options[key] }
+flag = { pin: "manifest-sha256", export_tools: "export-tools", app_dist: "app-dist", app_commit: "app-commit" }
 abort "Missing #{missing.map { |key| "--#{flag.fetch(key, key)}" }.join(', ')}\n#{usage}" unless missing.empty?
 abort "Unexpected arguments: #{ARGV.join(' ')}\n#{usage}" unless ARGV.empty?
 abort "--manifest-sha256 must be a lowercase SHA-256" unless SHA256.match?(options[:pin])
@@ -152,6 +162,14 @@ target = options[:target]
 abort "Unsupported --target #{target}" unless PROFILES.key?(target)
 label = options[:label]
 abort "--label must be 1 to 64 letters, digits, dots, dashes or underscores" if label && !LABEL.match?(label)
+app_commit = options[:app_commit]
+abort "--app-commit must be the full 40-digit lowercase commit the app was built from" unless
+    NativeAppBuild::COMMIT.match?(app_commit)
+app_dist = File.realpath(options[:app_dist])
+abort "--app-dist must be a directory: #{app_dist}" unless File.directory?(app_dist)
+app_files, problem = NativeAppBuild.files(app_dist)
+abort "--app-dist: #{problem}" if problem
+app_tree_sha256 = NativeAppBuild.tree_sha256(app_files)
 
 sign = options[:sign]
 identity = case sign
@@ -242,6 +260,22 @@ Dir.mktmpdir(".build-native-runtime-", output) do |work|
             "sha256" => Digest::SHA256.file(destination).hexdigest, "executable" => executable,
         })
     end
+    # The web app built from --app-commit, in place of any the input carries.
+    app_prefix = "#{NativeAppBuild::DIST}/"
+    records.each_key { |relative| File.unlink(File.join(tree, relative)) if relative.start_with?(app_prefix) }
+    records = records.reject { |relative, _record| relative.start_with?(app_prefix) }
+    FileUtils.rm_rf(File.join(tree, NativeAppBuild::DIST))
+    app_files.each_key do |relative|
+        destination = File.join(tree, NativeAppBuild::DIST, relative)
+        FileUtils.mkdir_p(File.dirname(destination))
+        FileUtils.cp(File.join(app_dist, relative), destination)
+        File.chmod(0o644, destination)
+        records = records.merge("#{app_prefix}#{relative}" => {
+            "sha256" => Digest::SHA256.file(destination).hexdigest, "executable" => false,
+        })
+    end
+    abort "--app-dist changed while it was copied" unless
+        NativeAppBuild.tree_sha256(NativeAppBuild.from_records(records)) == app_tree_sha256
     Dir.glob("**/", base: tree).each { |relative| File.chmod(0o755, File.join(tree, relative)) }
     File.chmod(0o755, tree)
     File.unlink(File.join(tree, MANIFEST))
@@ -264,12 +298,21 @@ Dir.mktmpdir(".build-native-runtime-", output) do |work|
             "executable" => records.fetch(relative).fetch("executable"),
         }]
     end
-    runtime_manifest_bytes = JSON.pretty_generate(manifest.merge("files" => runtime_records)) + "\n"
+    runtime_manifest = manifest.reject { |key, _value| NativeAppBuild::FIELDS.include?(key) || key == "files" }
+        .merge("app_commit" => app_commit, "app_dist_tree_sha256" => app_tree_sha256, "files" => runtime_records)
+    runtime_manifest_bytes = JSON.pretty_generate(runtime_manifest) + "\n"
     runtime_manifest_sha256 = Digest::SHA256.hexdigest(runtime_manifest_bytes)
     File.binwrite(File.join(tree, MANIFEST), runtime_manifest_bytes)
     File.chmod(0o644, File.join(tree, MANIFEST))
     checked = JSON.parse(read_pinned(File.join(tree, MANIFEST), runtime_manifest_sha256, "runtime manifest"))
+    abort "The runtime manifest does not name the app commit and tree" unless
+        checked.keys.sort == (MANIFEST_KEYS + NativeAppBuild::FIELDS).sort &&
+        checked["app_commit"] == app_commit && checked["app_dist_tree_sha256"] == app_tree_sha256
     verify_inventory(tree, checked.fetch("files"))
+    app_files_built, problem = NativeAppBuild.files(File.join(tree, NativeAppBuild::DIST))
+    abort "The runtime's app: #{problem}" if problem
+    abort "The runtime's app is not the one --app-dist holds" unless
+        NativeAppBuild.tree_sha256(app_files_built) == checked.fetch("app_dist_tree_sha256")
     abort "The runtime manifest names a guest or a guest policy" if
         checked.fetch("files").key?(GUEST) || checked.fetch("files").key?(POLICY)
 
@@ -287,6 +330,8 @@ Dir.mktmpdir(".build-native-runtime-", output) do |work|
         "target" => target,
         "provider" => manifest.fetch("provider"),
         "intelligence_commit" => manifest.fetch("intelligence_commit"),
+        "app_commit" => app_commit,
+        "app_dist_tree_sha256" => app_tree_sha256,
         "label" => label,
         "input_manifest_sha256" => options[:pin],
         "manifest_sha256" => runtime_manifest_sha256,

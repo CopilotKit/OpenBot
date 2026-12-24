@@ -79,9 +79,29 @@ def export_tools(output, target, record_target: target)
     [folder, records]
 end
 
-def build(source, pin, target, sign, output, label: nil, tools: export_tools(output, target).first)
+# The web app as `bun run --cwd app build` leaves it, beside `output`, and the records each file
+# gets in the runtime under openbot/app/dist.
+APP_COMMIT = "c" * 40
+APP_FILES = { "index.html" => "<!doctype html><p>Get started</p>\n", "assets/app.js" => "console.log(1);\n" }.freeze
+
+def app_dist(output, files = APP_FILES)
+    folder = File.join(File.dirname(output), "app-dist-#{File.basename(output)}")
+    records = files.to_h do |name, bytes|
+        path = fixture_file(folder, name, bytes)
+        ["openbot/app/dist/#{name}", { "sha256" => digest(path), "executable" => false }]
+    end
+    [folder, records]
+end
+
+def app_tree_sha256(files = APP_FILES)
+    Digest::SHA256.hexdigest(files.keys.sort.map { |name| "#{Digest::SHA256.hexdigest(files.fetch(name))}  #{name}\n" }.join)
+end
+
+def build(source, pin, target, sign, output, label: nil, tools: export_tools(output, target).first,
+    app: app_dist(output).first, app_commit: APP_COMMIT)
     command = [RbConfig.ruby, SCRIPT, "--input", source, "--manifest-sha256", pin,
-        "--target", target, "--export-tools", tools, "--sign", sign, "--out", output]
+        "--target", target, "--export-tools", tools, "--app-dist", app, "--app-commit", app_commit,
+        "--sign", sign, "--out", output]
     command += ["--label", label] if label
     Open3.capture3(*command)
 end
@@ -146,8 +166,9 @@ Dir.mktmpdir("openbot-native-runtime-test-") do |root|
         records, pin = bundled_tree(source, "aarch64-apple-darwin", MAC_EXECUTABLES, MAC_DATA, programs: programs)
         output = File.join(root, "mac-output")
         tools, export_records = export_tools(output, "aarch64-apple-darwin")
-        records = records.merge(export_records)
-        stdout, stderr, status = build(source, pin, "aarch64-apple-darwin", "adhoc", output, tools: tools)
+        app, app_records = app_dist(output)
+        records = records.merge(export_records).merge(app_records)
+        stdout, stderr, status = build(source, pin, "aarch64-apple-darwin", "adhoc", output, tools: tools, app: app)
         assert(status.success?, "Expected an Apple Silicon runtime: #{stderr}")
         tree = File.join(output, "runtime")
         assert(files_under(output) - files_under(tree).map { |name| "runtime/#{name}" } ==
@@ -158,9 +179,10 @@ Dir.mktmpdir("openbot-native-runtime-test-") do |root|
         manifest_path = File.join(tree, "manifest.json")
         manifest = JSON.parse(File.binread(manifest_path))
         expected_names = records.keys - [GUEST]
-        assert(manifest.keys.sort == %w[files intelligence_commit provider target version] &&
-            manifest.values_at("version", "target", "provider", "intelligence_commit") ==
-            [1, "aarch64-apple-darwin", "embedded-postgres", "a" * 40], "The runtime manifest header changed")
+        assert(manifest.keys.sort == %w[app_commit app_dist_tree_sha256 files intelligence_commit provider target version] &&
+            manifest.values_at("version", "target", "provider", "intelligence_commit", "app_commit", "app_dist_tree_sha256") ==
+            [1, "aarch64-apple-darwin", "embedded-postgres", "a" * 40, APP_COMMIT, app_tree_sha256],
+            "The runtime manifest header changed")
         assert(manifest.fetch("files").keys == expected_names.sort, "The manifest does not name exactly the kept files")
         assert(files_under(tree) == (expected_names + ["manifest.json"]).sort, "The tree holds undeclared files")
         manifest.fetch("files").each do |name, record|
@@ -197,6 +219,8 @@ Dir.mktmpdir("openbot-native-runtime-test-") do |root|
             "target" => "aarch64-apple-darwin",
             "provider" => "embedded-postgres",
             "intelligence_commit" => "a" * 40,
+            "app_commit" => APP_COMMIT,
+            "app_dist_tree_sha256" => app_tree_sha256,
             "label" => nil,
             "input_manifest_sha256" => pin,
             "manifest_sha256" => digest(manifest_path),
@@ -306,17 +330,25 @@ Dir.mktmpdir("openbot-native-runtime-test-") do |root|
         puts "SKIP the Apple Silicon signing cases need macOS codesign"
     end
 
-    # A Windows runtime, unsigned, as the local proof builds it. Its bytes do not change.
+    # A Windows runtime, unsigned, as the local proof builds it. Its bytes do not change. The input
+    # carries a stale app at openbot/app/dist; the runtime carries the one --app-dist holds instead.
     source = File.join(root, "windows-input")
-    records, pin = bundled_tree(source, "x86_64-pc-windows-msvc", WINDOWS_EXECUTABLES, WINDOWS_DATA)
+    stale = "openbot/app/dist/index.html"
+    records, pin = bundled_tree(source, "x86_64-pc-windows-msvc", WINDOWS_EXECUTABLES, WINDOWS_DATA + [stale],
+        programs: { stale => "<!doctype html><p>Continue</p>\n" })
     output = File.join(root, "windows-output")
     tools, export_records = export_tools(output, "x86_64-pc-windows-msvc")
-    records = records.merge(export_records)
-    _, stderr, status = build(source, pin, "x86_64-pc-windows-msvc", "none", output, tools: tools)
+    app, app_records = app_dist(output)
+    records = records.reject { |name, _record| name == stale }.merge(export_records).merge(app_records)
+    _, stderr, status = build(source, pin, "x86_64-pc-windows-msvc", "none", output, tools: tools, app: app)
     assert(status.success?, "Expected an unsigned Windows runtime: #{stderr}")
     tree = File.join(output, "runtime")
     manifest = JSON.parse(File.binread(File.join(tree, "manifest.json")))
     assert(manifest.fetch("files") == records.sort.to_h, "An unsigned Windows runtime changed its records")
+    assert(File.binread(File.join(tree, stale)) == APP_FILES.fetch("index.html"), "The runtime kept the input's stale app")
+    assert(manifest.values_at("app_commit", "app_dist_tree_sha256") == [APP_COMMIT, app_tree_sha256],
+        "The runtime manifest does not name the app commit and tree")
+    puts "PASS the runtime carries the app built from --app-commit, not the input's, and names its commit and tree"
     receipt = JSON.parse(File.binread(File.join(output, "receipt.json")))
     assert(receipt.fetch("signing") == "none" && receipt.fetch("signed_mach_o").zero? &&
         receipt.fetch("provides") == { "firmware" => digest(File.join(tree, WINDOWS_FIRMWARE)), "boot_policy" => "stock-qemu-egress-v1" },
@@ -381,6 +413,19 @@ Dir.mktmpdir("openbot-native-runtime-test-") do |root|
     refuse.call("missing required program", "Missing required executable openbot/bin/esbuild.exe") do |doc|
         doc["files"]["openbot/bin/esbuild.exe"]["executable"] = false
     end
+
+    # An app commit that is not a full commit, or an app with no index.html, is refused.
+    out = File.join(root, "short-app-commit-output")
+    _, stderr, status = build(source, pin, "x86_64-pc-windows-msvc", "none", out, app_commit: "c" * 12)
+    assert(!status.success? && stderr.include?("--app-commit") && !File.exist?(out),
+        "A short app commit was accepted: #{stderr}")
+    puts "PASS an app commit that is not a full commit is refused"
+    out = File.join(root, "no-index-output")
+    app, = app_dist(out, { "assets/app.js" => "console.log(1);\n" })
+    _, stderr, status = build(source, pin, "x86_64-pc-windows-msvc", "none", out, app: app)
+    assert(!status.success? && stderr.include?("no index.html") && !File.exist?(out),
+        "An app with no index.html was accepted: #{stderr}")
+    puts "PASS an app with no index.html is refused"
 
     # Export tools staged for another target are refused, leaving no output behind.
     _, pin = bundled_tree(File.join(root, "export-target-input"), "x86_64-pc-windows-msvc", WINDOWS_EXECUTABLES, WINDOWS_DATA)
