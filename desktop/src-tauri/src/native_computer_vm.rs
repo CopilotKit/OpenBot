@@ -120,7 +120,9 @@ pub(super) struct ManagedComputer {
 
 impl ManagedComputer {
     /// Launch the Computer from `profile`, the runtime this Start launched from. A runtime without
-    /// a bundled image takes it from this build's parts store (`select_guest`).
+    /// a bundled image takes it from this build's parts store (`select_guest`). Tests only: a Start
+    /// uses `launch_relaying`.
+    #[cfg(test)]
     pub(super) fn launch(
         profile: &Runtime,
         root: &Path,
@@ -144,6 +146,7 @@ impl ManagedComputer {
     }
 
     /// As `launch`, with the parts store of `native` (tests) in place of this build's.
+    #[cfg(test)]
     pub(super) fn launch_on(
         native: Option<&NativeHost>,
         profile: &Runtime,
@@ -512,6 +515,8 @@ impl ManagedComputer {
         let (child, egress) = if let Some((mut carrier, readiness)) = pending_egress {
             let (child, verified) =
                 OwnedChild::launch_with_vm_registration(spec, |pid, deadline| {
+                    // The one host relay (qemu-egress), open only for these ports.
+                    carrier.relay_host_ports(&relays);
                     carrier.expect_owned_qemu(pid)?;
                     carrier.wait_for_link(deadline)?;
                     if let Some(port_list) = port_list.take() {

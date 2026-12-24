@@ -233,7 +233,6 @@ impl EgressCarrier {
     /// OpenBot's ports the guest may reach at `host.docker.internal` (at most four: the native
     /// front's app port), as Regular's Computer reaches the app. Set before `expect_owned_qemu`;
     /// none keeps the relay off, and the guest starts either way.
-    #[allow(dead_code)]
     pub(super) fn relay_host_ports(&mut self, ports: &[u16]) {
         self.host_ports = ports.iter().copied().take(4).collect();
     }

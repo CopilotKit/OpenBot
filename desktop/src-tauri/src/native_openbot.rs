@@ -179,7 +179,11 @@ impl OpenBot {
         profile.verified_resource("openbot/bin/openbot-artifacts-compiler.mjs", false)?;
         profile.verified_resource("openbot/server/drizzle/meta/_journal.json", false)?;
 
-        let computer = Computer::launch(profile, root, recorder.as_ref())?;
+        // The Bot's browser opens the app where the person's window does, as in Regular.
+        let app_port = reqwest::Url::parse(front.origin())
+            .ok()
+            .and_then(|origin| origin.port());
+        let computer = Computer::launch(profile, root, recorder.as_ref(), app_port.as_slice())?;
         // The setup window's steps from here: OpenBot's data, its files, its server, the checks.
         native_part_progress::step(Step::OpenbotData);
         let private_socket = postgres.seal_for_openbot(root, &psql)?;
@@ -1016,6 +1020,7 @@ impl Computer {
         profile: &Runtime,
         root: &Path,
         recorder: Option<&RecorderEndpoint>,
+        app_ports: &[u16],
     ) -> Result<Self, Problem> {
         #[cfg(test)]
         if std::env::var_os("OPENBOT_TEST_NATIVE_REQUIRE_MANAGED").is_none()
@@ -1024,7 +1029,7 @@ impl Computer {
             return Self::launch_transport(profile, root);
         }
         let token = credential(root, "NATIVE_OPENBOT_COMPUTER_TOKEN", random_hex)?;
-        let managed = ManagedComputer::launch(profile, root, &token, recorder)?;
+        let managed = ManagedComputer::launch_relaying(profile, root, &token, recorder, app_ports)?;
         Ok(Self {
             origin: managed.origin(),
             token,
