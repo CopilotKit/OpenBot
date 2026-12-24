@@ -187,9 +187,9 @@ engine](using-openbot.md#set-up-openbot-desktop-with-no-container-engine).
   the Computer's filter, as in Regular. It does not apply to UDP, DNS or ping: as in Regular's
   container, a Bot can send those out without root, also under **deny all** or an allowlist. A
   process that gets root or `CAP_NET_RAW` in the guest could also get around the TCP filter, as a
-  process in a container can with a raw socket (see [Architecture](architecture.md)). Desktop's
-  carrier still keeps every guest packet from this computer's own addresses, its networks'
-  broadcast, loopback and cloud metadata addresses.
+  process in a container can with a raw socket (see [Architecture](architecture.md)). The guest
+  reaches only the addresses it needs: Desktop's carrier keeps guest packets from this computer's
+  own addresses, its networks' broadcast addresses and cloud metadata addresses.
 - **First-Start Computer download.** The installer does not carry the Computer image. The first
   Start downloads and verifies the signed image (`GuestCache::select` → `acquire_candidate`)
   under the startup lock. Stop and Quit end the download (`stop_guest_download`). The next Start
@@ -251,7 +251,7 @@ engine](using-openbot.md#set-up-openbot-desktop-with-no-container-engine).
   the engine and the Computer start (`engine-prepare.py rules`). Engine ports are 4200-4299
   (`shared/harnesses.json`), and the host reaches the engine through a forward on `127.0.0.1`
   only. Only the engine's user answers from an engine port. The engine's user reaches the relay
-  and its own port on loopback, and nothing else. An engine port answers the host's forward and
+  and the engine's port, and nothing else. An engine port answers the host's forward and
   root's health check, and nobody else in the guest. Nobody but the engine reaches the relay.
 - **The engine's one way out is the relay.** The guest reaches the server at `10.0.2.100:3001`, as
   Regular's engine reaches `server:3001`. QEMU's `guestfwd` hands each connection to
@@ -272,7 +272,7 @@ engine](using-openbot.md#set-up-openbot-desktop-with-no-container-engine).
   Regular's image or addresses, and never over a pick native already has. The server gets
   `PICKED_HARNESS_NAME` and `PICKED_HARNESS_SOURCE`, as in Regular. A Bot the person runs
   themselves (`byo`) moves with its address: http or https with a host, never one of this start's
-  own ports on loopback. The server alone dials it; no guest engine, settings disk or token of
+  services on this computer. The server alone dials it; no guest engine, settings disk or token of
   this start goes with it.
 - **An engine that can't start stops the Start.** No pick file is no pick. A pick file that can't
   be read, names an engine this release does not install, has no image in this build, or whose

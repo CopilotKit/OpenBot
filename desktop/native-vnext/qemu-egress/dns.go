@@ -96,7 +96,7 @@ func answerDNS(ctx context.Context, packet []byte, resolve dnsResolver) []byte {
 		var addresses []netip.Addr
 		var err error
 		if strings.EqualFold(name, hostAliasName) {
-			// This Mac, by the name Regular's Computer uses for it (see hostAliasV4).
+			// This Mac, for the person's own services (see hostAliasV4).
 			addresses = []netip.Addr{hostAliasV4}
 		} else {
 			lookup, cancel := context.WithTimeout(ctx, dnsTimeout)

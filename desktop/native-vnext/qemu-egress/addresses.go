@@ -73,30 +73,26 @@ func networkEdge(ip netip.Addr, network *net.IPNet) bool {
 	return host&hostMask == 0 || host&hostMask == hostMask
 }
 
-// THIS MAC, AS REGULAR'S COMPUTER REACHES IT. Regular's Computer container has
-// `host.docker.internal` (docker-compose.yml `extra_hosts: host-gateway`), and Docker and
-// Podman relay it to the Mac's own loopback, so a Bot can open a service the person runs on
-// this Mac. The guest gets the same name (answered by the carrier's DNS) at this address,
-// and the carrier relays it to the Mac's loopback. The address is in TEST-NET-2
-// (RFC 5737), which is never a real destination, and outside the guest's on-link
-// 192.0.2.0/24, so the guest routes it through the gateway like any other address.
-// Every other loopback, link-local and Mac-own address stays refused below.
+// THIS MAC. The guest reaches the person's own services on this Mac through the name
+// `host.docker.internal`, which the carrier's DNS answers with this address; the carrier
+// relays a connection to it to the Mac. The address is in TEST-NET-2 (RFC 5737), which is
+// never a real destination, and outside the guest's on-link 192.0.2.0/24, so the guest routes
+// it through the gateway like any other address. Every other host, link-local and Mac-own
+// address is not offered (below).
 //
-// NOT OPENBOT'S OWN PORTS. OpenBot's own services on this Mac (the server, the front, the
-// engine, native Platform, the Recorder, every Bot's VM control and forwarded ports, Desktop's
-// own listeners, PostgreSQL) see a relayed call as coming from 127.0.0.1, the same as the
-// person's own Desktop. So the relay refuses a port when its listener is the launching Desktop
-// or one of its descendants, or when the listener's program lies in one of OpenBot's folders
-// (its app, its data and runtime), whoever its parent is: PostgreSQL started through pg_ctl,
-// which leaves Desktop's tree, and a server, VM or database left over from a crash. It is
-// checked against the live listener both before and after the connection is made, so a port
-// opened after the VM started is refused too, and a listener it can't read is refused.
+// OPENBOT'S OWN SERVICES ARE NOT OFFERED THERE (the server, the front, the engine, native
+// Platform, the Recorder, every Bot's VM control and forwarded ports, Desktop's own listeners,
+// PostgreSQL). The relay connects a port only when its listener is neither the launching
+// Desktop nor one of its descendants, and its program does not lie in one of OpenBot's folders
+// (its app, its data and runtime), whoever its parent is: so PostgreSQL started through pg_ctl
+// and a server, VM or database from an earlier run are not offered either. It reads the live
+// listener both before and after the connection is made, so a port opened after the VM started
+// is handled the same way, and a listener it can't read is not offered.
 //
-// THE ONE EXCEPTION: the OpenBot ports Desktop names (`ports`, one to four, fixed for the
-// launch: the native front's app port), which the guest reaches here as Regular's Computer
-// reaches the app through its loopback relays (COMPUTER_LOOPBACK_RELAYS). Only through this
-// address. The guest keeps other processes off the uplink, but this side does not rely on it:
-// whatever in the guest sends, every OpenBot port Desktop did not name stays refused here.
+// THE NAMED APP PORT. The OpenBot ports Desktop names (`ports`, one to four, fixed for the
+// launch: the native front's app port) are offered, so the Bot's browser opens the app. Only
+// through this address. Whatever in the guest sends, an OpenBot port Desktop did not name is
+// not offered.
 //
 // The relay is off until Desktop names itself, its folders and its ports on `expect`; the guest
 // starts either way.

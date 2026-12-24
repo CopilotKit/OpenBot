@@ -223,8 +223,8 @@ impl ManagedComputer {
     }
 
     /// As `launch`, with the Bot's browser able to open the app at its own address: each of
-    /// `app_ports` is relayed from the guest's loopback to the same port on this computer
-    /// (`app_relays`), as Regular relays the app's and server's ports (`env::loopback_relays`).
+    /// `app_ports` is relayed from the guest's 127.0.0.1 to the same port on this computer
+    /// (`app_relays`).
     /// With `engine`, the picked engine runs in the guest from its own image.
     pub(super) fn launch_relaying(
         profile: &Runtime,
@@ -1833,11 +1833,10 @@ pub(super) fn power_down_fixture_guest(monitor: &Path) {
 }
 
 /// The guest's primary network: QEMU's user network with `restrict=on`, so the guest opens nothing
-/// on the host but the guestfwd relays it is given, and every host forward on loopback alone.
+/// on the host but the guestfwd relays it is given, and every host forward listens on 127.0.0.1.
 ///
-/// `restrict=on` is what refuses a call from inside the guest to a forwarded port by way of
-/// slirp's host address (10.0.2.2), which would come back in as the host's forward; the guest's
-/// own rules (qemu-guest/engine-prepare.py) refuse it again. `extra` is the Recorder's guestfwd and
+/// With `restrict=on`, the guest's calls to slirp's host address (10.0.2.2) don't reach the host's
+/// forwards; the guest's rules (qemu-guest/engine-prepare.py) hold the same. `extra` is the Recorder's guestfwd and
 /// the engine's host forward and relay (`attach_engine`).
 fn primary_network(port: u16, extra: Option<&str>) -> String {
     let mut network =
@@ -1849,10 +1848,9 @@ fn primary_network(port: u16, extra: Option<&str>) -> String {
     network
 }
 
-/// Security condition (the 10.0.2.2 loop): fails when `restrict=on` leaves the QEMU arguments, or a
-/// host forward listens anywhere but loopback.
+/// The primary network keeps `restrict=on`, and every host forward listens on 127.0.0.1.
 #[test]
-fn the_primary_network_is_restricted_and_forwards_on_loopback_only() {
+fn the_primary_network_is_restricted_and_forwards_on_127_0_0_1() {
     for extra in [
         None,
         Some("guestfwd=tcp:10.0.2.100:17648-cmd:/usr/bin/nc -U /tmp/recorder-sock"),
@@ -1876,18 +1874,18 @@ fn the_primary_network_is_restricted_and_forwards_on_loopback_only() {
         for forward in forwards {
             assert!(
                 forward.starts_with("hostfwd=tcp:127.0.0.1:"),
-                "{forward} listens beyond loopback"
+                "{forward} listens beyond 127.0.0.1"
             );
         }
     }
 }
 
 /// An engine's Start: its image and its settings attach read-only by the serials the guest finds
-/// them by, its host forward goes through the primary network on loopback alone, and its one way
-/// out is the relay's socket in this run's scratch folder.
+/// them by, its host forward goes through the primary network on 127.0.0.1, and its one way out
+/// is the relay's socket in this run's scratch folder.
 #[cfg(unix)]
 #[test]
-fn an_engine_attaches_read_only_and_forwards_on_loopback_and_to_its_relay_only() {
+fn an_engine_attaches_read_only_and_forwards_on_127_0_0_1_and_to_its_relay_only() {
     let state =
         std::env::temp_dir().join(format!("ob-engine-state-{}", uuid::Uuid::new_v4().simple()));
     create_private(&state, false).unwrap();
@@ -1935,7 +1933,7 @@ fn an_engine_attaches_read_only_and_forwards_on_loopback_and_to_its_relay_only()
     for forward in host {
         assert!(
             forward.starts_with("hostfwd=tcp:127.0.0.1:"),
-            "{forward} listens beyond loopback"
+            "{forward} listens beyond 127.0.0.1"
         );
     }
     assert!(network.contains(&format!("-:4202")), "{network}");

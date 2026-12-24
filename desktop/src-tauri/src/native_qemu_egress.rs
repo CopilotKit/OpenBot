@@ -268,10 +268,10 @@ impl EgressCarrier {
             ));
         }
         // `owner`, this Desktop, with OpenBot's folders and the ports named with
-        // `relay_host_ports`, turns on the guest's `host.docker.internal` relay to this
-        // computer's loopback: every port of this Desktop's process tree, or of a program in one
-        // of the folders, refused but the named ones (qemu-egress addresses.go). The carrier keeps
-        // it off unless `owner` is its parent, and without folders or ports.
+        // `relay_host_ports`, turns on the guest's `host.docker.internal` relay to the person's
+        // services on this computer: no port of this Desktop's process tree, or of a program in
+        // one of the folders, is offered but the named ones (qemu-egress addresses.go). The carrier
+        // keeps it off unless `owner` is its parent, and without folders or ports.
         let mut message = serde_json::json!({ "operation": "expect", "pid": pid });
         if !self.host_ports.is_empty() {
             let folders = openbot_folders();

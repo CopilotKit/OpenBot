@@ -23,12 +23,12 @@ import (
 type launcherControl struct {
 	Operation string `json:"operation"`
 	PID       int    `json:"pid,omitempty"`
-	// The launching Desktop's own PID, on `expect` only: it turns on the relay to this Mac's
-	// loopback (addresses.go, hostAliasV4), with every port of Desktop's process tree refused.
-	// Absent, or not this carrier's parent, the relay stays off.
+	// The launching Desktop's own PID, on `expect` only: it turns on the relay to the person's
+	// services on this Mac (addresses.go, hostAliasV4); no port of Desktop's process tree is
+	// offered. Absent, or not this carrier's parent, the relay stays off.
 	Owner int `json:"owner,omitempty"`
 	// With Owner: OpenBot's own folders (its app, its data and runtime). A port whose listener's
-	// program lies in one is refused too, whoever started it. None, and the relay stays off.
+	// program lies in one is not offered either, whoever started it. None, and the relay stays off.
 	Folders []string `json:"folders,omitempty"`
 	// With Owner: the only OpenBot ports the guest may reach through the relay (at most four).
 	Ports []uint16 `json:"ports,omitempty"`

@@ -1,9 +1,8 @@
-//! The app's loopback relays in the Bot's browser, as Regular has them on every Start.
+//! The app relays in the Bot's browser, on every Start.
 //!
-//! Regular's computer relays its own `127.0.0.1:<app port>` and `127.0.0.1:<server port>` to the
-//! server's container (`env::loopback_relays`), so a Bot's browser opens the app at the address the
-//! person's window uses. Native has one front for both. The guest learns its port at each boot, not
-//! from its once-only seed:
+//! A Bot's browser opens the app at the address the person's window uses: the guest's
+//! `127.0.0.1:<app port>` is relayed to the native front, which serves the app and the server. The
+//! guest learns its port at each boot, not from its once-only seed:
 //!
 //! - Desktop listens beside QEMU's other private sockets, and QEMU's virtio-serial port
 //!   `openbot-vnext.app-ports` connects to it at start (`PortList`). Desktop takes only the owned
@@ -13,8 +12,8 @@
 //!   malformed. It registers each port in the guest policy's map of owned loopback ports, so only
 //!   the stock Computer may listen on it. Then it writes `COMPUTER_LOOPBACK_RELAYS` with each port
 //!   relayed to the same port at `host.docker.internal`, `198.51.100.254`.
-//! - The carrier connects the gateway's port to this computer's loopback, only for the ports Desktop
-//!   named to it at launch (`EgressCarrier::relay_host_ports`), with every other port of OpenBot's refused.
+//! - The carrier connects the gateway's port to this computer only for the ports Desktop named to
+//!   it at launch (`EgressCarrier::relay_host_ports`); no other OpenBot service is offered there.
 //!
 //! No line, or a bad one, means no relay: the Computer starts as before, without it. Only a governed
 //! guest has the carrier and the policy map, so only it relays.
@@ -28,7 +27,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// `host.docker.internal`: where the carrier answers for this computer's loopback.
+/// `host.docker.internal`: where the carrier answers for this computer.
 const GATEWAY: &str = "198.51.100.254";
 /// No more ports than the carrier takes.
 const MOST: usize = 4;

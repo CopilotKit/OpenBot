@@ -436,8 +436,8 @@ def load_rules():
     - Only the engine's user answers from an engine port: anyone else who listens there first (the
       Bot's shell, while the engine is stopped) has its replies dropped, so the host's forward
       never reaches it.
-    - The engine's user reaches the host's relay and its own port (the Claude SDK's CLI calls the
-      engine's model proxy at 127.0.0.1:<port>) and nothing else: not the Computer's 4100, nothing
+    - The engine's user reaches the host's relay and the engine's port (the Claude SDK's CLI calls
+      the engine's model proxy at 127.0.0.1:<port>) and nothing else: not the Computer's 4100, nothing
       else in the guest, no other address. It answers only from an engine port, so a listener of
       its own on 4100 (with the Computer stopped) answers nobody.
     - The engine ports answer the host's forward (from slirp's host address) and root's health

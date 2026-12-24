@@ -1005,7 +1005,7 @@ code). Regular's server admits that request as the install's own (`server/src/re
 101-126`, `installTokenOf` and `isInstallToken`: the `x-openbot-install-token` header, compared as
 SHA-256 digests in constant time; `singleUserRefusal` 302-313), and refuses it as another site's when a
 browser made it from one (`crossSiteRequest` 173-185): an `Origin` that is not this front's own, or none
-and `Sec-Fetch-Site` saying `cross-site` or `same-site`. The front's listener is loopback only and its
+and `Sec-Fetch-Site` saying `cross-site` or `same-site`. The front listens on 127.0.0.1 only and its
 `Host` is checked first, which stands for that function's address checks.
 */
 fn install_token_caller(front: &Front, run: &Run, request: &Request<Incoming>) -> bool {

@@ -647,12 +647,10 @@ fn server_environment(
     environment.extend([
         pair("PORT", port.to_string()),
         pair("SERVER_PORT", port.to_string()),
-        // As Regular's computer (`env.rs`, AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS): a Bot's browser
-        // may open the person's own local and LAN services, and reaches this Mac as
-        // `host.docker.internal` (the egress carrier's `hostAliasV4`). The navigation-only switch,
-        // not Regular's wider one: this server runs on the person's own computer, so it must not
-        // dial a Bot's endpoint at their loopback itself. Refused only under NODE_ENV=production,
-        // which this environment never sets.
+        // A Bot's browser may open the person's own local and LAN services, and reaches this
+        // computer as `host.docker.internal` (the egress carrier's `hostAliasV4`). The
+        // navigation-only switch: the server itself dials only the addresses it needs. Refused
+        // only under NODE_ENV=production, which this environment never sets.
         pair("AGENT_COMPUTER_ALLOW_PRIVATE_NAVIGATION", "true"),
     ]);
     environment.extend(model_environment(connection, root, port));
@@ -683,8 +681,8 @@ fn picked_harness_environment(root: &Path) -> Vec<(OsString, OsString)> {
 A Bot the person runs themselves ("byo"), picked in Regular or here: its address, carried to the
 server as Regular's `env::harness_settings` carries it (name, source, address, AG-UI). The address
 is accepted as a pick accepts it (`harness::byo_remote_ag_ui_url`: http or https, with a host), and
-never when it is this machine's loopback on one of this start's own ports (`own_ports`: the server's,
-its engine's), which in Regular is the server's container and never Desktop's services.
+never when it names one of this start's services on this computer (`own_ports`: the server's, its
+engine's).
 
 Nothing else goes with it: no guest engine, no settings disk, none of this start's engine tokens.
 The server alone dials it, with the person's own credential for it where they gave one (in its
@@ -1886,12 +1884,11 @@ mod model_parity_tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
-    /// FOUND IN THE SCv1/SCv2 PARITY AUDIT. Regular's computer opens the person's own local
-    /// services (`AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS=true`, env.rs); native's did not. Native takes
-    /// the navigation-only switch and never the wider one, which would let this host-side server
-    /// dial the person's loopback; the server refuses either under NODE_ENV=production.
+    /// A Bot's browser opens the person's own local services: the native server gets the
+    /// navigation-only switch, and the server itself dials only the addresses it needs. The server
+    /// refuses either switch under NODE_ENV=production.
     #[test]
-    fn the_native_server_lets_a_bot_reach_this_macs_services_as_regular_does() {
+    fn the_native_server_lets_a_bot_open_this_computers_services() {
         let root = crate::test_support::temp_root("native-private-hosts");
         fs::create_dir_all(&root).unwrap();
         let env: BTreeMap<String, String> =
@@ -2158,7 +2155,7 @@ mod guest_engine_tests {
     }
 
     /// Which byo addresses a Start takes: http or https with a host, as a pick takes them, and
-    /// never one of this start's own services on this computer's loopback.
+    /// never one of this start's services on this computer.
     #[test]
     fn a_byo_bot_moves_with_its_address_and_a_bad_one_stops_the_start() {
         for accepted in [

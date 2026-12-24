@@ -21,15 +21,12 @@ import (
 	"gvisor.dev/gvisor/pkg/tcpip/transport/tcp"
 )
 
-// FOUND IN THE SCv1/SCv2 PARITY AUDIT. Regular's Computer reaches a service on the Mac at
-// host.docker.internal; the native guest had no such name and the carrier refused the Mac's
-// loopback, so a Bot could not open the person's own local services. OpenBot's own services
-// on the Mac stay refused through it, but for the app port Desktop names: they take a loopback
-// caller for the person's Desktop.
+// The guest reaches the person's own services on this Mac through host.docker.internal.
+// OpenBot's own services aren't offered there, but for the app port Desktop names.
 
 var thisMac = netip.MustParseAddr("198.51.100.254")
 
-func TestGuestNamesThisMacAsRegularDoes(t *testing.T) {
+func TestGuestResolvesHostDockerInternalToThisMac(t *testing.T) {
 	resolve := func(context.Context, string) ([]netip.Addr, error) {
 		t.Fatal("this Mac's name reached the system resolver")
 		return nil, nil
@@ -62,16 +59,16 @@ func TestGuestReachesThePersonsOwnServiceOnThisMac(t *testing.T) {
 	}
 }
 
-// OpenBot's own ports: the launching Desktop's listeners and its children's, including one
-// opened after the relay was turned on.
-func TestGuestCannotReachOpenBotsOwnPortsThroughTheName(t *testing.T) {
+// The launching Desktop's listeners and its children's, including one opened after the relay
+// was turned on, are not offered through the name.
+func TestDesktopsServicesAreNotOfferedThroughTheName(t *testing.T) {
 	turnOnRelay(t, os.Getpid(), openBotFolder(t), 1)
-	desktopOwn := listenHere(t, "Desktop's own listener")
+	desktopListener := listenHere(t, "Desktop's own listener")
 	childPort := listenInChild(t, os.Args[0], false)
-	for name, port := range map[string]uint16{"Desktop's own port": desktopOwn, "a child's port opened after the VM": childPort} {
+	for name, port := range map[string]uint16{"Desktop's listener": desktopListener, "a child's port opened after the VM": childPort} {
 		if upstream, err := literalDial(context.Background(), netip.AddrPortFrom(thisMac, port)); err == nil {
 			upstream.Close()
-			t.Errorf("%s (%d) is reachable through host.docker.internal", name, port)
+			t.Errorf("%s (%d) is offered through host.docker.internal", name, port)
 		}
 	}
 }
@@ -84,7 +81,7 @@ func TestADetachedOpenBotProgramStaysRefused(t *testing.T) {
 	port := listenInChild(t, copyIntoFolder(t, folder), true)
 	if upstream, err := literalDial(context.Background(), netip.AddrPortFrom(thisMac, port)); err == nil {
 		upstream.Close()
-		t.Fatalf("a detached program in OpenBot's runtime folder (%d) is reachable", port)
+		t.Fatalf("a detached program in OpenBot's runtime folder (%d) is offered", port)
 	}
 }
 
@@ -95,13 +92,13 @@ func TestALeftoverFromAnEarlierRunStaysRefused(t *testing.T) {
 	turnOnRelay(t, otherProcess(t), folder, 1)
 	if upstream, err := literalDial(context.Background(), netip.AddrPortFrom(thisMac, port)); err == nil {
 		upstream.Close()
-		t.Fatalf("a leftover program in OpenBot's data folder (%d) is reachable", port)
+		t.Fatalf("a leftover program in OpenBot's data folder (%d) is offered", port)
 	}
 }
 
-// The one exception: the app port Desktop names, as Regular's Computer reaches the app. Another
-// of OpenBot's ports stays refused.
-func TestOnlyTheNamedAppPortOfOpenBotsIsReachable(t *testing.T) {
+// The app port Desktop names is offered, so the Bot's browser opens the app. Another of
+// OpenBot's ports is not.
+func TestOnlyTheNamedAppPortOfOpenBotsIsOffered(t *testing.T) {
 	app := listenHere(t, "the app")
 	other := listenHere(t, "the server")
 	turnOnRelay(t, os.Getpid(), openBotFolder(t), app)
@@ -116,7 +113,7 @@ func TestOnlyTheNamedAppPortOfOpenBotsIsReachable(t *testing.T) {
 	}
 	if upstream, err := literalDial(context.Background(), netip.AddrPortFrom(thisMac, other)); err == nil {
 		upstream.Close()
-		t.Fatal("an OpenBot port Desktop did not name is reachable")
+		t.Fatal("an OpenBot port Desktop did not name is offered")
 	}
 }
 
@@ -233,7 +230,9 @@ func TestTheRelayIsOffUntilDesktopNamesItsFoldersAndPorts(t *testing.T) {
 	hostRelayOn.Store(nil)
 }
 
-func TestLoopbackLinkLocalAndSSHStayRefused(t *testing.T) {
+// The guest reaches only the addresses it needs: not this Mac's other addresses, cloud
+// metadata, or SSH through the name.
+func TestOtherHostAddressesAndSSHAreNotOffered(t *testing.T) {
 	port := listenHere(t, "on this Mac")
 	turnOnRelay(t, otherProcess(t), openBotFolder(t), 1)
 	for _, target := range []netip.AddrPort{
@@ -244,7 +243,7 @@ func TestLoopbackLinkLocalAndSSHStayRefused(t *testing.T) {
 	} {
 		if upstream, err := literalDial(context.Background(), target); err == nil {
 			upstream.Close()
-			t.Errorf("%v is reachable", target)
+			t.Errorf("%v is offered", target)
 		}
 	}
 	addresses, err := net.InterfaceAddrs()
@@ -259,7 +258,7 @@ func TestLoopbackLinkLocalAndSSHStayRefused(t *testing.T) {
 		lan, _ := netip.AddrFromSlice(network.IP.To4())
 		if upstream, err := literalDial(context.Background(), netip.AddrPortFrom(lan, port)); err == nil {
 			upstream.Close()
-			t.Errorf("the Mac's own address %v is reachable", lan)
+			t.Errorf("the Mac's address %v is offered", lan)
 		}
 	}
 }
@@ -333,7 +332,7 @@ func otherProcess(t *testing.T) int {
 	return sleeper.Process.Pid
 }
 
-// `program` listening on the loopback, as an OpenBot service would: a child of this process, or
+// `program` listening on 127.0.0.1, as an OpenBot service would: a child of this process, or
 // `detached`, the child of a parent that has exited.
 func listenInChild(t *testing.T, program string, detached bool) uint16 {
 	t.Helper()
