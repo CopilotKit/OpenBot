@@ -107,6 +107,110 @@ pub fn ensure_engine_tar(pin: &crate::deployment::Pin, image: &str) -> Result<En
     )
 }
 
+/// After an engine started: remove every engine tar and record this build's image list does not
+/// name (another engine's in the list stays), and the partial files of pulls that ended, when no
+/// pull is running. With a pin that is not the compiled-in one, nothing is removed.
+pub fn sweep_engine_images(pin: &crate::deployment::Pin) -> Result<(), Problem> {
+    let Some(images) = compiled_images(pin, crate::deployment::pinned().as_ref()) else {
+        return Ok(());
+    };
+    let layout = crate::native_dirs::current()
+        .ok_or_else(|| problem("This computer has no folder for OpenBot's data."))?;
+    sweep_in(&layout.data.path().join(FOLDER), images)
+}
+
+const PARTIAL: &str = ".partial-";
+
+/// The caches a pull in this process is writing to now, once per pull.
+static PULLS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// One pull into `cache`, for as long as it is held.
+struct Pulling(PathBuf);
+
+impl Pulling {
+    /// Register a pull. When it is the only one, the partial files earlier pulls left go first.
+    fn start(cache: &Path) -> Self {
+        let mut pulls = PULLS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !pulls.iter().any(|pulling| pulling == cache) {
+            remove_partials(cache);
+        }
+        pulls.push(cache.to_path_buf());
+        Self(cache.to_path_buf())
+    }
+}
+
+impl Drop for Pulling {
+    fn drop(&mut self) {
+        let mut pulls = PULLS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(index) = pulls.iter().position(|pulling| *pulling == self.0) {
+            pulls.remove(index);
+        }
+    }
+}
+
+fn remove_partials(cache: &Path) {
+    let Ok(entries) = fs::read_dir(cache) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry.file_name().to_string_lossy().starts_with(PARTIAL)
+            && entry.file_type().is_ok_and(|kind| !kind.is_dir())
+        {
+            if let Err(error) = remove(&entry.path()) {
+                log::warn!(
+                    "[engine] {} was not removed: {error}",
+                    entry.path().display()
+                );
+            }
+        }
+    }
+}
+
+fn sweep_in(cache: &Path, images: &str) -> Result<(), Problem> {
+    let manifest: crate::deployment::Images = serde_json::from_str(images)
+        .map_err(|error| problem(format!("the pinned image list is not readable: {error}")))?;
+    let named: Vec<String> = manifest
+        .images
+        .values()
+        .filter_map(|image| parse_reference(&image.reference).ok())
+        .map(|(_, hex)| hex)
+        .collect();
+    let entries = match fs::read_dir(cache) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(problem(error)),
+    };
+    for entry in entries {
+        let entry = entry.map_err(problem)?;
+        if entry.file_type().map_err(problem)?.is_dir() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(hex) = name
+            .strip_suffix(".tar")
+            .or_else(|| name.strip_suffix(".json"))
+            .filter(|hex| digest_hex(&format!("sha256:{hex}")).is_ok())
+        else {
+            continue;
+        };
+        if !named.iter().any(|kept| kept == hex) {
+            remove(&entry.path()).map_err(problem)?;
+        }
+    }
+    // Under the lock: a pull registers before it writes its partial file.
+    let pulls = PULLS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if !pulls.iter().any(|pulling| pulling == cache) {
+        remove_partials(cache);
+    }
+    Ok(())
+}
+
 /// `pin`'s image list, only when `pin` is the one compiled into this build.
 fn compiled_images<'a>(
     pin: &'a crate::deployment::Pin,
@@ -275,7 +379,8 @@ fn ensure_in(
         remove(stale).map_err(problem)?;
     }
     fs::create_dir_all(cache).map_err(problem)?;
-    let partial = Partial(cache.join(format!(".partial-{}.tar", uuid::Uuid::new_v4().simple())));
+    let _pulling = Pulling::start(cache);
+    let partial = Partial(cache.join(format!("{PARTIAL}{}.tar", uuid::Uuid::new_v4().simple())));
     let (sha256, size, run) = registry
         .pull(&repository, &hex, &partial.0)
         .map_err(|error| problem(format!("{reference}: {error}")))?;
