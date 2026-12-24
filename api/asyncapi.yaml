@@ -1200,7 +1200,7 @@ components:
     ScreenText:
       name: screenText
       title: Text
-      summary: Text to type as it is, such as a paste.
+      summary: Text to type as it is, or a paste.
       payload:
         $ref: "#/components/schemas/ScreenText"
     TerminalOutput:
@@ -2293,6 +2293,15 @@ components:
           const: text
         text:
           type: string
+        paste:
+          type: boolean
+          description: >-
+            True when the text is a paste. It reaches the page as a paste,
+            which the page may take itself (a code spread over boxes of one
+            character each, an editor that formats what is pasted), and
+            otherwise lands in the field as a paste does. Absent or false,
+            the text is typed in as it is. A Windows computer's screen types
+            it in either way.
     TerminalSnapshot:
       type: object
       required:
