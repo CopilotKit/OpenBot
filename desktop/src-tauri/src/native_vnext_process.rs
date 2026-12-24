@@ -217,15 +217,7 @@ impl OwnedChild {
                     self.assert_running()?;
                     return Ok(stream);
                 }
-                Err(error)
-                    if matches!(
-                        error.kind(),
-                        io::ErrorKind::ConnectionRefused
-                            | io::ErrorKind::ConnectionReset
-                            | io::ErrorKind::ConnectionAborted
-                            | io::ErrorKind::TimedOut
-                    ) =>
-                {
+                Err(error) if connect_again(&error) => {
                     pause_until(deadline)?;
                 }
                 Err(error) => return Err(error),
@@ -243,7 +235,13 @@ impl OwnedChild {
             let timeout = remaining(deadline)?.min(POLL_SOCKET);
             match TcpStream::connect_timeout(&address.into(), timeout) {
                 Ok(stream) => {
-                    let client = stream.local_addr()?;
+                    // macOS refuses the socket's own address (EINVAL) once the other end has
+                    // reset it, as a port forward does before its guest service boots: a new
+                    // socket, as after a refused connection.
+                    let Ok(client) = stream.local_addr() else {
+                        pause_until(deadline)?;
+                        continue;
+                    };
                     let expected = format!("n{address}->{client}");
                     let literal_listener = format!("n{address}");
                     let candidate_deadline =
@@ -268,15 +266,7 @@ impl OwnedChild {
                         }
                     }
                 }
-                Err(error)
-                    if matches!(
-                        error.kind(),
-                        io::ErrorKind::ConnectionRefused
-                            | io::ErrorKind::ConnectionReset
-                            | io::ErrorKind::ConnectionAborted
-                            | io::ErrorKind::TimedOut
-                    ) =>
-                {
+                Err(error) if connect_again(&error) => {
                     pause_until(deadline)?;
                 }
                 Err(error) => return Err(error),
@@ -500,6 +490,20 @@ fn fixed_health_check(stream: &mut TcpStream, path: &str, deadline: Instant) -> 
         count += read;
     }
     Ok(&prefix == b"HTTP/1.1 200 " || &prefix == b"HTTP/1.0 200 ")
+}
+
+/// Whether a failed connection is tried again until the deadline: the listener is not there yet,
+/// dropped the connection, or did not answer in time. macOS can also refuse a connection for now
+/// (EAGAIN, `WouldBlock`); that is tried again too, so a deadline always ends in `TimedOut`.
+fn connect_again(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::ConnectionRefused
+            | io::ErrorKind::ConnectionReset
+            | io::ErrorKind::ConnectionAborted
+            | io::ErrorKind::TimedOut
+            | io::ErrorKind::WouldBlock
+    )
 }
 
 fn remaining(deadline: Instant) -> io::Result<Duration> {

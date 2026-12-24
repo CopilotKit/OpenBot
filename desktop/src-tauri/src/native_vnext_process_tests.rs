@@ -85,13 +85,12 @@ fn recorder_secondary_listener_is_verified_before_use() {
             .unwrap();
         assert_eq!(stream.read(&mut [0]).unwrap(), 0);
     });
-    assert_eq!(
-        owner
-            .register_secondary_listener(foreign_port, Instant::now() + Duration::from_secs(1))
-            .unwrap_err()
-            .kind(),
-        io::ErrorKind::TimedOut
-    );
+    // On macOS a socket can refuse a connection for now (EAGAIN); the owner tries again, so the
+    // deadline ends in TimedOut there too.
+    let refused = owner
+        .register_secondary_listener(foreign_port, Instant::now() + Duration::from_secs(1))
+        .unwrap_err();
+    assert_eq!(refused.kind(), io::ErrorKind::TimedOut, "{refused}");
     observer.join().unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
     owner
@@ -217,8 +216,10 @@ fn foreign_peer_winning_the_bind_race_never_receives_a_readiness_request() {
         secondary_address: None,
         verified: Vec::new(),
     };
-    let result = owner.open_owned_connection(Instant::now() + Duration::from_secs(2));
-    assert!(matches!(result, Err(error) if error.kind() == io::ErrorKind::TimedOut));
+    let error = owner
+        .open_owned_connection(Instant::now() + Duration::from_secs(2))
+        .expect_err("a foreign peer was taken for the child");
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut, "{error}");
     server.join().unwrap();
     owner.stop().unwrap();
 }
@@ -244,7 +245,9 @@ fn failed_readiness_is_reaped_and_the_same_address_can_retry() {
     })
     .err()
     .expect("a child without readiness must be stopped");
-    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    // TimedOut: the child was still running at the deadline and is stopped here. A child that
+    // exited on its own (ConnectionAborted, "native sidecar exited") would not test the stop.
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut, "{error}");
     for _ in 0..2 {
         let mut child = start_fixture(&root, port).unwrap();
         let pid = child.child.id();
