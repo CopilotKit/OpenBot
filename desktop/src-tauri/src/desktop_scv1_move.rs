@@ -1404,15 +1404,41 @@ fn remove_scv1(
     people: impl FnOnce() -> Result<String, String>,
     person: Option<&str>,
 ) -> Removal {
-    remove_if_alone(
-        people,
-        person,
-        || match folder {
-            Some(folder) => begin_removal(folder, root),
-            None => Err("the move's journal has no folder".to_owned()),
-        },
-        || uninstall_scv1(root),
-    )
+    let carried =
+        folder.is_some_and(|folder| Journal::for_source(folder, root).has(Step::Credentials));
+    remove_if_carried(carried, || {
+        remove_if_alone(
+            people,
+            person,
+            || match folder {
+                Some(folder) => begin_removal(folder, root),
+                None => Err("the move's journal has no folder".to_owned()),
+            },
+            || uninstall_scv1(root),
+        )
+    })
+}
+
+/// Said for scv1's AI keys and sign-ins when their carry isn't on record.
+const AI_NOT_CARRIED: &str = "your AI keys and sign-ins";
+
+/**
+The removal only once scv1's AI keys and sign-ins were carried into this OpenBot (`scv1_move_carry`,
+on record as `Credentials`): they are on this computer, not in scv1's database, so no check of its
+tables sees them. A carry that failed, or never ran, keeps scv1 as it is, and says what.
+*/
+fn remove_if_carried(carried: bool, remove: impl FnOnce() -> Removal) -> Removal {
+    if carried {
+        return remove();
+    }
+    log::warn!(
+        "[scv1 move] the AI keys and sign-ins aren't on record as carried; nothing is removed"
+    );
+    Removal::Kept {
+        said: stays_said(&[AI_NOT_CARRIED]).unwrap_or_default(),
+        holder: AI_NOT_CARRIED,
+        why: KeptFor::Unread,
+    }
 }
 
 /// scv1 uninstalled with its data: only ever from `remove_scv1`, once its check passed.
@@ -1479,6 +1505,29 @@ fn put_right_after_export(root: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The AI keys and sign-ins live on this computer, not in scv1's database: a carry not on
+    /// record keeps scv1, whatever its tables' check said, and nothing is removed.
+    #[test]
+    fn scv1_isnt_removed_until_its_ai_keys_and_sign_ins_are_carried() {
+        let removed = std::cell::Cell::new(false);
+        let kept = remove_if_carried(false, || {
+            removed.set(true);
+            Removal::Removed(Vec::new())
+        });
+        assert!(!removed.get(), "removed with its AI keys not carried");
+        match kept {
+            Removal::Kept { holder, said, .. } => {
+                assert_eq!(holder, AI_NOT_CARRIED);
+                assert!(said.contains(AI_NOT_CARRIED), "{said}");
+            }
+            Removal::Removed(_) => panic!("answered as removed"),
+        }
+        assert!(matches!(
+            remove_if_carried(true, || Removal::Removed(Vec::new())),
+            Removal::Removed(_)
+        ));
+    }
 
     /// Docker Desktop removed, or OpenBot's Podman machine that won't start: waking it fails, and
     /// the move goes on to setup's own step, which installs or starts it. Only that step's answer
