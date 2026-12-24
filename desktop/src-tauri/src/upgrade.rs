@@ -687,11 +687,42 @@ fn put_settings_back(root: &Path) -> Result<(), String> {
         };
         crate::env::write_private_file(&target, &bytes)
             .map_err(|error| format!("could not put {name} back: {error}"))?;
+        settings_written()?;
         if !kept.is_empty() {
             crate::env::write(&target, &kept, &Default::default())
                 .map_err(|error| format!("could not put {name} back: {error}"))?;
+            settings_written()?;
         }
     }
+    Ok(())
+}
+
+#[cfg(test)]
+use std::cell::Cell;
+
+#[cfg(test)]
+thread_local! {
+    /// Under test, how many more writes of a settings file `put_settings_back` makes before it
+    /// stops, as it would if the app quit there.
+    static WRITES_BEFORE_STOP: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+/// A settings file was written. Under test, stop here when `WRITES_BEFORE_STOP` says so.
+#[cfg(test)]
+fn settings_written() -> Result<(), String> {
+    let Some(left) = WRITES_BEFORE_STOP.with(Cell::get) else {
+        return Ok(());
+    };
+    let left = left.saturating_sub(1);
+    WRITES_BEFORE_STOP.with(|cell| cell.set(Some(left)));
+    if left == 0 {
+        return Err("stopped".into());
+    }
+    Ok(())
+}
+
+#[cfg(not(test))]
+fn settings_written() -> Result<(), String> {
     Ok(())
 }
 
@@ -1576,6 +1607,48 @@ mod tests {
             saved_before
         );
         assert!(!root.join(PREVIOUS).exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The app quits while it puts the settings back. The next try still finds the database's
+    /// password and port as they are now, not the ones of the saved copy.
+    #[test]
+    fn a_put_back_stopped_part_way_keeps_the_database_lines_for_the_next_one() {
+        let root = temp_root("put-back-stopped");
+        let settings = root.join(PREVIOUS).join(SETTINGS_KEPT);
+        std::fs::create_dir_all(&settings).unwrap();
+        std::fs::write(
+            settings.join(".env"),
+            "BOT_MODEL=gpt-4o\nPOSTGRES_PASSWORD=saved\nPOSTGRES_PORT=5432\n",
+        )
+        .unwrap();
+        crate::env::write_private_file(
+            &root.join(".env"),
+            b"BOT_MODEL=other\nPOSTGRES_PASSWORD=minted\nPOSTGRES_PORT=55432\n",
+        )
+        .unwrap();
+        WRITES_BEFORE_STOP.with(|left| left.set(Some(1)));
+        let stopped = put_settings_back(&root);
+        WRITES_BEFORE_STOP.with(|left| left.set(None));
+        assert!(stopped.is_err());
+        put_settings_back(&root).unwrap();
+        let env = crate::env::read_already_set(
+            &root.join(".env"),
+            &["BOT_MODEL", "POSTGRES_PASSWORD", "POSTGRES_PORT"],
+        )
+        .unwrap();
+        assert_eq!(env["BOT_MODEL"], "gpt-4o");
+        assert_eq!(env["POSTGRES_PASSWORD"], "minted");
+        assert_eq!(env["POSTGRES_PORT"], "55432");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(root.join(".env"))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
         std::fs::remove_dir_all(root).unwrap();
     }
 
