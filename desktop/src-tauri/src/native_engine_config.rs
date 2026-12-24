@@ -43,6 +43,85 @@ pub(super) const RUN_KEYS: &[&str] = &[
     "BOT_MODEL",
 ];
 
+/// What an image's own `ENV` may carry into the guest: the list the guest checks again
+/// (`IMAGE_KEYS` in engine-prepare.py). An image's other lines (`GPG_KEY`, `PYTHON_VERSION`, ...)
+/// stay home.
+const IMAGE_KEYS: &[&str] = &[
+    "PATH",
+    "LANG",
+    "PORT",
+    "BUN_RUNTIME_TRANSPILER_CACHE_PATH",
+    "BUN_INSTALL_BIN",
+    "NODE_ENV",
+];
+
+/// Where the engine finds the server from inside the guest: the relay, as `server:3001` is in
+/// Regular (`native_engine_relay`).
+const SERVER: &str = "http://10.0.2.100:3001";
+
+/// The three tokens the server and the engine share for this start (`EngineSecrets`).
+pub(super) struct RunTokens<'a> {
+    pub(super) managed: &'a str,
+    pub(super) gateway: &'a str,
+    pub(super) tools: &'a str,
+}
+
+/// This start's settings document for the guest (`read_config` in engine-prepare.py): the image's
+/// tar by digest and size, how to run it, and exactly what Regular's Compose gives its picked
+/// harness. The model keys carry the gateway token and nothing else: root in the guest can read
+/// this disk, so a provider's own key or a plan's sign-in never goes in it. Without all three
+/// tokens the engine does not start. `model` offers the connection's `BOT_PROVIDER`/`BOT_MODEL`.
+pub(super) fn document<'a>(
+    tar: &openbot_desktop_lib::native_engine_image::EngineTar,
+    port: u16,
+    tokens: &RunTokens<'_>,
+    model: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Result<zeroize::Zeroizing<Vec<u8>>, Problem> {
+    let token = |value: &str| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit());
+    if !token(tokens.managed) || !token(tokens.gateway) || !token(tokens.tools) {
+        return Err(problem("This start has no engine tokens."));
+    }
+    if tar.workdir.as_deref() != Some("/app") {
+        return Err(problem("The engine's image does not run from /app."));
+    }
+    let gateway = format!("{SERVER}/api/model-provider");
+    let mut env = serde_json::Map::new();
+    for (name, value) in &tar.env {
+        if IMAGE_KEYS.contains(&name.as_str()) {
+            env.insert(name.clone(), value.clone().into());
+        }
+    }
+    for (name, value) in model {
+        if matches!(name, "BOT_PROVIDER" | "BOT_MODEL") {
+            env.insert(name.into(), value.into());
+        }
+    }
+    for (name, value) in [
+        ("PORT", port.to_string()),
+        ("MANAGED_AGENT_TOKEN", tokens.managed.into()),
+        ("AGENT_TOOL_TOKEN", tokens.tools.into()),
+        ("OPENBOT_TOOL_URL", format!("{SERVER}/api/agent-tools/call")),
+        ("OPENBOT_MODEL_GATEWAY_URL", gateway.clone()),
+        ("OPENAI_BASE_URL", format!("{gateway}/v1")),
+        ("ANTHROPIC_BASE_URL", format!("{gateway}/anthropic")),
+        ("OPENAI_API_KEY", tokens.gateway.into()),
+        ("ANTHROPIC_API_KEY", tokens.gateway.into()),
+    ] {
+        env.insert(name.into(), value.into());
+    }
+    let document = serde_json::json!({
+        "version": 1,
+        "tar": {"sha256": tar.sha256, "size": tar.size},
+        "port": port,
+        "workdir": "/app",
+        "command": tar.command,
+        "env": env,
+    });
+    Ok(zeroize::Zeroizing::new(
+        serde_json::to_vec(&document).map_err(problem)?,
+    ))
+}
+
 /// The run's part of the engine's environment: every offered name not on `RUN_KEYS` stays home.
 pub(super) fn engine_env<'a>(
     offered: impl IntoIterator<Item = (&'a str, &'a str)>,

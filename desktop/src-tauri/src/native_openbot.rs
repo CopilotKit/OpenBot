@@ -1,7 +1,7 @@
 //! The native Personal server, with local object storage and an owned database transport.
 
 use crate::{
-    native_computer_vm::ManagedComputer,
+    native_computer_vm::{EngineLaunch, ManagedComputer},
     native_intelligence::{
         clean, credential, free_port, pair, random_hex, recorder::RecorderEndpoint, run,
         set_password_sql, Postgres, BUN, PSQL,
@@ -187,7 +187,38 @@ impl OpenBot {
         let app_port = reqwest::Url::parse(front.origin())
             .ok()
             .and_then(|origin| origin.port());
-        let computer = Computer::launch(profile, root, recorder.as_ref(), app_port.as_slice())?;
+        // The engine's tokens, new for this start; the picked engine, when it runs in the guest,
+        // gets them in its settings disk before the Computer starts.
+        let engine = EngineSecrets::new(free_port()?);
+        let guest = guest_engine(
+            root,
+            &engine,
+            &model_environment(&connection, root, learning.port),
+            learning.port,
+        )?;
+        let (guest_launch, guest_server) = match guest {
+            Some(guest) => (
+                Some(guest.launch),
+                Some((guest.name, guest.image, guest.run_path)),
+            ),
+            None => (None, None),
+        };
+        let computer = Computer::launch(
+            profile,
+            root,
+            recorder.as_ref(),
+            app_port.as_slice(),
+            guest_launch,
+        )?;
+        let picked = match (guest_server, &computer.engine_origin) {
+            (Some((_, image, run_path)), Some(origin)) => {
+                GuestEngine::server_environment(origin, &image, &run_path)
+            }
+            (Some((name, _, _)), None) => {
+                return Err(engine_problem(&name, "The Computer did not start it."))
+            }
+            (None, _) => Vec::new(),
+        };
         // The setup window's steps from here: OpenBot's data, its files, its server, the checks.
         native_part_progress::step(Step::OpenbotData);
         let private_socket = postgres.seal_for_openbot(root, &psql)?;
@@ -278,7 +309,6 @@ impl OpenBot {
             STANDARD.encode(bytes)
         })?;
         let host_token = Zeroizing::new(random_hex());
-        let engine = EngineSecrets::new(free_port()?);
         // The port the backend gave the Learning agent's plan endpoint, kept across restarts.
         let port = learning.port;
         #[cfg(unix)]
@@ -322,6 +352,7 @@ impl OpenBot {
             pair("OTEL_SDK_DISABLED", "true"),
         ]);
         environment.extend(engine.server_environment());
+        environment.extend(picked);
         export_tools(profile, &mut environment)?;
         // Regular's pools, closed when idle: PostgreSQL forks a process per connection, and an
         // idle pooled one goes after 10 s (`DATABASE_POOL`).
@@ -1025,8 +1056,134 @@ fn owned_directory(root: &Path, name: &str) -> Result<PathBuf, Problem> {
 
 struct Computer {
     origin: String,
+    /// Where the host reaches the picked engine in the guest, when one runs there.
+    engine_origin: Option<String>,
     token: Zeroizing<String>,
     service: ComputerService,
+}
+
+/**
+The picked engine, when it runs in the Computer's guest from its own image: every engine this
+release installs but LangGraph (TypeScript)'s, which runs beside the server (`launch_engine`), as
+Regular runs each in its own container. What the server is given for it, as Regular's
+(`PICKED_HARNESS_IMAGE` and `PICKED_HARNESS_URL`; the name and source come from
+`picked_harness_environment`).
+*/
+struct GuestEngine {
+    name: String,
+    launch: EngineLaunch,
+    image: String,
+    run_path: String,
+}
+
+/// The person is told which engine could not start, and why; the Bot is never moved to another.
+fn engine_problem(name: &str, detail: impl std::fmt::Display) -> Problem {
+    Problem::with(
+        format!("The Bot engine you picked, {name}, could not start."),
+        detail.to_string(),
+    )
+}
+
+/// The picked engine for this start, from native's own folder; `None` when none is picked or it
+/// is LangGraph (TypeScript)'s. An engine that can't be made ready is an error, never a switch to
+/// the default engine.
+fn guest_engine(
+    root: &Path,
+    secrets: &EngineSecrets,
+    model: &[(OsString, OsString)],
+    server_port: u16,
+) -> Result<Option<GuestEngine>, Problem> {
+    let Some(pick) = ai_connection::native_picked_harness(root) else {
+        return Ok(None);
+    };
+    guest_engine_from(
+        &pick.name,
+        openbot_desktop_lib::deployment::pinned().as_ref(),
+        openbot_desktop_lib::native_engine_image::ensure_engine_tar,
+        secrets,
+        model,
+        server_port,
+    )
+}
+
+type EnsureTar = fn(
+    &openbot_desktop_lib::deployment::Pin,
+    &str,
+) -> Result<openbot_desktop_lib::native_engine_image::EngineTar, Problem>;
+
+fn guest_engine_from(
+    name: &str,
+    pin: Option<&openbot_desktop_lib::deployment::Pin>,
+    ensure: EnsureTar,
+    secrets: &EngineSecrets,
+    model: &[(OsString, OsString)],
+    server_port: u16,
+) -> Result<Option<GuestEngine>, Problem> {
+    let row = openbot_desktop_lib::harness::catalogue()
+        .into_iter()
+        .find(|row| row.name == name)
+        .ok_or_else(|| engine_problem(name, "This release does not list it."))?;
+    if row.id == "langgraph-ts" {
+        return Ok(None);
+    }
+    let (Some(key), Some(port)) = (row.image.clone(), row.port) else {
+        return Err(engine_problem(name, "This release publishes no image for it."));
+    };
+    let pin = pin.ok_or_else(|| {
+        engine_problem(name, "This build names no engine images to run it from.")
+    })?;
+    let images: openbot_desktop_lib::deployment::Images =
+        serde_json::from_str(pin.images).map_err(|error| engine_problem(name, error))?;
+    let image = images
+        .images
+        .get(&key)
+        .map(|image| image.reference.clone())
+        .ok_or_else(|| engine_problem(name, format!("This build's image list has no {key}.")))?;
+    let tar = ensure(pin, &key).map_err(|error| {
+        engine_problem(name, error.detail.clone().unwrap_or(error.said.clone()))
+    })?;
+    let model: Vec<(String, String)> = model
+        .iter()
+        .map(|(name, value)| {
+            (
+                name.to_string_lossy().into_owned(),
+                value.to_string_lossy().into_owned(),
+            )
+        })
+        .collect();
+    let document = crate::native_engine_config::document(
+        &tar,
+        port,
+        &crate::native_engine_config::RunTokens {
+            managed: &secrets.managed,
+            gateway: &secrets.gateway,
+            tools: &secrets.tools,
+        },
+        model.iter().map(|(name, value)| (name.as_str(), value.as_str())),
+    )
+    .map_err(|error| engine_problem(name, error.detail.clone().unwrap_or(error.said.clone())))?;
+    Ok(Some(GuestEngine {
+        name: row.name,
+        launch: EngineLaunch {
+            tar: tar.path,
+            guest_port: port,
+            document,
+            server_port,
+        },
+        image,
+        run_path: row.run_path,
+    }))
+}
+
+impl GuestEngine {
+    /// What the server is given once the engine answers at `origin` (its host forward).
+    fn server_environment(origin: &str, image: &str, run_path: &str) -> Vec<(OsString, OsString)> {
+        let path = if run_path.is_empty() { "/" } else { run_path };
+        vec![
+            pair("PICKED_HARNESS_URL", format!("{origin}{path}")),
+            pair("PICKED_HARNESS_IMAGE", image),
+        ]
+    }
 }
 
 enum ComputerService {
@@ -1041,17 +1198,26 @@ impl Computer {
         root: &Path,
         recorder: Option<&RecorderEndpoint>,
         app_ports: &[u16],
+        engine: Option<EngineLaunch>,
     ) -> Result<Self, Problem> {
         #[cfg(test)]
         if std::env::var_os("OPENBOT_TEST_NATIVE_REQUIRE_MANAGED").is_none()
             && !profile.declares_resource("computer-vm/base.qcow2")?
         {
+            if engine.is_some() {
+                return Err(engine_problem(
+                    "the picked engine",
+                    "This test runtime has no Computer to run it in.",
+                ));
+            }
             return Self::launch_transport(profile, root);
         }
         let token = credential(root, "NATIVE_OPENBOT_COMPUTER_TOKEN", random_hex)?;
-        let managed = ManagedComputer::launch_relaying(profile, root, &token, recorder, app_ports, None)?;
+        let managed =
+            ManagedComputer::launch_relaying(profile, root, &token, recorder, app_ports, engine)?;
         Ok(Self {
             origin: managed.origin(),
+            engine_origin: managed.engine_origin(),
             token,
             service: ComputerService::Managed(Box::new(managed)),
         })
@@ -1095,6 +1261,7 @@ impl Computer {
         .map_err(|error| openbot_problem(format!("Owned Computer: {error}")))?;
         Ok(Self {
             origin: format!("http://127.0.0.1:{computer_port}"),
+            engine_origin: None,
             token: computer_token,
             service: ComputerService::Transport(computer),
         })
@@ -1554,5 +1721,138 @@ mod model_parity_tests {
             "http://127.0.0.1:54401/api/agent-tools/call"
         );
         assert_ne!(server["MANAGED_AGENT_TOKEN"], server["MODEL_GATEWAY_TOKEN"]);
+    }
+}
+
+/// The picked engine in the guest: what its settings carry, what the server is told, and that an
+/// engine which can't be made ready stops the start with its name, never a quiet default.
+#[cfg(test)]
+mod guest_engine_tests {
+    use super::*;
+    use openbot_desktop_lib::{deployment, native_engine_image::EngineTar};
+
+    const IMAGES: &str = r#"{"version":"1.3.2","images":{"agent-crewai":{"reference":"ghcr.io/copilotkit/openbot-agent-crewai@sha256:b643"}}}"#;
+
+    fn pin() -> deployment::Pin {
+        deployment::pin_from(IMAGES, "abc").unwrap()
+    }
+
+    fn pulled(_: &deployment::Pin, image: &str) -> Result<EngineTar, Problem> {
+        assert_eq!(image, "agent-crewai");
+        Ok(EngineTar {
+            path: PathBuf::from("/data/engine-images/b643.tar"),
+            sha256: "b6".repeat(32),
+            size: 1024,
+            command: vec!["uvicorn".into(), "server:app".into()],
+            workdir: Some("/app".into()),
+            env: vec![
+                ("PATH".into(), "/usr/local/bin:/usr/bin".into()),
+                ("GPG_KEY".into(), "A035".into()),
+                ("PYTHON_VERSION".into(), "3.12".into()),
+            ],
+        })
+    }
+
+    fn unreachable(_: &deployment::Pin, _: &str) -> Result<EngineTar, Problem> {
+        Err(Problem::with(
+            "OpenBot cannot get the picked engine ready.",
+            "ghcr.io answered 503",
+        ))
+    }
+
+    fn settings(engine: &GuestEngine) -> serde_json::Value {
+        serde_json::from_slice(&engine.launch.document).unwrap()
+    }
+
+    /// The person's own credentials offered with the connection's model: only the model's name
+    /// and provider reach the engine.
+    fn model() -> Vec<(OsString, OsString)> {
+        vec![
+            pair("BOT_PROVIDER", "anthropic"),
+            pair("BOT_MODEL", "claude-sonnet-5-5"),
+            pair("ANTHROPIC_API_KEY", "sk-ant-the-persons-own"),
+            pair("OPENAI_API_KEY", "sk-proj-the-persons-own"),
+            pair("CLAUDE_CODE_OAUTH_TOKEN", "plan-sign-in"),
+        ]
+    }
+
+    #[test]
+    fn a_crewai_pick_runs_its_image_with_the_gateway_token_and_the_server_is_told_where() {
+        let secrets = EngineSecrets::new(45215);
+        let pin = pin();
+        let engine = guest_engine_from("CrewAI", Some(&pin), pulled, &secrets, &model(), 47_001)
+            .unwrap()
+            .unwrap();
+        assert_eq!(engine.launch.guest_port, 4202);
+        assert_eq!(engine.launch.server_port, 47_001);
+        let settings = settings(&engine);
+        let env = settings["env"].as_object().unwrap();
+        assert_eq!(env["OPENAI_API_KEY"], &**secrets.gateway);
+        assert_eq!(env["ANTHROPIC_API_KEY"], &**secrets.gateway);
+        assert_eq!(env["MANAGED_AGENT_TOKEN"], &**secrets.managed);
+        assert_eq!(env["AGENT_TOOL_TOKEN"], &**secrets.tools);
+        assert_eq!(env["OPENAI_BASE_URL"], "http://10.0.2.100:3001/api/model-provider/v1");
+        assert_eq!(env["OPENBOT_TOOL_URL"], "http://10.0.2.100:3001/api/agent-tools/call");
+        assert_eq!(env["BOT_MODEL"], "claude-sonnet-5-5");
+        assert_eq!(env["PORT"], "4202");
+        assert_eq!(env["PATH"], "/usr/local/bin:/usr/bin");
+        for absent in ["GPG_KEY", "PYTHON_VERSION", "CLAUDE_CODE_OAUTH_TOKEN"] {
+            assert!(!env.contains_key(absent), "{absent} reached the engine's settings");
+        }
+        let text = String::from_utf8(engine.launch.document.to_vec()).unwrap();
+        assert!(!text.contains("the-persons-own"), "a provider key reached the guest: {text}");
+        assert_eq!(settings["tar"]["sha256"], "b6".repeat(32));
+        assert_eq!(settings["command"], serde_json::json!(["uvicorn", "server:app"]));
+        assert_eq!(
+            GuestEngine::server_environment("http://127.0.0.1:52011", &engine.image, &engine.run_path),
+            vec![
+                pair("PICKED_HARNESS_URL", "http://127.0.0.1:52011/"),
+                pair(
+                    "PICKED_HARNESS_IMAGE",
+                    "ghcr.io/copilotkit/openbot-agent-crewai@sha256:b643"
+                ),
+            ]
+        );
+    }
+
+    /// Case (2): the engine's image can't be had. The start stops with the engine's name and the
+    /// reason, for the person to see; nothing runs the Bot on the default engine instead.
+    #[test]
+    fn an_engine_that_cannot_be_had_stops_the_start_with_its_name() {
+        let secrets = EngineSecrets::new(45215);
+        let pin = pin();
+        let refused = guest_engine_from("CrewAI", Some(&pin), unreachable, &secrets, &model(), 47_001)
+            .err()
+            .unwrap();
+        assert_eq!(refused.said, "The Bot engine you picked, CrewAI, could not start.");
+        assert_eq!(refused.detail.as_deref(), Some("ghcr.io answered 503"));
+        let unpinned = guest_engine_from("CrewAI", None, pulled, &secrets, &model(), 47_001)
+            .err()
+            .unwrap();
+        assert_eq!(unpinned.said, "The Bot engine you picked, CrewAI, could not start.");
+    }
+
+    /// Without its tokens the engine is not started: no settings fall back to anything else.
+    #[test]
+    fn without_a_gateway_token_the_engine_does_not_start() {
+        let mut secrets = EngineSecrets::new(45215);
+        secrets.gateway = Zeroizing::new(String::new());
+        let pin = pin();
+        assert!(guest_engine_from("CrewAI", Some(&pin), pulled, &secrets, &model(), 47_001).is_err());
+    }
+
+    /// LangGraph (TypeScript) runs beside the server, as before: nothing goes in the guest.
+    #[test]
+    fn a_langgraph_typescript_pick_runs_beside_the_server() {
+        let secrets = EngineSecrets::new(45215);
+        let pin = pin();
+        let name = openbot_desktop_lib::harness::catalogue()
+            .into_iter()
+            .find(|row| row.id == "langgraph-ts")
+            .unwrap()
+            .name;
+        assert!(guest_engine_from(&name, Some(&pin), unreachable, &secrets, &model(), 47_001)
+            .unwrap()
+            .is_none());
     }
 }
