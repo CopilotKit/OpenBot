@@ -80,7 +80,7 @@ test("unscoped: all-or-nothing, with the count derived", () => {
     scopes: [],
   }));
   expect(consentCopy("Github.Action0", forty3).sentence).toContain(
-    "This app cannot separate permissions; approving this approves all 43.",
+    "This connector cannot separate permissions; approving this approves all 43.",
   );
   expect(consentCopy("Github.Action0", forty3.slice(0, 7)).sentence).toContain(
     "approves all 7.",

@@ -214,7 +214,7 @@ test("a catalogue app and a directory app the admin added are under the member's
   }
   // Google Drive is in the catalogue and nobody added it: it is not the member's.
   expect(view.queryByTestId("account-google-drive")).toBeNull();
-  expect(view.getByText("2 apps")).toBeTruthy();
+  expect(view.getByText("2 connectors")).toBeTruthy();
 });
 
 test("one press of an app the admin added opens its page with the sign-in started", async () => {
@@ -231,7 +231,7 @@ test("with no directory, Browse apps keeps only the apps nobody has added", asyn
   const { view, user, history } = draw();
   const tile = await view.findByTestId("account-notion");
   expect(within(tile).getByTestId("tile-not-connected")).toBeTruthy();
-  await user.click(view.getByRole("tab", { name: "Browse apps" }));
+  await user.click(view.getByRole("tab", { name: "Browse connectors" }));
   await waitFor(() => expect(history.location.search).toContain("catalogue"));
   await waitFor(() => expect(view.queryByTestId("account-notion")).toBeNull());
 });

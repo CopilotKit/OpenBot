@@ -29,7 +29,7 @@ pub mod upload;
 
 use serde::{Deserialize, Serialize};
 use sha2::Digest;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -380,8 +380,8 @@ pub struct SourceState {
     pub last_conversations: Option<u64>,
     /// Keys and tokens the last sync left on this computer.
     pub last_secrets_dropped: u32,
-    /// The OpenBot (its address and organization) the digests below were sent to. Another one
-    /// gets everything again.
+    /// The OpenBot (its address and organization) the digests below were sent to. Another one the
+    /// person said yes to gets everything.
     pub destination: Option<String>,
     /// What each file was when it was last sent, by its path in the zip.
     pub sent: BTreeMap<String, String>,
@@ -392,11 +392,56 @@ pub struct SourceState {
 #[serde(rename_all = "camelCase", default)]
 pub struct Saved {
     pub sources: BTreeMap<Source, SourceState>,
+    /// The servers (`server_of`) the person said yes to in the app's own dialog, and the sources
+    /// each may be sent. A file from before the app asked has none, and neither has one that can't
+    /// be read: both are a no.
+    pub allowed: BTreeMap<String, BTreeSet<Source>>,
+    /// The servers the person said no to. Only the app's own menu asks about them again.
+    pub declined: BTreeSet<String>,
 }
 
 pub const FILE: &str = "agent-sync.json";
 
+/// The server an address is at: its scheme, host and port, which is what a yes counts for.
+pub fn server_of(address: &str) -> Option<String> {
+    let origin = reqwest::Url::parse(address).ok()?.origin();
+    origin.is_tuple().then(|| origin.ascii_serialization())
+}
+
 impl Saved {
+    /// Whether `source` may be read and sent to `server` now: it is on, and the person said yes
+    /// to that server.
+    pub fn may_send(&self, source: Source, server: &str) -> bool {
+        self.sources.get(&source).is_some_and(|kept| kept.on)
+            && self
+                .allowed
+                .get(server)
+                .is_some_and(|sources| sources.contains(&source))
+    }
+
+    /// The person's yes to `server`: the dialog names every source, so it is for all of them.
+    pub fn allow(&mut self, server: &str) {
+        self.declined.remove(server);
+        self.allowed
+            .insert(server.to_owned(), Source::ALL.into_iter().collect());
+    }
+
+    /// The person's no to `server`, which also ends an earlier yes.
+    pub fn decline(&mut self, server: &str) {
+        self.allowed.remove(server);
+        self.declined.insert(server.to_owned());
+    }
+
+    /// Turn `source` off, everywhere: turned on again, it is asked about again.
+    pub fn turn_off(&mut self, source: Source) {
+        let kept = self.source(source);
+        kept.on = false;
+        kept.last_error = None;
+        for sources in self.allowed.values_mut() {
+            sources.remove(&source);
+        }
+    }
+
     pub fn read(config_dir: &Path) -> Saved {
         std::fs::read(config_dir.join(FILE))
             .ok()
@@ -443,10 +488,13 @@ pub struct Synced {
 }
 
 /**
-Sync one source to `destination` (its address and organization, so another OpenBot gets everything
-again): read it, send only the files whose digest changed since they were last sent there, in as
-many uploads as `BATCH_BYTES` needs, and remember each file once the upload that carried it was
-imported. A sync that fails part way keeps what was imported before it, and the next sends the rest.
+Sync one source to `destination` (its address and organization, so another OpenBot gets everything):
+read it, send only the files whose digest changed since they were last sent there, in as many
+uploads as `BATCH_BYTES` needs, and remember each file once the upload that carried it was imported.
+A sync that fails part way keeps what was imported before it, and the next sends the rest.
+
+`allowed` is whether the person's yes holds (`Saved::may_send`), asked before anything is read and
+before each upload.
 */
 pub fn sync(
     source: Source,
@@ -454,8 +502,12 @@ pub fn sync(
     state: &mut SourceState,
     destination: &str,
     upload: &mut dyn upload::Upload,
+    allowed: &dyn Fn() -> bool,
     now: SystemTime,
 ) -> Result<Synced, String> {
+    if !allowed() {
+        return Err(upload::NOT_ALLOWED.to_owned());
+    }
     if state.destination.as_deref() != Some(destination) {
         state.sent.clear();
         state.destination = Some(destination.to_owned());
@@ -503,6 +555,9 @@ pub fn sync(
             .map(|(path, bytes, _)| (*path, *bytes))
             .collect();
         let zipped = zip(&manifest, &files)?;
+        if !allowed() {
+            return Err(upload::NOT_ALLOWED.to_owned());
+        }
         let name = format!("{}-sync.zip", source.id());
         let sent = upload.send(source, &name, &zipped)?;
         synced.uploads += 1;

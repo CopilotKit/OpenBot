@@ -10,6 +10,7 @@ import {
   recordResultAction,
   useResultVisibility,
 } from "@/lib/product-telemetry";
+import { cn } from "@/lib/utils";
 import { ChatReportAction } from "./chat-report-action";
 import { WithFallbackNotice } from "./run-status";
 
@@ -18,7 +19,14 @@ const ResultContext = createContext<{
   settled: boolean;
 }>({ settled: false });
 
-/** Preserve the SDK's existing copy action and its boolean clipboard-success result. */
+/**
+ * Preserve the SDK's existing copy action and its boolean clipboard-success result.
+ *
+ * Drawn smaller than the SDK draws it (a 24px button around a 14px icon, not 32px around 18px), so
+ * it sits under a reply as a quiet control rather than a button. `!` because the SDK's own `cpk:`
+ * sizes are separate classes of the same weight. Both the Bot chat page and a conversation use this
+ * button, so the two stay the same size.
+ */
 function ResultCopyButton(
   props: ComponentProps<typeof CopilotChatAssistantMessage.CopyButton>,
 ) {
@@ -27,6 +35,7 @@ function ResultCopyButton(
     <>
       <CopilotChatAssistantMessage.CopyButton
         {...props}
+        className={cn("size-6! [&_svg]:size-3.5!", props.className)}
         onClick={async (event) => {
           const copied: unknown = await props.onClick?.(event);
           if (copied === true && reference)

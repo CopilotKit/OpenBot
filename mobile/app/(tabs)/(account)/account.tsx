@@ -50,14 +50,14 @@ const EVERY_BOT: Part[] = [
   { icon: IconClock, title: "Routines", href: "/routines" },
   { icon: IconBrain, title: "Memory", href: "/memory" },
   { icon: IconBook, title: "Skills", href: "/skills" },
-  { icon: IconPlug, title: "Connections", href: "/connections" },
+  { icon: IconPlug, title: "Connectors", href: "/connections" },
 ];
 
 /**
  * Your account, a tab of its own, and everything a person sets: the web app's settings, as the phone's own
  * Settings draws a list. Who is signed in heads it. Under them, in two groups, what is theirs (General,
  * Notifications, the organization they work in) and what every one of their Bots works with (AI providers,
- * Approvals, Routines, Memory, Skills, Connections), each a row that opens its screen. Sign out and Delete account
+ * Approvals, Routines, Memory, Skills, Connectors), each a row that opens its screen. Sign out and Delete account
  * are the last rows, in red, and which OpenBot this is under them.
  *
  * What only a computer has (the computer itself, the setup checklist, troubleshooting logs) and an admin's

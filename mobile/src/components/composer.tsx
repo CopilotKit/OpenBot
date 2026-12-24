@@ -19,10 +19,12 @@ import {
   IconPlus,
   IconX,
 } from "../icons";
+import type { SkipApprovals } from "../skip-approvals";
 import { cn } from "./cn";
 import { Icon } from "./icon";
 import { IconButton } from "./icon-button";
 import { type ComposerModels, ModelPicker } from "./model-picker";
+import { SkipApprovalsButton } from "./skip-approvals";
 import { Text } from "./text";
 
 export type { ComposerModels } from "./model-picker";
@@ -66,6 +68,7 @@ export function Composer({
   files = [],
   onRemoveFile,
   models,
+  skip,
   onSpeak,
   stop,
   placeholder = "Message",
@@ -80,6 +83,8 @@ export function Composer({
   files?: ComposerFile[];
   onRemoveFile?: (key: string) => void;
   models?: ComposerModels;
+  /** Skip approvals here: drawn only where it may be turned on. */
+  skip?: SkipApprovals;
   onSpeak?: () => void;
   stop?: ComposerStop;
   placeholder?: string;
@@ -199,6 +204,9 @@ export function Composer({
             </MenuView>
           ) : null}
           {models ? <ModelPicker models={models} /> : null}
+          {skip?.available ? (
+            <SkipApprovalsButton skip={skip} disabled={disabled} />
+          ) : null}
         </View>
         <View className="shrink-0 flex-row items-center gap-1">
           {onSpeak ? (

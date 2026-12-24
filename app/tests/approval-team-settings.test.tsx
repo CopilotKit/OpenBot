@@ -173,7 +173,7 @@ test("an administrator adds an organization rule for every Bot", async () => {
     view.getByRole("button", { name: /Add an organization rule/ }),
   );
   await user.type(
-    await view.findByRole("textbox", { name: "Tool or app" }),
+    await view.findByRole("textbox", { name: "Tool or connector" }),
     "mcp/slack/*",
   );
   await user.click(view.getByRole("button", { name: "Save rule" }));

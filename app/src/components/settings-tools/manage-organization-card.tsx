@@ -305,7 +305,7 @@ function OrganizationListCard({
           </ListRows>
         ) : (
           <NothingListed>
-            Keys and tokens for models and apps are kept here.
+            Keys and tokens for models and connectors are kept here.
           </NothingListed>
         )}
       </SettingsReadCard>
@@ -515,7 +515,9 @@ function SetupRowItem({ row }: { row: SetupCheckRow }) {
               className="rounded-md font-medium text-primary underline-offset-2 outline-none hover:underline focus-visible:underline focus-visible:ring-3 focus-visible:ring-ring"
               to={row.fix.path as never}
             >
-              {row.fix.label}
+              {row.fix.path === "/admin/plugins"
+                ? "Admin → Connectors"
+                : row.fix.label}
             </Link>
             .
           </p>

@@ -6,7 +6,7 @@ import { isDeletedUser, personLabel } from "@/lib/people/deleted-user";
 import { type BotAppRequestGroup, statusOf } from "./queries";
 
 /**
- * App requests in words, the same on the Connectors tab, Bot admin's home and the chat cards: who
+ * Connector requests in words, the same on the Connectors tab, Bot Admin's home and the chat cards: who
  * asked ("Omar Haddad and 2 others"), what was decided ("Notion declined, Dev was told") and what a
  * decision did ("Salesforce approved for Deal Desk: on for the organization, changes ask first.").
  */

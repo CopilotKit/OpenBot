@@ -306,6 +306,8 @@ describe("the agent without upgrades set up", () => {
       await management.tick();
       expect(fluxRequests(requests).length).toBeGreaterThan(0);
       expect(fleet.heartbeats.at(-1)?.upgrades).toBe("on");
+      // As the agent without upgrades says it (trial.test.ts).
+      expect(fleet.headers.at(-1)?.["openbot-reports-usage"]).toBe("1");
     },
     HEARTBEAT_TEST_TIMEOUT_MS,
   );

@@ -240,7 +240,7 @@ function AudienceRow({
           <DialogHeader>
             <DialogTitle>Make {server.title} just yours?</DialogTitle>
             <DialogDescription>
-              {`Everyone else in ${organizationName?.trim() || "the organization"} loses it. Their connections to it end, and it's taken from every Bot you don't own. You and your Bots keep it.`}
+              {`Everyone else in ${organizationName?.trim() || "the organization"} loses it. Their accounts are disconnected, and it's taken from every Bot you don't own. You and your Bots keep it.`}
               {admin
                 ? null
                 : " Only an admin can make it available to everyone again."}
@@ -342,7 +342,7 @@ function DeleteRow({
                 : audience === "public"
                   ? `It's taken from ${everyone}, with every Bot's access to its tools.`
                   : "It's taken out of OpenBot, with every Bot's access to its tools."}{" "}
-              To use it again, add it again with Add custom MCP.
+              To use it again, choose Add custom MCP connector.
             </DialogDescription>
           </DialogHeader>
           {remove.error ? (

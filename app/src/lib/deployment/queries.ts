@@ -56,6 +56,11 @@ export type DeploymentCapabilities = {
    */
   openbotUpdates?: boolean;
   /**
+   * Whether this OpenBot runs on a license its admins can read (`lib/licence/queries.ts`): one a
+   * company runs itself. Absent from a server older than it, which reads as false: nothing is asked.
+   */
+  licenceStatus?: boolean;
+  /**
    * Whether this app counts its loads with OpenBot by CopilotKit's usage pixel (Scarf,
    * `lib/usage-pixel`): true only on OpenBot Cloud and the OpenBot that OpenBot Desktop runs, as the
    * server decides. Absent from an older server, and from every OpenBot a company runs itself, which
@@ -103,6 +108,12 @@ export type DeploymentCapabilities = {
    * Proactivity tab offers no Wakes when.
    */
   eventWakeUps?: boolean;
+  /**
+   * Whether something a Bot found opens on a page of its own, where the person's first reply starts
+   * its conversation (workOnCheckInItem's `reply`). Absent from a server older than it, and false
+   * where Work on it makes tasks: an item then opens where it did before.
+   */
+  itemConversations?: boolean;
   /**
    * Whether the audit trail's list and export take `search`, so the Activity page's search box asks
    * the server over the whole trail and Export CSV holds what the table shows. Absent from a server
@@ -763,6 +774,7 @@ export function deploymentCapabilitiesQueryOptions() {
         generativeUi: body.generativeUi === true,
         selfHostBanner: body.selfHostBanner === true,
         openbotUpdates: body.openbotUpdates === true,
+        licenceStatus: body.licenceStatus === true,
         usagePixel: body.usagePixel === true,
         ...notSetUpOf(body.notSetUp),
         localEvaluation: body.localEvaluation === true,
@@ -792,6 +804,7 @@ export function deploymentCapabilitiesQueryOptions() {
         hostTokenApps: body.hostTokenApps === true,
         midTurnMessages: body.midTurnMessages === true,
         eventWakeUps: body.eventWakeUps === true,
+        itemConversations: body.itemConversations === true,
         auditSearch: body.auditSearch === true,
         auditFacets: body.auditFacets === true,
         tokenUsage: body.tokenUsage === true,
@@ -999,6 +1012,15 @@ export function useMidTurnMessages(): boolean {
 export function useEventWakeUps(): boolean {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   return capabilities.data?.eventWakeUps === true;
+}
+
+/**
+ * Whether something a Bot found opens on its own page here: true only once the server has said so,
+ * so an older server is never sent a reply it doesn't take.
+ */
+export function useItemConversations(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.itemConversations === true;
 }
 
 /** {@link offersMemory} for a route guard, which has the query client and no component. */

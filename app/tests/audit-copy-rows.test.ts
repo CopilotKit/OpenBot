@@ -35,6 +35,53 @@ function row(
   } as AuditEvent;
 }
 
+describe("Skip approvals", () => {
+  test("a step it let through says so, beside the row for who turned it on", () => {
+    // As the server writes them.
+    const ran = row(
+      "approval.evaluated",
+      {
+        outcome: {
+          behaviour: "allow",
+          source: "skip_approvals",
+          skippedBy: "conversation",
+          kind: "sending",
+        },
+      },
+      { targetType: "tool" },
+    );
+    expect(decisionText(ran)).toBe("Allowed: approvals were skipped");
+    expect(outcomeOf(ran)).toBe("allowed");
+    const changed = (skipApprovals: boolean | null, layer: string) =>
+      decisionText(
+        row(
+          "approval.settings_changed",
+          { changed: { skipApprovals }, before: {}, layer },
+          { targetType: "approval_settings" },
+        ),
+      );
+    expect(changed(true, "conversation")).toBe(
+      "Turned on Skip approvals for one conversation",
+    );
+    expect(changed(false, "bot")).toBe(
+      "Turned off Skip approvals for this Bot",
+    );
+    expect(changed(null, "conversation")).toBe(
+      "Follows the Bot's Skip approvals again",
+    );
+    // Any other settings change reads as it did.
+    expect(
+      decisionText(
+        row(
+          "approval.settings_changed",
+          { changed: { autoReview: true } },
+          { targetType: "approval_settings" },
+        ),
+      ),
+    ).not.toMatch(/Skip/);
+  });
+});
+
 describe("a memory waiting for the person", () => {
   test("a Bot's remember the person hasn't confirmed reads as waiting, never Allowed", () => {
     const held = row("memory.remembered", {

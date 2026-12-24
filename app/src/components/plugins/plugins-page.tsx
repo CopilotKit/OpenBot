@@ -29,17 +29,18 @@ export function PluginsPage({
   search: string;
   toolbarRef?: Ref<HTMLDivElement>;
 }) {
-  const searchLabel = active === "skills" ? "Search skills" : "Search apps";
-  const addLabel = active === "skills" ? "Add skill" : "Add app";
+  const searchLabel =
+    active === "skills" ? "Search skills" : "Search connectors";
+  const addLabel = active === "skills" ? "Add skill" : "Add connector";
   return (
     <PageShell
       action={<PluginsNavigation active={active} />}
       className="@container"
       stableGutter
-      title="Plugins"
+      title={active === "apps" ? "Connectors" : "Plugins"}
     >
       <div
-        className="sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_6.75rem] items-center gap-2 bg-background py-2"
+        className="sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_8rem] items-center gap-2 bg-background py-2"
         ref={toolbarRef}
       >
         <SearchInput
@@ -72,7 +73,7 @@ export function PluginsPage({
 export function AddCustomMcpItem() {
   return (
     <DropdownMenuItem render={<Link to="/connections/new" />}>
-      Add custom MCP
+      Add custom MCP connector
     </DropdownMenuItem>
   );
 }

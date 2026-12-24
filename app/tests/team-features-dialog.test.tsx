@@ -150,7 +150,7 @@ describe("the team features dialog", () => {
         [
           "Top-to-bottom enterprise governance",
           "A full audit trail, with export",
-          "Controls over models, apps and networks",
+          "Controls over models, connectors and networks",
           "Rules every Bot follows",
           "Policies in plain English, tested on past activity",
         ],

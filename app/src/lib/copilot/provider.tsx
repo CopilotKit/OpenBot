@@ -61,13 +61,15 @@ import { SurfaceLifecycle } from "./surface-lifecycle";
 export function CopilotProvider({ children }: { children: ReactNode }) {
   const { data: capabilities } = useQuery(deploymentCapabilitiesQueryOptions());
   /*
-   * Bot Admin's cards are declared only where the server offers it (`drawn-cards.ts`): everywhere
-   * else a run carries what it always carried. Changes once at most, when the answer comes in.
+   * Bot Admin's cards and the license's are declared only where the server offers them
+   * (`drawn-cards.ts`): everywhere else a run carries what it always carried. Each changes once at
+   * most, when its answer comes in; the license's is in before this is drawn (routes/_authed.tsx).
    */
   const botAdmin = useBotAdmin();
+  const licence = capabilities?.licenceStatus === true;
   const properties = useMemo(
-    () => runProperties(deviceTimeZone(), { botAdmin }),
-    [botAdmin],
+    () => runProperties(deviceTimeZone(), { botAdmin, licence }),
+    [botAdmin, licence],
   );
   /*
    * Every runtime request names the organization this tab is working in. The session works in one
@@ -181,8 +183,8 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
  * What every run this browser starts carries for the server, as its `forwardedProps`: the person's
  * IANA time zone, so a Bot's "today" and "9am" are theirs and not UTC (nothing when the device cannot
  * say, and the server then gives the date in UTC; see `person-time-zone.ts`), and the cards this app
- * draws, so a Bot is never told of a card the person can't see (`drawn-cards.ts`), Bot Admin's only
- * where it is offered.
+ * draws, so a Bot is never told of a card the person can't see (`drawn-cards.ts`), Bot Admin's and
+ * the license's only where they are offered.
  */
 export function runProperties(
   timeZone: string | undefined,

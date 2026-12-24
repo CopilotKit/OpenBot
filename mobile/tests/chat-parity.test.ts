@@ -14,7 +14,8 @@ import {
   approvalChoices,
   decisionLabel,
 } from "../src/approval-words";
-import { withRefusedTurns } from "../src/refused-turns";
+import { asMessages, failedBefore } from "../src/live-run";
+import { unlessRefused, withRefusedTurns } from "../src/refused-turns";
 import { NO_CALLS, stepIssues, stepLines, stepOutcome } from "../src/run-steps";
 
 const message = (
@@ -227,4 +228,16 @@ test("a connector step carries its app's id, so its logo can lead it", async () 
     stepLine({ name: "mcp__composio-gmail__GMAIL_SEND_EMAIL", args: "{}" })
       .server,
   ).toBe("composio-gmail");
+});
+
+test("a failed run the server also keeps as a refused turn is said once, under its message", () => {
+  const live = asMessages(failedBefore([], "r1", "No AI is connected."), []);
+  expect(live).toHaveLength(1);
+  expect(unlessRefused(live, new Map([["m1", "No AI is connected."]]))).toEqual(
+    [],
+  );
+  // An older turn refused for another reason hides nothing.
+  expect(unlessRefused(live, new Map([["m0", "Over its budget."]]))).toEqual(
+    live,
+  );
 });

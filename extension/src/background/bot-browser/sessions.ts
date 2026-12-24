@@ -69,15 +69,16 @@ export function readSessionById(
   return serially(async () => (await readAll())[sessionId]);
 }
 
-/** Changes one session in place; answers it as it is after, or undefined when there is none. */
+/** Changes one session in place; answers it as it is after, or undefined when there is none. A conversation of another
+ * OpenBot under the same id is not it: each OpenBot chooses its own ids. */
 export function changeSession(
-  sessionId: string,
+  { sessionId, openbotUrl }: Pick<BotSession, "sessionId" | "openbotUrl">,
   change: (session: BotSession) => void,
 ): Promise<BotSession | undefined> {
   return serially(async () => {
     const all = await readAll();
     const session = all[sessionId];
-    if (!session) return undefined;
+    if (session?.openbotUrl !== openbotUrl) return undefined;
     change(session);
     await writeSession("botSessions", all);
     return session;

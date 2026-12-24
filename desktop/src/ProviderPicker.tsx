@@ -50,6 +50,8 @@ export type ModelChoice = {
 };
 
 export type SavedConfiguration = {
+  /** The host of a compatible endpoint last set in OpenBot's Settings, which the server keeps. */
+  keptEndpointHost?: string;
   model?:
     | "open-ai-api-key"
     | "anthropic-api-key"
@@ -566,6 +568,20 @@ export function ProviderPicker({
     reuseEndpointKey &&
     held.saved?.modelApiKeys?.compatible === true &&
     baseUrl.trim() === held.OPENAI_BASE_URL?.trim();
+  /*
+   * The endpoint last set in OpenBot's Settings, which only the server holds: its address and key
+   * never reach this window, and Desktop's own earlier one is never offered in its place. Continue
+   * with the address left empty resumes it; an address typed here is a new endpoint.
+   */
+  const keptEndpointHost = held.saved?.keptEndpointHost;
+  const keptEndpoint =
+    login === "endpoint" &&
+    !fixedPreset &&
+    reuseEndpointKey &&
+    Boolean(keptEndpointHost) &&
+    held.saved?.modelApiKeys?.compatible === true &&
+    baseUrl.trim() === "" &&
+    apiKey.trim() === "";
   const containerBaseUrlIsValid =
     containerBaseUrl.trim().length === 0 || isHttpEndpointUrl(containerBaseUrl);
   /*
@@ -595,7 +611,7 @@ export function ProviderPicker({
      * is given.
      */
     (login === "endpoint" &&
-      isHttpEndpointUrl(baseUrl) &&
+      (isHttpEndpointUrl(baseUrl) || keptEndpoint) &&
       containerBaseUrlIsValid &&
       endpointModel.length > 0 &&
       (!fixedPreset || apiKey.trim().length > 0 || savedEndpointKey));
@@ -617,7 +633,8 @@ export function ProviderPicker({
       ...(login === "oauth" ? { saved: true } : {}),
       ...((login === "plan" && !trimmedToken && savedPlan) ||
       (login === "api-key" && !trimmedApiKey && savedApiKey) ||
-      (login === "endpoint" && !trimmedApiKey && savedEndpointKey)
+      (login === "endpoint" && !trimmedApiKey && savedEndpointKey) ||
+      keptEndpoint
         ? { saved: true }
         : {}),
       ...(login !== "oauth" && trimmedBaseUrl
@@ -1066,6 +1083,13 @@ export function ProviderPicker({
 
               {login === "endpoint" && (
                 <>
+                  {keptEndpoint && (
+                    <p className="lede">
+                      Using the endpoint at {keptEndpointHost}, set in OpenBot's
+                      Settings. OpenBot keeps its address and key. To use a
+                      different endpoint, enter its Base URL and key.
+                    </p>
+                  )}
                   {savedEndpointKey && !apiKey && (
                     <p className="lede">
                       A saved API key for this endpoint will be used.{" "}

@@ -181,6 +181,8 @@ export class FakeManagementService {
   readonly bound: boolean[] = [];
   /** Whether each heartbeat said its agent trusts command keys by id (`COMMAND_KEYS_HEADER`). */
   readonly keyed: boolean[] = [];
+  /** The headers of each heartbeat, as they came. This service answers the same without them. */
+  readonly headers: Record<string, string>[] = [];
   /** The certificates renewed (CertificateRenewal), as issued. */
   readonly renewed: string[] = [];
   /** How many days a renewed certificate lasts. */
@@ -408,6 +410,7 @@ export class FakeManagementService {
         return new Response("refused", { status: 400 });
       }
       this.heartbeats.push(parsed.data);
+      this.headers.push(Object.fromEntries(request.headers));
       const held = heldManifestDigest(
         request.headers.get(HELD_MANIFEST_HEADER),
       );

@@ -158,6 +158,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether an event from an app can wake a Bot's check-in (createEventWakeUp and the rest of the Event wake-ups tag). Absent from a server older than it, where a check-in only looks on its schedule and an app offers no event wake-ups.",
       ),
+    itemConversations: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether workOnCheckInItem takes reply, so an app opens something a Bot found on a page of its own and the person's first reply there starts its conversation. Absent from a server older than it, and false where Work on it makes tasks: an app then opens items as it did before.",
+      ),
     auditSearch: zod
       .boolean()
       .optional()
@@ -472,6 +478,12 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         "Whether this OpenBot looks for newer releases of itself and tells its administrators when one is out (getOpenBotUpdate). Only an OpenBot a company runs itself does: never OpenBot Cloud, which is kept up to date for its people, nor the OpenBot that OpenBot Desktop runs, which updates with the app. False where whoever runs it turned the check off (OPENBOT_UPDATE_CHECK=off), as an installation with no way out to the internet does. Absent from a server older than it: a client then asks nothing and shows nothing.",
+      ),
+    licenceStatus: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether this OpenBot runs on a licence of its company's own, a trial or a paid one, whose kind and end its administrators can read (getLicence). False on OpenBot Cloud, on the personal edition, on a project key and on an evaluation licence. Absent from a server older than it: a client then asks nothing and shows nothing.",
       ),
     usagePixel: zod
       .boolean()

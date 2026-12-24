@@ -107,8 +107,8 @@ describe("every family has a window in the table", () => {
   test("an entry not verified is read as unknown", () => {
     const unverified = MODEL_WINDOWS.find((entry) => entry.verified === false);
     expect(unverified).toBeDefined();
-    expect(tableWindow("google/gemini-3.6-flash")).toBeUndefined();
-    expect(windowEntry("google/gemini-3.6-flash")?.verified).toBe(false);
+    expect(tableWindow("google/gemini-3.7-flash")).toBeUndefined();
+    expect(windowEntry("google/gemini-3.7-flash")?.verified).toBe(false);
   });
 });
 
@@ -126,6 +126,10 @@ function sampleFor(pattern: string): string {
     "gpt-6.1-sol",
     "gpt-5.2",
     "gpt-4.1",
+    "gpt-4o",
+    "gpt-4-turbo",
+    "gpt-4",
+    "gpt-3.5-turbo",
     "o4-mini",
     "codex-mini-latest",
     "claude-haiku-4-5",
@@ -134,6 +138,7 @@ function sampleFor(pattern: string): string {
     "gemini-4-neon",
     "gemini-3.8-flash",
     "gemini-3.6-flash",
+    "gemini-3.7-flash",
     "grok-4.7",
     "grok-4.3",
   ];

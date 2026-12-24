@@ -6,6 +6,7 @@ import { ManagementClient } from "./client";
 import { loadAgent } from "./config";
 import { enrolledAgent, KubeSecretStore, newInstallCheck } from "./enroll";
 import { Kube } from "./kube";
+import { UsageReporter } from "./usage";
 
 const log = (message: string, fields?: Record<string, unknown>) =>
   console.log(
@@ -46,6 +47,9 @@ management.renewal = new CertificateRenewal(
     : null,
   log,
 );
+// Where no metrics collector runs beside this agent, it reports for a trial licence itself.
+if (agent.usage)
+  management.usage = new UsageReporter(agent.config, agent.usage, client, log);
 // The service refusing this agent's heartbeats can mean its install was retired (an admin's
 // Disconnect revokes the certificate) and the cluster connected again as a new install. Then
 // OpenBot holds that install's token: the agent keeps it and starts again to enroll for it,

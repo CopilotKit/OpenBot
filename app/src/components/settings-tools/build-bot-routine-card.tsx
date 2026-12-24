@@ -181,7 +181,8 @@ function EventCatalogue({
   if (catalogue.apps.length === 0)
     return (
       <p className="text-sm" data-events-note="" role="status">
-        {catalogue.note ?? "None of this Bot's apps can start a routine yet."}
+        {catalogue.note ??
+          "None of this Bot's connectors can start a routine yet."}
       </p>
     );
   return (
@@ -324,9 +325,9 @@ function titleOf(
     case "test_result":
       return "Test result";
     case "events":
-      return "Apps that can start a routine";
+      return "Connectors that can start a routine";
     case "from_event":
-      if (!done) return "Draft a trigger from an app event";
+      if (!done) return "Draft a trigger from a connector event";
       return drafted ? "Drafted a trigger" : "Nothing drafted";
     default:
       return "Routine";
