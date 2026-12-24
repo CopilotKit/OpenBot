@@ -2576,25 +2576,35 @@ mod tests {
 
     /// A row in any table no move carries keeps the earlier OpenBot, and the window names it in one
     /// sentence; a carried table, a table with no rows, or one only system history fills keeps
-    /// nothing. The list names every table of the earlier OpenBot's database.
+    /// nothing. The list names every table of the earlier OpenBot's database. Learning moves now
+    /// (learned skills, what the person changed in them, the skills they opened to every Bot), and
+    /// no table on the list keeps it: only a table the list doesn't name does.
     #[test]
     fn what_cant_move_yet_is_named_in_one_sentence() {
+        // Learning and shared artifacts move: nothing is kept for them.
         assert_eq!(
-            stays_sentence("bot_learned_changes=1\napproval_rules=0\nagents=2\n").as_deref(),
-            Some(
-                "Some things can't move yet: Learning. Your earlier OpenBot stays on this \
-                 computer so nothing is lost."
-            )
+            stays_sentence("bot_learned_changes=1\napproval_rules=0\nagents=2\n"),
+            None
         );
         assert_eq!(
             stays_sentence(
                 "artifact_comments=2\nartifact_grants=1\nlearning_open_skills=1\n\
                  sandboxed_components=1\nidentity_links=1\nsaved_logins=3\n"
-            )
-            .as_deref(),
+            ),
+            None
+        );
+        // Nothing on the list keeps the earlier OpenBot: a row in every table it names.
+        let every_table: String = scv1_tables::tables()
+            .keys()
+            .map(|table| format!("{table}=1\n"))
+            .collect();
+        assert_eq!(stays_sentence(&every_table), None);
+        // A table the list doesn't name, with a row in it, is what can't move yet.
+        assert_eq!(
+            stays_sentence("agents=2\na_table_this_version_does_not_know=1\n").as_deref(),
             Some(
-                "Some things can't move yet: who you shared artifacts with, Learning. Your \
-                 earlier OpenBot stays on this computer so nothing is lost."
+                "Some things can't move yet: other things it holds that this version can't move \
+                 yet. Your earlier OpenBot stays on this computer so nothing is lost."
             )
         );
         // Carried, or system history: nothing is kept for them.
