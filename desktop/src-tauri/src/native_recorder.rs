@@ -325,6 +325,46 @@ async fn serve_guest(listener: tokio::net::UnixListener, endpoint: RecorderEndpo
     }
 }
 
+/**
+The recording's socket, for the Recorder in the person's own browser on this machine: the one
+address its capture pass names (`GUEST_SOCKET_PATH` on `GUEST_HOST`), and nothing else. Each request
+is the guest's (`handle_guest`): only from the Recorder extension's origin, only the upgrade with the
+pass in its query, with no `Authorization` and no install token, and nothing of the person's cookies
+goes on. The server checks the pass, as it does for the guest's.
+*/
+async fn serve_host_socket(listener: tokio::net::TcpListener, endpoint: RecorderEndpoint) {
+    let slots = Arc::new(Semaphore::new(32));
+    while let Ok((stream, _)) = listener.accept().await {
+        let Some(bff) = endpoint.bff.lock().unwrap().upgrade() else {
+            continue;
+        };
+        let Ok(slot) = slots.clone().try_acquire_owned() else {
+            continue;
+        };
+        tokio::spawn(async move {
+            let _ = hyper::server::conn::http1::Builder::new()
+                .timer(TokioTimer::new())
+                .header_read_timeout(HANDSHAKE)
+                .serve_connection(
+                    TokioIo::new(stream),
+                    hyper::service::service_fn(move |request: Request<Incoming>| {
+                        let bff = bff.clone();
+                        async move {
+                            Ok::<_, Infallible>(if request.uri().path() == GUEST_SOCKET_PATH {
+                                handle_guest(request, bff).await
+                            } else {
+                                empty_guest(StatusCode::FORBIDDEN)
+                            })
+                        }
+                    }),
+                )
+                .with_upgrades()
+                .await;
+            drop(slot);
+        });
+    }
+}
+
 async fn serve_guest_connection(
     stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
     bff: Arc<Mutex<OwnedChild>>,
@@ -520,6 +560,23 @@ impl RecorderRelay {
             tokio::net::TcpListener::from_std(listener)?
         };
         runtime.spawn(serve(listener, endpoint.clone(), api));
+        // The Recorder in the person's own browser streams its recording to the socket its capture
+        // pass names, which is the guest's address (`OPENBOT_NATIVE_RECORDER_ORIGIN`): on this machine
+        // too, that one socket is here (`serve_host_socket`).
+        // Without it the person's own Recorder cannot stream, but nothing else stops: Start goes on.
+        let host = TcpListener::bind((Ipv4Addr::LOCALHOST, GUEST_PORT)).and_then(|host| {
+            host.set_nonblocking(true)?;
+            let _runtime = runtime.enter();
+            tokio::net::TcpListener::from_std(host)
+        });
+        match host {
+            Ok(host) => {
+                runtime.spawn(serve_host_socket(host, endpoint.clone()));
+            }
+            Err(error) => eprintln!(
+                "[recorder] 127.0.0.1:{GUEST_PORT} is not available ({error}); the Recorder in the person's own browser cannot stream a recording"
+            ),
+        }
         Ok(Self {
             endpoint,
             runtime: Some(runtime),
@@ -918,8 +975,8 @@ mod guest_relay_tests {
         (status, seen)
     }
 
-    #[test]
-    fn a_guest_reaches_only_the_recorders_own_operations_with_its_own_bearer() {
+    /// The fixture server, launched as the owned child in a private folder of its own.
+    fn launch_server() -> (std::path::PathBuf, Arc<Mutex<OwnedChild>>) {
         // `lsof` on a busy Mac takes seconds; the ownership check waits for it.
         openbot_desktop_lib::native_vnext_process::set_test_patience(120);
         let root =
@@ -952,7 +1009,12 @@ mod guest_relay_tests {
             log: None,
         })
         .unwrap();
-        let bff = Arc::new(Mutex::new(child));
+        (root, Arc::new(Mutex::new(child)))
+    }
+
+    #[test]
+    fn a_guest_reaches_only_the_recorders_own_operations_with_its_own_bearer() {
+        let (root, bff) = launch_server();
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let listener = runtime
             .block_on(tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)))
@@ -1092,6 +1154,140 @@ mod guest_relay_tests {
         let reached = Some("authorization=Bearer obr_fixture;cookie=none;install=none".to_owned());
         assert_eq!(me, (200, reached.clone()));
         assert_eq!(capture, (200, reached));
+        for (what, answer) in &refused {
+            assert_eq!(*answer, (403, None), "{what}");
+        }
+    }
+
+    /**
+    FOUND IN THE PARITY AUDIT (row 3, the socket). The capture pass a native OpenBot hands the Recorder
+    names the guest's address for the recording's socket (`ws://127.0.0.1:17648/api/intelligence/
+    client`, OPENBOT_NATIVE_RECORDER_ORIGIN). In the person's own browser on this machine nothing
+    listened there, so the Recorder could connect and never stream a recording.
+
+    Now the Recorder's relay holds that address on this machine's loopback too, for that one socket:
+    only the upgrade, from the Recorder extension's origin, with the pass in its query, and no
+    Authorization, install token or cookie passed on. Everything else there is refused.
+    */
+    #[test]
+    fn the_persons_own_recorder_streams_to_the_socket_its_pass_names_and_nothing_else_is_there() {
+        let (root, bff) = launch_server();
+        let relay = RecorderRelay::start(bff.clone()).unwrap();
+        relay.endpoint().attach(&bff).unwrap();
+        let host = SocketAddr::from((Ipv4Addr::LOCALHOST, GUEST_PORT));
+        let extension = openbot_desktop_lib::recorder_install::extension_origin();
+        let extension = extension.trim_end_matches('/');
+        let socket = format!("{GUEST_SOCKET_PATH}?join_token=pass-1&vsn=2.0.0");
+        let upgrade = [
+            ("Host", GUEST_HOST),
+            ("Origin", extension),
+            ("Connection", "Upgrade"),
+            ("Upgrade", "websocket"),
+            ("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ=="),
+            ("Sec-WebSocket-Version", "13"),
+        ];
+        let with = |extra: &[(&'static str, &'static str)]| {
+            let mut headers: Vec<(&str, &str)> = upgrade.to_vec();
+            headers.extend_from_slice(extra);
+            headers
+        };
+        let ask = |method: &str, path: &str, headers: &[(&str, &str)]| {
+            match std::net::TcpStream::connect(host) {
+                Ok(_) => through_relay(host, method, path, headers),
+                Err(_) => (0, Some("nothing listens".to_owned())),
+            }
+        };
+        let streamed = ask(
+            "GET",
+            &socket,
+            &with(&[("Cookie", "openbot_desktop_session=s")]),
+        );
+        let refused = [
+            (
+                "another origin",
+                ask(
+                    "GET",
+                    &socket,
+                    &[
+                        ("Host", GUEST_HOST),
+                        ("Origin", "https://evil.example"),
+                        ("Connection", "Upgrade"),
+                        ("Upgrade", "websocket"),
+                    ],
+                ),
+            ),
+            (
+                "no origin",
+                ask(
+                    "GET",
+                    &socket,
+                    &[
+                        ("Host", GUEST_HOST),
+                        ("Connection", "Upgrade"),
+                        ("Upgrade", "websocket"),
+                    ],
+                ),
+            ),
+            ("no pass", ask("GET", GUEST_SOCKET_PATH, &upgrade)),
+            (
+                "not an upgrade",
+                ask(
+                    "GET",
+                    &socket,
+                    &[("Host", GUEST_HOST), ("Origin", extension)],
+                ),
+            ),
+            (
+                "a bearer",
+                ask(
+                    "GET",
+                    &socket,
+                    &with(&[("Authorization", "Bearer obr_fixture")]),
+                ),
+            ),
+            (
+                "the install's token",
+                ask(
+                    "GET",
+                    &socket,
+                    &with(&[("x-openbot-install-token", "fixture-install-token")]),
+                ),
+            ),
+            (
+                "the Recorder's other operations",
+                ask(
+                    "GET",
+                    SELF_STATUS,
+                    &[
+                        ("Host", GUEST_HOST),
+                        ("Origin", extension),
+                        ("Authorization", "Bearer obr_fixture"),
+                    ],
+                ),
+            ),
+            ("a page", ask("GET", "/", &[("Host", GUEST_HOST)])),
+            (
+                "a preflight",
+                ask(
+                    "OPTIONS",
+                    &socket,
+                    &[("Host", GUEST_HOST), ("Origin", extension)],
+                ),
+            ),
+        ];
+        println!("this machine's recording socket: streamed {streamed:?}; refused {refused:?}");
+        drop(relay);
+        bff.lock().unwrap().stop().unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+        // The fixture answers the upgrade with 200 and what it saw: the pass reached the server, with
+        // nothing of the person's.
+        assert_eq!(
+            streamed,
+            (
+                200,
+                Some("authorization=none;cookie=none;install=none".to_owned())
+            )
+        );
         for (what, answer) in &refused {
             assert_eq!(*answer, (403, None), "{what}");
         }
