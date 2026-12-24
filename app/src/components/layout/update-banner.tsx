@@ -1,6 +1,12 @@
-import { updateOffered } from "@openbot/shared/desktop-updates";
-import { IconX } from "@tabler/icons-react";
+import {
+  saysInstallFailure,
+  updateOffered,
+  updateUnderWay,
+} from "@openbot/shared/desktop-updates";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { IconX } from "@/components/icons";
+import { DesktopDownloadBanner } from "@/components/layout/desktop-download-banner";
+import { NewVersionBanner } from "@/components/layout/new-version-banner";
 import { Button } from "@/components/ui/button";
 import {
   dismissAppUpdateMutationOptions,
@@ -18,8 +24,13 @@ import { queryClient } from "@/query-client";
  * keeps running, then ready to install in a few minutes. Update and restart works at any point.
  *
  * Only inside OpenBot Desktop. The desktop app reads its update feed and this asks the app, so a
- * browser on a self-hosted OpenBot draws nothing and asks nothing. Closing it lasts until a newer
- * version comes out, through reloads and restarts, because the app keeps it.
+ * browser on a self-hosted OpenBot never asks for it. Closing it lasts until a newer version comes
+ * out, through reloads and restarts, because the app keeps it.
+ *
+ * Without a Desktop update to offer, in a browser too, it is the page's own new-version bar
+ * (`NewVersionBanner`), so one bar at a time says what to update; or, on a test build of Desktop
+ * that can't update itself and is behind this OpenBot, a bar with Download
+ * (`DesktopDownloadBanner`).
  *
  * The same bar as the self-host one, so it reads as OpenBot's own, and packed from the left for the
  * same reason: CopilotKit's dev inspector floats over the top-right corner on localhost.
@@ -30,11 +41,23 @@ export function UpdateBanner() {
   const install = useMutation(installAppUpdateMutationOptions(queryClient));
 
   const version = offer.data?.version;
-  if (!version) return null;
+  // No Desktop update to offer: on a test build that can't update itself and is behind this
+  // OpenBot, Download; otherwise the page's own bar, when the OpenBot serves a newer one. Never two
+  // at once, since Update and restart loads the page again too.
+  if (!version) {
+    if (offer.isLoading) return null;
+    return offer.data ? (
+      <DesktopDownloadBanner offer={offer.data} />
+    ) : (
+      <NewVersionBanner />
+    );
+  }
   const progress = offer.data?.installing ?? null;
-  const busy = install.isPending || progress !== null;
+  const movesFirst = offer.data?.movesFirst;
+  const busy = updateUnderWay(install.isPending, progress, movesFirst);
 
-  const said = updateOffered(version, offer.data?.ready);
+  // Named for the app it updates: the page above can be an OpenBot elsewhere, on its own release.
+  const said = updateOffered(version, offer.data?.ready, "OpenBot Desktop");
 
   return (
     <aside
@@ -75,7 +98,7 @@ export function UpdateBanner() {
           </span>
         )}
       </div>
-      {install.error && !busy ? (
+      {install.error && !busy && saysInstallFailure(movesFirst) ? (
         <p className="text-destructive" role="alert">
           Couldn't install the update: {reason(install.error)}
         </p>

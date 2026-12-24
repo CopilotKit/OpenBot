@@ -25,6 +25,13 @@ export type Problem = {
   /** Only a Windows restart fixes this: the window offers one instead of Try again. */
   restart_windows?: boolean | null;
   /**
+   * The selected installation's database keeps crashing, so its update didn't move: the card
+   * offers Repair (`repair_database`), which backs the data up and rebuilds the database from it.
+   */
+  repair_database?: boolean | null;
+  /** With `repair_database`: the crashes point at the container engine running out of memory. */
+  out_of_memory?: boolean | null;
+  /**
    * Which thing went wrong while connecting to an OpenBot that runs elsewhere. The window reads it
    * only to choose what to offer next (`ConnectToOpenBot`); the sentence is still `said`.
    */
@@ -53,7 +60,7 @@ export function asProblem(thrown: unknown): Problem {
   return { said: String(thrown) };
 }
 
-function SetupHelp() {
+export function SetupHelp() {
   // Whitelabel builds can choose their own support page. Never prefill it with error data.
   const url =
     import.meta.env.VITE_OPENBOT_SUPPORT_URL?.trim() ||
@@ -74,16 +81,19 @@ export function failureText(problem: Problem): string {
  * Put text on the clipboard that is still being gathered. WebKit, the Mac's window, refuses a
  * clipboard write that comes after an await, because the click that allowed it is over. A
  * `ClipboardItem` handed a promise is written within the click and filled when the text arrives.
+ *
+ * Logs that couldn't be gathered are the copy's failure, said by its caller: never a rejection left
+ * with nothing to catch it, as when the clipboard refused before it read them.
  */
 async function copyWhenReady(text: Promise<string>): Promise<void> {
   if (typeof ClipboardItem !== "undefined" && navigator.clipboard.write) {
+    const blob = text.then((said) => new Blob([said], { type: "text/plain" }));
+    // Said by `await text` below, or by the write that read it.
+    blob.catch(() => {});
     await navigator.clipboard.write([
-      new ClipboardItem({
-        "text/plain": text.then(
-          (said) => new Blob([said], { type: "text/plain" }),
-        ),
-      }),
+      new ClipboardItem({ "text/plain": blob }),
     ]);
+    await text;
     return;
   }
   await navigator.clipboard.writeText(await text);
@@ -177,6 +187,88 @@ export function TroubleshootingLogs({
   );
 }
 
+/** What Repair does, said on the card before the person chooses it. */
+export const REPAIR_SAID =
+  "Repair backs up your data to a file on this computer, rebuilds OpenBot's database from that backup, and starts OpenBot again. Your backup file stays in your OpenBot folder, and nothing is deleted.";
+
+/**
+ * A database that keeps crashing, on a screen of its own: the heading says so, one line under it
+ * says what Repair does, and Repair is the one action. Memory, when the crashes point at it, is
+ * read from the problem's marker (`out_of_memory`), never from its sentence.
+ */
+export const DATABASE_CRASHING_HEADING = "OpenBot's database keeps crashing";
+export function databaseCrashingSaid(problem: Problem): string {
+  const repair =
+    "Repair backs up your data to a file, rebuilds the database from it, and keeps the backup.";
+  return problem.out_of_memory
+    ? // The setup screens' words for Docker or Podman (`tests/plain-setup-words.test.ts`).
+      `The software OpenBot runs on doesn't have enough memory. ${repair}`
+    : repair;
+}
+
+/**
+ * Repair, for a database that keeps crashing (`repair_database` on the problem): the native side
+ * stops OpenBot, backs the data up into a file of its own, rebuilds the database from it and
+ * checks it again. Once repaired, `onRepaired` starts OpenBot again (the card's Retry, which
+ * runs the update that was held back); without one, the card says to start it. `explained`:
+ * whether it says what Repair does itself. A screen that says so under its heading passes false.
+ */
+export function RepairDatabase({
+  onRepaired,
+  explained = true,
+}: {
+  onRepaired?: () => void;
+  explained?: boolean;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [outcome, setOutcome] = useState<{
+    text: string;
+    failed: boolean;
+  } | null>(null);
+  const repaired = outcome !== null && !outcome.failed;
+  return (
+    <div className="repair-database">
+      {!repaired && explained && <p>{REPAIR_SAID}</p>}
+      {!repaired && (
+        <div className="row">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              setOutcome(null);
+              setBusy(true);
+              try {
+                const said = await invoke<string>("repair_database");
+                setOutcome({
+                  text: onRepaired
+                    ? said
+                    : `${said} Choose Retry to start OpenBot again.`,
+                  failed: false,
+                });
+                onRepaired?.();
+              } catch (thrown) {
+                setOutcome({ text: asProblem(thrown).said, failed: true });
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {busy ? "Repairing…" : "Repair database"}
+          </button>
+        </div>
+      )}
+      {outcome && (
+        <p
+          className={outcome.failed ? "caution failed" : "caution"}
+          role={outcome.failed ? "alert" : "status"}
+        >
+          {outcome.text}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /**
  * `onRetry`, where the screen has no other way to run what failed again: Try again, in the card.
  * The install behind the account step had none, and its failure sat there with nothing to press.
@@ -200,9 +292,14 @@ export function Failure({
       <h2>That didn’t finish</h2>
       <p>{problemSaid(problem)}</p>
       {problem.cause && <p className="caution">{problem.cause}</p>}
+      {problem.repair_database && <RepairDatabase onRepaired={onRetry} />}
       {onRetry && (
         <div className="row">
-          <button type="button" onClick={onRetry}>
+          <button
+            type="button"
+            className={problem.repair_database ? "quiet" : undefined}
+            onClick={onRetry}
+          >
             {retryLabel}
           </button>
         </div>

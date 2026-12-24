@@ -1,0 +1,65 @@
+name: Date bomb issue
+description: >-
+  Reads the results the Date bomb's legs left (scripts/date-bomb.ts) and keeps the one `date-bomb`
+  issue in the repository the workflow runs in: opened or updated on a red night with each failing
+  test and the offset it failed at, told on a green night, and closed after a run of green nights.
+  Nobody is assigned, and nothing is posted anywhere else. Never fails: a rate limit or an API error
+  is a warning. The job needs `issues: write`.
+
+# Kept once, here, for every repository that runs the Date bomb (.github/shared-ci.json), and
+# brings its script, as the flaky-test watch does.
+
+inputs:
+  results:
+    description: The folder the legs' result files were downloaded into.
+    required: true
+  expect:
+    description: How many legs ran; a leg that left no result keeps the night red.
+    required: true
+  dry-run:
+    description: Say what would change, and change nothing.
+    required: false
+    default: "false"
+  token:
+    description: The token that writes the issue.
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    # Bun, as .github/actions/setup-bun puts it on every job: the pinned zip from the Actions cache,
+    # downloaded only on a miss (setup-bun/bun.sh, through cached-tool's tool.sh). Spelled out here,
+    # since an action another repository runs can't use this repository's actions by path.
+    - id: bun-cache
+      shell: bash
+      env:
+        BUN_SH: ${{ github.action_path }}/../setup-bun/bun.sh
+      run: bash "$BUN_SH" where
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.bun-cache.outputs.cache_dir }}
+        key: ${{ steps.bun-cache.outputs.key }}
+    - id: bun
+      shell: bash
+      env:
+        BUN_SH: ${{ github.action_path }}/../setup-bun/bun.sh
+      run: bash "$BUN_SH" install
+    - if: steps.bun.outputs.downloaded == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.bun-cache.outputs.cache_dir }}
+        key: ${{ steps.bun-cache.outputs.key }}
+    - name: Date bomb issue
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        RESULTS: ${{ inputs.results }}
+        EXPECT: ${{ inputs.expect }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        SCRIPT: ${{ github.action_path }}/../../../scripts/date-bomb.ts
+      run: |
+        set -uo pipefail
+        args=(file --results "$RESULTS" --expect "$EXPECT")
+        if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
+        bun "$SCRIPT" "${args[@]}"

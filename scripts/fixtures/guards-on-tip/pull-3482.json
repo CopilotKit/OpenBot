@@ -1,0 +1,12 @@
+{
+  "pull": 3482,
+  "files": [
+    ".github/workflows/main-red-revert.yml",
+    ".github/zizmor.yml",
+    "scripts/fixtures/main-red-revert/compare.json",
+    "scripts/fixtures/main-red-revert/jobs.json",
+    "scripts/fixtures/main-red-revert/runs.json",
+    "scripts/main-red-revert.test.ts",
+    "scripts/main-red-revert.ts"
+  ]
+}

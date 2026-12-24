@@ -44,6 +44,15 @@ pub struct Problem {
     /// Only a Windows restart fixes this, so the window offers one instead of Try again.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub restart_windows: bool,
+    /// The selected installation's database keeps crashing (`upgrade::Ran::Unhealthy`): the window
+    /// offers Repair (the `repair_database` command), which backs the data up and rebuilds from it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub repair_database: bool,
+    /// With `repair_database`: what crashes it points at memory (`database_health::Cause::memory`),
+    /// so the window says the container engine is running out of memory beside Repair. Read by the
+    /// window as a marker, never from the sentence.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub out_of_memory: bool,
     /// Which failure this is, for the commands that connect to an OpenBot that runs elsewhere, so
     /// the window can choose what to offer next. See `connected::Kind`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -52,6 +61,11 @@ pub struct Problem {
     /// `shortfall` and `cause`, and a problem stays small.
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     pub room: Option<Box<Room>>,
+    /// Nothing was tried: OpenBot turned the ask down before doing anything, because something
+    /// else holds what it needs (a Start already under way, an update, a Stop). Said to the person
+    /// like any problem, and never counted as a setup failure (`refusal`).
+    #[serde(skip)]
+    pub refused: bool,
 }
 
 /// Room on this computer, beside a failure.
@@ -87,8 +101,25 @@ impl Problem {
             database_reset: None,
             leftover: None,
             restart_windows: false,
+            repair_database: false,
+            out_of_memory: false,
             kind: None,
             room: None,
+            refused: false,
+        }
+    }
+
+    /**
+    An ask turned down before anything was tried, because something else holds what it needs: a
+    Start under way, an update, a Stop. Said as `plain` is, and marked so the usage data never counts
+    it as a setup failure. The mark, not the sentence: telling them apart by the words missed every
+    refusal whose words were not on a list, and on Windows one refusal pressed again and again sent
+    twenty-odd setup failures in two minutes for one failed Start.
+    */
+    pub fn refusal(said: impl Into<String>) -> Self {
+        Self {
+            refused: true,
+            ..Self::plain(said)
         }
     }
 
@@ -102,8 +133,11 @@ impl Problem {
             database_reset: None,
             leftover: None,
             restart_windows: false,
+            repair_database: false,
+            out_of_memory: false,
             kind: None,
             room: None,
+            refused: false,
         }
     }
 
@@ -153,28 +187,7 @@ impl Problem {
     }
 }
 
-/**
-Whether engine output says the disk ran out. Not only "no space left on device": once the drive under
-a Docker or Podman machine's disk fills, the machine's own file system stops writing ("EXT4-fs error
-... Detected aborted journal"), and every write and read of the engine's store after it fails as an
-input/output error. A Mac updating to 1.1.0 with 7.5 GB free showed only those:
-`write /var/lib/desktop-containerd/daemon/io.containerd.metadata.v1.bolt/meta.db: input/output error`,
-and the same for an image's blob under `io.containerd.content.v1.content/blobs`.
-*/
-fn disk_ran_out(lower: &str) -> bool {
-    let engine_store = [
-        "containerd",
-        "/var/lib/docker/",
-        "/var/lib/containers/storage",
-    ]
-    .iter()
-    .any(|store| lower.contains(store));
-    lower.contains("no space left")
-        || lower.contains("not enough space on the disk")
-        || lower.contains("ext4-fs error")
-        || lower.contains("aborted journal")
-        || (engine_store && lower.contains("input/output error"))
-}
+use crate::setup_cause::{disk_ran_out, SetupCause};
 
 /**
 The plain line a failure gets above its raw output when that output shows the disk ran out
@@ -229,76 +242,12 @@ Pure and tested, because these are the failures a first run hits and the sentenc
 the person reads. Anything unrecognised keeps a general sentence rather than a guess: being vague is
 fixable, and being confidently wrong about somebody's machine is not.
 */
+///
+/// The cause comes from `setup_cause`, the one list of causes, which also names it in the usage
+/// data: the sentence and the usage data can't say two different things.
 pub fn said_about(output: &str) -> String {
-    let lower = output.to_lowercase();
-
-    // The one this was written for. A pull that is refused reads as a permissions problem, and is
-    // almost always an image this release did not publish.
-    if lower.contains("pull access denied")
-        || lower.contains("repository does not exist")
-        || lower.contains("manifest unknown")
-        || lower.contains("not found: manifest")
-    {
-        return "OpenBot could not download one of the parts it needs. That version may not have \
-                been published yet. Check for an OpenBot update, and try again."
-            .into();
-    }
-    if lower.contains("port is already allocated") || lower.contains("address already in use") {
-        return "Something else on this computer is using a port OpenBot needs. Close it, or \
-                restart the computer, and try again."
-            .into();
-    }
-    if disk_ran_out(&lower) {
-        return "This computer has run out of disk space, so OpenBot could not finish. Free some \
-                space and try again."
-            .into();
-    }
-    // A registry that did not answer, while the engine did: the engine is what reports it, so the
-    // "connection refused" in it is the registry's, not the engine's. Podman's Docker API answers a
-    // pull that never started with only the root cause, so a refused registry reads, in full,
-    // "Error response from daemon: connection refused". A response is the engine answering.
-    if lower.contains("failed to resolve reference")
-        || lower.contains("failed to do request")
-        || lower.contains("error pulling")
-        || lower.contains("pinging container registry")
-        || (lower.contains("error response from daemon")
-            && [
-                "dial tcp",
-                "connection refused",
-                "no such host",
-                "i/o timeout",
-                "network is unreachable",
-                "no route to host",
-                "connection reset",
-            ]
-            .iter()
-            .any(|cause| lower.contains(cause)))
-    {
-        return "OpenBot couldn't download the software it needs. Check your internet connection, \
-                proxy or firewall, and try again."
-            .into();
-    }
-    if lower.contains("cannot connect")
-        || lower.contains("is the docker daemon running")
-        || lower.contains("connection refused")
-    {
-        return "OpenBot can't reach the software it runs on. If you use Docker Desktop, open it and \
-                wait for it to start. Then try again."
-            .into();
-    }
-    if lower.contains("timeout") || lower.contains("timed out") {
-        return "That took too long and stopped. It is usually a slow or interrupted connection, \
-                so trying again often works."
-            .into();
-    }
-    if lower.contains("unauthorized") || lower.contains("permission denied") {
-        return "OpenBot was refused permission for something it needed. The details below say \
-                what, and are worth sending to whoever set this up."
-            .into();
-    }
-
-    "Something went wrong while setting OpenBot up. The details below are worth sending to \
-     whoever set this up."
+    SetupCause::of(output)
+        .map_or(crate::setup_cause::SOMETHING_FAILED, SetupCause::said)
         .into()
 }
 

@@ -144,6 +144,48 @@ test("a page that leaves room around centred buttons has no issues", () => {
   ).toEqual([]);
 });
 
+/*
+ * The app's sidebar in OpenBot Desktop on a Mac: the 80px strip 8px in, the buttons over its
+ * middle and the orb's, and the panel's inset card 8px past it, from 8px down. On 1.2.21 the strip
+ * was 56px and the card started 72px in, under the zoom button.
+ */
+test("a rail that holds the buttons over its middle, beside an inset card, has no issues", () => {
+  const buttons = macButtonsBox();
+  const strip = { ...STRIP, box: { x: 8, y: 8, width: 80, height: 784 } };
+  const orb = { ...ORB, box: { x: 34, y: 55, width: 28, height: 28 } };
+  const card = { ...PANEL, box: { x: 96, y: 8, width: 1038, height: 784 } };
+  expect(
+    spacingIssues(buttons, [BACKGROUND, strip, orb, card], VIEWPORT),
+  ).toEqual([]);
+  // 1.2.21: the 56px strip, the card 72px in, 1px under the zoom button: a column of 64px for
+  // 68px, 7px off the buttons' middle, and the card's corner beside them.
+  const narrow = { ...strip, box: { ...strip.box, width: 56 } };
+  const under = { ...card, box: { ...card.box, x: 72 } };
+  const old = { ...orb, box: { ...orb.box, x: 22 } };
+  expect(
+    spacingIssues(buttons, [BACKGROUND, narrow, old, under], VIEWPORT).map(
+      (i) => i.rule,
+    ),
+  ).toEqual(["clearance", "fit", "column", "row"]);
+});
+
+test("a card's corner closer to the buttons than the window's edge is sits beside them", () => {
+  const buttons = macButtonsBox();
+  const card = { ...PANEL, box: { x: 85, y: 8, width: 1049, height: 784 } };
+  expect(rowIssues(buttons, [card]).map((i) => i.label)).toEqual([PANEL.label]);
+  const clear = { ...card, box: { ...card.box, x: 96 } };
+  expect(rowIssues(buttons, [clear])).toEqual([]);
+  // A round button beside them, its middle on their row, is in line with them.
+  const disc = {
+    ...card,
+    label: 'button "Back to Home"',
+    box: { x: 88, y: 12.5, width: 40, height: 40 },
+  };
+  expect(rowIssues(buttons, [disc])).toEqual([]);
+  const low = { ...disc, box: { ...disc.box, y: 6.5 } };
+  expect(rowIssues(buttons, [low]).map((i) => i.label)).toEqual([disc.label]);
+});
+
 test("content under the buttons is under them; content that holds them is not", () => {
   const buttons = macButtonsBox();
   const title = {

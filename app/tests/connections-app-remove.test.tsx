@@ -169,7 +169,24 @@ describe("an app's page under Connections, in the team edition", () => {
         expect(view.getByText("Your account")).toBeTruthy();
         const toggle = within(row).getByRole("switch");
         expect(toggle.getAttribute("aria-checked")).toBe("true");
+        /*
+         * Off asks first, and nothing is removed until it's confirmed: off ends everyone's
+         * connection and every Bot's tools, and switching it back on doesn't bring them back.
+         */
         await user.click(toggle);
+        const asked = await view.findByRole("dialog");
+        expect(writes).toEqual([]);
+        await user.click(within(asked).getByRole("button", { name: "Cancel" }));
+        await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+        expect(writes).toEqual([]);
+        expect(toggle.getAttribute("aria-checked")).toBe("true");
+
+        await user.click(toggle);
+        await user.click(
+          within(await view.findByRole("dialog")).getByRole("button", {
+            name: "Turn it off",
+          }),
+        );
         await waitFor(() => {
           expect(writes).toEqual([`delete ${app}`]);
           expect(history.location.pathname).toBe("/connections");

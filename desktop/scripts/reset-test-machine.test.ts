@@ -10,7 +10,7 @@
  * The PowerShell script runs under pwsh, which CI's Linux runners have. Its Windows-only steps
  * (processes, the registry) find nothing there; the stack's delete, which this checks, is the same.
  */
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import {
   chmodSync,
   existsSync,
@@ -22,6 +22,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (743 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const STACK = "local-e4ed9c0727ed2b153d71ebbe";
 const temps: string[] = [];

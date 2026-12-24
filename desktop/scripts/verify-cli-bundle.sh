@@ -47,7 +47,7 @@ while IFS= read -r -d '' file; do
       exit 1
     }
   fi
-  if codesign -d --entitlements - --xml "$file" 2>/dev/null | grep -q 'get-task-allow'; then
+  if codesign -d --entitlements - --xml "$file" 2>/dev/null | grep 'get-task-allow' >/dev/null; then
     echo "::error::$name requests get-task-allow, which notarization refuses." >&2
     exit 1
   fi

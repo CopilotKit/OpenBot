@@ -72,7 +72,7 @@ export function earlyDownloadsMeasured(): Promise<EarlyDownloads | null> {
 }
 
 /**
- * A GB as Windows counts it on its drives, and as the account step's check says its "40 GB": 2^30
+ * A GB as Windows counts it on its drives, and as the account step's check says its "15 GB": 2^30
  * bytes. Windows F showed 15.0 GB free in File Explorer while this line said 16 GB.
  */
 const GB = 1024 ** 3;

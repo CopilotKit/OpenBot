@@ -56,6 +56,49 @@ const request = (
   },
 });
 
+/*
+ * FOUND IN THE END-TO-END TEST (9 Dec 2026): a Bot asking to add a memory source was listed by its
+ * arguments, "Bot ID agent_…", "Action add_source", "Source composio-github/GITHUB_LIST_…". A change
+ * to OpenBot's own settings carries its words (`target.change`), which its card in the conversation
+ * already shows.
+ */
+const addSource = {
+  id: "source",
+  status: "pending",
+  createdAt: "2026-11-08T10:00:00Z",
+  action: {
+    botId: "researcher",
+    toolRef: "openbot-settings/manage_memory",
+    effect: "write",
+    scope: "openbot-settings",
+    threadId: "thread-source",
+    toolCallId: "call-source",
+    args: {
+      action: "add_source",
+      botId: "agent_7f3a",
+      source:
+        "composio-github/GITHUB_LIST_ISSUES_ASSIGNED_TO_THE_AUTHENTICATED_USER",
+    },
+    target: {
+      change: {
+        summary: "Let Researcher learn from GitHub: Issues assigned to you",
+        changes: [
+          {
+            label: "What to read",
+            before: null,
+            after: "GitHub: Issues assigned to you",
+          },
+          {
+            label: "Source name",
+            before: null,
+            after: "GitHub: Issues assigned to you",
+          },
+        ],
+      },
+    },
+  },
+};
+
 function serving() {
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -82,6 +125,7 @@ function serving() {
             { ref: "f7", snapshotId: 4, text: "monty python" },
             { ref: "f7", role: "searchbox", name: "Search Wikipedia" },
           ),
+          addSource,
         ],
       });
       if (approvals) return approvals;
@@ -145,4 +189,16 @@ test("on the Bot's page, a click says what the Bot wants to do and shows no raw 
   ).toBeTruthy();
   expect(view.getByText("monty python")).toBeTruthy();
   expectNoInternals(view.container.textContent ?? "");
+});
+
+test("a change to OpenBot's settings is listed in its own words, never by its arguments", async () => {
+  serving();
+  const view = draw(<WaitingForYou agentId="researcher" />);
+  const changed = await view.findByLabelText("What it would change");
+  expect(changed.textContent).toContain("What to read");
+  expect(changed.textContent).toContain("GitHub: Issues assigned to you");
+  const text = view.container.textContent ?? "";
+  expect(text).not.toContain("add_source");
+  expect(text).not.toContain("GITHUB_");
+  expect(text).not.toContain("agent_7f3a");
 });

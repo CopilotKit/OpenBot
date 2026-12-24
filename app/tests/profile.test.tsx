@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { ProfileNameForm } from "@/components/settings/profile";
 import { authKeys } from "@/lib/auth/queries";
 import { queryClient } from "@/query-client";
+import { personBody } from "./accounts-api";
 import { settleReactWork } from "./settle-react-work";
 
 beforeAll(() => GlobalRegistrator.register());
@@ -42,7 +43,15 @@ test("settings saves only the display name and refreshes the current user", asyn
   globalThis.fetch = Object.assign(
     async (_url: Parameters<typeof fetch>[0], init?: RequestInit) => {
       sent = JSON.parse(String(init?.body));
-      return Response.json({ profile: { name: "Samuel", needsName: false } });
+      // As the API answers a change of name (updatePerson): the person, as they now are.
+      return Response.json({
+        person: personBody({
+          id: "existing-user",
+          email: "dev@openbot.local",
+          name: "Samuel",
+          needsName: false,
+        }),
+      });
     },
     { preconnect: originalFetch.preconnect },
   );
@@ -61,6 +70,10 @@ test("settings saves only the display name and refreshes the current user", asyn
     ),
   );
   expect(sent).toEqual({ name: "Samuel" });
+  // The name the server answered is on the current user at once, and who they are is read again.
+  expect(
+    (query.getQueryData(authKeys.currentUser()) as { name?: string })?.name,
+  ).toBe("Samuel");
   expect(query.getQueryState(authKeys.currentUser())?.isInvalidated).toBe(true);
 });
 

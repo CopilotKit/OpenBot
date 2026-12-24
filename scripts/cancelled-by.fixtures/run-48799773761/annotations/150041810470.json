@@ -1,0 +1,26 @@
+[
+  {
+    "path": ".github",
+    "blob_href": "https://github.com/CopilotKit/OpenBot/blob/cde666bab128112e779cd482db3eeaff7427de34/.github",
+    "start_line": 9,
+    "start_column": null,
+    "end_line": 9,
+    "end_column": null,
+    "annotation_level": "failure",
+    "title": "",
+    "message": "Process completed with exit code 1.",
+    "raw_details": ""
+  },
+  {
+    "path": ".github",
+    "blob_href": "https://github.com/CopilotKit/OpenBot/blob/cde666bab128112e779cd482db3eeaff7427de34/.github",
+    "start_line": 8,
+    "start_column": null,
+    "end_line": 8,
+    "end_column": null,
+    "annotation_level": "failure",
+    "title": "",
+    "message": "v1.2.17 is being released, and main takes only its own pull requests until it is Latest. #3256 is not part of the release. It can merge once the release is Latest, or once a maintainer labels it `release` as part of it.",
+    "raw_details": ""
+  }
+]

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="2" time="0.016" timestamp="2026-12-10T10:11:23.956493-08:00"><testcase classname="scripts.flaky-tests.fixtures.pytest.test_flaky_fixture" name="test_fails_once_then_passes" file="scripts/flaky-tests.fixtures/pytest/test_flaky_fixture.py" line="10" time="0.000" /><testcase classname="scripts.flaky-tests.fixtures.pytest.test_flaky_fixture" name="test_fails_once_then_passes" file="scripts/flaky-tests.fixtures/pytest/test_flaky_fixture.py" line="10" time="0.000" /><testcase classname="scripts.flaky-tests.fixtures.pytest.test_flaky_fixture" name="test_always_fails" file="scripts/flaky-tests.fixtures/pytest/test_flaky_fixture.py" line="17" time="0.000" /><testcase classname="scripts.flaky-tests.fixtures.pytest.test_flaky_fixture" name="test_always_fails" file="scripts/flaky-tests.fixtures/pytest/test_flaky_fixture.py" line="17" time="0.000"><failure message="AssertionError: the thing it checks&#10;assert 1 == 2">def test_always_fails():
+&gt;       assert 1 == 2, "the thing it checks"
+E       AssertionError: the thing it checks
+E       assert 1 == 2
+
+scripts/flaky-tests.fixtures/pytest/test_flaky_fixture.py:19: AssertionError</failure></testcase></testsuite></testsuites>

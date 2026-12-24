@@ -17,7 +17,7 @@ BOT_ID = "agent-adk"
 def test_the_row_this_bot_runs(monkeypatch):
     monkeypatch.delenv("BOT_PROVIDER", raising=False)
     monkeypatch.delenv("BOT_MODEL", raising=False)
-    assert bot_settings(BOT_ID) == BotSettings(provider="openai", model="gpt-4o-mini")
+    assert bot_settings(BOT_ID) == BotSettings(provider="openai", model="gpt-6-luna")
 
 
 def test_environment_beats_the_file(monkeypatch):
@@ -29,4 +29,4 @@ def test_environment_beats_the_file(monkeypatch):
 def test_blank_environment_falls_through_to_the_file(monkeypatch):
     monkeypatch.setenv("BOT_PROVIDER", "")
     monkeypatch.setenv("BOT_MODEL", "   ")
-    assert bot_settings(BOT_ID) == BotSettings(provider="openai", model="gpt-4o-mini")
+    assert bot_settings(BOT_ID) == BotSettings(provider="openai", model="gpt-6-luna")

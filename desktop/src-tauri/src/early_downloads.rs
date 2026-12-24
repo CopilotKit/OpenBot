@@ -33,14 +33,14 @@ ONE DOWNLOAD PER FILE. Install and the early downloads ask for the same files. E
 so Install waits for a download already running rather than starting a second, and then finds the
 file verified.
 
-THE DISK IS CHECKED FIRST. The back end's CLI wants 40 GiB free (`local_eval::MIN_ENGINE_FREE_DISK_BYTES`),
-and on a Mac or Windows that space is taken from this computer's disk as the engine's virtual disk
-grows. k3s's own line (evicting under 5% free) is measured inside that virtual disk, not here. With
-less free than the back end needs and the downloads together, nothing starts, the window says so with
-the numbers, and the check runs again every few seconds until there is room. The window says the
-back end's 40 GiB and the downloads apart, in the same GB the account step's check says its 40 in,
-so the two screens never give two figures for one need: Windows F was told "about 44 GB" here and
-"40 GB" on the next screen. Install waits for room as well (`measured`).
+THE DISK IS CHECKED FIRST. The back end takes 15 GiB (`local_eval::STACK_DISK_BYTES`, the CLI's own
+figure), and on a Mac or Windows that space is taken from this computer's disk as the engine's
+virtual disk grows. k3s's own line (evicting under 5% free) is measured inside that virtual disk, not
+here. With less free than the back end needs and the downloads together, nothing starts, the window
+says so with the numbers, and the check runs again every few seconds until there is room. The window
+says the back end's 15 GiB and the downloads apart, in the same GB the account step's check says the
+drive's need in, so the two screens never give two figures for one need: Windows F was told "about
+44 GB" here and "40 GB" on the next screen. Install waits for room as well (`measured`).
 
 THEY HOLD WHILE THE DISK IS SHORT. When the account step's check finds too little free disk and asks
 the person to free some (`local_eval::engine_size_terms`), every download here and Install's image
@@ -363,7 +363,8 @@ fn download_resuming(
                         "[download] attempt {attempts} of {}: {error}; trying again",
                         waits.len() + 1
                     );
-                    std::thread::sleep(*wait);
+                    // Equal jitter on the step, as `deployment::get_with` waits.
+                    std::thread::sleep(crate::backoff::jittered(*wait));
                     attempts += 1;
                 }
                 None if attempts == 1 => return Err(error),
@@ -404,9 +405,12 @@ fn attempt(
         if let Some(token) = &token {
             request = request.bearer_auth(token);
         }
-        let response = request
-            .send()
-            .map_err(|error| Failed::ForNow(format!("could not reach {source}: {error}")))?;
+        let response = request.send().map_err(|error| {
+            Failed::ForNow(format!(
+                "could not reach {source}: {}",
+                crate::setup_cause::with_causes(&error)
+            ))
+        })?;
         // A registry answers an anonymous download with the token to ask for (quay.io does).
         if response.status() == reqwest::StatusCode::UNAUTHORIZED && token.is_none() {
             token = Some(anonymous_token(&client, &response).ok_or_else(|| {
@@ -489,8 +493,9 @@ fn attempt(
             Err(error) => {
                 let _ = have.file.flush();
                 return Err(Failed::ForNow(format!(
-                    "the download stopped after {} bytes: {error}",
-                    have.bytes
+                    "the download stopped after {} bytes: {}",
+                    have.bytes,
+                    crate::setup_cause::with_causes(&error)
                 )));
             }
         };
@@ -572,7 +577,7 @@ pub struct Summary {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bytes_per_second: Option<u64>,
     /// When the disk is short: free on the drive of the engine's disk (`disk_place`), what OpenBot
-    /// needs free to run (the back end's 40 GiB, the figure the account step's check says too), and
+    /// needs free to run (the back end's 15 GiB, the figure the account step's check says too), and
     /// what the downloads add to the disk on top of it (`Needed`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub free: Option<u64>,
@@ -719,6 +724,7 @@ pub fn measured(limit: Duration) -> Summary {
         && table().state == State::Idle
         && since.elapsed() < limit
     {
+        // exact-wait: polls this app's own in-memory download table.
         std::thread::sleep(Duration::from_millis(100));
     }
     summary()
@@ -752,8 +758,8 @@ pub fn held_for_room() -> bool {
     table().held
 }
 
-/// While downloads hold, wait for room: the free disk the account step's check counts, against the
-/// same 40 GiB, looked at every few seconds. `on_hold` is called once when this waits at all, and
+/// While downloads hold, wait for room: the free disk the account step's check counts, against what
+/// it needs there, looked at every few seconds. `on_hold` is called once when this waits at all, and
 /// it stops waiting once `wanted` says the download is no longer wanted. A disk that is not
 /// measured is not judged, as the account step does not judge it.
 pub fn wait_for_room(on_hold: &dyn Fn(), wanted: &dyn Fn() -> bool) {
@@ -769,8 +775,9 @@ pub fn wait_for_room(on_hold: &dyn Fn(), wanted: &dyn Fn() -> bool) {
         if !held_for_room() {
             break;
         }
-        match free_for_room() {
-            Some(free) if free < crate::local_eval::MIN_ENGINE_FREE_DISK_BYTES => {
+        match room_for_room() {
+            Some((free, needed)) if free < needed => {
+                // exact-wait: polls this machine's own free disk space.
                 std::thread::sleep(ROOM_RECHECK);
             }
             _ => room_again(),
@@ -790,16 +797,18 @@ const ROOM_RECHECK: Duration = Duration::from_millis(20);
 pub(crate) static FREE_FOR_TESTS: Mutex<Option<Box<dyn Fn() -> Option<u64> + Send>>> =
     Mutex::new(None);
 
-fn free_for_room() -> Option<u64> {
+/// The free disk the account step's check judges, beside what it needs there
+/// (`local_eval::engine_disk_room`), so the downloads hold for exactly as long as it says short.
+fn room_for_room() -> Option<(u64, u64)> {
     #[cfg(test)]
     if let Some(free) = FREE_FOR_TESTS
         .lock()
         .unwrap_or_else(|held| held.into_inner())
         .as_ref()
     {
-        return free();
+        return free().map(|free| (free, crate::local_eval::STACK_DISK_BYTES));
     }
-    crate::local_eval::engine_free_disk()
+    crate::local_eval::engine_disk_room().map(|room| (room.free, room.needed))
 }
 
 /// One download's progress, into the table.
@@ -1052,7 +1061,7 @@ pub fn start(root: PathBuf, hooks: Hooks) {
 /// How long between two looks at the free disk, while it is short.
 const DISK_RECHECK: Duration = Duration::from_secs(10);
 
-/// Where the space check looks. The back end's 40 GiB and the image downloads both go into the
+/// Where the space check looks. The back end's 15 GiB and the image downloads both go into the
 /// Podman machine's disk, and that disk can be on another drive than the download cache.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum DiskPlace {
@@ -1155,7 +1164,8 @@ fn move_offer(
 /// The free disk OpenBot needs before the downloads start, as two figures the window says apart.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Needed {
-    /// What the back end needs free to run: the 40 GiB the account step's check also asks for.
+    /// What the back end needs free to run: the 15 GiB the account step's check also asks of the
+    /// drive.
     pub back_end: u64,
     /// What the downloads add to the disk before that (`Plan::disk_bytes`).
     pub downloads: u64,
@@ -1167,10 +1177,10 @@ impl Needed {
     }
 }
 
-/// The free disk OpenBot needs for `plan`: the back end's 40 GiB, and the downloads themselves.
+/// The free disk OpenBot needs for `plan`: the back end's 15 GiB, and the downloads themselves.
 pub fn needed_for(plan: &Plan) -> Needed {
     Needed {
-        back_end: crate::local_eval::MIN_ENGINE_FREE_DISK_BYTES,
+        back_end: crate::local_eval::STACK_DISK_BYTES,
         downloads: plan.disk_bytes(),
     }
 }
@@ -1325,6 +1335,7 @@ pub fn run(
     loop {
         // The disk is moving: the room it frees comes before the engine answers again.
         if MOVING.load(std::sync::atomic::Ordering::SeqCst) {
+            // exact-wait: waits for this machine's engine disk move.
             std::thread::sleep(recheck);
             continue;
         }
@@ -1345,6 +1356,7 @@ pub fn run(
                     needed.downloads
                 );
                 said(summary());
+                // exact-wait: polls this machine's own free disk space.
                 std::thread::sleep(recheck);
             }
             _ => break,
@@ -1390,6 +1402,7 @@ pub fn run(
         scope.spawn(move || {
             while ticking.load(std::sync::atomic::Ordering::SeqCst) {
                 said(summary());
+                // exact-wait: repaints this app's own download progress.
                 std::thread::sleep(Duration::from_millis(500));
             }
         });
@@ -1570,6 +1583,7 @@ pub fn wait_for_images(said: impl Fn(&crate::pull_metrics::Downloads), holding: 
                 told = true;
                 holding();
             }
+            // exact-wait: polls this app's own image pull lock.
             std::thread::sleep(Duration::from_millis(250));
             continue;
         }
@@ -1598,6 +1612,7 @@ pub fn wait_for_images(said: impl Fn(&crate::pull_metrics::Downloads), holding: 
                 said(&paced);
             }
         }
+        // exact-wait: polls this app's own image pull lock.
         std::thread::sleep(Duration::from_millis(250));
     }
 }
@@ -1658,6 +1673,7 @@ pub fn machine_image_waiting(
                         said(paced);
                     }
                 }
+                // exact-wait: repaints this app's own download progress.
                 std::thread::sleep(Duration::from_millis(250));
             }
         });

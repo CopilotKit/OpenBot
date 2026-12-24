@@ -1,9 +1,12 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Removing somebody on a self-hosted OpenBot that keeps one shared organization and lets people
@@ -41,7 +44,7 @@ const WINDOWS = [
 ];
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "admin-people-remove-layout.fixture.tsx"),
     ],
@@ -126,7 +129,7 @@ const browsers: Browser[] = [];
 
 afterAll(async () => {
   await Promise.all(browsers.map((browser) => browser.close()));
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   name: "chromium" | "webkit",

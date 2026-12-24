@@ -1,0 +1,709 @@
+# Enterprise history sync: an organization's Claude Enterprise or ChatGPT Enterprise conversations,
+# brought into OpenBot and kept in step every hour, with an admin's compliance key.
+#
+# One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
+# api/openapi.yaml, the file every client and check reads. See api/README.md.
+paths:
+  /api/v2/organizations/{organizationId}/import-syncs:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Enterprise history sync]
+      operationId: listImportSyncs
+      summary: List the organization's history syncs
+      description: >-
+        The organization's connected history syncs, one for each source an
+        admin connected (Claude Enterprise, ChatGPT Enterprise), with when
+        each last ran, what it brought, and why it failed if it did. The key
+        an admin gave is never in an answer: only its last four characters,
+        as both vendors show a key. Only an admin of the organization reads
+        them. A source that isn't connected isn't listed.
+      security:
+        - webSession: []
+        - appOAuth: [settings:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: The organization's history syncs.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportSyncPage'
+              examples:
+                connected:
+                  $ref: '#/components/examples/ImportSyncPageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/import-syncs/{source}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ImportSyncSourceParameter'
+    get:
+      tags: [Enterprise history sync]
+      operationId: getImportSync
+      summary: Read one history sync
+      description: >-
+        One source's history sync, as listImportSyncs answers it. A source
+        that isn't connected answers 404 with the code IMPORT_SYNC_NOT_FOUND.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [settings:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The history sync.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportSync'
+              examples:
+                succeeded:
+                  $ref: '#/components/examples/ImportSyncClaudeExample'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/ImportSyncNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    put:
+      tags: [Enterprise history sync]
+      operationId: connectImportSync
+      summary: Connect a history sync, or give it a new key
+      description: >-
+        Connect the organization's Claude Enterprise or ChatGPT Enterprise
+        history with an admin's key. OpenBot first asks the source with the
+        key, and a key it refuses is not kept: the answer is 409 with the code
+        IMPORT_SYNC_KEY_REFUSED and a sentence saying what to fix. A key it
+        accepts is kept in the organization's vault, encrypted, and is never
+        sent back. The first sync starts at once and then runs every hour:
+        each member's conversations are matched to the person in OpenBot with
+        the same verified email, and members without an OpenBot account are
+        skipped and counted. Projects become Bots. Running a sync again never
+        makes anything twice. Connecting a source that is already connected
+        replaces its key and keeps where it had got to. For Claude Enterprise,
+        apiKey is the Primary Owner's Compliance Access Key with the scope
+        read:compliance_user_data. For ChatGPT Enterprise or Edu, apiKey is a
+        Compliance API key with access to conversation logs, and workspaceId
+        is the ChatGPT workspace id (or an `org-` organization id); ChatGPT
+        keeps its logs for 30 days, so the first sync reaches back that far.
+      security:
+        - webSession: []
+        - appOAuth: [settings:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportSyncInput'
+            examples:
+              claude:
+                value:
+                  apiKey: sk-ant-api01-example
+              chatgpt:
+                value:
+                  apiKey: sk-example
+                  workspaceId: 9f1c2e3a-0b1d-4c2e-8a3f-1122334455aa
+      responses:
+        '200':
+          description: The history sync, connected, its first sync on its way.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportSync'
+              examples:
+                connected:
+                  $ref: '#/components/examples/ImportSyncConnectedExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '409':
+          $ref: '#/components/responses/ImportSyncKeyRefused'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '502':
+          $ref: '#/components/responses/ImportSyncSourceUnreachable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    delete:
+      tags: [Enterprise history sync]
+      operationId: disconnectImportSync
+      summary: Disconnect a history sync
+      description: >-
+        Stop syncing this source and revoke the key in the vault. What it
+        already brought stays: each person's conversations and Bots are
+        theirs. A source that isn't connected answers 204 too.
+      security:
+        - webSession: []
+        - appOAuth: [settings:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The source isn't synced.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/import-syncs/{source}/pause:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ImportSyncSourceParameter'
+    post:
+      tags: [Enterprise history sync]
+      operationId: pauseImportSync
+      summary: Pause a history sync
+      description: >-
+        Stop the hourly sync without forgetting the key or where it had got
+        to. A sync running now finishes. Paused already, it changes nothing.
+      security:
+        - webSession: []
+        - appOAuth: [settings:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The history sync, paused.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportSync'
+              examples:
+                paused:
+                  $ref: '#/components/examples/ImportSyncPausedExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/ImportSyncNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/import-syncs/{source}/resume:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ImportSyncSourceParameter'
+    post:
+      tags: [Enterprise history sync]
+      operationId: resumeImportSync
+      summary: Resume a paused history sync
+      description: >-
+        Start the hourly sync again from where it had got to. The next sync
+        starts at once. Not paused, it changes nothing.
+      security:
+        - webSession: []
+        - appOAuth: [settings:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The history sync, running again.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportSync'
+              examples:
+                resumed:
+                  $ref: '#/components/examples/ImportSyncConnectedExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/ImportSyncNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/import-syncs/{source}/runs:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ImportSyncSourceParameter'
+    post:
+      tags: [Enterprise history sync]
+      operationId: runImportSync
+      summary: Sync now
+      description: >-
+        Start a sync now instead of at the next hour. The answer comes at
+        once; read getImportSync to follow it. A sync already running is left
+        to finish. Paused, it answers 409 with the code IMPORT_SYNC_PAUSED.
+      security:
+        - webSession: []
+        - appOAuth: [settings:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: The sync is on its way.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportSync'
+              examples:
+                started:
+                  $ref: '#/components/examples/ImportSyncConnectedExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/ImportSyncNotFound'
+        '409':
+          $ref: '#/components/responses/ImportSyncPaused'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+components:
+  parameters:
+    ImportSyncSourceParameter:
+      name: source
+      in: path
+      required: true
+      description: >-
+        Which history: claude-enterprise (Claude Enterprise's Compliance API)
+        or chatgpt-enterprise (ChatGPT Enterprise and Edu Compliance Logs).
+      schema:
+        $ref: '#/components/schemas/ImportSyncSource'
+  schemas:
+    ImportSyncSource:
+      type: string
+      enum:
+        - claude-enterprise
+        - chatgpt-enterprise
+      description: Which history a sync reads.
+    ImportSyncSourceAnswer:
+      type: string
+      x-extensible-enum:
+        - claude-enterprise
+        - chatgpt-enterprise
+      description: >-
+        Which history a sync reads. A later OpenBot may add a source; skip a
+        sync whose source you don't know.
+    ImportSyncInput:
+      type: object
+      additionalProperties: false
+      required:
+        - apiKey
+      properties:
+        apiKey:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          writeOnly: true
+          description: >-
+            The admin's compliance key. Kept in the vault, encrypted, and
+            never sent back: no answer includes it, now or later.
+        workspaceId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            ChatGPT Enterprise only, and needed there: the ChatGPT workspace
+            id, or an `org-` organization id. Ignored for Claude Enterprise.
+    ImportSyncPage:
+      type: object
+      required:
+        - syncs
+        - nextCursor
+      properties:
+        syncs:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportSync'
+        nextCursor:
+          type: [string, 'null']
+          description: The next page's cursor, or null on the last page.
+    ImportSync:
+      type: object
+      required:
+        - source
+        - state
+        - running
+        - keyHint
+        - workspaceId
+        - connectedAt
+        - nextSyncAt
+        - lastSync
+        - lastSucceededAt
+      properties:
+        source:
+          $ref: '#/components/schemas/ImportSyncSourceAnswer'
+        state:
+          type: string
+          x-extensible-enum:
+            - active
+            - paused
+          description: >-
+            active: it syncs every hour. paused: an admin paused it; nothing
+            runs until it is resumed. A later OpenBot may add a state; read
+            one you don't know as active.
+        running:
+          type: boolean
+          description: True while a sync is running now.
+        keyHint:
+          type: string
+          description: >-
+            The last four characters of the key in use, after an ellipsis
+            ("…RxIA"), so an admin can tell which key it is. Never the key.
+        workspaceId:
+          type: [string, 'null']
+          description: The ChatGPT workspace or organization id it reads. Null for Claude Enterprise.
+        connectedAt:
+          type: string
+          format: date-time
+        nextSyncAt:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            When the next sync starts. Null while paused. While a sync runs,
+            an hour on from that run's start; when it ends, an hour on from
+            its end. After failures in a row it is put off longer, up to six
+            hours.
+        lastSucceededAt:
+          type: [string, 'null']
+          format: date-time
+          description: When a sync last finished with nothing wrong. Null before the first.
+        lastSync:
+          oneOf:
+            - $ref: '#/components/schemas/ImportSyncRun'
+            - type: 'null'
+          description: The last sync that finished, or null before the first.
+    ImportSyncRun:
+      type: object
+      required:
+        - startedAt
+        - finishedAt
+        - outcome
+        - error
+        - counts
+      properties:
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        outcome:
+          type: string
+          x-extensible-enum:
+            - succeeded
+            - failed
+          description: >-
+            succeeded: everything it read was brought. failed: it stopped,
+            and error says why; the next sync starts from where this one
+            started, so nothing is lost. A later OpenBot may add an outcome;
+            read one you don't know as failed.
+        error:
+          type: [string, 'null']
+          description: >-
+            Why it failed, in a sentence an admin reads, with what to do
+            next. Never the key, never the source's own answer. Null when it
+            succeeded.
+        counts:
+          $ref: '#/components/schemas/ImportSyncCounts'
+    ImportSyncCounts:
+      type: object
+      description: What one sync did. A later OpenBot may add a count.
+      required:
+        - people
+        - peopleSkipped
+        - conversationsAdded
+        - conversationsUpdated
+        - conversationsUnchanged
+        - conversationsSkipped
+        - botsAdded
+        - botsUpdated
+      properties:
+        people:
+          type: integer
+          minimum: 0
+          description: Members whose history changed and who have an OpenBot account.
+        peopleSkipped:
+          type: integer
+          minimum: 0
+          description: >-
+            Members the sync has found who still have no OpenBot account in
+            this organization with the same verified email, as of this sync:
+            not only those with something new in it, so the number holds
+            between syncs until they join. Nothing of theirs is brought; once
+            they join, each conversation they carry on with there comes in
+            whole at the next sync after it changes.
+        conversationsAdded:
+          type: integer
+          minimum: 0
+        conversationsUpdated:
+          type: integer
+          minimum: 0
+        conversationsUnchanged:
+          type: integer
+          minimum: 0
+        conversationsSkipped:
+          type: integer
+          minimum: 0
+        botsAdded:
+          type: integer
+          minimum: 0
+        botsUpdated:
+          type: integer
+          minimum: 0
+  responses:
+    ImportSyncNotFound:
+      description: This source isn't connected.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            notConnected:
+              value:
+                type: https://open.bot/errors/import-sync-not-found
+                title: This history isn't connected.
+                status: 404
+                detail: Claude Enterprise isn't connected. Connect it with a key first.
+                code: IMPORT_SYNC_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ImportSyncKeyRefused:
+      description: >-
+        The source refused the key, or the request named no ChatGPT
+        workspace, or the Idempotency-Key was used for a different request.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            refused:
+              value:
+                type: https://open.bot/errors/import-sync-key-refused
+                title: The key wasn't accepted.
+                status: 409
+                detail: Claude didn't accept the key. It may have been turned off or deleted. Add a new key to keep syncing.
+                code: IMPORT_SYNC_KEY_REFUSED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ImportSyncPaused:
+      description: The sync is paused.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            paused:
+              value:
+                type: https://open.bot/errors/import-sync-paused
+                title: This sync is paused.
+                status: 409
+                detail: This sync is paused. Resume it to sync now.
+                code: IMPORT_SYNC_PAUSED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ImportSyncSourceUnreachable:
+      description: The source couldn't be reached to check the key.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            unreachable:
+              value:
+                type: https://open.bot/errors/import-sync-source-unreachable
+                title: The source didn't answer.
+                status: 502
+                detail: ChatGPT isn't answering right now. Try again in a moment.
+                code: IMPORT_SYNC_SOURCE_UNREACHABLE
+                category: dependency
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+  examples:
+    ImportSyncClaudeExample:
+      value:
+        source: claude-enterprise
+        state: active
+        running: false
+        keyHint: …k9Qa
+        workspaceId: null
+        connectedAt: '2026-12-08T09:00:00Z'
+        nextSyncAt: '2026-12-08T11:00:12Z'
+        lastSucceededAt: '2026-12-08T10:01:40Z'
+        lastSync:
+          startedAt: '2026-12-08T10:00:12Z'
+          finishedAt: '2026-12-08T10:01:40Z'
+          outcome: succeeded
+          error: null
+          counts:
+            people: 42
+            peopleSkipped: 3
+            conversationsAdded: 118
+            conversationsUpdated: 27
+            conversationsUnchanged: 0
+            conversationsSkipped: 2
+            botsAdded: 4
+            botsUpdated: 1
+    ImportSyncConnectedExample:
+      value:
+        source: chatgpt-enterprise
+        state: active
+        running: true
+        keyHint: …RxIA
+        workspaceId: 9f1c2e3a-0b1d-4c2e-8a3f-1122334455aa
+        connectedAt: '2026-12-08T09:00:00Z'
+        nextSyncAt: '2026-12-08T09:20:00Z'
+        lastSucceededAt: null
+        lastSync: null
+    ImportSyncPausedExample:
+      value:
+        source: chatgpt-enterprise
+        state: paused
+        running: false
+        keyHint: …RxIA
+        workspaceId: 9f1c2e3a-0b1d-4c2e-8a3f-1122334455aa
+        connectedAt: '2026-12-08T09:00:00Z'
+        nextSyncAt: null
+        lastSucceededAt: '2026-12-08T10:01:40Z'
+        lastSync:
+          startedAt: '2026-12-08T10:00:12Z'
+          finishedAt: '2026-12-08T10:01:40Z'
+          outcome: failed
+          error: ChatGPT didn't accept the key. It may have been turned off or deleted. Add a new key to keep syncing.
+          counts:
+            people: 0
+            peopleSkipped: 0
+            conversationsAdded: 0
+            conversationsUpdated: 0
+            conversationsUnchanged: 0
+            conversationsSkipped: 0
+            botsAdded: 0
+            botsUpdated: 0
+    ImportSyncPageExample:
+      value:
+        syncs:
+          - source: claude-enterprise
+            state: active
+            running: false
+            keyHint: …k9Qa
+            workspaceId: null
+            connectedAt: '2026-12-08T09:00:00Z'
+            nextSyncAt: '2026-12-08T11:00:12Z'
+            lastSucceededAt: '2026-12-08T10:01:40Z'
+            lastSync:
+              startedAt: '2026-12-08T10:00:12Z'
+              finishedAt: '2026-12-08T10:01:40Z'
+              outcome: succeeded
+              error: null
+              counts:
+                people: 42
+                peopleSkipped: 3
+                conversationsAdded: 118
+                conversationsUpdated: 27
+                conversationsUnchanged: 0
+                conversationsSkipped: 2
+                botsAdded: 4
+                botsUpdated: 1
+        nextCursor: null

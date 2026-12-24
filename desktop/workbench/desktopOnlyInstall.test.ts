@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import {
   cpSync,
   mkdirSync,
@@ -9,6 +9,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
+
+// It starts real processes (scripts/test-timeouts.ts): at least 15 s; its tests need tools a laptop may lack, so it was not timed here, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /**
  * The desktop's release jobs install only desktop/.
@@ -63,6 +66,9 @@ describe("a desktop-only install", () => {
       copy("desktop/package.json");
       copy("app/package.json");
       copy("tests/support");
+      // tests/support/each-test-starts-clean.ts empties the memory this keeps in place of browser
+      // storage. The release jobs check out the whole tree, so it is there, and it imports nothing.
+      copy("shared/browser-storage.ts");
       for (const preload of preloads) {
         copy(relative(repositoryRoot, resolve(desktopDir, preload)));
       }

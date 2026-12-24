@@ -1,5 +1,6 @@
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { cancelledBy, named } from "./cancelled-by";
 import { mergeTimings, totalOfShards } from "./test-floor";
 
 /**
@@ -64,4 +65,26 @@ const counts = await read(
 );
 const verdict = totalOfShards(process.env.SHARDS_RESULT ?? "", counts);
 await writeStderr(verdict.report);
+// Shards that were cancelled failed nothing: name what stopped them, from the commit's other checks.
+if (process.env.SHARDS_RESULT === "cancelled") {
+  try {
+    const answer = cancelledBy({
+      repository: process.env.GITHUB_REPOSITORY ?? "",
+      sha: process.env.HEAD_SHA || process.env.GITHUB_SHA || "",
+      runId: process.env.GITHUB_RUN_ID ?? "",
+    });
+    await writeStderr(`${answer}\n`);
+    // For `verify`, which says what cancelled the run: an answer that names it is handed on
+    // (ci.yml, the job's `cancelled_by` output), so the run reads the commit's checks once.
+    if (named(answer) && process.env.GITHUB_OUTPUT)
+      await appendFile(
+        process.env.GITHUB_OUTPUT,
+        `cancelled_by=${answer.replace(/[\r\n]+/g, " ")}\n`,
+      );
+  } catch (error) {
+    await writeStderr(
+      `Could not read which check cancelled the shards: ${error instanceof Error ? error.message : String(error)}\n`,
+    );
+  }
+}
 if (!verdict.pass) process.exitCode = 1;

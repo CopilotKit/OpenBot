@@ -1,10 +1,18 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
 import type { Browser, BrowserType, Page, Route } from "playwright-core";
 import { compile } from "tailwindcss";
-import { approvalInboxResponse, approvalWriteResponse } from "./approvals-api";
+import { expectSettled } from "../../tests/support/settled-read";
+import {
+  approvalDecisionPath,
+  approvalInboxResponse,
+  approvalWriteResponse,
+} from "./approvals-api";
+import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { test } from "./renderer-crash";
 
 /**
  * An approval the person answered stays in the conversation, in a real browser, live and after a
@@ -37,7 +45,7 @@ const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "approval-answered-layout.fixture.tsx"),
     ],
@@ -277,7 +285,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Window = { width: number; height: number };
 
@@ -286,6 +294,12 @@ async function open(
   theme: "light" | "dark",
   window: Window,
   server: Server,
+  review?: {
+    scenarios: { label: string; messages: unknown[] }[];
+    attemptedWrites: string[];
+    skin?: string;
+    failedDecision?: { requestId: string; release: Promise<void> };
+  },
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -306,9 +320,40 @@ async function open(
         contentType: "application/json",
         body: JSON.stringify(server.messages),
       });
+    if (review && path === "/approval-scenarios.json")
+      return route.fulfill({ json: review.scenarios });
     const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
+    if (
+      review?.failedDecision &&
+      request.method() === "POST" &&
+      path === approvalDecisionPath(review.failedDecision.requestId)
+    ) {
+      await review.failedDecision.release;
+      return route.fulfill({
+        status: 503,
+        contentType: "application/problem+json",
+        body: JSON.stringify({
+          title: "Your decision could not be saved.",
+          status: 503,
+        }),
+      });
+    }
+    if (review && request.method() !== "GET" && request.method() !== "HEAD") {
+      review.attemptedWrites.push(path);
+      return route.abort();
+    }
+    if (review && path === "/api/copilotkit/info") {
+      return route.fulfill({
+        json: {
+          version: "fixture",
+          agents: {},
+          mode: "sse",
+          telemetryDisabled: true,
+        },
+      });
+    }
     if (path.startsWith("/api/")) {
       const body = request.postData() ?? undefined;
       const wrote = approvalWriteResponse(
@@ -341,10 +386,10 @@ async function open(
     }
     return route.fulfill({
       contentType: "text/html",
-      body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/answered.js"></script></body></html>`,
+      body: `<!doctype html><html lang="en" class="${theme}"${review?.skin ? ` data-skin="${review.skin}"` : ""} style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/answered.js"></script></body></html>`,
     });
   });
-  await page.goto(`${ORIGIN}/`);
+  await page.goto(`${ORIGIN}/${review ? "approval-review" : ""}`);
   return page;
 }
 
@@ -376,11 +421,15 @@ async function shoot(page: Page, name: string) {
   await page.screenshot({ path: join(shots, `${name}.png`), fullPage: true });
 }
 
-/** The folded line an answer left, found by the words it starts with. */
+/**
+ * The folded line an answer left, found by the words its own summary starts with. An answered
+ * approval is never folded into its turn's work line: allowed or refused, it stays a line of its own,
+ * in view (`waitsOnThePerson`, tasks/turn-work.ts), as its card stayed through every resume.
+ */
 const answerLine = (page: Page, said: string) =>
-  page.locator("details.tool-line", {
-    has: page.locator("summary", { hasText: `${said}:` }),
-  });
+  page
+    .locator("details.tool-line > summary", { hasText: `${said}:` })
+    .locator("..");
 
 async function answer(page: Page, choice: "Allow once" | "Deny") {
   const card = page.getByRole("region", { name: "Waiting for your approval" });
@@ -394,7 +443,7 @@ async function scrollsSideways(page: Page) {
 
 /** One line: the answer and what it was about, never wrapped. */
 async function oneLine(page: Page, said: string) {
-  const box = await answerLine(page, said).locator("summary").boundingBox();
+  const box = await answerLine(page, said).locator("> summary").boundingBox();
   return (box?.height ?? 99) <= 28;
 }
 
@@ -433,13 +482,14 @@ describe.skipIf(!asked)("an answered approval in a conversation", () => {
             await styled(page);
             await shoot(page, `answered-2-allowed-live-${name}`);
             expect(await oneLine(page, "Allowed once")).toBe(true);
-            expect(
-              await answerLine(page, "Allowed once")
-                .locator("summary")
+            await expectSettled(() =>
+              answerLine(page, "Allowed once")
+                .locator("> summary")
                 .textContent(),
             ).toContain("Create event on Google Calendar");
 
-            // The server carried it on, and the Bot asked again. Reloaded: the answer is still there.
+            // The server carried it on, and the Bot asked again. Reloaded: the answer is still there,
+            // a line of its own, in view.
             carriedOn(server);
             server.messages = [
               ASKED_INVITE,
@@ -468,7 +518,8 @@ describe.skipIf(!asked)("an answered approval in a conversation", () => {
             await styled(page);
             await shoot(page, `answered-4-denied-live-${name}`);
 
-            // Reloaded once more, as a past conversation is opened: both answers, folded.
+            // Reloaded once more, as a past conversation is opened. The denial and the allowance each
+            // stay a line of their own, closed, one line, as they were answered.
             carriedOn(server);
             server.messages = [...server.messages, ...DENIED];
             await page.close();
@@ -477,21 +528,25 @@ describe.skipIf(!asked)("an answered approval in a conversation", () => {
             await page.getByText("because you declined").waitFor();
             await styled(page);
             await shoot(page, `answered-5-reloaded-${name}`);
-            for (const said of ["Allowed once", "Denied"]) {
-              const line = answerLine(page, said);
-              expect(await line.isVisible()).toBe(true);
-              expect(
-                await line.evaluate(
-                  (element) => (element as HTMLDetailsElement).open,
-                ),
-              ).toBe(false);
-              expect(await oneLine(page, said)).toBe(true);
-            }
-            expect(
-              await answerLine(page, "Denied").locator("summary").textContent(),
+            const closed = (line: ReturnType<typeof answerLine>) =>
+              line.evaluate((element) => (element as HTMLDetailsElement).open);
+            const denied = answerLine(page, "Denied");
+            await expectSettled(() => denied.isVisible()).toBe(true);
+            expect(await closed(denied)).toBe(false);
+            expect(await oneLine(page, "Denied")).toBe(true);
+            const allowed = answerLine(page, "Allowed once");
+            await allowed.waitFor({ timeout: 15_000 });
+            await expectSettled(() => allowed.isVisible()).toBe(true);
+            expect(await closed(allowed)).toBe(false);
+            expect(await oneLine(page, "Allowed once")).toBe(true);
+            await expectSettled(() =>
+              allowed.locator("> summary").textContent(),
+            ).toContain("Create event on Google Calendar");
+            await expectSettled(() =>
+              answerLine(page, "Denied").locator("> summary").textContent(),
             ).toContain("Click on shop.example");
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByRole("region", { name: "Waiting for your approval" })
                 .count(),
             ).toBe(0);
@@ -502,8 +557,8 @@ describe.skipIf(!asked)("an answered approval in a conversation", () => {
             const opened = answerLine(page, "Denied").locator(
               '[data-slot="decision-card"]',
             );
-            expect(await opened.isVisible()).toBe(true);
-            expect(await opened.textContent()).toContain(
+            await expectSettled(() => opened.isVisible()).toBe(true);
+            await expectSettled(() => opened.textContent()).toContain(
               "Paying for something asks you first.",
             );
             const box = await opened.boundingBox();
@@ -519,4 +574,181 @@ describe.skipIf(!asked)("an answered approval in a conversation", () => {
           }
         }, 120_000);
       }
+});
+
+describe.skipIf(!asked)("approval state and viewport review", () => {
+  for (const engine of engines) {
+    test(`renders pending, allowed once and denied together in ${engine}`, async () => {
+      const toolName =
+        "RegisterInternationalConferenceParticipationWithoutTravel";
+      const pendingCallId = "long-tool-call";
+      const pendingCall = {
+        ...INVITE_CALL,
+        id: "long-request",
+        toolCalls: [
+          {
+            id: pendingCallId,
+            type: "function",
+            function: {
+              name: `mcp__arcade-GoogleCalendar__${toolName}`,
+              arguments: "{}",
+            },
+          },
+        ],
+      };
+      const pendingRequest = inviteRequest();
+      const server: Server = {
+        messages: [],
+        requests: [
+          {
+            ...pendingRequest,
+            id: "pending-long",
+            action: {
+              ...pendingRequest.action,
+              toolRef: `arcade-GoogleCalendar/${toolName}`,
+              toolCallId: pendingCallId,
+              args: {},
+            },
+          },
+          {
+            ...inviteRequest(),
+            status: "completed",
+            decision: "allow_once",
+            decidedAt: "2026-11-25T10:03:00.000Z",
+          },
+          {
+            ...clickRequest(),
+            status: "completed",
+            decision: "deny",
+            decidedAt: "2026-11-25T10:06:00.000Z",
+          },
+        ],
+      };
+      const scenarios = [
+        { label: "Pending", messages: [ASKED_INVITE, pendingCall] },
+        {
+          label: "Allowed once",
+          messages: [ASKED_INVITE, INVITE_CALL, ...INVITED],
+        },
+        { label: "Denied", messages: [...ASKED_ORDER, ...DENIED] },
+      ];
+      const attemptedWrites: string[] = [];
+      const appearances = [
+        { theme: "light", scale: 100 },
+        { theme: "dark", scale: 100 },
+        { theme: "dark", skin: "openfuse", scale: 200 },
+      ] satisfies { theme: "light" | "dark"; skin?: string; scale: number }[];
+
+      for (const { theme, skin, scale } of appearances) {
+        for (const width of [320, 390, 767, 768, 1280]) {
+          const window = { width, height: width < 768 ? 844 : 900 };
+          const failure =
+            width === 390 && theme === "light"
+              ? Promise.withResolvers<void>()
+              : undefined;
+          const page = await open(engine, theme, window, server, {
+            scenarios,
+            attemptedWrites,
+            skin,
+            failedDecision: failure && {
+              requestId: "pending-long",
+              release: failure.promise,
+            },
+          });
+          try {
+            const pending = page.getByRole("region", {
+              name: "Waiting for your approval",
+            });
+            await pending.waitFor({ timeout: 15_000 });
+            const allowed = answerLine(page, "Allowed once");
+            const denied = answerLine(page, "Denied");
+            await allowed.waitFor();
+            await denied.waitFor();
+            await allowed.locator("summary").click();
+            await denied.locator("summary").click();
+            await styled(page);
+            if (scale === 200)
+              await page.addStyleTag({ content: "html { font-size: 200%; }" });
+
+            const action = pending.getByRole("button").last();
+            // Check the action can receive focus without confirming an approval.
+            await action.focus();
+            expect(
+              await action.evaluate(
+                (element) => element === document.activeElement,
+              ),
+            ).toBe(true);
+
+            const clipped = () =>
+              action.evaluate((element) => {
+                const button = element.getBoundingClientRect();
+                const card = element
+                  .closest('[aria-label="Waiting for your approval"]')
+                  ?.getBoundingClientRect();
+                return (
+                  button.left < -0.5 ||
+                  button.right > innerWidth + 0.5 ||
+                  (card !== undefined &&
+                    (button.left < card.left - 0.5 ||
+                      button.right > card.right + 0.5))
+                );
+              });
+            const scenario = `approval-states-${engine}-${theme}-${skin ?? "default"}-${scale}-${width}`;
+            await shoot(page, scenario);
+            const actionClipped = await clipped();
+            const pageOverflow = await page.evaluate(
+              () =>
+                document.documentElement.scrollWidth -
+                document.documentElement.clientWidth,
+            );
+            if (scale === 100) {
+              expect({ scenario, pageOverflow, actionClipped }).toEqual({
+                scenario,
+                pageOverflow: 0,
+                actionClipped: false,
+              });
+            } else if (pageOverflow > 0 || actionClipped) {
+              const overflowing = await page.evaluate(() =>
+                [...document.querySelectorAll("[data-slot]")].flatMap(
+                  (element) => {
+                    const { right, width } = element.getBoundingClientRect();
+                    return width && right > innerWidth + 0.5
+                      ? [element.getAttribute("data-slot")]
+                      : [];
+                  },
+                ),
+              );
+              console.warn(
+                `${scenario} | ${pageOverflow}px horizontal overflow | action clipped ${actionClipped} | ${[...new Set(overflowing)].join(", ")}`,
+              );
+            }
+            if (width === 320 && scale === 100 && theme === "light") {
+              // Seed a negative control only in this browser. No demo UI reaches a product bundle.
+              await action.evaluate((element) =>
+                element.style.setProperty("min-width", "450px"),
+              );
+              expect(await clipped()).toBe(true);
+              await shoot(page, `${scenario}-seeded-clipping`);
+            }
+            if (failure) {
+              await action.click();
+              const sending = pending.locator('button[aria-busy="true"]');
+              await sending.waitFor();
+              await expectSettled(() => sending.isDisabled()).toBe(true);
+              await shoot(page, `${scenario}-submitting`);
+              failure.resolve();
+              const alert = pending.getByRole("alert");
+              await alert.waitFor();
+              await expectSettled(() => action.isEnabled()).toBe(true);
+              await shoot(page, `${scenario}-submission-failed`);
+            }
+          } finally {
+            failure?.resolve();
+            await page.close();
+          }
+        }
+      }
+      expect(attemptedWrites).toEqual([]);
+    }, 120_000);
+  }
 });

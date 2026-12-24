@@ -12,6 +12,12 @@ export type ListConversationMessagesParams = {
    */
   botId?: string;
   /**
+   * A message's id. Only the messages said after it come back, newest first, and nextCursor pages back no further than it. Give the newest message held whose status is completed or failed: a reply still being written changes, so it is asked for again. An id that is not in the conversation, or no longer is, is refused with 400, and the client reads the conversation again without after.
+   * @minLength 1
+   * @maxLength 500
+   */
+  after?: string;
+  /**
    * Most items in one page.
    * @minimum 1
    * @maximum 200

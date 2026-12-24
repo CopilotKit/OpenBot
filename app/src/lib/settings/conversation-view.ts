@@ -1,3 +1,4 @@
+import { localStore } from "@openbot/shared/browser-storage";
 import { useCallback, useSyncExternalStore } from "react";
 
 /**
@@ -23,7 +24,7 @@ function stored(): ConversationView {
   if (chosen) return chosen;
   try {
     return readConversationView(
-      window.localStorage.getItem(CONVERSATION_VIEW_STORAGE_KEY),
+      localStore().getItem(CONVERSATION_VIEW_STORAGE_KEY),
     );
   } catch {
     // Storage refused (a private window, blocked site data): the default, every time.
@@ -48,7 +49,7 @@ export function useConversationView(): [
   );
   const change = useCallback((next: ConversationView) => {
     try {
-      window.localStorage.setItem(CONVERSATION_VIEW_STORAGE_KEY, next);
+      localStore().setItem(CONVERSATION_VIEW_STORAGE_KEY, next);
       chosen = null;
     } catch {
       // Not remembered past this page, but changed for as long as it stays open.

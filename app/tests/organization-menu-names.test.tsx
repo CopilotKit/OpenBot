@@ -1,11 +1,16 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { test } from "./renderer-crash";
 
 /**
- * An organization's name reads whole in the account menu.
+ * An organization's name reads whole in the account menu's organization switcher, and the switcher
+ * and Help answer a click.
  *
  * Seen in an end-to-end test: the menu's row read "Ana Lindqvist's organizati..." with nothing to
  * show the rest. The menu was exactly as wide as the account row, so at the sidebar's narrowest a
@@ -13,10 +18,15 @@ import { compile } from "tailwindcss";
  * the window, and a name still cut reads whole in a tooltip, on hover and when the row is
  * highlighted from the keyboard, as the account row's own tooltip does.
  *
+ * The organizations moved from the menu's own list into a submenu, the switcher, which the
+ * organization row opens; the person's own one reads "Personal" there. A pointer that moves from the
+ * row onto a choice in the switcher must not close it on the way, which happy-dom cannot tell (it
+ * lays nothing out), so the clicks are checked here.
+ *
  * Rendered in a real Chromium, because where text is cut is the browser's layout to decide. The menu
- * is the real account row and organization rows with the app's stylesheet, opened from the
- * account's avatar at the foot of the sidebar's strip, as the strip opens it: to the avatar's
- * right, in a wide window, a narrow one, and a phone's.
+ * is the real account row, organization row, switcher and Help with the app's stylesheet, opened
+ * from the account's avatar at the foot of the sidebar's strip, as the strip opens it: to the
+ * avatar's right, in a wide window, a narrow one, and a phone's.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/organization-menu-names.test.tsx
  *
@@ -32,14 +42,14 @@ const ORIGIN = "http://openbot.test";
 
 /** A wide window, a window narrow enough for the sidebar's sheet, and a phone's. */
 const WINDOWS = [1440, 700, 390] as const;
-/** The name OpenBot gives a person's own organization, as it was seen cut. */
+/** An organization's name as long as the one seen cut. */
 const ORGANIZATION = "Ana Lindqvist's organization";
 /** Too long for the menu in any window: the menu stops at 24rem. */
 const LONG_ORGANIZATION =
   "Alexandria Montgomery-Fitzwilliam's organization for northern research";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "organization-menu-names.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -107,6 +117,8 @@ beforeAll(async () => {
     "components/ui/dropdown-menu.tsx",
     "components/ui/sidebar.tsx",
     "components/app-sidebar/account-label.tsx",
+    "components/app-sidebar/help-menu.tsx",
+    "components/organizations/organization-avatar.tsx",
     "components/layout/openbot-version.tsx",
     "components/layout/strip.tsx",
     "components/organizations/organization-menu.tsx",
@@ -122,21 +134,23 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Look = {
   /** The window's width; the strip sits at its left edge. */
   window?: number;
   also?: string[];
+  /** The stored name of the person's own organization, when not the one OpenBot gives it. */
+  own?: string;
   theme?: "light" | "dark";
   /** Another browser to draw it in, for the screenshots. */
   on?: Browser;
 };
 
-/** The strip's account avatar, styled, for a person whose own organization is `organization`. */
+/** The strip's account avatar, styled, for a person who shares `organization` too. */
 async function open(
   organization: string,
-  { window = 1440, also = [], theme = "light", on = browser }: Look = {},
+  { window = 1440, also = [], own, theme = "light", on = browser }: Look = {},
 ): Promise<Page> {
   const page = await on.newPage({
     viewport: { width: window, height: 520 },
@@ -160,6 +174,7 @@ async function open(
   });
   const query = new URLSearchParams({ organization });
   for (const name of also) query.append("also", name);
+  if (own !== undefined) query.set("own", own);
   await page.goto(`${ORIGIN}/?${query}`);
   await page.addStyleTag({ content: css });
   await avatar(page).waitFor();
@@ -172,7 +187,14 @@ function avatar(page: Page) {
   return page.getByRole("button", { name: "Sam Rivera, Acme" });
 }
 
-/** The menu's row for `name`. */
+/** Open the account menu and, from its organization row, the switcher. */
+async function openSwitcher(page: Page) {
+  await avatar(page).click();
+  await page.locator('[data-slot="organization-switcher"]').click();
+  await row(page, "Acme").waitFor();
+}
+
+/** The switcher's row for `name`. */
 function row(page: Page, name: string) {
   return page.locator('[role="menuitemradio"]').filter({ hasText: name });
 }
@@ -192,11 +214,41 @@ async function measured(page: Page, name: string) {
   }, name);
 }
 
+/**
+ * From the keyboard: onto the avatar, open its menu, and into the switcher from the organization
+ * row, which is the menu's first item. Acme, the first choice, is then highlighted.
+ */
+async function keyboardToSwitcher(page: Page) {
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await page
+    .locator('[data-slot="organization-switcher"]')
+    .and(page.locator(":focus"))
+    .waitFor();
+  await page.keyboard.press("ArrowRight");
+  await row(page, "Acme").and(page.locator(":focus")).waitFor();
+}
+
+/** What a choice in the menu left on the window (see the fixture). */
+function chosen(page: Page) {
+  return page.evaluate(() => {
+    const kept = window as unknown as {
+      __switchedTo?: string;
+      __newOrganization?: boolean;
+    };
+    return {
+      switchedTo: kept.__switchedTo ?? null,
+      newOrganization: kept.__newOrganization ?? false,
+    };
+  });
+}
+
 /** What the tooltip says, once one shows; null when none shows. */
 async function tooltip(page: Page): Promise<string | null> {
   // The open one: the avatar's own tooltip, from its keyboard focus, can still be fading out.
   const popup = page.locator('[data-slot="tooltip-content"][data-open]');
   try {
+    // clock: a look for something that may not come, so it stops looking after this long.
     await popup.waitFor({ state: "visible", timeout: 3_000 });
   } catch {
     return null;
@@ -209,7 +261,7 @@ describe.skipIf(!asked)("an organization's name in the account menu", () => {
     test(`in a ${window}px window, ${ORGANIZATION} reads whole`, async () => {
       const page = await open(ORGANIZATION, { window });
       try {
-        await avatar(page).click();
+        await openSwitcher(page);
         await row(page, ORGANIZATION).waitFor();
         expect(await measured(page, ORGANIZATION)).toEqual({
           cut: false,
@@ -225,7 +277,7 @@ describe.skipIf(!asked)("an organization's name in the account menu", () => {
     test(`in a ${window}px window, a name still cut reads whole on hover`, async () => {
       const page = await open(LONG_ORGANIZATION, { window });
       try {
-        await avatar(page).click();
+        await openSwitcher(page);
         await row(page, LONG_ORGANIZATION).waitFor();
         expect(await measured(page, LONG_ORGANIZATION)).toEqual({
           cut: true,
@@ -241,17 +293,17 @@ describe.skipIf(!asked)("an organization's name in the account menu", () => {
     test(`in a ${window}px window, a name still cut reads whole when the keyboard highlights its row`, async () => {
       const page = await open(LONG_ORGANIZATION, { window });
       try {
-        // Onto the avatar, open its menu, and down from Acme to the person's own organization.
-        await page.keyboard.press("Tab");
-        await page.keyboard.press("Enter");
-        await row(page, "Acme").waitFor();
+        // Onto the avatar, open its menu, into the switcher, and down from Acme to the next one.
+        await keyboardToSwitcher(page);
         await page.keyboard.press("ArrowDown");
         const highlighted = row(page, LONG_ORGANIZATION);
         // The menu highlights a row by giving it focus.
         await highlighted.and(page.locator(":focus")).waitFor();
         expect(await tooltip(page)).toBe(LONG_ORGANIZATION);
         // The row's own name for assistive technology is the whole name: cutting it is only paint.
-        expect(await highlighted.textContent()).toBe(LONG_ORGANIZATION);
+        await expectSettled(() => highlighted.textContent()).toBe(
+          LONG_ORGANIZATION,
+        );
 
         // On to the next row, and the tooltip goes with the highlight.
         await page.keyboard.press("ArrowDown");
@@ -268,13 +320,180 @@ describe.skipIf(!asked)("an organization's name in the account menu", () => {
   test("a name that reads whole offers no tooltip", async () => {
     const page = await open(ORGANIZATION, { window: WINDOWS[2] });
     try {
-      await avatar(page).click();
+      await openSwitcher(page);
       await row(page, ORGANIZATION).hover();
       expect(await tooltip(page)).toBeNull();
     } finally {
       await page.close();
     }
   }, 60_000);
+
+  for (const window of [WINDOWS[0], WINDOWS[2]]) {
+    test(`in a ${window}px window, a click in the switcher chooses, and the person's own organization reads Personal`, async () => {
+      const page = await open(ORGANIZATION, { window });
+      try {
+        await avatar(page).click();
+        // The organization row sits under its label, between two dividers.
+        const around = await page
+          .locator('[data-slot="organization-switcher"]')
+          .evaluate((row) => {
+            const group = row.closest('[role="group"]') as HTMLElement;
+            const label = document.getElementById(
+              group.getAttribute("aria-labelledby") ?? "",
+            );
+            return {
+              label: label?.textContent,
+              before: group.previousElementSibling?.getAttribute("role"),
+              after: group.nextElementSibling?.getAttribute("role"),
+            };
+          });
+        expect(around).toEqual({
+          label: "Current organization",
+          before: "separator",
+          after: "separator",
+        });
+        await page.keyboard.press("Escape");
+        await openSwitcher(page);
+        await expectSettled(() =>
+          page.locator('[role="menuitemradio"]').allTextContents(),
+        ).toEqual(["Acme", ORGANIZATION, "Personal"]);
+        // Each with its avatar: initials in a square, and the person's own, round, for Personal.
+        const avatars = await page
+          .locator('[role="menuitemradio"] [data-slot="organization-avatar"]')
+          .evaluateAll((all) =>
+            all.map((one) => ({
+              initials: getComputedStyle(one, "::before").content,
+              // A circle's corners reach half its width (Tailwind's rounded-full computes to an
+              // enormous radius); a square's stay under it.
+              round:
+                Number.parseFloat(getComputedStyle(one).borderRadius) >=
+                (one as HTMLElement).offsetWidth / 2,
+              // Its laid-out width, not its box mid-way through the menu scaling in.
+              width: (one as HTMLElement).offsetWidth,
+            })),
+          );
+        expect(avatars).toEqual([
+          { initials: '"A"', round: false, width: 24 },
+          { initials: '"AL"', round: false, width: 24 },
+          { initials: '"SR"', round: true, width: 24 },
+        ]);
+        // The pointer crosses from the organization row onto the choice: the switcher stays open.
+        await row(page, ORGANIZATION).click();
+        expect(await chosen(page)).toEqual({
+          switchedTo: "org_tested",
+          newOrganization: false,
+        });
+        await page.getByRole("menu").first().waitFor({ state: "hidden" });
+
+        await openSwitcher(page);
+        await page.getByRole("menuitem", { name: "New organization" }).click();
+        expect((await chosen(page)).newOrganization).toBe(true);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+    test(`in a ${window}px window, Help opens on a click and says the version`, async () => {
+      const page = await open(ORGANIZATION, { window });
+      try {
+        await avatar(page).click();
+        // At least 16rem wide, wider than the avatar row it used to match.
+        const width = await page
+          .getByRole("menu")
+          .evaluate((menu) => (menu as HTMLElement).offsetWidth);
+        expect(width).toBeGreaterThanOrEqual(256);
+        await page.getByRole("menuitem", { name: "Help" }).click();
+        const item = page.getByRole("menuitem", {
+          name: "Get troubleshooting logs",
+        });
+        await item.waitFor();
+        await item.hover();
+        await expectSettled(() => item.isVisible()).toBe(true);
+        await expectSettled(() =>
+          page.locator('[data-slot="help-version"]').innerText(),
+        ).toContain("v1.0.2");
+        const box = await page
+          .locator('[data-slot="help-version"]')
+          .evaluate((line) => {
+            const menu = line.closest('[role="menu"]') as HTMLElement;
+            const rect = menu.getBoundingClientRect();
+            return rect.left >= 0 && rect.right <= globalThis.innerWidth;
+          });
+        expect(box).toBe(true);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+  }
+
+  /*
+   * Seen on OpenBot Cloud: a person's own organization was named after their company by the
+   * sign-up ("CopilotKit", from their address's domain). OpenBot called it "Personal" and the
+   * CopilotKit dashboard called it "CopilotKit", beside the company's own, so one organization
+   * read as two. A name the person's own organization carries, other than the one it is given,
+   * now shows beside "Personal".
+   */
+  test("the person's own organization keeps a name it was given elsewhere beside Personal", async () => {
+    const page = await open(ORGANIZATION, {
+      window: WINDOWS[0],
+      own: "CopilotKit",
+    });
+    try {
+      await openSwitcher(page);
+      await expectSettled(() =>
+        page.locator('[role="menuitemradio"]').allTextContents(),
+      ).toEqual(["Acme", ORGANIZATION, "Personal · CopilotKit"]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test.skipIf(!shots)(
+    "screenshots of a named own organization in Chromium and WebKit, light and dark",
+    async () => {
+      if (!shots) return;
+      mkdirSync(shots, { recursive: true });
+      const { webkit } = await import("playwright-core");
+      const engines: [string, Browser][] = [
+        ["chromium", browser],
+        ["webkit", await (webkit as BrowserType).launch()],
+      ];
+      try {
+        for (const [engine, on] of engines)
+          for (const theme of ["light", "dark"] as const)
+            for (const window of [WINDOWS[0], WINDOWS[2]]) {
+              const page = await open(ORGANIZATION, {
+                window,
+                own: "CopilotKit",
+                theme,
+                on,
+              });
+              try {
+                await openSwitcher(page);
+                await row(page, "Personal · CopilotKit").waitFor();
+                await page.screenshot({
+                  path: join(
+                    shots,
+                    `organization-menu-own-named-${engine}-${theme}-${window}.png`,
+                  ),
+                  clip: {
+                    x: 0,
+                    y: 0,
+                    width: Math.min(window, 820),
+                    height: 520,
+                  },
+                  animations: "disabled",
+                });
+              } finally {
+                await page.close();
+              }
+            }
+      } finally {
+        await engines[1]?.[1].close();
+      }
+    },
+    240_000,
+  );
 
   test.skipIf(!shots)(
     "screenshots in Chromium and WebKit, light and dark, wide and narrow",
@@ -298,9 +517,9 @@ describe.skipIf(!asked)("an organization's name in the account menu", () => {
               });
               try {
                 const name = `organization-menu-${engine}-${theme}-${window}`;
-                await avatar(page).click();
+                await openSwitcher(page);
+                // The pointer stays on the organization row: leaving the menus would close the switcher.
                 await row(page, LONG_ORGANIZATION).waitFor();
-                await page.mouse.move(window - 10, 10);
                 const clip = {
                   x: 0,
                   y: 0,
@@ -331,9 +550,8 @@ describe.skipIf(!asked)("an organization's name in the account menu", () => {
                 on,
               });
               try {
-                await keyboard.keyboard.press("Tab");
-                await keyboard.keyboard.press("Enter");
-                await row(keyboard, "Acme").waitFor();
+                await keyboardToSwitcher(keyboard);
+                await keyboard.keyboard.press("ArrowDown");
                 await keyboard.keyboard.press("ArrowDown");
                 await keyboard.keyboard.press("ArrowDown");
                 await row(keyboard, LONG_ORGANIZATION)

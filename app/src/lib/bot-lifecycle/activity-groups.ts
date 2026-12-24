@@ -1,4 +1,5 @@
 import type { ProactiveSetting } from "@/lib/proactive";
+import { STOPPED_STATUS } from "@/lib/run-stop";
 import { type ListedTask, onTheBoard } from "@/lib/tasks/groups";
 import { stoppedByYou } from "@/lib/tasks/queries";
 import type { ActivityItem, BotActivity } from "./queries";
@@ -83,6 +84,8 @@ function taskGroup({ task, status }: ListedTask): ActivityGroupId {
   if (status === "needs_input") return "needs_you";
   if (status === "working") return "working";
   if (status === "failed") return stoppedByYou(task) ? "stopped" : "failed";
+  // OpenBot stopped its turn before its Bot finished: stopped, never done.
+  if (status === STOPPED_STATUS) return "stopped";
   return "done";
 }
 
@@ -169,8 +172,15 @@ export function groupActivity({
       groups.recurring.push(entry(item));
   }
 
+  // A run OpenBot stopped before its Bot finished is not done: it is listed with what stopped.
   for (const item of activity.completed)
-    groups[item.status === "failed" ? "failed" : "done"].push(entry(item));
+    groups[
+      item.status === "failed"
+        ? "failed"
+        : item.status === STOPPED_STATUS
+          ? "stopped"
+          : "done"
+    ].push(entry(item));
 
   for (const id of [
     "needs_you",

@@ -1,0 +1,111 @@
+import type { QueryClient, QueryKey } from "@tanstack/react-query";
+import { inBackground } from "@/lib/in-background";
+
+/**
+ * `optimistically` (lib/optimistic.ts) for a value drawn from several reads at once: a list read
+ * once per search, a page at a time, under one key, and the read the write names (an organization's
+ * members, by the organization the write is about).
+ *
+ * Spread into a write's `mutationOptions`. Before the request leaves, every read under `queryKey`
+ * that is in flight is cancelled, what each held is kept, and `apply` draws the pressed value into
+ * each one that holds data. A refusal puts back what each held. Once the write is settled, either
+ * way, `refresh` (everything under `queryKey` when not given) is read again behind the screen, after
+ * the last write of `among` in flight, and the write does not wait for it.
+ *
+ * `apply` returning `undefined` leaves that read alone: the pressed value isn't drawn there, or this
+ * press isn't one to draw before the server answers.
+ */
+export function optimisticallyAcross<Variables>(
+  queryClient: QueryClient,
+  {
+    mutationKey,
+    queryKey,
+    apply,
+    refresh = (variables) => [queryKey(variables)],
+    among = mutationKey,
+  }: {
+    /** The write's own key. */
+    mutationKey: QueryKey;
+    /** The key every write that changes the same reads starts with. The write's own when not given. */
+    among?: QueryKey;
+    /** The key every read the control is drawn from starts with, for this write. */
+    queryKey: (variables: Variables) => QueryKey;
+    /** One read's answer with the pressed value in it, or `undefined` to leave it as it is. */
+    apply: (data: unknown, variables: Variables) => unknown;
+    /** What to read again once the write is settled. */
+    refresh?: (variables: Variables) => QueryKey[];
+  },
+) {
+  return {
+    mutationKey,
+    onMutate: async (variables: Variables) => {
+      const filters = { queryKey: queryKey(variables) };
+      await queryClient.cancelQueries(filters);
+      const before = queryClient.getQueriesData(filters);
+      for (const [key, data] of before) {
+        if (data === undefined) continue;
+        const next = apply(data, variables);
+        if (next !== undefined) queryClient.setQueryData(key, next);
+      }
+      return { before };
+    },
+    onError: (
+      _error: Error,
+      _variables: Variables,
+      kept: { before: [QueryKey, unknown][] } | undefined,
+    ) => {
+      for (const [key, data] of kept?.before ?? [])
+        queryClient.setQueryData(key, data);
+    },
+    onSettled: (_data: unknown, _error: Error | null, variables: Variables) => {
+      // This write is still counted while it settles, so 1 means no other is in flight.
+      if (queryClient.isMutating({ mutationKey: among }) === 1)
+        inBackground(
+          ...refresh(variables).map((key) =>
+            queryClient.invalidateQueries({ queryKey: key }),
+          ),
+        );
+    },
+  };
+}
+
+/**
+ * Each read under `queryKey` with `change` made to every item a list holds: a list read whole (an
+ * array) or a page at a time (an infinite query's `pages`, each holding its items under `field`).
+ */
+export function inEveryList<Item>(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+  field: string,
+  change: (items: Item[]) => Item[],
+) {
+  queryClient.setQueriesData({ queryKey }, (data: unknown) =>
+    changedList(data, field, change),
+  );
+}
+
+/** One read's data with `change` made to the items it holds, or `undefined` when it holds none. */
+export function changedList<Item>(
+  data: unknown,
+  field: string,
+  change: (items: Item[]) => Item[],
+): unknown {
+  if (Array.isArray(data)) return change(data as Item[]);
+  if (
+    data &&
+    typeof data === "object" &&
+    "pages" in data &&
+    Array.isArray((data as { pages: unknown }).pages)
+  ) {
+    const pages = (data as { pages: Record<string, unknown>[] }).pages;
+    return {
+      ...data,
+      pages: pages.map((page) =>
+        Array.isArray(page[field])
+          ? { ...page, [field]: change(page[field] as Item[]) }
+          : page,
+      ),
+    };
+  }
+  return undefined;
+}

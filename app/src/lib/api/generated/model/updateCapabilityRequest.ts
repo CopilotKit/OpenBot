@@ -9,11 +9,16 @@ import type { UpdateCapabilityRequestTeams } from "./updateCapabilityRequestTeam
 /**
  * The levels to set or clear. At least one.
  */
-export interface UpdateCapabilityRequest {
+export type UpdateCapabilityRequest = {
   organization?: SwitchValue | null;
   roles?: UpdateCapabilityRequestRoles;
   /** By directory group name, 1 to 200 characters. */
   groups?: UpdateCapabilityRequestGroups;
   /** By team id. A team that is not one of this organization's is not found. */
   teams?: UpdateCapabilityRequestTeams;
-}
+} & (
+  | { organization: SwitchValue | null }
+  | { roles: UpdateCapabilityRequestRoles }
+  | { groups: UpdateCapabilityRequestGroups }
+  | { teams: UpdateCapabilityRequestTeams }
+);

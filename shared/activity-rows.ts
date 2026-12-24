@@ -3,7 +3,7 @@
  *
  * The page asks the server to leave {@link OPENBOT_WORKING_EVENT_TYPES} out and draws each action
  * once ({@link oneRowPerAction}). The Activity report a Bot draws counts the same rows
- * (`botActivity` in `server/src/components/functions.ts`), so its figure for a Bot is the number of
+ * (`botActivity` in the server), so its figure for a Bot is the number of
  * rows the person finds on the page for that Bot.
  */
 

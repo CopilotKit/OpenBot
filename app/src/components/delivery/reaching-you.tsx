@@ -1,14 +1,10 @@
-import {
-  IconBrandSlack,
-  IconBrandTeams,
-  IconBrandTelegram,
-  IconChevronRight,
-  IconDeviceMobileMessage,
-  IconSend,
-} from "@tabler/icons-react";
+import { sessionStore } from "@openbot/shared/browser-storage";
+import { gateNotice, reachSentence } from "@openbot/shared/feature-gates";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useEffect, useId, useState } from "react";
+import { IconChevronRight, IconSend } from "@/components/icons";
+import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import {
   PageEmpty,
   PageRows,
@@ -31,7 +27,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -48,6 +43,7 @@ import { channelListQueryOptions } from "@/lib/channels/queries";
 import {
   type ChatLink,
   confirmSmsMutationOptions,
+  type Destination,
   destinationsQueryOptions,
   removeDeliveryBindingMutationOptions,
   startChatLinkMutationOptions,
@@ -57,6 +53,7 @@ import {
   type Transports,
   transportsQueryOptions,
 } from "@/lib/delivery";
+import { useFeatureGate } from "@/lib/feature-gates/use-feature-gate";
 import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 
@@ -70,23 +67,34 @@ import { queryClient } from "@/query-client";
 const PENDING_SMS = "openbot.reachability.pendingSms";
 function readPending(): string {
   try {
-    return sessionStorage.getItem(PENDING_SMS) ?? "";
+    return sessionStore().getItem(PENDING_SMS) ?? "";
   } catch {
     return "";
   }
 }
 function writePending(id: string) {
   try {
-    if (id) sessionStorage.setItem(PENDING_SMS, id);
-    else sessionStorage.removeItem(PENDING_SMS);
+    if (id) sessionStore().setItem(PENDING_SMS, id);
+    else sessionStore().removeItem(PENDING_SMS);
   } catch {
     /* A browser that keeps nothing still confirms within the visit. */
   }
 }
 
 /** Ways a person can connect a conversation from Reaching you. */
-type ConnectTransport = "slack" | "teams" | "sms" | "telegram";
+type Transport = "slack" | "teams" | "sms";
+type ConnectTransport = Transport | "telegram";
 type ChatPlatform = ChatLink["platform"];
+
+/** Where a connected destination is, as its row and the Disconnect that asks first name it. */
+function placeOf(binding: Destination): string {
+  if (binding.transport === "telegram") return "Telegram";
+  return binding.transport === "slack"
+    ? "Slack"
+    : binding.transport === "teams"
+      ? "Microsoft Teams"
+      : binding.address;
+}
 
 /** A one-time link message, the conversation and Bot it links, and when it stops working. */
 type HeldLink = ChatLink & {
@@ -99,45 +107,24 @@ type HeldTelegram = TelegramLink & {
   agentId: string;
 };
 
-const TRANSPORT: Record<
-  ConnectTransport,
-  { link: string; icon: typeof IconBrandSlack; summary: string; title: string }
-> = {
+const TRANSPORT: Record<ConnectTransport, { link: string; summary: string }> = {
   slack: {
     link: "Link Slack",
-    icon: IconBrandSlack,
     summary: "Continue a conversation from Slack.",
-    title: "Slack",
   },
   teams: {
     link: "Link Microsoft Teams",
-    icon: IconBrandTeams,
     summary: "Continue a conversation from Microsoft Teams.",
-    title: "Microsoft Teams",
   },
   telegram: {
     link: "Connect Telegram",
-    icon: IconBrandTelegram,
     summary: "Continue a conversation from your Telegram bot.",
-    title: "Telegram",
   },
   sms: {
     link: "Connect a phone",
-    icon: IconDeviceMobileMessage,
     summary: "Continue a conversation by text message.",
-    title: "SMS",
   },
 };
-
-function destinationLook(transport: string) {
-  if (transport in TRANSPORT) return TRANSPORT[transport as ConnectTransport];
-  return {
-    link: transport,
-    icon: IconSend,
-    summary: transport,
-    title: transport,
-  };
-}
 
 /**
  * Continuing a conversation in Slack, Microsoft Teams, Telegram or by text message. Given a Bot,
@@ -175,18 +162,43 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
     return held && held.expiresAt > Date.now() ? held : undefined;
   };
   const remove = useMutation(removeDeliveryBindingMutationOptions(queryClient));
+  /** The destination asked about before it is disconnected, kept while the dialog closes. */
+  const [leaving, setLeaving] = useState<{
+    id: string;
+    where: string;
+    bot: string;
+  } | null>(null);
+  const [askingLeave, setAskingLeave] = useState(false);
   const destinations = connected.data?.filter(
     (destination) => fixedBot === undefined || destination.botId === fixedBot,
   );
-  const listError = connected.error ?? remove.error;
+  // A refused disconnect is said in the dialog that asked, while it is open.
+  const listError = connected.error ?? (askingLeave ? null : remove.error);
   /*
    * A transport the deployment cannot reach is a row that says why rather than one that opens a
    * dialog whose every button is disabled. A phone with a code already on its way stays reachable,
    * so the code can still be confirmed.
+   *
+   * Why it can't is read through the one rule for a feature that can be missing (lib/feature-gates):
+   * not set up where OpenBot runs, which no admin's switch turns on and which nobody on OpenBot Cloud
+   * can set up; turned off for this person by an admin; or on. "An admin has to turn on Slack and
+   * Teams first" was said for the first, to the admin of their own organization on OpenBot Cloud.
    */
+  const gates: Record<Transport, ReturnType<typeof useFeatureGate>> = {
+    slack: useFeatureGate("slack", { before: transports.data?.slack }),
+    teams: useFeatureGate("teams", { before: transports.data?.teams }),
+    sms: useFeatureGate("sms", { before: transports.data?.sms }),
+  };
+  const gateOf = (transport: Transport) => {
+    const gate = gates[transport];
+    return gate.pending ? null : gate;
+  };
+  /** Whether this way of reaching the person is set up here and on for them. */
+  const on = (transport: ConnectTransport) =>
+    !!transports.data?.[transport] &&
+    (transport === "telegram" || gateOf(transport)?.state.kind === "on");
   const open = (transport: ConnectTransport) =>
-    !!transports.data?.[transport] ||
-    (transport === "sms" && challengeId !== "");
+    on(transport) || (transport === "sms" && challengeId !== "");
   const summary = (transport: ConnectTransport) => {
     if (transport === "sms" && challengeId) {
       return "A verification code is on its way. Enter it to finish.";
@@ -195,12 +207,24 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
       return "Your link code is ready to send. Open this to see it again.";
     }
     if (open(transport)) return TRANSPORT[transport].summary;
-    if (transport === "sms")
-      return "Text messages aren't set up yet. An admin has to turn them on first.";
     if (transport === "telegram")
       return "Telegram isn't set up yet. An admin has to turn it on first.";
-    return "Not set up yet. An admin has to turn on Slack and Teams first.";
+    // Set up as far as the gate knows, yet not offered here: said as not set up, to nobody's action.
+    return (
+      gateOf(transport)?.notice?.text ??
+      gateNotice(
+        transport,
+        { kind: "notSetUp", setUpBy: "openbot" },
+        { admin: false, setsUp: false, edition: "team" },
+      )?.text ??
+      ""
+    );
   };
+  /** Where the one reader who can change a transport that isn't on goes to change it. */
+  const actionOf = (transport: ConnectTransport) =>
+    open(transport) || transport === "telegram"
+      ? undefined
+      : gateOf(transport)?.notice?.action;
 
   return (
     <>
@@ -225,25 +249,26 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
         ) : null}
         {connected.isPending || !destinations ? null : destinations.length ===
           0 ? (
-          <PageEmpty icon={IconSend} title="No destinations connected" />
+          <PageEmpty icon={IconSend} title="No destinations connected">
+            {/* Only the ways that are on here: on OpenBot Cloud, with no Slack, it said to link Slack. */}
+            {transports.data && Object.values(gates).every((g) => !g.pending)
+              ? reachSentence({
+                  slack: on("slack"),
+                  teams: on("teams"),
+                  telegram: on("telegram"),
+                  sms: on("sms"),
+                })
+              : null}
+          </PageEmpty>
         ) : (
           <PageRows>
             {destinations.map((binding, index) => {
-              const look = destinationLook(binding.transport);
-              const Icon = look.icon;
               return (
                 <Fragment key={binding.id}>
                   {index > 0 ? <Separator /> : null}
                   <Item size="sm">
-                    <ItemMedia variant="icon">
-                      <Icon />
-                    </ItemMedia>
                     <ItemContent>
-                      <ItemTitle>
-                        {binding.transport === "sms"
-                          ? binding.address
-                          : look.title}
-                      </ItemTitle>
+                      <ItemTitle>{placeOf(binding)}</ItemTitle>
                       <ItemDescription>
                         {botName(binding.botId)}
                         {binding.optedOutAt
@@ -254,7 +279,15 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
                     <ItemActions>
                       <Button
                         disabled={remove.isPending}
-                        onClick={() => remove.mutate(binding.id)}
+                        onClick={() => {
+                          remove.reset();
+                          setLeaving({
+                            id: binding.id,
+                            where: placeOf(binding),
+                            bot: botName(binding.botId),
+                          });
+                          setAskingLeave(true);
+                        }}
                         size="sm"
                         variant="outline"
                       >
@@ -267,17 +300,42 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
             })}
           </PageRows>
         )}
+        <ConfirmDialog
+          action="Disconnect"
+          error={remove.error}
+          onConfirm={() => {
+            if (!leaving) return;
+            remove.mutate(leaving.id, {
+              onSuccess: () => setAskingLeave(false),
+            });
+          }}
+          onOpenChange={setAskingLeave}
+          open={askingLeave}
+          pending={remove.isPending}
+          pendingAction="Disconnecting…"
+          title={`Disconnect ${leaving?.where ?? "this destination"}?`}
+        >
+          <p>
+            {leaving?.bot ?? "This Bot"} stops replying to you there. You can
+            connect it again.
+          </p>
+        </ConfirmDialog>
       </PageSection>
       <PageSection
-        description="In a Slack, Teams or Telegram chat that others can read, the Bot replies to you in a direct message."
+        // Said only where Slack or Teams is on: it explains a channel nobody here can link.
+        description={
+          on("slack") || on("teams")
+            ? "In a Slack or Teams channel that others can read, the Bot replies to you in a direct message."
+            : undefined
+        }
         title="Connect a conversation"
       >
-        {transports.data ? (
+        {transports.data && Object.values(gates).every((g) => !g.pending) ? (
           <PageRows>
             {(Object.keys(TRANSPORT) as ConnectTransport[]).map(
               (transport, index) => {
-                const Icon = TRANSPORT[transport].icon;
                 const opens = open(transport);
+                const action = actionOf(transport);
                 return (
                   <Fragment key={transport}>
                     {index > 0 ? <Separator /> : null}
@@ -292,9 +350,6 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
                       }
                       size="sm"
                     >
-                      <ItemMedia variant="icon">
-                        <Icon />
-                      </ItemMedia>
                       <ItemContent>
                         <ItemTitle>{TRANSPORT[transport].link}</ItemTitle>
                         <ItemDescription>{summary(transport)}</ItemDescription>
@@ -302,6 +357,16 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
                       {opens ? (
                         <ItemActions>
                           <IconChevronRight className="size-4 text-muted-foreground" />
+                        </ItemActions>
+                      ) : action ? (
+                        <ItemActions>
+                          <Button
+                            render={<Link to={action.to} />}
+                            size="sm"
+                            variant="outline"
+                          >
+                            {action.label}
+                          </Button>
                         </ItemActions>
                       ) : null}
                     </Item>

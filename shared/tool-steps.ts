@@ -7,9 +7,18 @@ import { isDecisionTool } from "./decision-tools";
  * (https://platform.claude.com/docs/en/agents-and-tools/tool-use/parallel-tool-use): the API does
  * not say what order the calls run in, so the side that runs them decides.
  *
- * A COMPUTER'S ACTIONS RUN ONE AT A TIME, IN ORDER, AND STOP AT THE FIRST FAILURE. A form's worth of
- * typing sent together took the focus from each other and dropped values. Each one after a failure
- * is answered as not run, because the page is no longer the one the Bot planned it on.
+ * A COMPUTER'S READS RUN TOGETHER; ITS OTHER CALLS RUN ONE AT A TIME, IN ORDER. As Claude Code runs a
+ * turn's read-only tools together and everything else alone and in order
+ * (https://code.claude.com/docs/en/agent-sdk/agent-loop#parallel-tool-execution), a run of reads
+ * (`COMPUTER_READS`) goes to the computer together, each still in its place: it waits for the change
+ * before it, and the change after it waits for it. A form's worth of typing sent together took the
+ * focus from each other and dropped values, so a browser action is never sent beside another.
+ *
+ * ONLY A FAILED COMMAND OR BROWSER ACTION STOPS THE REST OF THE STEP. Each call after one is answered
+ * as not run, because the page or the workspace is no longer the one the Bot planned it on. A read
+ * that fails is that read's answer and nothing more, as a failed Read in Claude Code cancels nothing
+ * beside it. The server applies this to every Bot's step; the browser, for a step it runs itself
+ * (`app/src/lib/copilot/tool-steps.ts`).
  *
  * A COMPONENT IS DRAWN ONLY FROM RESULTS ALREADY READ. Seen on Claude: General Assistant asked for
  * its searches and the chart and table meant to show them in one step, so the figures were written
@@ -30,6 +39,17 @@ type StepMessage = { role: string; toolCalls?: readonly StepCall[] };
 /** Whether a call drives a computer: its browser, its files or its shell. */
 export function isComputerCall(name: string): boolean {
   return name.startsWith("computer_");
+}
+
+/** A computer's calls that only read: they run beside each other, and one that fails stops nothing. */
+export const COMPUTER_READS: ReadonlySet<string> = new Set([
+  "computer_read_file",
+  "computer_list_files",
+]);
+
+/** Whether a computer call that fails stops the calls after it in its step. */
+export function failureStopsStep(name: string): boolean {
+  return isComputerCall(name) && !COMPUTER_READS.has(name);
 }
 
 /** What a component drawn too early is answered with. Written for the model. */
@@ -86,6 +106,8 @@ export function stepOf(
 
 /** An answer that is a real one, not a stand-in the transport put there while the call waits. */
 function settled(result: string | undefined): boolean {
+  // A connected Bot's result can arrive as a list of parts; one that is not text is an answer.
+  if (result !== undefined && typeof result !== "string") return true;
   const text = result?.trim();
   return (
     !!text &&

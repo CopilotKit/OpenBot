@@ -8,6 +8,7 @@ import {
   AddModelKeyLink,
   NO_AI_CONNECTION,
   NO_PERSONAL_AI_CONNECTION,
+  ORGANIZATION_ACCESS_REMOVED,
 } from "@/components/channels/add-model-key-link";
 import {
   getGetPersonMockHandler,
@@ -15,6 +16,7 @@ import {
 } from "@/lib/api/generated/people/people.msw";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -44,7 +46,7 @@ afterAll(async () => {
   await settleReactWork();
   setCurrentOrganization(undefined);
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 function signedInAs(role: "owner" | "admin" | "member") {
   const answer = getGetPersonResponseMock();
@@ -74,19 +76,49 @@ test("a member gets the sentence alone, with nothing to click", async () => {
   expect(view.queryByRole("link")).toBeNull();
 });
 
-test("on OpenBot Cloud anybody, a member too, gets Connect your AI, which opens the step", async () => {
+test("on OpenBot Cloud anybody, a member too, gets Connect your AI, which opens the step and comes back to the conversation", async () => {
+  history.replaceState(null, "", "/channel/c_7Hq2");
   for (const role of ["member", "admin"] as const) {
     signedInAs(role);
     const view = render(<AddModelKeyLink reason={NO_PERSONAL_AI_CONNECTION} />);
     const link = await waitFor(() =>
       view.getByRole("link", { name: "Connect your AI" }),
     );
-    expect(link.getAttribute("href")).toBe("/onboarding?step=ai");
+    // Once connected, onboarding goes on to `next`: the conversation, not Home (1.2.14 dogfood).
+    expect(link.getAttribute("href")).toBe(
+      "/onboarding?step=ai&next=%2Fchannel%2Fc_7Hq2",
+    );
     // Not the admin's way to the organization's key: their own AI is the fix here.
     expect(view.queryByRole("link", { name: "Add a model key" })).toBeNull();
     cleanup();
     queryClient.clear();
   }
+});
+
+test("an admin whose organization's access was removed gets Sign in again, back to this conversation in this organization", async () => {
+  // FOUND ON OPENBOT CLOUD, 14 DEC 2026: people who deleted OpenBot's key on the CopilotKit
+  // dashboard; their admin's sign-in puts a new key in place.
+  history.replaceState(null, "", "/channel/c_7Hq2");
+  setCurrentOrganization("org_acme");
+  try {
+    const view = render(
+      <AddModelKeyLink reason={ORGANIZATION_ACCESS_REMOVED} />,
+    );
+    const link = view.getByRole("link", { name: "Sign in again" });
+    expect(link.getAttribute("href")).toBe(
+      "/api/auth/hosted/sign-in?returnTo=%2Fchannel%2Fc_7Hq2&organizationId=org_acme",
+    );
+  } finally {
+    setCurrentOrganization("default");
+  }
+});
+
+test("a member whose organization's access was removed is told to ask an admin, with nothing to click", async () => {
+  const view = render(
+    <AddModelKeyLink reason="OpenBot's access to this organization was removed. Ask an admin of this organization to sign in again to restore it." />,
+  );
+  await settleReactWork();
+  expect(view.queryByRole("link")).toBeNull();
 });
 
 test("any other reason a turn ended draws nothing and asks the server nothing", async () => {

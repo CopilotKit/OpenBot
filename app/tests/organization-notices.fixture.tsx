@@ -21,7 +21,7 @@ import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as MemoryRoute } from "@/routes/_authed/_app/memory";
 import { Route as RoutinesRoute } from "@/routes/_authed/_app/routines";
-import { Route as TeamsRoute } from "@/routes/_authed/_app/teams";
+import { Route as TeamsRoute } from "@/routes/_authed/settings/teams";
 import { Route as TermsRoute } from "@/routes/_authed/terms";
 
 /**
@@ -100,7 +100,7 @@ const memoryRoute = createRoute({
 
 const teamsRoute = createRoute({
   getParentRoute: () => appRoute,
-  path: "/teams",
+  path: "/settings/teams",
   component: TeamsRoute.options.component as () => ReactNode,
 });
 
@@ -108,7 +108,7 @@ const teamsRoute = createRoute({
 // team on the team's real page, and creating a Bot from the card a Bot puts in a conversation.
 const teamRoute = createRoute({
   getParentRoute: () => appRoute,
-  path: "/teams/$teamId",
+  path: "/settings/teams/$teamId",
   component: function Team() {
     const { teamId } = teamRoute.useParams();
     return <TeamDetailPage teamId={teamId} />;

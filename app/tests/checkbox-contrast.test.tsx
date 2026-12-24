@@ -1,9 +1,12 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * An unticked tickbox can be seen, in light and in dark.
@@ -44,7 +47,7 @@ const NON_TEXT_CONTRAST = 3;
 const MARGIN = 6;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "checkbox-contrast.fixture.tsx")],
     target: "browser",
     external: ["maplibre-gl"],
@@ -152,7 +155,7 @@ const browsers: Browser[] = [];
 
 afterAll(async () => {
   await Promise.all(browsers.map((browser) => browser.close()));
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   name: "chromium" | "webkit",

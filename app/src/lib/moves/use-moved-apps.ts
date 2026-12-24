@@ -1,3 +1,4 @@
+import { sessionStore } from "@openbot/shared/browser-storage";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -15,6 +16,7 @@ import {
   useUserPreferences,
 } from "@/lib/settings/message-list";
 import { queryClient } from "@/query-client";
+import { appsToReconnect, importedApps } from "./imported-apps";
 import {
   cloudAppFor,
   type MovedApp,
@@ -22,10 +24,11 @@ import {
   movedAppsInView,
   needsNoAccountOfYours,
 } from "./moved-apps";
-import { importListQueryOptions } from "./queries";
+import { importedAppsQueryOptions, importListQueryOptions } from "./queries";
 
 /**
- * The apps the person's moves left to connect again, as the screens draw them.
+ * The apps the person's moves left to connect again, as the screens draw them, with the apps their
+ * imports from other assistants listed (imported-apps.ts), each saying where it came from.
  *
  * `ready` once every read it needs has answered: their moves, and where a move listed apps, their
  * own connections and their preferences. Until then `apps` is empty, so nothing is drawn and nothing
@@ -47,7 +50,12 @@ export function useMovedApps() {
     ...importListQueryOptions(),
     enabled: takesMoves,
   });
-  const listed = movedApps(takesMoves ? (imports.data ?? []) : []);
+  // The apps imports from other assistants listed: every OpenBot takes an import.
+  const assistantImports = useQuery(importedAppsQueryOptions());
+  const listed = appsToReconnect(
+    movedApps(takesMoves ? (imports.data ?? []) : []),
+    importedApps(assistantImports.data ?? []),
+  );
   const any = listed.length > 0;
   const connections = useQuery({ ...connectionsQueryOptions(), enabled: any });
   // Which app each one is here: a move names an app as the computer knew it (`cloudAppFor`).
@@ -84,6 +92,7 @@ export function useMovedApps() {
   const ready =
     !capabilities.isPending &&
     (!takesMoves || imports.isSuccess) &&
+    assistantImports.isSuccess &&
     (!any ||
       (connections.isSuccess &&
         cloudApps.isSuccess &&
@@ -98,7 +107,7 @@ export function useMovedApps() {
         doneHere,
       )
     : [];
-  const reads = [imports, connections, cloudApps];
+  const reads = [imports, assistantImports, connections, cloudApps];
 
   return {
     ready,
@@ -141,7 +150,7 @@ const RETURN_KEY = "openbot:reconnect-return";
 
 export function markReconnectReturn(appId: string): void {
   try {
-    sessionStorage.setItem(RETURN_KEY, appId);
+    sessionStore().setItem(RETURN_KEY, appId);
   } catch {
     // No storage: no way back is offered. See above.
   }
@@ -149,7 +158,7 @@ export function markReconnectReturn(appId: string): void {
 
 export function reconnectReturn(): string | null {
   try {
-    return sessionStorage.getItem(RETURN_KEY);
+    return sessionStore().getItem(RETURN_KEY);
   } catch {
     return null;
   }
@@ -157,7 +166,7 @@ export function reconnectReturn(): string | null {
 
 export function clearReconnectReturn(): void {
   try {
-    sessionStorage.removeItem(RETURN_KEY);
+    sessionStore().removeItem(RETURN_KEY);
   } catch {
     // Nothing was kept.
   }

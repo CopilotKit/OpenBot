@@ -13,33 +13,44 @@ import { Route as AuthedRouteImport } from './routes/_authed'
 import { Route as AcceptInviteRouteImport } from './routes/accept-invite'
 import { Route as ConnectingRouteImport } from './routes/connecting'
 import { Route as DesktopReturnRouteImport } from './routes/desktop-return'
+import { Route as EmbedRefusedRouteImport } from './routes/embed-refused'
 import { Route as SignRouteImport } from './routes/sign'
+import { Route as SupportEndedRouteImport } from './routes/support-ended'
 import { Route as AuthedAppRouteImport } from './routes/_authed/_app'
 import { Route as AuthedAdminRouteRouteImport } from './routes/_authed/admin/route'
 import { Route as AuthedOnboardingRouteImport } from './routes/_authed/onboarding'
 import { Route as AuthedSettingsRouteRouteImport } from './routes/_authed/settings/route'
 import { Route as AuthedTermsRouteImport } from './routes/_authed/terms'
+import { Route as DesktopSignedInRouteImport } from './routes/desktop.signed-in'
 import { Route as AuthedAppIndexRouteImport } from './routes/_authed/_app/index'
 import { Route as AuthedAppApprovalsRouteImport } from './routes/_authed/_app/approvals'
+import { Route as AuthedAppArtifactsRouteImport } from './routes/_authed/_app/artifacts'
 import { Route as AuthedAppBotRouteImport } from './routes/_authed/_app/bot'
+import { Route as AuthedAppBotAdminRouteImport } from './routes/_authed/_app/bot-admin'
 import { Route as AuthedAppBrowserRouteImport } from './routes/_authed/_app/browser'
 import { Route as AuthedAppMemoryRouteImport } from './routes/_authed/_app/memory'
 import { Route as AuthedAppReachabilityRouteImport } from './routes/_authed/_app/reachability'
 import { Route as AuthedAppReconnectRouteImport } from './routes/_authed/_app/reconnect'
+import { Route as AuthedAppReportABugRouteImport } from './routes/_authed/_app/report-a-bug'
 import { Route as AuthedAppResponsibilitiesRouteImport } from './routes/_authed/_app/responsibilities'
 import { Route as AuthedAppRoutinesRouteImport } from './routes/_authed/_app/routines'
 import { Route as AuthedAppSkillsRouteImport } from './routes/_authed/_app/skills'
 import { Route as AuthedAppTeamBotsRouteImport } from './routes/_authed/_app/team-bots'
 import { Route as AuthedAppTeamsRouteImport } from './routes/_authed/_app/teams'
+import { Route as AuthedAppWindowsComputerRouteImport } from './routes/_authed/_app/windows-computer'
 import { Route as AuthedAdminIndexRouteImport } from './routes/_authed/admin/index'
 import { Route as AuthedAdminApprovalsRouteImport } from './routes/_authed/admin/approvals'
+import { Route as AuthedAdminArtifactsRouteImport } from './routes/_authed/admin/artifacts'
 import { Route as AuthedAdminAuditRouteImport } from './routes/_authed/admin/audit'
 import { Route as AuthedAdminBoundariesRouteImport } from './routes/_authed/admin/boundaries'
 import { Route as AuthedAdminComputersRouteImport } from './routes/_authed/admin/computers'
 import { Route as AuthedAdminCredentialsRouteImport } from './routes/_authed/admin/credentials'
 import { Route as AuthedAdminEnterpriseRouteImport } from './routes/_authed/admin/enterprise'
+import { Route as AuthedAdminHistorySyncRouteImport } from './routes/_authed/admin/history-sync'
 import { Route as AuthedAdminIdentityProvidersRouteImport } from './routes/_authed/admin/identity-providers'
+import { Route as AuthedAdminInstructionsRouteImport } from './routes/_authed/admin/instructions'
 import { Route as AuthedAdminLearningRouteImport } from './routes/_authed/admin/learning'
+import { Route as AuthedAdminLicenseRouteImport } from './routes/_authed/admin/license'
 import { Route as AuthedAdminManagementRouteImport } from './routes/_authed/admin/management'
 import { Route as AuthedAdminPeopleRouteImport } from './routes/_authed/admin/people'
 import { Route as AuthedAdminPermissionsRouteImport } from './routes/_authed/admin/permissions'
@@ -47,33 +58,46 @@ import { Route as AuthedAdminPlaygroundRouteImport } from './routes/_authed/admi
 import { Route as AuthedAdminProactiveRouteImport } from './routes/_authed/admin/proactive'
 import { Route as AuthedAdminProvidersRouteImport } from './routes/_authed/admin/providers'
 import { Route as AuthedAdminSkillsRouteImport } from './routes/_authed/admin/skills'
+import { Route as AuthedAdminSupportAccessRouteImport } from './routes/_authed/admin/support-access'
 import { Route as AuthedAdminTeamsRouteImport } from './routes/_authed/admin/teams'
+import { Route as AuthedAdminUsageRouteImport } from './routes/_authed/admin/usage'
 import { Route as AuthedAdminWhatIfRouteImport } from './routes/_authed/admin/what-if'
 import { Route as AuthedSettingsIndexRouteImport } from './routes/_authed/settings/index'
 import { Route as AuthedSettingsPersonalRouteImport } from './routes/_authed/settings/_personal'
 import { Route as AuthedSettingsApiKeysRouteImport } from './routes/_authed/settings/api-keys'
 import { Route as AuthedSettingsApprovalsRouteImport } from './routes/_authed/settings/approvals'
 import { Route as AuthedSettingsBrowsersRouteImport } from './routes/_authed/settings/browsers'
+import { Route as AuthedSettingsChiefOfStaffRouteImport } from './routes/_authed/settings/chief-of-staff'
 import { Route as AuthedSettingsComputerRouteImport } from './routes/_authed/settings/computer'
 import { Route as AuthedSettingsCredentialsRouteImport } from './routes/_authed/settings/credentials'
+import { Route as AuthedSettingsImportRouteImport } from './routes/_authed/settings/import'
 import { Route as AuthedSettingsLearningRouteImport } from './routes/_authed/settings/learning'
 import { Route as AuthedSettingsMemoryRouteImport } from './routes/_authed/settings/memory'
 import { Route as AuthedSettingsNotificationsRouteImport } from './routes/_authed/settings/notifications'
 import { Route as AuthedSettingsOrganizationRouteImport } from './routes/_authed/settings/organization'
 import { Route as AuthedSettingsPasswordsRouteImport } from './routes/_authed/settings/passwords'
 import { Route as AuthedSettingsProvidersRouteImport } from './routes/_authed/settings/providers'
+import { Route as AuthedSettingsSessionsRouteImport } from './routes/_authed/settings/sessions'
 import { Route as AuthedSettingsSetupRouteImport } from './routes/_authed/settings/setup'
 import { Route as AuthedSettingsSkillsRouteImport } from './routes/_authed/settings/skills'
+import { Route as AuthedSettingsTeamsRouteImport } from './routes/_authed/settings/teams'
 import { Route as AuthedSettingsThisComputerRouteImport } from './routes/_authed/settings/this-computer'
+import { Route as AuthedSettingsUsageRouteImport } from './routes/_authed/settings/usage'
 import { Route as AuthedSettingsVaultRouteImport } from './routes/_authed/settings/vault'
 import { Route as AuthedSignInRequestIdRouteImport } from './routes/_authed/sign-in/$requestId'
 import { Route as AuthedAppAgentsIndexRouteImport } from './routes/_authed/_app/agents/index'
+import { Route as AuthedAppArtifactsArtifactIdRouteImport } from './routes/_authed/_app/artifacts_.$artifactId'
+import { Route as AuthedAppBotAdminIndexRouteImport } from './routes/_authed/_app/bot-admin.index'
+import { Route as AuthedAppBotAdminBotIdRouteImport } from './routes/_authed/_app/bot-admin.$botId'
 import { Route as AuthedAppBotsIndexRouteImport } from './routes/_authed/_app/bots.index'
 import { Route as AuthedAppCapabilitiesIndexRouteImport } from './routes/_authed/_app/capabilities.index'
 import { Route as AuthedAppCapabilitiesMemoryRouteImport } from './routes/_authed/_app/capabilities.memory'
 import { Route as AuthedAppCapabilitiesSkillsRouteImport } from './routes/_authed/_app/capabilities.skills'
 import { Route as AuthedAppChannelChannelIdRouteImport } from './routes/_authed/_app/channel/$channelId'
 import { Route as AuthedAppChannelNewRouteImport } from './routes/_authed/_app/channel/new'
+import { Route as AuthedAppChiefOfStaffIndexRouteImport } from './routes/_authed/_app/chief-of-staff.index'
+import { Route as AuthedAppChiefOfStaffMadeRouteImport } from './routes/_authed/_app/chief-of-staff.made'
+import { Route as AuthedAppChiefOfStaffTasksRouteImport } from './routes/_authed/_app/chief-of-staff.tasks'
 import { Route as AuthedAppConnectionsIndexRouteImport } from './routes/_authed/_app/connections.index'
 import { Route as AuthedAppConnectionsKeyRouteImport } from './routes/_authed/_app/connections.$key'
 import { Route as AuthedAppConnectionsNewRouteImport } from './routes/_authed/_app/connections.new'
@@ -81,6 +105,8 @@ import { Route as AuthedAppGroupChannelIdRouteImport } from './routes/_authed/_a
 import { Route as AuthedAppGroupNewRouteImport } from './routes/_authed/_app/group/new'
 import { Route as AuthedAppInvitationsIndexRouteImport } from './routes/_authed/_app/invitations.index'
 import { Route as AuthedAppInvitationsInvitationIdRouteImport } from './routes/_authed/_app/invitations.$invitationId'
+import { Route as AuthedAppItemsItemIdRouteImport } from './routes/_authed/_app/items.$itemId'
+import { Route as AuthedAppMemoryImportRouteImport } from './routes/_authed/_app/memory_.import'
 import { Route as AuthedAppReconnectAppIdRouteImport } from './routes/_authed/_app/reconnect_.$appId'
 import { Route as AuthedAppRoutinesNewRouteImport } from './routes/_authed/_app/routines_.new'
 import { Route as AuthedAppSScreenRouteImport } from './routes/_authed/_app/s/$screen'
@@ -96,6 +122,7 @@ import { Route as AuthedAdminBoundariesNewRouteImport } from './routes/_authed/a
 import { Route as AuthedAdminComponentsIndexRouteImport } from './routes/_authed/admin/components/index'
 import { Route as AuthedAdminComponentsNameRouteImport } from './routes/_authed/admin/components/$name'
 import { Route as AuthedAdminCredentialsNewRouteImport } from './routes/_authed/admin/credentials_.new'
+import { Route as AuthedAdminHistorySyncSourceRouteImport } from './routes/_authed/admin/history-sync_.$source'
 import { Route as AuthedAdminPermissionsDescribeRouteImport } from './routes/_authed/admin/permissions_.describe'
 import { Route as AuthedAdminPluginsIndexRouteImport } from './routes/_authed/admin/plugins/index'
 import { Route as AuthedAdminPluginsKeyRouteImport } from './routes/_authed/admin/plugins/$key'
@@ -109,13 +136,25 @@ import { Route as AuthedAdminSkillsNewRouteImport } from './routes/_authed/admin
 import { Route as AuthedAdminTeamsTeamIdRouteImport } from './routes/_authed/admin/teams_.$teamId'
 import { Route as AuthedAdminTeamsNewRouteImport } from './routes/_authed/admin/teams_.new'
 import { Route as AuthedSettingsPersonalActivityRouteImport } from './routes/_authed/settings/_personal/activity'
+import { Route as AuthedSettingsChiefOfStaffInstructionsRouteImport } from './routes/_authed/settings/chief-of-staff_.instructions'
 import { Route as AuthedSettingsComponentsGalleryIndexRouteImport } from './routes/_authed/settings/components-gallery/index'
 import { Route as AuthedSettingsComponentsGalleryNameRouteImport } from './routes/_authed/settings/components-gallery/$name'
+import { Route as AuthedSettingsComputerCodingAgentsRouteImport } from './routes/_authed/settings/computer_.coding-agents'
 import { Route as AuthedSettingsConnectedAccountsIndexRouteImport } from './routes/_authed/settings/connected-accounts/index'
 import { Route as AuthedSettingsConnectedAccountsKeyRouteImport } from './routes/_authed/settings/connected-accounts/$key'
 import { Route as AuthedSettingsCredentialsNewRouteImport } from './routes/_authed/settings/credentials_.new'
+import { Route as AuthedSettingsImportSourceRouteImport } from './routes/_authed/settings/import_.$source'
+import { Route as AuthedSettingsImportsImportIdRouteImport } from './routes/_authed/settings/imports.$importId'
 import { Route as AuthedSettingsProvidersProviderRouteImport } from './routes/_authed/settings/providers_.$provider'
 import { Route as AuthedSettingsProvidersNewRouteImport } from './routes/_authed/settings/providers_.new'
+import { Route as AuthedSettingsTeamsTeamIdRouteImport } from './routes/_authed/settings/teams_.$teamId'
+import { Route as AuthedSettingsTeamsNewRouteImport } from './routes/_authed/settings/teams_.new'
+import { Route as AuthedAppBotAdminBotIdIndexRouteImport } from './routes/_authed/_app/bot-admin.$botId.index'
+import { Route as AuthedAppBotAdminBotIdActivityRouteImport } from './routes/_authed/_app/bot-admin.$botId.activity'
+import { Route as AuthedAppBotAdminBotIdConnectorsRouteImport } from './routes/_authed/_app/bot-admin.$botId.connectors'
+import { Route as AuthedAppBotAdminBotIdRoutinesRouteImport } from './routes/_authed/_app/bot-admin.$botId.routines'
+import { Route as AuthedAppBotAdminBotIdSharingRouteImport } from './routes/_authed/_app/bot-admin.$botId.sharing'
+import { Route as AuthedAppBotAdminBotIdSkillsRouteImport } from './routes/_authed/_app/bot-admin.$botId.skills'
 import { Route as AuthedAppBotsAgentIdIndexRouteImport } from './routes/_authed/_app/bots.$agentId.index'
 import { Route as AuthedAppBotsAgentIdAccessRouteImport } from './routes/_authed/_app/bots.$agentId.access'
 import { Route as AuthedAppBotsAgentIdActivityRouteImport } from './routes/_authed/_app/bots.$agentId.activity'
@@ -123,28 +162,52 @@ import { Route as AuthedAppBotsAgentIdAgentsRouteImport } from './routes/_authed
 import { Route as AuthedAppBotsAgentIdApprovalsRouteImport } from './routes/_authed/_app/bots.$agentId.approvals'
 import { Route as AuthedAppBotsAgentIdAppsRouteImport } from './routes/_authed/_app/bots.$agentId.apps'
 import { Route as AuthedAppBotsAgentIdComputerRouteImport } from './routes/_authed/_app/bots.$agentId.computer'
+import { Route as AuthedAppBotsAgentIdConnectorsRouteImport } from './routes/_authed/_app/bots.$agentId.connectors'
+import { Route as AuthedAppBotsAgentIdInstructionsRouteImport } from './routes/_authed/_app/bots.$agentId.instructions'
 import { Route as AuthedAppBotsAgentIdMemoryRouteImport } from './routes/_authed/_app/bots.$agentId.memory'
+import { Route as AuthedAppBotsAgentIdProactivityRouteImport } from './routes/_authed/_app/bots.$agentId.proactivity'
 import { Route as AuthedAppBotsAgentIdReachRouteImport } from './routes/_authed/_app/bots.$agentId.reach'
 import { Route as AuthedAppBotsAgentIdResponsibilitiesRouteImport } from './routes/_authed/_app/bots.$agentId.responsibilities'
 import { Route as AuthedAppBotsAgentIdRoutinesRouteImport } from './routes/_authed/_app/bots.$agentId.routines'
+import { Route as AuthedAppBotsAgentIdSettingsRouteImport } from './routes/_authed/_app/bots.$agentId.settings'
 import { Route as AuthedAppBotsAgentIdSetupRouteImport } from './routes/_authed/_app/bots.$agentId.setup'
 import { Route as AuthedAppBotsAgentIdSharingRouteImport } from './routes/_authed/_app/bots.$agentId.sharing'
 import { Route as AuthedAppBotsAgentIdSkillsRouteImport } from './routes/_authed/_app/bots.$agentId.skills'
+import { Route as AuthedAppBotsTemplatesIndexRouteImport } from './routes/_authed/_app/bots.templates.index'
+import { Route as AuthedAppBotsTemplatesTemplateIdRouteImport } from './routes/_authed/_app/bots.templates.$templateId'
+import { Route as AuthedAppChiefOfStaffSettingsIndexRouteImport } from './routes/_authed/_app/chief-of-staff.settings.index'
+import { Route as AuthedAppChiefOfStaffSettingsActivityRouteImport } from './routes/_authed/_app/chief-of-staff.settings.activity'
+import { Route as AuthedAppChiefOfStaffSettingsAppsRouteImport } from './routes/_authed/_app/chief-of-staff.settings.apps'
+import { Route as AuthedAppChiefOfStaffSettingsInstructionsRouteImport } from './routes/_authed/_app/chief-of-staff.settings.instructions'
+import { Route as AuthedAppChiefOfStaffSettingsScheduleRouteImport } from './routes/_authed/_app/chief-of-staff.settings.schedule'
 import { Route as AuthedAppConnectionsBrowseArcadeRouteImport } from './routes/_authed/_app/connections.browse.arcade'
 import { Route as AuthedAppConnectionsBrowseComposioRouteImport } from './routes/_authed/_app/connections.browse.composio'
 import { Route as AuthedAppRoutinesCheckInsCheckInIdRouteImport } from './routes/_authed/_app/routines_.check-ins.$checkInId'
 import { Route as AuthedAppRoutinesGoalsGoalIdRouteImport } from './routes/_authed/_app/routines_.goals.$goalId'
 import { Route as AuthedAppRoutinesSchedulesRoutineIdRouteImport } from './routes/_authed/_app/routines_.schedules.$routineId'
+import { Route as AuthedAdminComponentsNameBotsRouteImport } from './routes/_authed/admin/components/$name_.bots'
+import { Route as AuthedAdminPluginsKeyHostTokenRouteImport } from './routes/_authed/admin/plugins/$key_.host-token'
 import { Route as AuthedAdminProvidersProviderChangeRouteImport } from './routes/_authed/admin/providers_.$provider_.change'
 import { Route as AuthedSettingsPersonalPluginsSplatRouteImport } from './routes/_authed/settings/_personal/plugins.$'
 import { Route as AuthedSettingsPersonalSkillsSlugRouteImport } from './routes/_authed/settings/_personal/skills_.$slug'
 import { Route as AuthedSettingsPersonalSkillsNewRouteImport } from './routes/_authed/settings/_personal/skills_.new'
 import { Route as AuthedSettingsPersonalVaultNewRouteImport } from './routes/_authed/settings/_personal/vault_.new'
 import { Route as AuthedSettingsProvidersProviderChangeRouteImport } from './routes/_authed/settings/providers_.$provider_.change'
+import { Route as AuthedAppBotAdminBotIdConnectorsNewRouteImport } from './routes/_authed/_app/bot-admin.$botId.connectors_.new'
+import { Route as AuthedAppBotsAgentIdConnectorsNewRouteImport } from './routes/_authed/_app/bots.$agentId.connectors_.new'
+import { Route as AuthedAppBotsAgentIdProactivityLearnedRouteImport } from './routes/_authed/_app/bots.$agentId.proactivity_.learned'
+import { Route as AuthedAppBotsAgentIdProactivityReportsToRouteImport } from './routes/_authed/_app/bots.$agentId.proactivity_.reports-to'
+import { Route as AuthedAppBotsAgentIdProactivityScheduleRouteImport } from './routes/_authed/_app/bots.$agentId.proactivity_.schedule'
+import { Route as AuthedAppBotsAgentIdSetupFieldRouteImport } from './routes/_authed/_app/bots.$agentId.setup_.$field'
+import { Route as AuthedAppBotsAgentIdSetupKeyRouteImport } from './routes/_authed/_app/bots.$agentId.setup_.key'
 import { Route as AuthedAppConnectionsKeyBotsAgentIdRouteImport } from './routes/_authed/_app/connections.$key_.bots.$agentId'
 import { Route as AuthedAppConnectionsKeyToolsToolRouteImport } from './routes/_authed/_app/connections.$key_.tools.$tool'
+import { Route as AuthedAppRoutinesSchedulesRoutineIdEditRouteImport } from './routes/_authed/_app/routines_.schedules.$routineId_.edit'
 import { Route as AuthedAdminPluginsKeyBotsAgentIdRouteImport } from './routes/_authed/admin/plugins/$key_.bots.$agentId'
 import { Route as AuthedAdminPluginsKeyToolsToolRouteImport } from './routes/_authed/admin/plugins/$key_.tools.$tool'
+import { Route as AuthedSettingsImportsImportIdProjectsBotIdRouteImport } from './routes/_authed/settings/imports_.$importId.projects.$botId'
+import { Route as AuthedAppBotsAgentIdProactivityEventsNewRouteImport } from './routes/_authed/_app/bots.$agentId.proactivity_.events.new'
+import { Route as AuthedAppBotsAgentIdProactivityFocusesNewRouteImport } from './routes/_authed/_app/bots.$agentId.proactivity_.focuses.new'
 
 const AuthedRoute = AuthedRouteImport.update({
   id: '/_authed',
@@ -165,9 +228,19 @@ const DesktopReturnRoute = DesktopReturnRouteImport.update({
   path: '/desktop-return',
   getParentRoute: () => rootRouteImport,
 } as any)
+const EmbedRefusedRoute = EmbedRefusedRouteImport.update({
+  id: '/embed-refused',
+  path: '/embed-refused',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SignRoute = SignRouteImport.update({
   id: '/sign',
   path: '/sign',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SupportEndedRoute = SupportEndedRouteImport.update({
+  id: '/support-ended',
+  path: '/support-ended',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthedAppRoute = AuthedAppRouteImport.update({
@@ -194,6 +267,11 @@ const AuthedTermsRoute = AuthedTermsRouteImport.update({
   path: '/terms',
   getParentRoute: () => AuthedRoute,
 } as any)
+const DesktopSignedInRoute = DesktopSignedInRouteImport.update({
+  id: '/desktop/signed-in',
+  path: '/desktop/signed-in',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthedAppIndexRoute = AuthedAppIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -204,9 +282,19 @@ const AuthedAppApprovalsRoute = AuthedAppApprovalsRouteImport.update({
   path: '/approvals',
   getParentRoute: () => AuthedAppRoute,
 } as any)
+const AuthedAppArtifactsRoute = AuthedAppArtifactsRouteImport.update({
+  id: '/artifacts',
+  path: '/artifacts',
+  getParentRoute: () => AuthedAppRoute,
+} as any)
 const AuthedAppBotRoute = AuthedAppBotRouteImport.update({
   id: '/bot',
   path: '/bot',
+  getParentRoute: () => AuthedAppRoute,
+} as any)
+const AuthedAppBotAdminRoute = AuthedAppBotAdminRouteImport.update({
+  id: '/bot-admin',
+  path: '/bot-admin',
   getParentRoute: () => AuthedAppRoute,
 } as any)
 const AuthedAppBrowserRoute = AuthedAppBrowserRouteImport.update({
@@ -227,6 +315,11 @@ const AuthedAppReachabilityRoute = AuthedAppReachabilityRouteImport.update({
 const AuthedAppReconnectRoute = AuthedAppReconnectRouteImport.update({
   id: '/reconnect',
   path: '/reconnect',
+  getParentRoute: () => AuthedAppRoute,
+} as any)
+const AuthedAppReportABugRoute = AuthedAppReportABugRouteImport.update({
+  id: '/report-a-bug',
+  path: '/report-a-bug',
   getParentRoute: () => AuthedAppRoute,
 } as any)
 const AuthedAppResponsibilitiesRoute =
@@ -255,6 +348,12 @@ const AuthedAppTeamsRoute = AuthedAppTeamsRouteImport.update({
   path: '/teams',
   getParentRoute: () => AuthedAppRoute,
 } as any)
+const AuthedAppWindowsComputerRoute =
+  AuthedAppWindowsComputerRouteImport.update({
+    id: '/windows-computer',
+    path: '/windows-computer',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
 const AuthedAdminIndexRoute = AuthedAdminIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -263,6 +362,11 @@ const AuthedAdminIndexRoute = AuthedAdminIndexRouteImport.update({
 const AuthedAdminApprovalsRoute = AuthedAdminApprovalsRouteImport.update({
   id: '/approvals',
   path: '/approvals',
+  getParentRoute: () => AuthedAdminRouteRoute,
+} as any)
+const AuthedAdminArtifactsRoute = AuthedAdminArtifactsRouteImport.update({
+  id: '/artifacts',
+  path: '/artifacts',
   getParentRoute: () => AuthedAdminRouteRoute,
 } as any)
 const AuthedAdminAuditRoute = AuthedAdminAuditRouteImport.update({
@@ -290,15 +394,30 @@ const AuthedAdminEnterpriseRoute = AuthedAdminEnterpriseRouteImport.update({
   path: '/enterprise',
   getParentRoute: () => AuthedAdminRouteRoute,
 } as any)
+const AuthedAdminHistorySyncRoute = AuthedAdminHistorySyncRouteImport.update({
+  id: '/history-sync',
+  path: '/history-sync',
+  getParentRoute: () => AuthedAdminRouteRoute,
+} as any)
 const AuthedAdminIdentityProvidersRoute =
   AuthedAdminIdentityProvidersRouteImport.update({
     id: '/identity-providers',
     path: '/identity-providers',
     getParentRoute: () => AuthedAdminRouteRoute,
   } as any)
+const AuthedAdminInstructionsRoute = AuthedAdminInstructionsRouteImport.update({
+  id: '/instructions',
+  path: '/instructions',
+  getParentRoute: () => AuthedAdminRouteRoute,
+} as any)
 const AuthedAdminLearningRoute = AuthedAdminLearningRouteImport.update({
   id: '/learning',
   path: '/learning',
+  getParentRoute: () => AuthedAdminRouteRoute,
+} as any)
+const AuthedAdminLicenseRoute = AuthedAdminLicenseRouteImport.update({
+  id: '/license',
+  path: '/license',
   getParentRoute: () => AuthedAdminRouteRoute,
 } as any)
 const AuthedAdminManagementRoute = AuthedAdminManagementRouteImport.update({
@@ -336,9 +455,20 @@ const AuthedAdminSkillsRoute = AuthedAdminSkillsRouteImport.update({
   path: '/skills',
   getParentRoute: () => AuthedAdminRouteRoute,
 } as any)
+const AuthedAdminSupportAccessRoute =
+  AuthedAdminSupportAccessRouteImport.update({
+    id: '/support-access',
+    path: '/support-access',
+    getParentRoute: () => AuthedAdminRouteRoute,
+  } as any)
 const AuthedAdminTeamsRoute = AuthedAdminTeamsRouteImport.update({
   id: '/teams',
   path: '/teams',
+  getParentRoute: () => AuthedAdminRouteRoute,
+} as any)
+const AuthedAdminUsageRoute = AuthedAdminUsageRouteImport.update({
+  id: '/usage',
+  path: '/usage',
   getParentRoute: () => AuthedAdminRouteRoute,
 } as any)
 const AuthedAdminWhatIfRoute = AuthedAdminWhatIfRouteImport.update({
@@ -370,6 +500,12 @@ const AuthedSettingsBrowsersRoute = AuthedSettingsBrowsersRouteImport.update({
   path: '/browsers',
   getParentRoute: () => AuthedSettingsRouteRoute,
 } as any)
+const AuthedSettingsChiefOfStaffRoute =
+  AuthedSettingsChiefOfStaffRouteImport.update({
+    id: '/chief-of-staff',
+    path: '/chief-of-staff',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
 const AuthedSettingsComputerRoute = AuthedSettingsComputerRouteImport.update({
   id: '/computer',
   path: '/computer',
@@ -381,6 +517,11 @@ const AuthedSettingsCredentialsRoute =
     path: '/credentials',
     getParentRoute: () => AuthedSettingsRouteRoute,
   } as any)
+const AuthedSettingsImportRoute = AuthedSettingsImportRouteImport.update({
+  id: '/import',
+  path: '/import',
+  getParentRoute: () => AuthedSettingsRouteRoute,
+} as any)
 const AuthedSettingsLearningRoute = AuthedSettingsLearningRouteImport.update({
   id: '/learning',
   path: '/learning',
@@ -413,6 +554,11 @@ const AuthedSettingsProvidersRoute = AuthedSettingsProvidersRouteImport.update({
   path: '/providers',
   getParentRoute: () => AuthedSettingsRouteRoute,
 } as any)
+const AuthedSettingsSessionsRoute = AuthedSettingsSessionsRouteImport.update({
+  id: '/sessions',
+  path: '/sessions',
+  getParentRoute: () => AuthedSettingsRouteRoute,
+} as any)
 const AuthedSettingsSetupRoute = AuthedSettingsSetupRouteImport.update({
   id: '/setup',
   path: '/setup',
@@ -423,12 +569,22 @@ const AuthedSettingsSkillsRoute = AuthedSettingsSkillsRouteImport.update({
   path: '/skills',
   getParentRoute: () => AuthedSettingsRouteRoute,
 } as any)
+const AuthedSettingsTeamsRoute = AuthedSettingsTeamsRouteImport.update({
+  id: '/teams',
+  path: '/teams',
+  getParentRoute: () => AuthedSettingsRouteRoute,
+} as any)
 const AuthedSettingsThisComputerRoute =
   AuthedSettingsThisComputerRouteImport.update({
     id: '/this-computer',
     path: '/this-computer',
     getParentRoute: () => AuthedSettingsRouteRoute,
   } as any)
+const AuthedSettingsUsageRoute = AuthedSettingsUsageRouteImport.update({
+  id: '/usage',
+  path: '/usage',
+  getParentRoute: () => AuthedSettingsRouteRoute,
+} as any)
 const AuthedSettingsVaultRoute = AuthedSettingsVaultRouteImport.update({
   id: '/vault',
   path: '/vault',
@@ -443,6 +599,22 @@ const AuthedAppAgentsIndexRoute = AuthedAppAgentsIndexRouteImport.update({
   id: '/agents/',
   path: '/agents/',
   getParentRoute: () => AuthedAppRoute,
+} as any)
+const AuthedAppArtifactsArtifactIdRoute =
+  AuthedAppArtifactsArtifactIdRouteImport.update({
+    id: '/artifacts_/$artifactId',
+    path: '/artifacts/$artifactId',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppBotAdminIndexRoute = AuthedAppBotAdminIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AuthedAppBotAdminRoute,
+} as any)
+const AuthedAppBotAdminBotIdRoute = AuthedAppBotAdminBotIdRouteImport.update({
+  id: '/$botId',
+  path: '/$botId',
+  getParentRoute: () => AuthedAppBotAdminRoute,
 } as any)
 const AuthedAppBotsIndexRoute = AuthedAppBotsIndexRouteImport.update({
   id: '/bots/',
@@ -478,6 +650,24 @@ const AuthedAppChannelNewRoute = AuthedAppChannelNewRouteImport.update({
   path: '/channel/new',
   getParentRoute: () => AuthedAppRoute,
 } as any)
+const AuthedAppChiefOfStaffIndexRoute =
+  AuthedAppChiefOfStaffIndexRouteImport.update({
+    id: '/chief-of-staff/',
+    path: '/chief-of-staff/',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppChiefOfStaffMadeRoute =
+  AuthedAppChiefOfStaffMadeRouteImport.update({
+    id: '/chief-of-staff/made',
+    path: '/chief-of-staff/made',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppChiefOfStaffTasksRoute =
+  AuthedAppChiefOfStaffTasksRouteImport.update({
+    id: '/chief-of-staff/tasks',
+    path: '/chief-of-staff/tasks',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
 const AuthedAppConnectionsIndexRoute =
   AuthedAppConnectionsIndexRouteImport.update({
     id: '/connections/',
@@ -516,6 +706,16 @@ const AuthedAppInvitationsInvitationIdRoute =
     path: '/invitations/$invitationId',
     getParentRoute: () => AuthedAppRoute,
   } as any)
+const AuthedAppItemsItemIdRoute = AuthedAppItemsItemIdRouteImport.update({
+  id: '/items/$itemId',
+  path: '/items/$itemId',
+  getParentRoute: () => AuthedAppRoute,
+} as any)
+const AuthedAppMemoryImportRoute = AuthedAppMemoryImportRouteImport.update({
+  id: '/memory_/import',
+  path: '/memory/import',
+  getParentRoute: () => AuthedAppRoute,
+} as any)
 const AuthedAppReconnectAppIdRoute = AuthedAppReconnectAppIdRouteImport.update({
   id: '/reconnect_/$appId',
   path: '/reconnect/$appId',
@@ -598,6 +798,12 @@ const AuthedAdminCredentialsNewRoute =
     path: '/credentials/new',
     getParentRoute: () => AuthedAdminRouteRoute,
   } as any)
+const AuthedAdminHistorySyncSourceRoute =
+  AuthedAdminHistorySyncSourceRouteImport.update({
+    id: '/history-sync_/$source',
+    path: '/history-sync/$source',
+    getParentRoute: () => AuthedAdminRouteRoute,
+  } as any)
 const AuthedAdminPermissionsDescribeRoute =
   AuthedAdminPermissionsDescribeRouteImport.update({
     id: '/permissions_/describe',
@@ -668,6 +874,12 @@ const AuthedSettingsPersonalActivityRoute =
     path: '/activity',
     getParentRoute: () => AuthedSettingsPersonalRoute,
   } as any)
+const AuthedSettingsChiefOfStaffInstructionsRoute =
+  AuthedSettingsChiefOfStaffInstructionsRouteImport.update({
+    id: '/chief-of-staff_/instructions',
+    path: '/chief-of-staff/instructions',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
 const AuthedSettingsComponentsGalleryIndexRoute =
   AuthedSettingsComponentsGalleryIndexRouteImport.update({
     id: '/components-gallery/',
@@ -678,6 +890,12 @@ const AuthedSettingsComponentsGalleryNameRoute =
   AuthedSettingsComponentsGalleryNameRouteImport.update({
     id: '/components-gallery/$name',
     path: '/components-gallery/$name',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
+const AuthedSettingsComputerCodingAgentsRoute =
+  AuthedSettingsComputerCodingAgentsRouteImport.update({
+    id: '/computer_/coding-agents',
+    path: '/computer/coding-agents',
     getParentRoute: () => AuthedSettingsRouteRoute,
   } as any)
 const AuthedSettingsConnectedAccountsIndexRoute =
@@ -698,6 +916,18 @@ const AuthedSettingsCredentialsNewRoute =
     path: '/credentials/new',
     getParentRoute: () => AuthedSettingsRouteRoute,
   } as any)
+const AuthedSettingsImportSourceRoute =
+  AuthedSettingsImportSourceRouteImport.update({
+    id: '/import_/$source',
+    path: '/import/$source',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
+const AuthedSettingsImportsImportIdRoute =
+  AuthedSettingsImportsImportIdRouteImport.update({
+    id: '/imports/$importId',
+    path: '/imports/$importId',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
 const AuthedSettingsProvidersProviderRoute =
   AuthedSettingsProvidersProviderRouteImport.update({
     id: '/providers_/$provider',
@@ -709,6 +939,53 @@ const AuthedSettingsProvidersNewRoute =
     id: '/providers_/new',
     path: '/providers/new',
     getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
+const AuthedSettingsTeamsTeamIdRoute =
+  AuthedSettingsTeamsTeamIdRouteImport.update({
+    id: '/teams_/$teamId',
+    path: '/teams/$teamId',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
+const AuthedSettingsTeamsNewRoute = AuthedSettingsTeamsNewRouteImport.update({
+  id: '/teams_/new',
+  path: '/teams/new',
+  getParentRoute: () => AuthedSettingsRouteRoute,
+} as any)
+const AuthedAppBotAdminBotIdIndexRoute =
+  AuthedAppBotAdminBotIdIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => AuthedAppBotAdminBotIdRoute,
+  } as any)
+const AuthedAppBotAdminBotIdActivityRoute =
+  AuthedAppBotAdminBotIdActivityRouteImport.update({
+    id: '/activity',
+    path: '/activity',
+    getParentRoute: () => AuthedAppBotAdminBotIdRoute,
+  } as any)
+const AuthedAppBotAdminBotIdConnectorsRoute =
+  AuthedAppBotAdminBotIdConnectorsRouteImport.update({
+    id: '/connectors',
+    path: '/connectors',
+    getParentRoute: () => AuthedAppBotAdminBotIdRoute,
+  } as any)
+const AuthedAppBotAdminBotIdRoutinesRoute =
+  AuthedAppBotAdminBotIdRoutinesRouteImport.update({
+    id: '/routines',
+    path: '/routines',
+    getParentRoute: () => AuthedAppBotAdminBotIdRoute,
+  } as any)
+const AuthedAppBotAdminBotIdSharingRoute =
+  AuthedAppBotAdminBotIdSharingRouteImport.update({
+    id: '/sharing',
+    path: '/sharing',
+    getParentRoute: () => AuthedAppBotAdminBotIdRoute,
+  } as any)
+const AuthedAppBotAdminBotIdSkillsRoute =
+  AuthedAppBotAdminBotIdSkillsRouteImport.update({
+    id: '/skills',
+    path: '/skills',
+    getParentRoute: () => AuthedAppBotAdminBotIdRoute,
   } as any)
 const AuthedAppBotsAgentIdIndexRoute =
   AuthedAppBotsAgentIdIndexRouteImport.update({
@@ -752,10 +1029,28 @@ const AuthedAppBotsAgentIdComputerRoute =
     path: '/bots/$agentId/computer',
     getParentRoute: () => AuthedAppRoute,
   } as any)
+const AuthedAppBotsAgentIdConnectorsRoute =
+  AuthedAppBotsAgentIdConnectorsRouteImport.update({
+    id: '/bots/$agentId/connectors',
+    path: '/bots/$agentId/connectors',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppBotsAgentIdInstructionsRoute =
+  AuthedAppBotsAgentIdInstructionsRouteImport.update({
+    id: '/bots/$agentId/instructions',
+    path: '/bots/$agentId/instructions',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
 const AuthedAppBotsAgentIdMemoryRoute =
   AuthedAppBotsAgentIdMemoryRouteImport.update({
     id: '/bots/$agentId/memory',
     path: '/bots/$agentId/memory',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppBotsAgentIdProactivityRoute =
+  AuthedAppBotsAgentIdProactivityRouteImport.update({
+    id: '/bots/$agentId/proactivity',
+    path: '/bots/$agentId/proactivity',
     getParentRoute: () => AuthedAppRoute,
   } as any)
 const AuthedAppBotsAgentIdReachRoute =
@@ -776,6 +1071,12 @@ const AuthedAppBotsAgentIdRoutinesRoute =
     path: '/bots/$agentId/routines',
     getParentRoute: () => AuthedAppRoute,
   } as any)
+const AuthedAppBotsAgentIdSettingsRoute =
+  AuthedAppBotsAgentIdSettingsRouteImport.update({
+    id: '/bots/$agentId/settings',
+    path: '/bots/$agentId/settings',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
 const AuthedAppBotsAgentIdSetupRoute =
   AuthedAppBotsAgentIdSetupRouteImport.update({
     id: '/bots/$agentId/setup',
@@ -792,6 +1093,48 @@ const AuthedAppBotsAgentIdSkillsRoute =
   AuthedAppBotsAgentIdSkillsRouteImport.update({
     id: '/bots/$agentId/skills',
     path: '/bots/$agentId/skills',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppBotsTemplatesIndexRoute =
+  AuthedAppBotsTemplatesIndexRouteImport.update({
+    id: '/bots/templates/',
+    path: '/bots/templates/',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppBotsTemplatesTemplateIdRoute =
+  AuthedAppBotsTemplatesTemplateIdRouteImport.update({
+    id: '/bots/templates/$templateId',
+    path: '/bots/templates/$templateId',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppChiefOfStaffSettingsIndexRoute =
+  AuthedAppChiefOfStaffSettingsIndexRouteImport.update({
+    id: '/chief-of-staff/settings/',
+    path: '/chief-of-staff/settings/',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppChiefOfStaffSettingsActivityRoute =
+  AuthedAppChiefOfStaffSettingsActivityRouteImport.update({
+    id: '/chief-of-staff/settings/activity',
+    path: '/chief-of-staff/settings/activity',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppChiefOfStaffSettingsAppsRoute =
+  AuthedAppChiefOfStaffSettingsAppsRouteImport.update({
+    id: '/chief-of-staff/settings/apps',
+    path: '/chief-of-staff/settings/apps',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppChiefOfStaffSettingsInstructionsRoute =
+  AuthedAppChiefOfStaffSettingsInstructionsRouteImport.update({
+    id: '/chief-of-staff/settings/instructions',
+    path: '/chief-of-staff/settings/instructions',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppChiefOfStaffSettingsScheduleRoute =
+  AuthedAppChiefOfStaffSettingsScheduleRouteImport.update({
+    id: '/chief-of-staff/settings/schedule',
+    path: '/chief-of-staff/settings/schedule',
     getParentRoute: () => AuthedAppRoute,
   } as any)
 const AuthedAppConnectionsBrowseArcadeRoute =
@@ -823,6 +1166,18 @@ const AuthedAppRoutinesSchedulesRoutineIdRoute =
     id: '/routines_/schedules/$routineId',
     path: '/routines/schedules/$routineId',
     getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAdminComponentsNameBotsRoute =
+  AuthedAdminComponentsNameBotsRouteImport.update({
+    id: '/components/$name_/bots',
+    path: '/components/$name/bots',
+    getParentRoute: () => AuthedAdminRouteRoute,
+  } as any)
+const AuthedAdminPluginsKeyHostTokenRoute =
+  AuthedAdminPluginsKeyHostTokenRouteImport.update({
+    id: '/plugins/$key_/host-token',
+    path: '/plugins/$key/host-token',
+    getParentRoute: () => AuthedAdminRouteRoute,
   } as any)
 const AuthedAdminProvidersProviderChangeRoute =
   AuthedAdminProvidersProviderChangeRouteImport.update({
@@ -860,6 +1215,48 @@ const AuthedSettingsProvidersProviderChangeRoute =
     path: '/providers/$provider/change',
     getParentRoute: () => AuthedSettingsRouteRoute,
   } as any)
+const AuthedAppBotAdminBotIdConnectorsNewRoute =
+  AuthedAppBotAdminBotIdConnectorsNewRouteImport.update({
+    id: '/connectors_/new',
+    path: '/connectors/new',
+    getParentRoute: () => AuthedAppBotAdminBotIdRoute,
+  } as any)
+const AuthedAppBotsAgentIdConnectorsNewRoute =
+  AuthedAppBotsAgentIdConnectorsNewRouteImport.update({
+    id: '/bots/$agentId/connectors_/new',
+    path: '/bots/$agentId/connectors/new',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppBotsAgentIdProactivityLearnedRoute =
+  AuthedAppBotsAgentIdProactivityLearnedRouteImport.update({
+    id: '/bots/$agentId/proactivity_/learned',
+    path: '/bots/$agentId/proactivity/learned',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppBotsAgentIdProactivityReportsToRoute =
+  AuthedAppBotsAgentIdProactivityReportsToRouteImport.update({
+    id: '/bots/$agentId/proactivity_/reports-to',
+    path: '/bots/$agentId/proactivity/reports-to',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppBotsAgentIdProactivityScheduleRoute =
+  AuthedAppBotsAgentIdProactivityScheduleRouteImport.update({
+    id: '/bots/$agentId/proactivity_/schedule',
+    path: '/bots/$agentId/proactivity/schedule',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppBotsAgentIdSetupFieldRoute =
+  AuthedAppBotsAgentIdSetupFieldRouteImport.update({
+    id: '/bots/$agentId/setup_/$field',
+    path: '/bots/$agentId/setup/$field',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppBotsAgentIdSetupKeyRoute =
+  AuthedAppBotsAgentIdSetupKeyRouteImport.update({
+    id: '/bots/$agentId/setup_/key',
+    path: '/bots/$agentId/setup/key',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
 const AuthedAppConnectionsKeyBotsAgentIdRoute =
   AuthedAppConnectionsKeyBotsAgentIdRouteImport.update({
     id: '/connections/$key_/bots/$agentId',
@@ -870,6 +1267,12 @@ const AuthedAppConnectionsKeyToolsToolRoute =
   AuthedAppConnectionsKeyToolsToolRouteImport.update({
     id: '/connections/$key_/tools/$tool',
     path: '/connections/$key/tools/$tool',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppRoutinesSchedulesRoutineIdEditRoute =
+  AuthedAppRoutinesSchedulesRoutineIdEditRouteImport.update({
+    id: '/routines_/schedules/$routineId_/edit',
+    path: '/routines/schedules/$routineId/edit',
     getParentRoute: () => AuthedAppRoute,
   } as any)
 const AuthedAdminPluginsKeyBotsAgentIdRoute =
@@ -884,36 +1287,65 @@ const AuthedAdminPluginsKeyToolsToolRoute =
     path: '/plugins/$key/tools/$tool',
     getParentRoute: () => AuthedAdminRouteRoute,
   } as any)
+const AuthedSettingsImportsImportIdProjectsBotIdRoute =
+  AuthedSettingsImportsImportIdProjectsBotIdRouteImport.update({
+    id: '/imports_/$importId/projects/$botId',
+    path: '/imports/$importId/projects/$botId',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
+const AuthedAppBotsAgentIdProactivityEventsNewRoute =
+  AuthedAppBotsAgentIdProactivityEventsNewRouteImport.update({
+    id: '/bots/$agentId/proactivity_/events/new',
+    path: '/bots/$agentId/proactivity/events/new',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
+const AuthedAppBotsAgentIdProactivityFocusesNewRoute =
+  AuthedAppBotsAgentIdProactivityFocusesNewRouteImport.update({
+    id: '/bots/$agentId/proactivity_/focuses/new',
+    path: '/bots/$agentId/proactivity/focuses/new',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AuthedAppIndexRoute
   '/accept-invite': typeof AcceptInviteRoute
   '/connecting': typeof ConnectingRoute
   '/desktop-return': typeof DesktopReturnRoute
+  '/embed-refused': typeof EmbedRefusedRoute
   '/sign': typeof SignRoute
+  '/support-ended': typeof SupportEndedRoute
   '/admin': typeof AuthedAdminRouteRouteWithChildren
   '/settings': typeof AuthedSettingsRouteRouteWithChildren
   '/onboarding': typeof AuthedOnboardingRoute
   '/terms': typeof AuthedTermsRoute
+  '/desktop/signed-in': typeof DesktopSignedInRoute
   '/approvals': typeof AuthedAppApprovalsRoute
+  '/artifacts': typeof AuthedAppArtifactsRoute
   '/bot': typeof AuthedAppBotRoute
+  '/bot-admin': typeof AuthedAppBotAdminRouteWithChildren
   '/browser': typeof AuthedAppBrowserRoute
   '/memory': typeof AuthedAppMemoryRoute
   '/reachability': typeof AuthedAppReachabilityRoute
   '/reconnect': typeof AuthedAppReconnectRoute
+  '/report-a-bug': typeof AuthedAppReportABugRoute
   '/responsibilities': typeof AuthedAppResponsibilitiesRoute
   '/routines': typeof AuthedAppRoutinesRoute
   '/skills': typeof AuthedAppSkillsRoute
   '/team-bots': typeof AuthedAppTeamBotsRoute
   '/teams': typeof AuthedAppTeamsRoute
+  '/windows-computer': typeof AuthedAppWindowsComputerRoute
   '/admin/approvals': typeof AuthedAdminApprovalsRoute
+  '/admin/artifacts': typeof AuthedAdminArtifactsRoute
   '/admin/audit': typeof AuthedAdminAuditRoute
   '/admin/boundaries': typeof AuthedAdminBoundariesRoute
   '/admin/computers': typeof AuthedAdminComputersRoute
   '/admin/credentials': typeof AuthedAdminCredentialsRoute
   '/admin/enterprise': typeof AuthedAdminEnterpriseRoute
+  '/admin/history-sync': typeof AuthedAdminHistorySyncRoute
   '/admin/identity-providers': typeof AuthedAdminIdentityProvidersRoute
+  '/admin/instructions': typeof AuthedAdminInstructionsRoute
   '/admin/learning': typeof AuthedAdminLearningRoute
+  '/admin/license': typeof AuthedAdminLicenseRoute
   '/admin/management': typeof AuthedAdminManagementRoute
   '/admin/people': typeof AuthedAdminPeopleRoute
   '/admin/permissions': typeof AuthedAdminPermissionsRoute
@@ -921,35 +1353,48 @@ export interface FileRoutesByFullPath {
   '/admin/proactive': typeof AuthedAdminProactiveRoute
   '/admin/providers': typeof AuthedAdminProvidersRoute
   '/admin/skills': typeof AuthedAdminSkillsRoute
+  '/admin/support-access': typeof AuthedAdminSupportAccessRoute
   '/admin/teams': typeof AuthedAdminTeamsRoute
+  '/admin/usage': typeof AuthedAdminUsageRoute
   '/admin/what-if': typeof AuthedAdminWhatIfRoute
   '/settings/api-keys': typeof AuthedSettingsApiKeysRoute
   '/settings/approvals': typeof AuthedSettingsApprovalsRoute
   '/settings/browsers': typeof AuthedSettingsBrowsersRoute
+  '/settings/chief-of-staff': typeof AuthedSettingsChiefOfStaffRoute
   '/settings/computer': typeof AuthedSettingsComputerRoute
   '/settings/credentials': typeof AuthedSettingsCredentialsRoute
+  '/settings/import': typeof AuthedSettingsImportRoute
   '/settings/learning': typeof AuthedSettingsLearningRoute
   '/settings/memory': typeof AuthedSettingsMemoryRoute
   '/settings/notifications': typeof AuthedSettingsNotificationsRoute
   '/settings/organization': typeof AuthedSettingsOrganizationRoute
   '/settings/passwords': typeof AuthedSettingsPasswordsRoute
   '/settings/providers': typeof AuthedSettingsProvidersRoute
+  '/settings/sessions': typeof AuthedSettingsSessionsRoute
   '/settings/setup': typeof AuthedSettingsSetupRoute
   '/settings/skills': typeof AuthedSettingsSkillsRoute
+  '/settings/teams': typeof AuthedSettingsTeamsRoute
   '/settings/this-computer': typeof AuthedSettingsThisComputerRoute
+  '/settings/usage': typeof AuthedSettingsUsageRoute
   '/settings/vault': typeof AuthedSettingsVaultRoute
   '/sign-in/$requestId': typeof AuthedSignInRequestIdRoute
   '/admin/': typeof AuthedAdminIndexRoute
   '/settings/': typeof AuthedSettingsIndexRoute
+  '/artifacts/$artifactId': typeof AuthedAppArtifactsArtifactIdRoute
+  '/bot-admin/$botId': typeof AuthedAppBotAdminBotIdRouteWithChildren
   '/capabilities/memory': typeof AuthedAppCapabilitiesMemoryRoute
   '/capabilities/skills': typeof AuthedAppCapabilitiesSkillsRoute
   '/channel/$channelId': typeof AuthedAppChannelChannelIdRoute
   '/channel/new': typeof AuthedAppChannelNewRoute
+  '/chief-of-staff/made': typeof AuthedAppChiefOfStaffMadeRoute
+  '/chief-of-staff/tasks': typeof AuthedAppChiefOfStaffTasksRoute
   '/connections/$key': typeof AuthedAppConnectionsKeyRoute
   '/connections/new': typeof AuthedAppConnectionsNewRoute
   '/group/$channelId': typeof AuthedAppGroupChannelIdRoute
   '/group/new': typeof AuthedAppGroupNewRoute
   '/invitations/$invitationId': typeof AuthedAppInvitationsInvitationIdRoute
+  '/items/$itemId': typeof AuthedAppItemsItemIdRoute
+  '/memory/import': typeof AuthedAppMemoryImportRoute
   '/reconnect/$appId': typeof AuthedAppReconnectAppIdRoute
   '/routines/new': typeof AuthedAppRoutinesNewRoute
   '/s/$screen': typeof AuthedAppSScreenRoute
@@ -964,6 +1409,7 @@ export interface FileRoutesByFullPath {
   '/admin/boundaries/new': typeof AuthedAdminBoundariesNewRoute
   '/admin/components/$name': typeof AuthedAdminComponentsNameRoute
   '/admin/credentials/new': typeof AuthedAdminCredentialsNewRoute
+  '/admin/history-sync/$source': typeof AuthedAdminHistorySyncSourceRoute
   '/admin/permissions/describe': typeof AuthedAdminPermissionsDescribeRoute
   '/admin/plugins/$key': typeof AuthedAdminPluginsKeyRoute
   '/admin/plugins/arcade': typeof AuthedAdminPluginsArcadeRoute
@@ -976,77 +1422,125 @@ export interface FileRoutesByFullPath {
   '/admin/teams/$teamId': typeof AuthedAdminTeamsTeamIdRoute
   '/admin/teams/new': typeof AuthedAdminTeamsNewRoute
   '/settings/activity': typeof AuthedSettingsPersonalActivityRoute
+  '/settings/chief-of-staff/instructions': typeof AuthedSettingsChiefOfStaffInstructionsRoute
   '/settings/components-gallery/$name': typeof AuthedSettingsComponentsGalleryNameRoute
+  '/settings/computer/coding-agents': typeof AuthedSettingsComputerCodingAgentsRoute
   '/settings/connected-accounts/$key': typeof AuthedSettingsConnectedAccountsKeyRoute
   '/settings/credentials/new': typeof AuthedSettingsCredentialsNewRoute
+  '/settings/import/$source': typeof AuthedSettingsImportSourceRoute
+  '/settings/imports/$importId': typeof AuthedSettingsImportsImportIdRoute
   '/settings/providers/$provider': typeof AuthedSettingsProvidersProviderRoute
   '/settings/providers/new': typeof AuthedSettingsProvidersNewRoute
+  '/settings/teams/$teamId': typeof AuthedSettingsTeamsTeamIdRoute
+  '/settings/teams/new': typeof AuthedSettingsTeamsNewRoute
   '/agents/': typeof AuthedAppAgentsIndexRoute
+  '/bot-admin/': typeof AuthedAppBotAdminIndexRoute
   '/bots/': typeof AuthedAppBotsIndexRoute
   '/capabilities/': typeof AuthedAppCapabilitiesIndexRoute
+  '/chief-of-staff/': typeof AuthedAppChiefOfStaffIndexRoute
   '/connections/': typeof AuthedAppConnectionsIndexRoute
   '/invitations/': typeof AuthedAppInvitationsIndexRoute
   '/admin/components/': typeof AuthedAdminComponentsIndexRoute
   '/admin/plugins/': typeof AuthedAdminPluginsIndexRoute
   '/settings/components-gallery/': typeof AuthedSettingsComponentsGalleryIndexRoute
   '/settings/connected-accounts/': typeof AuthedSettingsConnectedAccountsIndexRoute
+  '/bot-admin/$botId/activity': typeof AuthedAppBotAdminBotIdActivityRoute
+  '/bot-admin/$botId/connectors': typeof AuthedAppBotAdminBotIdConnectorsRoute
+  '/bot-admin/$botId/routines': typeof AuthedAppBotAdminBotIdRoutinesRoute
+  '/bot-admin/$botId/sharing': typeof AuthedAppBotAdminBotIdSharingRoute
+  '/bot-admin/$botId/skills': typeof AuthedAppBotAdminBotIdSkillsRoute
   '/bots/$agentId/access': typeof AuthedAppBotsAgentIdAccessRoute
   '/bots/$agentId/activity': typeof AuthedAppBotsAgentIdActivityRoute
   '/bots/$agentId/agents': typeof AuthedAppBotsAgentIdAgentsRoute
   '/bots/$agentId/approvals': typeof AuthedAppBotsAgentIdApprovalsRoute
   '/bots/$agentId/apps': typeof AuthedAppBotsAgentIdAppsRoute
   '/bots/$agentId/computer': typeof AuthedAppBotsAgentIdComputerRoute
+  '/bots/$agentId/connectors': typeof AuthedAppBotsAgentIdConnectorsRoute
+  '/bots/$agentId/instructions': typeof AuthedAppBotsAgentIdInstructionsRoute
   '/bots/$agentId/memory': typeof AuthedAppBotsAgentIdMemoryRoute
+  '/bots/$agentId/proactivity': typeof AuthedAppBotsAgentIdProactivityRoute
   '/bots/$agentId/reach': typeof AuthedAppBotsAgentIdReachRoute
   '/bots/$agentId/responsibilities': typeof AuthedAppBotsAgentIdResponsibilitiesRoute
   '/bots/$agentId/routines': typeof AuthedAppBotsAgentIdRoutinesRoute
+  '/bots/$agentId/settings': typeof AuthedAppBotsAgentIdSettingsRoute
   '/bots/$agentId/setup': typeof AuthedAppBotsAgentIdSetupRoute
   '/bots/$agentId/sharing': typeof AuthedAppBotsAgentIdSharingRoute
   '/bots/$agentId/skills': typeof AuthedAppBotsAgentIdSkillsRoute
+  '/bots/templates/$templateId': typeof AuthedAppBotsTemplatesTemplateIdRoute
+  '/chief-of-staff/settings/activity': typeof AuthedAppChiefOfStaffSettingsActivityRoute
+  '/chief-of-staff/settings/apps': typeof AuthedAppChiefOfStaffSettingsAppsRoute
+  '/chief-of-staff/settings/instructions': typeof AuthedAppChiefOfStaffSettingsInstructionsRoute
+  '/chief-of-staff/settings/schedule': typeof AuthedAppChiefOfStaffSettingsScheduleRoute
   '/connections/browse/arcade': typeof AuthedAppConnectionsBrowseArcadeRoute
   '/connections/browse/composio': typeof AuthedAppConnectionsBrowseComposioRoute
   '/routines/check-ins/$checkInId': typeof AuthedAppRoutinesCheckInsCheckInIdRoute
   '/routines/goals/$goalId': typeof AuthedAppRoutinesGoalsGoalIdRoute
   '/routines/schedules/$routineId': typeof AuthedAppRoutinesSchedulesRoutineIdRoute
+  '/admin/components/$name/bots': typeof AuthedAdminComponentsNameBotsRoute
+  '/admin/plugins/$key/host-token': typeof AuthedAdminPluginsKeyHostTokenRoute
   '/admin/providers/$provider/change': typeof AuthedAdminProvidersProviderChangeRoute
   '/settings/plugins/$': typeof AuthedSettingsPersonalPluginsSplatRoute
   '/settings/skills/$slug': typeof AuthedSettingsPersonalSkillsSlugRoute
   '/settings/skills/new': typeof AuthedSettingsPersonalSkillsNewRoute
   '/settings/vault/new': typeof AuthedSettingsPersonalVaultNewRoute
   '/settings/providers/$provider/change': typeof AuthedSettingsProvidersProviderChangeRoute
+  '/bot-admin/$botId/': typeof AuthedAppBotAdminBotIdIndexRoute
   '/bots/$agentId/': typeof AuthedAppBotsAgentIdIndexRoute
+  '/bots/templates/': typeof AuthedAppBotsTemplatesIndexRoute
+  '/chief-of-staff/settings/': typeof AuthedAppChiefOfStaffSettingsIndexRoute
+  '/bot-admin/$botId/connectors/new': typeof AuthedAppBotAdminBotIdConnectorsNewRoute
+  '/bots/$agentId/connectors/new': typeof AuthedAppBotsAgentIdConnectorsNewRoute
+  '/bots/$agentId/proactivity/learned': typeof AuthedAppBotsAgentIdProactivityLearnedRoute
+  '/bots/$agentId/proactivity/reports-to': typeof AuthedAppBotsAgentIdProactivityReportsToRoute
+  '/bots/$agentId/proactivity/schedule': typeof AuthedAppBotsAgentIdProactivityScheduleRoute
+  '/bots/$agentId/setup/$field': typeof AuthedAppBotsAgentIdSetupFieldRoute
+  '/bots/$agentId/setup/key': typeof AuthedAppBotsAgentIdSetupKeyRoute
   '/connections/$key/bots/$agentId': typeof AuthedAppConnectionsKeyBotsAgentIdRoute
   '/connections/$key/tools/$tool': typeof AuthedAppConnectionsKeyToolsToolRoute
+  '/routines/schedules/$routineId/edit': typeof AuthedAppRoutinesSchedulesRoutineIdEditRoute
   '/admin/plugins/$key/bots/$agentId': typeof AuthedAdminPluginsKeyBotsAgentIdRoute
   '/admin/plugins/$key/tools/$tool': typeof AuthedAdminPluginsKeyToolsToolRoute
+  '/settings/imports/$importId/projects/$botId': typeof AuthedSettingsImportsImportIdProjectsBotIdRoute
+  '/bots/$agentId/proactivity/events/new': typeof AuthedAppBotsAgentIdProactivityEventsNewRoute
+  '/bots/$agentId/proactivity/focuses/new': typeof AuthedAppBotsAgentIdProactivityFocusesNewRoute
 }
 export interface FileRoutesByTo {
   '/': typeof AuthedAppIndexRoute
   '/accept-invite': typeof AcceptInviteRoute
   '/connecting': typeof ConnectingRoute
   '/desktop-return': typeof DesktopReturnRoute
+  '/embed-refused': typeof EmbedRefusedRoute
   '/sign': typeof SignRoute
+  '/support-ended': typeof SupportEndedRoute
   '/onboarding': typeof AuthedOnboardingRoute
   '/terms': typeof AuthedTermsRoute
+  '/desktop/signed-in': typeof DesktopSignedInRoute
   '/approvals': typeof AuthedAppApprovalsRoute
+  '/artifacts': typeof AuthedAppArtifactsRoute
   '/bot': typeof AuthedAppBotRoute
   '/browser': typeof AuthedAppBrowserRoute
   '/memory': typeof AuthedAppMemoryRoute
   '/reachability': typeof AuthedAppReachabilityRoute
   '/reconnect': typeof AuthedAppReconnectRoute
+  '/report-a-bug': typeof AuthedAppReportABugRoute
   '/responsibilities': typeof AuthedAppResponsibilitiesRoute
   '/routines': typeof AuthedAppRoutinesRoute
   '/skills': typeof AuthedAppSkillsRoute
   '/team-bots': typeof AuthedAppTeamBotsRoute
   '/teams': typeof AuthedAppTeamsRoute
+  '/windows-computer': typeof AuthedAppWindowsComputerRoute
   '/admin/approvals': typeof AuthedAdminApprovalsRoute
+  '/admin/artifacts': typeof AuthedAdminArtifactsRoute
   '/admin/audit': typeof AuthedAdminAuditRoute
   '/admin/boundaries': typeof AuthedAdminBoundariesRoute
   '/admin/computers': typeof AuthedAdminComputersRoute
   '/admin/credentials': typeof AuthedAdminCredentialsRoute
   '/admin/enterprise': typeof AuthedAdminEnterpriseRoute
+  '/admin/history-sync': typeof AuthedAdminHistorySyncRoute
   '/admin/identity-providers': typeof AuthedAdminIdentityProvidersRoute
+  '/admin/instructions': typeof AuthedAdminInstructionsRoute
   '/admin/learning': typeof AuthedAdminLearningRoute
+  '/admin/license': typeof AuthedAdminLicenseRoute
   '/admin/management': typeof AuthedAdminManagementRoute
   '/admin/people': typeof AuthedAdminPeopleRoute
   '/admin/permissions': typeof AuthedAdminPermissionsRoute
@@ -1054,35 +1548,47 @@ export interface FileRoutesByTo {
   '/admin/proactive': typeof AuthedAdminProactiveRoute
   '/admin/providers': typeof AuthedAdminProvidersRoute
   '/admin/skills': typeof AuthedAdminSkillsRoute
+  '/admin/support-access': typeof AuthedAdminSupportAccessRoute
   '/admin/teams': typeof AuthedAdminTeamsRoute
+  '/admin/usage': typeof AuthedAdminUsageRoute
   '/admin/what-if': typeof AuthedAdminWhatIfRoute
   '/settings': typeof AuthedSettingsIndexRoute
   '/settings/api-keys': typeof AuthedSettingsApiKeysRoute
   '/settings/approvals': typeof AuthedSettingsApprovalsRoute
   '/settings/browsers': typeof AuthedSettingsBrowsersRoute
+  '/settings/chief-of-staff': typeof AuthedSettingsChiefOfStaffRoute
   '/settings/computer': typeof AuthedSettingsComputerRoute
   '/settings/credentials': typeof AuthedSettingsCredentialsRoute
+  '/settings/import': typeof AuthedSettingsImportRoute
   '/settings/learning': typeof AuthedSettingsLearningRoute
   '/settings/memory': typeof AuthedSettingsMemoryRoute
   '/settings/notifications': typeof AuthedSettingsNotificationsRoute
   '/settings/organization': typeof AuthedSettingsOrganizationRoute
   '/settings/passwords': typeof AuthedSettingsPasswordsRoute
   '/settings/providers': typeof AuthedSettingsProvidersRoute
+  '/settings/sessions': typeof AuthedSettingsSessionsRoute
   '/settings/setup': typeof AuthedSettingsSetupRoute
   '/settings/skills': typeof AuthedSettingsSkillsRoute
+  '/settings/teams': typeof AuthedSettingsTeamsRoute
   '/settings/this-computer': typeof AuthedSettingsThisComputerRoute
+  '/settings/usage': typeof AuthedSettingsUsageRoute
   '/settings/vault': typeof AuthedSettingsVaultRoute
   '/sign-in/$requestId': typeof AuthedSignInRequestIdRoute
   '/admin': typeof AuthedAdminIndexRoute
+  '/artifacts/$artifactId': typeof AuthedAppArtifactsArtifactIdRoute
   '/capabilities/memory': typeof AuthedAppCapabilitiesMemoryRoute
   '/capabilities/skills': typeof AuthedAppCapabilitiesSkillsRoute
   '/channel/$channelId': typeof AuthedAppChannelChannelIdRoute
   '/channel/new': typeof AuthedAppChannelNewRoute
+  '/chief-of-staff/made': typeof AuthedAppChiefOfStaffMadeRoute
+  '/chief-of-staff/tasks': typeof AuthedAppChiefOfStaffTasksRoute
   '/connections/$key': typeof AuthedAppConnectionsKeyRoute
   '/connections/new': typeof AuthedAppConnectionsNewRoute
   '/group/$channelId': typeof AuthedAppGroupChannelIdRoute
   '/group/new': typeof AuthedAppGroupNewRoute
   '/invitations/$invitationId': typeof AuthedAppInvitationsInvitationIdRoute
+  '/items/$itemId': typeof AuthedAppItemsItemIdRoute
+  '/memory/import': typeof AuthedAppMemoryImportRoute
   '/reconnect/$appId': typeof AuthedAppReconnectAppIdRoute
   '/routines/new': typeof AuthedAppRoutinesNewRoute
   '/s/$screen': typeof AuthedAppSScreenRoute
@@ -1097,6 +1603,7 @@ export interface FileRoutesByTo {
   '/admin/boundaries/new': typeof AuthedAdminBoundariesNewRoute
   '/admin/components/$name': typeof AuthedAdminComponentsNameRoute
   '/admin/credentials/new': typeof AuthedAdminCredentialsNewRoute
+  '/admin/history-sync/$source': typeof AuthedAdminHistorySyncSourceRoute
   '/admin/permissions/describe': typeof AuthedAdminPermissionsDescribeRoute
   '/admin/plugins/$key': typeof AuthedAdminPluginsKeyRoute
   '/admin/plugins/arcade': typeof AuthedAdminPluginsArcadeRoute
@@ -1109,49 +1616,87 @@ export interface FileRoutesByTo {
   '/admin/teams/$teamId': typeof AuthedAdminTeamsTeamIdRoute
   '/admin/teams/new': typeof AuthedAdminTeamsNewRoute
   '/settings/activity': typeof AuthedSettingsPersonalActivityRoute
+  '/settings/chief-of-staff/instructions': typeof AuthedSettingsChiefOfStaffInstructionsRoute
   '/settings/components-gallery/$name': typeof AuthedSettingsComponentsGalleryNameRoute
+  '/settings/computer/coding-agents': typeof AuthedSettingsComputerCodingAgentsRoute
   '/settings/connected-accounts/$key': typeof AuthedSettingsConnectedAccountsKeyRoute
   '/settings/credentials/new': typeof AuthedSettingsCredentialsNewRoute
+  '/settings/import/$source': typeof AuthedSettingsImportSourceRoute
+  '/settings/imports/$importId': typeof AuthedSettingsImportsImportIdRoute
   '/settings/providers/$provider': typeof AuthedSettingsProvidersProviderRoute
   '/settings/providers/new': typeof AuthedSettingsProvidersNewRoute
+  '/settings/teams/$teamId': typeof AuthedSettingsTeamsTeamIdRoute
+  '/settings/teams/new': typeof AuthedSettingsTeamsNewRoute
   '/agents': typeof AuthedAppAgentsIndexRoute
+  '/bot-admin': typeof AuthedAppBotAdminIndexRoute
   '/bots': typeof AuthedAppBotsIndexRoute
   '/capabilities': typeof AuthedAppCapabilitiesIndexRoute
+  '/chief-of-staff': typeof AuthedAppChiefOfStaffIndexRoute
   '/connections': typeof AuthedAppConnectionsIndexRoute
   '/invitations': typeof AuthedAppInvitationsIndexRoute
   '/admin/components': typeof AuthedAdminComponentsIndexRoute
   '/admin/plugins': typeof AuthedAdminPluginsIndexRoute
   '/settings/components-gallery': typeof AuthedSettingsComponentsGalleryIndexRoute
   '/settings/connected-accounts': typeof AuthedSettingsConnectedAccountsIndexRoute
+  '/bot-admin/$botId/activity': typeof AuthedAppBotAdminBotIdActivityRoute
+  '/bot-admin/$botId/connectors': typeof AuthedAppBotAdminBotIdConnectorsRoute
+  '/bot-admin/$botId/routines': typeof AuthedAppBotAdminBotIdRoutinesRoute
+  '/bot-admin/$botId/sharing': typeof AuthedAppBotAdminBotIdSharingRoute
+  '/bot-admin/$botId/skills': typeof AuthedAppBotAdminBotIdSkillsRoute
   '/bots/$agentId/access': typeof AuthedAppBotsAgentIdAccessRoute
   '/bots/$agentId/activity': typeof AuthedAppBotsAgentIdActivityRoute
   '/bots/$agentId/agents': typeof AuthedAppBotsAgentIdAgentsRoute
   '/bots/$agentId/approvals': typeof AuthedAppBotsAgentIdApprovalsRoute
   '/bots/$agentId/apps': typeof AuthedAppBotsAgentIdAppsRoute
   '/bots/$agentId/computer': typeof AuthedAppBotsAgentIdComputerRoute
+  '/bots/$agentId/connectors': typeof AuthedAppBotsAgentIdConnectorsRoute
+  '/bots/$agentId/instructions': typeof AuthedAppBotsAgentIdInstructionsRoute
   '/bots/$agentId/memory': typeof AuthedAppBotsAgentIdMemoryRoute
+  '/bots/$agentId/proactivity': typeof AuthedAppBotsAgentIdProactivityRoute
   '/bots/$agentId/reach': typeof AuthedAppBotsAgentIdReachRoute
   '/bots/$agentId/responsibilities': typeof AuthedAppBotsAgentIdResponsibilitiesRoute
   '/bots/$agentId/routines': typeof AuthedAppBotsAgentIdRoutinesRoute
+  '/bots/$agentId/settings': typeof AuthedAppBotsAgentIdSettingsRoute
   '/bots/$agentId/setup': typeof AuthedAppBotsAgentIdSetupRoute
   '/bots/$agentId/sharing': typeof AuthedAppBotsAgentIdSharingRoute
   '/bots/$agentId/skills': typeof AuthedAppBotsAgentIdSkillsRoute
+  '/bots/templates/$templateId': typeof AuthedAppBotsTemplatesTemplateIdRoute
+  '/chief-of-staff/settings/activity': typeof AuthedAppChiefOfStaffSettingsActivityRoute
+  '/chief-of-staff/settings/apps': typeof AuthedAppChiefOfStaffSettingsAppsRoute
+  '/chief-of-staff/settings/instructions': typeof AuthedAppChiefOfStaffSettingsInstructionsRoute
+  '/chief-of-staff/settings/schedule': typeof AuthedAppChiefOfStaffSettingsScheduleRoute
   '/connections/browse/arcade': typeof AuthedAppConnectionsBrowseArcadeRoute
   '/connections/browse/composio': typeof AuthedAppConnectionsBrowseComposioRoute
   '/routines/check-ins/$checkInId': typeof AuthedAppRoutinesCheckInsCheckInIdRoute
   '/routines/goals/$goalId': typeof AuthedAppRoutinesGoalsGoalIdRoute
   '/routines/schedules/$routineId': typeof AuthedAppRoutinesSchedulesRoutineIdRoute
+  '/admin/components/$name/bots': typeof AuthedAdminComponentsNameBotsRoute
+  '/admin/plugins/$key/host-token': typeof AuthedAdminPluginsKeyHostTokenRoute
   '/admin/providers/$provider/change': typeof AuthedAdminProvidersProviderChangeRoute
   '/settings/plugins/$': typeof AuthedSettingsPersonalPluginsSplatRoute
   '/settings/skills/$slug': typeof AuthedSettingsPersonalSkillsSlugRoute
   '/settings/skills/new': typeof AuthedSettingsPersonalSkillsNewRoute
   '/settings/vault/new': typeof AuthedSettingsPersonalVaultNewRoute
   '/settings/providers/$provider/change': typeof AuthedSettingsProvidersProviderChangeRoute
+  '/bot-admin/$botId': typeof AuthedAppBotAdminBotIdIndexRoute
   '/bots/$agentId': typeof AuthedAppBotsAgentIdIndexRoute
+  '/bots/templates': typeof AuthedAppBotsTemplatesIndexRoute
+  '/chief-of-staff/settings': typeof AuthedAppChiefOfStaffSettingsIndexRoute
+  '/bot-admin/$botId/connectors/new': typeof AuthedAppBotAdminBotIdConnectorsNewRoute
+  '/bots/$agentId/connectors/new': typeof AuthedAppBotsAgentIdConnectorsNewRoute
+  '/bots/$agentId/proactivity/learned': typeof AuthedAppBotsAgentIdProactivityLearnedRoute
+  '/bots/$agentId/proactivity/reports-to': typeof AuthedAppBotsAgentIdProactivityReportsToRoute
+  '/bots/$agentId/proactivity/schedule': typeof AuthedAppBotsAgentIdProactivityScheduleRoute
+  '/bots/$agentId/setup/$field': typeof AuthedAppBotsAgentIdSetupFieldRoute
+  '/bots/$agentId/setup/key': typeof AuthedAppBotsAgentIdSetupKeyRoute
   '/connections/$key/bots/$agentId': typeof AuthedAppConnectionsKeyBotsAgentIdRoute
   '/connections/$key/tools/$tool': typeof AuthedAppConnectionsKeyToolsToolRoute
+  '/routines/schedules/$routineId/edit': typeof AuthedAppRoutinesSchedulesRoutineIdEditRoute
   '/admin/plugins/$key/bots/$agentId': typeof AuthedAdminPluginsKeyBotsAgentIdRoute
   '/admin/plugins/$key/tools/$tool': typeof AuthedAdminPluginsKeyToolsToolRoute
+  '/settings/imports/$importId/projects/$botId': typeof AuthedSettingsImportsImportIdProjectsBotIdRoute
+  '/bots/$agentId/proactivity/events/new': typeof AuthedAppBotsAgentIdProactivityEventsNewRoute
+  '/bots/$agentId/proactivity/focuses/new': typeof AuthedAppBotsAgentIdProactivityFocusesNewRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -1159,31 +1704,42 @@ export interface FileRoutesById {
   '/accept-invite': typeof AcceptInviteRoute
   '/connecting': typeof ConnectingRoute
   '/desktop-return': typeof DesktopReturnRoute
+  '/embed-refused': typeof EmbedRefusedRoute
   '/sign': typeof SignRoute
+  '/support-ended': typeof SupportEndedRoute
   '/_authed/admin': typeof AuthedAdminRouteRouteWithChildren
   '/_authed/settings': typeof AuthedSettingsRouteRouteWithChildren
   '/_authed/_app': typeof AuthedAppRouteWithChildren
   '/_authed/onboarding': typeof AuthedOnboardingRoute
   '/_authed/terms': typeof AuthedTermsRoute
+  '/desktop/signed-in': typeof DesktopSignedInRoute
   '/_authed/_app/approvals': typeof AuthedAppApprovalsRoute
+  '/_authed/_app/artifacts': typeof AuthedAppArtifactsRoute
   '/_authed/_app/bot': typeof AuthedAppBotRoute
+  '/_authed/_app/bot-admin': typeof AuthedAppBotAdminRouteWithChildren
   '/_authed/_app/browser': typeof AuthedAppBrowserRoute
   '/_authed/_app/memory': typeof AuthedAppMemoryRoute
   '/_authed/_app/reachability': typeof AuthedAppReachabilityRoute
   '/_authed/_app/reconnect': typeof AuthedAppReconnectRoute
+  '/_authed/_app/report-a-bug': typeof AuthedAppReportABugRoute
   '/_authed/_app/responsibilities': typeof AuthedAppResponsibilitiesRoute
   '/_authed/_app/routines': typeof AuthedAppRoutinesRoute
   '/_authed/_app/skills': typeof AuthedAppSkillsRoute
   '/_authed/_app/team-bots': typeof AuthedAppTeamBotsRoute
   '/_authed/_app/teams': typeof AuthedAppTeamsRoute
+  '/_authed/_app/windows-computer': typeof AuthedAppWindowsComputerRoute
   '/_authed/admin/approvals': typeof AuthedAdminApprovalsRoute
+  '/_authed/admin/artifacts': typeof AuthedAdminArtifactsRoute
   '/_authed/admin/audit': typeof AuthedAdminAuditRoute
   '/_authed/admin/boundaries': typeof AuthedAdminBoundariesRoute
   '/_authed/admin/computers': typeof AuthedAdminComputersRoute
   '/_authed/admin/credentials': typeof AuthedAdminCredentialsRoute
   '/_authed/admin/enterprise': typeof AuthedAdminEnterpriseRoute
+  '/_authed/admin/history-sync': typeof AuthedAdminHistorySyncRoute
   '/_authed/admin/identity-providers': typeof AuthedAdminIdentityProvidersRoute
+  '/_authed/admin/instructions': typeof AuthedAdminInstructionsRoute
   '/_authed/admin/learning': typeof AuthedAdminLearningRoute
+  '/_authed/admin/license': typeof AuthedAdminLicenseRoute
   '/_authed/admin/management': typeof AuthedAdminManagementRoute
   '/_authed/admin/people': typeof AuthedAdminPeopleRoute
   '/_authed/admin/permissions': typeof AuthedAdminPermissionsRoute
@@ -1191,37 +1747,50 @@ export interface FileRoutesById {
   '/_authed/admin/proactive': typeof AuthedAdminProactiveRoute
   '/_authed/admin/providers': typeof AuthedAdminProvidersRoute
   '/_authed/admin/skills': typeof AuthedAdminSkillsRoute
+  '/_authed/admin/support-access': typeof AuthedAdminSupportAccessRoute
   '/_authed/admin/teams': typeof AuthedAdminTeamsRoute
+  '/_authed/admin/usage': typeof AuthedAdminUsageRoute
   '/_authed/admin/what-if': typeof AuthedAdminWhatIfRoute
   '/_authed/settings/_personal': typeof AuthedSettingsPersonalRouteWithChildren
   '/_authed/settings/api-keys': typeof AuthedSettingsApiKeysRoute
   '/_authed/settings/approvals': typeof AuthedSettingsApprovalsRoute
   '/_authed/settings/browsers': typeof AuthedSettingsBrowsersRoute
+  '/_authed/settings/chief-of-staff': typeof AuthedSettingsChiefOfStaffRoute
   '/_authed/settings/computer': typeof AuthedSettingsComputerRoute
   '/_authed/settings/credentials': typeof AuthedSettingsCredentialsRoute
+  '/_authed/settings/import': typeof AuthedSettingsImportRoute
   '/_authed/settings/learning': typeof AuthedSettingsLearningRoute
   '/_authed/settings/memory': typeof AuthedSettingsMemoryRoute
   '/_authed/settings/notifications': typeof AuthedSettingsNotificationsRoute
   '/_authed/settings/organization': typeof AuthedSettingsOrganizationRoute
   '/_authed/settings/passwords': typeof AuthedSettingsPasswordsRoute
   '/_authed/settings/providers': typeof AuthedSettingsProvidersRoute
+  '/_authed/settings/sessions': typeof AuthedSettingsSessionsRoute
   '/_authed/settings/setup': typeof AuthedSettingsSetupRoute
   '/_authed/settings/skills': typeof AuthedSettingsSkillsRoute
+  '/_authed/settings/teams': typeof AuthedSettingsTeamsRoute
   '/_authed/settings/this-computer': typeof AuthedSettingsThisComputerRoute
+  '/_authed/settings/usage': typeof AuthedSettingsUsageRoute
   '/_authed/settings/vault': typeof AuthedSettingsVaultRoute
   '/_authed/sign-in/$requestId': typeof AuthedSignInRequestIdRoute
   '/_authed/_app/': typeof AuthedAppIndexRoute
   '/_authed/admin/': typeof AuthedAdminIndexRoute
   '/_authed/settings/': typeof AuthedSettingsIndexRoute
+  '/_authed/_app/artifacts_/$artifactId': typeof AuthedAppArtifactsArtifactIdRoute
+  '/_authed/_app/bot-admin/$botId': typeof AuthedAppBotAdminBotIdRouteWithChildren
   '/_authed/_app/capabilities/memory': typeof AuthedAppCapabilitiesMemoryRoute
   '/_authed/_app/capabilities/skills': typeof AuthedAppCapabilitiesSkillsRoute
   '/_authed/_app/channel/$channelId': typeof AuthedAppChannelChannelIdRoute
   '/_authed/_app/channel/new': typeof AuthedAppChannelNewRoute
+  '/_authed/_app/chief-of-staff/made': typeof AuthedAppChiefOfStaffMadeRoute
+  '/_authed/_app/chief-of-staff/tasks': typeof AuthedAppChiefOfStaffTasksRoute
   '/_authed/_app/connections/$key': typeof AuthedAppConnectionsKeyRoute
   '/_authed/_app/connections/new': typeof AuthedAppConnectionsNewRoute
   '/_authed/_app/group/$channelId': typeof AuthedAppGroupChannelIdRoute
   '/_authed/_app/group/new': typeof AuthedAppGroupNewRoute
   '/_authed/_app/invitations/$invitationId': typeof AuthedAppInvitationsInvitationIdRoute
+  '/_authed/_app/items/$itemId': typeof AuthedAppItemsItemIdRoute
+  '/_authed/_app/memory_/import': typeof AuthedAppMemoryImportRoute
   '/_authed/_app/reconnect_/$appId': typeof AuthedAppReconnectAppIdRoute
   '/_authed/_app/routines_/new': typeof AuthedAppRoutinesNewRoute
   '/_authed/_app/s/$screen': typeof AuthedAppSScreenRoute
@@ -1236,6 +1805,7 @@ export interface FileRoutesById {
   '/_authed/admin/boundaries_/new': typeof AuthedAdminBoundariesNewRoute
   '/_authed/admin/components/$name': typeof AuthedAdminComponentsNameRoute
   '/_authed/admin/credentials_/new': typeof AuthedAdminCredentialsNewRoute
+  '/_authed/admin/history-sync_/$source': typeof AuthedAdminHistorySyncSourceRoute
   '/_authed/admin/permissions_/describe': typeof AuthedAdminPermissionsDescribeRoute
   '/_authed/admin/plugins/$key': typeof AuthedAdminPluginsKeyRoute
   '/_authed/admin/plugins/arcade': typeof AuthedAdminPluginsArcadeRoute
@@ -1248,49 +1818,87 @@ export interface FileRoutesById {
   '/_authed/admin/teams_/$teamId': typeof AuthedAdminTeamsTeamIdRoute
   '/_authed/admin/teams_/new': typeof AuthedAdminTeamsNewRoute
   '/_authed/settings/_personal/activity': typeof AuthedSettingsPersonalActivityRoute
+  '/_authed/settings/chief-of-staff_/instructions': typeof AuthedSettingsChiefOfStaffInstructionsRoute
   '/_authed/settings/components-gallery/$name': typeof AuthedSettingsComponentsGalleryNameRoute
+  '/_authed/settings/computer_/coding-agents': typeof AuthedSettingsComputerCodingAgentsRoute
   '/_authed/settings/connected-accounts/$key': typeof AuthedSettingsConnectedAccountsKeyRoute
   '/_authed/settings/credentials_/new': typeof AuthedSettingsCredentialsNewRoute
+  '/_authed/settings/import_/$source': typeof AuthedSettingsImportSourceRoute
+  '/_authed/settings/imports/$importId': typeof AuthedSettingsImportsImportIdRoute
   '/_authed/settings/providers_/$provider': typeof AuthedSettingsProvidersProviderRoute
   '/_authed/settings/providers_/new': typeof AuthedSettingsProvidersNewRoute
+  '/_authed/settings/teams_/$teamId': typeof AuthedSettingsTeamsTeamIdRoute
+  '/_authed/settings/teams_/new': typeof AuthedSettingsTeamsNewRoute
   '/_authed/_app/agents/': typeof AuthedAppAgentsIndexRoute
+  '/_authed/_app/bot-admin/': typeof AuthedAppBotAdminIndexRoute
   '/_authed/_app/bots/': typeof AuthedAppBotsIndexRoute
   '/_authed/_app/capabilities/': typeof AuthedAppCapabilitiesIndexRoute
+  '/_authed/_app/chief-of-staff/': typeof AuthedAppChiefOfStaffIndexRoute
   '/_authed/_app/connections/': typeof AuthedAppConnectionsIndexRoute
   '/_authed/_app/invitations/': typeof AuthedAppInvitationsIndexRoute
   '/_authed/admin/components/': typeof AuthedAdminComponentsIndexRoute
   '/_authed/admin/plugins/': typeof AuthedAdminPluginsIndexRoute
   '/_authed/settings/components-gallery/': typeof AuthedSettingsComponentsGalleryIndexRoute
   '/_authed/settings/connected-accounts/': typeof AuthedSettingsConnectedAccountsIndexRoute
+  '/_authed/_app/bot-admin/$botId/activity': typeof AuthedAppBotAdminBotIdActivityRoute
+  '/_authed/_app/bot-admin/$botId/connectors': typeof AuthedAppBotAdminBotIdConnectorsRoute
+  '/_authed/_app/bot-admin/$botId/routines': typeof AuthedAppBotAdminBotIdRoutinesRoute
+  '/_authed/_app/bot-admin/$botId/sharing': typeof AuthedAppBotAdminBotIdSharingRoute
+  '/_authed/_app/bot-admin/$botId/skills': typeof AuthedAppBotAdminBotIdSkillsRoute
   '/_authed/_app/bots/$agentId/access': typeof AuthedAppBotsAgentIdAccessRoute
   '/_authed/_app/bots/$agentId/activity': typeof AuthedAppBotsAgentIdActivityRoute
   '/_authed/_app/bots/$agentId/agents': typeof AuthedAppBotsAgentIdAgentsRoute
   '/_authed/_app/bots/$agentId/approvals': typeof AuthedAppBotsAgentIdApprovalsRoute
   '/_authed/_app/bots/$agentId/apps': typeof AuthedAppBotsAgentIdAppsRoute
   '/_authed/_app/bots/$agentId/computer': typeof AuthedAppBotsAgentIdComputerRoute
+  '/_authed/_app/bots/$agentId/connectors': typeof AuthedAppBotsAgentIdConnectorsRoute
+  '/_authed/_app/bots/$agentId/instructions': typeof AuthedAppBotsAgentIdInstructionsRoute
   '/_authed/_app/bots/$agentId/memory': typeof AuthedAppBotsAgentIdMemoryRoute
+  '/_authed/_app/bots/$agentId/proactivity': typeof AuthedAppBotsAgentIdProactivityRoute
   '/_authed/_app/bots/$agentId/reach': typeof AuthedAppBotsAgentIdReachRoute
   '/_authed/_app/bots/$agentId/responsibilities': typeof AuthedAppBotsAgentIdResponsibilitiesRoute
   '/_authed/_app/bots/$agentId/routines': typeof AuthedAppBotsAgentIdRoutinesRoute
+  '/_authed/_app/bots/$agentId/settings': typeof AuthedAppBotsAgentIdSettingsRoute
   '/_authed/_app/bots/$agentId/setup': typeof AuthedAppBotsAgentIdSetupRoute
   '/_authed/_app/bots/$agentId/sharing': typeof AuthedAppBotsAgentIdSharingRoute
   '/_authed/_app/bots/$agentId/skills': typeof AuthedAppBotsAgentIdSkillsRoute
+  '/_authed/_app/bots/templates/$templateId': typeof AuthedAppBotsTemplatesTemplateIdRoute
+  '/_authed/_app/chief-of-staff/settings/activity': typeof AuthedAppChiefOfStaffSettingsActivityRoute
+  '/_authed/_app/chief-of-staff/settings/apps': typeof AuthedAppChiefOfStaffSettingsAppsRoute
+  '/_authed/_app/chief-of-staff/settings/instructions': typeof AuthedAppChiefOfStaffSettingsInstructionsRoute
+  '/_authed/_app/chief-of-staff/settings/schedule': typeof AuthedAppChiefOfStaffSettingsScheduleRoute
   '/_authed/_app/connections/browse/arcade': typeof AuthedAppConnectionsBrowseArcadeRoute
   '/_authed/_app/connections/browse/composio': typeof AuthedAppConnectionsBrowseComposioRoute
   '/_authed/_app/routines_/check-ins/$checkInId': typeof AuthedAppRoutinesCheckInsCheckInIdRoute
   '/_authed/_app/routines_/goals/$goalId': typeof AuthedAppRoutinesGoalsGoalIdRoute
   '/_authed/_app/routines_/schedules/$routineId': typeof AuthedAppRoutinesSchedulesRoutineIdRoute
+  '/_authed/admin/components/$name_/bots': typeof AuthedAdminComponentsNameBotsRoute
+  '/_authed/admin/plugins/$key_/host-token': typeof AuthedAdminPluginsKeyHostTokenRoute
   '/_authed/admin/providers_/$provider_/change': typeof AuthedAdminProvidersProviderChangeRoute
   '/_authed/settings/_personal/plugins/$': typeof AuthedSettingsPersonalPluginsSplatRoute
   '/_authed/settings/_personal/skills_/$slug': typeof AuthedSettingsPersonalSkillsSlugRoute
   '/_authed/settings/_personal/skills_/new': typeof AuthedSettingsPersonalSkillsNewRoute
   '/_authed/settings/_personal/vault_/new': typeof AuthedSettingsPersonalVaultNewRoute
   '/_authed/settings/providers_/$provider_/change': typeof AuthedSettingsProvidersProviderChangeRoute
+  '/_authed/_app/bot-admin/$botId/': typeof AuthedAppBotAdminBotIdIndexRoute
   '/_authed/_app/bots/$agentId/': typeof AuthedAppBotsAgentIdIndexRoute
+  '/_authed/_app/bots/templates/': typeof AuthedAppBotsTemplatesIndexRoute
+  '/_authed/_app/chief-of-staff/settings/': typeof AuthedAppChiefOfStaffSettingsIndexRoute
+  '/_authed/_app/bot-admin/$botId/connectors_/new': typeof AuthedAppBotAdminBotIdConnectorsNewRoute
+  '/_authed/_app/bots/$agentId/connectors_/new': typeof AuthedAppBotsAgentIdConnectorsNewRoute
+  '/_authed/_app/bots/$agentId/proactivity_/learned': typeof AuthedAppBotsAgentIdProactivityLearnedRoute
+  '/_authed/_app/bots/$agentId/proactivity_/reports-to': typeof AuthedAppBotsAgentIdProactivityReportsToRoute
+  '/_authed/_app/bots/$agentId/proactivity_/schedule': typeof AuthedAppBotsAgentIdProactivityScheduleRoute
+  '/_authed/_app/bots/$agentId/setup_/$field': typeof AuthedAppBotsAgentIdSetupFieldRoute
+  '/_authed/_app/bots/$agentId/setup_/key': typeof AuthedAppBotsAgentIdSetupKeyRoute
   '/_authed/_app/connections/$key_/bots/$agentId': typeof AuthedAppConnectionsKeyBotsAgentIdRoute
   '/_authed/_app/connections/$key_/tools/$tool': typeof AuthedAppConnectionsKeyToolsToolRoute
+  '/_authed/_app/routines_/schedules/$routineId_/edit': typeof AuthedAppRoutinesSchedulesRoutineIdEditRoute
   '/_authed/admin/plugins/$key_/bots/$agentId': typeof AuthedAdminPluginsKeyBotsAgentIdRoute
   '/_authed/admin/plugins/$key_/tools/$tool': typeof AuthedAdminPluginsKeyToolsToolRoute
+  '/_authed/settings/imports_/$importId/projects/$botId': typeof AuthedSettingsImportsImportIdProjectsBotIdRoute
+  '/_authed/_app/bots/$agentId/proactivity_/events/new': typeof AuthedAppBotsAgentIdProactivityEventsNewRoute
+  '/_authed/_app/bots/$agentId/proactivity_/focuses/new': typeof AuthedAppBotsAgentIdProactivityFocusesNewRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -1299,30 +1907,41 @@ export interface FileRouteTypes {
     | '/accept-invite'
     | '/connecting'
     | '/desktop-return'
+    | '/embed-refused'
     | '/sign'
+    | '/support-ended'
     | '/admin'
     | '/settings'
     | '/onboarding'
     | '/terms'
+    | '/desktop/signed-in'
     | '/approvals'
+    | '/artifacts'
     | '/bot'
+    | '/bot-admin'
     | '/browser'
     | '/memory'
     | '/reachability'
     | '/reconnect'
+    | '/report-a-bug'
     | '/responsibilities'
     | '/routines'
     | '/skills'
     | '/team-bots'
     | '/teams'
+    | '/windows-computer'
     | '/admin/approvals'
+    | '/admin/artifacts'
     | '/admin/audit'
     | '/admin/boundaries'
     | '/admin/computers'
     | '/admin/credentials'
     | '/admin/enterprise'
+    | '/admin/history-sync'
     | '/admin/identity-providers'
+    | '/admin/instructions'
     | '/admin/learning'
+    | '/admin/license'
     | '/admin/management'
     | '/admin/people'
     | '/admin/permissions'
@@ -1330,35 +1949,48 @@ export interface FileRouteTypes {
     | '/admin/proactive'
     | '/admin/providers'
     | '/admin/skills'
+    | '/admin/support-access'
     | '/admin/teams'
+    | '/admin/usage'
     | '/admin/what-if'
     | '/settings/api-keys'
     | '/settings/approvals'
     | '/settings/browsers'
+    | '/settings/chief-of-staff'
     | '/settings/computer'
     | '/settings/credentials'
+    | '/settings/import'
     | '/settings/learning'
     | '/settings/memory'
     | '/settings/notifications'
     | '/settings/organization'
     | '/settings/passwords'
     | '/settings/providers'
+    | '/settings/sessions'
     | '/settings/setup'
     | '/settings/skills'
+    | '/settings/teams'
     | '/settings/this-computer'
+    | '/settings/usage'
     | '/settings/vault'
     | '/sign-in/$requestId'
     | '/admin/'
     | '/settings/'
+    | '/artifacts/$artifactId'
+    | '/bot-admin/$botId'
     | '/capabilities/memory'
     | '/capabilities/skills'
     | '/channel/$channelId'
     | '/channel/new'
+    | '/chief-of-staff/made'
+    | '/chief-of-staff/tasks'
     | '/connections/$key'
     | '/connections/new'
     | '/group/$channelId'
     | '/group/new'
     | '/invitations/$invitationId'
+    | '/items/$itemId'
+    | '/memory/import'
     | '/reconnect/$appId'
     | '/routines/new'
     | '/s/$screen'
@@ -1373,6 +2005,7 @@ export interface FileRouteTypes {
     | '/admin/boundaries/new'
     | '/admin/components/$name'
     | '/admin/credentials/new'
+    | '/admin/history-sync/$source'
     | '/admin/permissions/describe'
     | '/admin/plugins/$key'
     | '/admin/plugins/arcade'
@@ -1385,77 +2018,125 @@ export interface FileRouteTypes {
     | '/admin/teams/$teamId'
     | '/admin/teams/new'
     | '/settings/activity'
+    | '/settings/chief-of-staff/instructions'
     | '/settings/components-gallery/$name'
+    | '/settings/computer/coding-agents'
     | '/settings/connected-accounts/$key'
     | '/settings/credentials/new'
+    | '/settings/import/$source'
+    | '/settings/imports/$importId'
     | '/settings/providers/$provider'
     | '/settings/providers/new'
+    | '/settings/teams/$teamId'
+    | '/settings/teams/new'
     | '/agents/'
+    | '/bot-admin/'
     | '/bots/'
     | '/capabilities/'
+    | '/chief-of-staff/'
     | '/connections/'
     | '/invitations/'
     | '/admin/components/'
     | '/admin/plugins/'
     | '/settings/components-gallery/'
     | '/settings/connected-accounts/'
+    | '/bot-admin/$botId/activity'
+    | '/bot-admin/$botId/connectors'
+    | '/bot-admin/$botId/routines'
+    | '/bot-admin/$botId/sharing'
+    | '/bot-admin/$botId/skills'
     | '/bots/$agentId/access'
     | '/bots/$agentId/activity'
     | '/bots/$agentId/agents'
     | '/bots/$agentId/approvals'
     | '/bots/$agentId/apps'
     | '/bots/$agentId/computer'
+    | '/bots/$agentId/connectors'
+    | '/bots/$agentId/instructions'
     | '/bots/$agentId/memory'
+    | '/bots/$agentId/proactivity'
     | '/bots/$agentId/reach'
     | '/bots/$agentId/responsibilities'
     | '/bots/$agentId/routines'
+    | '/bots/$agentId/settings'
     | '/bots/$agentId/setup'
     | '/bots/$agentId/sharing'
     | '/bots/$agentId/skills'
+    | '/bots/templates/$templateId'
+    | '/chief-of-staff/settings/activity'
+    | '/chief-of-staff/settings/apps'
+    | '/chief-of-staff/settings/instructions'
+    | '/chief-of-staff/settings/schedule'
     | '/connections/browse/arcade'
     | '/connections/browse/composio'
     | '/routines/check-ins/$checkInId'
     | '/routines/goals/$goalId'
     | '/routines/schedules/$routineId'
+    | '/admin/components/$name/bots'
+    | '/admin/plugins/$key/host-token'
     | '/admin/providers/$provider/change'
     | '/settings/plugins/$'
     | '/settings/skills/$slug'
     | '/settings/skills/new'
     | '/settings/vault/new'
     | '/settings/providers/$provider/change'
+    | '/bot-admin/$botId/'
     | '/bots/$agentId/'
+    | '/bots/templates/'
+    | '/chief-of-staff/settings/'
+    | '/bot-admin/$botId/connectors/new'
+    | '/bots/$agentId/connectors/new'
+    | '/bots/$agentId/proactivity/learned'
+    | '/bots/$agentId/proactivity/reports-to'
+    | '/bots/$agentId/proactivity/schedule'
+    | '/bots/$agentId/setup/$field'
+    | '/bots/$agentId/setup/key'
     | '/connections/$key/bots/$agentId'
     | '/connections/$key/tools/$tool'
+    | '/routines/schedules/$routineId/edit'
     | '/admin/plugins/$key/bots/$agentId'
     | '/admin/plugins/$key/tools/$tool'
+    | '/settings/imports/$importId/projects/$botId'
+    | '/bots/$agentId/proactivity/events/new'
+    | '/bots/$agentId/proactivity/focuses/new'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/accept-invite'
     | '/connecting'
     | '/desktop-return'
+    | '/embed-refused'
     | '/sign'
+    | '/support-ended'
     | '/onboarding'
     | '/terms'
+    | '/desktop/signed-in'
     | '/approvals'
+    | '/artifacts'
     | '/bot'
     | '/browser'
     | '/memory'
     | '/reachability'
     | '/reconnect'
+    | '/report-a-bug'
     | '/responsibilities'
     | '/routines'
     | '/skills'
     | '/team-bots'
     | '/teams'
+    | '/windows-computer'
     | '/admin/approvals'
+    | '/admin/artifacts'
     | '/admin/audit'
     | '/admin/boundaries'
     | '/admin/computers'
     | '/admin/credentials'
     | '/admin/enterprise'
+    | '/admin/history-sync'
     | '/admin/identity-providers'
+    | '/admin/instructions'
     | '/admin/learning'
+    | '/admin/license'
     | '/admin/management'
     | '/admin/people'
     | '/admin/permissions'
@@ -1463,35 +2144,47 @@ export interface FileRouteTypes {
     | '/admin/proactive'
     | '/admin/providers'
     | '/admin/skills'
+    | '/admin/support-access'
     | '/admin/teams'
+    | '/admin/usage'
     | '/admin/what-if'
     | '/settings'
     | '/settings/api-keys'
     | '/settings/approvals'
     | '/settings/browsers'
+    | '/settings/chief-of-staff'
     | '/settings/computer'
     | '/settings/credentials'
+    | '/settings/import'
     | '/settings/learning'
     | '/settings/memory'
     | '/settings/notifications'
     | '/settings/organization'
     | '/settings/passwords'
     | '/settings/providers'
+    | '/settings/sessions'
     | '/settings/setup'
     | '/settings/skills'
+    | '/settings/teams'
     | '/settings/this-computer'
+    | '/settings/usage'
     | '/settings/vault'
     | '/sign-in/$requestId'
     | '/admin'
+    | '/artifacts/$artifactId'
     | '/capabilities/memory'
     | '/capabilities/skills'
     | '/channel/$channelId'
     | '/channel/new'
+    | '/chief-of-staff/made'
+    | '/chief-of-staff/tasks'
     | '/connections/$key'
     | '/connections/new'
     | '/group/$channelId'
     | '/group/new'
     | '/invitations/$invitationId'
+    | '/items/$itemId'
+    | '/memory/import'
     | '/reconnect/$appId'
     | '/routines/new'
     | '/s/$screen'
@@ -1506,6 +2199,7 @@ export interface FileRouteTypes {
     | '/admin/boundaries/new'
     | '/admin/components/$name'
     | '/admin/credentials/new'
+    | '/admin/history-sync/$source'
     | '/admin/permissions/describe'
     | '/admin/plugins/$key'
     | '/admin/plugins/arcade'
@@ -1518,80 +2212,129 @@ export interface FileRouteTypes {
     | '/admin/teams/$teamId'
     | '/admin/teams/new'
     | '/settings/activity'
+    | '/settings/chief-of-staff/instructions'
     | '/settings/components-gallery/$name'
+    | '/settings/computer/coding-agents'
     | '/settings/connected-accounts/$key'
     | '/settings/credentials/new'
+    | '/settings/import/$source'
+    | '/settings/imports/$importId'
     | '/settings/providers/$provider'
     | '/settings/providers/new'
+    | '/settings/teams/$teamId'
+    | '/settings/teams/new'
     | '/agents'
+    | '/bot-admin'
     | '/bots'
     | '/capabilities'
+    | '/chief-of-staff'
     | '/connections'
     | '/invitations'
     | '/admin/components'
     | '/admin/plugins'
     | '/settings/components-gallery'
     | '/settings/connected-accounts'
+    | '/bot-admin/$botId/activity'
+    | '/bot-admin/$botId/connectors'
+    | '/bot-admin/$botId/routines'
+    | '/bot-admin/$botId/sharing'
+    | '/bot-admin/$botId/skills'
     | '/bots/$agentId/access'
     | '/bots/$agentId/activity'
     | '/bots/$agentId/agents'
     | '/bots/$agentId/approvals'
     | '/bots/$agentId/apps'
     | '/bots/$agentId/computer'
+    | '/bots/$agentId/connectors'
+    | '/bots/$agentId/instructions'
     | '/bots/$agentId/memory'
+    | '/bots/$agentId/proactivity'
     | '/bots/$agentId/reach'
     | '/bots/$agentId/responsibilities'
     | '/bots/$agentId/routines'
+    | '/bots/$agentId/settings'
     | '/bots/$agentId/setup'
     | '/bots/$agentId/sharing'
     | '/bots/$agentId/skills'
+    | '/bots/templates/$templateId'
+    | '/chief-of-staff/settings/activity'
+    | '/chief-of-staff/settings/apps'
+    | '/chief-of-staff/settings/instructions'
+    | '/chief-of-staff/settings/schedule'
     | '/connections/browse/arcade'
     | '/connections/browse/composio'
     | '/routines/check-ins/$checkInId'
     | '/routines/goals/$goalId'
     | '/routines/schedules/$routineId'
+    | '/admin/components/$name/bots'
+    | '/admin/plugins/$key/host-token'
     | '/admin/providers/$provider/change'
     | '/settings/plugins/$'
     | '/settings/skills/$slug'
     | '/settings/skills/new'
     | '/settings/vault/new'
     | '/settings/providers/$provider/change'
+    | '/bot-admin/$botId'
     | '/bots/$agentId'
+    | '/bots/templates'
+    | '/chief-of-staff/settings'
+    | '/bot-admin/$botId/connectors/new'
+    | '/bots/$agentId/connectors/new'
+    | '/bots/$agentId/proactivity/learned'
+    | '/bots/$agentId/proactivity/reports-to'
+    | '/bots/$agentId/proactivity/schedule'
+    | '/bots/$agentId/setup/$field'
+    | '/bots/$agentId/setup/key'
     | '/connections/$key/bots/$agentId'
     | '/connections/$key/tools/$tool'
+    | '/routines/schedules/$routineId/edit'
     | '/admin/plugins/$key/bots/$agentId'
     | '/admin/plugins/$key/tools/$tool'
+    | '/settings/imports/$importId/projects/$botId'
+    | '/bots/$agentId/proactivity/events/new'
+    | '/bots/$agentId/proactivity/focuses/new'
   id:
     | '__root__'
     | '/_authed'
     | '/accept-invite'
     | '/connecting'
     | '/desktop-return'
+    | '/embed-refused'
     | '/sign'
+    | '/support-ended'
     | '/_authed/admin'
     | '/_authed/settings'
     | '/_authed/_app'
     | '/_authed/onboarding'
     | '/_authed/terms'
+    | '/desktop/signed-in'
     | '/_authed/_app/approvals'
+    | '/_authed/_app/artifacts'
     | '/_authed/_app/bot'
+    | '/_authed/_app/bot-admin'
     | '/_authed/_app/browser'
     | '/_authed/_app/memory'
     | '/_authed/_app/reachability'
     | '/_authed/_app/reconnect'
+    | '/_authed/_app/report-a-bug'
     | '/_authed/_app/responsibilities'
     | '/_authed/_app/routines'
     | '/_authed/_app/skills'
     | '/_authed/_app/team-bots'
     | '/_authed/_app/teams'
+    | '/_authed/_app/windows-computer'
     | '/_authed/admin/approvals'
+    | '/_authed/admin/artifacts'
     | '/_authed/admin/audit'
     | '/_authed/admin/boundaries'
     | '/_authed/admin/computers'
     | '/_authed/admin/credentials'
     | '/_authed/admin/enterprise'
+    | '/_authed/admin/history-sync'
     | '/_authed/admin/identity-providers'
+    | '/_authed/admin/instructions'
     | '/_authed/admin/learning'
+    | '/_authed/admin/license'
     | '/_authed/admin/management'
     | '/_authed/admin/people'
     | '/_authed/admin/permissions'
@@ -1599,37 +2342,50 @@ export interface FileRouteTypes {
     | '/_authed/admin/proactive'
     | '/_authed/admin/providers'
     | '/_authed/admin/skills'
+    | '/_authed/admin/support-access'
     | '/_authed/admin/teams'
+    | '/_authed/admin/usage'
     | '/_authed/admin/what-if'
     | '/_authed/settings/_personal'
     | '/_authed/settings/api-keys'
     | '/_authed/settings/approvals'
     | '/_authed/settings/browsers'
+    | '/_authed/settings/chief-of-staff'
     | '/_authed/settings/computer'
     | '/_authed/settings/credentials'
+    | '/_authed/settings/import'
     | '/_authed/settings/learning'
     | '/_authed/settings/memory'
     | '/_authed/settings/notifications'
     | '/_authed/settings/organization'
     | '/_authed/settings/passwords'
     | '/_authed/settings/providers'
+    | '/_authed/settings/sessions'
     | '/_authed/settings/setup'
     | '/_authed/settings/skills'
+    | '/_authed/settings/teams'
     | '/_authed/settings/this-computer'
+    | '/_authed/settings/usage'
     | '/_authed/settings/vault'
     | '/_authed/sign-in/$requestId'
     | '/_authed/_app/'
     | '/_authed/admin/'
     | '/_authed/settings/'
+    | '/_authed/_app/artifacts_/$artifactId'
+    | '/_authed/_app/bot-admin/$botId'
     | '/_authed/_app/capabilities/memory'
     | '/_authed/_app/capabilities/skills'
     | '/_authed/_app/channel/$channelId'
     | '/_authed/_app/channel/new'
+    | '/_authed/_app/chief-of-staff/made'
+    | '/_authed/_app/chief-of-staff/tasks'
     | '/_authed/_app/connections/$key'
     | '/_authed/_app/connections/new'
     | '/_authed/_app/group/$channelId'
     | '/_authed/_app/group/new'
     | '/_authed/_app/invitations/$invitationId'
+    | '/_authed/_app/items/$itemId'
+    | '/_authed/_app/memory_/import'
     | '/_authed/_app/reconnect_/$appId'
     | '/_authed/_app/routines_/new'
     | '/_authed/_app/s/$screen'
@@ -1644,6 +2400,7 @@ export interface FileRouteTypes {
     | '/_authed/admin/boundaries_/new'
     | '/_authed/admin/components/$name'
     | '/_authed/admin/credentials_/new'
+    | '/_authed/admin/history-sync_/$source'
     | '/_authed/admin/permissions_/describe'
     | '/_authed/admin/plugins/$key'
     | '/_authed/admin/plugins/arcade'
@@ -1656,49 +2413,87 @@ export interface FileRouteTypes {
     | '/_authed/admin/teams_/$teamId'
     | '/_authed/admin/teams_/new'
     | '/_authed/settings/_personal/activity'
+    | '/_authed/settings/chief-of-staff_/instructions'
     | '/_authed/settings/components-gallery/$name'
+    | '/_authed/settings/computer_/coding-agents'
     | '/_authed/settings/connected-accounts/$key'
     | '/_authed/settings/credentials_/new'
+    | '/_authed/settings/import_/$source'
+    | '/_authed/settings/imports/$importId'
     | '/_authed/settings/providers_/$provider'
     | '/_authed/settings/providers_/new'
+    | '/_authed/settings/teams_/$teamId'
+    | '/_authed/settings/teams_/new'
     | '/_authed/_app/agents/'
+    | '/_authed/_app/bot-admin/'
     | '/_authed/_app/bots/'
     | '/_authed/_app/capabilities/'
+    | '/_authed/_app/chief-of-staff/'
     | '/_authed/_app/connections/'
     | '/_authed/_app/invitations/'
     | '/_authed/admin/components/'
     | '/_authed/admin/plugins/'
     | '/_authed/settings/components-gallery/'
     | '/_authed/settings/connected-accounts/'
+    | '/_authed/_app/bot-admin/$botId/activity'
+    | '/_authed/_app/bot-admin/$botId/connectors'
+    | '/_authed/_app/bot-admin/$botId/routines'
+    | '/_authed/_app/bot-admin/$botId/sharing'
+    | '/_authed/_app/bot-admin/$botId/skills'
     | '/_authed/_app/bots/$agentId/access'
     | '/_authed/_app/bots/$agentId/activity'
     | '/_authed/_app/bots/$agentId/agents'
     | '/_authed/_app/bots/$agentId/approvals'
     | '/_authed/_app/bots/$agentId/apps'
     | '/_authed/_app/bots/$agentId/computer'
+    | '/_authed/_app/bots/$agentId/connectors'
+    | '/_authed/_app/bots/$agentId/instructions'
     | '/_authed/_app/bots/$agentId/memory'
+    | '/_authed/_app/bots/$agentId/proactivity'
     | '/_authed/_app/bots/$agentId/reach'
     | '/_authed/_app/bots/$agentId/responsibilities'
     | '/_authed/_app/bots/$agentId/routines'
+    | '/_authed/_app/bots/$agentId/settings'
     | '/_authed/_app/bots/$agentId/setup'
     | '/_authed/_app/bots/$agentId/sharing'
     | '/_authed/_app/bots/$agentId/skills'
+    | '/_authed/_app/bots/templates/$templateId'
+    | '/_authed/_app/chief-of-staff/settings/activity'
+    | '/_authed/_app/chief-of-staff/settings/apps'
+    | '/_authed/_app/chief-of-staff/settings/instructions'
+    | '/_authed/_app/chief-of-staff/settings/schedule'
     | '/_authed/_app/connections/browse/arcade'
     | '/_authed/_app/connections/browse/composio'
     | '/_authed/_app/routines_/check-ins/$checkInId'
     | '/_authed/_app/routines_/goals/$goalId'
     | '/_authed/_app/routines_/schedules/$routineId'
+    | '/_authed/admin/components/$name_/bots'
+    | '/_authed/admin/plugins/$key_/host-token'
     | '/_authed/admin/providers_/$provider_/change'
     | '/_authed/settings/_personal/plugins/$'
     | '/_authed/settings/_personal/skills_/$slug'
     | '/_authed/settings/_personal/skills_/new'
     | '/_authed/settings/_personal/vault_/new'
     | '/_authed/settings/providers_/$provider_/change'
+    | '/_authed/_app/bot-admin/$botId/'
     | '/_authed/_app/bots/$agentId/'
+    | '/_authed/_app/bots/templates/'
+    | '/_authed/_app/chief-of-staff/settings/'
+    | '/_authed/_app/bot-admin/$botId/connectors_/new'
+    | '/_authed/_app/bots/$agentId/connectors_/new'
+    | '/_authed/_app/bots/$agentId/proactivity_/learned'
+    | '/_authed/_app/bots/$agentId/proactivity_/reports-to'
+    | '/_authed/_app/bots/$agentId/proactivity_/schedule'
+    | '/_authed/_app/bots/$agentId/setup_/$field'
+    | '/_authed/_app/bots/$agentId/setup_/key'
     | '/_authed/_app/connections/$key_/bots/$agentId'
     | '/_authed/_app/connections/$key_/tools/$tool'
+    | '/_authed/_app/routines_/schedules/$routineId_/edit'
     | '/_authed/admin/plugins/$key_/bots/$agentId'
     | '/_authed/admin/plugins/$key_/tools/$tool'
+    | '/_authed/settings/imports_/$importId/projects/$botId'
+    | '/_authed/_app/bots/$agentId/proactivity_/events/new'
+    | '/_authed/_app/bots/$agentId/proactivity_/focuses/new'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -1706,7 +2501,10 @@ export interface RootRouteChildren {
   AcceptInviteRoute: typeof AcceptInviteRoute
   ConnectingRoute: typeof ConnectingRoute
   DesktopReturnRoute: typeof DesktopReturnRoute
+  EmbedRefusedRoute: typeof EmbedRefusedRoute
   SignRoute: typeof SignRoute
+  SupportEndedRoute: typeof SupportEndedRoute
+  DesktopSignedInRoute: typeof DesktopSignedInRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -1739,11 +2537,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DesktopReturnRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/embed-refused': {
+      id: '/embed-refused'
+      path: '/embed-refused'
+      fullPath: '/embed-refused'
+      preLoaderRoute: typeof EmbedRefusedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/sign': {
       id: '/sign'
       path: '/sign'
       fullPath: '/sign'
       preLoaderRoute: typeof SignRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/support-ended': {
+      id: '/support-ended'
+      path: '/support-ended'
+      fullPath: '/support-ended'
+      preLoaderRoute: typeof SupportEndedRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authed/_app': {
@@ -1781,6 +2593,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedTermsRouteImport
       parentRoute: typeof AuthedRoute
     }
+    '/desktop/signed-in': {
+      id: '/desktop/signed-in'
+      path: '/desktop/signed-in'
+      fullPath: '/desktop/signed-in'
+      preLoaderRoute: typeof DesktopSignedInRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authed/_app/': {
       id: '/_authed/_app/'
       path: '/'
@@ -1795,11 +2614,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAppApprovalsRouteImport
       parentRoute: typeof AuthedAppRoute
     }
+    '/_authed/_app/artifacts': {
+      id: '/_authed/_app/artifacts'
+      path: '/artifacts'
+      fullPath: '/artifacts'
+      preLoaderRoute: typeof AuthedAppArtifactsRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
     '/_authed/_app/bot': {
       id: '/_authed/_app/bot'
       path: '/bot'
       fullPath: '/bot'
       preLoaderRoute: typeof AuthedAppBotRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/bot-admin': {
+      id: '/_authed/_app/bot-admin'
+      path: '/bot-admin'
+      fullPath: '/bot-admin'
+      preLoaderRoute: typeof AuthedAppBotAdminRouteImport
       parentRoute: typeof AuthedAppRoute
     }
     '/_authed/_app/browser': {
@@ -1828,6 +2661,13 @@ declare module '@tanstack/react-router' {
       path: '/reconnect'
       fullPath: '/reconnect'
       preLoaderRoute: typeof AuthedAppReconnectRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/report-a-bug': {
+      id: '/_authed/_app/report-a-bug'
+      path: '/report-a-bug'
+      fullPath: '/report-a-bug'
+      preLoaderRoute: typeof AuthedAppReportABugRouteImport
       parentRoute: typeof AuthedAppRoute
     }
     '/_authed/_app/responsibilities': {
@@ -1865,6 +2705,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAppTeamsRouteImport
       parentRoute: typeof AuthedAppRoute
     }
+    '/_authed/_app/windows-computer': {
+      id: '/_authed/_app/windows-computer'
+      path: '/windows-computer'
+      fullPath: '/windows-computer'
+      preLoaderRoute: typeof AuthedAppWindowsComputerRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
     '/_authed/admin/': {
       id: '/_authed/admin/'
       path: '/'
@@ -1877,6 +2724,13 @@ declare module '@tanstack/react-router' {
       path: '/approvals'
       fullPath: '/admin/approvals'
       preLoaderRoute: typeof AuthedAdminApprovalsRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
+    '/_authed/admin/artifacts': {
+      id: '/_authed/admin/artifacts'
+      path: '/artifacts'
+      fullPath: '/admin/artifacts'
+      preLoaderRoute: typeof AuthedAdminArtifactsRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
     '/_authed/admin/audit': {
@@ -1914,6 +2768,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAdminEnterpriseRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
+    '/_authed/admin/history-sync': {
+      id: '/_authed/admin/history-sync'
+      path: '/history-sync'
+      fullPath: '/admin/history-sync'
+      preLoaderRoute: typeof AuthedAdminHistorySyncRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
     '/_authed/admin/identity-providers': {
       id: '/_authed/admin/identity-providers'
       path: '/identity-providers'
@@ -1921,11 +2782,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAdminIdentityProvidersRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
+    '/_authed/admin/instructions': {
+      id: '/_authed/admin/instructions'
+      path: '/instructions'
+      fullPath: '/admin/instructions'
+      preLoaderRoute: typeof AuthedAdminInstructionsRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
     '/_authed/admin/learning': {
       id: '/_authed/admin/learning'
       path: '/learning'
       fullPath: '/admin/learning'
       preLoaderRoute: typeof AuthedAdminLearningRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
+    '/_authed/admin/license': {
+      id: '/_authed/admin/license'
+      path: '/license'
+      fullPath: '/admin/license'
+      preLoaderRoute: typeof AuthedAdminLicenseRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
     '/_authed/admin/management': {
@@ -1977,11 +2852,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAdminSkillsRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
+    '/_authed/admin/support-access': {
+      id: '/_authed/admin/support-access'
+      path: '/support-access'
+      fullPath: '/admin/support-access'
+      preLoaderRoute: typeof AuthedAdminSupportAccessRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
     '/_authed/admin/teams': {
       id: '/_authed/admin/teams'
       path: '/teams'
       fullPath: '/admin/teams'
       preLoaderRoute: typeof AuthedAdminTeamsRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
+    '/_authed/admin/usage': {
+      id: '/_authed/admin/usage'
+      path: '/usage'
+      fullPath: '/admin/usage'
+      preLoaderRoute: typeof AuthedAdminUsageRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
     '/_authed/admin/what-if': {
@@ -2026,6 +2915,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsBrowsersRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
+    '/_authed/settings/chief-of-staff': {
+      id: '/_authed/settings/chief-of-staff'
+      path: '/chief-of-staff'
+      fullPath: '/settings/chief-of-staff'
+      preLoaderRoute: typeof AuthedSettingsChiefOfStaffRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
     '/_authed/settings/computer': {
       id: '/_authed/settings/computer'
       path: '/computer'
@@ -2038,6 +2934,13 @@ declare module '@tanstack/react-router' {
       path: '/credentials'
       fullPath: '/settings/credentials'
       preLoaderRoute: typeof AuthedSettingsCredentialsRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/import': {
+      id: '/_authed/settings/import'
+      path: '/import'
+      fullPath: '/settings/import'
+      preLoaderRoute: typeof AuthedSettingsImportRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
     '/_authed/settings/learning': {
@@ -2082,6 +2985,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsProvidersRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
+    '/_authed/settings/sessions': {
+      id: '/_authed/settings/sessions'
+      path: '/sessions'
+      fullPath: '/settings/sessions'
+      preLoaderRoute: typeof AuthedSettingsSessionsRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
     '/_authed/settings/setup': {
       id: '/_authed/settings/setup'
       path: '/setup'
@@ -2096,11 +3006,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsSkillsRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
+    '/_authed/settings/teams': {
+      id: '/_authed/settings/teams'
+      path: '/teams'
+      fullPath: '/settings/teams'
+      preLoaderRoute: typeof AuthedSettingsTeamsRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
     '/_authed/settings/this-computer': {
       id: '/_authed/settings/this-computer'
       path: '/this-computer'
       fullPath: '/settings/this-computer'
       preLoaderRoute: typeof AuthedSettingsThisComputerRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/usage': {
+      id: '/_authed/settings/usage'
+      path: '/usage'
+      fullPath: '/settings/usage'
+      preLoaderRoute: typeof AuthedSettingsUsageRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
     '/_authed/settings/vault': {
@@ -2123,6 +3047,27 @@ declare module '@tanstack/react-router' {
       fullPath: '/agents/'
       preLoaderRoute: typeof AuthedAppAgentsIndexRouteImport
       parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/artifacts_/$artifactId': {
+      id: '/_authed/_app/artifacts_/$artifactId'
+      path: '/artifacts/$artifactId'
+      fullPath: '/artifacts/$artifactId'
+      preLoaderRoute: typeof AuthedAppArtifactsArtifactIdRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/bot-admin/': {
+      id: '/_authed/_app/bot-admin/'
+      path: '/'
+      fullPath: '/bot-admin/'
+      preLoaderRoute: typeof AuthedAppBotAdminIndexRouteImport
+      parentRoute: typeof AuthedAppBotAdminRoute
+    }
+    '/_authed/_app/bot-admin/$botId': {
+      id: '/_authed/_app/bot-admin/$botId'
+      path: '/$botId'
+      fullPath: '/bot-admin/$botId'
+      preLoaderRoute: typeof AuthedAppBotAdminBotIdRouteImport
+      parentRoute: typeof AuthedAppBotAdminRoute
     }
     '/_authed/_app/bots/': {
       id: '/_authed/_app/bots/'
@@ -2164,6 +3109,27 @@ declare module '@tanstack/react-router' {
       path: '/channel/new'
       fullPath: '/channel/new'
       preLoaderRoute: typeof AuthedAppChannelNewRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/chief-of-staff/': {
+      id: '/_authed/_app/chief-of-staff/'
+      path: '/chief-of-staff'
+      fullPath: '/chief-of-staff/'
+      preLoaderRoute: typeof AuthedAppChiefOfStaffIndexRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/chief-of-staff/made': {
+      id: '/_authed/_app/chief-of-staff/made'
+      path: '/chief-of-staff/made'
+      fullPath: '/chief-of-staff/made'
+      preLoaderRoute: typeof AuthedAppChiefOfStaffMadeRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/chief-of-staff/tasks': {
+      id: '/_authed/_app/chief-of-staff/tasks'
+      path: '/chief-of-staff/tasks'
+      fullPath: '/chief-of-staff/tasks'
+      preLoaderRoute: typeof AuthedAppChiefOfStaffTasksRouteImport
       parentRoute: typeof AuthedAppRoute
     }
     '/_authed/_app/connections/': {
@@ -2213,6 +3179,20 @@ declare module '@tanstack/react-router' {
       path: '/invitations/$invitationId'
       fullPath: '/invitations/$invitationId'
       preLoaderRoute: typeof AuthedAppInvitationsInvitationIdRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/items/$itemId': {
+      id: '/_authed/_app/items/$itemId'
+      path: '/items/$itemId'
+      fullPath: '/items/$itemId'
+      preLoaderRoute: typeof AuthedAppItemsItemIdRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/memory_/import': {
+      id: '/_authed/_app/memory_/import'
+      path: '/memory/import'
+      fullPath: '/memory/import'
+      preLoaderRoute: typeof AuthedAppMemoryImportRouteImport
       parentRoute: typeof AuthedAppRoute
     }
     '/_authed/_app/reconnect_/$appId': {
@@ -2320,6 +3300,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAdminCredentialsNewRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
+    '/_authed/admin/history-sync_/$source': {
+      id: '/_authed/admin/history-sync_/$source'
+      path: '/history-sync/$source'
+      fullPath: '/admin/history-sync/$source'
+      preLoaderRoute: typeof AuthedAdminHistorySyncSourceRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
     '/_authed/admin/permissions_/describe': {
       id: '/_authed/admin/permissions_/describe'
       path: '/permissions/describe'
@@ -2411,6 +3398,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsPersonalActivityRouteImport
       parentRoute: typeof AuthedSettingsPersonalRoute
     }
+    '/_authed/settings/chief-of-staff_/instructions': {
+      id: '/_authed/settings/chief-of-staff_/instructions'
+      path: '/chief-of-staff/instructions'
+      fullPath: '/settings/chief-of-staff/instructions'
+      preLoaderRoute: typeof AuthedSettingsChiefOfStaffInstructionsRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
     '/_authed/settings/components-gallery/': {
       id: '/_authed/settings/components-gallery/'
       path: '/components-gallery'
@@ -2423,6 +3417,13 @@ declare module '@tanstack/react-router' {
       path: '/components-gallery/$name'
       fullPath: '/settings/components-gallery/$name'
       preLoaderRoute: typeof AuthedSettingsComponentsGalleryNameRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/computer_/coding-agents': {
+      id: '/_authed/settings/computer_/coding-agents'
+      path: '/computer/coding-agents'
+      fullPath: '/settings/computer/coding-agents'
+      preLoaderRoute: typeof AuthedSettingsComputerCodingAgentsRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
     '/_authed/settings/connected-accounts/': {
@@ -2446,6 +3447,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsCredentialsNewRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
+    '/_authed/settings/import_/$source': {
+      id: '/_authed/settings/import_/$source'
+      path: '/import/$source'
+      fullPath: '/settings/import/$source'
+      preLoaderRoute: typeof AuthedSettingsImportSourceRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/imports/$importId': {
+      id: '/_authed/settings/imports/$importId'
+      path: '/imports/$importId'
+      fullPath: '/settings/imports/$importId'
+      preLoaderRoute: typeof AuthedSettingsImportsImportIdRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
     '/_authed/settings/providers_/$provider': {
       id: '/_authed/settings/providers_/$provider'
       path: '/providers/$provider'
@@ -2459,6 +3474,62 @@ declare module '@tanstack/react-router' {
       fullPath: '/settings/providers/new'
       preLoaderRoute: typeof AuthedSettingsProvidersNewRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/teams_/$teamId': {
+      id: '/_authed/settings/teams_/$teamId'
+      path: '/teams/$teamId'
+      fullPath: '/settings/teams/$teamId'
+      preLoaderRoute: typeof AuthedSettingsTeamsTeamIdRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/teams_/new': {
+      id: '/_authed/settings/teams_/new'
+      path: '/teams/new'
+      fullPath: '/settings/teams/new'
+      preLoaderRoute: typeof AuthedSettingsTeamsNewRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/_app/bot-admin/$botId/': {
+      id: '/_authed/_app/bot-admin/$botId/'
+      path: '/'
+      fullPath: '/bot-admin/$botId/'
+      preLoaderRoute: typeof AuthedAppBotAdminBotIdIndexRouteImport
+      parentRoute: typeof AuthedAppBotAdminBotIdRoute
+    }
+    '/_authed/_app/bot-admin/$botId/activity': {
+      id: '/_authed/_app/bot-admin/$botId/activity'
+      path: '/activity'
+      fullPath: '/bot-admin/$botId/activity'
+      preLoaderRoute: typeof AuthedAppBotAdminBotIdActivityRouteImport
+      parentRoute: typeof AuthedAppBotAdminBotIdRoute
+    }
+    '/_authed/_app/bot-admin/$botId/connectors': {
+      id: '/_authed/_app/bot-admin/$botId/connectors'
+      path: '/connectors'
+      fullPath: '/bot-admin/$botId/connectors'
+      preLoaderRoute: typeof AuthedAppBotAdminBotIdConnectorsRouteImport
+      parentRoute: typeof AuthedAppBotAdminBotIdRoute
+    }
+    '/_authed/_app/bot-admin/$botId/routines': {
+      id: '/_authed/_app/bot-admin/$botId/routines'
+      path: '/routines'
+      fullPath: '/bot-admin/$botId/routines'
+      preLoaderRoute: typeof AuthedAppBotAdminBotIdRoutinesRouteImport
+      parentRoute: typeof AuthedAppBotAdminBotIdRoute
+    }
+    '/_authed/_app/bot-admin/$botId/sharing': {
+      id: '/_authed/_app/bot-admin/$botId/sharing'
+      path: '/sharing'
+      fullPath: '/bot-admin/$botId/sharing'
+      preLoaderRoute: typeof AuthedAppBotAdminBotIdSharingRouteImport
+      parentRoute: typeof AuthedAppBotAdminBotIdRoute
+    }
+    '/_authed/_app/bot-admin/$botId/skills': {
+      id: '/_authed/_app/bot-admin/$botId/skills'
+      path: '/skills'
+      fullPath: '/bot-admin/$botId/skills'
+      preLoaderRoute: typeof AuthedAppBotAdminBotIdSkillsRouteImport
+      parentRoute: typeof AuthedAppBotAdminBotIdRoute
     }
     '/_authed/_app/bots/$agentId/': {
       id: '/_authed/_app/bots/$agentId/'
@@ -2509,11 +3580,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAppBotsAgentIdComputerRouteImport
       parentRoute: typeof AuthedAppRoute
     }
+    '/_authed/_app/bots/$agentId/connectors': {
+      id: '/_authed/_app/bots/$agentId/connectors'
+      path: '/bots/$agentId/connectors'
+      fullPath: '/bots/$agentId/connectors'
+      preLoaderRoute: typeof AuthedAppBotsAgentIdConnectorsRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/bots/$agentId/instructions': {
+      id: '/_authed/_app/bots/$agentId/instructions'
+      path: '/bots/$agentId/instructions'
+      fullPath: '/bots/$agentId/instructions'
+      preLoaderRoute: typeof AuthedAppBotsAgentIdInstructionsRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
     '/_authed/_app/bots/$agentId/memory': {
       id: '/_authed/_app/bots/$agentId/memory'
       path: '/bots/$agentId/memory'
       fullPath: '/bots/$agentId/memory'
       preLoaderRoute: typeof AuthedAppBotsAgentIdMemoryRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/bots/$agentId/proactivity': {
+      id: '/_authed/_app/bots/$agentId/proactivity'
+      path: '/bots/$agentId/proactivity'
+      fullPath: '/bots/$agentId/proactivity'
+      preLoaderRoute: typeof AuthedAppBotsAgentIdProactivityRouteImport
       parentRoute: typeof AuthedAppRoute
     }
     '/_authed/_app/bots/$agentId/reach': {
@@ -2537,6 +3629,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAppBotsAgentIdRoutinesRouteImport
       parentRoute: typeof AuthedAppRoute
     }
+    '/_authed/_app/bots/$agentId/settings': {
+      id: '/_authed/_app/bots/$agentId/settings'
+      path: '/bots/$agentId/settings'
+      fullPath: '/bots/$agentId/settings'
+      preLoaderRoute: typeof AuthedAppBotsAgentIdSettingsRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
     '/_authed/_app/bots/$agentId/setup': {
       id: '/_authed/_app/bots/$agentId/setup'
       path: '/bots/$agentId/setup'
@@ -2556,6 +3655,55 @@ declare module '@tanstack/react-router' {
       path: '/bots/$agentId/skills'
       fullPath: '/bots/$agentId/skills'
       preLoaderRoute: typeof AuthedAppBotsAgentIdSkillsRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/bots/templates/': {
+      id: '/_authed/_app/bots/templates/'
+      path: '/bots/templates'
+      fullPath: '/bots/templates/'
+      preLoaderRoute: typeof AuthedAppBotsTemplatesIndexRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/bots/templates/$templateId': {
+      id: '/_authed/_app/bots/templates/$templateId'
+      path: '/bots/templates/$templateId'
+      fullPath: '/bots/templates/$templateId'
+      preLoaderRoute: typeof AuthedAppBotsTemplatesTemplateIdRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/chief-of-staff/settings/': {
+      id: '/_authed/_app/chief-of-staff/settings/'
+      path: '/chief-of-staff/settings'
+      fullPath: '/chief-of-staff/settings/'
+      preLoaderRoute: typeof AuthedAppChiefOfStaffSettingsIndexRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/chief-of-staff/settings/activity': {
+      id: '/_authed/_app/chief-of-staff/settings/activity'
+      path: '/chief-of-staff/settings/activity'
+      fullPath: '/chief-of-staff/settings/activity'
+      preLoaderRoute: typeof AuthedAppChiefOfStaffSettingsActivityRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/chief-of-staff/settings/apps': {
+      id: '/_authed/_app/chief-of-staff/settings/apps'
+      path: '/chief-of-staff/settings/apps'
+      fullPath: '/chief-of-staff/settings/apps'
+      preLoaderRoute: typeof AuthedAppChiefOfStaffSettingsAppsRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/chief-of-staff/settings/instructions': {
+      id: '/_authed/_app/chief-of-staff/settings/instructions'
+      path: '/chief-of-staff/settings/instructions'
+      fullPath: '/chief-of-staff/settings/instructions'
+      preLoaderRoute: typeof AuthedAppChiefOfStaffSettingsInstructionsRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/chief-of-staff/settings/schedule': {
+      id: '/_authed/_app/chief-of-staff/settings/schedule'
+      path: '/chief-of-staff/settings/schedule'
+      fullPath: '/chief-of-staff/settings/schedule'
+      preLoaderRoute: typeof AuthedAppChiefOfStaffSettingsScheduleRouteImport
       parentRoute: typeof AuthedAppRoute
     }
     '/_authed/_app/connections/browse/arcade': {
@@ -2592,6 +3740,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/routines/schedules/$routineId'
       preLoaderRoute: typeof AuthedAppRoutinesSchedulesRoutineIdRouteImport
       parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/admin/components/$name_/bots': {
+      id: '/_authed/admin/components/$name_/bots'
+      path: '/components/$name/bots'
+      fullPath: '/admin/components/$name/bots'
+      preLoaderRoute: typeof AuthedAdminComponentsNameBotsRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
+    '/_authed/admin/plugins/$key_/host-token': {
+      id: '/_authed/admin/plugins/$key_/host-token'
+      path: '/plugins/$key/host-token'
+      fullPath: '/admin/plugins/$key/host-token'
+      preLoaderRoute: typeof AuthedAdminPluginsKeyHostTokenRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
     }
     '/_authed/admin/providers_/$provider_/change': {
       id: '/_authed/admin/providers_/$provider_/change'
@@ -2635,6 +3797,55 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsProvidersProviderChangeRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
+    '/_authed/_app/bot-admin/$botId/connectors_/new': {
+      id: '/_authed/_app/bot-admin/$botId/connectors_/new'
+      path: '/connectors/new'
+      fullPath: '/bot-admin/$botId/connectors/new'
+      preLoaderRoute: typeof AuthedAppBotAdminBotIdConnectorsNewRouteImport
+      parentRoute: typeof AuthedAppBotAdminBotIdRoute
+    }
+    '/_authed/_app/bots/$agentId/connectors_/new': {
+      id: '/_authed/_app/bots/$agentId/connectors_/new'
+      path: '/bots/$agentId/connectors/new'
+      fullPath: '/bots/$agentId/connectors/new'
+      preLoaderRoute: typeof AuthedAppBotsAgentIdConnectorsNewRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/bots/$agentId/proactivity_/learned': {
+      id: '/_authed/_app/bots/$agentId/proactivity_/learned'
+      path: '/bots/$agentId/proactivity/learned'
+      fullPath: '/bots/$agentId/proactivity/learned'
+      preLoaderRoute: typeof AuthedAppBotsAgentIdProactivityLearnedRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/bots/$agentId/proactivity_/reports-to': {
+      id: '/_authed/_app/bots/$agentId/proactivity_/reports-to'
+      path: '/bots/$agentId/proactivity/reports-to'
+      fullPath: '/bots/$agentId/proactivity/reports-to'
+      preLoaderRoute: typeof AuthedAppBotsAgentIdProactivityReportsToRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/bots/$agentId/proactivity_/schedule': {
+      id: '/_authed/_app/bots/$agentId/proactivity_/schedule'
+      path: '/bots/$agentId/proactivity/schedule'
+      fullPath: '/bots/$agentId/proactivity/schedule'
+      preLoaderRoute: typeof AuthedAppBotsAgentIdProactivityScheduleRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/bots/$agentId/setup_/$field': {
+      id: '/_authed/_app/bots/$agentId/setup_/$field'
+      path: '/bots/$agentId/setup/$field'
+      fullPath: '/bots/$agentId/setup/$field'
+      preLoaderRoute: typeof AuthedAppBotsAgentIdSetupFieldRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/bots/$agentId/setup_/key': {
+      id: '/_authed/_app/bots/$agentId/setup_/key'
+      path: '/bots/$agentId/setup/key'
+      fullPath: '/bots/$agentId/setup/key'
+      preLoaderRoute: typeof AuthedAppBotsAgentIdSetupKeyRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
     '/_authed/_app/connections/$key_/bots/$agentId': {
       id: '/_authed/_app/connections/$key_/bots/$agentId'
       path: '/connections/$key/bots/$agentId'
@@ -2647,6 +3858,13 @@ declare module '@tanstack/react-router' {
       path: '/connections/$key/tools/$tool'
       fullPath: '/connections/$key/tools/$tool'
       preLoaderRoute: typeof AuthedAppConnectionsKeyToolsToolRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/routines_/schedules/$routineId_/edit': {
+      id: '/_authed/_app/routines_/schedules/$routineId_/edit'
+      path: '/routines/schedules/$routineId/edit'
+      fullPath: '/routines/schedules/$routineId/edit'
+      preLoaderRoute: typeof AuthedAppRoutinesSchedulesRoutineIdEditRouteImport
       parentRoute: typeof AuthedAppRoute
     }
     '/_authed/admin/plugins/$key_/bots/$agentId': {
@@ -2663,18 +3881,43 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAdminPluginsKeyToolsToolRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
+    '/_authed/settings/imports_/$importId/projects/$botId': {
+      id: '/_authed/settings/imports_/$importId/projects/$botId'
+      path: '/imports/$importId/projects/$botId'
+      fullPath: '/settings/imports/$importId/projects/$botId'
+      preLoaderRoute: typeof AuthedSettingsImportsImportIdProjectsBotIdRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/_app/bots/$agentId/proactivity_/events/new': {
+      id: '/_authed/_app/bots/$agentId/proactivity_/events/new'
+      path: '/bots/$agentId/proactivity/events/new'
+      fullPath: '/bots/$agentId/proactivity/events/new'
+      preLoaderRoute: typeof AuthedAppBotsAgentIdProactivityEventsNewRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
+    '/_authed/_app/bots/$agentId/proactivity_/focuses/new': {
+      id: '/_authed/_app/bots/$agentId/proactivity_/focuses/new'
+      path: '/bots/$agentId/proactivity/focuses/new'
+      fullPath: '/bots/$agentId/proactivity/focuses/new'
+      preLoaderRoute: typeof AuthedAppBotsAgentIdProactivityFocusesNewRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
   }
 }
 
 interface AuthedAdminRouteRouteChildren {
   AuthedAdminApprovalsRoute: typeof AuthedAdminApprovalsRoute
+  AuthedAdminArtifactsRoute: typeof AuthedAdminArtifactsRoute
   AuthedAdminAuditRoute: typeof AuthedAdminAuditRoute
   AuthedAdminBoundariesRoute: typeof AuthedAdminBoundariesRoute
   AuthedAdminComputersRoute: typeof AuthedAdminComputersRoute
   AuthedAdminCredentialsRoute: typeof AuthedAdminCredentialsRoute
   AuthedAdminEnterpriseRoute: typeof AuthedAdminEnterpriseRoute
+  AuthedAdminHistorySyncRoute: typeof AuthedAdminHistorySyncRoute
   AuthedAdminIdentityProvidersRoute: typeof AuthedAdminIdentityProvidersRoute
+  AuthedAdminInstructionsRoute: typeof AuthedAdminInstructionsRoute
   AuthedAdminLearningRoute: typeof AuthedAdminLearningRoute
+  AuthedAdminLicenseRoute: typeof AuthedAdminLicenseRoute
   AuthedAdminManagementRoute: typeof AuthedAdminManagementRoute
   AuthedAdminPeopleRoute: typeof AuthedAdminPeopleRoute
   AuthedAdminPermissionsRoute: typeof AuthedAdminPermissionsRoute
@@ -2682,7 +3925,9 @@ interface AuthedAdminRouteRouteChildren {
   AuthedAdminProactiveRoute: typeof AuthedAdminProactiveRoute
   AuthedAdminProvidersRoute: typeof AuthedAdminProvidersRoute
   AuthedAdminSkillsRoute: typeof AuthedAdminSkillsRoute
+  AuthedAdminSupportAccessRoute: typeof AuthedAdminSupportAccessRoute
   AuthedAdminTeamsRoute: typeof AuthedAdminTeamsRoute
+  AuthedAdminUsageRoute: typeof AuthedAdminUsageRoute
   AuthedAdminWhatIfRoute: typeof AuthedAdminWhatIfRoute
   AuthedAdminIndexRoute: typeof AuthedAdminIndexRoute
   AuthedAdminApprovalsDescribeRoute: typeof AuthedAdminApprovalsDescribeRoute
@@ -2691,6 +3936,7 @@ interface AuthedAdminRouteRouteChildren {
   AuthedAdminBoundariesNewRoute: typeof AuthedAdminBoundariesNewRoute
   AuthedAdminComponentsNameRoute: typeof AuthedAdminComponentsNameRoute
   AuthedAdminCredentialsNewRoute: typeof AuthedAdminCredentialsNewRoute
+  AuthedAdminHistorySyncSourceRoute: typeof AuthedAdminHistorySyncSourceRoute
   AuthedAdminPermissionsDescribeRoute: typeof AuthedAdminPermissionsDescribeRoute
   AuthedAdminPluginsKeyRoute: typeof AuthedAdminPluginsKeyRoute
   AuthedAdminPluginsArcadeRoute: typeof AuthedAdminPluginsArcadeRoute
@@ -2704,6 +3950,8 @@ interface AuthedAdminRouteRouteChildren {
   AuthedAdminTeamsNewRoute: typeof AuthedAdminTeamsNewRoute
   AuthedAdminComponentsIndexRoute: typeof AuthedAdminComponentsIndexRoute
   AuthedAdminPluginsIndexRoute: typeof AuthedAdminPluginsIndexRoute
+  AuthedAdminComponentsNameBotsRoute: typeof AuthedAdminComponentsNameBotsRoute
+  AuthedAdminPluginsKeyHostTokenRoute: typeof AuthedAdminPluginsKeyHostTokenRoute
   AuthedAdminProvidersProviderChangeRoute: typeof AuthedAdminProvidersProviderChangeRoute
   AuthedAdminPluginsKeyBotsAgentIdRoute: typeof AuthedAdminPluginsKeyBotsAgentIdRoute
   AuthedAdminPluginsKeyToolsToolRoute: typeof AuthedAdminPluginsKeyToolsToolRoute
@@ -2711,13 +3959,17 @@ interface AuthedAdminRouteRouteChildren {
 
 const AuthedAdminRouteRouteChildren: AuthedAdminRouteRouteChildren = {
   AuthedAdminApprovalsRoute: AuthedAdminApprovalsRoute,
+  AuthedAdminArtifactsRoute: AuthedAdminArtifactsRoute,
   AuthedAdminAuditRoute: AuthedAdminAuditRoute,
   AuthedAdminBoundariesRoute: AuthedAdminBoundariesRoute,
   AuthedAdminComputersRoute: AuthedAdminComputersRoute,
   AuthedAdminCredentialsRoute: AuthedAdminCredentialsRoute,
   AuthedAdminEnterpriseRoute: AuthedAdminEnterpriseRoute,
+  AuthedAdminHistorySyncRoute: AuthedAdminHistorySyncRoute,
   AuthedAdminIdentityProvidersRoute: AuthedAdminIdentityProvidersRoute,
+  AuthedAdminInstructionsRoute: AuthedAdminInstructionsRoute,
   AuthedAdminLearningRoute: AuthedAdminLearningRoute,
+  AuthedAdminLicenseRoute: AuthedAdminLicenseRoute,
   AuthedAdminManagementRoute: AuthedAdminManagementRoute,
   AuthedAdminPeopleRoute: AuthedAdminPeopleRoute,
   AuthedAdminPermissionsRoute: AuthedAdminPermissionsRoute,
@@ -2725,7 +3977,9 @@ const AuthedAdminRouteRouteChildren: AuthedAdminRouteRouteChildren = {
   AuthedAdminProactiveRoute: AuthedAdminProactiveRoute,
   AuthedAdminProvidersRoute: AuthedAdminProvidersRoute,
   AuthedAdminSkillsRoute: AuthedAdminSkillsRoute,
+  AuthedAdminSupportAccessRoute: AuthedAdminSupportAccessRoute,
   AuthedAdminTeamsRoute: AuthedAdminTeamsRoute,
+  AuthedAdminUsageRoute: AuthedAdminUsageRoute,
   AuthedAdminWhatIfRoute: AuthedAdminWhatIfRoute,
   AuthedAdminIndexRoute: AuthedAdminIndexRoute,
   AuthedAdminApprovalsDescribeRoute: AuthedAdminApprovalsDescribeRoute,
@@ -2734,6 +3988,7 @@ const AuthedAdminRouteRouteChildren: AuthedAdminRouteRouteChildren = {
   AuthedAdminBoundariesNewRoute: AuthedAdminBoundariesNewRoute,
   AuthedAdminComponentsNameRoute: AuthedAdminComponentsNameRoute,
   AuthedAdminCredentialsNewRoute: AuthedAdminCredentialsNewRoute,
+  AuthedAdminHistorySyncSourceRoute: AuthedAdminHistorySyncSourceRoute,
   AuthedAdminPermissionsDescribeRoute: AuthedAdminPermissionsDescribeRoute,
   AuthedAdminPluginsKeyRoute: AuthedAdminPluginsKeyRoute,
   AuthedAdminPluginsArcadeRoute: AuthedAdminPluginsArcadeRoute,
@@ -2747,6 +4002,8 @@ const AuthedAdminRouteRouteChildren: AuthedAdminRouteRouteChildren = {
   AuthedAdminTeamsNewRoute: AuthedAdminTeamsNewRoute,
   AuthedAdminComponentsIndexRoute: AuthedAdminComponentsIndexRoute,
   AuthedAdminPluginsIndexRoute: AuthedAdminPluginsIndexRoute,
+  AuthedAdminComponentsNameBotsRoute: AuthedAdminComponentsNameBotsRoute,
+  AuthedAdminPluginsKeyHostTokenRoute: AuthedAdminPluginsKeyHostTokenRoute,
   AuthedAdminProvidersProviderChangeRoute:
     AuthedAdminProvidersProviderChangeRoute,
   AuthedAdminPluginsKeyBotsAgentIdRoute: AuthedAdminPluginsKeyBotsAgentIdRoute,
@@ -2785,27 +4042,39 @@ interface AuthedSettingsRouteRouteChildren {
   AuthedSettingsApiKeysRoute: typeof AuthedSettingsApiKeysRoute
   AuthedSettingsApprovalsRoute: typeof AuthedSettingsApprovalsRoute
   AuthedSettingsBrowsersRoute: typeof AuthedSettingsBrowsersRoute
+  AuthedSettingsChiefOfStaffRoute: typeof AuthedSettingsChiefOfStaffRoute
   AuthedSettingsComputerRoute: typeof AuthedSettingsComputerRoute
   AuthedSettingsCredentialsRoute: typeof AuthedSettingsCredentialsRoute
+  AuthedSettingsImportRoute: typeof AuthedSettingsImportRoute
   AuthedSettingsLearningRoute: typeof AuthedSettingsLearningRoute
   AuthedSettingsMemoryRoute: typeof AuthedSettingsMemoryRoute
   AuthedSettingsNotificationsRoute: typeof AuthedSettingsNotificationsRoute
   AuthedSettingsOrganizationRoute: typeof AuthedSettingsOrganizationRoute
   AuthedSettingsPasswordsRoute: typeof AuthedSettingsPasswordsRoute
   AuthedSettingsProvidersRoute: typeof AuthedSettingsProvidersRoute
+  AuthedSettingsSessionsRoute: typeof AuthedSettingsSessionsRoute
   AuthedSettingsSetupRoute: typeof AuthedSettingsSetupRoute
   AuthedSettingsSkillsRoute: typeof AuthedSettingsSkillsRoute
+  AuthedSettingsTeamsRoute: typeof AuthedSettingsTeamsRoute
   AuthedSettingsThisComputerRoute: typeof AuthedSettingsThisComputerRoute
+  AuthedSettingsUsageRoute: typeof AuthedSettingsUsageRoute
   AuthedSettingsVaultRoute: typeof AuthedSettingsVaultRoute
   AuthedSettingsIndexRoute: typeof AuthedSettingsIndexRoute
+  AuthedSettingsChiefOfStaffInstructionsRoute: typeof AuthedSettingsChiefOfStaffInstructionsRoute
   AuthedSettingsComponentsGalleryNameRoute: typeof AuthedSettingsComponentsGalleryNameRoute
+  AuthedSettingsComputerCodingAgentsRoute: typeof AuthedSettingsComputerCodingAgentsRoute
   AuthedSettingsConnectedAccountsKeyRoute: typeof AuthedSettingsConnectedAccountsKeyRoute
   AuthedSettingsCredentialsNewRoute: typeof AuthedSettingsCredentialsNewRoute
+  AuthedSettingsImportSourceRoute: typeof AuthedSettingsImportSourceRoute
+  AuthedSettingsImportsImportIdRoute: typeof AuthedSettingsImportsImportIdRoute
   AuthedSettingsProvidersProviderRoute: typeof AuthedSettingsProvidersProviderRoute
   AuthedSettingsProvidersNewRoute: typeof AuthedSettingsProvidersNewRoute
+  AuthedSettingsTeamsTeamIdRoute: typeof AuthedSettingsTeamsTeamIdRoute
+  AuthedSettingsTeamsNewRoute: typeof AuthedSettingsTeamsNewRoute
   AuthedSettingsComponentsGalleryIndexRoute: typeof AuthedSettingsComponentsGalleryIndexRoute
   AuthedSettingsConnectedAccountsIndexRoute: typeof AuthedSettingsConnectedAccountsIndexRoute
   AuthedSettingsProvidersProviderChangeRoute: typeof AuthedSettingsProvidersProviderChangeRoute
+  AuthedSettingsImportsImportIdProjectsBotIdRoute: typeof AuthedSettingsImportsImportIdProjectsBotIdRoute
 }
 
 const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
@@ -2813,59 +4082,124 @@ const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
   AuthedSettingsApiKeysRoute: AuthedSettingsApiKeysRoute,
   AuthedSettingsApprovalsRoute: AuthedSettingsApprovalsRoute,
   AuthedSettingsBrowsersRoute: AuthedSettingsBrowsersRoute,
+  AuthedSettingsChiefOfStaffRoute: AuthedSettingsChiefOfStaffRoute,
   AuthedSettingsComputerRoute: AuthedSettingsComputerRoute,
   AuthedSettingsCredentialsRoute: AuthedSettingsCredentialsRoute,
+  AuthedSettingsImportRoute: AuthedSettingsImportRoute,
   AuthedSettingsLearningRoute: AuthedSettingsLearningRoute,
   AuthedSettingsMemoryRoute: AuthedSettingsMemoryRoute,
   AuthedSettingsNotificationsRoute: AuthedSettingsNotificationsRoute,
   AuthedSettingsOrganizationRoute: AuthedSettingsOrganizationRoute,
   AuthedSettingsPasswordsRoute: AuthedSettingsPasswordsRoute,
   AuthedSettingsProvidersRoute: AuthedSettingsProvidersRoute,
+  AuthedSettingsSessionsRoute: AuthedSettingsSessionsRoute,
   AuthedSettingsSetupRoute: AuthedSettingsSetupRoute,
   AuthedSettingsSkillsRoute: AuthedSettingsSkillsRoute,
+  AuthedSettingsTeamsRoute: AuthedSettingsTeamsRoute,
   AuthedSettingsThisComputerRoute: AuthedSettingsThisComputerRoute,
+  AuthedSettingsUsageRoute: AuthedSettingsUsageRoute,
   AuthedSettingsVaultRoute: AuthedSettingsVaultRoute,
   AuthedSettingsIndexRoute: AuthedSettingsIndexRoute,
+  AuthedSettingsChiefOfStaffInstructionsRoute:
+    AuthedSettingsChiefOfStaffInstructionsRoute,
   AuthedSettingsComponentsGalleryNameRoute:
     AuthedSettingsComponentsGalleryNameRoute,
+  AuthedSettingsComputerCodingAgentsRoute:
+    AuthedSettingsComputerCodingAgentsRoute,
   AuthedSettingsConnectedAccountsKeyRoute:
     AuthedSettingsConnectedAccountsKeyRoute,
   AuthedSettingsCredentialsNewRoute: AuthedSettingsCredentialsNewRoute,
+  AuthedSettingsImportSourceRoute: AuthedSettingsImportSourceRoute,
+  AuthedSettingsImportsImportIdRoute: AuthedSettingsImportsImportIdRoute,
   AuthedSettingsProvidersProviderRoute: AuthedSettingsProvidersProviderRoute,
   AuthedSettingsProvidersNewRoute: AuthedSettingsProvidersNewRoute,
+  AuthedSettingsTeamsTeamIdRoute: AuthedSettingsTeamsTeamIdRoute,
+  AuthedSettingsTeamsNewRoute: AuthedSettingsTeamsNewRoute,
   AuthedSettingsComponentsGalleryIndexRoute:
     AuthedSettingsComponentsGalleryIndexRoute,
   AuthedSettingsConnectedAccountsIndexRoute:
     AuthedSettingsConnectedAccountsIndexRoute,
   AuthedSettingsProvidersProviderChangeRoute:
     AuthedSettingsProvidersProviderChangeRoute,
+  AuthedSettingsImportsImportIdProjectsBotIdRoute:
+    AuthedSettingsImportsImportIdProjectsBotIdRoute,
 }
 
 const AuthedSettingsRouteRouteWithChildren =
   AuthedSettingsRouteRoute._addFileChildren(AuthedSettingsRouteRouteChildren)
 
+interface AuthedAppBotAdminBotIdRouteChildren {
+  AuthedAppBotAdminBotIdActivityRoute: typeof AuthedAppBotAdminBotIdActivityRoute
+  AuthedAppBotAdminBotIdConnectorsRoute: typeof AuthedAppBotAdminBotIdConnectorsRoute
+  AuthedAppBotAdminBotIdRoutinesRoute: typeof AuthedAppBotAdminBotIdRoutinesRoute
+  AuthedAppBotAdminBotIdSharingRoute: typeof AuthedAppBotAdminBotIdSharingRoute
+  AuthedAppBotAdminBotIdSkillsRoute: typeof AuthedAppBotAdminBotIdSkillsRoute
+  AuthedAppBotAdminBotIdIndexRoute: typeof AuthedAppBotAdminBotIdIndexRoute
+  AuthedAppBotAdminBotIdConnectorsNewRoute: typeof AuthedAppBotAdminBotIdConnectorsNewRoute
+}
+
+const AuthedAppBotAdminBotIdRouteChildren: AuthedAppBotAdminBotIdRouteChildren =
+  {
+    AuthedAppBotAdminBotIdActivityRoute: AuthedAppBotAdminBotIdActivityRoute,
+    AuthedAppBotAdminBotIdConnectorsRoute:
+      AuthedAppBotAdminBotIdConnectorsRoute,
+    AuthedAppBotAdminBotIdRoutinesRoute: AuthedAppBotAdminBotIdRoutinesRoute,
+    AuthedAppBotAdminBotIdSharingRoute: AuthedAppBotAdminBotIdSharingRoute,
+    AuthedAppBotAdminBotIdSkillsRoute: AuthedAppBotAdminBotIdSkillsRoute,
+    AuthedAppBotAdminBotIdIndexRoute: AuthedAppBotAdminBotIdIndexRoute,
+    AuthedAppBotAdminBotIdConnectorsNewRoute:
+      AuthedAppBotAdminBotIdConnectorsNewRoute,
+  }
+
+const AuthedAppBotAdminBotIdRouteWithChildren =
+  AuthedAppBotAdminBotIdRoute._addFileChildren(
+    AuthedAppBotAdminBotIdRouteChildren,
+  )
+
+interface AuthedAppBotAdminRouteChildren {
+  AuthedAppBotAdminBotIdRoute: typeof AuthedAppBotAdminBotIdRouteWithChildren
+  AuthedAppBotAdminIndexRoute: typeof AuthedAppBotAdminIndexRoute
+}
+
+const AuthedAppBotAdminRouteChildren: AuthedAppBotAdminRouteChildren = {
+  AuthedAppBotAdminBotIdRoute: AuthedAppBotAdminBotIdRouteWithChildren,
+  AuthedAppBotAdminIndexRoute: AuthedAppBotAdminIndexRoute,
+}
+
+const AuthedAppBotAdminRouteWithChildren =
+  AuthedAppBotAdminRoute._addFileChildren(AuthedAppBotAdminRouteChildren)
+
 interface AuthedAppRouteChildren {
   AuthedAppApprovalsRoute: typeof AuthedAppApprovalsRoute
+  AuthedAppArtifactsRoute: typeof AuthedAppArtifactsRoute
   AuthedAppBotRoute: typeof AuthedAppBotRoute
+  AuthedAppBotAdminRoute: typeof AuthedAppBotAdminRouteWithChildren
   AuthedAppBrowserRoute: typeof AuthedAppBrowserRoute
   AuthedAppMemoryRoute: typeof AuthedAppMemoryRoute
   AuthedAppReachabilityRoute: typeof AuthedAppReachabilityRoute
   AuthedAppReconnectRoute: typeof AuthedAppReconnectRoute
+  AuthedAppReportABugRoute: typeof AuthedAppReportABugRoute
   AuthedAppResponsibilitiesRoute: typeof AuthedAppResponsibilitiesRoute
   AuthedAppRoutinesRoute: typeof AuthedAppRoutinesRoute
   AuthedAppSkillsRoute: typeof AuthedAppSkillsRoute
   AuthedAppTeamBotsRoute: typeof AuthedAppTeamBotsRoute
   AuthedAppTeamsRoute: typeof AuthedAppTeamsRoute
+  AuthedAppWindowsComputerRoute: typeof AuthedAppWindowsComputerRoute
   AuthedAppIndexRoute: typeof AuthedAppIndexRoute
+  AuthedAppArtifactsArtifactIdRoute: typeof AuthedAppArtifactsArtifactIdRoute
   AuthedAppCapabilitiesMemoryRoute: typeof AuthedAppCapabilitiesMemoryRoute
   AuthedAppCapabilitiesSkillsRoute: typeof AuthedAppCapabilitiesSkillsRoute
   AuthedAppChannelChannelIdRoute: typeof AuthedAppChannelChannelIdRoute
   AuthedAppChannelNewRoute: typeof AuthedAppChannelNewRoute
+  AuthedAppChiefOfStaffMadeRoute: typeof AuthedAppChiefOfStaffMadeRoute
+  AuthedAppChiefOfStaffTasksRoute: typeof AuthedAppChiefOfStaffTasksRoute
   AuthedAppConnectionsKeyRoute: typeof AuthedAppConnectionsKeyRoute
   AuthedAppConnectionsNewRoute: typeof AuthedAppConnectionsNewRoute
   AuthedAppGroupChannelIdRoute: typeof AuthedAppGroupChannelIdRoute
   AuthedAppGroupNewRoute: typeof AuthedAppGroupNewRoute
   AuthedAppInvitationsInvitationIdRoute: typeof AuthedAppInvitationsInvitationIdRoute
+  AuthedAppItemsItemIdRoute: typeof AuthedAppItemsItemIdRoute
+  AuthedAppMemoryImportRoute: typeof AuthedAppMemoryImportRoute
   AuthedAppReconnectAppIdRoute: typeof AuthedAppReconnectAppIdRoute
   AuthedAppRoutinesNewRoute: typeof AuthedAppRoutinesNewRoute
   AuthedAppSScreenRoute: typeof AuthedAppSScreenRoute
@@ -2877,6 +4211,7 @@ interface AuthedAppRouteChildren {
   AuthedAppAgentsIndexRoute: typeof AuthedAppAgentsIndexRoute
   AuthedAppBotsIndexRoute: typeof AuthedAppBotsIndexRoute
   AuthedAppCapabilitiesIndexRoute: typeof AuthedAppCapabilitiesIndexRoute
+  AuthedAppChiefOfStaffIndexRoute: typeof AuthedAppChiefOfStaffIndexRoute
   AuthedAppConnectionsIndexRoute: typeof AuthedAppConnectionsIndexRoute
   AuthedAppInvitationsIndexRoute: typeof AuthedAppInvitationsIndexRoute
   AuthedAppBotsAgentIdAccessRoute: typeof AuthedAppBotsAgentIdAccessRoute
@@ -2885,45 +4220,74 @@ interface AuthedAppRouteChildren {
   AuthedAppBotsAgentIdApprovalsRoute: typeof AuthedAppBotsAgentIdApprovalsRoute
   AuthedAppBotsAgentIdAppsRoute: typeof AuthedAppBotsAgentIdAppsRoute
   AuthedAppBotsAgentIdComputerRoute: typeof AuthedAppBotsAgentIdComputerRoute
+  AuthedAppBotsAgentIdConnectorsRoute: typeof AuthedAppBotsAgentIdConnectorsRoute
+  AuthedAppBotsAgentIdInstructionsRoute: typeof AuthedAppBotsAgentIdInstructionsRoute
   AuthedAppBotsAgentIdMemoryRoute: typeof AuthedAppBotsAgentIdMemoryRoute
+  AuthedAppBotsAgentIdProactivityRoute: typeof AuthedAppBotsAgentIdProactivityRoute
   AuthedAppBotsAgentIdReachRoute: typeof AuthedAppBotsAgentIdReachRoute
   AuthedAppBotsAgentIdResponsibilitiesRoute: typeof AuthedAppBotsAgentIdResponsibilitiesRoute
   AuthedAppBotsAgentIdRoutinesRoute: typeof AuthedAppBotsAgentIdRoutinesRoute
+  AuthedAppBotsAgentIdSettingsRoute: typeof AuthedAppBotsAgentIdSettingsRoute
   AuthedAppBotsAgentIdSetupRoute: typeof AuthedAppBotsAgentIdSetupRoute
   AuthedAppBotsAgentIdSharingRoute: typeof AuthedAppBotsAgentIdSharingRoute
   AuthedAppBotsAgentIdSkillsRoute: typeof AuthedAppBotsAgentIdSkillsRoute
+  AuthedAppBotsTemplatesTemplateIdRoute: typeof AuthedAppBotsTemplatesTemplateIdRoute
+  AuthedAppChiefOfStaffSettingsActivityRoute: typeof AuthedAppChiefOfStaffSettingsActivityRoute
+  AuthedAppChiefOfStaffSettingsAppsRoute: typeof AuthedAppChiefOfStaffSettingsAppsRoute
+  AuthedAppChiefOfStaffSettingsInstructionsRoute: typeof AuthedAppChiefOfStaffSettingsInstructionsRoute
+  AuthedAppChiefOfStaffSettingsScheduleRoute: typeof AuthedAppChiefOfStaffSettingsScheduleRoute
   AuthedAppConnectionsBrowseArcadeRoute: typeof AuthedAppConnectionsBrowseArcadeRoute
   AuthedAppConnectionsBrowseComposioRoute: typeof AuthedAppConnectionsBrowseComposioRoute
   AuthedAppRoutinesCheckInsCheckInIdRoute: typeof AuthedAppRoutinesCheckInsCheckInIdRoute
   AuthedAppRoutinesGoalsGoalIdRoute: typeof AuthedAppRoutinesGoalsGoalIdRoute
   AuthedAppRoutinesSchedulesRoutineIdRoute: typeof AuthedAppRoutinesSchedulesRoutineIdRoute
   AuthedAppBotsAgentIdIndexRoute: typeof AuthedAppBotsAgentIdIndexRoute
+  AuthedAppBotsTemplatesIndexRoute: typeof AuthedAppBotsTemplatesIndexRoute
+  AuthedAppChiefOfStaffSettingsIndexRoute: typeof AuthedAppChiefOfStaffSettingsIndexRoute
+  AuthedAppBotsAgentIdConnectorsNewRoute: typeof AuthedAppBotsAgentIdConnectorsNewRoute
+  AuthedAppBotsAgentIdProactivityLearnedRoute: typeof AuthedAppBotsAgentIdProactivityLearnedRoute
+  AuthedAppBotsAgentIdProactivityReportsToRoute: typeof AuthedAppBotsAgentIdProactivityReportsToRoute
+  AuthedAppBotsAgentIdProactivityScheduleRoute: typeof AuthedAppBotsAgentIdProactivityScheduleRoute
+  AuthedAppBotsAgentIdSetupFieldRoute: typeof AuthedAppBotsAgentIdSetupFieldRoute
+  AuthedAppBotsAgentIdSetupKeyRoute: typeof AuthedAppBotsAgentIdSetupKeyRoute
   AuthedAppConnectionsKeyBotsAgentIdRoute: typeof AuthedAppConnectionsKeyBotsAgentIdRoute
   AuthedAppConnectionsKeyToolsToolRoute: typeof AuthedAppConnectionsKeyToolsToolRoute
+  AuthedAppRoutinesSchedulesRoutineIdEditRoute: typeof AuthedAppRoutinesSchedulesRoutineIdEditRoute
+  AuthedAppBotsAgentIdProactivityEventsNewRoute: typeof AuthedAppBotsAgentIdProactivityEventsNewRoute
+  AuthedAppBotsAgentIdProactivityFocusesNewRoute: typeof AuthedAppBotsAgentIdProactivityFocusesNewRoute
 }
 
 const AuthedAppRouteChildren: AuthedAppRouteChildren = {
   AuthedAppApprovalsRoute: AuthedAppApprovalsRoute,
+  AuthedAppArtifactsRoute: AuthedAppArtifactsRoute,
   AuthedAppBotRoute: AuthedAppBotRoute,
+  AuthedAppBotAdminRoute: AuthedAppBotAdminRouteWithChildren,
   AuthedAppBrowserRoute: AuthedAppBrowserRoute,
   AuthedAppMemoryRoute: AuthedAppMemoryRoute,
   AuthedAppReachabilityRoute: AuthedAppReachabilityRoute,
   AuthedAppReconnectRoute: AuthedAppReconnectRoute,
+  AuthedAppReportABugRoute: AuthedAppReportABugRoute,
   AuthedAppResponsibilitiesRoute: AuthedAppResponsibilitiesRoute,
   AuthedAppRoutinesRoute: AuthedAppRoutinesRoute,
   AuthedAppSkillsRoute: AuthedAppSkillsRoute,
   AuthedAppTeamBotsRoute: AuthedAppTeamBotsRoute,
   AuthedAppTeamsRoute: AuthedAppTeamsRoute,
+  AuthedAppWindowsComputerRoute: AuthedAppWindowsComputerRoute,
   AuthedAppIndexRoute: AuthedAppIndexRoute,
+  AuthedAppArtifactsArtifactIdRoute: AuthedAppArtifactsArtifactIdRoute,
   AuthedAppCapabilitiesMemoryRoute: AuthedAppCapabilitiesMemoryRoute,
   AuthedAppCapabilitiesSkillsRoute: AuthedAppCapabilitiesSkillsRoute,
   AuthedAppChannelChannelIdRoute: AuthedAppChannelChannelIdRoute,
   AuthedAppChannelNewRoute: AuthedAppChannelNewRoute,
+  AuthedAppChiefOfStaffMadeRoute: AuthedAppChiefOfStaffMadeRoute,
+  AuthedAppChiefOfStaffTasksRoute: AuthedAppChiefOfStaffTasksRoute,
   AuthedAppConnectionsKeyRoute: AuthedAppConnectionsKeyRoute,
   AuthedAppConnectionsNewRoute: AuthedAppConnectionsNewRoute,
   AuthedAppGroupChannelIdRoute: AuthedAppGroupChannelIdRoute,
   AuthedAppGroupNewRoute: AuthedAppGroupNewRoute,
   AuthedAppInvitationsInvitationIdRoute: AuthedAppInvitationsInvitationIdRoute,
+  AuthedAppItemsItemIdRoute: AuthedAppItemsItemIdRoute,
+  AuthedAppMemoryImportRoute: AuthedAppMemoryImportRoute,
   AuthedAppReconnectAppIdRoute: AuthedAppReconnectAppIdRoute,
   AuthedAppRoutinesNewRoute: AuthedAppRoutinesNewRoute,
   AuthedAppSScreenRoute: AuthedAppSScreenRoute,
@@ -2935,6 +4299,7 @@ const AuthedAppRouteChildren: AuthedAppRouteChildren = {
   AuthedAppAgentsIndexRoute: AuthedAppAgentsIndexRoute,
   AuthedAppBotsIndexRoute: AuthedAppBotsIndexRoute,
   AuthedAppCapabilitiesIndexRoute: AuthedAppCapabilitiesIndexRoute,
+  AuthedAppChiefOfStaffIndexRoute: AuthedAppChiefOfStaffIndexRoute,
   AuthedAppConnectionsIndexRoute: AuthedAppConnectionsIndexRoute,
   AuthedAppInvitationsIndexRoute: AuthedAppInvitationsIndexRoute,
   AuthedAppBotsAgentIdAccessRoute: AuthedAppBotsAgentIdAccessRoute,
@@ -2943,14 +4308,27 @@ const AuthedAppRouteChildren: AuthedAppRouteChildren = {
   AuthedAppBotsAgentIdApprovalsRoute: AuthedAppBotsAgentIdApprovalsRoute,
   AuthedAppBotsAgentIdAppsRoute: AuthedAppBotsAgentIdAppsRoute,
   AuthedAppBotsAgentIdComputerRoute: AuthedAppBotsAgentIdComputerRoute,
+  AuthedAppBotsAgentIdConnectorsRoute: AuthedAppBotsAgentIdConnectorsRoute,
+  AuthedAppBotsAgentIdInstructionsRoute: AuthedAppBotsAgentIdInstructionsRoute,
   AuthedAppBotsAgentIdMemoryRoute: AuthedAppBotsAgentIdMemoryRoute,
+  AuthedAppBotsAgentIdProactivityRoute: AuthedAppBotsAgentIdProactivityRoute,
   AuthedAppBotsAgentIdReachRoute: AuthedAppBotsAgentIdReachRoute,
   AuthedAppBotsAgentIdResponsibilitiesRoute:
     AuthedAppBotsAgentIdResponsibilitiesRoute,
   AuthedAppBotsAgentIdRoutinesRoute: AuthedAppBotsAgentIdRoutinesRoute,
+  AuthedAppBotsAgentIdSettingsRoute: AuthedAppBotsAgentIdSettingsRoute,
   AuthedAppBotsAgentIdSetupRoute: AuthedAppBotsAgentIdSetupRoute,
   AuthedAppBotsAgentIdSharingRoute: AuthedAppBotsAgentIdSharingRoute,
   AuthedAppBotsAgentIdSkillsRoute: AuthedAppBotsAgentIdSkillsRoute,
+  AuthedAppBotsTemplatesTemplateIdRoute: AuthedAppBotsTemplatesTemplateIdRoute,
+  AuthedAppChiefOfStaffSettingsActivityRoute:
+    AuthedAppChiefOfStaffSettingsActivityRoute,
+  AuthedAppChiefOfStaffSettingsAppsRoute:
+    AuthedAppChiefOfStaffSettingsAppsRoute,
+  AuthedAppChiefOfStaffSettingsInstructionsRoute:
+    AuthedAppChiefOfStaffSettingsInstructionsRoute,
+  AuthedAppChiefOfStaffSettingsScheduleRoute:
+    AuthedAppChiefOfStaffSettingsScheduleRoute,
   AuthedAppConnectionsBrowseArcadeRoute: AuthedAppConnectionsBrowseArcadeRoute,
   AuthedAppConnectionsBrowseComposioRoute:
     AuthedAppConnectionsBrowseComposioRoute,
@@ -2960,9 +4338,28 @@ const AuthedAppRouteChildren: AuthedAppRouteChildren = {
   AuthedAppRoutinesSchedulesRoutineIdRoute:
     AuthedAppRoutinesSchedulesRoutineIdRoute,
   AuthedAppBotsAgentIdIndexRoute: AuthedAppBotsAgentIdIndexRoute,
+  AuthedAppBotsTemplatesIndexRoute: AuthedAppBotsTemplatesIndexRoute,
+  AuthedAppChiefOfStaffSettingsIndexRoute:
+    AuthedAppChiefOfStaffSettingsIndexRoute,
+  AuthedAppBotsAgentIdConnectorsNewRoute:
+    AuthedAppBotsAgentIdConnectorsNewRoute,
+  AuthedAppBotsAgentIdProactivityLearnedRoute:
+    AuthedAppBotsAgentIdProactivityLearnedRoute,
+  AuthedAppBotsAgentIdProactivityReportsToRoute:
+    AuthedAppBotsAgentIdProactivityReportsToRoute,
+  AuthedAppBotsAgentIdProactivityScheduleRoute:
+    AuthedAppBotsAgentIdProactivityScheduleRoute,
+  AuthedAppBotsAgentIdSetupFieldRoute: AuthedAppBotsAgentIdSetupFieldRoute,
+  AuthedAppBotsAgentIdSetupKeyRoute: AuthedAppBotsAgentIdSetupKeyRoute,
   AuthedAppConnectionsKeyBotsAgentIdRoute:
     AuthedAppConnectionsKeyBotsAgentIdRoute,
   AuthedAppConnectionsKeyToolsToolRoute: AuthedAppConnectionsKeyToolsToolRoute,
+  AuthedAppRoutinesSchedulesRoutineIdEditRoute:
+    AuthedAppRoutinesSchedulesRoutineIdEditRoute,
+  AuthedAppBotsAgentIdProactivityEventsNewRoute:
+    AuthedAppBotsAgentIdProactivityEventsNewRoute,
+  AuthedAppBotsAgentIdProactivityFocusesNewRoute:
+    AuthedAppBotsAgentIdProactivityFocusesNewRoute,
 }
 
 const AuthedAppRouteWithChildren = AuthedAppRoute._addFileChildren(
@@ -2995,7 +4392,10 @@ const rootRouteChildren: RootRouteChildren = {
   AcceptInviteRoute: AcceptInviteRoute,
   ConnectingRoute: ConnectingRoute,
   DesktopReturnRoute: DesktopReturnRoute,
+  EmbedRefusedRoute: EmbedRefusedRoute,
   SignRoute: SignRoute,
+  SupportEndedRoute: SupportEndedRoute,
+  DesktopSignedInRoute: DesktopSignedInRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

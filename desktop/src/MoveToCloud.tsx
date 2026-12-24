@@ -14,7 +14,7 @@ import {
   IconRobot,
   IconTarget,
   IconUser,
-} from "@tabler/icons-react";
+} from "./icons";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -238,14 +238,14 @@ export const SIGN_INS_AFTER_AI =
   "Sign-ins can't move. Once your AI is connected, you'll reconnect each one from a list in OpenBot Cloud.";
 
 /** Over the apps connected with a key, on the preview. */
-export const CARRIED_HEADING = "These apps come across connected";
+export const CARRIED_HEADING = "These connectors stay connected";
 
 /** Why they can: said in the voice of the AI key's own line. */
 export const CARRIED_SEALED =
   "Their keys are sealed so only your OpenBot Cloud account can read them.";
 
 /** Over the apps that came across connected, on the result. */
-export const CARRIED_DONE_HEADING = "These apps came across connected";
+export const CARRIED_DONE_HEADING = "These connectors stayed connected";
 
 /** What that means for the person's Bots. */
 export const CARRIED_DONE_SAID =
@@ -272,7 +272,12 @@ const KINDS: readonly {
   { kind: "memories", one: "memory", many: "memories", icon: IconBrain },
   { kind: "routines", one: "routine", many: "routines", icon: IconClock },
   { kind: "goals", one: "goal", many: "goals", icon: IconTarget },
-  { kind: "check-ins", one: "check-in", many: "check-ins", icon: IconBell },
+  {
+    kind: "check-ins",
+    one: "proactive check",
+    many: "proactive checks",
+    icon: IconBell,
+  },
   { kind: "files", one: "file", many: "files", icon: IconFiles },
 ];
 
@@ -780,7 +785,7 @@ function Sheet({ children }: { children: ReactNode }) {
 function Mark({ icon: Glyph }: { icon: Icon }) {
   return (
     <div className="mark-tile mark-icon" aria-hidden="true">
-      <Glyph stroke={1.75} />
+      <Glyph />
     </div>
   );
 }
@@ -840,7 +845,7 @@ function Choice({
             onChange={() => setPicked("business")}
           />
           <HostingMark>
-            <IconBuilding stroke={1.75} />
+            <IconBuilding />
           </HostingMark>
           <span className="tile-name">OpenBot for Business</span>
           <span className="tile-summary">{BUSINESS_SUMMARY}</span>
@@ -1020,7 +1025,7 @@ function Confirm({
             <ul className="move-counts" aria-label="What moves">
               {lines.map((line) => (
                 <li key={line.kind}>
-                  <line.icon stroke={1.75} aria-hidden="true" />
+                  <line.icon aria-hidden="true" />
                   {line.said}
                 </li>
               ))}
@@ -1033,7 +1038,7 @@ function Confirm({
               aria-labelledby="move-apps-heading"
             >
               <h2 id="move-apps-heading">
-                You'll reconnect these apps in OpenBot Cloud
+                You'll reconnect these accounts in OpenBot Cloud
               </h2>
               <p>{SIGN_INS_CANT_MOVE}</p>
               <AppList apps={preview.apps} />
@@ -1069,7 +1074,7 @@ function Confirm({
             >
               <h2 id="move-carried-heading">{CARRIED_HEADING}</h2>
               <p>{CARRIED_SEALED}</p>
-              <AppList apps={carried} label="Apps that move connected" />
+              <AppList apps={carried} label="Connectors that stay connected" />
             </section>
           )}
         </>
@@ -1110,7 +1115,7 @@ function Confirm({
 function AppList({
   apps,
   action,
-  label = "Apps to reconnect",
+  label = "Accounts to reconnect",
 }: {
   apps: ReconnectApp[];
   action?: (app: ReconnectApp) => ReactNode;
@@ -1156,7 +1161,7 @@ function AppMark({ app }: { app: ReconnectApp }) {
       {app.iconUrl && !broken ? (
         <img src={app.iconUrl} alt="" onError={() => setBroken(true)} />
       ) : (
-        <IconPlug stroke={1.75} />
+        <IconPlug />
       )}
     </span>
   );
@@ -1209,7 +1214,7 @@ function Done({ moved }: { moved: Moved }) {
       </p>
       {moved.removedBytes != null && moved.removedBytes > 0 && (
         <div className="move-freed">
-          <IconCircleCheck stroke={1.75} aria-hidden="true" />
+          <IconCircleCheck aria-hidden="true" />
           <div>
             <p>
               <strong>
@@ -1241,7 +1246,7 @@ function Done({ moved }: { moved: Moved }) {
       {moved.apps.length > 0 &&
         (aiFirst ? (
           <section className="move-then" aria-labelledby="moved-apps-heading">
-            <h2 id="moved-apps-heading">Then reconnect your apps</h2>
+            <h2 id="moved-apps-heading">Then reconnect your accounts</h2>
             <p>{SIGN_INS_AFTER_AI}</p>
             <AppList apps={moved.apps} />
           </section>
@@ -1251,7 +1256,7 @@ function Done({ moved }: { moved: Moved }) {
             aria-labelledby="moved-apps-heading"
           >
             <h2 id="moved-apps-heading">
-              Reconnect your apps in OpenBot Cloud
+              Reconnect your accounts in OpenBot Cloud
             </h2>
             <p>{SIGN_INS_DIDNT_MOVE}</p>
             <AppList
@@ -1260,7 +1265,7 @@ function Done({ moved }: { moved: Moved }) {
                 <button
                   type="button"
                   className="quiet move-app-action"
-                  aria-label={`Reconnect ${app.appName}`}
+                  aria-label={`Reconnect ${app.appName}${app.accountLabel ? `, ${app.accountLabel}` : ""}`}
                   disabled={opening !== null}
                   onClick={() => void open(reconnectPage(app))}
                 >
@@ -1275,7 +1280,7 @@ function Done({ moved }: { moved: Moved }) {
         <section className="move-then" aria-labelledby="moved-carried-heading">
           <h2 id="moved-carried-heading">{CARRIED_DONE_HEADING}</h2>
           <p>{CARRIED_DONE_SAID}</p>
-          <AppList apps={carried} label="Apps that came across connected" />
+          <AppList apps={carried} label="Connectors that stayed connected" />
         </section>
       )}
       {notices.length > 0 && (

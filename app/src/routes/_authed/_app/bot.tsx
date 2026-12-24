@@ -1,13 +1,12 @@
-import { CopilotChat } from "@copilotkit/react-core/v2";
-import { IconPlus } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { ConversationApprovals } from "@/components/approvals/inline-approval";
-import { TelemetryAssistantMessage } from "@/components/channels/telemetry-assistant-message";
+import { BotChatTranscript } from "@/components/channels/bot-chat-transcript";
 import { ComputerChatControls } from "@/components/computer/computer-controls";
 import { ComputerViewPanel } from "@/components/computer/computer-panel";
 import { useCardsFirst } from "@/components/computer/use-cards-first";
+import { IconPlus } from "@/components/icons";
 import {
   DetailPanel,
   detailFitsBeside,
@@ -16,6 +15,7 @@ import { SidebarToggleBar } from "@/components/layout/sidebar-toggle";
 import { AddCardButton } from "@/components/plan/add-card-button";
 import { StarPrompt } from "@/components/star-prompt/star-prompt";
 import { Button } from "@/components/ui/button";
+import { statusFill } from "@/components/ui/status-tint";
 import { defaultAgentId } from "@/lib/agents/default-agent";
 import {
   type AgentProfile,
@@ -28,6 +28,7 @@ import { ClientError } from "@/lib/client";
 import { useOpenComputerOnRequest } from "@/lib/computers/panel-view";
 import { useActiveBot } from "@/lib/copilot/active-bot";
 import { useBotActivity } from "@/lib/copilot/bot-activity";
+import { useBotAgentReady } from "@/lib/copilot/bot-agent";
 import { useBotThread } from "@/lib/copilot/bot-thread";
 import { LiveThreadUpdates } from "@/lib/copilot/live-thread-updates";
 import { useStoppedTurn } from "@/lib/copilot/stopped-turn";
@@ -137,12 +138,21 @@ function RouteComponent() {
   }
   if (!agentId || !known) {
     return (
-      <div className="flex h-screen items-center justify-center p-6">
-        <p className="text-muted-foreground text-sm">
+      <div className="flex h-screen flex-col items-center justify-center gap-3 p-6">
+        <p className="text-balance text-center text-muted-foreground text-sm">
+          {/*
+           * Not the id from the link: it means nothing to the person, who most often followed a
+           * link to a Bot that has since been deleted or is no longer shared with them.
+           */}
           {agent
-            ? `There's no Bot called "${agent}".`
+            ? "This Bot isn't available to you. It may have been deleted, or it isn't shared with you."
             : "There are no Bots yet."}
         </p>
+        {agent ? (
+          <Button render={<Link to="/bots" />} size="sm" variant="outline">
+            Open Bots
+          </Button>
+        ) : null}
       </div>
     );
   }
@@ -154,7 +164,18 @@ function RouteComponent() {
   return <BotChat agentId={agentId} key={agentId} name={bot.name} />;
 }
 
+/**
+ * The Bot's conversation, once the chat runtime can be asked for it. A Bot the runtime's list did
+ * not have when the app opened (one made or shared since) is added to it first (`useBotAgentReady`):
+ * the conversation's hooks bind to it by id, and binding to an id the list lacks threw, taking the
+ * page down to the error screen.
+ */
 function BotChat({ agentId, name }: { agentId: string; name: string }) {
+  const ready = useBotAgentReady(agentId);
+  return ready ? <BotConversation agentId={agentId} name={name} /> : null;
+}
+
+function BotConversation({ agentId, name }: { agentId: string; name: string }) {
   // Tool calls here act on this Bot's own computer.
   useActiveBot(agentId);
   /*
@@ -233,7 +254,7 @@ function BotChat({ agentId, name }: { agentId: string; name: string }) {
               />
               <Button onClick={startNew} size="sm" variant="ghost">
                 <IconPlus />
-                New chat
+                New conversation
               </Button>
             </div>
           </div>
@@ -251,7 +272,7 @@ function BotChat({ agentId, name }: { agentId: string; name: string }) {
             className={
               historyHeld
                 ? "border-b bg-muted/40 px-6 py-2 text-muted-foreground text-sm"
-                : "border-b bg-destructive/10 px-6 py-2 text-destructive text-sm"
+                : `border-b px-6 py-2 text-destructive text-sm ${statusFill.destructive}`
             }
             data-testid="bot-chat-history-unavailable"
             role="alert"
@@ -276,7 +297,7 @@ function BotChat({ agentId, name }: { agentId: string; name: string }) {
             className={
               isHeld(stopped)
                 ? "flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-muted/40 px-6 py-2"
-                : "flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-destructive/10 px-6 py-2"
+                : `flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-6 py-2 ${statusFill.destructive}`
             }
           >
             <p
@@ -326,9 +347,8 @@ function BotChat({ agentId, name }: { agentId: string; name: string }) {
             />
           ) : null}
           {threadId ? (
-            <CopilotChat
+            <BotChatTranscript
               agentId={agentId}
-              messageView={{ assistantMessage: TelemetryAssistantMessage }}
               key={`${agentId}:${threadId}`}
               threadId={threadId}
             />

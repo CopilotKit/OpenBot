@@ -18,6 +18,8 @@ const BOTS: [RegExp, string][] = [
   [/(^|-)worker-\d+$/, "Background jobs"],
   [/(^|-)postgres-\d+$/, "Database"],
   [/(^|-)migrate-\d+$/, "Database setup"],
+  [/(^|-)object-storage-\d+$/, "Artifact storage"],
+  [/(^|-)object-storage-init-\d+$/, "Artifact storage setup"],
   [/(^|-)supervisor-\d+$/, "Bot computer manager"],
   [/(^|-)(agent-)?computer(-|$)/, "Bot computer"],
   // A Bot of its own container, in an earlier team install: agent-langgraph, agent-bot.

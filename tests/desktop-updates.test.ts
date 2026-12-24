@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,6 +8,9 @@ import {
   shellUpdateManifest,
 } from "../desktop/scripts/shell-update-manifest";
 import { readReleaseConfiguration } from "../scripts/release-manifest";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (87 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const temporary: string[] = [];
 afterEach(() => {

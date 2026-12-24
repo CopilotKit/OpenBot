@@ -1,0 +1,38 @@
+[
+  {
+    "path": ".github",
+    "blob_href": "https://github.com/CopilotKit/OpenBot/blob/cde666bab128112e779cd482db3eeaff7427de34/.github",
+    "start_line": 87,
+    "start_column": null,
+    "end_line": 87,
+    "end_column": null,
+    "annotation_level": "failure",
+    "title": "",
+    "message": "Process completed with exit code 1.",
+    "raw_details": ""
+  },
+  {
+    "path": ".github",
+    "blob_href": "https://github.com/CopilotKit/OpenBot/blob/cde666bab128112e779cd482db3eeaff7427de34/.github",
+    "start_line": 86,
+    "start_column": null,
+    "end_line": 86,
+    "end_column": null,
+    "annotation_level": "failure",
+    "title": "",
+    "message": "Deciding what runs reported cancelled, so the skipped checks are not passes.",
+    "raw_details": ""
+  },
+  {
+    "path": ".github",
+    "blob_href": "https://github.com/CopilotKit/OpenBot/blob/cde666bab128112e779cd482db3eeaff7427de34/.github",
+    "start_line": 85,
+    "start_column": null,
+    "end_line": 85,
+    "end_column": null,
+    "annotation_level": "failure",
+    "title": "",
+    "message": "No job failed: the run was cancelled from outside it, by a failure in another of the pull request's checks, a newer push or a person.",
+    "raw_details": ""
+  }
+]

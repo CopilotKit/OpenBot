@@ -110,7 +110,12 @@ test("a rule on a folder no longer shared, for a Bot no longer here, says so", a
   expect(view.container.textContent ?? "").not.toContain("host-grant");
 });
 
-test("a kind of action with no words of its own is left unsaid", async () => {
+/*
+ * FOUND IN THE V2 END-TO-END RUN: a rule saved with kind "sending", which no action has, so it
+ * matches nothing, read "Any action" here with nothing beneath: broader than what was saved. A kind
+ * with no words of its own is named as saved, as the server's cards name it.
+ */
+test("a kind of action with no words of its own is named as saved", async () => {
   serving();
   const view = draw(
     rule({
@@ -120,6 +125,11 @@ test("a kind of action with no words of its own is left unsaid", async () => {
       scope: "shop.example",
     }),
   );
-  expect(await view.findByText("on shop.example")).toBeTruthy();
-  expect(view.container.textContent ?? "").not.toContain("teleport");
+  expect(await view.findByText('kind "teleport" on shop.example')).toBeTruthy();
+});
+
+test("a rule for any action of a kind no action has never reads as any action alone", async () => {
+  serving();
+  const view = draw(rule({ id: "sending", toolRef: "*", effect: "sending" }));
+  expect(await view.findByText('kind "sending"')).toBeTruthy();
 });

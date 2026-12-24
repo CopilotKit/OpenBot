@@ -34,6 +34,7 @@ import type {
   ComponentCheck,
   ComponentCheckRequest,
   ComponentConflictResponse,
+  ComponentDraftChange,
   ComponentDraftInput,
   ComponentNotFoundResponse,
   ComponentPage,
@@ -54,19 +55,55 @@ import type {
   ReplaceComponentDraftHeaders,
   RevokeComponentFunctionHeaders,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UnpublishComponentHeaders,
+  UpdateComponentDraftHeaders,
   WithholdBotComponentHeaders,
 } from "../model";
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -106,7 +143,7 @@ export const getListComponentsUrl = (
 };
 
 /**
- * Return one page of the components the organization's Bots draw in conversations: charts, cards and the ones an admin wrote in Playground. Each organization has its own: what a component tells the model, whether it is published, which Bots may draw it and which data it may read are decided in one organization and change nothing in another. An admin of the organization sees every component with its draft, the Bots held back from it and the data it may read. Anybody else sees the published ones only, and those fields are null. kind=playground lists only the components written in Playground, each published one with the source a conversation draws it from. Ordered by kind, then title, then name. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the components the organization's Bots draw in conversations: charts, cards and the ones an admin wrote in Playground. Each organization has its own: what a component tells the model, whether it is published, which Bots may draw it and which data it may read are decided in one organization and change nothing in another. An admin of the organization sees every component with its draft, the Bots held back from it and the data it may read. Anybody else sees the published ones only, and those fields are null. kind=playground lists only the components written in Playground, each published one with the source a conversation draws it from. view says how much of each to send: a screen that lists components without drawing or editing them asks for summary, and a conversation that only draws them asks for published. Ordered by kind, then title, then name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged, so a client reading it again costs little.
  * @summary List components
  */
 export const listComponents = async (
@@ -127,19 +164,33 @@ export const getListComponentsQueryKey = (
   organizationId: string,
   params?: ListComponentsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/components`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listComponents>>,
+    | void
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListComponentsQueryOptions = <
   TData = Awaited<ReturnType<typeof listComponents>>,
   TError =
+    | void
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -170,27 +221,41 @@ export const getListComponentsQueryOptions = <
     Awaited<ReturnType<typeof listComponents>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listComponents>>,
+      TError
+    >;
+  };
 };
 
 export type ListComponentsQueryResult = NonNullable<
   Awaited<ReturnType<typeof listComponents>>
 >;
 export type ListComponentsQueryError =
+  | void
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the components the organization's Bots draw in conversations: charts, cards and the ones an admin wrote in Playground. Each organization has its own: what a component tells the model, whether it is published, which Bots may draw it and which data it may read are decided in one organization and change nothing in another. An admin of the organization sees every component with its draft, the Bots held back from it and the data it may read. Anybody else sees the published ones only, and those fields are null. kind=playground lists only the components written in Playground, each published one with the source a conversation draws it from. view says how much of each to send: a screen that lists components without drawing or editing them asks for summary, and a conversation that only draws them asks for published. Ordered by kind, then title, then name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged, so a client reading it again costs little.
+ * @summary List components
+ */
 export function useListComponents<
   TData = Awaited<ReturnType<typeof listComponents>>,
   TError =
+    | void
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -212,15 +277,25 @@ export function useListComponents<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listComponents>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the components the organization's Bots draw in conversations: charts, cards and the ones an admin wrote in Playground. Each organization has its own: what a component tells the model, whether it is published, which Bots may draw it and which data it may read are decided in one organization and change nothing in another. An admin of the organization sees every component with its draft, the Bots held back from it and the data it may read. Anybody else sees the published ones only, and those fields are null. kind=playground lists only the components written in Playground, each published one with the source a conversation draws it from. view says how much of each to send: a screen that lists components without drawing or editing them asks for summary, and a conversation that only draws them asks for published. Ordered by kind, then title, then name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged, so a client reading it again costs little.
+ * @summary List components
+ */
 export function useListComponents<
   TData = Awaited<ReturnType<typeof listComponents>>,
   TError =
+    | void
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -242,41 +317,25 @@ export function useListComponents<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListComponents<
-  TData = Awaited<ReturnType<typeof listComponents>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListComponentsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listComponents>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the components the organization's Bots draw in conversations: charts, cards and the ones an admin wrote in Playground. Each organization has its own: what a component tells the model, whether it is published, which Bots may draw it and which data it may read are decided in one organization and change nothing in another. An admin of the organization sees every component with its draft, the Bots held back from it and the data it may read. Anybody else sees the published ones only, and those fields are null. kind=playground lists only the components written in Playground, each published one with the source a conversation draws it from. view says how much of each to send: a screen that lists components without drawing or editing them asks for summary, and a conversation that only draws them asks for published. Ordered by kind, then title, then name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged, so a client reading it again costs little.
  * @summary List components
  */
-
 export function useListComponents<
   TData = Awaited<ReturnType<typeof listComponents>>,
   TError =
+    | void
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -290,7 +349,43 @@ export function useListComponents<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listComponents>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the components the organization's Bots draw in conversations: charts, cards and the ones an admin wrote in Playground. Each organization has its own: what a component tells the model, whether it is published, which Bots may draw it and which data it may read are decided in one organization and change nothing in another. An admin of the organization sees every component with its draft, the Bots held back from it and the data it may read. Anybody else sees the published ones only, and those fields are null. kind=playground lists only the components written in Playground, each published one with the source a conversation draws it from. view says how much of each to send: a screen that lists components without drawing or editing them asks for summary, and a conversation that only draws them asks for published. Ordered by kind, then title, then name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged, so a client reading it again costs little.
+ * @summary List components
+ */
+export function useListComponents<
+  TData = Awaited<ReturnType<typeof listComponents>>,
+  TError =
+    | void
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListComponentsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listComponents>>,
+    TError
+  >;
 } {
   const queryOptions = getListComponentsQueryOptions(
     organizationId,
@@ -301,7 +396,13 @@ export function useListComponents<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listComponents>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -320,37 +421,16 @@ export const announceComponents = async (
   headers: AnnounceComponentsHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AnnouncedComponents> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AnnouncedComponents>(
     getAnnounceComponentsUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(componentAnnouncement),
     },
   );
@@ -366,6 +446,7 @@ export const getAnnounceComponentsMutationOptions = <
     | ForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -414,6 +495,7 @@ export type AnnounceComponentsMutationError =
   | ForbiddenResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type AnnounceComponentsMutationVariables = {
@@ -423,6 +505,7 @@ export type AnnounceComponentsMutationVariables = {
 };
 
 /**
+ * Tell OpenBot which components this version of the app can draw. A component the organization has not seen before is added and published, so every one of its Bots can draw it at once. One it already has is left exactly as it is: what it tells the model, whether it is published and who may use it were decided here. A description nobody here has edited follows the one this version of OpenBot ships. In OpenBot Personal a component is also given the data it reads. Anybody signed in may announce, and the web app does it on every load. The whole list is refused if one entry is missing a field or has a name that starts with @.
  * @summary Announce the components the app can draw
  */
 export const useAnnounceComponents = <
@@ -432,6 +515,7 @@ export const useAnnounceComponents = <
     | ForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -486,9 +570,20 @@ export const getGetComponentQueryKey = (
   organizationId: string,
   componentId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/components/${componentId}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getComponent>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ComponentNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetComponentQueryOptions = <
@@ -498,6 +593,7 @@ export const getGetComponentQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComponentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -534,7 +630,13 @@ export const getGetComponentQueryOptions = <
     Awaited<ReturnType<typeof getComponent>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getComponent>>,
+      TError
+    >;
+  };
 };
 
 export type GetComponentQueryResult = NonNullable<
@@ -545,9 +647,14 @@ export type GetComponentQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ComponentNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one component. An admin sees any component with its draft, the Bots held back from it and the data it may read. Anybody else sees a published one only, without those; an unpublished one is not found.
+ * @summary Read a component
+ */
 export function useGetComponent<
   TData = Awaited<ReturnType<typeof getComponent>>,
   TError =
@@ -555,6 +662,7 @@ export function useGetComponent<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComponentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -576,8 +684,12 @@ export function useGetComponent<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponent>>, TError>;
 };
+/**
+ * Return one component. An admin sees any component with its draft, the Bots held back from it and the data it may read. Anybody else sees a published one only, without those; an unpublished one is not found.
+ * @summary Read a component
+ */
 export function useGetComponent<
   TData = Awaited<ReturnType<typeof getComponent>>,
   TError =
@@ -585,6 +697,7 @@ export function useGetComponent<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComponentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -606,34 +719,12 @@ export function useGetComponent<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetComponent<
-  TData = Awaited<ReturnType<typeof getComponent>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | ComponentNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  componentId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponent>>, TError>;
 };
 /**
+ * Return one component. An admin sees any component with its draft, the Bots held back from it and the data it may read. Anybody else sees a published one only, without those; an unpublished one is not found.
  * @summary Read a component
  */
-
 export function useGetComponent<
   TData = Awaited<ReturnType<typeof getComponent>>,
   TError =
@@ -641,6 +732,7 @@ export function useGetComponent<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComponentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -654,7 +746,34 @@ export function useGetComponent<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponent>>, TError>;
+};
+/**
+ * Return one component. An admin sees any component with its draft, the Bots held back from it and the data it may read. Anybody else sees a published one only, without those; an unpublished one is not found.
+ * @summary Read a component
+ */
+export function useGetComponent<
+  TData = Awaited<ReturnType<typeof getComponent>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ComponentNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  componentId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getComponent>>, TError>;
 } {
   const queryOptions = getGetComponentQueryOptions(
     organizationId,
@@ -665,7 +784,13 @@ export function useGetComponent<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getComponent>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -687,31 +812,10 @@ export const deleteComponent = async (
   headers: DeleteComponentHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getDeleteComponentUrl(organizationId, componentId), {
     ...options,
     method: "DELETE",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -724,6 +828,7 @@ export const getDeleteComponentMutationOptions = <
     | AdminOnlyResponse
     | ComponentNotFoundResponse
     | ComponentConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -777,6 +882,7 @@ export type DeleteComponentMutationError =
   | AdminOnlyResponse
   | ComponentNotFoundResponse
   | ComponentConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteComponentMutationVariables = {
@@ -786,6 +892,7 @@ export type DeleteComponentMutationVariables = {
 };
 
 /**
+ * Delete a component an admin wrote in Playground: its source, its draft, and every Bot's permission to draw it. Conversations stop drawing it. A component that comes with OpenBot can't be deleted; unpublish it instead. Recorded on the audit trail. Only an admin may delete one.
  * @summary Delete a Playground component
  */
 export const useDeleteComponent = <
@@ -795,6 +902,7 @@ export const useDeleteComponent = <
     | AdminOnlyResponse
     | ComponentNotFoundResponse
     | ComponentConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -835,37 +943,16 @@ export const replaceComponentDraft = async (
   headers: ReplaceComponentDraftHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Component> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<Component>(
     getReplaceComponentDraftUrl(organizationId, componentId),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(componentDraftInput),
     },
   );
@@ -881,6 +968,7 @@ export const getReplaceComponentDraftMutationOptions = <
     | AdminOnlyResponse
     | ComponentNotFoundResponse
     | ComponentConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -935,6 +1023,7 @@ export type ReplaceComponentDraftMutationError =
   | AdminOnlyResponse
   | ComponentNotFoundResponse
   | ComponentConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReplaceComponentDraftMutationVariables = {
@@ -945,6 +1034,7 @@ export type ReplaceComponentDraftMutationVariables = {
 };
 
 /**
+ * Replace a component's draft. Nothing a Bot sees changes until the component is published. For a component that comes with OpenBot the draft is its description, which the model reads when it decides to draw it; a title or source that differs from what it has is refused. For a Playground component the draft is its title, description and source. Saving one under a new name writes a new Playground component, unpublished: the name is custom_ and then lower-case letters, numbers and underscores. Recorded on the audit trail. Only an admin may save a draft.
  * @summary Save a component's draft
  */
 export const useReplaceComponentDraft = <
@@ -954,6 +1044,7 @@ export const useReplaceComponentDraft = <
     | AdminOnlyResponse
     | ComponentNotFoundResponse
     | ComponentConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -979,6 +1070,151 @@ export const useReplaceComponentDraft = <
     queryClient,
   );
 };
+export const getUpdateComponentDraftUrl = (
+  organizationId: string,
+  componentId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/components/${encodeURIComponent(String(componentId))}/draft`;
+};
+
+/**
+ * Change only the parts of a component's draft that are sent, and keep every part left out as it is, so an app sends only what the person changed: a new description never writes back a title or source another admin saved since. The source, when sent, replaces the draft's source whole. Nothing a Bot sees changes until the component is published. For a component that comes with OpenBot only the description can change; a title or source that differs from what it has is refused. A component that doesn't exist is not found: make a Playground component with replaceComponentDraft. Recorded on the audit trail. Only an admin may change a draft. getDeployment says partialComponentDraftChanges where this is served.
+ * @summary Change part of a component's draft
+ */
+export const updateComponentDraft = async (
+  organizationId: string,
+  componentId: string,
+  componentDraftChange: ComponentDraftChange,
+  headers: UpdateComponentDraftHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<Component> => {
+  return apiRequest<Component>(
+    getUpdateComponentDraftUrl(organizationId, componentId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
+      body: JSON.stringify(componentDraftChange),
+    },
+  );
+};
+
+export const getUpdateComponentDraftMutationKey = () =>
+  ["updateComponentDraft"] as const;
+
+export const getUpdateComponentDraftMutationOptions = <
+  TError =
+    | InvalidComponentResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | ComponentNotFoundResponse
+    | ComponentConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateComponentDraft>>,
+    TError,
+    UpdateComponentDraftMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateComponentDraft>>,
+  TError,
+  UpdateComponentDraftMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateComponentDraftMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateComponentDraft>>,
+    UpdateComponentDraftMutationVariables
+  > = (props) => {
+    const { organizationId, componentId, data, headers } = props ?? {};
+
+    return updateComponentDraft(
+      organizationId,
+      componentId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateComponentDraftMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateComponentDraft>>
+>;
+export type UpdateComponentDraftMutationBody = ComponentDraftChange;
+export type UpdateComponentDraftMutationError =
+  | InvalidComponentResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | ComponentNotFoundResponse
+  | ComponentConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type UpdateComponentDraftMutationVariables = {
+  organizationId: string;
+  componentId: string;
+  data: ComponentDraftChange;
+  headers: UpdateComponentDraftHeaders;
+};
+
+/**
+ * Change only the parts of a component's draft that are sent, and keep every part left out as it is, so an app sends only what the person changed: a new description never writes back a title or source another admin saved since. The source, when sent, replaces the draft's source whole. Nothing a Bot sees changes until the component is published. For a component that comes with OpenBot only the description can change; a title or source that differs from what it has is refused. A component that doesn't exist is not found: make a Playground component with replaceComponentDraft. Recorded on the audit trail. Only an admin may change a draft. getDeployment says partialComponentDraftChanges where this is served.
+ * @summary Change part of a component's draft
+ */
+export const useUpdateComponentDraft = <
+  TError =
+    | InvalidComponentResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | ComponentNotFoundResponse
+    | ComponentConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateComponentDraft>>,
+      TError,
+      UpdateComponentDraftMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateComponentDraft>>,
+  TError,
+  UpdateComponentDraftMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getUpdateComponentDraftMutationOptions(options),
+    queryClient,
+  );
+};
 export const getPublishComponentUrl = (
   organizationId: string,
   componentId: string,
@@ -996,33 +1232,12 @@ export const publishComponent = async (
   headers: PublishComponentHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Component> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<Component>(
     getPublishComponentUrl(organizationId, componentId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1037,6 +1252,7 @@ export const getPublishComponentMutationOptions = <
     | AdminOnlyResponse
     | ComponentNotFoundResponse
     | ComponentConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1090,6 +1306,7 @@ export type PublishComponentMutationError =
   | AdminOnlyResponse
   | ComponentNotFoundResponse
   | ComponentConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type PublishComponentMutationVariables = {
@@ -1099,6 +1316,7 @@ export type PublishComponentMutationVariables = {
 };
 
 /**
+ * Publish a component's draft, so every Bot not held back from it can draw it, from its next run. For a Playground component the source and the description are published together; it needs both a description and HTML first. Publishing a draft that is published already changes nothing. Recorded on the audit trail. Only an admin may publish.
  * @summary Publish a component
  */
 export const usePublishComponent = <
@@ -1108,6 +1326,7 @@ export const usePublishComponent = <
     | AdminOnlyResponse
     | ComponentNotFoundResponse
     | ComponentConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1147,33 +1366,12 @@ export const unpublishComponent = async (
   headers: UnpublishComponentHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Component> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<Component>(
     getUnpublishComponentUrl(organizationId, componentId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1188,6 +1386,7 @@ export const getUnpublishComponentMutationOptions = <
     | AdminOnlyResponse
     | ComponentNotFoundResponse
     | ComponentConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1241,6 +1440,7 @@ export type UnpublishComponentMutationError =
   | AdminOnlyResponse
   | ComponentNotFoundResponse
   | ComponentConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UnpublishComponentMutationVariables = {
@@ -1250,6 +1450,7 @@ export type UnpublishComponentMutationVariables = {
 };
 
 /**
+ * Stop every Bot drawing a component, from its next run. Which Bots are held back from it, the data it may read and its published copy are kept, so publishing it again restores it as it was. Recorded on the audit trail. Only an admin may unpublish.
  * @summary Unpublish a component
  */
 export const useUnpublishComponent = <
@@ -1259,6 +1460,7 @@ export const useUnpublishComponent = <
     | AdminOnlyResponse
     | ComponentNotFoundResponse
     | ComponentConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1328,10 +1530,21 @@ export const getListComponentFunctionsQueryKey = (
   componentId: string,
   params?: ListComponentFunctionsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/components/${componentId}/functions`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listComponentFunctions>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ComponentNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListComponentFunctionsQueryOptions = <
@@ -1341,6 +1554,7 @@ export const getListComponentFunctionsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComponentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1385,7 +1599,13 @@ export const getListComponentFunctionsQueryOptions = <
     Awaited<ReturnType<typeof listComponentFunctions>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listComponentFunctions>>,
+      TError
+    >;
+  };
 };
 
 export type ListComponentFunctionsQueryResult = NonNullable<
@@ -1396,9 +1616,14 @@ export type ListComponentFunctionsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ComponentNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the data functions this OpenBot ships, each with whether this component may read it. A component reads its own figures through one, so the numbers it shows come from OpenBot and not from the model. Anybody signed in may list them. Ordered by name. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the data a component may read
+ */
 export function useListComponentFunctions<
   TData = Awaited<ReturnType<typeof listComponentFunctions>>,
   TError =
@@ -1406,6 +1631,7 @@ export function useListComponentFunctions<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComponentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1432,8 +1658,16 @@ export function useListComponentFunctions<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listComponentFunctions>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the data functions this OpenBot ships, each with whether this component may read it. A component reads its own figures through one, so the numbers it shows come from OpenBot and not from the model. Anybody signed in may list them. Ordered by name. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the data a component may read
+ */
 export function useListComponentFunctions<
   TData = Awaited<ReturnType<typeof listComponentFunctions>>,
   TError =
@@ -1441,6 +1675,7 @@ export function useListComponentFunctions<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComponentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1467,39 +1702,16 @@ export function useListComponentFunctions<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListComponentFunctions<
-  TData = Awaited<ReturnType<typeof listComponentFunctions>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | ComponentNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  componentId: string,
-  params?: ListComponentFunctionsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listComponentFunctions>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listComponentFunctions>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the data functions this OpenBot ships, each with whether this component may read it. A component reads its own figures through one, so the numbers it shows come from OpenBot and not from the model. Anybody signed in may list them. Ordered by name. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the data a component may read
  */
-
 export function useListComponentFunctions<
   TData = Awaited<ReturnType<typeof listComponentFunctions>>,
   TError =
@@ -1507,6 +1719,7 @@ export function useListComponentFunctions<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ComponentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1525,7 +1738,47 @@ export function useListComponentFunctions<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listComponentFunctions>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the data functions this OpenBot ships, each with whether this component may read it. A component reads its own figures through one, so the numbers it shows come from OpenBot and not from the model. Anybody signed in may list them. Ordered by name. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the data a component may read
+ */
+export function useListComponentFunctions<
+  TData = Awaited<ReturnType<typeof listComponentFunctions>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ComponentNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  componentId: string,
+  params?: ListComponentFunctionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listComponentFunctions>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listComponentFunctions>>,
+    TError
+  >;
 } {
   const queryOptions = getListComponentFunctionsQueryOptions(
     organizationId,
@@ -1537,7 +1790,13 @@ export function useListComponentFunctions<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listComponentFunctions>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1561,33 +1820,12 @@ export const grantComponentFunction = async (
   headers: GrantComponentFunctionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<DataFunction> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<DataFunction>(
     getGrantComponentFunctionUrl(organizationId, componentId, functionId),
     {
       ...options,
       method: "PUT",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1602,6 +1840,7 @@ export const getGrantComponentFunctionMutationOptions = <
     | AdminOnlyResponse
     | ComponentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1656,6 +1895,7 @@ export type GrantComponentFunctionMutationError =
   | AdminOnlyResponse
   | ComponentNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type GrantComponentFunctionMutationVariables = {
@@ -1666,6 +1906,7 @@ export type GrantComponentFunctionMutationVariables = {
 };
 
 /**
+ * Let a component read one data function, for every Bot that draws it. Letting it read one it reads already changes nothing. Recorded on the audit trail. Only an admin may do this.
  * @summary Let a component read a data function
  */
 export const useGrantComponentFunction = <
@@ -1675,6 +1916,7 @@ export const useGrantComponentFunction = <
     | AdminOnlyResponse
     | ComponentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1719,33 +1961,12 @@ export const revokeComponentFunction = async (
   headers: RevokeComponentFunctionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getRevokeComponentFunctionUrl(organizationId, componentId, functionId),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1760,6 +1981,7 @@ export const getRevokeComponentFunctionMutationOptions = <
     | AdminOnlyResponse
     | ComponentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1814,6 +2036,7 @@ export type RevokeComponentFunctionMutationError =
   | AdminOnlyResponse
   | ComponentNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RevokeComponentFunctionMutationVariables = {
@@ -1824,6 +2047,7 @@ export type RevokeComponentFunctionMutationVariables = {
 };
 
 /**
+ * Stop a component reading one data function. Where it needs that data it shows why it can't. Stopping one it doesn't read changes nothing. Recorded on the audit trail. Only an admin may do this.
  * @summary Stop a component reading a data function
  */
 export const useRevokeComponentFunction = <
@@ -1833,6 +2057,7 @@ export const useRevokeComponentFunction = <
     | AdminOnlyResponse
     | ComponentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1879,7 +2104,7 @@ export const getListBotComponentsUrl = (
 };
 
 /**
- * Return one page of the components this Bot may draw now: every published component it isn't held back from, each with the description the model reads. A client offers the Bot these as tools, and checks again before drawing one (checkBotComponent). Anybody who can use the Bot may list them. Ordered by name. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the components this Bot may draw now: every published component it isn't held back from, each with the description the model reads. A client offers the Bot these as tools, and checks again before drawing one (checkBotComponent). Anybody who can use the Bot may list them. Ordered by name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged.
  * @summary List the components a Bot may draw
  */
 export const listBotComponents = async (
@@ -1902,19 +2127,33 @@ export const getListBotComponentsQueryKey = (
   botId: string,
   params?: ListBotComponentsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/components`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listBotComponents>>,
+    | void
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListBotComponentsQueryOptions = <
   TData = Awaited<ReturnType<typeof listBotComponents>>,
   TError =
+    | void
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1959,27 +2198,41 @@ export const getListBotComponentsQueryOptions = <
     Awaited<ReturnType<typeof listBotComponents>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotComponents>>,
+      TError
+    >;
+  };
 };
 
 export type ListBotComponentsQueryResult = NonNullable<
   Awaited<ReturnType<typeof listBotComponents>>
 >;
 export type ListBotComponentsQueryError =
+  | void
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | ForbiddenResponse
   | BotNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the components this Bot may draw now: every published component it isn't held back from, each with the description the model reads. A client offers the Bot these as tools, and checks again before drawing one (checkBotComponent). Anybody who can use the Bot may list them. Ordered by name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged.
+ * @summary List the components a Bot may draw
+ */
 export function useListBotComponents<
   TData = Awaited<ReturnType<typeof listBotComponents>>,
   TError =
+    | void
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2006,15 +2259,25 @@ export function useListBotComponents<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotComponents>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the components this Bot may draw now: every published component it isn't held back from, each with the description the model reads. A client offers the Bot these as tools, and checks again before drawing one (checkBotComponent). Anybody who can use the Bot may list them. Ordered by name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged.
+ * @summary List the components a Bot may draw
+ */
 export function useListBotComponents<
   TData = Awaited<ReturnType<typeof listBotComponents>>,
   TError =
+    | void
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2041,46 +2304,25 @@ export function useListBotComponents<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListBotComponents<
-  TData = Awaited<ReturnType<typeof listBotComponents>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | BotNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  params?: ListBotComponentsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listBotComponents>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotComponents>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the components this Bot may draw now: every published component it isn't held back from, each with the description the model reads. A client offers the Bot these as tools, and checks again before drawing one (checkBotComponent). Anybody who can use the Bot may list them. Ordered by name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged.
  * @summary List the components a Bot may draw
  */
-
 export function useListBotComponents<
   TData = Awaited<ReturnType<typeof listBotComponents>>,
   TError =
+    | void
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2099,7 +2341,48 @@ export function useListBotComponents<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotComponents>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the components this Bot may draw now: every published component it isn't held back from, each with the description the model reads. A client offers the Bot these as tools, and checks again before drawing one (checkBotComponent). Anybody who can use the Bot may list them. Ordered by name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged.
+ * @summary List the components a Bot may draw
+ */
+export function useListBotComponents<
+  TData = Awaited<ReturnType<typeof listBotComponents>>,
+  TError =
+    | void
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotComponentsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotComponents>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotComponents>>,
+    TError
+  >;
 } {
   const queryOptions = getListBotComponentsQueryOptions(
     organizationId,
@@ -2111,7 +2394,13 @@ export function useListBotComponents<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotComponents>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2135,33 +2424,12 @@ export const allowBotComponent = async (
   headers: AllowBotComponentHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getAllowBotComponentUrl(organizationId, botId, componentId),
     {
       ...options,
       method: "PUT",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -2176,6 +2444,7 @@ export const getAllowBotComponentMutationOptions = <
     | AdminOnlyResponse
     | BotComponentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2230,6 +2499,7 @@ export type AllowBotComponentMutationError =
   | AdminOnlyResponse
   | BotComponentNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type AllowBotComponentMutationVariables = {
@@ -2240,6 +2510,7 @@ export type AllowBotComponentMutationVariables = {
 };
 
 /**
+ * Stop holding this Bot back from a component. Every Bot may draw a published component unless it is held back, so this undoes withholdBotComponent; the Bot draws it once it is published. Allowing one the Bot may draw already changes nothing. Recorded on the audit trail. Only an admin may do this.
  * @summary Let a Bot draw a component
  */
 export const useAllowBotComponent = <
@@ -2249,6 +2520,7 @@ export const useAllowBotComponent = <
     | AdminOnlyResponse
     | BotComponentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2290,33 +2562,12 @@ export const withholdBotComponent = async (
   headers: WithholdBotComponentHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getWithholdBotComponentUrl(organizationId, botId, componentId),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -2331,6 +2582,7 @@ export const getWithholdBotComponentMutationOptions = <
     | AdminOnlyResponse
     | BotComponentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2385,6 +2637,7 @@ export type WithholdBotComponentMutationError =
   | AdminOnlyResponse
   | BotComponentNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type WithholdBotComponentMutationVariables = {
@@ -2395,6 +2648,7 @@ export type WithholdBotComponentMutationVariables = {
 };
 
 /**
+ * Stop this Bot drawing a component, from its next run. Other Bots are unaffected, and so are Bots added later. Holding it back twice keeps the first date. Recorded on the audit trail. Only an admin may do this.
  * @summary Hold a Bot back from a component
  */
 export const useWithholdBotComponent = <
@@ -2404,6 +2658,7 @@ export const useWithholdBotComponent = <
     | AdminOnlyResponse
     | BotComponentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2449,37 +2704,16 @@ export const checkBotComponent = async (
   headers: CheckBotComponentHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ComponentCheck> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ComponentCheck>(
     getCheckBotComponentUrl(organizationId, botId, componentId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(componentCheckRequest),
     },
   );
@@ -2495,6 +2729,7 @@ export const getCheckBotComponentMutationOptions = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2550,6 +2785,7 @@ export type CheckBotComponentMutationError =
   | ForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CheckBotComponentMutationVariables = {
@@ -2561,6 +2797,7 @@ export type CheckBotComponentMutationVariables = {
 };
 
 /**
+ * Ask whether this Bot may draw a component now, and read the data functions named. A Bot's list of tools is fixed when its run starts, so a client asks again before it draws. The answer is a 200 either way: a refusal says why, in words the model and the person can read, and is recorded on the audit trail. A component that doesn't exist is refused the same way. Anybody who can use the Bot may ask.
  * @summary Check a Bot may draw a component
  */
 export const useCheckBotComponent = <
@@ -2570,6 +2807,7 @@ export const useCheckBotComponent = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2612,37 +2850,16 @@ export const callComponentFunction = async (
   headers: CallComponentFunctionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ComponentCall> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ComponentCall>(
     getCallComponentFunctionUrl(organizationId, botId, componentId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(componentCallRequest),
     },
   );
@@ -2658,6 +2875,7 @@ export const getCallComponentFunctionMutationOptions = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | DataReadFailedResponse
     | UnexpectedErrorResponse,
@@ -2714,6 +2932,7 @@ export type CallComponentFunctionMutationError =
   | ForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | DataReadFailedResponse
   | UnexpectedErrorResponse;
@@ -2726,6 +2945,7 @@ export type CallComponentFunctionMutationVariables = {
 };
 
 /**
+ * Run one data function for a component this Bot draws, and return what it read. It runs only if the Bot may draw the component and the component may read that function. Otherwise the answer is a 200 that says why, recorded on the audit trail like every read. Arguments are held to each function's own bounds: botActivity reads days (1 to 90, 7 when left out) and recentRefusals reads limit (1 to 50, 10 when left out). Anybody who can use the Bot may call one.
  * @summary Read a component's data
  */
 export const useCallComponentFunction = <
@@ -2735,6 +2955,7 @@ export const useCallComponentFunction = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | DataReadFailedResponse
     | UnexpectedErrorResponse,

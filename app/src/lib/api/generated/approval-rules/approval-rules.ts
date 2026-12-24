@@ -40,12 +40,18 @@ import type {
   InvalidApprovalRuleDraftsResponse,
   InvalidRequestResponse,
   ListApprovalRulesParams,
+  ListOrganizationToolPermissionsParams,
   ModelFailedResponse,
   ModelNotConfiguredResponse,
   NoTrailToReplayResponse,
   OrganizationNotFoundResponse,
+  OrganizationToolPermission,
+  OrganizationToolPermissionPage,
   ReplayApprovalRulesHeaders,
   ServerErrorResponse,
+  SetOrganizationToolPermissionHeaders,
+  SetOrganizationToolPermissionRequest,
+  TooManyRequestsResponse,
   TranslateApprovalRulesHeaders,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
@@ -56,11 +62,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -102,7 +142,20 @@ export const getApprovalSettings = async (
 };
 
 export const getGetApprovalSettingsQueryKey = (organizationId: string) => {
-  return [`/api/v2/organizations/${organizationId}/approval-settings`] as const;
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/approval-settings`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getApprovalSettings>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetApprovalSettingsQueryOptions = <
@@ -112,6 +165,7 @@ export const getGetApprovalSettingsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -146,7 +200,13 @@ export const getGetApprovalSettingsQueryOptions = <
     Awaited<ReturnType<typeof getApprovalSettings>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getApprovalSettings>>,
+      TError
+    >;
+  };
 };
 
 export type GetApprovalSettingsQueryResult = NonNullable<
@@ -157,9 +217,14 @@ export type GetApprovalSettingsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return what the organization decides about asking, for everybody: whether the reviewer reads every action, whether people may save rules of their own, the most a person may allow for commands on their own computer, and what people may do about each kind of action OpenBot asks about by name. Everybody in the organization may read them, because they decide what each person's own choices come to.
+ * @summary Read the organization's approval settings
+ */
 export function useGetApprovalSettings<
   TData = Awaited<ReturnType<typeof getApprovalSettings>>,
   TError =
@@ -167,6 +232,7 @@ export function useGetApprovalSettings<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -191,8 +257,16 @@ export function useGetApprovalSettings<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getApprovalSettings>>,
+    TError
+  >;
 };
+/**
+ * Return what the organization decides about asking, for everybody: whether the reviewer reads every action, whether people may save rules of their own, the most a person may allow for commands on their own computer, and what people may do about each kind of action OpenBot asks about by name. Everybody in the organization may read them, because they decide what each person's own choices come to.
+ * @summary Read the organization's approval settings
+ */
 export function useGetApprovalSettings<
   TData = Awaited<ReturnType<typeof getApprovalSettings>>,
   TError =
@@ -200,6 +274,7 @@ export function useGetApprovalSettings<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -224,37 +299,16 @@ export function useGetApprovalSettings<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetApprovalSettings<
-  TData = Awaited<ReturnType<typeof getApprovalSettings>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getApprovalSettings>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getApprovalSettings>>,
+    TError
+  >;
 };
 /**
+ * Return what the organization decides about asking, for everybody: whether the reviewer reads every action, whether people may save rules of their own, the most a person may allow for commands on their own computer, and what people may do about each kind of action OpenBot asks about by name. Everybody in the organization may read them, because they decide what each person's own choices come to.
  * @summary Read the organization's approval settings
  */
-
 export function useGetApprovalSettings<
   TData = Awaited<ReturnType<typeof getApprovalSettings>>,
   TError =
@@ -262,6 +316,7 @@ export function useGetApprovalSettings<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -278,7 +333,45 @@ export function useGetApprovalSettings<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getApprovalSettings>>,
+    TError
+  >;
+};
+/**
+ * Return what the organization decides about asking, for everybody: whether the reviewer reads every action, whether people may save rules of their own, the most a person may allow for commands on their own computer, and what people may do about each kind of action OpenBot asks about by name. Everybody in the organization may read them, because they decide what each person's own choices come to.
+ * @summary Read the organization's approval settings
+ */
+export function useGetApprovalSettings<
+  TData = Awaited<ReturnType<typeof getApprovalSettings>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getApprovalSettings>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getApprovalSettings>>,
+    TError
+  >;
 } {
   const queryOptions = getGetApprovalSettingsQueryOptions(
     organizationId,
@@ -288,7 +381,13 @@ export function useGetApprovalSettings<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getApprovalSettings>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -307,37 +406,16 @@ export const updateApprovalSettings = async (
   headers: UpdateApprovalSettingsHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ApprovalSettings> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ApprovalSettings>(
     getUpdateApprovalSettingsUrl(organizationId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateApprovalSettingsRequest),
     },
   );
@@ -353,6 +431,7 @@ export const getUpdateApprovalSettingsMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -406,6 +485,7 @@ export type UpdateApprovalSettingsMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateApprovalSettingsMutationVariables = {
@@ -415,6 +495,7 @@ export type UpdateApprovalSettingsMutationVariables = {
 };
 
 /**
+ * Change the settings sent and keep the rest, one kind of action at a time. At least one is required. Setting a kind to ask leaves allow once and deny as its only answers, for everybody; hand_off leaves it to the person. Recorded on the audit trail. Only an administrator may change them.
  * @summary Change the organization's approval settings
  */
 export const useUpdateApprovalSettings = <
@@ -424,6 +505,7 @@ export const useUpdateApprovalSettings = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -446,6 +528,458 @@ export const useUpdateApprovalSettings = <
 > => {
   return useMutation(
     getUpdateApprovalSettingsMutationOptions(options),
+    queryClient,
+  );
+};
+export const getListOrganizationToolPermissionsUrl = (
+  organizationId: string,
+  params?: ListOrganizationToolPermissionsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/tool-permissions?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/tool-permissions`;
+};
+
+/**
+ * Return one page of the app actions an administrator set for everybody in the organization, newest first: every one set to anything but members_choose. Each holds for every Bot of every person, and each person's own permission for that action applies only where it is stricter. Everybody in the organization may read them, because they decide what each person's own choices come to. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the organization's tool permissions
+ */
+export const listOrganizationToolPermissions = async (
+  organizationId: string,
+  params?: ListOrganizationToolPermissionsParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationToolPermissionPage> => {
+  return apiRequest<OrganizationToolPermissionPage>(
+    getListOrganizationToolPermissionsUrl(organizationId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListOrganizationToolPermissionsQueryKey = (
+  organizationId: string,
+  params?: ListOrganizationToolPermissionsParams,
+) => {
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/tool-permissions`,
+    ...(params ? [params] : []),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
+};
+
+export const getListOrganizationToolPermissionsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListOrganizationToolPermissionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListOrganizationToolPermissionsQueryKey(organizationId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listOrganizationToolPermissions>>
+  > = ({ signal }) =>
+    listOrganizationToolPermissions(organizationId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: organizationId !== null && organizationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+      TError
+    >;
+  };
+};
+
+export type ListOrganizationToolPermissionsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listOrganizationToolPermissions>>
+>;
+export type ListOrganizationToolPermissionsQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+/**
+ * Return one page of the app actions an administrator set for everybody in the organization, newest first: every one set to anything but members_choose. Each holds for every Bot of every person, and each person's own permission for that action applies only where it is stricter. Everybody in the organization may read them, because they decide what each person's own choices come to. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the organization's tool permissions
+ */
+export function useListOrganizationToolPermissions<
+  TData = Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params: undefined | ListOrganizationToolPermissionsParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+          TError,
+          Awaited<ReturnType<typeof listOrganizationToolPermissions>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the app actions an administrator set for everybody in the organization, newest first: every one set to anything but members_choose. Each holds for every Bot of every person, and each person's own permission for that action applies only where it is stricter. Everybody in the organization may read them, because they decide what each person's own choices come to. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the organization's tool permissions
+ */
+export function useListOrganizationToolPermissions<
+  TData = Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListOrganizationToolPermissionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+          TError,
+          Awaited<ReturnType<typeof listOrganizationToolPermissions>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the app actions an administrator set for everybody in the organization, newest first: every one set to anything but members_choose. Each holds for every Bot of every person, and each person's own permission for that action applies only where it is stricter. Everybody in the organization may read them, because they decide what each person's own choices come to. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the organization's tool permissions
+ */
+export function useListOrganizationToolPermissions<
+  TData = Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListOrganizationToolPermissionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the app actions an administrator set for everybody in the organization, newest first: every one set to anything but members_choose. Each holds for every Bot of every person, and each person's own permission for that action applies only where it is stricter. Everybody in the organization may read them, because they decide what each person's own choices come to. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the organization's tool permissions
+ */
+export function useListOrganizationToolPermissions<
+  TData = Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListOrganizationToolPermissionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+    TError
+  >;
+} {
+  const queryOptions = getListOrganizationToolPermissionsQueryOptions(
+    organizationId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listOrganizationToolPermissions>>,
+      TError
+    >;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getSetOrganizationToolPermissionUrl = (
+  organizationId: string,
+  appId: string,
+  toolName: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/tool-permissions/${encodeURIComponent(String(appId))}/${encodeURIComponent(String(toolName))}`;
+};
+
+/**
+ * Set what happens when any Bot of anyone in the organization uses one action of an app: members_choose, always_ask or blocked (see OrganizationToolPermissionLevel). members_choose removes what was set, and each person's own permission applies again. An action the app no longer offers may still be set, and holds if it comes back. Recorded on the audit trail. Only an administrator may set it.
+ * @summary Set one app action's permission for everybody
+ */
+export const setOrganizationToolPermission = async (
+  organizationId: string,
+  appId: string,
+  toolName: string,
+  setOrganizationToolPermissionRequest: SetOrganizationToolPermissionRequest,
+  headers: SetOrganizationToolPermissionHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationToolPermission> => {
+  return apiRequest<OrganizationToolPermission>(
+    getSetOrganizationToolPermissionUrl(organizationId, appId, toolName),
+    {
+      ...options,
+      method: "PUT",
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
+      body: JSON.stringify(setOrganizationToolPermissionRequest),
+    },
+  );
+};
+
+export const getSetOrganizationToolPermissionMutationKey = () =>
+  ["setOrganizationToolPermission"] as const;
+
+export const getSetOrganizationToolPermissionMutationOptions = <
+  TError =
+    | ApprovalRefusedResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof setOrganizationToolPermission>>,
+    TError,
+    SetOrganizationToolPermissionMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof setOrganizationToolPermission>>,
+  TError,
+  SetOrganizationToolPermissionMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSetOrganizationToolPermissionMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof setOrganizationToolPermission>>,
+    SetOrganizationToolPermissionMutationVariables
+  > = (props) => {
+    const { organizationId, appId, toolName, data, headers } = props ?? {};
+
+    return setOrganizationToolPermission(
+      organizationId,
+      appId,
+      toolName,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SetOrganizationToolPermissionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof setOrganizationToolPermission>>
+>;
+export type SetOrganizationToolPermissionMutationBody =
+  SetOrganizationToolPermissionRequest;
+export type SetOrganizationToolPermissionMutationError =
+  | ApprovalRefusedResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | OrganizationNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type SetOrganizationToolPermissionMutationVariables = {
+  organizationId: string;
+  appId: string;
+  toolName: string;
+  data: SetOrganizationToolPermissionRequest;
+  headers: SetOrganizationToolPermissionHeaders;
+};
+
+/**
+ * Set what happens when any Bot of anyone in the organization uses one action of an app: members_choose, always_ask or blocked (see OrganizationToolPermissionLevel). members_choose removes what was set, and each person's own permission applies again. An action the app no longer offers may still be set, and holds if it comes back. Recorded on the audit trail. Only an administrator may set it.
+ * @summary Set one app action's permission for everybody
+ */
+export const useSetOrganizationToolPermission = <
+  TError =
+    | ApprovalRefusedResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof setOrganizationToolPermission>>,
+      TError,
+      SetOrganizationToolPermissionMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof setOrganizationToolPermission>>,
+  TError,
+  SetOrganizationToolPermissionMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getSetOrganizationToolPermissionMutationOptions(options),
     queryClient,
   );
 };
@@ -490,10 +1024,21 @@ export const getListApprovalRulesQueryKey = (
   organizationId: string,
   params?: ListApprovalRulesParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/approval-rules`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listApprovalRules>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListApprovalRulesQueryOptions = <
@@ -503,6 +1048,7 @@ export const getListApprovalRulesQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -539,7 +1085,13 @@ export const getListApprovalRulesQueryOptions = <
     Awaited<ReturnType<typeof listApprovalRules>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listApprovalRules>>,
+      TError
+    >;
+  };
 };
 
 export type ListApprovalRulesQueryResult = NonNullable<
@@ -550,9 +1102,14 @@ export type ListApprovalRulesQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the rules the organization set for everybody's Bots' actions, newest first. They come ahead of a person's own rules. Everybody in the organization may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the organization's approval rules
+ */
 export function useListApprovalRules<
   TData = Awaited<ReturnType<typeof listApprovalRules>>,
   TError =
@@ -560,6 +1117,7 @@ export function useListApprovalRules<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -585,8 +1143,16 @@ export function useListApprovalRules<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listApprovalRules>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the rules the organization set for everybody's Bots' actions, newest first. They come ahead of a person's own rules. Everybody in the organization may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the organization's approval rules
+ */
 export function useListApprovalRules<
   TData = Awaited<ReturnType<typeof listApprovalRules>>,
   TError =
@@ -594,6 +1160,7 @@ export function useListApprovalRules<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -619,38 +1186,16 @@ export function useListApprovalRules<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListApprovalRules<
-  TData = Awaited<ReturnType<typeof listApprovalRules>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListApprovalRulesParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listApprovalRules>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listApprovalRules>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the rules the organization set for everybody's Bots' actions, newest first. They come ahead of a person's own rules. Everybody in the organization may read them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the organization's approval rules
  */
-
 export function useListApprovalRules<
   TData = Awaited<ReturnType<typeof listApprovalRules>>,
   TError =
@@ -658,6 +1203,7 @@ export function useListApprovalRules<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -675,7 +1221,46 @@ export function useListApprovalRules<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listApprovalRules>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the rules the organization set for everybody's Bots' actions, newest first. They come ahead of a person's own rules. Everybody in the organization may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the organization's approval rules
+ */
+export function useListApprovalRules<
+  TData = Awaited<ReturnType<typeof listApprovalRules>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListApprovalRulesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listApprovalRules>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listApprovalRules>>,
+    TError
+  >;
 } {
   const queryOptions = getListApprovalRulesQueryOptions(
     organizationId,
@@ -686,7 +1271,13 @@ export function useListApprovalRules<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listApprovalRules>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -705,35 +1296,14 @@ export const createApprovalRule = async (
   headers: CreateApprovalRuleHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ApprovalRule> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ApprovalRule>(getCreateApprovalRuleUrl(organizationId), {
     ...options,
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(approvalRuleInput),
   });
 };
@@ -748,6 +1318,7 @@ export const getCreateApprovalRuleMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -796,6 +1367,7 @@ export type CreateApprovalRuleMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateApprovalRuleMutationVariables = {
@@ -805,6 +1377,7 @@ export type CreateApprovalRuleMutationVariables = {
 };
 
 /**
+ * Save a rule for everybody's Bots: which Bot, tool, effect and target it covers, each an exact value or a pattern, and what happens to an action it covers. The audit trail records the rule, and the organization's rules before and after. Only an administrator may save one.
  * @summary Save an approval rule for the organization
  */
 export const useCreateApprovalRule = <
@@ -814,6 +1387,7 @@ export const useCreateApprovalRule = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -857,37 +1431,16 @@ export const updateApprovalRule = async (
   headers: UpdateApprovalRuleHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ApprovalRule> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ApprovalRule>(
     getUpdateApprovalRuleUrl(organizationId, approvalRuleId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(approvalRuleChange),
     },
   );
@@ -903,6 +1456,7 @@ export const getUpdateApprovalRuleMutationOptions = <
     | AdminOnlyResponse
     | ApprovalRuleNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -957,6 +1511,7 @@ export type UpdateApprovalRuleMutationError =
   | AdminOnlyResponse
   | ApprovalRuleNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateApprovalRuleMutationVariables = {
@@ -967,6 +1522,7 @@ export type UpdateApprovalRuleMutationVariables = {
 };
 
 /**
+ * Change the fields sent on one of the organization's rules and keep the rest. At least one is required. The audit trail records the change, and the organization's rules before and after. Only an administrator may change one.
  * @summary Change an approval rule of the organization's
  */
 export const useUpdateApprovalRule = <
@@ -976,6 +1532,7 @@ export const useUpdateApprovalRule = <
     | AdminOnlyResponse
     | ApprovalRuleNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1018,33 +1575,12 @@ export const deleteApprovalRule = async (
   headers: DeleteApprovalRuleHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getDeleteApprovalRuleUrl(organizationId, approvalRuleId),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1059,6 +1595,7 @@ export const getDeleteApprovalRuleMutationOptions = <
     | AdminOnlyResponse
     | ApprovalRuleNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1112,6 +1649,7 @@ export type DeleteApprovalRuleMutationError =
   | AdminOnlyResponse
   | ApprovalRuleNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteApprovalRuleMutationVariables = {
@@ -1121,6 +1659,7 @@ export type DeleteApprovalRuleMutationVariables = {
 };
 
 /**
+ * Remove one of the organization's rules, so the actions it covered are decided without it. The audit trail records the removal, and the organization's rules before and after. Only an administrator may remove one.
  * @summary Remove an approval rule of the organization's
  */
 export const useDeleteApprovalRule = <
@@ -1130,6 +1669,7 @@ export const useDeleteApprovalRule = <
     | AdminOnlyResponse
     | ApprovalRuleNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1169,37 +1709,16 @@ export const translateApprovalRules = async (
   headers: TranslateApprovalRulesHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ApprovalRuleDraftTranslation> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ApprovalRuleDraftTranslation>(
     getTranslateApprovalRulesUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(approvalRuleDraftDescription),
     },
   );
@@ -1215,6 +1734,7 @@ export const getTranslateApprovalRulesMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -1270,6 +1790,7 @@ export type TranslateApprovalRulesMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ModelFailedResponse
   | ModelNotConfiguredResponse
@@ -1281,6 +1802,7 @@ export type TranslateApprovalRulesMutationVariables = {
 };
 
 /**
+ * Turn a description in English into approval rules for the organization, written by the deployment's model and checked against the tools, kinds of action and Bots this OpenBot has. Rules that check are read back by a second call that never saw the description, so the explanation says what they do, not what was asked for. Nothing is saved. The audit trail records the description and what it became. Only an administrator may ask.
  * @summary Write approval rules from a description
  */
 export const useTranslateApprovalRules = <
@@ -1290,6 +1812,7 @@ export const useTranslateApprovalRules = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -1331,37 +1854,16 @@ export const replayApprovalRules = async (
   headers: ReplayApprovalRulesHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ApprovalRuleDraftReplay> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ApprovalRuleDraftReplay>(
     getReplayApprovalRulesUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(approvalRuleDraftReplayInput),
     },
   );
@@ -1377,6 +1879,7 @@ export const getReplayApprovalRulesMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | NoTrailToReplayResponse
     | UnexpectedErrorResponse,
@@ -1426,6 +1929,7 @@ export type ReplayApprovalRulesMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | NoTrailToReplayResponse
   | UnexpectedErrorResponse;
@@ -1436,6 +1940,7 @@ export type ReplayApprovalRulesMutationVariables = {
 };
 
 /**
+ * Say what candidate rules would have changed about the actions the approval gate already decided, without saving them: the asks they would remove, the asks they would add, and the actions whose answer no rule changes. Also says whether the rules check against this OpenBot's tools and Bots. Only an administrator may ask.
  * @summary Test approval rules against what Bots already did
  */
 export const useReplayApprovalRules = <
@@ -1445,6 +1950,7 @@ export const useReplayApprovalRules = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | NoTrailToReplayResponse
     | UnexpectedErrorResponse,
@@ -1485,37 +1991,16 @@ export const batchCreateApprovalRules = async (
   headers: BatchCreateApprovalRulesHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ApprovalRuleDraftSavedRules> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ApprovalRuleDraftSavedRules>(
     getBatchCreateApprovalRulesUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(approvalRuleDraftBatch),
     },
   );
@@ -1531,6 +2016,7 @@ export const getBatchCreateApprovalRulesMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1584,6 +2070,7 @@ export type BatchCreateApprovalRulesMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type BatchCreateApprovalRulesMutationVariables = {
@@ -1593,6 +2080,7 @@ export type BatchCreateApprovalRulesMutationVariables = {
 };
 
 /**
+ * Add several rules to the organization's approval rules together. Every rule is checked first against this OpenBot's tools, kinds of action and Bots, and none is saved unless all of them check: a rule that matches nothing would read as protection and protect nothing. The audit trail records the save once, with the rules before and after and the sentence they were written from when they were described in English. Only an administrator may save them.
  * @summary Save several approval rules as one change
  */
 export const useBatchCreateApprovalRules = <
@@ -1602,6 +2090,7 @@ export const useBatchCreateApprovalRules = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

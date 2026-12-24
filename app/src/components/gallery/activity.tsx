@@ -1,4 +1,5 @@
 import { auditEventWords } from "@openbot/shared/audit-words";
+import { formatDateTime } from "@openbot/shared/time-text";
 import { useContext, useEffect, useState } from "react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
@@ -279,7 +280,7 @@ function RefusalList({
                 </span>
               ) : null}
               <span className="ml-auto text-xs text-muted-foreground">
-                {new Date(row.at).toLocaleString()}
+                {formatDateTime(row.at)}
               </span>
             </div>
             {row.reason ? (

@@ -95,6 +95,7 @@ beforeAll(() => GlobalRegistrator.register());
 afterEach(() => {
   cleanup();
   setSystemTime();
+  pinnedAt = null;
   invokeCalls = [];
   downloadListeners.clear();
   measured = async () => null;
@@ -108,12 +109,27 @@ async function said(payload: EarlyDownloads) {
   });
 }
 
+/** Where a test that times its downloads pins the clock, before the window reads it at all. */
+const CLOCK_START = Date.UTC(2026, 11, 10, 12);
+/** The time the test has pinned, or null while the clock is the real one. */
+let pinnedAt: number | null = null;
+
+/** Freezes the clock at `CLOCK_START`, so every time the window reads is one the test set. */
+function pinClock() {
+  pinnedAt = CLOCK_START;
+  setSystemTime(pinnedAt);
+}
+
 /**
  * The same report again once it has run long enough for its speed to say a time from: no time left
- * is said before 3 seconds and 5 MB (`STEADY_SECONDS`, `STEADY_BYTES` in `journey.ts`).
+ * is said before 3 seconds and 5 MB (`STEADY_SECONDS`, `STEADY_BYTES` in `journey.ts`). The clock
+ * moves on from the time the test pinned, never from a real reading.
  */
 async function steadied(payload: EarlyDownloads) {
-  setSystemTime(new Date(Date.now() + 3_500));
+  if (pinnedAt === null)
+    throw new Error("pinClock() before the window reads the clock");
+  pinnedAt += 3_500;
+  setSystemTime(pinnedAt);
   // A new report, as the native side sends one twice a second.
   await said({ ...payload });
 }
@@ -130,6 +146,7 @@ const GB = 1_000_000_000;
  * Windows machine). Install with Self-hosted chosen starts them, as the first thing it does.
  */
 test("the big downloads start with Install, before anyone signs in, and never before the choice", async () => {
+  pinClock();
   let view!: ReturnType<typeof render>;
   await act(async () => {
     view = render(<App />);
@@ -183,6 +200,7 @@ test("the big downloads start with Install, before anyone signs in, and never be
  * background row's words, with the bytes under its bar, and the time left once the speed is steady.
  */
 test("on the first screen, the line says how far the downloads are, with one bar", async () => {
+  pinClock();
   let view!: ReturnType<typeof render>;
   await act(async () => {
     view = render(<App />);
@@ -210,22 +228,23 @@ test("on the first screen, the line says how far the downloads are, with one bar
   expect(bar.getAttribute("aria-valuetext")).toBe("1.2 GB of 2.9 GB");
 });
 
-/** A GB as Windows counts it, and as the account step says its 40 GB. */
+/** A GB as Windows counts it, and as the account step says its 15 GB. */
 const GIB = 1024 ** 3;
 /** Windows F's figures, from its log: "16096509952 bytes free, 44436190301 needed". */
 const WINDOWS_F_SHORT: EarlyDownloads = {
   state: "short",
   bytes: 0,
   free: 16_096_509_952,
-  needed: 40 * GIB,
+  // The back end's 15 GiB, the CLI's own figure; the download is said apart.
+  needed: 15 * GIB,
   download: 1_486_517_341,
 };
 
 /**
  * Windows F, filled to 15.0 GB free: this line said "16 GB of free space, and OpenBot needs about
- * 44 GB", and the next screen "It needs 40 GB free". Both were the back end's 40 GiB: this one added
- * the download and counted billions of bytes. It says the 40 and the download apart now, in the GB
- * Windows shows. And Install was pressable: it built OpenBot's machine at 15 GB free, then the next
+ * 44 GB", and the next screen "It needs 40 GB free". Both were the back end's 40 GiB then: this one
+ * added the download and counted billions of bytes. It says the back end's figure and the download
+ * apart now, in the GB Windows shows. And Install was pressable: it built OpenBot's machine at 15 GB free, then the next
  * step stopped for space with less free than before. Install waits for room now.
  */
 test("a disk too full to download to says what is free and what is needed, and Install waits for room", async () => {
@@ -244,7 +263,7 @@ test("a disk too full to download to says what is free and what is needed, and I
   // Each figure and its unit are kept on one line.
   expect(line.textContent).toContain("2\u00a0GB for its download");
   expect(line.textContent?.replaceAll("\u00a0", " ")).toBe(
-    "This computer has 15 GB of free space, and OpenBot needs 40 GB plus about 2 GB for its download. Free up some space and the download starts by itself.",
+    "This computer has 15 GB of free space, and OpenBot needs 15 GB plus about 2 GB for its download. Free up some space and the download starts by itself.",
   );
   // Nothing is downloading, so nothing spins and there is no bar.
   expect(line.querySelector(".step-spinner")).toBeNull();
@@ -278,8 +297,9 @@ test("an Install pressed before the disk is looked at builds nothing on a disk t
   }) as HTMLButtonElement;
   expect(install.disabled).toBe(false);
   await userEvent.click(install);
-  // Waiting for the answer, it can't be pressed twice.
+  // Waiting for the answer, which can take seconds, it says so and can't be pressed twice.
   expect(install.disabled).toBe(true);
+  expect(install.textContent).toBe("Checking…");
   await act(async () => {
     for (const listener of downloadListeners)
       listener({ payload: WINDOWS_F_SHORT });

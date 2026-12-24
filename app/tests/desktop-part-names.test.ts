@@ -12,6 +12,8 @@ const NAMES: [string, "bots" | "back-end", string][] = [
   ["openbot-desktop-worker-1", "bots", "Background jobs"],
   ["openbot-desktop-postgres-1", "bots", "Database"],
   ["openbot-desktop-migrate-1", "bots", "Database setup"],
+  ["openbot-desktop-object-storage-1", "bots", "Artifact storage"],
+  ["openbot-desktop-object-storage-init-1", "bots", "Artifact storage setup"],
   ["openbot-desktop-agent-computer-1", "bots", "Bot computer"],
   // An earlier team install: its project was `openbot`, with a supervisor and a computer per Bot.
   ["openbot-postgres-1", "bots", "Database"],

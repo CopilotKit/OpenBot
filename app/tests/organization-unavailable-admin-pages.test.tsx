@@ -61,7 +61,7 @@ const PAGES = [
   { path: "/admin/learning", name: "learning", once: false },
   { path: "/admin/approvals", name: "approvals", once: true },
   // Found by the sweep after it: an empty state on a failed read, or the sentence said twice.
-  { path: "/admin/proactive", name: "routines", once: false },
+  { path: "/admin/proactive", name: "proactivity", once: false },
   { path: "/settings/approvals", name: "settings-approvals", once: false },
   { path: "/settings/notifications", name: "notifications", once: true },
 ] as const;
@@ -180,6 +180,7 @@ describe.skipIf(!asked)(
             const wanted: Record<string, unknown> = {};
             for (const { path, name, once } of PAGES) {
               await go(page, path);
+              // clock: a look for something that may not come, so it stops looking after this long.
               await page
                 .getByText(UNAVAILABLE, { exact: true })
                 .first()
@@ -235,9 +236,7 @@ describe.skipIf(!asked)(
             ],
           ] as const) {
             await go(page, path);
-            await page
-              .getByText(words, { exact: true })
-              .waitFor({ timeout: 8_000 });
+            await page.getByText(words, { exact: true }).waitFor();
             await style(page);
             const color = await page.evaluate((said) => {
               const holder = [...document.querySelectorAll("body *")].find(

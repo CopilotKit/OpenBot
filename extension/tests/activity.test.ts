@@ -39,6 +39,7 @@ import {
 import { type ContextTimers, contextTimers } from "./support/context-timers";
 import { type FakeGateway, startFakeGateway } from "./support/fake-gateway";
 import { fakeMicrophone, fakeSpeech } from "./support/fake-speech";
+import { until } from "./support/until";
 
 const EXTENSION_ID = "test";
 const POPUP = { url: `chrome-extension://${EXTENSION_ID}/popup.html` };
@@ -55,13 +56,6 @@ let saved: Globals = {};
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const settle = () => sleep(20);
-async function until(check: () => boolean | Promise<boolean>, label: string) {
-  const deadline = Date.now() + 8_000;
-  while (!(await check())) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting: ${label}`);
-    await sleep(5);
-  }
-}
 
 // ---- The fake OpenBot -------------------------------------------------------------------------
 
@@ -381,7 +375,7 @@ test("a recording made from the popup tells OpenBot what it records: each phase,
  * `bun test` runs every file in one process, and the document used to be handed plain `setTimeout`, cleared before the
  * gateway stopped. Stopping it drops the stream's socket, so the streamer scheduled a reconnect after the clearing, and
  * that reconnect then backed off and retried, `POST .../trajectory/<id>/connect`, for the rest of the run. A later file
- * that replaced the global `fetch` to watch its own requests (server/tests/composio-adapter.test.ts) recorded those as
+ * that replaced the global `fetch` to watch its own requests (the server's tests) recorded those as
  * its own and failed. Closing the document is now what afterEach does first; this test closes it the same way and
  * watches past the streamer's first two backoffs (1 s, then 2 s).
  */

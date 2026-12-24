@@ -19,6 +19,8 @@
 #
 # Refs are `<serverId>/<toolName>`, the same form a grant is written in. `google-drive` and `notion`
 # are catalogue connectors; a server an administrator adds by URL uses the id it was given.
+# The same app through another connector (Composio's Google Drive, `GOOGLEDRIVE_FIND_FILE`) loads too:
+# every app tool named here needs an entry in shared/app-tool-aliases.ts, and a test holds it.
 skills:
   - slug: research-public-web
     title: Research the public web

@@ -59,6 +59,7 @@
     "readiness": "degraded",
     "licence": "valid",
     "licenceExpiresAt": "2099-12-31T00:00:00.000Z",
+    "licenceOrganization": "Test organization",
     "updateTo": "0.16.0-rc.9",
     "checksPassed": true
   },
@@ -122,6 +123,7 @@
     "readiness": "degraded",
     "licence": "valid",
     "licenceExpiresAt": "2099-12-31T00:00:00.000Z",
+    "licenceOrganization": "Test organization",
     "updateTo": "0.16.0-rc.9",
     "checksPassed": false
   },
@@ -154,6 +156,7 @@
     "readiness": "stopped",
     "licence": "valid",
     "licenceExpiresAt": "2099-12-31T00:00:00.000Z",
+    "licenceOrganization": "Test organization",
     "updateTo": "0.16.0-rc.9",
     "checksPassed": false
   }

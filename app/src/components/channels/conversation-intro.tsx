@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { Skeleton } from "@/components/ui/skeleton";
+import { SHARING_TAG, useBotSharing } from "@/lib/agents/sharing";
 import { shownSubtitle } from "@/lib/agents/subtitle";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 
@@ -14,9 +15,9 @@ import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 const HALO_ROOM = "@max-[52rem]:ps-6";
 
 /**
- * The top of a conversation with one Bot: its orb, its name, what it does, and who can see it.
+ * The top of a conversation with one Bot: its orb, its name, what it does, and who can use it.
  *
- * Drawn from the Bot's profile, with visibility shown only in the team edition.
+ * Drawn from the Bot's profile, with who can use it (`useBotSharing`) shown only in the team edition.
  * It is the first thing in the transcript's scroll content and scrolls away with it.
  *
  * The empty-state pattern sits behind the orb as a halo (`.orb-pattern` in styles.css), so it follows
@@ -36,6 +37,7 @@ export function ConversationIntro({
 }) {
   const personal =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
+  const sharing = useBotSharing(agent);
   const about = [
     agent.title && shownSubtitle(agent.title),
     agent.roleDescription,
@@ -66,9 +68,17 @@ export function ConversationIntro({
         ) : null}
         {personal ? null : (
           <div className="mt-3 flex flex-wrap gap-2">
-            <span className="inline-flex h-6.5 items-center rounded-lg bg-muted px-2.5 font-semibold text-[13px] text-muted-foreground">
-              {agent.visibility === "public" ? "Public" : "Private"}
-            </span>
+            {sharing ? (
+              <span
+                className="inline-flex h-6.5 items-center rounded-lg bg-muted px-2.5 font-semibold text-[13px] text-muted-foreground"
+                data-sharing={sharing}
+              >
+                {SHARING_TAG[sharing]}
+              </span>
+            ) : sharing === undefined ? (
+              // Who can use it waits for the Team Bots list: never "Private" on a published Bot.
+              <Skeleton className="h-6.5 w-16 rounded-lg" />
+            ) : null}
           </div>
         )}
       </div>
@@ -85,6 +95,11 @@ export function ConversationIntro({
  * it, the placeholder had nothing to scroll and drew the message at the top, and the message
  * dropped 48px when the conversation arrived. The same footprint as `ConversationIntro`, line for
  * line, so the conversation that replaces it moves nothing but the orb and the words coming in.
+ *
+ * KEPT, NOT SHOWN. It used to draw that footprint as pulsing grey shapes, under "Picking a Bot": a
+ * loading bar at the top of a conversation whose message and "Thinking" were already there, which
+ * made the task look slow to start (a dogfooding report). It holds the room and draws nothing; the
+ * Bot's own intro comes into it once the Bot is known.
  */
 export function ConversationIntroPlaceholder() {
   const personal =
@@ -92,26 +107,21 @@ export function ConversationIntroPlaceholder() {
   return (
     <div
       aria-hidden
-      className={`flex items-center gap-5 pt-4 pb-2 ${HALO_ROOM}`}
+      className={`invisible flex items-center gap-5 pt-4 pb-2 ${HALO_ROOM}`}
+      data-slot="conversation-intro-room"
     >
-      <div className="relative isolate grid shrink-0 place-items-center">
-        <div className="orb-pattern" />
-        <Skeleton className="size-24 rounded-full" />
-      </div>
+      {/* The orb's size, then the heading's line, two lines of role (as `line-clamp-2` allows) and
+          the sharing tag's line, set in the intro's own type so each is exactly as tall as its line
+          there (fixed heights were 3px off the role's two lines, and the message moved by that). */}
+      <div className="size-24 shrink-0" />
       <div className="min-w-0 flex-1">
-        {/* The heading's line, then two lines of role, as `line-clamp-2` allows. */}
-        <div className="flex h-9 items-center">
-          <Skeleton className="h-7 w-48" />
-        </div>
-        <div className="mt-1 flex h-12 max-w-[60ch] flex-col justify-around">
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-4 w-2/3" />
-        </div>
-        {personal ? null : (
-          <div className="mt-3 flex">
-            <Skeleton className="h-6.5 w-16 rounded-lg" />
-          </div>
-        )}
+        <div className="font-bold text-3xl tracking-tight">&nbsp;</div>
+        <p className="mt-1 text-muted-foreground">
+          &nbsp;
+          <br />
+          &nbsp;
+        </p>
+        {personal ? null : <div className="mt-3 h-6.5" />}
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Server } from "bun";
@@ -8,14 +8,18 @@ import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { RUN_ENDED_UNHEARD } from "@/lib/copilot/quiet-run";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A run whose end never reached this browser is shown as it ended on the server, in a real browser.
  *
  * Found on OpenBot Cloud, in a phone's web view, at the highest reasoning level: a long answer
  * finished, its last events never reached the phone, and the turn ended "The Bot stopped before it
- * finished" with Carry on, under the whole answer. The server keeps how each run ended
+ * finished" with Continue, under the whole answer. The server keeps how each run ended
  * (getConversationRun), and the conversation asks it once the server says no run is going.
  *
  * The real conversation is drawn in the app's frame, bundled from the fixture beside this file, with
@@ -452,7 +456,7 @@ async function answer(request: Request): Promise<Response | undefined> {
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "run-ended-unheard.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -568,7 +572,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -615,6 +619,41 @@ async function shoot(page: Page, name: string) {
   await page.screenshot({ path: join(shots, `${name}.png`) });
 }
 
+/**
+ * Opens the closed lines on screen, a level at a time, as a person opens them, until `said` is
+ * drawn, and no further: the step whose own line says it stays closed, for the test to open. A Bot's
+ * steps are folded once the turn is over: into "Worked through N steps" (`foldTurnWork`,
+ * chat-transcript.tsx), or, with a command among them, into the line that names its commands, "Ran 2
+ * commands" (#2432). Which one depends on the turn. A folded line draws what it holds only once it
+ * is opened (`useDrawnOnceOpened`, tool-line.tsx, #2782), so the steps are not on the page until then.
+ */
+async function openTo(page: Page, said: string) {
+  const found = page.getByText(said).first();
+  for (let level = 0; level < 6; level += 1) {
+    if (await found.count()) return;
+    // The closed lines a person can see now, marked for this level's clicks.
+    const count = await page.evaluate((level) => {
+      const closed = [
+        ...document.querySelectorAll("details:not([open]) > summary"),
+      ].filter((summary) => summary.getBoundingClientRect().height > 0);
+      closed.forEach((summary) => {
+        (summary as HTMLElement).dataset.openAt = String(level);
+      });
+      return closed.length;
+    }, level);
+    for (let index = 0; index < count; index += 1)
+      await page.locator(`summary[data-open-at="${level}"]`).nth(index).click();
+    // Nothing to open yet: the finished turn is still being drawn, so wait for its line or `said`.
+    if (count === 0)
+      await page
+        .locator("details:not([open]) > summary")
+        .or(found)
+        .first()
+        .waitFor({ state: "attached", timeout: 15_000 });
+  }
+  await found.waitFor({ state: "attached", timeout: 15_000 });
+}
+
 describe.skipIf(!asked)("a run whose end never reached this browser", () => {
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const)
@@ -634,12 +673,16 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
               page,
               `run-ended-unheard-finished-${engine}-${theme}-${window.width}`,
             );
-            expect(await page.getByTestId("transcript-stopped").count()).toBe(
-              0,
-            );
-            expect(await page.getByText(RUN_ENDED_UNHEARD).count()).toBe(0);
-            expect(
-              await page.getByRole("button", { name: "Carry on" }).count(),
+            await expectSettled(() =>
+              page.getByTestId("transcript-stopped").count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page.getByText(RUN_ENDED_UNHEARD).count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page
+                .getByRole("button", { name: "Continue", exact: true })
+                .count(),
             ).toBe(0);
             expect(
               await page.evaluate(
@@ -655,14 +698,32 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
           scene = { ends: "onStep", stored: [], endings: new Map() };
           const page = await sent(engine, theme, window);
           try {
-            await page.getByText(FINISHED_REPORT).waitFor({ timeout: 30_000 });
+            // The Bot's words on its turn's line while it runs, and among its steps inside it.
+            await page
+              .getByText(FINISHED_REPORT)
+              .first()
+              .waitFor({ timeout: 30_000 });
             await page
               .getByRole("button", { name: "Stop the Bot" })
               .waitFor({ state: "detached", timeout: 15_000 });
             // The command ran here once, and its step says what ran and what it printed.
             expect(scene.steps).toBe(1);
             expect(scene.runs).toBe(3);
-            const step = page
+            await openTo(page, "Ran a command");
+            /*
+             * The turn's line counts the one command that ran, "Ran a command": the one the phone
+             * never ran is not counted (`countedSteps`). So the line is opened first, and the step
+             * is its row in the list it opens to.
+             */
+            await page
+              .locator("details:not([open]) > summary", {
+                hasText: /^Ran a command/,
+              })
+              .first()
+              .click();
+            const steps = page.getByRole("list", { name: "Tool steps" });
+            await steps.first().waitFor();
+            const step = steps
               .locator("details")
               .filter({
                 has: page.locator(":scope > summary", {
@@ -671,23 +732,34 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
               })
               .last();
             await step.locator(":scope > summary").click();
-            await page.getByText(PRINTED).first().waitFor({ timeout: 10_000 });
+            await page.getByText(PRINTED).first().waitFor();
             await shoot(
               page,
               `run-ended-unheard-on-step-${engine}-${theme}-${window.width}`,
             );
-            expect(await page.getByTestId("transcript-stopped").count()).toBe(
+            await expectSettled(() =>
+              page.getByTestId("transcript-stopped").count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page.getByText(RUN_ENDED_UNHEARD).count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page
+                .getByRole("button", { name: "Continue", exact: true })
+                .count(),
+            ).toBe(0);
+            // The command the phone never ran reads as not run, never as blocked: as one row of a run
+            // of steps it is named by what was tried, "Run a command", never "Ran", with "Didn't
+            // work" beside it (`commandStepWords`, terminal-block.tsx).
+            await expectSettled(() =>
+              page
+                .locator("summary", { hasText: /^Run a command(?!, not done)/ })
+                .filter({ hasText: "Didn't work" })
+                .count(),
+            ).toBe(1);
+            await expectSettled(() => page.getByText(/Blocked/).count()).toBe(
               0,
             );
-            expect(await page.getByText(RUN_ENDED_UNHEARD).count()).toBe(0);
-            expect(
-              await page.getByRole("button", { name: "Carry on" }).count(),
-            ).toBe(0);
-            // The command the phone never ran reads as not run, never as blocked.
-            expect(await page.getByText("Didn't run a command").count()).toBe(
-              1,
-            );
-            expect(await page.getByText(/Blocked/).count()).toBe(0);
             expect(
               await page.evaluate(
                 () => document.documentElement.scrollWidth > innerWidth,
@@ -702,11 +774,16 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
           scene = { ends: "carried", stored: [], endings: new Map() };
           const page = await sent(engine, theme, window);
           try {
-            await page.getByText(FINISHED_REPORT).waitFor({ timeout: 30_000 });
+            // The Bot's words on its turn's line while it runs, and among its steps inside it.
+            await page
+              .getByText(FINISHED_REPORT)
+              .first()
+              .waitFor({ timeout: 30_000 });
             await page
               .getByRole("button", { name: "Stop the Bot" })
               .waitFor({ state: "detached", timeout: 15_000 });
             // The file it saved, drawn from the server's result as a step this page took is.
+            await openTo(page, "Saved a file");
             await page.getByText("Saved a file").first().waitFor();
             // The build the server ran, with what it printed, in the same terminal block.
             const step = page
@@ -718,17 +795,21 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
               })
               .last();
             await step.locator(":scope > summary").click();
-            await page.getByText(PRINTED).first().waitFor({ timeout: 10_000 });
+            await page.getByText(PRINTED).first().waitFor();
             await shoot(
               page,
               `run-ended-unheard-carried-${engine}-${theme}-${window.width}`,
             );
-            expect(await page.getByTestId("transcript-stopped").count()).toBe(
-              0,
-            );
-            expect(await page.getByText(RUN_ENDED_UNHEARD).count()).toBe(0);
-            expect(
-              await page.getByRole("button", { name: "Carry on" }).count(),
+            await expectSettled(() =>
+              page.getByTestId("transcript-stopped").count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page.getByText(RUN_ENDED_UNHEARD).count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page
+                .getByRole("button", { name: "Continue", exact: true })
+                .count(),
             ).toBe(0);
             // Nothing ran here, and the Bot was not asked again.
             expect(scene.steps ?? 0).toBe(0);
@@ -743,7 +824,7 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
           }
         }, 120_000);
 
-        test(`that failed still says it stopped, with Carry on, in ${engine}, ${theme}, ${window.width}px`, async () => {
+        test(`that failed still says it stopped, with Continue, in ${engine}, ${theme}, ${window.width}px`, async () => {
           scene = { ends: "fails", stored: [], endings: new Map() };
           const page = await sent(engine, theme, window);
           try {
@@ -753,11 +834,13 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
               page,
               `run-ended-unheard-failed-${engine}-${theme}-${window.width}`,
             );
-            expect(await stopped.getByRole("alert").textContent()).toBe(
-              RUN_ENDED_UNHEARD,
-            );
-            expect(
-              await stopped.getByRole("button", { name: "Carry on" }).count(),
+            await expectSettled(() =>
+              stopped.getByRole("alert").textContent(),
+            ).toBe(RUN_ENDED_UNHEARD);
+            await expectSettled(() =>
+              stopped
+                .getByRole("button", { name: "Continue", exact: true })
+                .count(),
             ).toBe(1);
             const drawn = await stopped.evaluate((row) => {
               const rect = row.getBoundingClientRect();

@@ -1,0 +1,10 @@
+data: {"id":"chatcmpl-EsKLxiNDZ63GSLgD6MM3Wqb0BFGOA","object":"chat.completion.chunk","created":1796616657,"model":"gpt-5.4-mini-2026-03-17","service_tier":"default","system_fingerprint":null,"choices":[{"index":0,"delta":{"role":"assistant","content":"","refusal":null},"finish_reason":null}],"usage":null,"obfuscation":"B17"}
+
+data: {"id":"chatcmpl-EsKLxiNDZ63GSLgD6MM3Wqb0BFGOA","object":"chat.completion.chunk","created":1796616657,"model":"gpt-5.4-mini-2026-03-17","service_tier":"default","system_fingerprint":null,"choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":null}],"usage":null,"obfuscation":"tHY"}
+
+data: {"id":"chatcmpl-EsKLxiNDZ63GSLgD6MM3Wqb0BFGOA","object":"chat.completion.chunk","created":1796616657,"model":"gpt-5.4-mini-2026-03-17","service_tier":"default","system_fingerprint":null,"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":null,"obfuscation":"AW0Ew0OL2KrATbw"}
+
+data: {"id":"chatcmpl-EsKLxiNDZ63GSLgD6MM3Wqb0BFGOA","object":"chat.completion.chunk","created":1796616657,"model":"gpt-5.4-mini-2026-03-17","service_tier":"default","system_fingerprint":null,"choices":[],"usage":{"prompt_tokens":6817,"completion_tokens":4,"total_tokens":6821,"prompt_tokens_details":{"cached_tokens":6656,"audio_tokens":0},"completion_tokens_details":{"reasoning_tokens":0,"audio_tokens":0,"accepted_prediction_tokens":0,"rejected_prediction_tokens":0}},"obfuscation":"TS4S58jYxe5lR1"}
+
+data: [DONE]
+

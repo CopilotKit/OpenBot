@@ -1,13 +1,13 @@
 """The person's memory reaches the model as conversation data, never with the system prompt's authority.
 
 OpenBot sends a Bot the person's memory as the AG-UI context entry "OpenBot personal memory" alone,
-its records quoted as untrusted data (`PersonalMemoryMiddleware` in server/src/memory/tools.ts).
+its records quoted as untrusted data (`PersonalMemoryMiddleware` in the server).
 Upstream (`build_state_context_addendum` in ag_ui_claude_sdk) appends every context entry to the
 system prompt, so remembered text read to the model with the authority of the Bot's own role.
 
 And the learned Skills catalog is the server's own instruction: the row `openbot:learned-skills`,
 with a context copy of the same text (`RemoteLearnedSkillsMiddleware` in
-server/src/learning/remote.ts). It is in the system prompt once, never also replayed as conversation.
+the server). It is in the system prompt once, never also replayed as conversation.
 
 These run the real Claude Code this harness ships, through the harness's own routes, against a
 local stand-in for the Messages API that records what the model is asked.

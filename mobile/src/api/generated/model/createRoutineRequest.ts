@@ -30,7 +30,7 @@ export interface CreateRoutineRequest {
    */
   title?: string;
   /**
-   * The schedule, as five cron fields: minute, hour, day of month, month, day of week. At most once an hour.
+   * The schedule, as five cron fields: minute, hour, day of month, month, day of week. At most every 15 minutes.
    * @minLength 1
    * @maxLength 200
    * @pattern \S

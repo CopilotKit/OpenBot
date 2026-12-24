@@ -1,0 +1,95 @@
+name: Release freeze
+
+# Main is never frozen: a release is published from its own release/X.Y branch, and main keeps taking
+# pull requests from the cut to Latest and after (docs/releasing.md). Nothing here can switch a
+# freeze on (scripts/release-never-main.test.ts).
+#
+# What it still does (scripts/release-freeze.ts):
+# - `sync`, from making a release Latest (scripts/release-make-latest.sh) and on the schedule: clears
+#   a marker branch release-freeze/<version> left from before release branches, once that version or
+#   a newer one is Latest, and runs each open pull request's `release freeze` check again where its
+#   answer changed. The release PR's check, and its Desktop upgrade, it runs again once when they
+#   failed waiting for the release's images and those are now published (scripts/release-images.ts).
+# - Run it by hand: `off` deletes any marker, `sweep` runs the checks again, `status` reads.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: off, sync, sweep or status
+        required: true
+        type: choice
+        # Quoted: GitHub checks a dispatch against these read as YAML 1.1, where a bare off is
+        # false (scripts/github-yaml.ts).
+        options: ["off", sync, sweep, status]
+  schedule:
+    - cron: "*/15 * * * *"
+
+permissions: {}
+
+# One run at a time, and never cancelled halfway.
+concurrency:
+  group: release-freeze
+  cancel-in-progress: false
+
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  freeze:
+    name: release freeze
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 10 # a few API calls, and one per check to run again
+    permissions:
+      # To delete a marker branch left from before release branches.
+      contents: write
+      # To run a pull request's check again.
+      actions: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
+        with: &freeze-checkout
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/release-freeze.ts
+            scripts/release-images.ts
+            scripts/fetch-retry.ts
+            scripts/gh.ts
+            scripts/gh.sh
+          sparse-checkout-cone-mode: false
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *freeze-checkout
+      - uses: $/.github/actions/setup-bun
+      - name: Clear a leftover marker, and run the checks again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ inputs.action }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = schedule ]; then
+            # Low priority: under 30% of the token's hour left, it makes no call and warns, so the
+            # checks people wait on keep the rest (scripts/gh.sh). The next schedule catches up.
+            GH_RESERVE_PERCENT=30 bun scripts/release-freeze.ts sync
+          else
+            bun scripts/release-freeze.ts "$ACTION"
+          fi

@@ -4,22 +4,25 @@
 import * as zod from "zod";
 
 /**
- * Return one page of the apps the organization has added for its Bots: the ones from OpenBot's catalogue, the ones added from the app directory, and servers added by their address. Each organization has its own apps, and an app added in one is not in another. Each app comes with the actions it offers and the Bots that may use each one. Any member of the organization may read them. Ordered by title, ignoring case, then by id. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the apps the organization has added for its Bots: the ones from OpenBot's catalogue, the ones added from the app directory, and servers added by their address. Each organization has its own apps, and an app added in one is not in another. Each app comes with the actions it offers and the Bots that may use each one. Any member of the organization may read them. A server added just for the person who added it (visibility private) is listed to that person alone, and to nobody else, admins included. Ordered by title, ignoring case, then by id. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the apps added here
  */
+export const listAppsPathOrganizationIdMin = 1;
 
 export const ListAppsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listAppsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
 export const listAppsQueryLimitDefault = 50;
+export const listAppsQueryLimitMin = 1;
 export const listAppsQueryLimitMax = 100;
 
+export const listAppsQueryCursorMin = 1;
 export const listAppsQueryCursorMax = 4096;
 
 export const listAppsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
@@ -27,13 +30,13 @@ export const listAppsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 export const ListAppsQueryParams = zod.object({
   limit: zod
     .int()
-    .min(1)
+    .min(listAppsQueryLimitMin)
     .max(listAppsQueryLimitMax)
     .default(listAppsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listAppsQueryCursorMin)
     .max(listAppsQueryCursorMax)
     .regex(listAppsQueryCursorRegExp)
     .optional()
@@ -125,6 +128,18 @@ export const ListAppsResponse = zod.object({
             .describe(
               "The Microsoft Entra ID scope a server is reached with as the signed-in person, or null when it is reached with its own key.",
             ),
+          hostTokenEndpoint: zod
+            .string()
+            .nullable()
+            .describe(
+              "The token endpoint of the host app that signs people in, where a server is reached as the signed-in person: OpenBot swaps an assertion about the person for an access token there (hostToken on replaceApp). Null when the server isn't reached this way.",
+            ),
+          hostTokenScope: zod
+            .string()
+            .nullable()
+            .describe(
+              "The scope OpenBot asks hostTokenEndpoint for, or null when it asks for none or the server isn't reached through a host app.",
+            ),
           accountMode: zod
             .union([
               zod
@@ -175,6 +190,11 @@ export const ListAppsResponse = zod.object({
             .describe(
               "The email address of whoever added the app, where OpenBot knows it.",
             ),
+          visibility: zod
+            .string()
+            .describe(
+              "Who the app is for, as the server answers it: just the person who added it and their Bots (private), or everyone in the organization (public). Every app from the catalogue or the directory is public. The list can grow: a client reads a value it doesn't know as public.",
+            ),
           toolsRefreshedAt: zod.iso
             .datetime({ offset: true })
             .nullable()
@@ -218,6 +238,24 @@ export const ListAppsResponse = zod.object({
                   grantedTo: zod
                     .array(zod.string())
                     .describe("The ids of the Bots that may use the action."),
+                  permission: zod
+                    .string()
+                    .describe(
+                      "A tool permission as the server answers it. See ToolPermissionLevel. An app reads a value it doesn't know as needs_approval.",
+                    )
+                    .optional()
+                    .describe(
+                      "What the person reading set for this action, for every one of their Bots (setToolPermission): needs_approval when they set nothing. Missing from a server without tool permissions; an app then offers no choice.",
+                    ),
+                  organizationPermission: zod
+                    .string()
+                    .describe(
+                      "An organization's tool permission as the server answers it. See OrganizationToolPermissionLevel. An app reads a value it doesn't know as members_choose.",
+                    )
+                    .optional()
+                    .describe(
+                      "What an administrator set for this action for everybody (setOrganizationToolPermission): members_choose when they set nothing. Where it is anything else it applies whatever the person set, unless the person's own is stricter, and an app shows the person's choice as set by an administrator. Missing from a server without organization tool permissions.",
+                    ),
                 })
                 .describe("One action an app offers."),
             )
@@ -260,51 +298,65 @@ export const ListAppsResponse = zod.object({
 });
 
 /**
- * Add an app in one of two ways. With from=directory, add an entry of listAppDirectory: a catalogue entry, with the instance host or vault credential it needs, or an app from the wider directory. With from=address, add a server by its HTTPS address. The app is added for everyone in the organization. While the organization's apps are open (getAppsSetting), any member may add one, in the same press that connects it; where they're locked down only an administrator may, and anybody else is answered 403 PERMISSION_DENIED. Either way only an administrator gives a server a key that everyone's Bots use (token), or adds an app that needs what only an administrator can enter. OpenBot asks a server added by its address how it is reached first. It refuses an address the MCP allowlist doesn't approve, a server that needs a key nobody gave, and an address already added, naming that app in the problem's appId. A server that signs each person in answers with signIn true, and each person then connects their own account. Answers 201 with the app. Adding a directory entry that is already added updates that app with what the request names, and answers it the same way. An entry listAppDirectory offers as a sign-in in place of its key (keyVersion) is added as that sign-in; with connectsWith key it is added with its key instead, as its own app, and each person then connects it with their key. A repeated request with the same Idempotency-Key and body returns the first result.
+ * Add an app in one of two ways. With from=directory, add an entry of listAppDirectory: a catalogue entry, with the instance host or vault credential it needs, or an app from the wider directory. With from=address, add a server by its HTTPS address. An app from the directory is added for everyone in the organization. A server added by its address is added for whoever its visibility names: just the person adding it and their Bots (private), or everyone in the organization (public). Only an administrator may add one for everyone; anybody else asking for public is answered 403 PERMISSION_DENIED. Left out, visibility is public for an administrator and private for anybody else. While the organization's apps are open (getAppsSetting), any member may add one, in the same press that connects it; where they're locked down only an administrator may, and anybody else is answered 403 PERMISSION_DENIED. Either way only an administrator gives a server a key that everyone's Bots use (token), or adds an app that needs what only an administrator can enter. OpenBot asks a server added by its address how it is reached first. It refuses an address the MCP allowlist doesn't approve, a server that needs a key nobody gave, and an address already added for everyone or by the caller, naming that app in the problem's appId. Another person's private server at the same address is never named, and doesn't stop the add. A server that signs each person in answers with signIn true, and each person then connects their own account. Answers 201 with the app. Adding a directory entry that is already added updates that app with what the request names, and answers it the same way. An entry listAppDirectory offers as a sign-in in place of its key (keyVersion) is added as that sign-in; with connectsWith key it is added with its key instead, as its own app, and each person then connects it with their key. A repeated request with the same Idempotency-Key and body returns the first result.
  * @summary Add an app
  */
+export const createAppPathOrganizationIdMin = 1;
 
 export const CreateAppParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(createAppPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const createAppHeaderIdempotencyKeyMin = 1;
 export const createAppHeaderIdempotencyKeyMax = 128;
 
 export const CreateAppHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(createAppHeaderIdempotencyKeyMin)
     .max(createAppHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const createAppBodyOneDirectoryEntryIdMin = 1;
 export const createAppBodyOneDirectoryEntryIdMax = 200;
 
 export const createAppBodyOneDirectoryEntryIdRegExp = new RegExp(
   "^(catalogue|directory):\\S",
 );
+export const createAppBodyOneInstanceHostMin = 1;
 export const createAppBodyOneInstanceHostMax = 253;
 
 export const createAppBodyOneInstanceHostRegExp = new RegExp("\\S");
+export const createAppBodyOneCredentialIdMin = 1;
 export const createAppBodyOneCredentialIdMax = 200;
 
 export const createAppBodyOneCredentialIdRegExp = new RegExp("\\S");
+export const createAppBodyTwoTitleMin = 1;
 export const createAppBodyTwoTitleMax = 60;
 
 export const createAppBodyTwoTitleRegExp = new RegExp("\\S");
+export const createAppBodyTwoUrlMin = 1;
 export const createAppBodyTwoUrlMax = 2048;
 
 export const createAppBodyTwoUrlRegExp = new RegExp("\\S");
+export const createAppBodyTwoTokenMin = 1;
 export const createAppBodyTwoTokenMax = 4096;
 
 export const createAppBodyTwoTokenRegExp = new RegExp("\\S");
+export const createAppBodyTwoTokenHeaderMin = 1;
+export const createAppBodyTwoTokenHeaderMax = 100;
+
+export const createAppBodyTwoTokenHeaderRegExp = new RegExp(
+  "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
+);
 
 export const CreateAppBody = zod
   .union([
@@ -313,7 +365,7 @@ export const CreateAppBody = zod
         from: zod.enum(["directory"]),
         directoryEntryId: zod
           .string()
-          .min(1)
+          .min(createAppBodyOneDirectoryEntryIdMin)
           .max(createAppBodyOneDirectoryEntryIdMax)
           .regex(createAppBodyOneDirectoryEntryIdRegExp)
           .describe("The entry's id, as listAppDirectory answers it."),
@@ -325,7 +377,7 @@ export const CreateAppBody = zod
           ),
         instanceHost: zod
           .string()
-          .min(1)
+          .min(createAppBodyOneInstanceHostMin)
           .max(createAppBodyOneInstanceHostMax)
           .regex(createAppBodyOneInstanceHostRegExp)
           .optional()
@@ -334,7 +386,7 @@ export const CreateAppBody = zod
           ),
         credentialId: zod
           .string()
-          .min(1)
+          .min(createAppBodyOneCredentialIdMin)
           .max(createAppBodyOneCredentialIdMax)
           .regex(createAppBodyOneCredentialIdRegExp)
           .optional()
@@ -350,7 +402,7 @@ export const CreateAppBody = zod
         from: zod.enum(["address"]),
         title: zod
           .string()
-          .min(1)
+          .min(createAppBodyTwoTitleMin)
           .max(createAppBodyTwoTitleMax)
           .regex(createAppBodyTwoTitleRegExp)
           .describe(
@@ -358,7 +410,7 @@ export const CreateAppBody = zod
           ),
         url: zod
           .string()
-          .min(1)
+          .min(createAppBodyTwoUrlMin)
           .max(createAppBodyTwoUrlMax)
           .regex(createAppBodyTwoUrlRegExp)
           .describe(
@@ -366,12 +418,27 @@ export const CreateAppBody = zod
           ),
         token: zod
           .string()
-          .min(1)
+          .min(createAppBodyTwoTokenMin)
           .max(createAppBodyTwoTokenMax)
           .regex(createAppBodyTwoTokenRegExp)
           .optional()
           .describe(
             "The key the server is reached with, kept in the vault and never answered. Only an administrator may give one.",
+          ),
+        tokenHeader: zod
+          .string()
+          .min(createAppBodyTwoTokenHeaderMin)
+          .max(createAppBodyTwoTokenHeaderMax)
+          .regex(createAppBodyTwoTokenHeaderRegExp)
+          .optional()
+          .describe(
+            "The header the key is sent in, for a server that reads its key from a header of its own, such as x-api-key, rather than Authorization. The key is sent in it as given, with no Bearer in front. Only with token. A header HTTP itself uses (Host, Content-Length, Cookie, Connection, Transfer-Encoding and the like) is refused. Absent, the key is sent as Authorization: Bearer.",
+          ),
+        visibility: zod
+          .enum(["private", "public"])
+          .optional()
+          .describe(
+            "Who a server added by its address is for: just the person who added it and their Bots (private), or everyone in the organization (public). Only an administrator may make a server public. Left out when adding, public for an administrator and private for anybody else.",
           ),
       })
       .describe("A server added by its address."),
@@ -454,6 +521,18 @@ export const CreateAppResponse = zod
       .describe(
         "The Microsoft Entra ID scope a server is reached with as the signed-in person, or null when it is reached with its own key.",
       ),
+    hostTokenEndpoint: zod
+      .string()
+      .nullable()
+      .describe(
+        "The token endpoint of the host app that signs people in, where a server is reached as the signed-in person: OpenBot swaps an assertion about the person for an access token there (hostToken on replaceApp). Null when the server isn't reached this way.",
+      ),
+    hostTokenScope: zod
+      .string()
+      .nullable()
+      .describe(
+        "The scope OpenBot asks hostTokenEndpoint for, or null when it asks for none or the server isn't reached through a host app.",
+      ),
     accountMode: zod
       .union([
         zod
@@ -504,6 +583,11 @@ export const CreateAppResponse = zod
       .describe(
         "The email address of whoever added the app, where OpenBot knows it.",
       ),
+    visibility: zod
+      .string()
+      .describe(
+        "Who the app is for, as the server answers it: just the person who added it and their Bots (private), or everyone in the organization (public). Every app from the catalogue or the directory is public. The list can grow: a client reads a value it doesn't know as public.",
+      ),
     toolsRefreshedAt: zod.iso
       .datetime({ offset: true })
       .nullable()
@@ -547,6 +631,24 @@ export const CreateAppResponse = zod
             grantedTo: zod
               .array(zod.string())
               .describe("The ids of the Bots that may use the action."),
+            permission: zod
+              .string()
+              .describe(
+                "A tool permission as the server answers it. See ToolPermissionLevel. An app reads a value it doesn't know as needs_approval.",
+              )
+              .optional()
+              .describe(
+                "What the person reading set for this action, for every one of their Bots (setToolPermission): needs_approval when they set nothing. Missing from a server without tool permissions; an app then offers no choice.",
+              ),
+            organizationPermission: zod
+              .string()
+              .describe(
+                "An organization's tool permission as the server answers it. See OrganizationToolPermissionLevel. An app reads a value it doesn't know as members_choose.",
+              )
+              .optional()
+              .describe(
+                "What an administrator set for this action for everybody (setOrganizationToolPermission): members_choose when they set nothing. Where it is anything else it applies whatever the person set, unless the person's own is stricter, and an app shows the person's choice as set by an administrator. Missing from a server without organization tool permissions.",
+              ),
           })
           .describe("One action an app offers."),
       )
@@ -578,10 +680,12 @@ export const CreateAppResponse = zod
   );
 
 /**
- * Return one app added here, as listApps answers it. Anybody signed in may read it.
+ * Return one app added here, as listApps answers it, with every action it offers. To read an app's actions a page at a time, or search them, use listAppTools. Anybody signed in may read it.
  * @summary Read one app
  */
+export const getAppPathOrganizationIdMin = 1;
 
+export const getAppPathAppIdMin = 1;
 export const getAppPathAppIdMax = 200;
 
 export const getAppPathAppIdRegExp = new RegExp("\\S");
@@ -589,13 +693,13 @@ export const getAppPathAppIdRegExp = new RegExp("\\S");
 export const GetAppParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getAppPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(getAppPathAppIdMin)
     .max(getAppPathAppIdMax)
     .regex(getAppPathAppIdRegExp)
     .describe(
@@ -679,6 +783,18 @@ export const GetAppResponse = zod
       .describe(
         "The Microsoft Entra ID scope a server is reached with as the signed-in person, or null when it is reached with its own key.",
       ),
+    hostTokenEndpoint: zod
+      .string()
+      .nullable()
+      .describe(
+        "The token endpoint of the host app that signs people in, where a server is reached as the signed-in person: OpenBot swaps an assertion about the person for an access token there (hostToken on replaceApp). Null when the server isn't reached this way.",
+      ),
+    hostTokenScope: zod
+      .string()
+      .nullable()
+      .describe(
+        "The scope OpenBot asks hostTokenEndpoint for, or null when it asks for none or the server isn't reached through a host app.",
+      ),
     accountMode: zod
       .union([
         zod
@@ -729,6 +845,11 @@ export const GetAppResponse = zod
       .describe(
         "The email address of whoever added the app, where OpenBot knows it.",
       ),
+    visibility: zod
+      .string()
+      .describe(
+        "Who the app is for, as the server answers it: just the person who added it and their Bots (private), or everyone in the organization (public). Every app from the catalogue or the directory is public. The list can grow: a client reads a value it doesn't know as public.",
+      ),
     toolsRefreshedAt: zod.iso
       .datetime({ offset: true })
       .nullable()
@@ -772,6 +893,24 @@ export const GetAppResponse = zod
             grantedTo: zod
               .array(zod.string())
               .describe("The ids of the Bots that may use the action."),
+            permission: zod
+              .string()
+              .describe(
+                "A tool permission as the server answers it. See ToolPermissionLevel. An app reads a value it doesn't know as needs_approval.",
+              )
+              .optional()
+              .describe(
+                "What the person reading set for this action, for every one of their Bots (setToolPermission): needs_approval when they set nothing. Missing from a server without tool permissions; an app then offers no choice.",
+              ),
+            organizationPermission: zod
+              .string()
+              .describe(
+                "An organization's tool permission as the server answers it. See OrganizationToolPermissionLevel. An app reads a value it doesn't know as members_choose.",
+              )
+              .optional()
+              .describe(
+                "What an administrator set for this action for everybody (setOrganizationToolPermission): members_choose when they set nothing. Where it is anything else it applies whatever the person set, unless the person's own is stricter, and an app shows the person's choice as set by an administrator. Missing from a server without organization tool permissions.",
+              ),
           })
           .describe("One action an app offers."),
       )
@@ -803,10 +942,12 @@ export const GetAppResponse = zod
   );
 
 /**
- * Add a server by its address at an id an administrator chooses, or replace the server at that id. It is for pointing OpenBot at a server of the organization's own, such as one reached as the signed-in person through Microsoft Entra ID (entraScope). Unlike createApp, it doesn't ask the server how it is reached and doesn't check the MCP allowlist. The id is 2 to 40 lower-case letters, numbers and hyphens, and can't be a catalogue entry's, a screen's, or one kept for apps from the directory. credentialId names a vault credential (createCredential) the server is reached with. An absent entraScope keeps the one the server has, and null takes it away. Recorded on the audit trail. Answers the server, whether it was added or replaced. Only an administrator may.
+ * Add a server by its address at an id an administrator chooses, or replace the server at that id. It is for pointing OpenBot at a server of the organization's own, such as one reached as the signed-in person through Microsoft Entra ID (entraScope), or one reached as the signed-in person through the host app that signs them in (hostToken). Unlike createApp, it doesn't ask the server how it is reached and doesn't check the MCP allowlist. The id is 2 to 40 lower-case letters, numbers and hyphens, and can't be a catalogue entry's, a screen's, or one kept for apps from the directory. credentialId names a vault credential (createCredential) the server is reached with. An absent entraScope or hostToken keeps the one the server has, and null takes it away. On a server already at the id, an absent title or url keeps the one it has too, so a change sends only what changes (where the deployment says partialAppChanges); adding one needs both. Recorded on the audit trail. Answers the server, whether it was added or replaced. Only an administrator may.
  * @summary Add or replace a server at a chosen id
  */
+export const replaceAppPathOrganizationIdMin = 1;
 
+export const replaceAppPathAppIdMin = 1;
 export const replaceAppPathAppIdMax = 200;
 
 export const replaceAppPathAppIdRegExp = new RegExp("\\S");
@@ -814,13 +955,13 @@ export const replaceAppPathAppIdRegExp = new RegExp("\\S");
 export const ReplaceAppParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(replaceAppPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(replaceAppPathAppIdMin)
     .max(replaceAppPathAppIdMax)
     .regex(replaceAppPathAppIdRegExp)
     .describe(
@@ -828,65 +969,136 @@ export const ReplaceAppParams = zod.object({
     ),
 });
 
+export const replaceAppHeaderIdempotencyKeyMin = 1;
 export const replaceAppHeaderIdempotencyKeyMax = 128;
 
 export const ReplaceAppHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(replaceAppHeaderIdempotencyKeyMin)
     .max(replaceAppHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const replaceAppBodyTitleMin = 1;
 export const replaceAppBodyTitleMax = 200;
 
 export const replaceAppBodyTitleRegExp = new RegExp("\\S");
+export const replaceAppBodyUrlMin = 1;
 export const replaceAppBodyUrlMax = 2048;
 
 export const replaceAppBodyUrlRegExp = new RegExp("\\S");
+export const replaceAppBodyCredentialIdMin = 1;
 export const replaceAppBodyCredentialIdMax = 200;
 
 export const replaceAppBodyCredentialIdRegExp = new RegExp("\\S");
+export const replaceAppBodyEntraScopeMin = 1;
 export const replaceAppBodyEntraScopeMax = 256;
 
 export const replaceAppBodyEntraScopeRegExp = new RegExp("^\\S+$");
+export const replaceAppBodyHostTokenOneTokenEndpointMin = 1;
+export const replaceAppBodyHostTokenOneTokenEndpointMax = 2048;
 
-export const ReplaceAppBody = zod.object({
-  title: zod
-    .string()
-    .min(1)
-    .max(replaceAppBodyTitleMax)
-    .regex(replaceAppBodyTitleRegExp)
-    .describe("What people will call the server. Trimmed."),
-  url: zod
-    .string()
-    .min(1)
-    .max(replaceAppBodyUrlMax)
-    .regex(replaceAppBodyUrlRegExp)
-    .describe(
-      "The server's HTTPS address, with no key in it. Trimmed. An address on a private network, or over plain HTTP, is refused.",
-    ),
-  credentialId: zod
-    .string()
-    .min(1)
-    .max(replaceAppBodyCredentialIdMax)
-    .regex(replaceAppBodyCredentialIdRegExp)
-    .optional()
-    .describe(
-      "The vault credential (createCredential) the server is reached with.",
-    ),
-  entraScope: zod
-    .string()
-    .min(1)
-    .max(replaceAppBodyEntraScopeMax)
-    .regex(replaceAppBodyEntraScopeRegExp)
-    .nullish()
-    .describe(
-      "One Microsoft Entra ID scope, such as api://hr-api/.default, to reach the server with as the signed-in person. It needs Microsoft sign-in set up, and takes no credentialId. Null reaches the server with its credential again; absent keeps what the server has.",
-    ),
-});
+export const replaceAppBodyHostTokenOneTokenEndpointRegExp = new RegExp(
+  "^\\S+$",
+);
+export const replaceAppBodyHostTokenOneScopeMin = 1;
+export const replaceAppBodyHostTokenOneScopeMax = 1024;
+
+export const replaceAppBodyHostTokenOneScopeRegExp = new RegExp(
+  "^[!#-\\[\\]-~]+( [!#-\\[\\]-~]+)*$",
+);
+export const replaceAppBodyTokenHeaderMin = 1;
+export const replaceAppBodyTokenHeaderMax = 100;
+
+export const replaceAppBodyTokenHeaderRegExp = new RegExp(
+  "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
+);
+
+export const ReplaceAppBody = zod
+  .object({
+    title: zod
+      .string()
+      .min(replaceAppBodyTitleMin)
+      .max(replaceAppBodyTitleMax)
+      .regex(replaceAppBodyTitleRegExp)
+      .optional()
+      .describe(
+        "What people will call the server. Trimmed. Needed to add one; absent keeps the name a server at the id has.",
+      ),
+    url: zod
+      .string()
+      .min(replaceAppBodyUrlMin)
+      .max(replaceAppBodyUrlMax)
+      .regex(replaceAppBodyUrlRegExp)
+      .optional()
+      .describe(
+        "The server's HTTPS address, with no key in it. Trimmed. An address on a private network, or over plain HTTP, is refused. Needed to add one; absent keeps the address a server at the id has.",
+      ),
+    credentialId: zod
+      .string()
+      .min(replaceAppBodyCredentialIdMin)
+      .max(replaceAppBodyCredentialIdMax)
+      .regex(replaceAppBodyCredentialIdRegExp)
+      .optional()
+      .describe(
+        "The vault credential (createCredential) the server is reached with.",
+      ),
+    entraScope: zod
+      .string()
+      .min(replaceAppBodyEntraScopeMin)
+      .max(replaceAppBodyEntraScopeMax)
+      .regex(replaceAppBodyEntraScopeRegExp)
+      .nullish()
+      .describe(
+        "One Microsoft Entra ID scope, such as api://hr-api/.default, to reach the server with as the signed-in person. It needs Microsoft sign-in set up, and takes no credentialId. Null reaches the server with its credential again; absent keeps what the server has.",
+      ),
+    hostToken: zod
+      .union([
+        zod
+          .object({
+            tokenEndpoint: zod
+              .string()
+              .min(replaceAppBodyHostTokenOneTokenEndpointMin)
+              .max(replaceAppBodyHostTokenOneTokenEndpointMax)
+              .regex(replaceAppBodyHostTokenOneTokenEndpointRegExp)
+              .describe(
+                "The host app's token endpoint: on the same origin as the deployment's embedded sign-in issuer, or one the deployment lists in OPENBOT_EMBED_HOST_TOKEN_ENDPOINTS. HTTPS; plain HTTP only on 127.0.0.1 or [::1] (never localhost), where the deployment allows loopback servers. Kept and answered in its normalized spelling, which is also the assertion's audience. No user, password, fragment, backslash or space, spaces around it included: an endpoint with a space or newline before or after it is refused, not trimmed. Written in ASCII: an endpoint with any other character in it (a zero-width space, a soft hyphen, fullwidth letters, 。, an accented letter in the path) is refused, not rewritten; write an internationalized host in its xn-- form and percent-encode anything else. So is one whose host a URL parser would read as another host (percent-encoded, or a short IPv4 form like 127.1).",
+              ),
+            scope: zod
+              .string()
+              .min(replaceAppBodyHostTokenOneScopeMin)
+              .max(replaceAppBodyHostTokenOneScopeMax)
+              .regex(replaceAppBodyHostTokenOneScopeRegExp)
+              .nullish()
+              .describe(
+                "The scope to ask the token endpoint for, sent as scope: words of printable ASCII, with no quotes, backslashes or spaces in them, separated by single spaces (RFC 6749 §3.3). Null or absent asks for none.",
+              ),
+          })
+          .describe(
+            "Where OpenBot swaps an assertion about the signed-in person for an access token to the server, with the JWT bearer grant (RFC 7523).",
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "Reach the server as the signed-in person through the host app that signs them in (embedded sign-in). For each person, OpenBot signs a short assertion about them and swaps it at the host app's token endpoint for an access token, which it sends to the server as Authorization: Bearer. It needs embedded sign-in set up, and takes no credentialId, entraScope or tokenHeader, and no sign-in of the server's own. An organization that requires single sign-on refuses it, as it refuses entraScope. Null takes it away; absent keeps what the server has. Needs OPENBOT_EMBED_HOST_TOKEN_KEY set on the deployment. Where the deployment no longer has embedded sign-in or OPENBOT_EMBED_HOST_TOKEN_KEY, a server already marked can still be replaced by sending hostToken as null.",
+      ),
+    tokenHeader: zod
+      .string()
+      .min(replaceAppBodyTokenHeaderMin)
+      .max(replaceAppBodyTokenHeaderMax)
+      .regex(replaceAppBodyTokenHeaderRegExp)
+      .nullish()
+      .describe(
+        "The header the key is sent in, for a server that reads its key from a header of its own, such as x-api-key, rather than Authorization. The key is sent in it as given, with no Bearer in front. A header HTTP itself uses (Host, Content-Length, Cookie, Connection, Transfer-Encoding and the like) is refused. Null sends the key as Authorization: Bearer again; absent keeps what the server has.",
+      ),
+  })
+  .describe(
+    "Every field is optional on a server that is already at the id: an absent one keeps what the server has, so a change sends only what changes. Adding a server at a new id needs title and url. Where the deployment doesn't say partialAppChanges, the server needs title and url every time.",
+  );
 
 export const ReplaceAppResponse = zod
   .object({
@@ -964,6 +1176,18 @@ export const ReplaceAppResponse = zod
       .describe(
         "The Microsoft Entra ID scope a server is reached with as the signed-in person, or null when it is reached with its own key.",
       ),
+    hostTokenEndpoint: zod
+      .string()
+      .nullable()
+      .describe(
+        "The token endpoint of the host app that signs people in, where a server is reached as the signed-in person: OpenBot swaps an assertion about the person for an access token there (hostToken on replaceApp). Null when the server isn't reached this way.",
+      ),
+    hostTokenScope: zod
+      .string()
+      .nullable()
+      .describe(
+        "The scope OpenBot asks hostTokenEndpoint for, or null when it asks for none or the server isn't reached through a host app.",
+      ),
     accountMode: zod
       .union([
         zod
@@ -1014,6 +1238,11 @@ export const ReplaceAppResponse = zod
       .describe(
         "The email address of whoever added the app, where OpenBot knows it.",
       ),
+    visibility: zod
+      .string()
+      .describe(
+        "Who the app is for, as the server answers it: just the person who added it and their Bots (private), or everyone in the organization (public). Every app from the catalogue or the directory is public. The list can grow: a client reads a value it doesn't know as public.",
+      ),
     toolsRefreshedAt: zod.iso
       .datetime({ offset: true })
       .nullable()
@@ -1057,6 +1286,24 @@ export const ReplaceAppResponse = zod
             grantedTo: zod
               .array(zod.string())
               .describe("The ids of the Bots that may use the action."),
+            permission: zod
+              .string()
+              .describe(
+                "A tool permission as the server answers it. See ToolPermissionLevel. An app reads a value it doesn't know as needs_approval.",
+              )
+              .optional()
+              .describe(
+                "What the person reading set for this action, for every one of their Bots (setToolPermission): needs_approval when they set nothing. Missing from a server without tool permissions; an app then offers no choice.",
+              ),
+            organizationPermission: zod
+              .string()
+              .describe(
+                "An organization's tool permission as the server answers it. See OrganizationToolPermissionLevel. An app reads a value it doesn't know as members_choose.",
+              )
+              .optional()
+              .describe(
+                "What an administrator set for this action for everybody (setOrganizationToolPermission): members_choose when they set nothing. Where it is anything else it applies whatever the person set, unless the person's own is stricter, and an app shows the person's choice as set by an administrator. Missing from a server without organization tool permissions.",
+              ),
           })
           .describe("One action an app offers."),
       )
@@ -1088,10 +1335,12 @@ export const ReplaceAppResponse = zod
   );
 
 /**
- * Change who may give the app to a Bot: any Bot's owner, for their own Bot (any), only an administrator (admin), or null for the default (AppOwnerGrants). Recorded on the audit trail. When owners stop deciding, the approvals to use the app's shared account that their gifts made are withdrawn. What they gave stays, for an administrator to keep or take back. everyBot gives the app to every Bot in the organization, Bots made later included, or takes back what giving it to every Bot gave, with one row on the audit trail for the change. Only an administrator may.
- * @summary Change who may give an app to a Bot, or give it to every Bot
+ * visibility changes who a server added by its address is for. private makes it just the caller's: every other person's connection to it is ended, and it is taken from every Bot the caller doesn't own. The person who added it may, and an administrator may for a server added for everyone; while the organization's apps are locked down, only an administrator. public adds it for everyone in the organization, and only an administrator may. Changing who it's for never removes it. Refused for any other app. Recorded on the audit trail. Change who may give the app to a Bot: any Bot's owner, for their own Bot (any), only an administrator (admin), or null for the default (AppOwnerGrants). Recorded on the audit trail. When owners stop deciding, the approvals to use the app's shared account that their gifts made are withdrawn. What they gave stays, for an administrator to keep or take back. everyBot gives the app to every Bot in the organization, Bots made later included, or takes back what giving it to every Bot gave, with one row on the audit trail for the change. Only an administrator may change ownerGrants or everyBot.
+ * @summary Change who may give an app to a Bot, give it to every Bot, or change who it's for
  */
+export const updateAppPathOrganizationIdMin = 1;
 
+export const updateAppPathAppIdMin = 1;
 export const updateAppPathAppIdMax = 200;
 
 export const updateAppPathAppIdRegExp = new RegExp("\\S");
@@ -1099,13 +1348,13 @@ export const updateAppPathAppIdRegExp = new RegExp("\\S");
 export const UpdateAppParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(updateAppPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(updateAppPathAppIdMin)
     .max(updateAppPathAppIdMax)
     .regex(updateAppPathAppIdRegExp)
     .describe(
@@ -1113,12 +1362,13 @@ export const UpdateAppParams = zod.object({
     ),
 });
 
+export const updateAppHeaderIdempotencyKeyMin = 1;
 export const updateAppHeaderIdempotencyKeyMax = 128;
 
 export const UpdateAppHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(updateAppHeaderIdempotencyKeyMin)
     .max(updateAppHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -1145,6 +1395,12 @@ export const UpdateAppBody = zod
       .optional()
       .describe(
         "True gives the app to every Bot in the organization, and to every Bot made later. False takes back what giving it to every Bot gave. What a Bot was given any other way stays. Routines and OpenBot settings are every Bot's already: true changes nothing, and false is refused.",
+      ),
+    visibility: zod
+      .enum(["private", "public"])
+      .optional()
+      .describe(
+        "Who a server added by its address is for: just the person who added it and their Bots (private), or everyone in the organization (public). Only an administrator may make a server public. Left out when adding, public for an administrator and private for anybody else.",
       ),
   })
   .describe("The changes to make. At least one.");
@@ -1225,6 +1481,18 @@ export const UpdateAppResponse = zod
       .describe(
         "The Microsoft Entra ID scope a server is reached with as the signed-in person, or null when it is reached with its own key.",
       ),
+    hostTokenEndpoint: zod
+      .string()
+      .nullable()
+      .describe(
+        "The token endpoint of the host app that signs people in, where a server is reached as the signed-in person: OpenBot swaps an assertion about the person for an access token there (hostToken on replaceApp). Null when the server isn't reached this way.",
+      ),
+    hostTokenScope: zod
+      .string()
+      .nullable()
+      .describe(
+        "The scope OpenBot asks hostTokenEndpoint for, or null when it asks for none or the server isn't reached through a host app.",
+      ),
     accountMode: zod
       .union([
         zod
@@ -1275,6 +1543,11 @@ export const UpdateAppResponse = zod
       .describe(
         "The email address of whoever added the app, where OpenBot knows it.",
       ),
+    visibility: zod
+      .string()
+      .describe(
+        "Who the app is for, as the server answers it: just the person who added it and their Bots (private), or everyone in the organization (public). Every app from the catalogue or the directory is public. The list can grow: a client reads a value it doesn't know as public.",
+      ),
     toolsRefreshedAt: zod.iso
       .datetime({ offset: true })
       .nullable()
@@ -1318,6 +1591,24 @@ export const UpdateAppResponse = zod
             grantedTo: zod
               .array(zod.string())
               .describe("The ids of the Bots that may use the action."),
+            permission: zod
+              .string()
+              .describe(
+                "A tool permission as the server answers it. See ToolPermissionLevel. An app reads a value it doesn't know as needs_approval.",
+              )
+              .optional()
+              .describe(
+                "What the person reading set for this action, for every one of their Bots (setToolPermission): needs_approval when they set nothing. Missing from a server without tool permissions; an app then offers no choice.",
+              ),
+            organizationPermission: zod
+              .string()
+              .describe(
+                "An organization's tool permission as the server answers it. See OrganizationToolPermissionLevel. An app reads a value it doesn't know as members_choose.",
+              )
+              .optional()
+              .describe(
+                "What an administrator set for this action for everybody (setOrganizationToolPermission): members_choose when they set nothing. Where it is anything else it applies whatever the person set, unless the person's own is stricter, and an app shows the person's choice as set by an administrator. Missing from a server without organization tool permissions.",
+              ),
           })
           .describe("One action an app offers."),
       )
@@ -1349,10 +1640,12 @@ export const UpdateAppResponse = zod
   );
 
 /**
- * Remove an app for everybody in the organization. Every member's connection to it is ended, at the app's own service too, every Bot stops being able to use its actions, and a server's key is retired. Recorded on the audit trail. Removing can stop partway when the service behind the app doesn't answer. The app then stays, and removing it again is safe and finishes the job. Routines can't be removed. Only an administrator of the organization may.
+ * Remove an app for everybody in the organization. Every member's connection to it is ended, at the app's own service too, every Bot stops being able to use its actions, and a server's key is retired. Recorded on the audit trail. Removing can stop partway when the service behind the app doesn't answer. The app then stays, and removing it again is safe and finishes the job. Routines can't be removed. An administrator of the organization may. While the organization's apps are open, so may the member who added the app, as addedBy records them. Nobody else may. A private server is removed only for the one person it is for, and only they may remove it, whether or not apps are locked down: it is not found for anybody else.
  * @summary Remove an app
  */
+export const deleteAppPathOrganizationIdMin = 1;
 
+export const deleteAppPathAppIdMin = 1;
 export const deleteAppPathAppIdMax = 200;
 
 export const deleteAppPathAppIdRegExp = new RegExp("\\S");
@@ -1360,13 +1653,13 @@ export const deleteAppPathAppIdRegExp = new RegExp("\\S");
 export const DeleteAppParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(deleteAppPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(deleteAppPathAppIdMin)
     .max(deleteAppPathAppIdMax)
     .regex(deleteAppPathAppIdRegExp)
     .describe(
@@ -1374,12 +1667,13 @@ export const DeleteAppParams = zod.object({
     ),
 });
 
+export const deleteAppHeaderIdempotencyKeyMin = 1;
 export const deleteAppHeaderIdempotencyKeyMax = 128;
 
 export const DeleteAppHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(deleteAppHeaderIdempotencyKeyMin)
     .max(deleteAppHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -1389,10 +1683,152 @@ export const DeleteAppHeader = zod.object({
 export const DeleteAppResponse = zod.void();
 
 /**
+ * Return one page of the actions an app added here offers, each as getApp's tools hold it, with the Bots that may use it. An app can offer hundreds of actions, so this reads them a page at a time where getApp answers every one. Actions come by name, compared character by character, so capitals come before small letters. search narrows the list to actions whose name or description holds it, ignoring case. total says how many actions match across every page. Anybody signed in may read it. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the search that made it, so changing the search starts again without one.
+ * @summary List one app's actions
+ */
+export const listAppToolsPathOrganizationIdMin = 1;
+
+export const listAppToolsPathAppIdMin = 1;
+export const listAppToolsPathAppIdMax = 200;
+
+export const listAppToolsPathAppIdRegExp = new RegExp("\\S");
+
+export const ListAppToolsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(listAppToolsPathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  appId: zod
+    .string()
+    .min(listAppToolsPathAppIdMin)
+    .max(listAppToolsPathAppIdMax)
+    .regex(listAppToolsPathAppIdRegExp)
+    .describe(
+      "The app's id, as listApps answers it. Percent-encode it in the path.",
+    ),
+});
+
+export const listAppToolsQuerySearchMax = 200;
+
+export const listAppToolsQuerySearchRegExp = new RegExp("^[^\\x00]*$");
+export const listAppToolsQueryLimitDefault = 50;
+export const listAppToolsQueryLimitMin = 1;
+export const listAppToolsQueryLimitMax = 100;
+
+export const listAppToolsQueryCursorMin = 1;
+export const listAppToolsQueryCursorMax = 4096;
+
+export const listAppToolsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
+
+export const ListAppToolsQueryParams = zod.object({
+  search: zod
+    .string()
+    .max(listAppToolsQuerySearchMax)
+    .regex(listAppToolsQuerySearchRegExp)
+    .optional()
+    .describe(
+      "Part of an action's name or description, matched without regard to case. Leading and trailing spaces are ignored; empty lists every action.",
+    ),
+  limit: zod
+    .int()
+    .min(listAppToolsQueryLimitMin)
+    .max(listAppToolsQueryLimitMax)
+    .default(listAppToolsQueryLimitDefault)
+    .describe("Most items in one page."),
+  cursor: zod
+    .string()
+    .min(listAppToolsQueryCursorMin)
+    .max(listAppToolsQueryCursorMax)
+    .regex(listAppToolsQueryCursorRegExp)
+    .optional()
+    .describe(
+      "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
+    ),
+});
+
+export const listAppToolsResponseNextCursorMax = 4096;
+
+export const listAppToolsResponseNextCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+export const listAppToolsResponseTotalMin = 0;
+
+export const ListAppToolsResponse = zod.object({
+  tools: zod
+    .array(
+      zod
+        .object({
+          name: zod
+            .string()
+            .describe("The action's name, as the app lists it."),
+          ref: zod
+            .string()
+            .describe(
+              "The app's id and the action's name, joined by a slash. What a Bot is given.",
+            ),
+          description: zod
+            .string()
+            .describe("What the app says the action does."),
+          effect: zod
+            .enum(["read", "write"])
+            .describe(
+              "Whether the action only reads or may change something. Anything not known to be a read is a write.",
+            ),
+          destructive: zod
+            .boolean()
+            .describe(
+              "Whether the app warns that the action deletes or destroys something. False means the app made no such claim.",
+            ),
+          grantedTo: zod
+            .array(zod.string())
+            .describe("The ids of the Bots that may use the action."),
+          permission: zod
+            .string()
+            .describe(
+              "A tool permission as the server answers it. See ToolPermissionLevel. An app reads a value it doesn't know as needs_approval.",
+            )
+            .optional()
+            .describe(
+              "What the person reading set for this action, for every one of their Bots (setToolPermission): needs_approval when they set nothing. Missing from a server without tool permissions; an app then offers no choice.",
+            ),
+          organizationPermission: zod
+            .string()
+            .describe(
+              "An organization's tool permission as the server answers it. See OrganizationToolPermissionLevel. An app reads a value it doesn't know as members_choose.",
+            )
+            .optional()
+            .describe(
+              "What an administrator set for this action for everybody (setOrganizationToolPermission): members_choose when they set nothing. Where it is anything else it applies whatever the person set, unless the person's own is stricter, and an app shows the person's choice as set by an administrator. Missing from a server without organization tool permissions.",
+            ),
+        })
+        .describe("One action an app offers."),
+    )
+    .describe("By name, compared character by character."),
+  nextCursor: zod
+    .string()
+    .max(listAppToolsResponseNextCursorMax)
+    .regex(listAppToolsResponseNextCursorRegExp)
+    .nullable()
+    .describe(
+      "Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.",
+    ),
+  total: zod
+    .int()
+    .min(listAppToolsResponseTotalMin)
+    .describe(
+      "How many actions match this search across every page, so a screen can say how many there are while it reads only the first page.",
+    ),
+});
+
+/**
  * Ask the app what actions it offers now, replace the ones OpenBot has recorded, and answer the app. Where asking needs an account, it is asked with the administrator's own. An app that can't be asked still answers 200, with the reason in lastError and its actions as they were. Bots keep any action the app stopped offering, listed in withdrawn. Recorded on the audit trail when that changes. Only an administrator may.
  * @summary Ask an app what it offers now
  */
+export const refreshAppPathOrganizationIdMin = 1;
 
+export const refreshAppPathAppIdMin = 1;
 export const refreshAppPathAppIdMax = 200;
 
 export const refreshAppPathAppIdRegExp = new RegExp("\\S");
@@ -1400,13 +1836,13 @@ export const refreshAppPathAppIdRegExp = new RegExp("\\S");
 export const RefreshAppParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(refreshAppPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(refreshAppPathAppIdMin)
     .max(refreshAppPathAppIdMax)
     .regex(refreshAppPathAppIdRegExp)
     .describe(
@@ -1414,12 +1850,13 @@ export const RefreshAppParams = zod.object({
     ),
 });
 
+export const refreshAppHeaderIdempotencyKeyMin = 1;
 export const refreshAppHeaderIdempotencyKeyMax = 128;
 
 export const RefreshAppHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(refreshAppHeaderIdempotencyKeyMin)
     .max(refreshAppHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -1502,6 +1939,18 @@ export const RefreshAppResponse = zod
       .describe(
         "The Microsoft Entra ID scope a server is reached with as the signed-in person, or null when it is reached with its own key.",
       ),
+    hostTokenEndpoint: zod
+      .string()
+      .nullable()
+      .describe(
+        "The token endpoint of the host app that signs people in, where a server is reached as the signed-in person: OpenBot swaps an assertion about the person for an access token there (hostToken on replaceApp). Null when the server isn't reached this way.",
+      ),
+    hostTokenScope: zod
+      .string()
+      .nullable()
+      .describe(
+        "The scope OpenBot asks hostTokenEndpoint for, or null when it asks for none or the server isn't reached through a host app.",
+      ),
     accountMode: zod
       .union([
         zod
@@ -1552,6 +2001,11 @@ export const RefreshAppResponse = zod
       .describe(
         "The email address of whoever added the app, where OpenBot knows it.",
       ),
+    visibility: zod
+      .string()
+      .describe(
+        "Who the app is for, as the server answers it: just the person who added it and their Bots (private), or everyone in the organization (public). Every app from the catalogue or the directory is public. The list can grow: a client reads a value it doesn't know as public.",
+      ),
     toolsRefreshedAt: zod.iso
       .datetime({ offset: true })
       .nullable()
@@ -1595,6 +2049,24 @@ export const RefreshAppResponse = zod
             grantedTo: zod
               .array(zod.string())
               .describe("The ids of the Bots that may use the action."),
+            permission: zod
+              .string()
+              .describe(
+                "A tool permission as the server answers it. See ToolPermissionLevel. An app reads a value it doesn't know as needs_approval.",
+              )
+              .optional()
+              .describe(
+                "What the person reading set for this action, for every one of their Bots (setToolPermission): needs_approval when they set nothing. Missing from a server without tool permissions; an app then offers no choice.",
+              ),
+            organizationPermission: zod
+              .string()
+              .describe(
+                "An organization's tool permission as the server answers it. See OrganizationToolPermissionLevel. An app reads a value it doesn't know as members_choose.",
+              )
+              .optional()
+              .describe(
+                "What an administrator set for this action for everybody (setOrganizationToolPermission): members_choose when they set nothing. Where it is anything else it applies whatever the person set, unless the person's own is stricter, and an app shows the person's choice as set by an administrator. Missing from a server without organization tool permissions.",
+              ),
           })
           .describe("One action an app offers."),
       )
@@ -1629,7 +2101,9 @@ export const RefreshAppResponse = zod
  * Choose whose account an app from the directory acts in: each person's own (personal), or one account OpenBot holds for everybody in the organization (shared). Every account the switch leaves behind is ended at the app's service first. Nothing changes unless all of them ended, and the problem's problems then names each account that didn't. Switching to shared gives each Bot that uses the app an approval, the one in approvals or its default, and makes the app ask before every action that changes something. With validateOnly true nothing changes, and the answer says what the switch would end and approve. Choosing the mode an app is already in puts back anything that mode needs and is missing. Recorded on the audit trail. Only an administrator may.
  * @summary Choose whose account an app acts in
  */
+export const setAppAccountModePathOrganizationIdMin = 1;
 
+export const setAppAccountModePathAppIdMin = 1;
 export const setAppAccountModePathAppIdMax = 200;
 
 export const setAppAccountModePathAppIdRegExp = new RegExp("\\S");
@@ -1637,13 +2111,13 @@ export const setAppAccountModePathAppIdRegExp = new RegExp("\\S");
 export const SetAppAccountModeParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(setAppAccountModePathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(setAppAccountModePathAppIdMin)
     .max(setAppAccountModePathAppIdMax)
     .regex(setAppAccountModePathAppIdRegExp)
     .describe(
@@ -1651,18 +2125,20 @@ export const SetAppAccountModeParams = zod.object({
     ),
 });
 
+export const setAppAccountModeHeaderIdempotencyKeyMin = 1;
 export const setAppAccountModeHeaderIdempotencyKeyMax = 128;
 
 export const SetAppAccountModeHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(setAppAccountModeHeaderIdempotencyKeyMin)
     .max(setAppAccountModeHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const setAppAccountModeBodyApprovalsMembersItemValueMin = 1;
 export const setAppAccountModeBodyApprovalsMembersItemValueMax = 320;
 
 export const setAppAccountModeBodyApprovalsMembersItemValueRegExp = new RegExp(
@@ -1691,7 +2167,7 @@ export const SetAppAccountModeBody = zod.object({
                 kind: zod.enum(["user", "group", "team"]),
                 value: zod
                   .string()
-                  .min(1)
+                  .min(setAppAccountModeBodyApprovalsMembersItemValueMin)
                   .max(setAppAccountModeBodyApprovalsMembersItemValueMax)
                   .regex(setAppAccountModeBodyApprovalsMembersItemValueRegExp),
               }),
@@ -1714,6 +2190,7 @@ export const SetAppAccountModeBody = zod.object({
 
 export const setAppAccountModeResponseAccountsEndedCountMin = 0;
 
+export const setAppAccountModeResponseBotsItemApprovalMembersItemValueMin = 1;
 export const setAppAccountModeResponseBotsItemApprovalMembersItemValueMax = 320;
 
 export const setAppAccountModeResponseBotsItemApprovalMembersItemValueRegExp =
@@ -1753,7 +2230,9 @@ export const SetAppAccountModeResponse = zod.object({
                   kind: zod.enum(["user", "group", "team"]),
                   value: zod
                     .string()
-                    .min(1)
+                    .min(
+                      setAppAccountModeResponseBotsItemApprovalMembersItemValueMin,
+                    )
                     .max(
                       setAppAccountModeResponseBotsItemApprovalMembersItemValueMax,
                     )
@@ -1778,7 +2257,9 @@ export const SetAppAccountModeResponse = zod.object({
  * Set the OAuth client OpenBot signs people in to an app with, for a catalogue app whose vendor doesn't let OpenBot register one itself. Register redirectUri from getAppSetup with the vendor first. Setting a client again replaces the one before. The secret is kept in the vault and never answered. Recorded on the audit trail. Only an administrator may.
  * @summary Set the OAuth client people sign in to an app with
  */
+export const setAppOAuthClientPathOrganizationIdMin = 1;
 
+export const setAppOAuthClientPathAppIdMin = 1;
 export const setAppOAuthClientPathAppIdMax = 200;
 
 export const setAppOAuthClientPathAppIdRegExp = new RegExp("\\S");
@@ -1786,13 +2267,13 @@ export const setAppOAuthClientPathAppIdRegExp = new RegExp("\\S");
 export const SetAppOAuthClientParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(setAppOAuthClientPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(setAppOAuthClientPathAppIdMin)
     .max(setAppOAuthClientPathAppIdMax)
     .regex(setAppOAuthClientPathAppIdRegExp)
     .describe(
@@ -1800,21 +2281,24 @@ export const SetAppOAuthClientParams = zod.object({
     ),
 });
 
+export const setAppOAuthClientHeaderIdempotencyKeyMin = 1;
 export const setAppOAuthClientHeaderIdempotencyKeyMax = 128;
 
 export const SetAppOAuthClientHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(setAppOAuthClientHeaderIdempotencyKeyMin)
     .max(setAppOAuthClientHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const setAppOAuthClientBodyClientIdMin = 1;
 export const setAppOAuthClientBodyClientIdMax = 500;
 
 export const setAppOAuthClientBodyClientIdRegExp = new RegExp("\\S");
+export const setAppOAuthClientBodyClientSecretMin = 1;
 export const setAppOAuthClientBodyClientSecretMax = 4096;
 
 export const setAppOAuthClientBodyClientSecretRegExp = new RegExp("\\S");
@@ -1822,13 +2306,13 @@ export const setAppOAuthClientBodyClientSecretRegExp = new RegExp("\\S");
 export const SetAppOAuthClientBody = zod.object({
   clientId: zod
     .string()
-    .min(1)
+    .min(setAppOAuthClientBodyClientIdMin)
     .max(setAppOAuthClientBodyClientIdMax)
     .regex(setAppOAuthClientBodyClientIdRegExp)
     .describe("The client's id, as the vendor issued it. Trimmed."),
   clientSecret: zod
     .string()
-    .min(1)
+    .min(setAppOAuthClientBodyClientSecretMin)
     .max(setAppOAuthClientBodyClientSecretMax)
     .regex(setAppOAuthClientBodyClientSecretRegExp)
     .describe(
@@ -1842,11 +2326,12 @@ export const SetAppOAuthClientResponse = zod.void();
  * Return one page of what can be added with createApp: the apps in OpenBot's own catalogue (source catalogue) in the catalogue's own order, then apps from the wider directory (source directory), the ones a person signs in to before the ones that take a key, each by title, ignoring case, and then by id. So a screen can show the pages as they arrive, in the order it shows them. appId names the app an entry was added as, or is null. An app that connects with a key but signs in through its vendor is listed once, as the sign-in, with keyVersion naming the same app connected with its key. search narrows the list to entries whose name or description holds it, ignoring case. source narrows it to one kind. Anybody signed in may read it, the wider directory included. While the organization's apps are open (getAppsSetting), anybody may add what they find (createApp); where they're locked down an administrator adds it, and anybody else asks for it (createAppAccessRequest). Where no directory is set up, the list holds the catalogue only and source=directory is unavailable. In the personal edition the catalogue leaves out entries meant for a team, unless they're already added. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the search and source that made it, so changing either starts again without one.
  * @summary List the apps that can be added
  */
+export const listAppDirectoryPathOrganizationIdMin = 1;
 
 export const ListAppDirectoryParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listAppDirectoryPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
@@ -1855,9 +2340,12 @@ export const ListAppDirectoryParams = zod.object({
 export const listAppDirectoryQuerySearchMax = 200;
 
 export const listAppDirectoryQuerySearchRegExp = new RegExp("^[^\\x00]*$");
+export const listAppDirectoryQueryUnavailableDefault = false;
 export const listAppDirectoryQueryLimitDefault = 50;
+export const listAppDirectoryQueryLimitMin = 1;
 export const listAppDirectoryQueryLimitMax = 100;
 
+export const listAppDirectoryQueryCursorMin = 1;
 export const listAppDirectoryQueryCursorMax = 4096;
 
 export const listAppDirectoryQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
@@ -1875,15 +2363,21 @@ export const ListAppDirectoryQueryParams = zod.object({
     .enum(["catalogue", "directory"])
     .optional()
     .describe("Only the catalogue, or only the wider directory."),
+  unavailable: zod
+    .boolean()
+    .default(listAppDirectoryQueryUnavailableDefault)
+    .describe(
+      "Also list the directory's apps this OpenBot can't connect, after every other entry, each with cannotConnect saying why, so a screen can show them as not available here with no way to add them. Left out, they aren't listed, as before.",
+    ),
   limit: zod
     .int()
-    .min(1)
+    .min(listAppDirectoryQueryLimitMin)
     .max(listAppDirectoryQueryLimitMax)
     .default(listAppDirectoryQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listAppDirectoryQueryCursorMin)
     .max(listAppDirectoryQueryCursorMax)
     .regex(listAppDirectoryQueryCursorRegExp)
     .optional()
@@ -1955,6 +2449,12 @@ export const ListAppDirectoryResponse = zod.object({
                 .string()
                 .nullable()
                 .describe("The app it was added as, or null."),
+              cannotConnect: zod
+                .string()
+                .nullish()
+                .describe(
+                  "Why this OpenBot can't connect the app, in words to show the person, or null where it can. Set only when the list was asked for with unavailable=true. Such an app can't be added: show it as not available here, with this sentence and no button. Absent means null.",
+                ),
               logo: zod
                 .string()
                 .nullable()
@@ -2041,11 +2541,12 @@ export const ListAppDirectoryResponse = zod.object({
  * Return how apps are set up on this OpenBot: whether the app directory is available and the service it comes from, the address an administrator registers with an app's vendor, whether a connection approves one action at a time, and whether a Bot with no key of its own can still use an app's actions. Anybody signed in may read it. It holds no secret.
  * @summary Read how apps are set up here
  */
+export const getAppSetupPathOrganizationIdMin = 1;
 
 export const GetAppSetupParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getAppSetupPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
@@ -2091,11 +2592,12 @@ export const GetAppSetupResponse = zod
  * Return every app action name that was cut to fit a model's limit of 64 characters, with the whole name it stands for, so a client shows a step by the action's own name. Names only, and nothing about who may use them. Anybody signed in may read them.
  * @summary Read the action names that were shortened
  */
+export const getShortenedToolNamesPathOrganizationIdMin = 1;
 
 export const GetShortenedToolNamesParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getShortenedToolNamesPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),

@@ -1,320 +1,158 @@
 /**
- * Room in the conversation: what keeps a long run inside the model's window.
+ * What this engine does about the size of the conversation: nothing of its own. One home for each job.
  *
- * A Bot on a long task piles up tool results. Its instructions and tools stay at about ten thousand
- * tokens; nearly everything else a late step sends is old tool output, and nothing trimmed it, so a
- * run of a few hundred steps grew past the model's window and the provider refused it. The rule here
- * is the one Claude itself uses (Anthropic's context editing, `clear_tool_uses_20250919`):
+ * A long task piles up tool results until the conversation nears the model's window. Making room in it
+ * is three jobs, and each has one home, so no two layers ever cut the same request:
+ *  - COMPACTION is OpenBot's model gateway's: at the route's point it compacts the route's way (a
+ *    summary asked on the same prefix on the Claude routes, OpenAI's own compaction item on the GPT
+ *    routes), and after a provider refuses a request as too long it compacts and sends it again.
+ *  - CLEARING, the harder tries after a refusal, the turn's level and reading a cleared result back
+ *    (`recall_earlier_results`) are the host's: the room in front of every Bot (toolkit
+ *    context-room.ts), which clears what it sends each Bot, counts in the provider's own tokens, keeps
+ *    the thread's room in its database and answers the read-back itself.
+ *  - THIS ENGINE KEEPS NONE. Each step sends the conversation as it came. Where the provider still
+ *    refuses a request as too long, and a smaller answer budget can't help, the run ends with the
+ *    provider's own words (`tooBig`), exactly as a stock AG-UI Bot's does, and the host asks again,
+ *    cleared harder.
  *
- *  1. On Claude, Anthropic clears old tool results on its side. Every request carries the edit and
- *     its beta, and the whole history. A proxy in front of Claude that refuses the field is
- *     remembered for the life of the process and gets rule 2 instead.
- *  2. On every other provider the same rule runs here, before each model call: past 100,000 input
- *     tokens, every tool result but the last 10 becomes a short note naming its call, if that frees
- *     at least 20,000 tokens. `search_tools` results are never cleared, because they say which tools
- *     the Bot may call. Each call keeps a result, so no provider sees an orphan.
- *  3. If the provider still refuses as too long, the same call is retried, cleared harder, up to
- *     three times, and the stage that worked is where the rest of the run starts. A run is one step
- *     and its recalls, since every other call ends it for the caller to answer, so the stage is
- *     kept by thread (`startingStage` in run.ts) and the run that carries the turn on starts there.
- *     The person's next message starts the thread at stage 0 again.
+ * Why (harness round, 15 Dec 2026): the 897,000-token request of GE52 came from two layers both acting
+ * on one request, and on the recorded long run this engine cut a request the host had already made
+ * room in (its own stage-1 clearing after a refusal the host also retried). Claude Code keeps one loop
+ * that compacts near the window and never clears old results mid-run (856 compactions in 4,934 of its
+ * transcripts on this Mac, none of them a clearing); Codex, Cursor, Copilot and OpenCode each compact
+ * in one place.
  *
- * Only what is SENT is cut. The thread the run holds, and hands back, stays whole, and
- * `recall_earlier_results` reads a cleared result back from it.
- *
- * Summarising old turns on the provider's side (Anthropic's `compact_20260112`, OpenAI's compaction
- * item) is left out on purpose: its block would have to be carried in the stored thread, which does
- * not keep it, so every step would summarise again.
+ * What stays here is only what speaks a provider's wire:
+ *  - what the run's first model call came to, one reading of the conversation, handed back in the
+ *    CUSTOM `openbot.context_room` event the host counts the thread by (`inputTokensOf`, `firstCallReport`);
+ *  - Claude Code's one context edit, every earlier thought kept (`withKeptThinking`), and a proxy that
+ *    refuses context editing (`refusesContextEditing`, `stopContextEditing`);
+ *  - reading a provider's too-long refusal (`tooBig`): the answer's budget lowered where that is
+ *    what is over (run.ts), else the run ends with the provider's words.
  */
-import type { Tool } from "@ag-ui/core";
 import { ChatAnthropic } from "@langchain/anthropic";
-import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { ContextOverflowError } from "@langchain/core/errors";
+import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
+import { type Overflow, readOverflow } from "../../shared/context-overflow.ts";
 import {
-  AIMessage,
-  type BaseMessage,
-  HumanMessage,
-  ToolMessage,
-} from "@langchain/core/messages";
-import { RECALL_EARLIER_RESULTS } from "../../shared/recall-earlier-results.ts";
-import { SEARCH_TOOLS } from "../../shared/tool-search.ts";
+  CONTEXT_ROOM_EVENT,
+  type RoomReport,
+} from "../../shared/context-room.ts";
+import {
+  CONTEXT_WINDOW_PROP,
+  contextWindowOf,
+} from "../../shared/context-window.ts";
+import {
+  type RoutePolicy,
+  routeFor,
+  routePolicy,
+} from "../../shared/model-call-policy.ts";
+import {
+  keptThinking,
+  withKeptThinkingEdits,
+} from "../../shared/thinking-edit.ts";
 import { links, providerWords, statusOf } from "./errors.ts";
 
-/** Past this many input tokens, old tool results are cleared. */
-export const CLEAR_TRIGGER_TOKENS = 100_000;
-/**
- * The tool results that stay whole. Ten rather than Anthropic's default of three: a Bot is told to
- * batch about five reads at once, and a step must see the whole of its latest batch.
- */
-export const KEEP_RESULTS = 10;
-/** Clearing breaks the provider's prompt cache, so it is done only when it frees this much. */
-export const CLEAR_AT_LEAST_TOKENS = 20_000;
-/** Results never cleared: what `search_tools` found is the list of tools the Bot may call. */
-export const NEVER_CLEARED = [SEARCH_TOOLS];
-
-/**
- * Characters per token for the estimate. Measured on a real request a provider refused as too long:
- * tool output is dense with JSON, ids and numbers, which tokenise far tighter than prose.
- */
-export const CHARS_PER_TOKEN = 2.3;
-/** An image, counted as about what a provider charges for a screenshot. */
-export const IMAGE_TOKENS = 1_600;
-
-export const CONTEXT_EDITING_BETA = "context-management-2025-06-27";
-/** Anthropic's context editing, with the same numbers as the local rule. */
-export const CONTEXT_EDITING = {
-  edits: [
-    {
-      type: "clear_tool_uses_20250919" as const,
-      trigger: { type: "input_tokens" as const, value: CLEAR_TRIGGER_TOKENS },
-      keep: { type: "tool_uses" as const, value: KEEP_RESULTS },
-      clear_at_least: {
-        type: "input_tokens" as const,
-        value: CLEAR_AT_LEAST_TOKENS,
-      },
-      exclude_tools: NEVER_CLEARED,
-    },
-  ],
-};
-
-export const RECALL = RECALL_EARLIER_RESULTS;
-
-/** What a cleared result says in its place. */
-export function clearedNote(callId: string): string {
-  return `[This result was cleared to make room in the conversation. Call ${RECALL} with call_id "${callId}" to read it again.]`;
+/** The window the server says the run's model has, or undefined: `openbotContextWindow`. */
+export function runContextWindow(
+  props: Record<string, unknown>,
+): number | undefined {
+  return contextWindowOf(props[CONTEXT_WINDOW_PROP]);
 }
 
-export const CUT_NOTE =
-  "[The rest of this message was cut to make room in the conversation.]";
-/** How much of an earlier message a hard retry keeps. */
-export const CUT_AT = 2_000;
-
-type Stage = {
-  keep: number;
-  trigger: number;
-  atLeast: number;
-  /** Cut earlier messages, old reasoning and long earlier call arguments too. */
-  cut: boolean;
-};
+// ---- the run's report ----
 
 /**
- * Stage 0 is every call's rule. Stages 1 to 3 are the retries after a provider still refused the
- * request as too long, each harder than the last, as Claude Code retries.
+ * The CUSTOM event a run hands back what its first model call came to, in the provider's own count
+ * (shared/context-room.ts `RoomReport`): the host keeps it with the thread and counts the next request
+ * from it. Undefined where the provider counted nothing. A level is never reported: the turn's level is
+ * the host's, raised by its own harder tries.
  */
-export const STAGES: readonly Stage[] = [
-  {
-    keep: KEEP_RESULTS,
-    trigger: CLEAR_TRIGGER_TOKENS,
-    atLeast: CLEAR_AT_LEAST_TOKENS,
-    cut: false,
-  },
-  { keep: 3, trigger: 0, atLeast: 0, cut: false },
-  { keep: 1, trigger: 0, atLeast: 0, cut: true },
-  { keep: 0, trigger: 0, atLeast: 0, cut: true },
-];
-export const LAST_STAGE = STAGES.length - 1;
-
-type Part = Record<string, unknown>;
-
-function isImage(part: Part): boolean {
-  return (
-    part.type === "image_url" ||
-    part.type === "image" ||
-    part.type === "input_image"
-  );
-}
-
-function hasToolUse(content: unknown): boolean {
-  return (
-    Array.isArray(content) &&
-    content.some((part) => (part as Part)?.type === "tool_use")
-  );
-}
-
-/** A message's size, as characters plus images. */
-function sizeOf(message: BaseMessage): { chars: number; images: number } {
-  let chars = 0;
-  let images = 0;
-  const content = message.content as unknown;
-  if (typeof content === "string") chars += content.length;
-  else if (Array.isArray(content)) {
-    for (const part of content as Part[]) {
-      if (!part || typeof part !== "object") continue;
-      if (isImage(part)) images += 1;
-      else if (typeof part.text === "string") chars += part.text.length;
-      else chars += JSON.stringify(part).length;
+export function firstCallReport(firstCallTokens: number | undefined):
+  | {
+      type: "CUSTOM";
+      name: string;
+      value: RoomReport;
     }
-  }
-  const calls = (message as AIMessage).tool_calls;
-  // A call carried in the content as a tool_use block is counted there already.
-  if (calls?.length && !hasToolUse(content))
-    chars += JSON.stringify(calls).length;
-  return { chars, images };
+  | undefined {
+  if (!firstCallTokens) return undefined;
+  return {
+    type: "CUSTOM",
+    name: CONTEXT_ROOM_EVENT,
+    value: { firstCallTokens },
+  };
 }
 
-function tokensOf(chars: number, images = 0): number {
-  return chars / CHARS_PER_TOKEN + images * IMAGE_TOKENS;
+/** A count, where it is one. */
+function countOf(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? value
+    : undefined;
 }
 
-/** About how many input tokens these messages, plus `extraChars` of tools, come to. */
-export function estimateTokens(
-  messages: readonly BaseMessage[],
-  extraChars = 0,
-): number {
-  let chars = extraChars;
-  let images = 0;
-  for (const message of messages) {
-    const size = sizeOf(message);
-    chars += size.chars;
-    images += size.images;
-  }
-  return tokensOf(chars, images);
+/** One Anthropic usage's (or usage iteration's) input, cached included. */
+function anthropicInput(usage: Record<string, unknown>): number | undefined {
+  const parts = [
+    countOf(usage.input_tokens),
+    countOf(usage.cache_read_input_tokens),
+    countOf(usage.cache_creation_input_tokens),
+  ];
+  if (parts.every((part) => part === undefined)) return undefined;
+  const sum = parts.reduce<number>((total, part) => total + (part ?? 0), 0);
+  return sum > 0 ? sum : undefined;
 }
 
-/** Every call's tool name and arguments, by call id. */
-function callsById(
-  messages: readonly BaseMessage[],
-): Map<string, { name: string; args: unknown }> {
-  const calls = new Map<string, { name: string; args: unknown }>();
-  for (const message of messages) {
-    if (message.getType() !== "ai") continue;
-    for (const call of (message as AIMessage).tool_calls ?? []) {
-      if (call.id) calls.set(call.id, { name: call.name, args: call.args });
+function recordOf(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+/**
+ * HOW BIG THE CONVERSATION WAS, AS ONE READING OF IT BY THE MODEL: the count the host's room keeps a
+ * thread by, never what the call was billed.
+ *
+ * FOUND ON STAGING (candidate-20261213-123, Claude plan): a call on which Anthropic's tool search ran
+ * was sampled once per search, and its usage summed the samplings ("The top-level `input_tokens` ...
+ * reflect the sum of all non-compaction iterations", platform.claude.com/docs/en/build-with-claude/
+ * compaction-threshold, read 12 Dec 2026): calls of about 100,000 tokens were counted at 250,000 to
+ * 406,000, and the room in front of the Bot cleared on that count. Checked live: three searches said
+ * 6,708 on `message_start` and 14,025 summed. LangChain keeps only the summed count on a streamed
+ * answer (`usage_metadata`, from `message_delta`). Claude Code reads its context from its last
+ * response's usage, one sampling (every one of its recorded responses carries one `message`
+ * iteration). So, as the model gateway reads it (`contextTokens`, analytics/token-usage.ts):
+ * - Anthropic's last `message` entry of `usage.iterations`, where the answer lists them (never a
+ *   `compaction` entry);
+ * - else, where a tool ran on Anthropic's side (a search, a fetch, an MCP call), no count: a summed
+ *   count never stands, and the server counts the thread by its own estimate until the next call;
+ * - else the answer's input, cached included (one sampling). OpenAI's routes keep their count.
+ */
+export function inputTokensOf(message: {
+  usage_metadata?: { input_tokens?: number };
+  response_metadata?: unknown;
+  content?: unknown;
+}): number | undefined {
+  const usage = recordOf(recordOf(message.response_metadata)?.usage);
+  const iterations = usage?.iterations;
+  if (Array.isArray(iterations))
+    for (let at = iterations.length - 1; at >= 0; at -= 1) {
+      const entry = recordOf(iterations[at]);
+      if (entry?.type === "message") return anthropicInput(entry);
     }
-  }
-  return calls;
-}
-
-function resultText(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (Array.isArray(content))
-    return content
-      .map((part) =>
-        typeof (part as Part)?.text === "string"
-          ? String((part as Part).text)
-          : JSON.stringify(part),
-      )
-      .join("\n");
-  return JSON.stringify(content ?? "");
-}
-
-/**
- * The messages with every tool result but the last `keep` replaced by its note, once they pass
- * `trigger` tokens and only if that frees `atLeast`. The same array when nothing is cleared.
- */
-export function clearOldResults(
-  messages: readonly BaseMessage[],
-  stage: Pick<Stage, "keep" | "trigger" | "atLeast">,
-  extraChars = 0,
-): readonly BaseMessage[] {
-  if (stage.trigger > 0 && estimateTokens(messages, extraChars) < stage.trigger)
-    return messages;
-  const names = callsById(messages);
-  const results: number[] = [];
-  for (const [index, message] of messages.entries())
-    if (message.getType() === "tool") results.push(index);
-  const kept = new Set(stage.keep > 0 ? results.slice(-stage.keep) : []);
-  const replaced = new Map<number, ToolMessage>();
-  let freed = 0;
-  for (const index of results) {
-    if (kept.has(index)) continue;
-    const result = messages[index] as ToolMessage;
-    const name = result.name ?? names.get(result.tool_call_id)?.name ?? "";
-    if (NEVER_CLEARED.includes(name)) continue;
-    const note = clearedNote(result.tool_call_id);
-    const size = sizeOf(result);
-    const saved = tokensOf(size.chars, size.images) - tokensOf(note.length);
-    // A result already as short as its note (or already cleared) gains nothing.
-    if (saved <= 0) continue;
-    freed += saved;
-    replaced.set(
-      index,
-      new ToolMessage({
-        ...(result.id ? { id: result.id } : {}),
-        content: note,
-        tool_call_id: result.tool_call_id,
-        ...(result.name ? { name: result.name } : {}),
-        ...(result.status ? { status: result.status } : {}),
-      }),
-    );
-  }
-  if (replaced.size === 0 || freed < stage.atLeast) return messages;
-  return messages.map((message, index) => replaced.get(index) ?? message);
-}
-
-function cutText(text: string): string {
-  return text.length > CUT_AT
-    ? `${text.slice(0, CUT_AT)}\n\n${CUT_NOTE}`
-    : text;
-}
-
-const REASONING = new Set(["thinking", "redacted_thinking", "reasoning"]);
-
-function cutContent(content: unknown, dropReasoning: boolean): unknown {
-  if (typeof content === "string") return cutText(content);
-  if (!Array.isArray(content)) return content;
-  return (content as Part[])
-    .filter((part) => !(dropReasoning && REASONING.has(String(part?.type))))
-    .map((part) =>
-      part?.type === "text" && typeof part.text === "string"
-        ? { ...part, text: cutText(part.text) }
-        : part?.type === "tool_use" &&
-            JSON.stringify(part.input ?? {}).length > CUT_AT
-          ? { ...part, input: {} }
-          : part,
-    );
-}
-
-/**
- * The hard retry's cuts, to everything before the person's latest message: each message's text to
- * its first 2,000 characters, old reasoning dropped, and call arguments over 2,000 characters
- * emptied. The system prompt, the latest message and everything after it are kept as they are.
- */
-export function cutEarlier(
-  messages: readonly BaseMessage[],
-): readonly BaseMessage[] {
-  let latest = -1;
-  for (const [index, message] of messages.entries())
-    if (message.getType() === "human") latest = index;
-  return messages.map((message, index) => {
-    if (index >= latest) return message;
-    const type = message.getType();
-    if (type === "human")
-      return new HumanMessage({
-        ...(message.id ? { id: message.id } : {}),
-        content: cutContent(message.content, false) as never,
-      });
-    if (type !== "ai") return message;
-    const ai = message as AIMessage;
-    return new AIMessage({
-      ...(ai.id ? { id: ai.id } : {}),
-      content: cutContent(ai.content, true) as never,
-      tool_calls: (ai.tool_calls ?? []).map((call) =>
-        JSON.stringify(call.args ?? {}).length > CUT_AT
-          ? { ...call, args: {} }
-          : call,
-      ),
-      additional_kwargs: ai.additional_kwargs,
-      response_metadata: ai.response_metadata,
+  const ranServerTool =
+    Array.isArray(message.content) &&
+    message.content.some((block) => {
+      const type = recordOf(block)?.type;
+      return type === "server_tool_use" || type === "mcp_tool_use";
     });
-  });
+  if (ranServerTool) return undefined;
+  const tokens = message.usage_metadata?.input_tokens;
+  return typeof tokens === "number" && Number.isFinite(tokens) && tokens > 0
+    ? tokens
+    : undefined;
 }
 
-/**
- * What one model call is sent at this stage. With Anthropic clearing on its side, the first try is
- * the whole thread; every retry is cleared here as well.
- */
-export function roomFor(
-  messages: readonly BaseMessage[],
-  options: { stage: number; clearsOnServer: boolean; extraChars?: number },
-): BaseMessage[] {
-  if (options.stage === 0 && options.clearsOnServer) return [...messages];
-  const stage: Stage = STAGES[Math.min(options.stage, LAST_STAGE)];
-  const cleared = clearOldResults(messages, stage, options.extraChars ?? 0);
-  return [...(stage.cut ? cutEarlier(cleared) : cleared)];
-}
-
-// ---- Anthropic's context editing ----
+// ---- Anthropic's context editing: Claude Code's one edit, every thought kept ----
 
 /** The addresses that refused context editing, kept for the life of the process. */
 const editingRefused = new Set<string>();
@@ -323,16 +161,61 @@ function addressOf(model: ChatAnthropic): string {
   return model.apiUrl?.trim() || "https://api.anthropic.com";
 }
 
-/** A Claude model with Anthropic's context editing on, unless its address has refused it. */
-export function withContextEditing(model: ChatAnthropic): ChatAnthropic {
+/**
+ * The table's row for a Claude model this engine calls: the route its address takes, where that row
+ * speaks Anthropic's Messages API; else Anthropic's own, whose wire this engine speaks at any address
+ * (OpenBot's gateway, a Claude plan, a proxy in front of Claude).
+ */
+export function anthropicRoute(
+  model: ChatAnthropic,
+  signIn?: string,
+): RoutePolicy {
+  const found = routeFor({
+    ...(signIn ? { signIn } : {}),
+    provider: "anthropic",
+    baseUrl: model.apiUrl,
+    model: model.model,
+  });
+  return found.wire === "anthropic.messages"
+    ? found
+    : routePolicy("anthropic-api");
+}
+
+/** The betas every Claude route's context editing goes under, for a proxy that refuses it. */
+const EDITING_BETAS = new Set(
+  (["anthropic-api", "claude-plan", "bedrock-claude"] as const)
+    .map((id) => routePolicy(id).context.native_clearing?.beta)
+    .filter((beta): beta is string => !!beta),
+);
+
+function withBeta(betas: readonly string[] | undefined, beta: string) {
+  return betas?.includes(beta) ? [...betas] : [...(betas ?? []), beta];
+}
+
+/**
+ * A Claude model that sends Claude Code's one context edit on every request, `clear_thinking_20251015`
+ * keep "all", identical step to step, so every earlier thought is kept whatever the model's own
+ * default (shared/thinking-edit.ts), unless its address has refused context editing. Only where the
+ * route's row offers Anthropic's context editing and the model thinks. Never a clearing of tool
+ * results: Claude Code sends none, and the host is where results are cleared.
+ */
+export function withKeptThinking(
+  model: ChatAnthropic,
+  route: RoutePolicy = anthropicRoute(model),
+): ChatAnthropic {
   if (editingRefused.has(addressOf(model))) return model;
-  model.contextManagement = CONTEXT_EDITING;
-  model.betas = [...(model.betas ?? []), CONTEXT_EDITING_BETA];
+  const kept = keptThinking(route, model.thinking, model.model);
+  if (!kept) return model;
+  model.contextManagement = withKeptThinkingEdits(
+    model.contextManagement,
+    kept.edits,
+  ) as never;
+  model.betas = withBeta(model.betas, kept.beta);
   return model;
 }
 
-/** Whether this model's provider clears old tool results itself. */
-export function clearsOnServer(model: BaseChatModel): boolean {
+/** Whether this model sends Anthropic any context edit, so a refusal of it can name one. */
+export function sendsContextEditing(model: BaseChatModel): boolean {
   return model instanceof ChatAnthropic && !!model.contextManagement;
 }
 
@@ -341,9 +224,7 @@ export function stopContextEditing(model: BaseChatModel): void {
   if (!(model instanceof ChatAnthropic)) return;
   editingRefused.add(addressOf(model));
   model.contextManagement = undefined;
-  model.betas = (model.betas ?? []).filter(
-    (beta) => beta !== CONTEXT_EDITING_BETA,
-  );
+  model.betas = (model.betas ?? []).filter((beta) => !EDITING_BETAS.has(beta));
 }
 
 function wordsOf(link: Record<string, unknown>): string {
@@ -362,118 +243,37 @@ export function refusesContextEditing(error: unknown): boolean {
   });
 }
 
-/**
- * Every provider's way of saying the request is longer than the model takes: Anthropic's "prompt
- * is too long", OpenAI's `context_length_exceeded` and "maximum context length", Gemini's "input
- * token count ... exceeds", and a 413 or "request too large" from any provider or proxy.
- */
-const TOO_LONG =
-  /prompt is too long|context_length_exceeded|maximum context length|context window|input token count.*exceeds|exceeds the maximum number of tokens|too many (?:input )?tokens|request[_ ]too[_ ]large|request entity too large|input is too long/i;
+// ---- a provider's too-long refusal ----
 
-/** The provider's words when it refused the request as too long, or undefined. */
-export function tooLong(error: unknown): string | undefined {
+/**
+ * The provider's words when it refused the request as too big for the model, the status it said them
+ * with, and what they say is over (shared/context-overflow.ts: every provider's wording, Groq's
+ * per-minute caps, llama.cpp's, vLLM's and LM Studio's windows among them), or undefined.
+ */
+export function tooBig(
+  error: unknown,
+): { words: string; status?: number; overflow: Overflow } | undefined {
   const chain = links(error);
-  const matched = chain.some(
-    (link) =>
-      ContextOverflowError.isInstance(link) ||
-      statusOf(link) === 413 ||
-      TOO_LONG.test(wordsOf(link)) ||
-      TOO_LONG.test(JSON.stringify(link.error ?? "")),
-  );
-  if (!matched) return undefined;
-  // The words of the provider's own answer, which LangChain keeps as the cause of its wrapper.
-  const answered = chain.find((link) => statusOf(link) !== undefined);
-  return providerWords(answered ?? chain[0] ?? {});
-}
-
-// ---- recall_earlier_results ----
-
-/** The most a recall returns, so reading a result back cannot fill the window again. */
-export const RECALL_LIMIT = 20_000;
-const RECALL_MATCHES = 3;
-
-export const RECALL_TOOL: Tool = {
-  name: RECALL,
-  description:
-    "Read again a tool result that was cleared from this conversation to make room. Give the call_id a cleared result names to get that result whole, or a few words to find the most recent earlier results whose call or answer contains them all.",
-  parameters: {
-    type: "object",
-    properties: {
-      call_id: {
-        type: "string",
-        description: "The call_id a cleared result names.",
-      },
-      words: {
-        type: "string",
-        description:
-          "A few words the earlier call or its result contains, to find it by.",
-      },
-    },
-  },
-};
-
-/**
- * The run's tools, with recall added for a Bot that has any. A caller that offers its own recall
- * keeps it, and answers it (`answersRecall` in run.ts).
- */
-export function withRecall(tools: readonly Tool[]): Tool[] {
-  if (tools.length === 0 || tools.some((tool) => tool.name === RECALL))
-    return [...tools];
-  return [...tools, RECALL_TOOL];
-}
-
-/**
- * A recall, answered from the whole thread the run holds: one result by its call id, or the three
- * most recent whose tool name, arguments or output hold every word.
- */
-export function recall(
-  messages: readonly BaseMessage[],
-  args: Record<string, unknown>,
-): string {
-  const calls = callsById(messages);
-  const results = messages
-    .filter((message) => message.getType() === "tool")
-    .map((message) => {
-      const result = message as ToolMessage;
-      const call = calls.get(result.tool_call_id);
-      return {
-        id: result.tool_call_id,
-        name: call?.name ?? result.name ?? "a tool",
-        args: call?.args,
-        text: resultText(result.content),
-      };
-    })
-    // A recall's own answer is a copy, not an earlier result.
-    .filter((result) => result.name !== RECALL);
-  const heading = (result: (typeof results)[number]) =>
-    `Result of ${result.name} (call_id "${result.id}"):\n${result.text}`;
-
-  const callId = typeof args.call_id === "string" ? args.call_id.trim() : "";
-  const words =
-    typeof args.words === "string"
-      ? args.words.toLowerCase().split(/\s+/).filter(Boolean)
-      : [];
-  let found: typeof results;
-  if (callId) {
-    found = results.filter((result) => result.id === callId);
-    if (found.length === 0)
-      return `No earlier result in this conversation has call_id "${callId}".`;
-  } else if (words.length) {
-    found = results
-      .filter((result) => {
-        const haystack =
-          `${result.name}\n${JSON.stringify(result.args ?? {})}\n${result.text}`.toLowerCase();
-        return words.every((word) => haystack.includes(word));
-      })
-      .reverse()
-      .slice(0, RECALL_MATCHES);
-    if (found.length === 0)
-      return `No earlier result in this conversation contains all of: ${words.join(" ")}.`;
-  } else {
-    return "Give the call_id a cleared result names, or a few words to look for.";
+  for (const link of chain) {
+    const status = statusOf(link);
+    const said = `${wordsOf(link)} ${JSON.stringify(link.error ?? "")}`;
+    const overflow =
+      readOverflow(said, status) ??
+      (ContextOverflowError.isInstance(link)
+        ? ({ part: "input" } as Overflow)
+        : undefined);
+    if (!overflow) continue;
+    // The words of the provider's own answer, which LangChain keeps as the cause of its wrapper.
+    const answered = chain.find((each) => statusOf(each) !== undefined);
+    const words = providerWords(answered ?? chain[0] ?? {});
+    const answeredStatus = answered ? statusOf(answered) : undefined;
+    // The numbers, read again from the provider's own words where the first link had none.
+    const read = overflow.limit === undefined ? readOverflow(words) : undefined;
+    return {
+      words,
+      ...(answeredStatus !== undefined ? { status: answeredStatus } : {}),
+      overflow: read && read.limit !== undefined ? read : overflow,
+    };
   }
-  const text = found.map(heading).join("\n\n");
-  return text.length > RECALL_LIMIT
-    ? `${text.slice(0, RECALL_LIMIT)}\n\n[Cut here: what was recalled ran past ${RECALL_LIMIT.toLocaleString("en-US")} characters.]`
-    : text;
+  return undefined;
 }

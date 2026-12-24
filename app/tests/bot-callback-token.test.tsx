@@ -1,7 +1,13 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { CallbackTokenPanel } from "@/components/agents/callback-token-panel";
 import {
   botOperationPath,
@@ -98,10 +104,35 @@ test("a Bot with no key is told it can use OpenBot's tools, and what a key is fo
   ).toBeTruthy();
 });
 
-test("revoking a key is the API's revoke, with a key of its own", async () => {
+/*
+ * Revoke key used to fire on the one press, cutting the agent off with nothing asked. Now it asks
+ * first, as Stripe's Expire key and Slack's Revoke do: Cancel sends nothing, and the dialog's own
+ * Revoke key is the API's revoke.
+ */
+test("revoking a key asks first: Cancel keeps it, and the dialog's Revoke key is the API's revoke", async () => {
   const writes = serving();
   const view = draw(true);
   fireEvent.click(view.getByRole("button", { name: "Revoke key" }));
+  const asked = await view.findByRole("dialog");
+  // Focus starts on the safe choice, so Enter alone can't revoke.
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      within(asked).getByRole("button", { name: "Cancel" }),
+    ),
+  );
+  expect(writes).toEqual([]);
+
+  fireEvent.click(within(asked).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  expect(writes).toEqual([]);
+  expect(view.getByRole("button", { name: "Revoke key" })).toBeTruthy();
+
+  fireEvent.click(view.getByRole("button", { name: "Revoke key" }));
+  fireEvent.click(
+    within(await view.findByRole("dialog")).getByRole("button", {
+      name: "Revoke key",
+    }),
+  );
   await waitFor(() => expect(writes).toHaveLength(1));
   expect(writes).toEqual([
     {
@@ -111,8 +142,23 @@ test("revoking a key is the API's revoke, with a key of its own", async () => {
       body: undefined,
     },
   ]);
-  await waitFor(() =>
-    expect(view.getByRole("button", { name: "Revoke key" })).toBeTruthy(),
-  );
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  expect(view.getByRole("button", { name: "Revoke key" })).toBeTruthy();
   expect(view.queryByRole("alert")).toBeNull();
+});
+
+test("a refused revoke is said inside the dialog that asked, and the dialog stays", async () => {
+  global.fetch = (async () =>
+    Response.json(
+      { error: "Only the Bot's owner can revoke its key." },
+      { status: 403 },
+    )) as unknown as typeof fetch;
+  const view = draw(true);
+  fireEvent.click(view.getByRole("button", { name: "Revoke key" }));
+  const asked = await view.findByRole("dialog");
+  fireEvent.click(within(asked).getByRole("button", { name: "Revoke key" }));
+  expect(await within(asked).findByRole("alert")).toBeTruthy();
+  expect(view.getByRole("dialog")).toBe(asked);
+  // Said once, in the dialog, not again on the page behind it.
+  expect(view.getAllByRole("alert", { hidden: true })).toHaveLength(1);
 });

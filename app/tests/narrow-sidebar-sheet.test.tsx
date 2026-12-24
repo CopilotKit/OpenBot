@@ -13,10 +13,12 @@ import {
   createRootRoute,
   createRouter,
   RouterProvider,
+  useRouterState,
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
+import { PluginsNavigation } from "@/components/plugins/plugins-navigation";
 import { TeamFeaturesDialog } from "@/components/edition/team-features-dialog";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { NewOrganizationDialog } from "@/components/organizations/new-organization-dialog";
@@ -29,13 +31,18 @@ import { deploymentKeys } from "@/lib/deployment/queries";
 import { organizationKeys } from "@/lib/organizations/queries";
 import { SectionProvider } from "@/lib/sections";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
+import {
+  chooseInSubmenu,
+  ORGANIZATION_ROW,
+  openAccountSubmenu,
+} from "./account-menu";
 import { settleReactWork } from "./settle-react-work";
 
 /*
  * In a narrow window (under 768px) the sidebar is a sheet over the page. Picking a conversation in
  * it opened that conversation behind the sheet, and the sheet stayed open until the person clicked
  * outside it, so it looked as if nothing had happened. Every way out of the sheet to a page closes
- * it; typing in its search box and opening its menus does not.
+ * it; typing in its search field or opening its menus keeps it open.
  */
 
 class OfflineWebSocket extends EventTarget {
@@ -100,6 +107,15 @@ function conversation(id: string, summary: string): ChannelSummary {
     pinned: false,
     lastReadAt: "2026-11-08T14:00:00Z",
   };
+}
+
+function PluginsTestPage() {
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  });
+  if (pathname === "/skills") return <PluginsNavigation active="skills" />;
+  if (pathname === "/connections") return <PluginsNavigation active="apps" />;
+  return null;
 }
 
 function renderNarrowApp(
@@ -188,6 +204,7 @@ function renderNarrowApp(
         <SectionProvider>
           <SidebarProvider>
             <AppSidebar />
+            <PluginsTestPage />
             {/* The page's own Show sidebar button, which is how a narrow window opens the sheet. */}
             <SidebarToggle />
             <TeamFeaturesDialog />
@@ -235,8 +252,7 @@ test.each([
     /AI Model and Agent Framework/,
     "/channel/models",
   ],
-  ["Apps (Connections)", "link", /^Apps/, "/connections"],
-  // A link drawn as a button: it still goes somewhere.
+  ["Plugins", "link", /^Plugins$/, "/skills"],
   ["New conversation", "button", /^New conversation$/, "/channel/new"],
 ] as const)(
   "picking %s in the narrow sheet closes it and opens the page",
@@ -249,29 +265,76 @@ test.each([
   },
 );
 
-test("picking Bots in the narrow sheet shows the Bots panel there and leaves the sheet open", async () => {
+/*
+ * Bots opens the Bots page, as every page the sheet opens does, and the sheet closes on it. Opened
+ * again, the sheet is on the Bots panel, so the quick list is still a press away.
+ */
+test("Plugins opens Skills and stays current when switching to Apps", async () => {
   const app = renderNarrowApp();
   const sheet = await app.openSheet();
-  await app.user.click(within(sheet).getByRole("button", { name: /^Bots/ }));
+  await app.user.click(
+    await within(sheet).findByRole("link", { name: "Plugins" }),
+  );
+  await app.sheetCloses();
+  expect(app.router.state.location.pathname).toBe("/skills");
+  const tabs = app.view.getByRole("navigation", { name: "Plugins" });
   expect(
-    await within(sheet).findByRole("heading", { level: 2, name: "Bots" }),
-  ).toBeTruthy();
-  expect(app.view.getByRole("dialog", { name: "Sidebar" })).toBeTruthy();
-  expect(app.router.state.location.pathname).toBe("/channel/models");
+    within(tabs)
+      .getByRole("tab", { name: "Skills" })
+      .getAttribute("aria-selected"),
+  ).toBe("true");
+  await app.user.click(within(tabs).getByRole("tab", { name: "Connectors" }));
+  expect(app.router.state.location.pathname).toBe("/connections");
+  expect(
+    within(tabs)
+      .getByRole("tab", { name: "Connectors" })
+      .getAttribute("aria-selected"),
+  ).toBe("true");
+  const again = await app.openSheet();
+  expect(
+    within(again)
+      .getByRole("link", { name: "Plugins" })
+      .getAttribute("aria-current"),
+  ).toBe("page");
+  expect(within(again).queryByRole("link", { name: "Skills" })).toBeNull();
+  expect(within(again).queryByRole("link", { name: "Connectors" })).toBeNull();
 });
 
-test("Settings in the account menu closes the sheet and opens Settings", async () => {
+test("picking Bots in the narrow sheet closes it on the Bots page, and the sheet opens again on the Bots panel", async () => {
   const app = renderNarrowApp();
   const sheet = await app.openSheet();
-  await app.user.click(
-    within(sheet).getByRole("button", { name: /Dana Fresh/ }),
-  );
-  // The menu opens over the sheet; opening it leaves the sheet where it is.
-  const menu = await app.view.findByRole("menu");
+  await app.user.click(within(sheet).getByRole("link", { name: /^Bots/ }));
+  await app.sheetCloses();
+  expect(app.router.state.location.pathname).toBe("/bots");
+  const again = await app.openSheet();
+  expect(
+    await within(again).findByRole("heading", { level: 2, name: "Bots" }),
+  ).toBeTruthy();
+});
+
+test("picking Chats in the narrow sheet shows the Conversations panel there and leaves the sheet open", async () => {
+  const app = renderNarrowApp();
+  const sheet = await app.openSheet();
+  await app.user.click(within(sheet).getByRole("link", { name: /^Bots/ }));
+  await app.sheetCloses();
+  const again = await app.openSheet();
+  await app.user.click(within(again).getByRole("button", { name: "Chats" }));
+  expect(
+    await within(again).findByRole("heading", {
+      level: 2,
+      name: "Conversations",
+    }),
+  ).toBeTruthy();
   expect(app.view.getByRole("dialog", { name: "Sidebar" })).toBeTruthy();
-  await app.user.click(
-    within(menu).getByRole("menuitem", { name: "Settings" }),
-  );
+  expect(app.router.state.location.pathname).toBe("/bots");
+});
+
+test("the Settings rail link closes the narrow drawer and opens Settings", async () => {
+  const app = renderNarrowApp();
+  const sheet = await app.openSheet();
+  const settings = within(sheet).getByRole("link", { name: "Settings" });
+  expect(settings.textContent?.trim()).toBe("");
+  await app.user.click(settings);
   await app.sheetCloses();
   expect(app.router.state.location.pathname).toBe("/settings");
 });
@@ -301,13 +364,20 @@ test("New organization in the account menu closes the sheet and opens its dialog
   expect(account.textContent).toContain("Acme");
   await app.user.click(account);
   const menu = await app.view.findByRole("menu");
+  const switcher = await openAccountSubmenu(
+    app.view,
+    app.user,
+    menu,
+    ORGANIZATION_ROW,
+  );
   expect(
-    within(menu)
+    within(switcher)
       .getAllByRole("menuitemradio")
       .map((choice) => choice.textContent),
   ).toEqual(["Acme", "Acme Research"]);
-  await app.user.click(
-    within(menu).getByRole("menuitem", { name: "New organization" }),
+  await chooseInSubmenu(
+    app.user,
+    within(switcher).getByRole("menuitem", { name: "New organization" }),
   );
   await app.sheetCloses();
   const dialog = await app.view.findByRole("dialog", {
@@ -321,12 +391,12 @@ test("searching the sheet keeps it open", async () => {
   const app = renderNarrowApp();
   const sheet = await app.openSheet();
   await app.user.type(
-    within(sheet).getByRole("textbox", { name: "Search conversations" }),
+    within(sheet).getByRole("searchbox", { name: "Search conversations" }),
     "hacker",
   );
   expect(app.view.getByRole("dialog", { name: "Sidebar" })).toBeTruthy();
   expect(
-    within(sheet).getByRole("textbox", { name: "Search conversations" }),
+    within(sheet).getByRole("searchbox", { name: "Search conversations" }),
   ).toHaveProperty("value", "hacker");
   expect(app.router.state.location.pathname).toBe("/channel/models");
 });

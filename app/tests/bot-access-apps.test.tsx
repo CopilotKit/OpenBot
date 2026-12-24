@@ -156,7 +156,7 @@ function draw(bot: AgentProfile = BOT) {
 }
 
 const row = async (view: ReturnType<typeof draw>, key: string) => {
-  await view.findByText("Apps it can use");
+  await view.findByText("Connectors it can use");
   const found = await view.findByText((_, element) =>
     Boolean(element?.getAttribute("data-app") === key),
   );
@@ -223,7 +223,7 @@ test("apps locked down: an app only an admin can fix offers Request access, and 
   const slack = await row(view, "composio-slack");
   expect(
     slack.getByText(
-      "Your organisation's Slack account isn't connected yet. Only an admin can connect it.",
+      "Your organization's Slack account isn't connected yet. Only an admin can connect it.",
     ),
   ).toBeTruthy();
   expect(
@@ -296,7 +296,7 @@ test("a Bot with no apps: open, nobody is told to ask an admin; locked down, the
   const mineOpen = draw({ ...BOT, mine: true });
   expect(
     await mineOpen.findByText(
-      "Give it one under Your apps. Until then this Bot can only talk with you.",
+      "Give it one under Your connectors. Until then this Bot can only talk with you.",
     ),
   ).toBeTruthy();
   cleanup();
@@ -343,7 +343,7 @@ test("an app's sentence is never cut short, so who can fix it stays on screen at
   });
   const gmail = await row(draw(), "composio-gmail");
   const sentence = gmail.getByText(
-    "Gmail isn't set up yet. An admin has to turn it on.",
+    "Connecting Gmail isn't available on this OpenBot yet.",
   );
   expect(sentence.className).toContain("line-clamp-none");
   expect(sentence.className).not.toContain("line-clamp-2");
@@ -394,7 +394,7 @@ test("when the states cannot be read, the apps are still listed and the failure 
   });
   const view = draw();
   expect((await view.findByRole("alert")).textContent).toContain(
-    "Couldn't check whether each app is ready for you. Try again in a moment.",
+    "Couldn't check whether these connectors are ready for you. Try again in a moment.",
   );
   expect(await view.findByText("Google Drive")).toBeTruthy();
 });

@@ -7,11 +7,18 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useSearch } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { ComputerBlocked } from "@/components/computer/computer-blocked";
-import { PageEmpty, PageShell } from "@/components/layout/page-shell";
+import {
+  type BackButton,
+  PageBackLink,
+  PageEmpty,
+  PageShell,
+  usePageBack,
+} from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { openBrowserMutationOptions } from "@/lib/browser/mutations";
 import { browserStateQueryOptions } from "@/lib/browser/queries";
 import { settledRefusal } from "@/lib/computers/refusal";
+import { useFeatureGate } from "@/lib/feature-gates/use-feature-gate";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { recorderKeys } from "@/lib/recorder/queries";
 import { queryClient } from "@/query-client";
@@ -27,6 +34,11 @@ import { recordingOnItsWay, YourRecordings } from "./your-recordings";
 const TITLE = TEACH_A_BOT;
 const DESCRIPTION =
   "Show your Bots how to do a task. Press Record, name the task, and do it once in the browser.";
+/**
+ * Teach a Bot is opened from Skills, so its Back goes there, on every shape of the page. It had none, and the left
+ * rail was the only way out of a page reached from inside another section.
+ */
+const BACK: BackButton = { label: "Skills", linkProps: { to: "/skills" } };
 
 /**
  * The way from what was taught to what it became: the skills a Bot learned from recordings are on Skills,
@@ -45,14 +57,21 @@ function LearnedLink() {
 
 /**
  * What Teach a Bot is for, above the browser it is done in: the page's title and the whole of how, in one sentence.
- * The page's own title, as every page has one; the browser below it is the tool, not the page.
+ * The page's own title, as every page has one; the browser below it is the tool, not the page. Its Back is the one
+ * `PageShell` draws (`PageBackLink`), above the title, since the browser's layout is not a `PageShell`.
  */
 function TeachHeading() {
+  const back = usePageBack(BACK);
   return (
-    <header className="flex flex-col gap-1">
-      <h1 className="font-semibold text-2xl tracking-tight">{TITLE}</h1>
-      <p className="text-pretty text-muted-foreground text-sm">{DESCRIPTION}</p>
-    </header>
+    <div className="flex flex-col items-start gap-2">
+      {back ? <PageBackLink back={back} /> : null}
+      <header className="flex flex-col gap-1">
+        <h1 className="font-semibold text-2xl tracking-tight">{TITLE}</h1>
+        <p className="text-pretty text-muted-foreground text-sm">
+          {DESCRIPTION}
+        </p>
+      </header>
+    </div>
   );
 }
 
@@ -64,6 +83,11 @@ function TeachHeading() {
  */
 export function BrowserPage() {
   const state = useQuery(browserStateQueryOptions({ poll: true }));
+  // Why there is no browser, by the one rule for a missing feature (shared/feature-gates.ts).
+  const computers = useFeatureGate("computers", {
+    ...(state.data ? { before: state.data.available } : {}),
+    subject: "A browser for you",
+  });
   // A recording that stops, here or in the browser, is a new row or a final state in the list beneath.
   const phase = state.data?.recorder?.phase;
   const before = useRef(phase);
@@ -89,7 +113,7 @@ export function BrowserPage() {
   // screen, where tearing it down would open it all over again.
   if (state.data === undefined) {
     return (
-      <PageShell title={TITLE}>
+      <PageShell backButton={BACK} title={TITLE}>
         <p className="mt-6 text-destructive text-sm" role="alert">
           {loadFailure(
             state.error,
@@ -101,12 +125,30 @@ export function BrowserPage() {
     );
   }
   if (!state.data.available) {
-    // Why, where the server can say: its Bots share one computer, say, which is no place for a browser of the person's.
+    /*
+     * Why, where the server can say: its Bots share one computer, say, which is no place for a browser of the person's.
+     * Otherwise it isn't set up where OpenBot runs, which no admin's switch turns on: said so, with Setup for whoever
+     * runs this OpenBot. It said "Ask an admin" on OpenBot Cloud, where no admin can.
+     */
+    const notice = computers.pending ? null : computers.notice;
     return (
-      <PageShell title={TITLE}>
-        <PageEmpty>
+      <PageShell backButton={BACK} title={TITLE}>
+        <PageEmpty
+          action={
+            !state.data.note && notice?.action ? (
+              <Button
+                render={<Link to={notice.action.to} />}
+                size="sm"
+                variant="outline"
+              >
+                {notice.action.label}
+              </Button>
+            ) : undefined
+          }
+        >
           {state.data.note ??
-            "OpenBot isn't set up to run a browser for you. Ask an admin."}
+            notice?.text ??
+            "A browser for you isn't available on this OpenBot yet."}
         </PageEmpty>
         <YourRecordings action={<LearnedLink />} />
       </PageShell>
@@ -169,7 +211,7 @@ function OpenedBrowser({ state }: { state: BrowserApiState }) {
       );
     // The Recorder's link to the list opens no browser on arrival: the list, and Open browser to open one.
     return (
-      <PageShell title={TITLE} description={DESCRIPTION}>
+      <PageShell backButton={BACK} title={TITLE} description={DESCRIPTION}>
         {recordingsOnly && !said ? (
           <div className="mt-6">
             <Button onClick={() => open.mutate()} size="sm" variant="outline">
@@ -235,7 +277,7 @@ function OpenedBrowser({ state }: { state: BrowserApiState }) {
  */
 function NativeBrowser({ state }: { state: BrowserApiState }) {
   return (
-    <PageShell title={TITLE}>
+    <PageShell backButton={BACK} title={TITLE}>
       <TeachSteps state={state} />
       <YourRecordings
         action={<LearnedLink />}

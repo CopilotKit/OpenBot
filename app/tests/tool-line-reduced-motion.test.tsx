@@ -1,9 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ProgressRow } from "../src/components/channels/progress-row";
 import { ToolLine } from "../src/components/channels/tool-line";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { test } from "./renderer-crash";
 
 /**
  * A running step's words shimmer: a soft band of light sweeps across them, left to right at an even
@@ -92,7 +94,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   engine: string,
@@ -138,8 +140,9 @@ for (const engine of engines)
           (probe) => getComputedStyle(probe).color,
         );
         const lines = await painted(page);
+        // A running line also says "In progress" to a screen reader, which sees no shimmer.
         expect(lines.map((line) => line.text)).toEqual([
-          "Asked youWhich city should I search?",
+          "Asked youWhich city should I search?In progress",
           "Asking Ana…",
         ]);
         for (const line of lines) {

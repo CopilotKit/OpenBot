@@ -1,0 +1,22 @@
+[
+  {
+    "title": "",
+    "message": "The job has exceeded the maximum execution time of 25m0s",
+    "annotation_level": "failure"
+  },
+  {
+    "title": "",
+    "message": "The operation was canceled.",
+    "annotation_level": "failure"
+  },
+  {
+    "title": "Date bomb (+7 days)",
+    "message": "an offer due in five days is still open (due-in-five-days.fixture.ts)",
+    "annotation_level": "failure"
+  },
+  {
+    "title": "error: expect(received).toBeLessThan(expected)",
+    "message": "Expected: < 1797395697689\nReceived: 1797568497718\n\n      at <anonymous> (/home/runner/work/_temp/date-bomb-proof/due-in-five-days.fixture.ts:11:22)",
+    "annotation_level": "failure"
+  }
+]

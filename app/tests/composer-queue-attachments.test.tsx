@@ -92,7 +92,8 @@ let consumeAttachmentsCallCount: number;
  * this file used to do in `afterAll` — call `mock.module` a second time with a spread snapshot —
  * is that it installed a PERMANENT mock rather than restoring anything, and every test file bun
  * walked into the same process afterwards imported that snapshot instead of the package. A
- * namespace spy is restorable, and `afterAll` genuinely puts the real function back.
+ * namespace spy is restorable, and each test's is put back after it
+ * (tests/support/each-test-starts-clean.ts).
  *
  * THE TWO WRAPPERS ARE MEMOISED, and that is not tidiness. The SDK builds both of these as
  * `useCallback(…, [])` — they are stable for the life of the hook, deliberately — and composer.tsx
@@ -102,10 +103,8 @@ let consumeAttachmentsCallCount: number;
  * is a harness that changes the behaviour it is measuring. Keyed on the SDK's own functions, so
  * they stay stable exactly as long as the real ones do.
  */
-const useAttachmentsSpy = spyOn(ReactCoreV2, "useAttachments");
-
-beforeAll(() => {
-  useAttachmentsSpy.mockImplementation(
+beforeEach(() => {
+  spyOn(ReactCoreV2, "useAttachments").mockImplementation(
     (config: Parameters<typeof realUseAttachments>[0]) => {
       const hook = realUseAttachments(config);
       const removeAttachment = useCallback(
@@ -123,10 +122,6 @@ beforeAll(() => {
       return { ...hook, removeAttachment, consumeAttachments };
     },
   );
-});
-
-afterAll(() => {
-  useAttachmentsSpy.mockRestore();
 });
 
 const originalFetch = global.fetch;

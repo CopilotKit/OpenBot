@@ -1,3 +1,6 @@
+import { useMutation } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import type { HeldAnswer } from "@/components/approvals/waiting";
 import {
   IconAlertTriangle,
   IconCircleCheck,
@@ -6,21 +9,23 @@ import {
   IconHandStop,
   IconPlayerStop,
   IconProgress,
-} from "@tabler/icons-react";
-import { useMutation } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import type { HeldAnswer } from "@/components/approvals/waiting";
+} from "@/components/icons";
 import { BoardRow } from "@/components/needs-you/board-row";
+import {
+  STOPPED_BY_OPENBOT_ICON,
+  STOPPED_BY_YOU_ICON,
+} from "@/components/tasks/stop-icons";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import {
   Item,
+  ItemActions,
   ItemContent,
   ItemDescription,
-  ItemFooter,
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { failureSaid } from "@/lib/load-failure";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { relativeTime } from "@/lib/relative-time";
 import type { ListedTask } from "@/lib/tasks/groups";
@@ -34,17 +39,18 @@ import {
   canTryAgain,
   couldNotFinish,
   failureSentence,
+  stoppedByOpenBot,
   stoppedByYou,
   TASK_DONE_LABEL,
   TASK_FAILED_LABEL,
   TASK_STOPPED,
   TASK_STOPPED_LABEL,
+  TASK_STOPPED_SHORT,
   type TaskStatus,
-  taskStatusLabel,
+  taskStateLabel,
 } from "@/lib/tasks/queries";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
-import { failureSaid } from "@/lib/load-failure";
 
 /** Each status's icon. A status a newer server sends that this app doesn't know has a plain circle. */
 const ICONS: Partial<Record<TaskStatus, typeof IconProgress>> = {
@@ -79,22 +85,43 @@ function stopped({ task, status }: ListedTask): boolean {
  * icon and a quiet dot, never the warning triangle and the red one.
  */
 function look(listed: ListedTask): {
-  state: TaskStatus | "stopped";
+  state: TaskStatus | "stopped" | typeof STOPPED_SHORT;
   Icon: typeof IconProgress;
   dot: string | undefined;
 } {
-  return stopped(listed)
-    ? { state: "stopped", Icon: IconPlayerStop, dot: "bg-muted-foreground" }
-    : {
-        state: listed.status,
-        Icon: ICONS[listed.status] ?? IconCircleDashed,
-        dot: DOT[listed.status],
-      };
+  if (stopped(listed))
+    return {
+      state: "stopped",
+      Icon: STOPPED_BY_YOU_ICON,
+      dot: "bg-muted-foreground",
+    };
+  /*
+   * OpenBot stopped its turn before its Bot finished. Not the person's stop, and not a failure: the
+   * card's icon for it, with the dot of what waits on the person, since a reply carries it on.
+   */
+  if (stoppedByOpenBot(listed))
+    return {
+      state: STOPPED_SHORT,
+      Icon: STOPPED_BY_OPENBOT_ICON,
+      dot: "bg-warning",
+    };
+  return {
+    state: listed.status,
+    Icon: ICONS[listed.status] ?? IconCircleDashed,
+    dot: DOT[listed.status],
+  };
 }
 
 /**
- * The task's status in a word or two. One the person stopped reads Stopped, as its card does, and
- * one listed as finished (`settled`) reads Done, as its card does and as the heading over it says.
+ * Where a row stands when OpenBot stopped its task's turn (`data-task-state`), told apart from
+ * "stopped", which is the person's own stop.
+ */
+const STOPPED_SHORT = "stopped_short";
+
+/**
+ * The task's status in a word or two. One the person stopped reads Stopped, as its card does, one
+ * OpenBot stopped says why, and one listed as finished (`settled`) reads Done, as its card does and
+ * as the heading over it says.
  */
 function statusLabel(listed: ListedTask, settled = false): string | null {
   if (stopped(listed)) return TASK_STOPPED_LABEL;
@@ -103,7 +130,7 @@ function statusLabel(listed: ListedTask, settled = false): string | null {
     (listed.status === "ready_for_review" || listed.status === "resolved")
   )
     return TASK_DONE_LABEL;
-  return taskStatusLabel(listed.status);
+  return taskStateLabel({ ...listed.task, status: listed.status });
 }
 
 /**
@@ -116,6 +143,9 @@ function nextLine(listed: ListedTask): string | null {
   const { task, status } = listed;
   if (stopped(listed)) return TASK_STOPPED;
   if (status === "failed") return couldNotFinish(task.failure);
+  // OpenBot stopped it: the server's sentence on why and how it carries on.
+  if (stoppedByOpenBot(listed))
+    return task.failure ? failureSentence(task.failure) : TASK_STOPPED_SHORT;
   const said = taskLine(task.next);
   if (said) return said;
   return status === "working" ? "Just started." : null;
@@ -158,8 +188,9 @@ function canMarkDone(listed: ListedTask, settled = false): boolean {
  * and what it needs next, with Open to read it and reply there, Mark done or Reopen, and Try again
  * once it couldn't finish.
  *
- * The buttons sit on a line of their own rather than the row being a link, so no button is nested
- * inside one. Open is the primary action while the task has something to read or answer.
+ * The buttons sit on the right, as on every other row, and the row is not a link, so no button is
+ * nested inside one. Open is the primary action while the task has something to read or answer.
+ * Under the text, Open sat on the left of a finished task's row, where no other row puts an action.
  */
 export function TaskRow({
   listed,
@@ -192,8 +223,12 @@ export function TaskRow({
   const error = resolve.error ?? again.error ?? stop.error;
   // Stop, as on its card: while it works or waits on the person.
   const canStop = status === "working" || status === "needs_input";
+  // Open leads where the task waits on the person: a reply there carries a stopped one on too.
   const openFirst =
-    !settled && (status === "ready_for_review" || status === "needs_input");
+    !settled &&
+    (status === "ready_for_review" ||
+      status === "needs_input" ||
+      stoppedByOpenBot(listed));
   return (
     <Item data-task-state={state} size="sm">
       <ItemMedia className="relative" variant="icon">
@@ -238,69 +273,69 @@ export function TaskRow({
             </Link>
           </ItemDescription>
         ) : null}
-        <ItemFooter className="mt-2 flex-wrap justify-start">
-          {canTryAgain({ ...task, status }) ? (
-            <Button
-              disabled={busy}
-              onClick={() => {
-                // Bots can't run until a card is added: the dialog says why, in place of a run.
-                if (stopIfNeedsCard()) return;
-                again.mutate(task.id);
-              }}
-              size="sm"
-            >
-              {again.isPending ? "Starting…" : "Try again"}
-            </Button>
-          ) : null}
-          <Button
-            render={
-              <Link
-                params={{ channelId: task.channelId }}
-                to="/channel/$channelId"
-              />
-            }
-            size="sm"
-            variant={openFirst ? "default" : "outline"}
-          >
-            Open
-          </Button>
-          {canStop ? (
-            <Button
-              disabled={busy}
-              onClick={() => stop.mutate(task.id)}
-              size="sm"
-              variant="ghost"
-            >
-              <IconPlayerStop data-icon="inline-start" />
-              {stop.isPending ? "Stopping…" : "Stop"}
-            </Button>
-          ) : null}
-          {status === "resolved" ? (
-            <Button
-              disabled={busy}
-              onClick={() => resolve.mutate({ id: task.id, done: false })}
-              size="sm"
-              variant="outline"
-            >
-              {resolve.isPending ? "Reopening…" : "Reopen"}
-            </Button>
-          ) : canMarkDone(listed, settled) ? (
-            <Button
-              disabled={busy}
-              onClick={() => resolve.mutate({ id: task.id, done: true })}
-              size="sm"
-              variant="ghost"
-            >
-              {resolve.isPending ? "Saving…" : "Mark done"}
-            </Button>
-          ) : null}
-        </ItemFooter>
         {error ? (
           <p className="mt-1 text-destructive text-sm" role="alert">
             {failureSaid(error)}
           </p>
         ) : null}
       </ItemContent>
+      <ItemActions className="flex-wrap justify-end">
+        {canTryAgain({ ...task, status }) ? (
+          <Button
+            disabled={busy}
+            onClick={() => {
+              // Bots can't run until a card is added: the dialog says why, in place of a run.
+              if (stopIfNeedsCard()) return;
+              again.mutate(task.id);
+            }}
+            size="sm"
+          >
+            {again.isPending ? "Starting…" : "Try again"}
+          </Button>
+        ) : null}
+        <Button
+          render={
+            <Link
+              params={{ channelId: task.channelId }}
+              to="/channel/$channelId"
+            />
+          }
+          size="sm"
+          variant={openFirst ? "default" : "outline"}
+        >
+          Open
+        </Button>
+        {canStop ? (
+          <Button
+            disabled={busy}
+            onClick={() => stop.mutate(task.id)}
+            size="sm"
+            variant="ghost"
+          >
+            <IconPlayerStop data-icon="inline-start" />
+            {stop.isPending ? "Stopping…" : "Stop"}
+          </Button>
+        ) : null}
+        {status === "resolved" ? (
+          <Button
+            disabled={busy}
+            onClick={() => resolve.mutate({ id: task.id, done: false })}
+            size="sm"
+            variant="outline"
+          >
+            {resolve.isPending ? "Reopening…" : "Reopen"}
+          </Button>
+        ) : canMarkDone(listed, settled) ? (
+          <Button
+            disabled={busy}
+            onClick={() => resolve.mutate({ id: task.id, done: true })}
+            size="sm"
+            variant="ghost"
+          >
+            {resolve.isPending ? "Saving…" : "Mark done"}
+          </Button>
+        ) : null}
+      </ItemActions>
     </Item>
   );
 }
@@ -328,7 +363,10 @@ export function TaskBoardRow({
   const { state, Icon } = look(listed);
   const busy = resolve.isPending || again.isPending || stop.isPending;
   const error = resolve.error ?? again.error ?? stop.error;
-  const openFirst = status === "ready_for_review" || status === "needs_input";
+  const openFirst =
+    status === "ready_for_review" ||
+    status === "needs_input" ||
+    stoppedByOpenBot(listed);
   const said = boardStatus(listed);
   const markDone = () => resolve.mutate({ id: task.id, done: true });
   const markDoneWords = resolve.isPending ? "Saving…" : "Mark done";
@@ -455,7 +493,11 @@ export function TaskBoardRow({
        * and a stopped task's line says what stopping did ("Anything it had already done stays
        * done"). Cut to one line at a phone's width it read "Anything it had already...".
        */
-      readDetail={status === "needs_input" || state === "stopped"}
+      readDetail={
+        status === "needs_input" ||
+        state === "stopped" ||
+        state === STOPPED_SHORT
+      }
       icon={<Icon />}
       meta={[
         said.label ? <span key="status">{said.label}</span> : null,

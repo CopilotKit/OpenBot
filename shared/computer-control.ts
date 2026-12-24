@@ -25,10 +25,11 @@ export type PasskeyAsk = {
 /**
  * Why a request the computer raised for a passkey is open, as the person reads it after "The Bot needs you." and as
  * the Bot is told it in the challenge. Take control works on that page: the passkey window Chromium would open is held
- * back, so the page's own "Try another way" takes the click.
+ * back, so the page takes the person's clicks. It names no button: each site has its own other ways to sign in, under
+ * its own words.
  */
 export const PASSKEY_REASON =
-  "This page is asking for a passkey. A passkey on your own device can't be used in the Bot's computer, so take control and choose Try another way on the page to sign in with a password or a code.";
+  "This page asked for a passkey. A passkey on your own device can't be used in the Bot's computer, so take control and sign in another way if the page offers one, such as a password or a code.";
 export type HandoffRequest = {
   id: string;
   toolCallId?: string;
@@ -114,10 +115,10 @@ export type BrowserChallenge = {
  *
  * WITHOUT A CLICK. All three used to say to click the field first. A click on a password field is a
  * credential typed on a website to the approval gate (`safetyRequirement` in
- * `server/src/approvals/policy.ts`), which hands that step to the person: a Bot that did as it was told
+ * the server), which hands that step to the person: a Bot that did as it was told
  * handed the whole browser over on the click and never reached the masked box. The box needs no click.
  * The value goes into the field the ref names, which the computer clicks and fills itself when the
- * person sends it (`/human/secret` in `agent-computer/src/index.ts`). The gate is right to hand a
+ * person sends it (`/human/secret` in the computer). The gate is right to hand a
  * Bot's own click there to the person, so the words changed, not the rule.
  */
 export const SECRET_FIELD_BY_REF =

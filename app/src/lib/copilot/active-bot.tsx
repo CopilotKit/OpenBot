@@ -159,6 +159,20 @@ export function useActiveBotId(): string {
 }
 
 /**
+ * Whether a renderer reading the holder now finds `botId`. True where no provider holds one.
+ *
+ * A surface declares its Bot in an effect (`useActiveBot`), after its first render, and a renderer
+ * reads the holder while it renders. So a call drawn in a surface's very first render was drawn for
+ * the Bot before it: the help card on a conversation opened again watched the placeholder's
+ * computer, and offered Take control to the person who held it. Announced after the holder is set,
+ * so once this is true the holder says `botId` too.
+ */
+export function useActiveBotIs(botId: string): boolean {
+  const value = useContext(ActiveBotValueContext);
+  return value === null || value.botId === botId;
+}
+
+/**
  * The active Bot when a surface has declared one, and undefined while the placeholder holds.
  *
  * The placeholder exists so a handler always has something to route with, but it is not a Bot: no

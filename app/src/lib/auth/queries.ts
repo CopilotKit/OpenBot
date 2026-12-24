@@ -5,8 +5,8 @@ import { ClientError } from "@/lib/client";
 import { readDeployment } from "@/lib/deployment/queries";
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { ensureCurrentOrganization } from "@/lib/organizations/queries";
-import { renewalRequired } from "./renewal";
 import { knownRole } from "./roles";
+import { signInRefused } from "./signed-out";
 
 /**
  * Where this person is in first-run onboarding.
@@ -58,7 +58,22 @@ export const authKeys = {
 };
 
 /** An identity provider this deployment can sign somebody in with. */
-export type AuthProviderId = "google" | "microsoft" | "okta";
+export type AuthProviderId = "google" | "apple" | "microsoft" | "okta";
+
+const DRAWN_PROVIDERS: readonly string[] = [
+  "google",
+  "apple",
+  "microsoft",
+  "okta",
+] satisfies AuthProviderId[];
+
+/**
+ * Whether this app has a button for a provider the server offers. A server can offer one this app
+ * doesn't know yet, and an unknown one is left off the screen rather than drawn with no name.
+ */
+function drawnProvider(provider: string): provider is AuthProviderId {
+  return DRAWN_PROVIDERS.includes(provider);
+}
 
 /** What the sign-in screen may offer, answered by the process that knows. */
 export type SignInOptions = {
@@ -80,7 +95,7 @@ async function signInOptions(): Promise<SignInOptions> {
   // The API's `deployment`, which answers before anybody has signed in, and after in their own.
   const body = await readDeployment({ fallback: "Could not load sign-in" });
   return {
-    providers: body.authProviders,
+    providers: body.authProviders.filter(drawnProvider),
     hosted: body.hostedSignIn === true,
     sso: body.ssoConfigured,
     ssoRequired: body.ssoRequired,
@@ -125,13 +140,8 @@ async function currentUser(
       fallback: "Could not load the current user",
     });
   } catch (error) {
-    // Signed out, but never a sign-in that needs renewing (lib/auth/renewal.ts): that person is signed in.
-    if (
-      error instanceof ClientError &&
-      error.status === 401 &&
-      !renewalRequired(error)
-    )
-      return null;
+    // Signed out only in OpenBot's own words (./signed-out.ts): never a lost network or a proxy's page.
+    if (signInRefused(error, queryClient)) return null;
     throw error;
   }
   const { person } = answer;

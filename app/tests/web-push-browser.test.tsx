@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Browser, BrowserContext, Page } from "playwright-core";
+import type { Browser, BrowserContext, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { waitUntil } from "../../tests/support/wait-until";
 import { servedHeaders } from "../serve";
 import { ME_PATH, meResponse } from "./accounts-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { notificationsResponse } from "./notifications-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -14,6 +16,8 @@ import {
   type WebPushServer,
   webPushResponse,
 } from "./web-push-api";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Push notifications in this browser, in a real browser: Settings, Notifications' "Notifications in
@@ -64,7 +68,7 @@ const IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "web-push.fixture.tsx")],
     target: "browser",
     external: ["maplibre-gl"],
@@ -166,6 +170,7 @@ const browsers: Browser[] = [];
 beforeAll(async () => {
   if (!asked) return;
   script = await bundle();
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -179,6 +184,10 @@ beforeAll(async () => {
         return new Response(Bun.file(join(APP, "public", "sw.js")), {
           headers: servedHeaders("/sw.js"),
         });
+      // Inter, which the app's stylesheet asks for at ./files/: the widths are the app's own.
+      const font = join(inter, url.pathname.split("/").pop() ?? "");
+      if (url.pathname.startsWith("/files/") && existsSync(font))
+        return new Response(Bun.file(font));
       if (url.pathname.startsWith("/api/")) {
         const text = await request.text();
         const body = text ? JSON.parse(text) : undefined;
@@ -237,7 +246,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await Promise.all(browsers.map((browser) => browser.close()));
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /**
  * The Push API's subscribe and getSubscription, answering as Chromium's do. The subscription is
@@ -420,14 +429,6 @@ function removals(): Seen[] {
   );
 }
 
-async function until(check: () => boolean, what: string) {
-  const deadline = Date.now() + 10_000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error(`never happened: ${what}`);
-    await Bun.sleep(50);
-  }
-}
-
 /** The key's bytes, as the browser compares them. */
 function keyBytes(key: string): number[] {
   return [...Buffer.from(key.replace(/-/g, "+").replace(/_/g, "/"), "base64")];
@@ -444,10 +445,12 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
         permission: "granted-by-browser",
       });
       const toggle = page.getByRole("switch", { name: TITLE });
-      expect(await toggle.getAttribute("aria-checked")).toBe("false");
+      await expectSettled(() => toggle.getAttribute("aria-checked")).toBe(
+        "false",
+      );
 
       await toggle.click();
-      await until(() => saves().length === 1, "the subscription is saved");
+      await waitUntil(() => saves().length === 1, "the subscription is saved");
       await page.getByRole("switch", { name: TITLE, checked: true }).waitFor();
       const [save] = saves();
       const id = save?.path.slice(WEB_PUSH_SUBSCRIPTIONS_PATH.length + 1);
@@ -478,7 +481,10 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
       expect(pushServer.saved.size).toBe(1);
 
       await toggle.click();
-      await until(() => removals().length === 1, "the subscription is removed");
+      await waitUntil(
+        () => removals().length === 1,
+        "the subscription is removed",
+      );
       await page.getByRole("switch", { name: TITLE, checked: false }).waitFor();
       expect(removals()[0]?.path).toBe(save?.path);
       expect(pushServer.saved.size).toBe(0);
@@ -500,10 +506,10 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
         permission: "granted-by-browser",
       });
       await page.getByRole("switch", { name: TITLE }).click();
-      await until(() => saves().length === 1, "the subscription is saved");
+      await waitUntil(() => saves().length === 1, "the subscription is saved");
 
       await page.reload();
-      await until(() => saves().length === 2, "it is saved again on start");
+      await waitUntil(() => saves().length === 2, "it is saved again on start");
       await style(page);
       const [first, again] = saves();
       expect(again?.path).toBe(first?.path);
@@ -529,7 +535,7 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
           registrations.set(one.scopeURL, one.registrationId);
       });
       await cdp.send("ServiceWorker.enable");
-      await until(
+      await waitUntil(
         () => registrations.has(`${origin}/`),
         "the service worker's registration is known",
       );
@@ -539,18 +545,73 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
           registrationId: registrations.get(`${origin}/`) as string,
           data: JSON.stringify(data),
         });
-      const shown = () =>
-        page.evaluate(async () =>
-          (await (await navigator.serviceWorker.ready).getNotifications()).map(
-            (one) => ({
-              title: one.title,
-              body: one.body,
-              tag: one.tag,
-              icon: one.icon,
-              data: one.data,
-            }),
-          ),
-        );
+
+      // WHAT A PUSH SHOWED, READ ONCE IT IS SHOWN. `deliverPushMessage` answers before the worker
+      // has the push. Chromium's `getNotifications()` drops for good any notification it has saved
+      // that its display doesn't list yet, so a call made while a push's `showNotification` is still
+      // on its way to the screen deletes that notification, which then never comes back. Asking the
+      // page for them until one came did exactly that under load: the worker showed the push, and
+      // every read after found nothing. So the worker's own `showNotification` reads what the
+      // browser holds for the tag once it has shown it, and the test waits for that.
+      const worker =
+        context.serviceWorkers()[0] ??
+        (await context.waitForEvent("serviceworker"));
+      expect(worker.url()).toBe(`${origin}/sw.js`);
+      await worker.evaluate(() => {
+        // The worker's own global; the app's types describe a page's.
+        const self = globalThis as unknown as {
+          registration: ServiceWorkerRegistration;
+          testShown: (tag: string) => Promise<Notification[]>;
+        };
+        const registration = self.registration;
+        const show = registration.showNotification.bind(registration);
+        const shown = new Map<string, Promise<Notification[]>>();
+        const settle = new Map<
+          string,
+          {
+            resolve: (all: Notification[]) => void;
+            reject: (e: unknown) => void;
+          }
+        >();
+        const forTag = (tag: string) => {
+          if (!shown.has(tag))
+            shown.set(
+              tag,
+              new Promise((resolve, reject) =>
+                settle.set(tag, { resolve, reject }),
+              ),
+            );
+          return shown.get(tag) as Promise<Notification[]>;
+        };
+        registration.showNotification = async (title, options) => {
+          const tag = options?.tag ?? "";
+          forTag(tag);
+          try {
+            await show(title, options);
+            settle
+              .get(tag)
+              ?.resolve(await registration.getNotifications({ tag }));
+          } catch (error) {
+            settle.get(tag)?.reject(error);
+            throw error;
+          }
+        };
+        self.testShown = forTag;
+      });
+      /** The notifications the browser held for `tag` once the worker showed a push's. */
+      const shown = (tag: string) =>
+        worker.evaluate(async (tag) => {
+          const self = globalThis as unknown as {
+            testShown: (tag: string) => Promise<Notification[]>;
+          };
+          return (await self.testShown(tag)).map((one) => ({
+            title: one.title,
+            body: one.body,
+            tag: one.tag,
+            icon: one.icon,
+            data: one.data,
+          }));
+        }, tag);
 
       // A reply, as the server sends it.
       await push({
@@ -565,13 +626,7 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
           silent: false,
         },
       });
-      let notifications: Awaited<ReturnType<typeof shown>> = [];
-      const deadline = Date.now() + 10_000;
-      while (notifications.length === 0 && Date.now() < deadline) {
-        notifications = await shown();
-        if (notifications.length === 0) await Bun.sleep(100);
-      }
-      expect(notifications).toEqual([
+      expect(await shown("openbot-c-1")).toEqual([
         {
           title: "Research",
           body: "Here are last quarter's freight costs by lane.",
@@ -591,29 +646,19 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
           tag: "elsewhere",
         },
       });
-      const elsewhereDeadline = Date.now() + 10_000;
-      let elsewhere: Awaited<ReturnType<typeof shown>>[number] | undefined;
-      while (!elsewhere && Date.now() < elsewhereDeadline) {
-        elsewhere = (await shown()).find((one) => one.tag === "elsewhere");
-        if (!elsewhere) await Bun.sleep(100);
-      }
+      const [elsewhere] = await shown("elsewhere");
       expect(elsewhere?.data).toEqual({ navigate: `${origin}/` });
 
       // A click: headless, the notification can't be clicked, so the worker's own click handler
       // is called on the notification it showed.
-      const [worker] = context.serviceWorkers();
-      expect(worker?.url()).toBe(`${origin}/sw.js`);
-      await worker?.evaluate(async () => {
-        // The worker's own global; the app's types describe a page's.
+      await worker.evaluate(async () => {
         const self = globalThis as unknown as {
-          registration: ServiceWorkerRegistration;
+          testShown: (tag: string) => Promise<Notification[]>;
           openbotNotifications: {
             openFrom: (notification: Notification) => Promise<void>;
           };
         };
-        const [notification] = await self.registration.getNotifications({
-          tag: "openbot-c-1",
-        });
+        const [notification] = await self.testShown("openbot-c-1");
         if (!notification) throw new Error("no notification");
         await self.openbotNotifications.openFrom(notification);
       });
@@ -632,15 +677,15 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
           exact: false,
         })
         .waitFor();
-      expect(await page.getByRole("switch", { name: TITLE }).isDisabled()).toBe(
-        true,
-      );
+      await expectSettled(() =>
+        page.getByRole("switch", { name: TITLE }).isDisabled(),
+      ).toBe(true);
       await context.close();
     }, 60_000);
   },
 );
 
-/** The offer a conversation makes above its message box once a task has started (`NotifyPrompt`). */
+/** The offer a conversation makes in its composer once a task has started (`NotifyPrompt`). */
 const OFFER = "Get notified when your Bot finishes or needs your approval.";
 /** A Bot's page's row (`NotificationsOfferRow`). */
 const BOT_ROW = "Browser notifications";
@@ -665,7 +710,7 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
         shows: OFFER,
       });
       await page.getByRole("button", { name: "Enable notifications" }).click();
-      await until(() => saves().length === 1, "the subscription is saved");
+      await waitUntil(() => saves().length === 1, "the subscription is saved");
       await page
         .getByText(OFFER, { exact: true })
         .waitFor({ state: "detached" });
@@ -696,7 +741,7 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
         shows: BOT_ROW,
       });
       await page.getByRole("button", { name: "Turn on" }).click();
-      await until(() => saves().length === 1, "the subscription is saved");
+      await waitUntil(() => saves().length === 1, "the subscription is saved");
       await page
         .getByText(BOT_ROW, { exact: true })
         .waitFor({ state: "detached" });
@@ -715,16 +760,21 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
           path,
           shows,
         });
-        const row = page
-          .getByText(shows, { exact: true })
-          .locator("xpath=ancestor::*[@data-slot='item'][1]");
-        expect(await row.innerText()).toContain(
+        const row =
+          path === "/conversation-offer"
+            ? page.locator("[data-notify-prompt]")
+            : page
+                .getByText(shows, { exact: true })
+                .locator("xpath=ancestor::*[@data-slot='item'][1]");
+        await expectSettled(() => row.innerText()).toContain(
           "add OpenBot to your Home Screen first",
         );
-        expect(await row.innerText()).toContain("iOS 16.4 or later");
-        expect(await page.getByRole("button", { name: button }).count()).toBe(
-          0,
+        await expectSettled(() => row.innerText()).toContain(
+          "iOS 16.4 or later",
         );
+        await expectSettled(() =>
+          page.getByRole("button", { name: button }).count(),
+        ).toBe(0);
         await context.close();
       }
     }, 60_000);
@@ -783,9 +833,13 @@ describe.skipIf(!asked)("notifications in this browser, on screen", () => {
             expect(rowBox).toBeTruthy();
             if (state === "home-screen") {
               // On an iPhone in Safari, what to do first, and no switch that would fail.
-              expect(await toggle.count()).toBe(0);
-              expect(await row.innerText()).toContain("Add to Home Screen");
-              expect(await row.innerText()).toContain("iOS 16.4 or later");
+              await expectSettled(() => toggle.count()).toBe(0);
+              await expectSettled(() => row.innerText()).toContain(
+                "Add to Home Screen",
+              );
+              await expectSettled(() => row.innerText()).toContain(
+                "iOS 16.4 or later",
+              );
             } else {
               const box = await toggle.boundingBox();
               expect(box && rowBox).toBeTruthy();
@@ -801,6 +855,43 @@ describe.skipIf(!asked)("notifications in this browser, on screen", () => {
         }
 });
 
+/**
+ * The offers' windows: those above, and 400px, where the conversation's sentence once read one word
+ * to a line. Its two buttons still fitted beside it there, so they stayed on its line and the
+ * sentence gave up its width to them; at 390px they no longer fitted and went under it.
+ */
+const OFFER_WINDOWS = [...WINDOWS, { width: 400, height: 844 }];
+
+/**
+ * How the offer's sentence is drawn: the width of the column it is set in beside the row's, and
+ * the words on each of its lines, read off the text's own boxes, one count per line it wraps to.
+ */
+function sentenceDrawn(row: Locator) {
+  return row.getByText(OFFER, { exact: true }).evaluate((title) => {
+    const strip = title.closest("[data-notify-prompt]");
+    if (!strip) throw new Error("no notification strip");
+    const range = document.createRange();
+    const lines = new Map<number, number>();
+    const walker = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent ?? "";
+      for (const word of text.matchAll(/\S+/g)) {
+        range.setStart(node, word.index);
+        range.setEnd(node, word.index + word[0].length);
+        const top = Math.round(range.getBoundingClientRect().top);
+        lines.set(top, (lines.get(top) ?? 0) + 1);
+      }
+    }
+    return {
+      width: title.getBoundingClientRect().width,
+      row: strip.getBoundingClientRect().width,
+      words: [...lines.entries()]
+        .sort(([a], [b]) => a - b)
+        .map(([, count]) => count),
+    };
+  });
+}
+
 /** The offer in a conversation and on a Bot's page, as a browser sees them and on an iPhone. */
 const OFFERS = [
   { surface: "conversation", path: "/conversation-offer", shows: OFFER },
@@ -812,7 +903,7 @@ describe.skipIf(!asked)(
   () => {
     for (const engine of engines)
       for (const theme of THEMES)
-        for (const window of WINDOWS)
+        for (const window of OFFER_WINDOWS)
           for (const { surface, path, shows } of OFFERS)
             for (const iphone of [false, true]) {
               const state = iphone ? "iphone" : "offer";
@@ -843,9 +934,14 @@ describe.skipIf(!asked)(
                     document.body.scrollWidth > innerWidth,
                 );
                 expect(sideways).toBe(false);
-                const row = page
-                  .getByText(shows, { exact: true })
-                  .locator("xpath=ancestor::*[@data-slot='item'][1]");
+                const row =
+                  surface === "conversation"
+                    ? page.locator(
+                        'form[data-slot="composer"] [data-notify-prompt]',
+                      )
+                    : page
+                        .getByText(shows, { exact: true })
+                        .locator("xpath=ancestor::*[@data-slot='item'][1]");
                 const rowBox = await row.boundingBox();
                 expect(rowBox).toBeTruthy();
                 // Every button inside its row, on a phone too.
@@ -858,6 +954,14 @@ describe.skipIf(!asked)(
                       rowBox.x + rowBox.width,
                     );
                   }
+                }
+                if (surface === "conversation") {
+                  // The sentence keeps the row's width, never squeezed beside the buttons into a
+                  // column of one word to a line.
+                  const drawn = await sentenceDrawn(row);
+                  expect(drawn.width).toBeGreaterThanOrEqual(drawn.row / 2);
+                  expect(drawn.words.length).toBeLessThanOrEqual(2);
+                  expect(drawn.words.every((count) => count > 1)).toBe(true);
                 }
                 await context.close();
               }, 60_000);

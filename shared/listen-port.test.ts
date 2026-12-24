@@ -25,4 +25,17 @@ describe("Bot listen port", () => {
     expect(listenPort("-1", 4200).ok).toBe(false);
     expect(listenPort("1.5", 4200).ok).toBe(false);
   });
+
+  test("0 is any free port only for a process that says which it got", () => {
+    expect(listenPort("0", 4215, { anyPort: true })).toEqual({
+      ok: true,
+      port: 0,
+    });
+    expect(listenPort("", 4215, { anyPort: true })).toEqual({
+      ok: true,
+      port: 4215,
+    });
+    expect(listenPort("-1", 4215, { anyPort: true }).ok).toBe(false);
+    expect(listenPort("65536", 4215, { anyPort: true }).ok).toBe(false);
+  });
 });

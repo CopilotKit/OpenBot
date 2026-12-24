@@ -261,19 +261,21 @@ test("a failed plugin read reports the failure instead of claiming the app is no
   const view = renderScreen(failingQueryClient());
 
   expect(
-    await view.findByText("Couldn't load apps. Try again in a moment."),
+    await view.findByText("Couldn't load connectors. Try again in a moment."),
   ).toBeTruthy();
 
   // The whole point: an app that may be enabled, with grants on it right now, must never be
   // reported as absent on the evidence of a request that never came back.
-  expect(view.queryByText("No app with that name is turned on.")).toBeNull();
+  expect(
+    view.queryByText("No connector with that name is turned on."),
+  ).toBeNull();
   expect(view.queryByText("Nothing to give a Bot here.")).toBeNull();
 });
 
 test("a failed plugin read draws no switches, so nothing reads as a Bot holding nothing", async () => {
   const view = renderScreen(failingQueryClient());
 
-  await view.findByText("Couldn't load apps. Try again in a moment.");
+  await view.findByText("Couldn't load connectors. Try again in a moment.");
 
   expect(view.container.querySelectorAll('[role="switch"]').length).toBe(0);
   expect(view.queryByText("Turn on every read-only action")).toBeNull();
@@ -292,10 +294,10 @@ test("an answer that genuinely lacks the app still says the app is not enabled",
   await waitForFailedRefetch(queryClient);
 
   expect(
-    await view.findByText("No app with that name is turned on."),
+    await view.findByText("No connector with that name is turned on."),
   ).toBeTruthy();
   expect(
-    view.queryByText("Couldn't load plugins. Try again in a moment."),
+    view.queryByText("Couldn't load connectors. Try again in a moment."),
   ).toBeNull();
 });
 
@@ -314,11 +316,13 @@ test("a failed REFETCH keeps the grant list it already had, not the error", asyn
   const view = renderScreen(queryClient);
   await waitForFailedRefetch(queryClient);
 
-  expect(await view.findByText("list_channels")).toBeTruthy();
+  expect(await view.findByText("List channels")).toBeTruthy();
   expect(
-    view.queryByText("Couldn't load plugins. Try again in a moment."),
+    view.queryByText("Couldn't load connectors. Try again in a moment."),
   ).toBeNull();
-  expect(view.queryByText("No app with that name is turned on.")).toBeNull();
+  expect(
+    view.queryByText("No connector with that name is turned on."),
+  ).toBeNull();
 });
 
 /*
@@ -356,7 +360,7 @@ test("a hidden Bot's own page draws its grants instead of saying there is no suc
   const view = renderScreen(queryClient);
   await waitForFailedRefetch(queryClient);
 
-  const held = await view.findByLabelText("Let Tucked Bot call list_channels");
+  const held = await view.findByLabelText("Let Tucked Bot call List channels");
   expect(held.getAttribute("aria-checked")).toBe("true");
   expect(view.queryByText("Not a Bot")).toBeNull();
 });
@@ -397,16 +401,16 @@ test("an action the vendor calls destructive is marked, and a write it says noth
 
   const view = renderScreen(queryClient);
   await waitForFailedRefetch(queryClient);
-  await view.findByText("delete_channel");
+  await view.findByText("Delete channel");
 
   // The mark itself, on the row that earned it: the heading already says these rows change things,
   // and this is the one saying what this row changes does not come back.
-  expect(rowActions(view, "delete_channel").textContent).toContain(
+  expect(rowActions(view, "Delete channel").textContent).toContain(
     "destroys things",
   );
 
   // The other half, which matters as much. `destructive: false` is the vendor having made no claim,
   // not a claim that nothing is lost — so nothing at all goes beside this switch. A word here, of
   // any colour, would be the page vouching for an action on evidence it does not have.
-  expect(rowActions(view, "post_message").textContent).toBe("");
+  expect(rowActions(view, "Post message").textContent).toBe("");
 });

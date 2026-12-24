@@ -1,8 +1,10 @@
 /**
- * Browser-activity epoch used by surfaces that auto-open the live screen once per run.
+ * A Bot reaching its computer, announced so surfaces can show it: the Computer button marks it as
+ * in use (`useComputerInUse`). Grouped into runs, one per stretch of use without a long pause.
  */
 
-const QUIET_GAP_MS = 10_000;
+/** How long without a call before a Bot's use of its computer is over, and the next one is a new run. */
+export const QUIET_GAP_MS = 10_000;
 
 type Activity = {
   botId: string;
@@ -28,7 +30,7 @@ const withdrawals = new Set<(withdrawal: Withdrawal) => void>();
 type Withdrawal = { botId: string; announcement: number };
 
 /**
- * Called wherever a Bot's computer is reached, so auto-open surfaces share one activity source.
+ * Called wherever a Bot's computer is reached, so every surface that shows it reads one source.
  *
  * Returns this call's announcement, which is what a caller hands
  * {@link withdrawComputerActivity} when the action turns out not to have happened.

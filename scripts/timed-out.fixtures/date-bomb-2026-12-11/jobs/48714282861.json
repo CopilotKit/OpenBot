@@ -1,0 +1,106 @@
+[
+  {
+    "name": "app (real browser, +7 days)",
+    "status": "completed",
+    "conclusion": "success",
+    "started_at": "2026-12-11T04:34:46Z",
+    "completed_at": "2026-12-11T04:40:45Z",
+    "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/149744861370"
+  },
+  {
+    "name": "app (real browser, +30 days)",
+    "status": "completed",
+    "conclusion": "success",
+    "started_at": "2026-12-11T04:34:46Z",
+    "completed_at": "2026-12-11T04:41:15Z",
+    "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/149744861707"
+  },
+  {
+    "name": "tests (+7 days, shard 4 of 5)",
+    "status": "completed",
+    "conclusion": "success",
+    "started_at": "2026-12-11T04:34:46Z",
+    "completed_at": "2026-12-11T04:38:43Z",
+    "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/149744861723"
+  },
+  {
+    "name": "tests (+7 days, shard 2 of 5)",
+    "status": "completed",
+    "conclusion": "success",
+    "started_at": "2026-12-11T04:34:46Z",
+    "completed_at": "2026-12-11T04:40:36Z",
+    "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/149744861884"
+  },
+  {
+    "name": "tests (+30 days, shard 1 of 5)",
+    "status": "completed",
+    "conclusion": "success",
+    "started_at": "2026-12-11T04:34:46Z",
+    "completed_at": "2026-12-11T04:40:12Z",
+    "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/149744861899"
+  },
+  {
+    "name": "tests (+30 days, shard 4 of 5)",
+    "status": "completed",
+    "conclusion": "success",
+    "started_at": "2026-12-11T04:34:46Z",
+    "completed_at": "2026-12-11T04:38:25Z",
+    "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/149744861912"
+  },
+  {
+    "name": "tests (+7 days, shard 1 of 5)",
+    "status": "completed",
+    "conclusion": "success",
+    "started_at": "2026-12-11T04:34:46Z",
+    "completed_at": "2026-12-11T04:41:03Z",
+    "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/149744861914"
+  },
+  {
+    "name": "tests (+30 days, shard 3 of 5)",
+    "status": "completed",
+    "conclusion": "success",
+    "started_at": "2026-12-11T04:34:47Z",
+    "completed_at": "2026-12-11T04:41:44Z",
+    "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/149744861938"
+  },
+  {
+    "name": "tests (+7 days, shard 3 of 5)",
+    "status": "completed",
+    "conclusion": "success",
+    "started_at": "2026-12-11T04:34:46Z",
+    "completed_at": "2026-12-11T04:40:53Z",
+    "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/149744862015"
+  },
+  {
+    "name": "tests (+30 days, shard 5 of 5)",
+    "status": "completed",
+    "conclusion": "cancelled",
+    "started_at": "2026-12-11T04:34:46Z",
+    "completed_at": "2026-12-11T05:00:01Z",
+    "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/149744862042"
+  },
+  {
+    "name": "tests (+30 days, shard 2 of 5)",
+    "status": "completed",
+    "conclusion": "success",
+    "started_at": "2026-12-11T04:34:46Z",
+    "completed_at": "2026-12-11T04:41:12Z",
+    "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/149744862129"
+  },
+  {
+    "name": "tests (+7 days, shard 5 of 5)",
+    "status": "completed",
+    "conclusion": "cancelled",
+    "started_at": "2026-12-11T04:34:46Z",
+    "completed_at": "2026-12-11T05:00:01Z",
+    "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/149744862133"
+  },
+  {
+    "name": "date-bomb issue",
+    "status": "completed",
+    "conclusion": "success",
+    "started_at": "2026-12-11T05:00:05Z",
+    "completed_at": "2026-12-11T05:00:20Z",
+    "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/149755102491"
+  }
+]

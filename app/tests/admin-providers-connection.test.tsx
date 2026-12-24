@@ -1,11 +1,18 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Browser, BrowserType, Page, Request } from "playwright-core";
+import type {
+  Browser,
+  BrowserType,
+  Locator,
+  Page,
+  Request,
+} from "playwright-core";
 import { compile } from "tailwindcss";
 import { parse } from "yaml";
 import type {
   AiConnection,
+  AiConnectionEntry,
   PersonalAiConnection,
 } from "@/lib/api/generated/model";
 import {
@@ -16,6 +23,7 @@ import {
   GetModelCatalogueResponse,
   GetPersonalAiConnectionResponse,
   GetPersonalAiSignInResponse,
+  ListAiConnectionsResponse,
   ReplaceAiConnectionBody,
   StartPersonalAiSignInBody,
   StartPersonalAiSignInResponse,
@@ -28,6 +36,11 @@ import {
   overviewResponse,
 } from "./admin-settings-api";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
+import { addStyle } from "./page-style";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Admin → AI providers: an admin changes the organization's AI, disconnects it and connects another,
@@ -173,6 +186,10 @@ class FakeServer {
   kept = new Set<string>();
   /** Every page the app opened in a new tab. */
   opened: string[] = [];
+  /** The organization's list (listAiConnections), or null for an OpenBot older than it (404). */
+  list: AiConnectionEntry[] | null = null;
+  /** The sign-ins the organization's list offers. */
+  listSignIns: AiConnectionEntry["provider"][] = [];
 
   constructor() {
     // The organization's: OpenAI, by key, with Anthropic's key kept from before.
@@ -272,6 +289,18 @@ class FakeServer {
         return { status: 200, json: this.connection };
       }
     }
+    if (path === `${ORGANIZATION}/ai-connections` && method === "GET") {
+      if (!this.list) return { status: 404, json: { detail: "Not found." } };
+      if (this.role !== "admin") return { status: 403, json: NOT_ADMIN };
+      return {
+        status: 200,
+        json: ListAiConnectionsResponse.parse({
+          connections: this.list,
+          nextCursor: null,
+          signIns: this.listSignIns,
+        }),
+      };
+    }
     if (path === SIGN_INS && method === "POST") {
       expect(request.headers()["idempotency-key"]?.length ?? 0).toBeGreaterThan(
         0,
@@ -347,6 +376,8 @@ class FakeServer {
           ],
           choosable: false,
           listed: true,
+          imageModels: [],
+          imageModel: null,
         }),
       };
     if (path === MODEL_CATALOGUE) {
@@ -374,6 +405,18 @@ class FakeServer {
           ],
           choosable: false,
           listed: true,
+          // A Claude plan makes no pictures; an OpenAI key reaches its image model.
+          imageModels: own
+            ? []
+            : [
+                {
+                  id: "gpt-image-2",
+                  label: "GPT Image 2",
+                  vendor: "openai",
+                  edits: true,
+                },
+              ],
+          imageModel: own ? null : "gpt-image-2",
         }),
       };
     }
@@ -422,7 +465,7 @@ function marksModule(): string {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "admin-providers-connection.fixture.tsx"),
     ],
@@ -592,7 +635,7 @@ async function style(page: Page) {
       ...element.classList,
     ]),
   );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await addStyle(page, await stylesheet([...new Set(classes)]));
   await page.evaluate(() => document.fonts.ready);
   // A dialog scales in: looked at once it is still.
   await still(page);
@@ -653,6 +696,17 @@ async function measured(page: Page) {
 
 const FINE = { sideways: false, cut: [], dialogInside: true };
 
+/**
+ * The dialog's last step, connected to `provider`: the row naming it with its Connected check,
+ * whatever the step's title says.
+ */
+function connectedTo(dialog: Locator, provider: string): Locator {
+  return dialog
+    .getByRole("status")
+    .filter({ hasText: provider })
+    .getByRole("img", { name: "Connected" });
+}
+
 /** A section of the page, by its heading. */
 function section(page: Page, title: string) {
   return page.locator("section").filter({
@@ -660,12 +714,166 @@ function section(page: Page, title: string) {
   });
 }
 
-describe.skipIf(!asked)("Admin → AI providers: the organization's AI", () => {
-  for (const engine of engines)
-    for (const theme of THEMES)
-      for (const window of [WIDE, PHONE])
-        test(`on OpenBot Cloud it names the organization's AI and the admin's own apart, in ${engine}, ${theme}, ${window.width}`, async () => {
+describe.concurrent.skipIf(!asked)(
+  "Admin → AI providers: the organization's AI",
+  () => {
+    endWaitsAfterAll();
+    for (const engine of engines)
+      for (const theme of THEMES)
+        for (const window of [WIDE, PHONE])
+          test(`on OpenBot Cloud it names the organization's AI and the admin's own apart, in ${engine}, ${theme}, ${window.width}`, async () => {
+            const server = new FakeServer();
+            const page = await open(
+              "/admin/providers",
+              server,
+              engine,
+              theme,
+              window,
+            );
+            try {
+              const organization = section(page, "Organization's AI");
+              await organization
+                .getByRole("button", {
+                  name: /OpenAI.*Uses your organization's OpenAI API key\./,
+                })
+                .waitFor();
+              // The admin's own Claude plan is never shown as the organization's.
+              await expectSettled(() =>
+                organization.textContent(),
+              ).not.toContain("Claude");
+              const yours = section(page, "Your AI");
+              const link = yours.getByRole("link", {
+                name: /Anthropic.*Signed in with your Claude plan\. Only you use it\./,
+              });
+              await link.waitFor();
+              await expectSettled(() => link.getAttribute("href")).toBe(
+                "/settings/providers",
+              );
+              // One model listed is one model, not "1 models".
+              await section(page, "In conversations")
+                .getByText("1 model, kept current from your provider.")
+                .waitFor();
+              expect(await measured(page)).toEqual(FINE);
+              await shoot(page, "cloud-own", engine, theme, window);
+            } finally {
+              await page.close();
+            }
+          }, 60_000);
+
+    /*
+     * Seen live on OpenBot Cloud: with no organization AI, "In conversations" said people pick any
+     * model "your provider" lists and that Bots run on gpt-5.6-terra, the deployment's own model,
+     * while the admin's composer offered every model of their own AI. With no organization AI there
+     * is no organization list: each person's own AI lists their models, and all of them are open
+     * until an admin narrows it.
+     */
+    for (const engine of engines)
+      for (const theme of THEMES)
+        for (const window of [WIDE, PHONE])
+          test(`on OpenBot Cloud with no organization AI it says each person's own AI lists their models, in ${engine}, ${theme}, ${window.width}`, async () => {
+            const server = new FakeServer();
+            server.withoutOrganizationAi();
+            const page = await open(
+              "/admin/providers",
+              server,
+              engine,
+              theme,
+              window,
+            );
+            try {
+              await section(page, "Organization's AI")
+                .getByRole("button", { name: /Not chosen yet/ })
+                .waitFor();
+              const conversations = section(page, "In conversations");
+              await conversations.getByText("Each person's own AI").waitFor();
+              await conversations
+                .getByText(
+                  "Each person picks from the models their own AI lists, and their thinking level, in each conversation. Your organization has no AI of its own yet.",
+                )
+                .waitFor();
+              // Nothing from the deployment's own model, which nobody here is offered.
+              const said = (await conversations.textContent()) ?? "";
+              expect(said).not.toContain("gpt-5.6-terra");
+              expect(said).not.toContain("your provider");
+              expect(said).not.toContain("1 model");
+              // Open by default: every model a person's AI lists, until an admin narrows it.
+              const allowlist = section(page, "Allowed models");
+              await allowlist
+                .getByText(
+                  "Off. People can pick any model their own AI lists, and no run is refused for its model.",
+                )
+                .waitFor();
+              await expectSettled(() => allowlist.textContent()).not.toContain(
+                "Every listed model",
+              );
+              expect(await measured(page)).toEqual(FINE);
+              await shoot(
+                page,
+                "cloud-no-organization-ai",
+                engine,
+                theme,
+                window,
+              );
+              // The page scrolls inside Admin's frame: the allowlist, brought into view to be seen.
+              await allowlist
+                .getByRole("button", { name: /Allowed models/ })
+                .scrollIntoViewIfNeeded();
+              await shoot(
+                page,
+                "cloud-no-organization-ai-allowlist-section",
+                engine,
+                theme,
+                window,
+              );
+
+              // The allowlist offers no organization list to pick from, and no default.
+              await allowlist
+                .getByRole("button", { name: /Allowed models/ })
+                .click();
+              const dialog = page.getByRole("dialog");
+              await dialog
+                .getByText(
+                  "Your organization has no AI yet, so no models are listed. Add each model by its full name.",
+                )
+                .waitFor();
+              const offered = (await dialog.textContent()) ?? "";
+              expect(offered).not.toContain("gpt-5.6-terra");
+              expect(offered).not.toContain("No matches");
+              // Nothing listed yet, so nothing to search.
+              await expectSettled(() =>
+                dialog
+                  .getByRole("searchbox", { name: "Search models" })
+                  .count(),
+              ).toBe(0);
+              // A model is still allowed by its full name, and then listed.
+              await style(page);
+              await dialog
+                .getByRole("textbox", { name: "Another model" })
+                .fill("anthropic/claude-sonnet-5-5");
+              await dialog.getByRole("button", { name: "Add" }).click();
+              await dialog
+                .getByRole("checkbox", {
+                  name: "Allow anthropic/claude-sonnet-5-5",
+                })
+                .waitFor();
+              expect(await measured(page)).toEqual(FINE);
+              await shoot(
+                page,
+                "cloud-no-organization-ai-allowlist",
+                engine,
+                theme,
+                window,
+              );
+            } finally {
+              await page.close();
+            }
+          }, 60_000);
+
+    for (const engine of engines)
+      for (const theme of THEMES)
+        test(`an admin changes the organization's AI, disconnects it and connects another, in ${engine}, ${theme}`, async () => {
           const server = new FakeServer();
+          const window = WIDE;
           const page = await open(
             "/admin/providers",
             server,
@@ -675,418 +883,270 @@ describe.skipIf(!asked)("Admin → AI providers: the organization's AI", () => {
           );
           try {
             const organization = section(page, "Organization's AI");
+            await organization.getByRole("button", { name: /^OpenAI/ }).click();
+            const dialog = page.getByRole("dialog");
+            await dialog
+              .getByText("Organization's AI", { exact: true })
+              .waitFor();
+            // Styled before anything in it is pressed: unstyled, the backdrop takes the press.
+            await style(page);
+            expect(await measured(page)).toEqual(FINE);
+            await shoot(page, "dialog-current", engine, theme, window);
+
+            // Change: the same chooser as Settings, a key in place of the admin's own sign-in.
+            await dialog
+              .getByRole("button", { name: "Change", exact: true })
+              .click();
+            await dialog.getByRole("button", { name: /^Anthropic/ }).click();
+            // Their own Claude plan is theirs alone: the organization's AI is Anthropic's key.
+            await dialog
+              .getByRole("checkbox", { name: "Use the saved key" })
+              .click();
+            await expectSettled(() => dialog.getByRole("tab").count()).toBe(0);
+            await dialog.getByLabel("Anthropic API key").fill(GOOD_KEY);
+            await shoot(page, "dialog-change", engine, theme, window);
+            await dialog.getByRole("button", { name: "Connect" }).click();
+            await connectedTo(dialog, "Anthropic").waitFor();
+            await dialog.getByRole("button", { name: "Done" }).click();
+            await organization
+              .getByRole("button", {
+                name: /Anthropic.*Uses your organization's Anthropic API key\./,
+              })
+              .waitFor();
+            await shoot(page, "changed", engine, theme, window);
+
+            // Disconnect: nothing in use, and the row says so.
+            await organization
+              .getByRole("button", { name: /^Anthropic/ })
+              .click();
+            await dialog
+              .getByText(
+                "Disconnect it and Bots work only for people who connected their own AI.",
+              )
+              .waitFor();
+            await style(page);
+            await dialog.getByRole("button", { name: "Disconnect" }).click();
+            await dialog.waitFor({ state: "hidden" });
+            await organization
+              .getByRole("button", { name: /Not chosen yet/ })
+              .waitFor();
+            await shoot(page, "disconnected", engine, theme, window);
+
+            // Connect another: OpenAI, whose key is still kept, no key pasted.
+            await organization
+              .getByRole("button", { name: /Not chosen yet/ })
+              .click();
+            await dialog.getByRole("button", { name: /^OpenAI/ }).click();
+            const saved = dialog.getByRole("checkbox", {
+              name: "Use the saved key",
+            });
+            await saved.waitFor();
+            await expectSettled(() => saved.getAttribute("aria-checked")).toBe(
+              "true",
+            );
+            await dialog.getByRole("button", { name: "Connect" }).click();
+            await connectedTo(dialog, "OpenAI").waitFor();
+            await dialog.getByRole("button", { name: "Done" }).click();
             await organization
               .getByRole("button", {
                 name: /OpenAI.*Uses your organization's OpenAI API key\./,
               })
               .waitFor();
-            // The admin's own Claude plan is never shown as the organization's.
-            expect(await organization.textContent()).not.toContain("Claude");
-            const yours = section(page, "Your AI");
-            const link = yours.getByRole("link", {
-              name: /Anthropic.*Signed in with your Claude plan\. Only you use it\./,
-            });
-            await link.waitFor();
-            expect(await link.getAttribute("href")).toBe("/settings/providers");
-            // One model listed is one model, not "1 models".
-            await section(page, "In conversations")
-              .getByText("1 model, kept current from your provider.")
-              .waitFor();
-            expect(await measured(page)).toEqual(FINE);
-            await shoot(page, "cloud-own", engine, theme, window);
-          } finally {
-            await page.close();
-          }
-        }, 60_000);
 
-  /*
-   * Seen live on OpenBot Cloud: with no organization AI, "In conversations" said people pick any
-   * model "your provider" lists and that Bots run on gpt-5.6-terra, the deployment's own model,
-   * while the admin's composer offered every model of their own AI. With no organization AI there
-   * is no organization list: each person's own AI lists their models, and all of them are open
-   * until an admin narrows it.
-   */
-  for (const engine of engines)
-    for (const theme of THEMES)
-      for (const window of [WIDE, PHONE])
-        test(`on OpenBot Cloud with no organization AI it says each person's own AI lists their models, in ${engine}, ${theme}, ${window.width}`, async () => {
-          const server = new FakeServer();
-          server.withoutOrganizationAi();
-          const page = await open(
-            "/admin/providers",
-            server,
-            engine,
-            theme,
-            window,
-          );
-          try {
-            await section(page, "Organization's AI")
-              .getByRole("button", { name: /Not chosen yet/ })
-              .waitFor();
-            const conversations = section(page, "In conversations");
-            await conversations.getByText("Each person's own AI").waitFor();
-            await conversations
-              .getByText(
-                "Each person picks from the models their own AI lists, and their thinking level, in each conversation. Your organization has no AI of its own yet.",
-              )
-              .waitFor();
-            // Nothing from the deployment's own model, which nobody here is offered.
-            const said = (await conversations.textContent()) ?? "";
-            expect(said).not.toContain("gpt-5.6-terra");
-            expect(said).not.toContain("your provider");
-            expect(said).not.toContain("1 model");
-            // Open by default: every model a person's AI lists, until an admin narrows it.
-            const allowlist = section(page, "Allowed models");
-            await allowlist
-              .getByText(
-                "Off. People can pick any model their own AI lists, and no run is refused for its model.",
-              )
-              .waitFor();
-            expect(await allowlist.textContent()).not.toContain(
-              "Every listed model",
-            );
-            expect(await measured(page)).toEqual(FINE);
-            await shoot(
-              page,
-              "cloud-no-organization-ai",
-              engine,
-              theme,
-              window,
-            );
-            // The page scrolls inside Admin's frame: the allowlist, brought into view to be seen.
-            await allowlist
-              .getByRole("button", { name: /Allowed models/ })
-              .scrollIntoViewIfNeeded();
-            await shoot(
-              page,
-              "cloud-no-organization-ai-allowlist-section",
-              engine,
-              theme,
-              window,
-            );
-
-            // The allowlist offers no organization list to pick from, and no default.
-            await allowlist
-              .getByRole("button", { name: /Allowed models/ })
-              .click();
-            const dialog = page.getByRole("dialog");
-            await dialog
-              .getByText(
-                "Your organization has no AI yet, so no models are listed. Add each model by its full name.",
-              )
-              .waitFor();
-            const offered = (await dialog.textContent()) ?? "";
-            expect(offered).not.toContain("gpt-5.6-terra");
-            expect(offered).not.toContain("No matches");
-            // Nothing listed yet, so nothing to search.
+            // Three writes, each a body the spec takes, each with its own Idempotency-Key.
             expect(
-              await dialog
-                .getByRole("textbox", { name: "Search models" })
-                .count(),
-            ).toBe(0);
-            // A model is still allowed by its full name, and then listed.
-            await style(page);
-            await dialog
-              .getByRole("textbox", { name: "Another model" })
-              .fill("anthropic/claude-sonnet-5-5");
-            await dialog.getByRole("button", { name: "Add" }).click();
-            await dialog
-              .getByRole("checkbox", {
-                name: "Allow anthropic/claude-sonnet-5-5",
-              })
-              .waitFor();
-            expect(await measured(page)).toEqual(FINE);
-            await shoot(
-              page,
-              "cloud-no-organization-ai-allowlist",
-              engine,
-              theme,
-              window,
+              server.writes.map((write) => [write.method, write.body]),
+            ).toEqual([
+              [
+                "PUT",
+                { provider: "anthropic", login: "api-key", apiKey: GOOD_KEY },
+              ],
+              ["DELETE", null],
+              [
+                "PUT",
+                { provider: "openai", login: "api-key", useSavedKey: true },
+              ],
+            ]);
+            const keys = server.writes.map((write) => write.idempotencyKey);
+            expect(keys.every((key) => typeof key === "string" && key)).toBe(
+              true,
             );
+            expect(new Set(keys).size).toBe(3);
+            // The admin's own AI never changed.
+            expect(server.personal?.connection.provider).toBe("anthropic");
           } finally {
             await page.close();
           }
-        }, 60_000);
+        }, 90_000);
 
-  for (const engine of engines)
-    for (const theme of THEMES)
-      test(`an admin changes the organization's AI, disconnects it and connects another, in ${engine}, ${theme}`, async () => {
+    for (const engine of engines)
+      test(`the admin's own AI opens Settings → Your AI, where they change it, in ${engine}`, async () => {
         const server = new FakeServer();
-        const window = WIDE;
         const page = await open(
           "/admin/providers",
           server,
           engine,
-          theme,
-          window,
+          "light",
+          WIDE,
         );
         try {
-          const organization = section(page, "Organization's AI");
-          await organization.getByRole("button", { name: /^OpenAI/ }).click();
-          const dialog = page.getByRole("dialog");
-          await dialog
-            .getByText("Organization's AI", { exact: true })
-            .waitFor();
-          // Styled before anything in it is pressed: unstyled, the backdrop takes the press.
-          await style(page);
-          expect(await measured(page)).toEqual(FINE);
-          await shoot(page, "dialog-current", engine, theme, window);
-
-          // Change: the same chooser as Settings, a key in place of the admin's own sign-in.
-          await dialog
-            .getByRole("button", { name: "Change", exact: true })
-            .click();
-          await dialog.getByRole("button", { name: /^Anthropic/ }).click();
-          // Their own Claude plan is kept for them: shared as it is, no sign-in again.
-          await dialog
-            .getByText("You're signed in with your Claude plan.")
-            .waitFor();
-          await style(page);
-          await shoot(page, "share-kept", engine, theme, window);
-          await dialog
-            .getByRole("tab", { name: "Use an API key", exact: true })
-            .click();
-          await dialog
-            .getByRole("checkbox", { name: "Use the saved key" })
-            .click();
-          await dialog.getByLabel("Anthropic API key").fill(GOOD_KEY);
-          await shoot(page, "dialog-change", engine, theme, window);
-          await dialog.getByRole("button", { name: "Connect" }).click();
-          await dialog.getByText("Connected to Anthropic").waitFor();
-          await dialog.getByRole("button", { name: "Done" }).click();
-          await organization
+          await section(page, "Your AI").getByRole("link").click();
+          await page.waitForURL(`${ORIGIN}/settings/providers`);
+          const yours = section(page, "Your AI");
+          await yours
             .getByRole("button", {
-              name: /Anthropic.*Uses your organization's Anthropic API key\./,
+              name: /Anthropic.*Signed in with your Claude plan\./,
             })
             .waitFor();
-          await shoot(page, "changed", engine, theme, window);
-
-          // Disconnect: nothing in use, and the row says so.
-          await organization
-            .getByRole("button", { name: /^Anthropic/ })
-            .click();
-          await dialog
-            .getByText(
-              "Disconnect it and Bots work only for people who connected their own AI.",
-            )
-            .waitFor();
           await style(page);
-          await dialog.getByRole("button", { name: "Disconnect" }).click();
-          await dialog.waitFor({ state: "hidden" });
-          await organization
-            .getByRole("button", { name: /Not chosen yet/ })
-            .waitFor();
-          await shoot(page, "disconnected", engine, theme, window);
-
-          // Connect another: OpenAI, whose key is still kept, no key pasted.
-          await organization
-            .getByRole("button", { name: /Not chosen yet/ })
-            .click();
-          await dialog.getByRole("button", { name: /^OpenAI/ }).click();
-          await dialog
-            .getByRole("tab", { name: "Use an API key", exact: true })
-            .click();
-          const saved = dialog.getByRole("checkbox", {
-            name: "Use the saved key",
-          });
-          await saved.waitFor();
-          expect(await saved.getAttribute("aria-checked")).toBe("true");
-          await dialog.getByRole("button", { name: "Connect" }).click();
-          await dialog.getByText("Connected to OpenAI").waitFor();
-          await dialog.getByRole("button", { name: "Done" }).click();
-          await organization
-            .getByRole("button", {
-              name: /OpenAI.*Uses your organization's OpenAI API key\./,
-            })
-            .waitFor();
-
-          // Three writes, each a body the spec takes, each with its own Idempotency-Key.
-          expect(
-            server.writes.map((write) => [write.method, write.body]),
-          ).toEqual([
-            [
-              "PUT",
-              { provider: "anthropic", login: "api-key", apiKey: GOOD_KEY },
-            ],
-            ["DELETE", null],
-            [
-              "PUT",
-              { provider: "openai", login: "api-key", useSavedKey: true },
-            ],
-          ]);
-          const keys = server.writes.map((write) => write.idempotencyKey);
-          expect(keys.every((key) => typeof key === "string" && key)).toBe(
-            true,
-          );
-          expect(new Set(keys).size).toBe(3);
-          // The admin's own AI never changed.
-          expect(server.personal?.connection.provider).toBe("anthropic");
+          await shoot(page, "settings-your-ai", engine, "light", WIDE);
         } finally {
           await page.close();
         }
-      }, 90_000);
+      }, 60_000);
 
-  for (const engine of engines)
-    test(`the admin's own AI opens Settings → Your AI, where they change it, in ${engine}`, async () => {
-      const server = new FakeServer();
-      const page = await open(
-        "/admin/providers",
-        server,
-        engine,
-        "light",
-        WIDE,
-      );
-      try {
-        await section(page, "Your AI").getByRole("link").click();
-        await page.waitForURL(`${ORIGIN}/settings/providers`);
-        const yours = section(page, "Your AI");
-        await yours
-          .getByRole("button", {
-            name: /Anthropic.*Signed in with your Claude plan\./,
-          })
-          .waitFor();
-        await style(page);
-        await shoot(page, "settings-your-ai", engine, "light", WIDE);
-      } finally {
-        await page.close();
-      }
-    }, 60_000);
+    for (const engine of engines)
+      test(`somebody who isn't an admin never reaches it, in ${engine}`, async () => {
+        const server = new FakeServer();
+        server.role = "member";
+        const page = await open(
+          "/admin/providers",
+          server,
+          engine,
+          "light",
+          WIDE,
+        );
+        try {
+          await page.locator("[data-app-home]").waitFor();
+          expect(new URL(page.url()).pathname).toBe("/");
+          expect(server.aiConnectionRequests).toEqual([]);
+          expect(server.writes).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
 
-  for (const engine of engines)
-    test(`somebody who isn't an admin never reaches it, in ${engine}`, async () => {
-      const server = new FakeServer();
-      server.role = "member";
-      const page = await open(
-        "/admin/providers",
-        server,
-        engine,
-        "light",
-        WIDE,
-      );
-      try {
-        await page.locator("[data-app-home]").waitFor();
-        expect(new URL(page.url()).pathname).toBe("/");
-        expect(server.aiConnectionRequests).toEqual([]);
-        expect(server.writes).toEqual([]);
-      } finally {
-        await page.close();
-      }
-    }, 60_000);
-
-  /*
-   * The page's other states, to look at: an admin with no AI of their own (theirs is the
-   * organization's), a self-hosted OpenBot (no "Your AI"), one whose AI is set where it runs, and
-   * the chooser at a phone's width.
-   */
-  for (const engine of engines)
-    test(`each state of the page holds its layout, in ${engine}`, async () => {
-      const states: [string, (server: FakeServer) => void][] = [
-        [
-          "cloud-uses-organization",
-          (server) => {
-            server.personal = personalExample(
-              "PersonalAiConnectionOrganizationExample",
-            );
-          },
-        ],
-        [
-          "self-hosted",
-          (server) => {
-            server.personal = null;
-          },
-        ],
-        [
-          "fixed",
-          (server) => {
-            server.personal = null;
-            server.connection = GetAiConnectionResponse.parse(
-              spec.components.examples.AiConnectionFixedExample?.value,
-            ) as AiConnection;
-          },
-        ],
-      ];
-      for (const theme of THEMES)
-        for (const window of [WIDE, PHONE])
-          for (const [state, given] of states) {
-            const server = new FakeServer();
-            given(server);
-            const page = await open(
-              "/admin/providers",
-              server,
-              engine,
-              theme,
-              window,
-            );
-            try {
-              if (state === "cloud-uses-organization") {
-                await section(page, "Your AI")
-                  .getByRole("link", { name: /Your organization's AI/ })
-                  .waitFor();
-              } else {
-                const provider = section(page, "AI provider");
-                await provider.getByText("OpenAI", { exact: true }).waitFor();
-                expect(await section(page, "Your AI").count()).toBe(0);
-                if (state === "fixed") {
-                  // Set where OpenBot runs: a row that states it, nothing to press.
-                  await provider
-                    .getByText(/Set by whoever runs OpenBot\./)
+    /*
+     * The page's other states, to look at: an admin with no AI of their own (theirs is the
+     * organization's), a self-hosted OpenBot (no "Your AI"), one whose AI is set where it runs, and
+     * the chooser at a phone's width.
+     */
+    for (const engine of engines)
+      test(`each state of the page holds its layout, in ${engine}`, async () => {
+        const states: [string, (server: FakeServer) => void][] = [
+          [
+            "cloud-uses-organization",
+            (server) => {
+              server.personal = personalExample(
+                "PersonalAiConnectionOrganizationExample",
+              );
+            },
+          ],
+          [
+            "self-hosted",
+            (server) => {
+              server.personal = null;
+            },
+          ],
+          [
+            "fixed",
+            (server) => {
+              server.personal = null;
+              server.connection = GetAiConnectionResponse.parse(
+                spec.components.examples.AiConnectionFixedExample?.value,
+              ) as AiConnection;
+            },
+          ],
+        ];
+        for (const theme of THEMES)
+          for (const window of [WIDE, PHONE])
+            for (const [state, given] of states) {
+              const server = new FakeServer();
+              given(server);
+              const page = await open(
+                "/admin/providers",
+                server,
+                engine,
+                theme,
+                window,
+              );
+              try {
+                if (state === "cloud-uses-organization") {
+                  await section(page, "Your AI")
+                    .getByRole("link", { name: /Your organization's AI/ })
                     .waitFor();
-                  expect(await provider.getByRole("button").count()).toBe(0);
+                } else {
+                  const provider = section(page, "AI provider");
+                  await provider.getByText("OpenAI", { exact: true }).waitFor();
+                  await expectSettled(() =>
+                    section(page, "Your AI").count(),
+                  ).toBe(0);
+                  if (state === "fixed") {
+                    // Set where OpenBot runs: a row that states it, nothing to press.
+                    await provider
+                      .getByText(/Set by whoever runs OpenBot\./)
+                      .waitFor();
+                    await expectSettled(() =>
+                      provider.getByRole("button").count(),
+                    ).toBe(0);
+                  }
                 }
-              }
-              expect(await measured(page)).toEqual(FINE);
-              await shoot(page, state, engine, theme, window);
-              if (state === "self-hosted") {
-                // Off OpenBot Cloud nothing changes: keys in a browser, no sign-in, nothing shared.
-                await section(page, "AI provider")
-                  .getByRole("button", { name: /^OpenAI/ })
-                  .click();
-                const dialog = page.getByRole("dialog");
-                await dialog.waitFor();
-                await style(page);
-                await dialog
-                  .getByRole("button", { name: "Change", exact: true })
-                  .click();
-                await dialog
-                  .getByRole("button", { name: /^Anthropic/ })
-                  .click();
-                // Anthropic's key, kept from before: the key is the only way in.
-                await dialog
-                  .getByRole("checkbox", { name: "Use the saved key" })
-                  .waitFor();
-                expect(await dialog.getByRole("tab").count()).toBe(0);
-                expect(
-                  await dialog
-                    .getByRole("button", { name: /^Sign in/ })
-                    .count(),
-                ).toBe(0);
-                expect(await dialog.getByText(/for everyone/).count()).toBe(0);
-                expect(server.signIns).toEqual([]);
-                await page.keyboard.press("Escape");
-                await dialog.waitFor({ state: "hidden" });
-              }
-              if (state === "self-hosted" && window === PHONE) {
-                await section(page, "AI provider")
-                  .getByRole("button", { name: /^OpenAI/ })
-                  .click();
-                const dialog = page.getByRole("dialog");
-                await dialog.waitFor();
-                await style(page);
-                await dialog
-                  .getByRole("button", { name: "Change", exact: true })
-                  .click();
-                await dialog
-                  .getByRole("button", { name: /^Anthropic/ })
-                  .waitFor();
                 expect(await measured(page)).toEqual(FINE);
-                await shoot(page, "chooser", engine, theme, window);
+                await shoot(page, state, engine, theme, window);
+                if (state === "self-hosted") {
+                  // Off OpenBot Cloud nothing changes: keys in a browser, no sign-in, nothing shared.
+                  await section(page, "AI provider")
+                    .getByRole("button", { name: /^OpenAI/ })
+                    .click();
+                  const dialog = page.getByRole("dialog");
+                  await dialog.waitFor();
+                  await style(page);
+                  await dialog
+                    .getByRole("button", { name: "Change", exact: true })
+                    .click();
+                  await dialog
+                    .getByRole("button", { name: /^Anthropic/ })
+                    .click();
+                  // Anthropic's key, kept from before: the key is the only way in.
+                  await dialog
+                    .getByRole("checkbox", { name: "Use the saved key" })
+                    .waitFor();
+                  await expectSettled(() =>
+                    dialog.getByRole("tab").count(),
+                  ).toBe(0);
+                  await expectSettled(() =>
+                    dialog.getByRole("button", { name: /^Sign in/ }).count(),
+                  ).toBe(0);
+                  await expectSettled(() =>
+                    dialog.getByText(/for everyone/).count(),
+                  ).toBe(0);
+                  expect(server.signIns).toEqual([]);
+                  await page.keyboard.press("Escape");
+                  await dialog.waitFor({ state: "hidden" });
+                }
+                if (state === "self-hosted" && window === PHONE) {
+                  await section(page, "AI provider")
+                    .getByRole("button", { name: /^OpenAI/ })
+                    .click();
+                  const dialog = page.getByRole("dialog");
+                  await dialog.waitFor();
+                  await style(page);
+                  await dialog
+                    .getByRole("button", { name: "Change", exact: true })
+                    .click();
+                  await dialog
+                    .getByRole("button", { name: /^Anthropic/ })
+                    .waitFor();
+                  expect(await measured(page)).toEqual(FINE);
+                  await shoot(page, "chooser", engine, theme, window);
+                }
+              } finally {
+                await page.close();
               }
-            } finally {
-              await page.close();
             }
-          }
-    }, 240_000);
-});
+      }, 240_000);
+  },
+);
 
 /**
  * On OpenBot Cloud an admin shares their own plan or provider sign-in as the organization's AI:
@@ -1094,13 +1154,14 @@ describe.skipIf(!asked)("Admin → AI providers: the organization's AI", () => {
  * or share the one they already have in one press. AI providers then says whose it is, and says when
  * it stopped working. Inside OpenBot Desktop the chooser keeps Desktop's own plan sign-ins.
  */
-describe.skipIf(!asked)(
+describe.concurrent.skipIf(!asked)(
   "Admin → AI providers: an admin's own sign-in, shared as the organization's AI",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines)
       for (const theme of THEMES)
         for (const window of [WIDE, PHONE])
-          test(`an admin signs in to Claude and shares it, in ${engine}, ${theme}, ${window.width}`, async () => {
+          test(`an admin is offered Anthropic's API key, never a Claude plan to sign in to for everyone, in ${engine}, ${theme}, ${window.width}`, async () => {
             const server = new FakeServer();
             // Nothing of their own: their runs use the organization's OpenAI key.
             server.personal = personalExample(
@@ -1126,91 +1187,33 @@ describe.skipIf(!asked)(
               await dialog
                 .getByRole("button", { name: "Change", exact: true })
                 .click();
-              // No sign-in of their own yet: nothing to share in one press.
               await dialog
                 .getByRole("button", { name: /^Anthropic/ })
                 .waitFor();
-              expect(
-                await dialog
-                  .getByRole("button", { name: /for everyone/ })
-                  .count(),
+              await expectSettled(() =>
+                dialog.getByRole("button", { name: /for everyone/ }).count(),
               ).toBe(0);
-              // Sign-in first, as Connect your AI offers it, with the key second.
-              expect(
-                await dialog
-                  .getByRole("button", { name: /^Anthropic/ })
-                  .textContent(),
-              ).toContain(
-                "Sign in with a Claude Pro, Max, Team or Enterprise plan.",
-              );
               await style(page);
               expect(await measured(page)).toEqual(FINE);
               await shoot(page, "share-list", engine, theme, window);
               await dialog.getByRole("button", { name: /^Anthropic/ }).click();
-              expect(await dialog.getByRole("tab").allTextContents()).toEqual([
-                "Sign in with my plan",
-                "Use an API key",
-              ]);
-              // What sharing does, said before anything is connected.
+              // A Claude plan is one person's sign-in: the organization's AI is Anthropic's key.
               await dialog
-                .getByText(
-                  "Bots across your organization will run on your Claude plan for everyone who hasn't connected their own AI.",
-                )
+                .getByRole("checkbox", { name: "Use the saved key" })
                 .waitFor();
-              const share = dialog.getByRole("button", {
-                name: "Use my Claude plan for everyone",
-              });
-              expect(await share.isDisabled()).toBe(true);
+              await expectSettled(() => dialog.getByRole("tab").count()).toBe(
+                0,
+              );
+              await expectSettled(() =>
+                dialog
+                  .getByRole("button", { name: /Sign in with Anthropic/ })
+                  .count(),
+              ).toBe(0);
               await style(page);
               expect(await measured(page)).toEqual(FINE);
-              await shoot(page, "share-sign-in", engine, theme, window);
-
-              await dialog
-                .getByRole("button", {
-                  name: "Sign in with Anthropic",
-                  exact: true,
-                })
-                .click();
-              const code = dialog.getByLabel("Code from your browser");
-              await code.waitFor();
-              await code.fill(`  ${CLAUDE_CODE}  `);
-              await style(page);
-              await shoot(page, "share-code", engine, theme, window);
-              await dialog
-                .getByRole("button", { name: "Finish", exact: true })
-                .click();
-              await dialog.getByText("Signed in to Anthropic.").waitFor();
-              // Claude's own page, opened where the server's sign-in said.
-              expect(server.opened).toContain(CLAUDE_SIGN_IN.url);
-              await style(page);
-              expect(await measured(page)).toEqual(FINE);
-              await shoot(page, "share-signed-in", engine, theme, window);
-              await share.click();
-              await dialog.getByText("Connected to Anthropic").waitFor();
-              await dialog
-                .getByRole("status")
-                .getByText("Shared from your Claude plan.")
-                .waitFor();
-              await style(page);
-              await shoot(page, "share-connected", engine, theme, window);
-              await dialog.getByRole("button", { name: "Done" }).click();
-              // The row says whose it is and what it does.
-              await organization
-                .getByRole("button", {
-                  name: /Anthropic.*Shared from your Claude plan\. Bots across the organization run on it for everyone who hasn't connected their own AI\./,
-                })
-                .waitFor();
-              expect(await measured(page)).toEqual(FINE);
-              await shoot(page, "shared", engine, theme, window);
-
-              // The admin's own sign-in through OpenBot, then the organization's AI on it.
-              expect(server.signIns).toEqual([{ provider: "anthropic" }]);
-              expect(server.finishes).toEqual([{ code: CLAUDE_CODE }]);
-              expect(
-                server.writes.map((write) => [write.method, write.body]),
-              ).toEqual([["PUT", { provider: "anthropic", login: "plan" }]]);
-              // Their own AI never changed: still the organization's.
-              expect(server.personal?.uses).toBe("organization");
+              await shoot(page, "share-key", engine, theme, window);
+              expect(server.signIns).toEqual([]);
+              expect(server.writes).toEqual([]);
             } finally {
               await page.close();
             }
@@ -1219,7 +1222,7 @@ describe.skipIf(!asked)(
     for (const engine of engines)
       for (const theme of THEMES)
         for (const window of [WIDE, PHONE])
-          test(`an admin with their own ChatGPT plan shares it in one step, in ${engine}, ${theme}, ${window.width}`, async () => {
+          test(`an admin with their own ChatGPT plan is never offered it for everyone, in ${engine}, ${theme}, ${window.width}`, async () => {
             const server = new FakeServer();
             server.personal = ownChatGptPlan();
             const page = await open(
@@ -1242,31 +1245,16 @@ describe.skipIf(!asked)(
               await dialog
                 .getByRole("button", { name: "Change", exact: true })
                 .click();
-              const share = dialog.getByRole("button", {
-                name: "Use my ChatGPT plan for everyone",
-              });
-              await share.waitFor();
               await dialog
-                .getByText(
-                  "Bots across your organization will run on your ChatGPT plan for everyone who hasn't connected their own AI.",
-                )
+                .getByRole("button", { name: /^Anthropic/ })
                 .waitFor();
+              await expectSettled(() =>
+                dialog.getByRole("button", { name: /for everyone/ }).count(),
+              ).toBe(0);
               await style(page);
               expect(await measured(page)).toEqual(FINE);
               await shoot(page, "share-mine", engine, theme, window);
-              await share.click();
-              await dialog.getByText("Connected to OpenAI").waitFor();
-              await dialog.getByRole("button", { name: "Done" }).click();
-              await organization
-                .getByRole("button", {
-                  name: /OpenAI.*Shared from your ChatGPT plan\./,
-                })
-                .waitFor();
-              // No sign-in again: the one kept for them, shared as it is.
-              expect(server.signIns).toEqual([]);
-              expect(
-                server.writes.map((write) => [write.method, write.body]),
-              ).toEqual([["PUT", { provider: "openai", login: "plan" }]]);
+              expect(server.writes).toEqual([]);
             } finally {
               await page.close();
             }
@@ -1277,9 +1265,14 @@ describe.skipIf(!asked)(
         for (const window of [WIDE, PHONE])
           test(`AI providers says whose sign-in it is and when it stopped working, in ${engine}, ${theme}, ${window.width}`, async () => {
             const server = new FakeServer();
-            server.connection = GetAiConnectionResponse.parse(
-              spec.components.examples.AiConnectionSharedPlanExample?.value,
-            ) as AiConnection;
+            // A Claude plan Dana shared, as an OpenBot older than the list still answers it.
+            server.connection = GetAiConnectionResponse.parse({
+              ...(spec.components.examples.AiConnectionSharedSignInExample
+                ?.value as Record<string, unknown>),
+              provider: "anthropic",
+              login: "plan",
+              model: null,
+            }) as AiConnection;
             const page = await open(
               "/admin/providers",
               server,
@@ -1349,6 +1342,69 @@ describe.skipIf(!asked)(
           }, 60_000);
 
     for (const engine of engines)
+      for (const theme of THEMES)
+        for (const window of [WIDE, PHONE])
+          test(`a Claude plan that runs only for the person who signed in: a notice at the top leads to an API key, in ${engine}, ${theme}, ${window.width}`, async () => {
+            const server = new FakeServer();
+            server.personal = personalExample(
+              "PersonalAiConnectionOrganizationExample",
+            );
+            server.connection = GetAiConnectionResponse.parse({
+              ...server.connection,
+              provider: "anthropic",
+              login: "plan",
+              keySet: false,
+              ready: false,
+            }) as AiConnection;
+            server.listSignIns = ["xai"];
+            server.list = [
+              {
+                id: "anthropic",
+                provider: "anthropic",
+                login: "plan",
+                model: null,
+                endpointHost: null,
+                isDefault: true,
+                ready: false,
+                problem: {
+                  code: "personal-plan",
+                  detail:
+                    "A Claude plan is one person's sign-in, so it only runs Bots for the person who signed in. Connect an API key so Bots work for everyone.",
+                },
+                connectedAt: "2026-11-20T09:00:00.000Z",
+              },
+            ];
+            const page = await open(
+              "/admin/providers",
+              server,
+              engine,
+              theme,
+              window,
+            );
+            try {
+              const organization = section(page, "Organization's AI");
+              const notice = organization.getByRole("status").filter({
+                has: page.getByRole("link", { name: "Connect an API key" }),
+              });
+              await notice.waitFor();
+              await expectSettled(() =>
+                notice
+                  .getByRole("link", { name: "Connect an API key" })
+                  .getAttribute("href"),
+              ).toBe("/admin/providers/new");
+              // The plan's own row is listed, stopped, as it always was.
+              await organization
+                .getByRole("link", { name: /Claude plan/ })
+                .waitFor();
+              await style(page);
+              expect(await measured(page)).toEqual(FINE);
+              await shoot(page, "personal-plan", engine, theme, window);
+            } finally {
+              await page.close();
+            }
+          }, 60_000);
+
+    for (const engine of engines)
       test(`inside OpenBot Desktop the chooser keeps Desktop's own plan sign-ins, in ${engine}`, async () => {
         const server = new FakeServer();
         server.personal = ownChatGptPlan();
@@ -1373,7 +1429,9 @@ describe.skipIf(!asked)(
             .click();
           await dialog.getByRole("button", { name: /^Anthropic/ }).click();
           // Nothing shared from the person: Desktop signs in and holds it, as it always has.
-          expect(await dialog.getByText(/for everyone/).count()).toBe(0);
+          await expectSettled(() =>
+            dialog.getByText(/for everyone/).count(),
+          ).toBe(0);
           await dialog
             .getByRole("button", {
               name: "Sign in with Anthropic",

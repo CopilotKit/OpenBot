@@ -1,5 +1,7 @@
-import { IconArrowUpRight, IconWorld } from "@tabler/icons-react";
+import { formatDate } from "@openbot/shared/time-text";
 import { useState } from "react";
+import { IconArrowUpRight, IconWorld } from "@/components/icons";
+import { MetaLine } from "@/components/meta-line";
 import type { ResearchSource } from "@/lib/plugins/research-results";
 
 /** Enough to see what came back without the list taking over the conversation. */
@@ -41,6 +43,7 @@ export function ResearchResults({
       {hidden > 0 || all ? (
         <button
           className="w-full border-t border-border px-3 py-1.5 text-left text-xs text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+          aria-expanded={all}
           onClick={() => setAll(!all)}
           type="button"
         >
@@ -74,16 +77,14 @@ function SourceEntry({ source }: { source: ResearchSource }) {
           stroke={2}
         />
       </a>
-      <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-        <IconWorld aria-hidden className="size-3.5 shrink-0" stroke={2} />
-        <span className="truncate">{source.site}</span>
-        {date ? (
-          <>
-            <span aria-hidden>·</span>
-            <span className="shrink-0">{date}</span>
-          </>
-        ) : null}
-      </p>
+      <div className="mt-0.5 flex min-w-0 items-start gap-1.5 text-xs text-muted-foreground">
+        {/* Beside the line's first row when a long site puts the date on a row of its own. */}
+        <IconWorld aria-hidden className="mt-px size-3.5 shrink-0" stroke={2} />
+        <MetaLine className="flex-1">
+          <span className="truncate">{source.site}</span>
+          {date ? <span className="shrink-0">{date}</span> : null}
+        </MetaLine>
+      </div>
       {source.excerpt ? (
         <>
           <p
@@ -95,6 +96,7 @@ function SourceEntry({ source }: { source: ResearchSource }) {
           </p>
           {long ? (
             <button
+              aria-expanded={open}
               className="mt-1 text-xs text-muted-foreground hover:text-foreground"
               onClick={() => setOpen(!open)}
               type="button"
@@ -115,7 +117,7 @@ function publishedOn(value: string | undefined): string | undefined {
     ? new Date(`${value}T00:00:00Z`)
     : new Date(value);
   if (Number.isNaN(day.getTime())) return undefined;
-  return day.toLocaleDateString(undefined, {
+  return formatDate(day, {
     year: "numeric",
     month: "short",
     day: "numeric",

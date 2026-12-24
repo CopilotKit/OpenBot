@@ -1,0 +1,16 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// A browser refuses a page its storage when the person blocks site data, and some in-app browsers
+// have none: reading `localStorage` or `sessionStorage` then throws, or gives null. 1.2.8 to 1.2.22
+// read it straight while drawing OpenBot Cloud's sign-in page, which fell to "This page couldn't be shown"
+// on every such browser (PostHog: Chrome, Safari, Firefox and OpenBot Desktop). Read and write it
+// through localStore() and sessionStore() (shared/browser-storage.ts), which fall back to memory.
+or {
+  `$holder.localStorage`,
+  `$holder.sessionStorage`,
+  `localStorage`,
+  `sessionStorage`
+} as $access where {
+  register_diagnostic(span=$access, message="Storage can be refused: a browser that blocks site data throws on reading localStorage or sessionStorage. Use localStore() or sessionStore() from shared/browser-storage.ts, which fall back to memory.", severity="error")
+}

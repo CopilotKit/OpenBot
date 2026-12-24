@@ -4,36 +4,50 @@
 import * as zod from "zod";
 
 /**
- * Return one page of the caller's own routines, newest first. A routine that runs a goal names it in goalId. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the caller's own routines, newest first. A routine that runs a goal names it in goalId. With botId, only that Bot's. A server from before botId answers every routine, so a client keeps its own check on each routine's botId. A missing cursor starts at the first page and nextCursor null ends the list. One routine by its id is getRoutine.
  * @summary List routines
  */
+export const listRoutinesPathOrganizationIdMin = 1;
 
 export const ListRoutinesParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listRoutinesPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const listRoutinesQueryBotIdMin = 1;
+export const listRoutinesQueryBotIdMax = 200;
+
+export const listRoutinesQueryBotIdRegExp = new RegExp("\\S");
 export const listRoutinesQueryLimitDefault = 50;
+export const listRoutinesQueryLimitMin = 1;
 export const listRoutinesQueryLimitMax = 100;
 
+export const listRoutinesQueryCursorMin = 1;
 export const listRoutinesQueryCursorMax = 4096;
 
 export const listRoutinesQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 
 export const ListRoutinesQueryParams = zod.object({
+  botId: zod
+    .string()
+    .min(listRoutinesQueryBotIdMin)
+    .max(listRoutinesQueryBotIdMax)
+    .regex(listRoutinesQueryBotIdRegExp)
+    .optional()
+    .describe("Only this Bot's. Every Bot's when absent."),
   limit: zod
     .int()
-    .min(1)
+    .min(listRoutinesQueryLimitMin)
     .max(listRoutinesQueryLimitMax)
     .default(listRoutinesQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listRoutinesQueryCursorMin)
     .max(listRoutinesQueryCursorMax)
     .regex(listRoutinesQueryCursorRegExp)
     .optional()
@@ -91,6 +105,12 @@ export const ListRoutinesResponse = zod.object({
                 .describe(
                   "Whether the conversation was deleted. Such a routine is shown, not hidden.",
                 ),
+              started: zod
+                .boolean()
+                .optional()
+                .describe(
+                  "False while the conversation is yet to begin, as for a routine an import brought. Its first run posts in the person's conversation with its Bot, begins one if they have none, and from then on `id` names it. Missing means true. Before then `id` opens nothing, and sent back unchanged as `conversationId` it keeps the routine as it is.",
+                ),
             })
             .describe("Where a routine posts."),
           enabled: zod
@@ -98,7 +118,15 @@ export const ListRoutinesResponse = zod.object({
             .describe("False while it is paused. A paused routine never runs."),
           nextRunAt: zod.iso
             .datetime({ offset: true })
-            .describe("When it runs next, if it is on."),
+            .describe(
+              "When it runs next, if it is on. Only for a routine whose startsOn is schedule; a routine an event starts has no next run, and this holds no time to show.",
+            ),
+          startsOn: zod
+            .enum(["schedule", "event"])
+            .optional()
+            .describe(
+              "What starts it: its schedule, or an event in one of the Bot's apps (Bot admin). A routine an event starts shows when that event arrives, never a next run. Absent from a server from before it, and then read as schedule.",
+            ),
           lastRun: zod
             .union([
               zod.object({
@@ -106,7 +134,20 @@ export const ListRoutinesResponse = zod.object({
                   .string()
                   .nullable()
                   .describe(
-                    "How it ended, or null while it is still open. Only failed is a failure.",
+                    "How it ended, or null while it is still open. Only failed is a failure. stopped is a run OpenBot ended before the Bot finished (`stopReason` says why); it is not a success. An app reads a value it doesn't know as nothing to say.",
+                  ),
+                stopReason: zod
+                  .union([
+                    zod
+                      .string()
+                      .describe(
+                        "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+                      ),
+                    zod.null(),
+                  ])
+                  .optional()
+                  .describe(
+                    "Why OpenBot stopped it, while `status` is stopped. Null otherwise, and absent from a server that predates it.",
                   ),
                 at: zod.iso
                   .datetime({ offset: true })
@@ -142,42 +183,48 @@ export const ListRoutinesResponse = zod.object({
 });
 
 /**
- * Create a routine owned by the caller: the Bot carries out the instruction on the schedule and posts in the conversation, which must be one the caller and the Bot share. With goalId it is the routine that runs that goal on a schedule. A person may have 20 routines switched on, and a routine runs at most once an hour. updateRoutine changes one. A repeated request with the same Idempotency-Key and body returns the first result.
+ * Create a routine owned by the caller: the Bot carries out the instruction on the schedule and posts in the conversation, which must be one the caller and the Bot share. With goalId it is the routine that runs that goal on a schedule. A person may have 20 routines switched on, and a routine runs at most every 15 minutes. updateRoutine changes one. A repeated request with the same Idempotency-Key and body returns the first result.
  * @summary Create a routine
  */
+export const createRoutinePathOrganizationIdMin = 1;
 
 export const CreateRoutineParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(createRoutinePathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const createRoutineHeaderIdempotencyKeyMin = 1;
 export const createRoutineHeaderIdempotencyKeyMax = 128;
 
 export const CreateRoutineHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(createRoutineHeaderIdempotencyKeyMin)
     .max(createRoutineHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const createRoutineBodyBotIdMin = 1;
 export const createRoutineBodyBotIdMax = 200;
 
 export const createRoutineBodyBotIdRegExp = new RegExp("\\S");
+export const createRoutineBodyConversationIdMin = 1;
 export const createRoutineBodyConversationIdMax = 200;
 
 export const createRoutineBodyConversationIdRegExp = new RegExp("\\S");
+export const createRoutineBodyInstructionMin = 1;
 export const createRoutineBodyInstructionMax = 2000;
 
 export const createRoutineBodyInstructionRegExp = new RegExp("\\S");
 export const createRoutineBodyTitleMax = 100;
 
+export const createRoutineBodyCronMin = 1;
 export const createRoutineBodyCronMax = 200;
 
 export const createRoutineBodyCronRegExp = new RegExp("\\S");
@@ -188,19 +235,19 @@ export const createRoutineBodyGoalIdMax = 200;
 export const CreateRoutineBody = zod.object({
   botId: zod
     .string()
-    .min(1)
+    .min(createRoutineBodyBotIdMin)
     .max(createRoutineBodyBotIdMax)
     .regex(createRoutineBodyBotIdRegExp)
     .describe("The Bot that carries it out."),
   conversationId: zod
     .string()
-    .min(1)
+    .min(createRoutineBodyConversationIdMin)
     .max(createRoutineBodyConversationIdMax)
     .regex(createRoutineBodyConversationIdRegExp)
     .describe("A conversation the caller and the Bot share, where it posts."),
   instruction: zod
     .string()
-    .min(1)
+    .min(createRoutineBodyInstructionMin)
     .max(createRoutineBodyInstructionMax)
     .regex(createRoutineBodyInstructionRegExp)
     .describe("What the Bot does on each run. At most 2,000 characters."),
@@ -211,11 +258,11 @@ export const CreateRoutineBody = zod.object({
     .describe("What to call it. At most 100 characters."),
   cron: zod
     .string()
-    .min(1)
+    .min(createRoutineBodyCronMin)
     .max(createRoutineBodyCronMax)
     .regex(createRoutineBodyCronRegExp)
     .describe(
-      "The schedule, as five cron fields: minute, hour, day of month, month, day of week. At most once an hour.",
+      "The schedule, as five cron fields: minute, hour, day of month, month, day of week. At most every 15 minutes.",
     ),
   timezone: zod
     .string()
@@ -270,6 +317,12 @@ export const CreateRoutineResponse = zod.object({
             .describe(
               "Whether the conversation was deleted. Such a routine is shown, not hidden.",
             ),
+          started: zod
+            .boolean()
+            .optional()
+            .describe(
+              "False while the conversation is yet to begin, as for a routine an import brought. Its first run posts in the person's conversation with its Bot, begins one if they have none, and from then on `id` names it. Missing means true. Before then `id` opens nothing, and sent back unchanged as `conversationId` it keeps the routine as it is.",
+            ),
         })
         .describe("Where a routine posts."),
       enabled: zod
@@ -277,7 +330,15 @@ export const CreateRoutineResponse = zod.object({
         .describe("False while it is paused. A paused routine never runs."),
       nextRunAt: zod.iso
         .datetime({ offset: true })
-        .describe("When it runs next, if it is on."),
+        .describe(
+          "When it runs next, if it is on. Only for a routine whose startsOn is schedule; a routine an event starts has no next run, and this holds no time to show.",
+        ),
+      startsOn: zod
+        .enum(["schedule", "event"])
+        .optional()
+        .describe(
+          "What starts it: its schedule, or an event in one of the Bot's apps (Bot admin). A routine an event starts shows when that event arrives, never a next run. Absent from a server from before it, and then read as schedule.",
+        ),
       lastRun: zod
         .union([
           zod.object({
@@ -285,7 +346,20 @@ export const CreateRoutineResponse = zod.object({
               .string()
               .nullable()
               .describe(
-                "How it ended, or null while it is still open. Only failed is a failure.",
+                "How it ended, or null while it is still open. Only failed is a failure. stopped is a run OpenBot ended before the Bot finished (`stopReason` says why); it is not a success. An app reads a value it doesn't know as nothing to say.",
+              ),
+            stopReason: zod
+              .union([
+                zod
+                  .string()
+                  .describe(
+                    "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+                  ),
+                zod.null(),
+              ])
+              .optional()
+              .describe(
+                "Why OpenBot stopped it, while `status` is stopped. Null otherwise, and absent from a server that predates it.",
               ),
             at: zod.iso
               .datetime({ offset: true })
@@ -312,31 +386,35 @@ export const CreateRoutineResponse = zod.object({
  * Read a sentence in English as New routine's answers: what the Bot does, when it starts, the schedule and what ends it. It writes nothing. createRoutine, createGoal or createCheckIn makes what it read. A repeated request with the same Idempotency-Key and body returns the first reading without asking the model again.
  * @summary Read a sentence as a routine's answers
  */
+export const readRoutineSentencePathOrganizationIdMin = 1;
 
 export const ReadRoutineSentenceParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(readRoutineSentencePathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const readRoutineSentenceHeaderIdempotencyKeyMin = 1;
 export const readRoutineSentenceHeaderIdempotencyKeyMax = 128;
 
 export const ReadRoutineSentenceHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(readRoutineSentenceHeaderIdempotencyKeyMin)
     .max(readRoutineSentenceHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const readRoutineSentenceBodyBotIdMin = 1;
 export const readRoutineSentenceBodyBotIdMax = 200;
 
 export const readRoutineSentenceBodyBotIdRegExp = new RegExp("\\S");
+export const readRoutineSentenceBodySentenceMin = 1;
 export const readRoutineSentenceBodySentenceMax = 2000;
 
 export const readRoutineSentenceBodySentenceRegExp = new RegExp("\\S");
@@ -345,13 +423,13 @@ export const readRoutineSentenceBodyTimezoneMax = 100;
 export const ReadRoutineSentenceBody = zod.object({
   botId: zod
     .string()
-    .min(1)
+    .min(readRoutineSentenceBodyBotIdMin)
     .max(readRoutineSentenceBodyBotIdMax)
     .regex(readRoutineSentenceBodyBotIdRegExp)
     .describe("The Bot the routine is for."),
   sentence: zod
     .string()
-    .min(1)
+    .min(readRoutineSentenceBodySentenceMin)
     .max(readRoutineSentenceBodySentenceMax)
     .regex(readRoutineSentenceBodySentenceRegExp)
     .describe(
@@ -509,10 +587,144 @@ export const ReadRoutineSentenceResponse = zod
   .describe("A sentence read as a routine's answers, or why it can't be.");
 
 /**
+ * Return one of the caller's routines as it stands now, with its newest run in lastRun. lastRun with a null status is a run still going, so a screen that follows its runs reads them while one is and stops when none is. One that does not exist, or is somebody else's, is not found.
+ * @summary Get a routine
+ */
+export const getRoutinePathOrganizationIdMin = 1;
+
+export const getRoutinePathRoutineIdMin = 1;
+export const getRoutinePathRoutineIdMax = 200;
+
+export const getRoutinePathRoutineIdRegExp = new RegExp("\\S");
+
+export const GetRoutineParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(getRoutinePathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  routineId: zod
+    .string()
+    .min(getRoutinePathRoutineIdMin)
+    .max(getRoutinePathRoutineIdMax)
+    .regex(getRoutinePathRoutineIdRegExp)
+    .describe("The routine's id."),
+});
+
+export const GetRoutineResponse = zod.object({
+  routine: zod
+    .object({
+      id: zod.string().describe("The routine's id."),
+      botId: zod.string().describe("The Bot that carries it out."),
+      schedule: zod.string().describe("When it runs, as text to show."),
+      cron: zod
+        .string()
+        .describe(
+          "The schedule as it is kept, five cron fields: minute, hour, day of month, month, day of week. What a form that changes the schedule starts from.",
+        ),
+      timezone: zod
+        .string()
+        .describe("The IANA time zone the schedule is read in."),
+      instruction: zod.string().describe("What the Bot does on each run."),
+      title: zod
+        .string()
+        .nullable()
+        .describe(
+          "What the person called it, or null when they named it nothing.",
+        ),
+      conversation: zod
+        .object({
+          id: zod.string().describe("The conversation's id."),
+          name: zod
+            .string()
+            .nullable()
+            .describe(
+              "The names of the Bots in it, or null when the conversation is gone entirely.",
+            ),
+          title: zod
+            .string()
+            .nullable()
+            .describe(
+              "The conversation as the sidebar titles it, which is what a person knows it by. Null when it is gone entirely.",
+            ),
+          gone: zod
+            .boolean()
+            .describe(
+              "Whether the conversation was deleted. Such a routine is shown, not hidden.",
+            ),
+          started: zod
+            .boolean()
+            .optional()
+            .describe(
+              "False while the conversation is yet to begin, as for a routine an import brought. Its first run posts in the person's conversation with its Bot, begins one if they have none, and from then on `id` names it. Missing means true. Before then `id` opens nothing, and sent back unchanged as `conversationId` it keeps the routine as it is.",
+            ),
+        })
+        .describe("Where a routine posts."),
+      enabled: zod
+        .boolean()
+        .describe("False while it is paused. A paused routine never runs."),
+      nextRunAt: zod.iso
+        .datetime({ offset: true })
+        .describe(
+          "When it runs next, if it is on. Only for a routine whose startsOn is schedule; a routine an event starts has no next run, and this holds no time to show.",
+        ),
+      startsOn: zod
+        .enum(["schedule", "event"])
+        .optional()
+        .describe(
+          "What starts it: its schedule, or an event in one of the Bot's apps (Bot admin). A routine an event starts shows when that event arrives, never a next run. Absent from a server from before it, and then read as schedule.",
+        ),
+      lastRun: zod
+        .union([
+          zod.object({
+            status: zod
+              .string()
+              .nullable()
+              .describe(
+                "How it ended, or null while it is still open. Only failed is a failure. stopped is a run OpenBot ended before the Bot finished (`stopReason` says why); it is not a success. An app reads a value it doesn't know as nothing to say.",
+              ),
+            stopReason: zod
+              .union([
+                zod
+                  .string()
+                  .describe(
+                    "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+                  ),
+                zod.null(),
+              ])
+              .optional()
+              .describe(
+                "Why OpenBot stopped it, while `status` is stopped. Null otherwise, and absent from a server that predates it.",
+              ),
+            at: zod.iso
+              .datetime({ offset: true })
+              .nullable()
+              .describe("When it finished, or null while it is still open."),
+          }),
+          zod.null(),
+        ])
+        .describe("Its newest run, or null when it has never run."),
+      goalId: zod
+        .string()
+        .nullable()
+        .describe("The goal it runs, or null when it runs none."),
+      createdAt: zod.iso
+        .datetime({ offset: true })
+        .describe("When it was made."),
+    })
+    .describe(
+      "One of a person's routines. schedule is display text and never a value to parse: words for the schedules OpenBot can describe, the five cron fields for anything stranger. nextRunAt is the one time to rely on.",
+    ),
+});
+
+/**
  * Change one of the caller's routines: its name, what the Bot does, its schedule or its time zone. Only the fields sent change. It keeps its id, its conversation and its runs. A new schedule or time zone follows the same rules as a new routine's, and its next run is worked out from now. One that does not exist, or is somebody else's, is not found. A repeated request with the same Idempotency-Key and body returns the first result.
  * @summary Change a routine
  */
+export const updateRoutinePathOrganizationIdMin = 1;
 
+export const updateRoutinePathRoutineIdMin = 1;
 export const updateRoutinePathRoutineIdMax = 200;
 
 export const updateRoutinePathRoutineIdRegExp = new RegExp("\\S");
@@ -520,24 +732,25 @@ export const updateRoutinePathRoutineIdRegExp = new RegExp("\\S");
 export const UpdateRoutineParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(updateRoutinePathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   routineId: zod
     .string()
-    .min(1)
+    .min(updateRoutinePathRoutineIdMin)
     .max(updateRoutinePathRoutineIdMax)
     .regex(updateRoutinePathRoutineIdRegExp)
     .describe("The routine's id."),
 });
 
+export const updateRoutineHeaderIdempotencyKeyMin = 1;
 export const updateRoutineHeaderIdempotencyKeyMax = 128;
 
 export const UpdateRoutineHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(updateRoutineHeaderIdempotencyKeyMin)
     .max(updateRoutineHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -546,12 +759,15 @@ export const UpdateRoutineHeader = zod.object({
 
 export const updateRoutineBodyTitleMax = 100;
 
+export const updateRoutineBodyInstructionMin = 1;
 export const updateRoutineBodyInstructionMax = 2000;
 
 export const updateRoutineBodyInstructionRegExp = new RegExp("\\S");
+export const updateRoutineBodyCronMin = 1;
 export const updateRoutineBodyCronMax = 200;
 
 export const updateRoutineBodyCronRegExp = new RegExp("\\S");
+export const updateRoutineBodyTimezoneMin = 1;
 export const updateRoutineBodyTimezoneMax = 100;
 
 export const updateRoutineBodyTimezoneRegExp = new RegExp("\\S");
@@ -567,7 +783,7 @@ export const UpdateRoutineBody = zod
       ),
     instruction: zod
       .string()
-      .min(1)
+      .min(updateRoutineBodyInstructionMin)
       .max(updateRoutineBodyInstructionMax)
       .regex(updateRoutineBodyInstructionRegExp)
       .optional()
@@ -576,7 +792,7 @@ export const UpdateRoutineBody = zod
       ),
     cron: zod
       .string()
-      .min(1)
+      .min(updateRoutineBodyCronMin)
       .max(updateRoutineBodyCronMax)
       .regex(updateRoutineBodyCronRegExp)
       .optional()
@@ -585,7 +801,7 @@ export const UpdateRoutineBody = zod
       ),
     timezone: zod
       .string()
-      .min(1)
+      .min(updateRoutineBodyTimezoneMin)
       .max(updateRoutineBodyTimezoneMax)
       .regex(updateRoutineBodyTimezoneRegExp)
       .optional()
@@ -636,6 +852,12 @@ export const UpdateRoutineResponse = zod.object({
             .describe(
               "Whether the conversation was deleted. Such a routine is shown, not hidden.",
             ),
+          started: zod
+            .boolean()
+            .optional()
+            .describe(
+              "False while the conversation is yet to begin, as for a routine an import brought. Its first run posts in the person's conversation with its Bot, begins one if they have none, and from then on `id` names it. Missing means true. Before then `id` opens nothing, and sent back unchanged as `conversationId` it keeps the routine as it is.",
+            ),
         })
         .describe("Where a routine posts."),
       enabled: zod
@@ -643,7 +865,15 @@ export const UpdateRoutineResponse = zod.object({
         .describe("False while it is paused. A paused routine never runs."),
       nextRunAt: zod.iso
         .datetime({ offset: true })
-        .describe("When it runs next, if it is on."),
+        .describe(
+          "When it runs next, if it is on. Only for a routine whose startsOn is schedule; a routine an event starts has no next run, and this holds no time to show.",
+        ),
+      startsOn: zod
+        .enum(["schedule", "event"])
+        .optional()
+        .describe(
+          "What starts it: its schedule, or an event in one of the Bot's apps (Bot admin). A routine an event starts shows when that event arrives, never a next run. Absent from a server from before it, and then read as schedule.",
+        ),
       lastRun: zod
         .union([
           zod.object({
@@ -651,7 +881,20 @@ export const UpdateRoutineResponse = zod.object({
               .string()
               .nullable()
               .describe(
-                "How it ended, or null while it is still open. Only failed is a failure.",
+                "How it ended, or null while it is still open. Only failed is a failure. stopped is a run OpenBot ended before the Bot finished (`stopReason` says why); it is not a success. An app reads a value it doesn't know as nothing to say.",
+              ),
+            stopReason: zod
+              .union([
+                zod
+                  .string()
+                  .describe(
+                    "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+                  ),
+                zod.null(),
+              ])
+              .optional()
+              .describe(
+                "Why OpenBot stopped it, while `status` is stopped. Null otherwise, and absent from a server that predates it.",
               ),
             at: zod.iso
               .datetime({ offset: true })
@@ -678,7 +921,9 @@ export const UpdateRoutineResponse = zod.object({
  * Delete one of the caller's routines. It never runs again; what its runs already said stays in its conversation. One that does not exist, or is somebody else's, is not found.
  * @summary Delete a routine
  */
+export const deleteRoutinePathOrganizationIdMin = 1;
 
+export const deleteRoutinePathRoutineIdMin = 1;
 export const deleteRoutinePathRoutineIdMax = 200;
 
 export const deleteRoutinePathRoutineIdRegExp = new RegExp("\\S");
@@ -686,24 +931,25 @@ export const deleteRoutinePathRoutineIdRegExp = new RegExp("\\S");
 export const DeleteRoutineParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(deleteRoutinePathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   routineId: zod
     .string()
-    .min(1)
+    .min(deleteRoutinePathRoutineIdMin)
     .max(deleteRoutinePathRoutineIdMax)
     .regex(deleteRoutinePathRoutineIdRegExp)
     .describe("The routine's id."),
 });
 
+export const deleteRoutineHeaderIdempotencyKeyMin = 1;
 export const deleteRoutineHeaderIdempotencyKeyMax = 128;
 
 export const DeleteRoutineHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(deleteRoutineHeaderIdempotencyKeyMin)
     .max(deleteRoutineHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -716,7 +962,9 @@ export const DeleteRoutineResponse = zod.void();
  * Switch one of the caller's routines off. A paused routine keeps its schedule and never runs, by the schedule or by Run now, until it is resumed. Pausing one that is paused already changes nothing.
  * @summary Pause a routine
  */
+export const pauseRoutinePathOrganizationIdMin = 1;
 
+export const pauseRoutinePathRoutineIdMin = 1;
 export const pauseRoutinePathRoutineIdMax = 200;
 
 export const pauseRoutinePathRoutineIdRegExp = new RegExp("\\S");
@@ -724,24 +972,25 @@ export const pauseRoutinePathRoutineIdRegExp = new RegExp("\\S");
 export const PauseRoutineParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(pauseRoutinePathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   routineId: zod
     .string()
-    .min(1)
+    .min(pauseRoutinePathRoutineIdMin)
     .max(pauseRoutinePathRoutineIdMax)
     .regex(pauseRoutinePathRoutineIdRegExp)
     .describe("The routine's id."),
 });
 
+export const pauseRoutineHeaderIdempotencyKeyMin = 1;
 export const pauseRoutineHeaderIdempotencyKeyMax = 128;
 
 export const PauseRoutineHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(pauseRoutineHeaderIdempotencyKeyMin)
     .max(pauseRoutineHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -756,7 +1005,9 @@ export const PauseRoutineResponse = zod.object({
  * Switch one of the caller's routines back on, from its next scheduled time. Refused when its goal is complete, when its time zone is one OpenBot does not know, or when the caller already has 20 routines switched on.
  * @summary Resume a routine
  */
+export const resumeRoutinePathOrganizationIdMin = 1;
 
+export const resumeRoutinePathRoutineIdMin = 1;
 export const resumeRoutinePathRoutineIdMax = 200;
 
 export const resumeRoutinePathRoutineIdRegExp = new RegExp("\\S");
@@ -764,24 +1015,25 @@ export const resumeRoutinePathRoutineIdRegExp = new RegExp("\\S");
 export const ResumeRoutineParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(resumeRoutinePathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   routineId: zod
     .string()
-    .min(1)
+    .min(resumeRoutinePathRoutineIdMin)
     .max(resumeRoutinePathRoutineIdMax)
     .regex(resumeRoutinePathRoutineIdRegExp)
     .describe("The routine's id."),
 });
 
+export const resumeRoutineHeaderIdempotencyKeyMin = 1;
 export const resumeRoutineHeaderIdempotencyKeyMax = 128;
 
 export const ResumeRoutineHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(resumeRoutineHeaderIdempotencyKeyMin)
     .max(resumeRoutineHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -796,7 +1048,9 @@ export const ResumeRoutineResponse = zod.object({
  * Start one run of the routine now. It does real work: the Bot carries out the instruction in the routine's conversation exactly as a scheduled run would. Accepted, not finished: the run appears in the routine's runs, and what the Bot says appears in the conversation. A paused routine is refused, and so is a second run while one is still open. Recorded on the audit trail.
  * @summary Run a routine now
  */
+export const runRoutinePathOrganizationIdMin = 1;
 
+export const runRoutinePathRoutineIdMin = 1;
 export const runRoutinePathRoutineIdMax = 200;
 
 export const runRoutinePathRoutineIdRegExp = new RegExp("\\S");
@@ -804,24 +1058,25 @@ export const runRoutinePathRoutineIdRegExp = new RegExp("\\S");
 export const RunRoutineParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(runRoutinePathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   routineId: zod
     .string()
-    .min(1)
+    .min(runRoutinePathRoutineIdMin)
     .max(runRoutinePathRoutineIdMax)
     .regex(runRoutinePathRoutineIdRegExp)
     .describe("The routine's id."),
 });
 
+export const runRoutineHeaderIdempotencyKeyMin = 1;
 export const runRoutineHeaderIdempotencyKeyMax = 128;
 
 export const RunRoutineHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(runRoutineHeaderIdempotencyKeyMin)
     .max(runRoutineHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -834,10 +1089,12 @@ export const RunRoutineResponse = zod.object({
 });
 
 /**
- * Return one page of the routine's newest runs, newest first: how each ended and what started it. What a run said is not kept here: it is in the routine's conversation, where the Bot posted it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the routine's runs, newest first, every run it ever had a page at a time: how each ended and what started it. What a run said is not kept here: it is in the routine's conversation, where the Bot posted it. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a routine's runs
  */
+export const listRoutineRunsPathOrganizationIdMin = 1;
 
+export const listRoutineRunsPathRoutineIdMin = 1;
 export const listRoutineRunsPathRoutineIdMax = 200;
 
 export const listRoutineRunsPathRoutineIdRegExp = new RegExp("\\S");
@@ -845,21 +1102,23 @@ export const listRoutineRunsPathRoutineIdRegExp = new RegExp("\\S");
 export const ListRoutineRunsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listRoutineRunsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   routineId: zod
     .string()
-    .min(1)
+    .min(listRoutineRunsPathRoutineIdMin)
     .max(listRoutineRunsPathRoutineIdMax)
     .regex(listRoutineRunsPathRoutineIdRegExp)
     .describe("The routine's id."),
 });
 
 export const listRoutineRunsQueryLimitDefault = 50;
+export const listRoutineRunsQueryLimitMin = 1;
 export const listRoutineRunsQueryLimitMax = 100;
 
+export const listRoutineRunsQueryCursorMin = 1;
 export const listRoutineRunsQueryCursorMax = 4096;
 
 export const listRoutineRunsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
@@ -867,13 +1126,13 @@ export const listRoutineRunsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 export const ListRoutineRunsQueryParams = zod.object({
   limit: zod
     .int()
-    .min(1)
+    .min(listRoutineRunsQueryLimitMin)
     .max(listRoutineRunsQueryLimitMax)
     .default(listRoutineRunsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listRoutineRunsQueryCursorMin)
     .max(listRoutineRunsQueryCursorMax)
     .regex(listRoutineRunsQueryCursorRegExp)
     .optional()
@@ -897,7 +1156,7 @@ export const ListRoutineRunsResponse = zod.object({
           status: zod
             .string()
             .describe(
-              "running until it ends; waiting while it waits on the person, for an approval or an answer.",
+              "running until it ends; waiting while it waits on the person, for an approval or an answer. stopped is a run OpenBot ended before the Bot finished, at the step limit of a run nobody watches or because the Bot kept repeating itself (`stopReason`); what the Bot got done is in the conversation, and a reply there carries it on. It is not a success. An app reads a value it doesn't know as nothing to say, and shows `error`.",
             ),
           startedAt: zod.iso
             .datetime({ offset: true })
@@ -909,7 +1168,22 @@ export const ListRoutineRunsResponse = zod.object({
           error: zod
             .string()
             .nullable()
-            .describe("Why it failed or was skipped, or null."),
+            .describe(
+              "Why it failed, was skipped or was stopped, in one sentence for the person, or null.",
+            ),
+          stopReason: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+                ),
+              zod.null(),
+            ])
+            .optional()
+            .describe(
+              "Why OpenBot stopped it, while `status` is stopped. Null otherwise, and absent from a server that predates it.",
+            ),
           source: zod
             .enum(["schedule", "run_now", "trigger"])
             .describe(

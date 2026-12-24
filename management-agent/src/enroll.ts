@@ -42,7 +42,8 @@ import type {
   EnrollmentConfig,
   ReadyAgent,
 } from "./config";
-import { CommandFailed, type Kube } from "./kube";
+import { type Kube, KubeApiError, SECRET } from "./kube";
+import { heldEnrollmentUrl } from "./trial";
 
 type Log = (message: string, fields?: Record<string, unknown>) => void;
 
@@ -75,7 +76,7 @@ export class KubeSecretStore implements SecretStore {
   async read() {
     const secret = await this.kube.get<{ data?: Record<string, string> }>(
       this.namespace,
-      "secrets",
+      SECRET,
       this.name,
     );
     if (!secret) return null;
@@ -89,7 +90,7 @@ export class KubeSecretStore implements SecretStore {
 
   /**
    * Server-side apply, so the one request creates or updates the Secret by name: the chart grants
-   * create, update and patch on this name alone. The data goes on stdin, never in an argument.
+   * create, update and patch on this name alone. The data goes in the request body only.
    */
   async write(data: Record<string, string>) {
     await this.kube.apply({
@@ -231,10 +232,6 @@ export class Enrollment {
     this.checkTimeoutMs = options.checkTimeoutMs ?? 5_000;
   }
 
-  private tls() {
-    return this.config.trustCa ? { tls: { ca: this.config.trustCa } } : {};
-  }
-
   /** The service's own certificate is checked against `trustCa` when set, else a `ca.crt` the
    * Secret holds (as an agent installed with a certificate reads it), else the public authorities. */
   private credentials(cert: string, key: string, ca?: string): Credentials {
@@ -253,7 +250,7 @@ export class Enrollment {
         step = {
           kind: "wait",
           reason:
-            error instanceof CommandFailed
+            error instanceof KubeApiError
               ? `the Kubernetes API refused: ${error.message}`
               : `enrollment failed: ${(error as Error).message}`,
         };
@@ -410,7 +407,13 @@ export class Enrollment {
   /** Steps 2 and 3: a certificate for the agent's own key, then the Secret. */
   private async exchange(pending: AgentEnrollmentToken): Promise<Step> {
     const { csrPem, keyPem } = await keyAndRequest(pending.installId);
-    const url = new URL(ENROLLMENT_CERTIFICATES_PATH, this.config.url);
+    // A trial's certificate comes from CopilotKit, whatever address and private CA this agent has.
+    const held = await heldEnrollmentUrl(
+      this.config.serverUrl,
+      this.config.url,
+    );
+    const trustCa = held ? null : this.config.trustCa;
+    const url = new URL(ENROLLMENT_CERTIFICATES_PATH, held ?? this.config.url);
     let response: Response;
     try {
       response = await fetch(url, {
@@ -422,7 +425,7 @@ export class Enrollment {
         }),
         signal: AbortSignal.timeout(this.timeoutMs),
         redirect: "error",
-        ...this.tls(),
+        ...(trustCa ? { tls: { ca: trustCa } } : {}),
       });
     } catch (error) {
       return {
@@ -474,7 +477,7 @@ export class Enrollment {
     const data: Record<string, string> = {
       [SECRET_KEYS.cert]: issued.data.certificatePem,
       [SECRET_KEYS.key]: keyPem,
-      ...(this.config.trustCa ? { [SECRET_KEYS.ca]: this.config.trustCa } : {}),
+      ...(trustCa ? { [SECRET_KEYS.ca]: trustCa } : {}),
     };
     for (let attempt = 1; ; attempt++) {
       try {
@@ -487,7 +490,7 @@ export class Enrollment {
             "could not write the certificate Secret yet; retrying",
             {
               error:
-                error instanceof CommandFailed
+                error instanceof KubeApiError
                   ? error.message
                   : (error as Error).name,
             },

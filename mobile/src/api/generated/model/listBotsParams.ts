@@ -3,17 +3,25 @@
  */
 import type { CursorParameter } from "./cursorParameter";
 import type { LimitParameter } from "./limitParameter";
+import type { ListBotsGroup } from "./listBotsGroup";
+import type { ListBotsOrderBy } from "./listBotsOrderBy";
 import type { ListBotsScope } from "./listBotsScope";
 
 export type ListBotsParams = {
-  /**
-   * List the Bots the caller hid instead of the ones they did not.
-   */
+  /** List the Bots the caller hid instead of the ones they did not. */
   hidden?: boolean;
-  /**
-   * Whose Bots: caller, the Bots the caller can see; organization, every Bot in the organization, for an admin of it only.
-   */
+  /** Whose Bots: caller, the Bots the caller can see; organization, every Bot in the organization, for an admin of it only. */
   scope?: ListBotsScope;
+  /**
+   * Part of a Bot's name or subtitle, matched without regard to case. A withheld Bot is matched by its name alone. Leading and trailing spaces are ignored; empty lists every Bot.
+   * @maxLength 200
+   * @pattern ^[^\x00]*$
+   */
+  search?: string;
+  /** Only one section of the caller's list, each Bot in exactly one: pinned, the Bots the caller pinned and the ones an admin assigned to them; mine, the rest of the caller's own; included, the rest of the ones that come with OpenBot; shared, every other one. Every Bot when absent. Not with scope=organization. */
+  group?: ListBotsGroup;
+  /** created, oldest first and by id among Bots made at the same moment; name, by name without regard to case and then by id, so the copies of one Bot each person has come together; newest, the Bot made last first and by id, last first, among Bots made at the same moment, so a Bot somebody just made heads its list. */
+  orderBy?: ListBotsOrderBy;
   /**
    * Most items in one page.
    * @minimum 1

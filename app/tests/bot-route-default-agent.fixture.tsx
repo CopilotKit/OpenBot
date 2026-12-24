@@ -17,6 +17,11 @@ mock.module("@copilotkit/react-core/v2", () => ({
       <textarea aria-label="Chat draft" />
     </div>
   ),
+  // The page listens to the chat's shared agent for its run status (`RunStatusProvider`); with no
+  // provider drawn, an agent whose runs say nothing.
+  useAgent: () => ({
+    agent: { subscribe: () => ({ unsubscribe: () => {} }) },
+  }),
 }));
 
 /*
@@ -46,4 +51,9 @@ mock.module("@/lib/copilot/stopped-turn", () => ({
 // Reads the same shared agent `useStoppedTurn` does, which needs the CopilotKit provider this page is drawn without.
 mock.module("@/lib/copilot/bot-activity", () => ({
   useBotActivity: () => {},
+}));
+
+// Reads the runtime's list of Bots, which needs the provider too. bot-not-synced-browser.test.tsx draws it for real.
+mock.module("@/lib/copilot/bot-agent", () => ({
+  useBotAgentReady: () => true,
 }));

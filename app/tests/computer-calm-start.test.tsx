@@ -160,11 +160,8 @@ test("a computer that is starting says so, calmly, and shows no problem", async 
     />,
   );
 
-  expect(
-    await view.findByText(
-      "Starting Sales's computer. The first start takes about a minute.",
-    ),
-  ).toBeDefined();
+  expect(await view.findByText("Starting Sales's computer")).toBeDefined();
+  expect(view.getByText("The first start takes about a minute.")).toBeDefined();
   expect(view.queryByText(/can't show the screen/i)).toBeNull();
   expect(view.queryByText(/error/i)).toBeNull();
 });
@@ -206,6 +203,57 @@ test("failed screenshots during a start are not a problem until the grace runs o
   expect(view.getByText("The computer did not respond.")).toBeDefined();
 });
 
+test("Try again on a start that ran past the wait asks for the computer again and waits afresh", async () => {
+  let asked = 0;
+  let failing = true;
+  globalThis.fetch = (async (input, init) => {
+    const path = String(input);
+    if (path.endsWith("/wake") && init?.method === "POST") {
+      asked += 1;
+      failing = false;
+      return Response.json({ botId: "sales", state: "starting" });
+    }
+    if (path.endsWith("/status"))
+      return Response.json({ botId: "sales", state: "starting" });
+    if (path.endsWith("/screenshot"))
+      return failing
+        ? Response.json(
+            { error: "The computer did not respond." },
+            { status: 503 },
+          )
+        : Response.json({ ready: false, state: "starting" });
+    if (path.endsWith("/control")) return Response.json(control);
+    return new Response("not found", { status: 404 });
+  }) as typeof fetch;
+
+  const view = renderWithQueries(
+    <ComputerView
+      active
+      computerId="sales"
+      intervalMs={10}
+      name="Sales"
+      startupGraceMs={150}
+    />,
+  );
+
+  const again = await view.findByRole(
+    "button",
+    { name: "Try again" },
+    { timeout: 1000 },
+  );
+  expect(view.getByText("Can't show the screen right now")).toBeDefined();
+  fireEvent.click(again);
+
+  // Asked for once more, and back to starting: the wait begins again rather than the problem staying.
+  expect(await view.findByText("Starting Sales's computer")).toBeDefined();
+  expect(asked).toBe(1);
+  expect(view.queryByText("Can't show the screen right now")).toBeNull();
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 60));
+  });
+  expect(view.queryByText("Can't show the screen right now")).toBeNull();
+});
+
 test("a computer the server cannot reach is a problem straight away", async () => {
   serve({
     "/status": () =>
@@ -226,9 +274,11 @@ test("a computer the server cannot reach is a problem straight away", async () =
     <ComputerView active computerId="sales" intervalMs={10} name="Sales" />,
   );
 
-  expect(
-    await view.findByText("Sales's computer can't be reached right now."),
-  ).toBeDefined();
+  expect(await view.findByText("Can't reach Sales's computer")).toBeDefined();
+  expect(view.getByText("It isn't answering right now.")).toBeDefined();
+  // With a way forward, and no wheel on a computer with no screen to drive.
+  expect(view.getByRole("button", { name: "Try again" })).toBeDefined();
+  expect(view.queryByRole("button", { name: "Take control" })).toBeNull();
   // The provider's own words are for an admin, not this screen.
   expect(view.queryByText(/supervisor down/)).toBeNull();
 });
@@ -288,11 +338,8 @@ test("opening the screen beside a conversation starts a computer that is off, on
     <ComputerView active computerId="sales" intervalMs={10} name="Sales" />,
   );
 
-  expect(
-    await view.findByText(
-      "Starting Sales's computer. The first start takes about a minute.",
-    ),
-  ).toBeDefined();
+  expect(await view.findByText("Starting Sales's computer")).toBeDefined();
+  expect(view.getByText("The first start takes about a minute.")).toBeDefined();
   // Many more polls: it was asked for once, and is never called off while it comes up.
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 120));

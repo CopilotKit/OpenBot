@@ -3,7 +3,7 @@
  */
 
 /**
- * Who it is from. tool and system are what a Bot's run recorded beside its reply, in a conversation that is not a group.
+ * Who it is from. tool and system are what a Bot's run recorded beside its reply, in a conversation that is not a group. In a shared conversation, system is also a change to who is in it (see event), with personId the person who made it, botId the Bot for a Bot added or taken out (else null), status completed, and text one plain sentence for an app that doesn't read event.
  */
 export type ConversationMessageRole =
   (typeof ConversationMessageRole)[keyof typeof ConversationMessageRole];

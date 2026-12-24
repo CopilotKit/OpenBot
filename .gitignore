@@ -19,7 +19,10 @@ egress.env
 # leaves three links git will happily commit. That happened.
 node_modules
 **/dist/
+# The artifacts kit, built by `bun run artifacts:kit` (app/scripts/build-artifacts-kit.ts).
+app/dist-artifacts-kit/
 app/src/lib/generated/application-config.ts
+app/src/lib/generated/tenant-theme.css
 .logs/
 .demo-logs/
 **/.impeccable
@@ -60,3 +63,7 @@ extension/**/*.pem
 
 # The folder scripts/start.sh mounts into the server's container for a model sign-in file.
 .openbot/
+
+# The config `bun scripts/ci-of-ci.ts run` writes beside a project for its type check, and removes
+# after it; one is left behind only when a run is stopped part way.
+tsconfig.ci-of-ci.json

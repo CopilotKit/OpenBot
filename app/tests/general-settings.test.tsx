@@ -8,7 +8,7 @@ import {
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, within } from "@testing-library/react";
+import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NameRow } from "@/components/settings/profile";
 import { StandingInstructionsRow } from "@/components/settings/standing-instructions";
@@ -103,4 +103,36 @@ test("standing instructions are a row that says what they are, or that there are
   expect(
     await written.findByRole("button", { name: /Write in British English\./ }),
   ).toBeTruthy();
+});
+
+/*
+ * Open in two tabs: the other saves newer instructions, and this tab reads them again. The box here
+ * was copied once and froze: it kept the old text, Save lit up, and pressing it wrote the old text
+ * back over the newer. Untouched, the box follows what is stored, with nothing to save.
+ */
+test("instructions saved in another tab show in an untouched box, with nothing to save", async () => {
+  instructions = "Write in British English.";
+  const view = draw();
+  await userEvent
+    .setup({ document })
+    .click(
+      await view.findByRole("button", { name: /Write in British English\./ }),
+    );
+  const dialog = await view.findByRole("dialog");
+  const box = (await within(dialog).findByRole("textbox", {
+    name: "Standing instructions",
+  })) as HTMLTextAreaElement;
+  expect(box.value).toBe("Write in British English.");
+
+  instructions = "Write in British English. Keep it short.";
+  await act(() =>
+    queryClient.invalidateQueries({ queryKey: settingsKeys.instructions() }),
+  );
+  await waitFor(() =>
+    expect(box.value).toBe("Write in British English. Keep it short."),
+  );
+  const save = within(dialog).getByRole("button", {
+    name: "Save",
+  }) as HTMLButtonElement;
+  expect(save.disabled).toBe(true);
 });

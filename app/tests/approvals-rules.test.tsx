@@ -186,10 +186,17 @@ function draw(
 test("organization rules are locked for members, enforced auto-review is shown as required, and the host cap is named", async () => {
   const view = draw(<ApprovalSettings />);
   await view.findByText("Ask before taking action (organization rule)");
+  // The organization's rule is a select like the member's own, so every row has one kind of
+  // control. Only the member's can be changed.
+  const team = view
+    .getAllByRole("combobox")
+    .find((select) => select.textContent?.includes("(organization rule)"));
+  expect(team?.hasAttribute("disabled")).toBe(true);
   const mine = view.getByRole("combobox", {
     name: "Behaviour for Any action on Gmail",
   });
   expect(mine.textContent).toContain("Take action without asking");
+  expect(mine.hasAttribute("disabled")).toBe(false);
   expect(view.getByText("Locked")).toBeTruthy();
   const review = view.getByRole("switch", { name: "Auto-review" });
   expect(review.getAttribute("aria-checked")).toBe("true");
@@ -218,9 +225,12 @@ test("a member changes a saved rule in place", async () => {
       body: { behaviour: "hand_off" },
     }),
   );
+  // The organization's rule is shown, and can't be changed.
   expect(
-    view.queryByRole("combobox", { name: "Behaviour for Share on Drive" }),
-  ).toBeNull();
+    view
+      .getByRole("combobox", { name: "Behaviour for Share on drive" })
+      .hasAttribute("disabled"),
+  ).toBe(true);
 });
 
 test("a member adds a rule with one of the four behaviours", async () => {
@@ -229,7 +239,7 @@ test("a member adds a rule with one of the four behaviours", async () => {
   const user = userEvent.setup({ document });
   await user.click(view.getByRole("button", { name: /Add a rule/ }));
   await user.type(
-    await view.findByRole("textbox", { name: "Tool or app" }),
+    await view.findByRole("textbox", { name: "Tool or connector" }),
     "mcp/slack/*",
   );
   // Rules here apply to every Bot, so there is no Bot to name.
@@ -261,7 +271,7 @@ test("a rule that is not saved keeps the dialog open, with what was typed and wh
   const user = userEvent.setup({ document });
   await user.click(view.getByRole("button", { name: /Add a rule/ }));
   await user.type(
-    await view.findByRole("textbox", { name: "Tool or app" }),
+    await view.findByRole("textbox", { name: "Tool or connector" }),
     "mcp/nowhere/*",
   );
   await user.click(view.getByRole("button", { name: "Save rule" }));
@@ -272,7 +282,7 @@ test("a rule that is not saved keeps the dialog open, with what was typed and wh
   expect(
     (
       within(dialog).getByRole("textbox", {
-        name: "Tool or app",
+        name: "Tool or connector",
       }) as HTMLInputElement
     ).value,
   ).toBe("mcp/nowhere/*");
@@ -508,7 +518,8 @@ test("personal approvals keep the person's controls without team-only explanatio
   await view.findByText("Rules for every Bot");
   expect(view.queryByText(/Organization rules are locked/)).toBeNull();
   expect(view.queryByText("Shared Bots")).toBeNull();
-  expect(view.getByRole("switch", { name: "Extra vigilant" })).toBeTruthy();
+  // Which changes a Bot asks before is a choice; Auto-review is on or off.
+  expect(view.getByRole("combobox", { name: "Ask before" })).toBeTruthy();
   expect(view.getByRole("switch", { name: "Auto-review" })).toBeTruthy();
 });
 test("team approvals still show the shared Bot account controls", async () => {
@@ -548,7 +559,7 @@ test("Reset forgets every answer the person gave shared Bots, as the API's own w
 /*
  * What always asks, said where the switches are, in the words onboarding uses, and only what is
  * true: a Bot deleting a file in its own workspace is an ordinary change
- * (server/src/approvals/policy.ts, NOT_ACCOUNT_ACTIONS), so the page must not promise that every
+ * (the server, NOT_ACCOUNT_ACTIONS), so the page must not promise that every
  * delete asks. The switch says it adds every change on top.
  */
 test.each(["team", "personal"] as const)(
@@ -562,11 +573,10 @@ test.each(["team", "personal"] as const)(
     await view.findByText("Rules for every Bot");
     const said = view.container.textContent ?? "";
     for (const sentence of [
-      "Bots ask for your approval before deleting, sending, sharing, posting, or paying in your apps or on websites. You can allow each one once, for a conversation, or always.",
+      "Bots ask for your approval before deleting, sending, sharing, posting, or paying through your connectors or on websites. You can allow each one once, for a conversation, or always.",
       "They also ask before every edit or command in a folder on your own computer.",
       "Bots leave changing a password on a website for you to do yourself.",
       "Bots can create, edit, and delete files in their own workspace without asking, unless your settings or rules say so.",
-      "Require your approval for every change to your apps, websites, and files, including routine edits and updates.",
     ])
       expect(said.replace(/\s+/g, " ")).toContain(sentence);
     expect(said).not.toContain(
@@ -576,7 +586,50 @@ test.each(["team", "personal"] as const)(
 );
 
 /*
- * FOUND IN THE 1.0 RC1 MAC PASS: a rule saved from an approval card's "Always allow here" was
+ * FOUND IN TESTING (16 Dec 2026): Ask before said "Choose Every change to approve routine edits", and
+ * Approval mode named only sending and posting, so with Auto on a tester read Auto as a way round
+ * Every change. Ask before sets what would ask and the approval mode decides who answers (the
+ * server, approvals/auto-mode.ts `liftable`). Each select is described by its row's sentence, and
+ * that sentence says who answers: Ask before names both modes, and Auto names the routine edits it
+ * answers and what still comes to the person.
+ */
+test("Ask before and Approval mode each say who answers what would ask, in Manual and in Auto", async () => {
+  inboxOverride = {
+    preferences: {
+      enabled: true,
+      autoReview: false,
+      hostCommands: "allow",
+      mode: "auto",
+      effectiveMode: "auto",
+    },
+    team: {
+      enforceAutoReview: false,
+      customRulesEnabled: true,
+      autoModeAvailable: true,
+      defaultMode: "auto",
+    },
+  };
+  const view = draw(<ApprovalSettings />);
+  const describedBy = (select: HTMLElement) =>
+    (
+      document.getElementById(select.getAttribute("aria-describedby") ?? "")
+        ?.textContent ?? ""
+    ).replace(/\s+/g, " ");
+  const askBefore = describedBy(
+    await view.findByRole("combobox", { name: "Ask before" }),
+  );
+  expect(askBefore).toMatch(/you in Manual/);
+  expect(askBefore).toMatch(/safety check in Auto/);
+  expect(askBefore).not.toMatch(/approve routine edits/);
+  const mode = describedBy(
+    view.getByRole("combobox", { name: "Approval mode" }),
+  );
+  expect(mode).toMatch(/In Auto, .*safety check answers.*routine edits/);
+  expect(mode).toMatch(/Deleting, sharing, paying, sign-in details/);
+});
+
+/*
+ * FOUND IN THE 1.0 RC1 MAC PASS: a rule saved from an approval card's "Always allow for this Bot" was
  * titled by its tool id ("computer_click", "composio-gmail/GMAIL_SEND_EMAIL" over "on
  * composio-gmail"). It is titled in the words the card used for the same action.
  */
@@ -613,4 +666,52 @@ test("a saved rule is titled in its approval card's words, never by its tool id"
   expect(text).not.toContain("computer_click");
   expect(text).not.toContain("composio");
   expect(text).not.toContain("GMAIL_SEND_EMAIL");
+});
+
+/*
+ * The two answers save what they say. Ask before is a select of two words over one switch on the
+ * server, so an inverted mapping would read right and save the opposite.
+ */
+test("Ask before: Every change saves the switch on, and Risky changes saves it off", async () => {
+  const view = draw(<ApprovalSettings />);
+  const user = userEvent.setup({ document });
+  const select = await view.findByRole("combobox", { name: "Ask before" });
+  expect(select.textContent).toContain("Risky changes");
+  await user.click(select);
+  await user.click(await view.findByRole("option", { name: "Every change" }));
+  await waitFor(() =>
+    expect(sent.map((write) => write.body)).toContainEqual({ enabled: true }),
+  );
+});
+
+test("Ask before shows Every change when the switch is on, and Risky changes saves it off", async () => {
+  inboxOverride = {
+    preferences: { enabled: true, autoReview: false, hostCommands: "allow" },
+  };
+  const view = draw(<ApprovalSettings />);
+  const user = userEvent.setup({ document });
+  const select = await view.findByRole("combobox", { name: "Ask before" });
+  expect(select.textContent).toContain("Every change");
+  await user.click(select);
+  await user.click(await view.findByRole("option", { name: "Risky changes" }));
+  await waitFor(() =>
+    expect(sent.map((write) => write.body)).toContainEqual({ enabled: false }),
+  );
+});
+
+test("turning Auto-review off saves it off", async () => {
+  inboxOverride = {
+    preferences: { enabled: false, autoReview: true, hostCommands: "allow" },
+    team: { enforceAutoReview: false, customRulesEnabled: true },
+  };
+  const view = draw(<ApprovalSettings />);
+  const user = userEvent.setup({ document });
+  const review = await view.findByRole("switch", { name: "Auto-review" });
+  expect(review.getAttribute("aria-checked")).toBe("true");
+  await user.click(review);
+  await waitFor(() =>
+    expect(sent.map((write) => write.body)).toContainEqual({
+      autoReview: false,
+    }),
+  );
 });

@@ -1,0 +1,85 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "Weigh crates 1 to 3 with the weigh tool, then tell me the total.",
+        "model": "claude-sonnet-5-5",
+        "turnIndex": 0,
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "name": "weigh",
+            "arguments": "{}",
+            "id": "toolu_01LZjwz1eQMfrQox348Fu57W"
+          },
+          {
+            "name": "weigh",
+            "arguments": "{}",
+            "id": "toolu_01TNrQfEHcxmPhQYcwWTbsXq"
+          },
+          {
+            "name": "weigh",
+            "arguments": "{}",
+            "id": "toolu_013m91U88bvKZXJMj9kke6a5"
+          }
+        ],
+        "usage": {
+          "input_tokens": 4,
+          "cache_creation_input_tokens": 13921,
+          "cache_read_input_tokens": 0,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 13921,
+            "ephemeral_1h_input_tokens": 0
+          },
+          "output_tokens": 113
+        }
+      },
+      "recordedTimings": {
+        "ttftMs": 1192,
+        "interChunkDelaysMs": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        "totalDurationMs": 1192
+      },
+      "metadata": {
+        "systemHash": "98e426a0",
+        "toolsHash": "c27b3717",
+        "requestHash": "5bd34c714ca22104"
+      }
+    },
+    {
+      "match": {
+        "userMessage": "Weigh crates 1 to 3 with the weigh tool, then tell me the total.",
+        "model": "claude-sonnet-5-5",
+        "turnIndex": 1,
+        "hasToolResult": true
+      },
+      "response": {
+        "content": "The total for crates 1 to 3 is **42 kg**. I got this from the `weigh` tool.\n\nThe tool takes no crate number. I called it three times, and each call returned the same full list: 12 kg, 14 kg and 16 kg. I read that as crate 1 = 12 kg, crate 2 = 14 kg and crate 3 = 16 kg, and counted the list once. The tool doesn't label the crates, so that mapping is an assumption.\n\n12 + 14 + 16 = 42 kg.",
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 262,
+          "cache_read_input_tokens": 13921,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 262,
+            "ephemeral_1h_input_tokens": 0
+          },
+          "output_tokens": 246
+        }
+      },
+      "recordedTimings": {
+        "ttftMs": 2341,
+        "interChunkDelaysMs": [
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        ],
+        "totalDurationMs": 2341
+      },
+      "metadata": {
+        "systemHash": "98e426a0",
+        "toolsHash": "c27b3717",
+        "requestHash": "9ee2ac00c8ea8db5"
+      }
+    }
+  ]
+}

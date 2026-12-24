@@ -139,6 +139,26 @@ const authorizeCalls: string[] = [];
 
 const siblingReads: string[] = [];
 
+/**
+ * Where the verifier sends the window, as the window's fetch reports it once it has followed the
+ * redirect: the app's page with the action it authorized. Set to the list with `missing-handle` for a
+ * verifier that has nothing held yet.
+ */
+const verifier = {
+  calls: 0,
+  landsAt: `http://localhost/connections/${APP}?action=Gmail.SendEmail`,
+};
+
+/** A fetch's answer after following redirects to `url`, as a browser's carries it. */
+function landedAt(url: string): Response {
+  const answer = new Response("<!doctype html>", {
+    headers: { "content-type": "text/html" },
+  });
+  Object.defineProperty(answer, "url", { value: url });
+  Object.defineProperty(answer, "redirected", { value: true });
+  return answer;
+}
+
 function install(setup: Setup) {
   siblingReads.length = 0;
   const page: AppsFixture = {
@@ -157,8 +177,14 @@ function install(setup: Setup) {
       status,
     });
   authorizeCalls.length = 0;
+  verifier.calls = 0;
+  verifier.landsAt = `http://localhost/connections/${APP}?action=Gmail.SendEmail`;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).split("?")[0] ?? "";
+    if (path === "/api/plugins/arcade/verify") {
+      verifier.calls += 1;
+      return landedAt(verifier.landsAt);
+    }
     if (path.endsWith("/authorizations"))
       return authorizationsResponse(setup.grants ?? []);
     if (path.endsWith("/connect") && setup.connectRefusal) {
@@ -832,11 +858,12 @@ test("a refused Connect that names an address shows it whole and lets it wrap", 
  *
  * The window sends the consent to the person's default browser, and the personal edition admits only
  * requests carrying its install's token, which that browser does not have. So the server holds the
- * browser's return and hands it back to the window, and the window, back in front, opens the
- * verifier itself to finish it. Once per consent, and only in the Desktop window.
+ * browser's return and hands it back to the window, and the window, back in front, asks the verifier
+ * itself to finish it, and goes where the verifier sends it. Asked again at each return while the
+ * server holds nothing yet, and only in the Desktop window.
  */
 
-const VERIFIER = "/api/plugins/arcade/verify";
+const AUTHORIZED = `http://localhost/connections/${APP}?action=Gmail.SendEmail`;
 
 /** Every page address the screen sends this window to, in order, instead of going there. */
 function watchNavigation() {
@@ -872,6 +899,9 @@ async function authorizeSendEmail(view: ReturnType<typeof render>) {
   fireEvent.click(await view.findByText("Continue to consent"));
 }
 
+/** Long enough for anything a focus started to have finished. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+
 test("in OpenBot Desktop, an authorized action is finished at the verifier once the window is back in front", async () => {
   install({ provider: "arcade", connected: true, grants: GMAIL });
   const leave = inDesktopWindow();
@@ -882,10 +912,44 @@ test("in OpenBot Desktop, an authorized action is finished at the verifier once 
     await waitFor(() => expect(watched.navigations).toEqual([CONSENT_URL]));
 
     window.dispatchEvent(new Event("focus"));
-    expect(watched.navigations).toEqual([CONSENT_URL, VERIFIER]);
-    // Once per consent: a later focus goes nowhere.
+    await waitFor(() =>
+      expect(watched.navigations).toEqual([CONSENT_URL, AUTHORIZED]),
+    );
+    expect(verifier.calls).toBe(1);
+    // Finished: a later focus asks nothing and goes nowhere.
     window.dispatchEvent(new Event("focus"));
-    expect(watched.navigations).toEqual([CONSENT_URL, VERIFIER]);
+    await settle();
+    expect(verifier.calls).toBe(1);
+    expect(watched.navigations).toEqual([CONSENT_URL, AUTHORIZED]);
+  } finally {
+    watched.restore();
+    leave();
+  }
+});
+
+test("in OpenBot Desktop, a return before the browser has brought anything back stays put, and the next return finishes it", async () => {
+  install({ provider: "arcade", connected: true, grants: GMAIL });
+  const leave = inDesktopWindow();
+  const watched = watchNavigation();
+  try {
+    const view = renderScreen();
+    await authorizeSendEmail(view);
+    await waitFor(() => expect(watched.navigations).toEqual([CONSENT_URL]));
+
+    // Back in the window mid-sign-in: the server holds nothing yet.
+    verifier.landsAt = "http://localhost/connections?authorized=missing-handle";
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(verifier.calls).toBe(1));
+    await settle();
+    expect(watched.navigations).toEqual([CONSENT_URL]);
+
+    // Allowed in the browser, which the server holds; back in the window.
+    verifier.landsAt = AUTHORIZED;
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() =>
+      expect(watched.navigations).toEqual([CONSENT_URL, AUTHORIZED]),
+    );
+    expect(verifier.calls).toBe(2);
   } finally {
     watched.restore();
     leave();
@@ -902,7 +966,9 @@ test("in OpenBot Desktop, connecting an app on Arcade is finished at the verifie
     await waitFor(() => expect(watched.navigations).toEqual([CONSENT_URL]));
 
     window.dispatchEvent(new Event("focus"));
-    expect(watched.navigations).toEqual([CONSENT_URL, VERIFIER]);
+    await waitFor(() =>
+      expect(watched.navigations).toEqual([CONSENT_URL, AUTHORIZED]),
+    );
   } finally {
     watched.restore();
     leave();

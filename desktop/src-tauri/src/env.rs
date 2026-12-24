@@ -8,7 +8,7 @@
 //!   fine on a laptop somebody is debugging and they are not fine as the default a product ships.
 //!   Every one of them is generated here.
 //! - **A real `KEY_ENCRYPTION_KEY`.** `.env.example` carries a valid public key, and
-//!   `server/src/config.ts` only throws on it under `NODE_ENV=production`. A desktop install is not
+//!   the server only throws on it under `NODE_ENV=production`. A desktop install is not
 //!   production, so it would land in the warn branch and encrypt the credential vault with a key
 //!   printed in a public repository, objected to by a `console.warn` nobody running a window reads.
 //! - **The personal edition, always.** This app runs OpenBot for one person, so it writes
@@ -25,18 +25,18 @@ use rand::RngCore;
 use crate::engine::EngineStatus;
 
 /**
-Where a signed-in ChatGPT plan's token store lives, on this machine and inside the harness.
+Where a signed-in ChatGPT plan's token store lives, beside the `.env`.
 
-Two paths for one file, joined by a directory bind mount `docker-compose.yml` declares. It has to be
-a file rather than a setting because the harness's provider WRITES to it: when the access token
-expires it renews and saves, and the mount is what makes that renewal outlast the container.
+The server reads it through a directory bind mount `docker-compose.yml` declares, at the path
+`OPENBOT_CHATGPT_SIGN_IN_FILE` names (`crate::ai_connection::start_settings`). It has to be a file
+rather than a setting because the server WRITES to it: when the access token expires it renews and
+saves, and the mount is what makes that renewal outlast the container.
 
 The host file is always written, even when nobody signed in to a plan. That keeps the mounted
-directory in the shape the provider expects and avoids leaving a stale plan token behind after
+directory in the shape the server expects and avoids leaving a stale plan token behind after
 somebody switches away from the plan.
 */
 pub const CHATGPT_STORE_FILE: &str = ".langchain/chatgpt-auth.json";
-pub const CHATGPT_STORE_INSIDE: &str = "/root/.langchain/chatgpt-auth.json";
 
 /// Host ports, persisted in this deployment's .env and reused while they remain available.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +47,9 @@ pub struct Ports {
     pub computer: u16,
     pub langgraph: u16,
     pub supervisor: u16,
+    /// The artifacts host's: where an artifact's page is served for the app to frame, on an
+    /// origin of its own (`ARTIFACTS_PUBLIC_HOST`, which `docker-compose.yml` makes from it).
+    pub artifacts: u16,
     pub harness: Option<u16>,
 }
 
@@ -59,19 +62,21 @@ impl Default for Ports {
             computer: 4100,
             langgraph: 4201,
             supervisor: 4500,
+            artifacts: 3011,
             harness: None,
         }
     }
 }
 
 /// The `.env` keys a deployment's host ports are kept under.
-const PORT_KEYS: [&str; 7] = [
+const PORT_KEYS: [&str; 8] = [
     "APP_PORT",
     "SERVER_PORT",
     "POSTGRES_PORT",
     "COMPUTER_PORT",
     "LANGGRAPH_PORT",
     "SUPERVISOR_PORT",
+    "ARTIFACTS_PORT",
     "PICKED_HARNESS_HOST_PORT",
 ];
 
@@ -135,6 +140,7 @@ impl Ports {
             if waiting.is_empty() || std::time::Instant::now() >= deadline {
                 break;
             }
+            // exact-wait: waits for this machine's own ports to free.
             std::thread::sleep(std::time::Duration::from_millis(250));
         }
         self.available(ours, harness)
@@ -150,6 +156,7 @@ impl Ports {
             ("COMPUTER_PORT", &mut ports.computer),
             ("LANGGRAPH_PORT", &mut ports.langgraph),
             ("SUPERVISOR_PORT", &mut ports.supervisor),
+            ("ARTIFACTS_PORT", &mut ports.artifacts),
         ] {
             if let Some(value) = values.get(key) {
                 *port = parse_port(key, value)?;
@@ -192,6 +199,7 @@ impl Ports {
             ("COMPUTER_PORT", self.computer),
             ("LANGGRAPH_PORT", self.langgraph),
             ("SUPERVISOR_PORT", self.supervisor),
+            ("ARTIFACTS_PORT", self.artifacts),
         ]
         .into_iter()
         .map(|(key, port)| (key.to_string(), port.to_string()))
@@ -260,6 +268,7 @@ impl Ports {
             computer: choose(self.computer)?,
             langgraph: choose(self.langgraph)?,
             supervisor: choose(self.supervisor)?,
+            artifacts: choose(self.artifacts)?,
             harness: harness
                 .map(|default| choose(self.harness.unwrap_or(default)))
                 .transpose()?,
@@ -448,6 +457,7 @@ mod port_tests {
                 computer: port,
                 langgraph: port,
                 supervisor: port,
+                artifacts: port,
                 harness: None,
             };
             let chosen = preferred.available(&HashSet::new(), None).unwrap();
@@ -470,6 +480,7 @@ mod port_tests {
             computer: port,
             langgraph: port,
             supervisor: port,
+            artifacts: port,
             harness: Some(port),
         };
         let (chosen, held) = preferred.reserve(&HashSet::new(), Some(port)).unwrap();
@@ -478,7 +489,7 @@ mod port_tests {
             .values()
             .map(|value| value.parse().unwrap())
             .collect();
-        assert_eq!(values.len(), 7);
+        assert_eq!(values.len(), 8);
         assert!(!values.contains(&port));
         // Checked on the binds that chose them, still open. Given back and bound again here, a
         // port can still be taken: a process another test is starting holds a copy of every open
@@ -728,14 +739,35 @@ fn secret() -> String {
 
 /// A new value for `key`. The install's token travels in an address and a cookie, so it is 32
 /// random bytes in the URL-safe alphabet with no padding, which both carry as they are.
-fn minted(key: &str) -> String {
+///
+/// The artifacts store's root credentials are hex: an S3 access key is the first field of a
+/// SigV4 `Credential=` scope, which `/` splits, and the store refuses `=` and `,` in one. Its
+/// access key is 10 bytes (20 characters) and its secret 20 bytes (40), the lengths S3 keys have.
+pub(crate) fn minted(key: &str) -> String {
     if key == crate::install_token::NAME {
         let mut bytes = [0u8; 32];
         rand::rng().fill_bytes(&mut bytes);
         return base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
     }
+    if let Some(length) = match key {
+        OBJECT_STORAGE_ACCESS_KEY => Some(10),
+        OBJECT_STORAGE_SECRET_KEY => Some(20),
+        _ => None,
+    } {
+        let mut bytes = vec![0u8; length];
+        rand::rng().fill_bytes(&mut bytes);
+        return bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    }
     secret()
 }
+
+/// The artifacts store's root user, which the server signs its requests with too. Minted once per
+/// installation and kept in the credential store, as every other secret here; the store's data
+/// outlives a Start, and a new key would lock the server out of it.
+pub const OBJECT_STORAGE_ACCESS_KEY: &str = "OBJECT_STORAGE_ACCESS_KEY";
+
+/// The artifacts store's root password. See [`OBJECT_STORAGE_ACCESS_KEY`].
+pub const OBJECT_STORAGE_SECRET_KEY: &str = "OBJECT_STORAGE_SECRET_KEY";
 
 /// The settings the shell owns, in the order a person reading the file would want them.
 ///
@@ -792,10 +824,20 @@ pub fn compose(
             "OPENAI_CONTAINER_BASE_URL",
             "ANTHROPIC_API_KEY",
             "CLAUDE_CODE_OAUTH_TOKEN",
+            /*
+             * Retired with the ChatGPT plan's own engine (`crate::plan::RETIRED_CHATGPT_PLAN_SERVICE`),
+             * and cleared on every answer so a machine an earlier version set up for that plan keeps
+             * neither: where that engine read the plan store, and where the server reached it.
+             */
             "CHATGPT_AUTH_FILE",
-            // Where the ChatGPT plan's model calls go; see `crate::plan::CHATGPT_PLAN_URL`.
-            // Emptied on any other answer, which is also what stops that service being started.
             "CHATGPT_PLAN_HARNESS_URL",
+            /*
+             * Retired with the Claude plan's own model service
+             * (`crate::plan::RETIRED_CLAUDE_PLAN_SERVICE`): where the server and the Bots reached
+             * it, and its image.
+             */
+            "CLAUDE_PLAN_HARNESS_URL",
+            "CLAUDE_PLAN_IMAGE",
             "OPENBOT_MODEL_OAUTH_FILE",
             "BOT_PROVIDER",
             /*
@@ -852,33 +894,21 @@ pub fn compose(
              * server takes the middle of Anthropic's current line from Anthropic's own listing.
              */
         }
-        ModelCredential::ClaudePlan { token } => {
-            insert_if_given(&mut env, "CLAUDE_CODE_OAUTH_TOKEN", token);
-        }
         /*
-         * A path, not the credential. The store itself goes to a file beside this one, because the
-         * harness's provider does not merely read it: it writes the renewed tokens back. Through a
-         * bind mount that renewal lands on this machine and survives the container; carried as an
-         * environment variable it would be lost on every restart, and the refresh token it replaced
-         * would already have been spent.
+         * Nothing here either: the token stays out of this file and out of the server's settings. It
+         * is handed over in a file only the person can read (`crate::ai_connection`,
+         * `hand_over_claude_sign_in`), which the server reads on every model call, as Claude Code
+         * keeps its own sign-in. The clearing above empties a token an earlier version put here.
          */
-        ModelCredential::ChatGptPlan { store } => {
-            if !store.trim().is_empty() {
-                // The Bot sends a plan's model calls to the ChatGPT plan's own engine, at the
-                // address every Start writes (`crate::ai_connection::gateway_settings`).
-                env.insert("CHATGPT_AUTH_FILE".into(), CHATGPT_STORE_INSIDE.into());
-                /*
-                 * The Bot is the TypeScript LangGraph image, which sends a plan's model calls to
-                 * the Python image that holds the Codex transport, and so do the server's own
-                 * Bots. Both read this address; the token is the deployment's MANAGED_AGENT_TOKEN,
-                 * which every one of them already has.
-                 */
-                env.insert(
-                    "CHATGPT_PLAN_HARNESS_URL".into(),
-                    crate::plan::CHATGPT_PLAN_URL.into(),
-                );
-            }
-        }
+        ModelCredential::ClaudePlan { .. } => {}
+        /*
+         * Nothing here, and no engine of its own. The plan's record is a file beside this one
+         * (`write_plan_store`), which the server reads, renews in place and calls OpenAI with, for
+         * every Bot on the engine the person picked. Where the server finds it is written on every
+         * Start whatever the connection (`crate::ai_connection::start_settings`), so a plan signed
+         * in to in the app reaches the server with no restart.
+         */
+        ModelCredential::ChatGptPlan { .. } => {}
         ModelCredential::ProviderOAuth {
             path,
             proxy_token,
@@ -900,6 +930,26 @@ pub fn compose(
             );
             env.insert("BOT_PROVIDER".into(), "openai".into());
             env.insert("BOT_MODEL".into(), model.clone());
+        }
+        ModelCredential::Compatible { model: name, .. }
+            if model.credential.is_kept_compatible() =>
+        {
+            /*
+             * Kept by OpenBot's server, with no address given: the endpoint now in use is the one
+             * set in OpenBot's Settings, which only the server holds. An address and key still here
+             * are an earlier endpoint's, one the person moved away from, so they are emptied (the
+             * key leaves the credential store too: `vault::remember_all`). Nothing can send to that
+             * endpoint again, and Desktop's AI screen never offers its address as the current one.
+             * The Bots reach models through the server's gateway either way (`ai_connection`).
+             */
+            for key in [
+                "OPENAI_API_KEY",
+                "OPENAI_BASE_URL",
+                "OPENAI_CONTAINER_BASE_URL",
+            ] {
+                env.insert(key.into(), String::new());
+            }
+            insert_if_given(&mut env, "BOT_MODEL", name);
         }
         ModelCredential::Compatible {
             base_url,
@@ -999,7 +1049,7 @@ pub fn compose(
     }
     /*
      * No Learning container named: the server assigns this Intelligence's own (auto-assign, in
-     * server/src/learning/auto-assign.ts), after checking it is there.
+     * the server), after checking it is there.
      *
      * Written empty rather than left out, so it is ours and `write` takes out a line somebody else
      * left. A CLI set up against hosted Intelligence writes `"openbot"` into this same file; against
@@ -1064,7 +1114,7 @@ pub fn compose(
     );
     /*
      * Where a vendor sends the person back after they approve an app connected over its own OAuth
-     * (`redirectUriFor` in server/src/plugins/oauth.ts). Unset, the server refuses every such
+     * (`redirectUriFor` in the server). Unset, the server refuses every such
      * connection and tells the person to ask an admin for this setting, which on their own computer
      * is nobody.
      *
@@ -1103,7 +1153,7 @@ pub fn compose(
      * One computer, and every Bot on it is this person's.
      *
      * The personal edition refuses a supervisor (`personalEditionRequirements` in
-     * server/src/config.ts), so both addresses are written empty: the host's, and the one
+     * the server), so both addresses are written empty: the host's, and the one
      * `docker-compose.yml` gives the server's container, which defaults to the supervisor only while
      * it is unset. Empty rather than left out, because `write` keeps a line it does not own and an
      * earlier Start wrote the supervisor's address here.
@@ -1150,10 +1200,6 @@ pub fn compose(
     env.extend(crate::ai_connection::gateway_settings());
     if let Some(connection) = crate::ai_connection::connection_setting(&model.credential) {
         env.insert(crate::ai_connection::CONNECTION_ENV.into(), connection);
-    }
-    // A plan's own engine serves a Bot picked for that plan, so the server is pointed there.
-    if let Some(plan) = crate::ai_connection::Plan::serving(&model.credential, harness) {
-        env.extend(plan.picked_harness_settings(harness));
     }
 
     // The whole deployment is on this machine, so the server must be allowed to talk to it.
@@ -1379,19 +1425,17 @@ pub enum ModelCredential {
     A ChatGPT plan, signed in to.
 
     NOT the compatible shape below, and that distinction is load-bearing. A plan token is a bearer
-    for `https://chatgpt.com/backend-api/codex`, and `langchain-openai` PINS that address and
-    refuses a caller-supplied one, deliberately, so a token cannot be aimed at somebody else's
-    server and handed over. Writing this as `OPENAI_BASE_URL` plus a key would be us hand-rolling
-    the thing the library exists to prevent, and the Codex path also shapes its requests
-    differently, so it would not have worked anyway.
+    for OpenAI's own plan address only, so a token cannot be aimed at somebody else's server and
+    handed over. Writing this as `OPENAI_BASE_URL` plus a key would send it wherever that address
+    points, and the plan's requests are shaped differently, so it would not have worked anyway.
 
     THE WHOLE STORE, NOT THE ACCESS TOKEN. The token in it lasts under an hour and nothing can
     renew it; the refresh token beside it is what keeps the Bot answering tomorrow. Carrying one
     field would produce a Bot that works this morning and fails this afternoon with an auth error,
     which is the hardest kind of fault for somebody to report.
 
-    The harness picks its model class from the presence of this store. See the harness note in the
-    build doc.
+    The server reads the store and carries the plan's model calls for every Bot
+    (`CHATGPT_STORE_FILE`).
     */
     ChatGptPlan { store: String },
     /// A native-held OAuth session; the local proxy owns access-token refresh.
@@ -1413,6 +1457,18 @@ pub enum ModelCredential {
     },
 }
 
+impl ModelCredential {
+    /**
+    A compatible endpoint that OpenBot's server keeps: the one last set in OpenBot's Settings, which
+    Start resumes with no address (`ChosenModel::into_credential_with`). Start empties the address
+    and key Desktop holds from an earlier endpoint, and the next Start resumes this one again from
+    what Settings recorded (`ai_connection::Settled`). Any other compatible choice has an address.
+    */
+    pub fn is_kept_compatible(&self) -> bool {
+        matches!(self, ModelCredential::Compatible { base_url, .. } if base_url.trim().is_empty())
+    }
+}
+
 /// What is sent as the key when the endpoint named needs none.
 ///
 /// A placeholder, not a credential: see the compatible branch of `compose`.
@@ -1426,10 +1482,14 @@ pub const NO_KEY_NEEDED: &str = "no-key-needed";
 const BANNER: &str = "# Written by OpenBot Desktop. Anything else in this file is left alone.";
 
 /// The secrets this deployment mints for itself, once.
-pub const MINTED: [&str; 9] = [
+pub const MINTED: [&str; 11] = [
     "AGENT_TOOL_TOKEN",
     "COMPUTER_TOKEN",
     "KEY_ENCRYPTION_KEY",
+    // The artifacts store's root credentials, which `docker-compose.yml` gives the store, the
+    // one-shot service that makes its bucket, and the server.
+    OBJECT_STORAGE_ACCESS_KEY,
+    OBJECT_STORAGE_SECRET_KEY,
     // What local Intelligence's Learning agent proves itself to the server with when it thinks on
     // the person's plan. See `learning_model`.
     crate::learning_model::TOKEN,
@@ -1578,7 +1638,7 @@ pub fn already_set(path: &Path, keys: &[&str]) -> BTreeMap<String, String> {
 Lay down the token store a signed-in ChatGPT plan reads from, beside the `.env`.
 
 Always written, and see `CHATGPT_STORE_FILE` for why: a directory bind mount needs the file already
-present inside it before the harness starts. Answering the model screen with anything else clears
+present inside it before the server starts. Answering the model screen with anything else clears
 it, on the same reasoning as the keys the writer empties. A plan that was signed out of should not
 leave a credential on disk for a later run to pick up.
 
@@ -1586,20 +1646,88 @@ Not called when the screen was not answered at all, which is the one case that m
 is already there.
 */
 pub fn write_plan_store(dir: &Path, credential: &ModelCredential) -> std::io::Result<()> {
+    write_plan_store_with(dir, credential, platform_protect)
+}
+
+fn write_plan_store_with(
+    dir: &Path,
+    credential: &ModelCredential,
+    protect: Protect,
+) -> std::io::Result<()> {
     let store = match credential {
         ModelCredential::ChatGptPlan { store } if !store.trim().is_empty() => store.trim(),
         _ => "{}",
     };
+    // A sign-in is saved only with its Windows permissions set, on its folder too, for what the
+    // server writes beside it. The empty record every Start writes is saved as before.
+    let sign_in = store != "{}";
     let path = dir.join(CHATGPT_STORE_FILE);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
+        if let Err(error) = protect(parent, true) {
+            if sign_in {
+                return Err(std::io::Error::other(SignInNotPrivate(error)));
+            }
+        }
     }
-    write_private_file(&path, format!("{store}\n").as_bytes())
+    write_private_file_with(&path, format!("{store}\n").as_bytes(), protect, sign_in)
+}
+
+/// What the person reads when a model sign-in can't be saved with Windows permissions, on a drive
+/// that keeps none (exFAT, some network drives).
+pub const SIGN_IN_NOT_PRIVATE: &str = "OpenBot can't set Windows permissions on the drive it is installed on, so it can't save this sign-in there. Install OpenBot on an NTFS drive to sign in.";
+
+/// The error a sign-in write returns where its Windows permissions can't be set.
+#[derive(Debug)]
+struct SignInNotPrivate(std::io::Error);
+
+impl std::fmt::Display for SignInNotPrivate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(SIGN_IN_NOT_PRIVATE)
+    }
+}
+
+impl std::error::Error for SignInNotPrivate {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.0)
+    }
+}
+
+/// Whether a sign-in write failed because its Windows permissions can't be set (`SIGN_IN_NOT_PRIVATE`).
+pub fn is_sign_in_not_private(error: &std::io::Error) -> bool {
+    error
+        .get_ref()
+        .is_some_and(|inner| inner.is::<SignInNotPrivate>())
+}
+
+/// Sets the owner-only ACL on a path (`owner_only_acl::protect`): on Windows only, a no-op
+/// elsewhere. Passed in, so a drive that can't keep it is tested on every platform.
+type Protect = fn(&Path, bool) -> std::io::Result<()>;
+
+fn platform_protect(path: &Path, inherit: bool) -> std::io::Result<()> {
+    #[cfg(windows)]
+    return owner_only_acl::protect(path, inherit);
+    #[cfg(not(windows))]
+    {
+        let _ = (path, inherit);
+        Ok(())
+    }
 }
 
 /// Replace a credential or its intent record only after an owner-only temporary file is durable.
-/// A failed write leaves the previous copy available for an explicit retry.
+/// A failed write leaves the previous copy available for an explicit retry. On Windows it gets
+/// the owner-only ACL where the drive keeps one, and the folder's own where it keeps none.
 pub(crate) fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_private_file_with(path, bytes, platform_protect, false)
+}
+
+/// `required`: refused (`SIGN_IN_NOT_PRIVATE`) where the ACL can't be set, rather than written.
+fn write_private_file_with(
+    path: &Path,
+    bytes: &[u8],
+    protect: Protect,
+    required: bool,
+) -> std::io::Result<()> {
     use std::io::Write;
     let parent = path
         .parent()
@@ -1614,6 +1742,13 @@ pub(crate) fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<(
             options.mode(0o600);
         }
         let mut file = options.open(&temporary)?;
+        // Windows has no mode to set: an owner-only ACL instead, before a byte is written. The
+        // rename keeps it.
+        if let Err(error) = protect(&temporary, false) {
+            if required {
+                return Err(std::io::Error::other(SignInNotPrivate(error)));
+            }
+        }
         file.write_all(bytes)?;
         file.sync_all()?;
         std::fs::rename(&temporary, path)?;
@@ -1625,6 +1760,272 @@ pub(crate) fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<(
         let _ = std::fs::remove_file(temporary);
     }
     result
+}
+
+/**
+Whether the folders the server reads model sign-ins from (`.langchain` and `.openbot`) carry the
+owner-only ACL, set now on each: the folder and everything later made in it. On Windows only; a
+no-op that answers false elsewhere, where the files' own modes do it.
+
+The server renews these sign-ins in place from its container, writing a new file and its lock beside
+each. Through WSL2 those files take the folder's inherited ACL, so the folder carries it for them.
+The server stops testing their Linux modes, which WSL shows as 0777, only when Start says these
+permissions are set (`compose_environment`).
+*/
+pub fn sign_in_folders_private(root: &Path) -> bool {
+    cfg!(windows) && sign_in_folders_private_with(root, platform_protect)
+}
+
+fn sign_in_folders_private_with(root: &Path, protect: Protect) -> bool {
+    // `.langchain` is always mounted (`stack::make_sign_in_folder`); `.openbot` only once a
+    // provider sign-in made it (`provider_oauth::write`, which sets the same permissions).
+    let chatgpt = root.join(".langchain");
+    let provider = root.join(".openbot");
+    let chatgpt_private = std::fs::create_dir_all(&chatgpt)
+        .and_then(|()| protect(&chatgpt, true))
+        .is_ok();
+    let provider_private = !provider.is_dir() || protect(&provider, true).is_ok();
+    chatgpt_private && provider_private
+}
+
+/// What tells the server which computer its mounted files are on: the build's OS, and on Windows
+/// only once the sign-in folders' permissions are set (`sign_in_folders_private`). Empty there
+/// otherwise, so the server keeps its own check.
+pub fn host_os_setting(os: &'static str, folders_private: bool) -> &'static str {
+    if os == "windows" && !folders_private {
+        ""
+    } else {
+        os
+    }
+}
+
+/**
+The DACL a private file or folder gets on Windows, in SDDL: protected (`P`, so nothing is inherited
+from the folder above), full control (`FA`) for the person signed in, by their SID, and for SYSTEM
+(`SY`), and nobody else, not even Administrators. `inherit` passes both entries on to every file
+and folder later made inside (`OICI`).
+*/
+#[cfg(any(windows, test))]
+pub(crate) fn owner_only_sddl(user_sid: &str, inherit: bool) -> String {
+    let flags = if inherit { "OICI" } else { "" };
+    format!("D:P(A;{flags};FA;;;{user_sid})(A;{flags};FA;;;SY)")
+}
+
+/**
+Whether a DACL read back from a file or folder, in SDDL, is the owner-only one that was set
+(`expected`, the DACL set, written as text by the same Windows call, so both name each account the
+same way: the built-in Administrator as `LA`, not by its SID). Both must be present, protected
+(`P`, nothing inherited from above), and exactly two entries, full control (`FA`) for the person and
+for SYSTEM (`SY`), and the two must name the same accounts. Anything else is not private: no DACL
+(exFAT and FAT32 keep none, and Windows still reports setting one as done), an empty answer, a third
+entry, or other rights.
+*/
+#[cfg(any(windows, test))]
+pub(crate) fn owner_only_kept(read_back: &str, expected: &str) -> bool {
+    match (
+        owner_only_trustees(read_back),
+        owner_only_trustees(expected),
+    ) {
+        (Some(got), Some(want)) => want.contains(&"SY") && want[0] != want[1] && got == want,
+        _ => false,
+    }
+}
+
+/// The two accounts of an owner-only DACL in SDDL, sorted, or none where it isn't one: protected,
+/// exactly two entries, each allowing full control and inherited from nothing.
+#[cfg(any(windows, test))]
+fn owner_only_trustees(sddl: &str) -> Option<Vec<&str>> {
+    let dacl = sddl.split_once("D:")?.1;
+    let (flags, entries) = dacl.split_once('(').unwrap_or((dacl, ""));
+    if !flags.contains('P') || flags.contains("NO_ACCESS_CONTROL") {
+        return None;
+    }
+    let mut who = Vec::new();
+    for entry in entries.split('(') {
+        let fields: Vec<&str> = entry.trim_end_matches(')').split(';').collect();
+        if fields.len() != 6 || fields[0] != "A" || fields[2] != "FA" || fields[1].contains("ID") {
+            return None;
+        }
+        who.push(fields[5]);
+    }
+    who.sort_unstable();
+    (who.len() == 2).then_some(who)
+}
+
+/// Setting `owner_only_sddl`'s ACL on a path, as the person this app runs as.
+#[cfg(windows)]
+pub(crate) mod owner_only_acl {
+    use std::path::Path;
+
+    use windows::core::{BOOL, HSTRING, PWSTR};
+    use windows::Win32::Foundation::{CloseHandle, LocalFree, ERROR_SUCCESS, HANDLE, HLOCAL};
+    use windows::Win32::Security::Authorization::{
+        ConvertSecurityDescriptorToStringSecurityDescriptorW, ConvertSidToStringSidW,
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, GetNamedSecurityInfoW,
+        SetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT,
+    };
+    use windows::Win32::Security::{
+        GetSecurityDescriptorDacl, GetTokenInformation, TokenUser, ACL, DACL_SECURITY_INFORMATION,
+        PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, TOKEN_QUERY, TOKEN_USER,
+    };
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    fn io(error: windows::core::Error) -> std::io::Error {
+        std::io::Error::other(error)
+    }
+
+    /// The SID of the person this process runs as, as text (`S-1-5-21-…`).
+    pub(crate) fn current_user_sid() -> std::io::Result<String> {
+        let mut token = HANDLE::default();
+        // SAFETY: the pseudo-handle of this process, and a handle written by the call.
+        unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }.map_err(io)?;
+        let sid = (|| {
+            let mut needed = 0u32;
+            // SAFETY: a size query; it fails with the size needed, which is all it is asked for.
+            let _ = unsafe { GetTokenInformation(token, TokenUser, None, 0, &mut needed) };
+            // u64s, so the TOKEN_USER read from it is aligned.
+            let mut buffer = vec![0u64; (needed as usize).div_ceil(8).max(1)];
+            // SAFETY: `buffer` holds `needed` bytes.
+            unsafe {
+                GetTokenInformation(
+                    token,
+                    TokenUser,
+                    Some(buffer.as_mut_ptr().cast()),
+                    needed,
+                    &mut needed,
+                )
+            }
+            .map_err(io)?;
+            // SAFETY: the call filled `buffer` with a TOKEN_USER, whose SID points inside it.
+            let user = unsafe { &*buffer.as_ptr().cast::<TOKEN_USER>() };
+            let mut text = PWSTR::null();
+            // SAFETY: a valid SID; `text` is allocated by the call and freed below.
+            unsafe { ConvertSidToStringSidW(user.User.Sid, &mut text) }.map_err(io)?;
+            // SAFETY: the NUL-terminated string the call made.
+            let sid = unsafe { text.to_string() };
+            // SAFETY: allocated by ConvertSidToStringSidW with LocalAlloc.
+            unsafe { LocalFree(Some(HLOCAL(text.0.cast()))) };
+            sid.map_err(std::io::Error::other)
+        })();
+        // SAFETY: the token opened above.
+        let _ = unsafe { CloseHandle(token) };
+        sid
+    }
+
+    /// Replace the DACL of `path` with `owner_only_sddl`'s, inheriting nothing from above it, then
+    /// check that Windows kept it: read back from the path itself (`owner_only_kept`). A drive that
+    /// keeps no permissions (exFAT, FAT32, some network drives) reports the set as done; the read-back
+    /// is what fails there.
+    pub(crate) fn protect(path: &Path, inherit: bool) -> std::io::Result<()> {
+        let expected = set(path, &current_user_sid()?, inherit)?;
+        if super::owner_only_kept(&dacl_sddl(path)?, &expected) {
+            Ok(())
+        } else {
+            Err(std::io::Error::other(
+                "Windows did not keep the permissions on this file or folder",
+            ))
+        }
+    }
+
+    /// The DACL of `path` as Windows reads it back, in SDDL. Empty where it has none.
+    pub(crate) fn dacl_sddl(path: &Path) -> std::io::Result<String> {
+        let mut descriptor = PSECURITY_DESCRIPTOR::default();
+        // SAFETY: a valid path; `descriptor` is allocated by the call and freed below.
+        let status = unsafe {
+            GetNamedSecurityInfoW(
+                &HSTRING::from(path.as_os_str()),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                None,
+                None,
+                None,
+                None,
+                &mut descriptor,
+            )
+        };
+        if status != ERROR_SUCCESS {
+            return Err(std::io::Error::from_raw_os_error(status.0 as i32));
+        }
+        if descriptor.0.is_null() {
+            return Ok(String::new());
+        }
+        let sddl = descriptor_sddl(descriptor);
+        // SAFETY: allocated by GetNamedSecurityInfoW with LocalAlloc.
+        unsafe { LocalFree(Some(HLOCAL(descriptor.0))) };
+        sddl
+    }
+
+    /// A descriptor's DACL in SDDL, as Windows writes it: the same call for what is set and what
+    /// is read back, so both name each account the same way (the built-in Administrator as `LA`).
+    fn descriptor_sddl(descriptor: PSECURITY_DESCRIPTOR) -> std::io::Result<String> {
+        let mut text = PWSTR::null();
+        // SAFETY: a valid descriptor; `text` is allocated by the call and freed below.
+        let converted = unsafe {
+            ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                descriptor,
+                SDDL_REVISION_1,
+                DACL_SECURITY_INFORMATION,
+                &mut text,
+                None,
+            )
+        }
+        .map_err(io);
+        let sddl = converted.and_then(|()| {
+            // SAFETY: the NUL-terminated string the call made.
+            unsafe { text.to_string() }.map_err(std::io::Error::other)
+        });
+        // SAFETY: allocated by the call above with LocalAlloc; freeing null is a no-op.
+        unsafe { LocalFree(Some(HLOCAL(text.0.cast()))) };
+        sddl
+    }
+
+    /// Sets `owner_only_sddl`'s DACL on `path`, and answers it in SDDL as Windows writes it.
+    fn set(path: &Path, sid: &str, inherit: bool) -> std::io::Result<String> {
+        let sddl = HSTRING::from(super::owner_only_sddl(sid, inherit));
+        let mut descriptor = PSECURITY_DESCRIPTOR::default();
+        // SAFETY: a valid SDDL string; `descriptor` is allocated by the call and freed below.
+        unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                &sddl,
+                SDDL_REVISION_1,
+                &mut descriptor,
+                None,
+            )
+        }
+        .map_err(io)?;
+        let result = (|| {
+            let mut present = BOOL::default();
+            let mut defaulted = BOOL::default();
+            let mut dacl: *mut ACL = std::ptr::null_mut();
+            // SAFETY: the descriptor made above; `dacl` points inside it.
+            unsafe {
+                GetSecurityDescriptorDacl(descriptor, &mut present, &mut dacl, &mut defaulted)
+            }
+            .map_err(io)?;
+            if !present.as_bool() || dacl.is_null() {
+                return Err(std::io::Error::other("the owner-only ACL has no DACL"));
+            }
+            // SAFETY: a valid path and DACL; the call copies the DACL.
+            let status = unsafe {
+                SetNamedSecurityInfoW(
+                    &HSTRING::from(path.as_os_str()),
+                    SE_FILE_OBJECT,
+                    DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                    None,
+                    None,
+                    Some(dacl),
+                    None,
+                )
+            };
+            if status != ERROR_SUCCESS {
+                return Err(std::io::Error::from_raw_os_error(status.0 as i32));
+            }
+            descriptor_sddl(descriptor)
+        })();
+        // SAFETY: allocated by ConvertStringSecurityDescriptorToSecurityDescriptorW with LocalAlloc.
+        unsafe { LocalFree(Some(HLOCAL(descriptor.0))) };
+        result
+    }
 }
 
 /// A saved ChatGPT sign-in this version can use: a Sign in with ChatGPT credential record
@@ -1699,6 +2100,29 @@ pub fn write(
     // copy would sit in the file forever, since `write` otherwise keeps every line it does not own.
     purge: &BTreeMap<String, String>,
 ) -> std::io::Result<()> {
+    let existing = match std::fs::read_to_string(path) {
+        Ok(existing) => existing,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => {
+            return Err(std::io::Error::new(
+                error.kind(),
+                format!("{}: {error}", path.display()),
+            ))
+        }
+    };
+    let out = merged(&existing, owned, purge)?;
+    // Publish only after the replacement is private and durable. Tightening permissions after
+    // writing exposes new bytes through the old mode (and through any links to the old inode).
+    write_private_file(path, out.as_bytes())
+}
+
+/// The text `write` puts in a file that holds `existing`: its lines, less the ones `owned` or
+/// `purge` names, then `owned` under the banner.
+pub(crate) fn merged(
+    existing: &str,
+    owned: &BTreeMap<String, String>,
+    purge: &BTreeMap<String, String>,
+) -> std::io::Result<String> {
     // Each unquoted row is one setting. A line break in a model name must not become another
     // setting, and a refused update must leave the previous file untouched.
     if owned
@@ -1710,17 +2134,7 @@ pub fn write(
             "OpenBot setting names and values must not contain line breaks.",
         ));
     }
-    let existing = match std::fs::read_to_string(path) {
-        Ok(existing) => existing,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => {
-            return Err(std::io::Error::new(
-                error.kind(),
-                format!("{}: {error}", path.display()),
-            ))
-        }
-    };
-    let carried = carried(&existing);
+    let carried = carried(existing);
     let mut out = String::new();
 
     for line in existing.lines() {
@@ -1753,16 +2167,246 @@ pub fn write(
         let value = carried.get(key).unwrap_or(value);
         out.push_str(&format!("{key}={value}\n"));
     }
-
-    // Publish only after the replacement is private and durable. Tightening permissions after
-    // writing exposes new bytes through the old mode (and through any links to the old inode).
-    write_private_file(path, out.as_bytes())
+    Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_support::temp_root;
+
+    /// A drive that keeps no Windows permissions (exFAT, some network drives): setting the ACL
+    /// fails there. Faked, as this runs on any platform.
+    fn no_windows_permissions(_: &Path, _: bool) -> std::io::Result<()> {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "the drive keeps no Windows permissions",
+        ))
+    }
+
+    fn windows_permissions(_: &Path, _: bool) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    /// On a drive without Windows permissions OpenBot starts as it did before: every file is
+    /// written, the plan's empty record too, and the server is not told the host is Windows, so it
+    /// keeps its own check.
+    #[test]
+    fn a_drive_without_windows_permissions_still_starts() {
+        let root = temp_root("no-windows-permissions");
+        std::fs::create_dir_all(&root).unwrap();
+        let other = root.join("saved-intent.json");
+        write_private_file_with(&other, b"{}", no_windows_permissions, false).unwrap();
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), "{}");
+        write_plan_store_with(&root, &ModelCredential::None, no_windows_permissions).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(root.join(CHATGPT_STORE_FILE)).unwrap(),
+            "{}\n"
+        );
+        assert!(!sign_in_folders_private_with(&root, no_windows_permissions));
+        assert_eq!(host_os_setting("windows", false), "");
+        // Where the permissions are set, the server is told; other computers are named as they are.
+        assert!(sign_in_folders_private_with(&root, windows_permissions));
+        assert_eq!(host_os_setting("windows", true), "windows");
+        assert_eq!(host_os_setting("macos", false), "macos");
+        assert_eq!(host_os_setting("linux", false), "linux");
+    }
+
+    /// There only the ChatGPT sign-in is refused, saying why, and the record before it is kept.
+    #[test]
+    fn a_drive_without_windows_permissions_refuses_only_the_chatgpt_sign_in() {
+        let root = temp_root("no-windows-permissions-sign-in");
+        write_plan_store_with(&root, &ModelCredential::None, no_windows_permissions).unwrap();
+        let refused = write_plan_store_with(
+            &root,
+            &ModelCredential::ChatGptPlan {
+                store: "{\"client_id\":\"c\"}".into(),
+            },
+            no_windows_permissions,
+        )
+        .unwrap_err();
+        assert!(is_sign_in_not_private(&refused), "{refused}");
+        assert_eq!(refused.to_string(), SIGN_IN_NOT_PRIVATE);
+        assert_eq!(
+            std::fs::read_to_string(root.join(CHATGPT_STORE_FILE)).unwrap(),
+            "{}\n"
+        );
+        // With the permissions set, the same sign-in is saved.
+        write_plan_store_with(
+            &root,
+            &ModelCredential::ChatGptPlan {
+                store: "{\"client_id\":\"c\"}".into(),
+            },
+            windows_permissions,
+        )
+        .unwrap();
+    }
+
+    /// The ACL a sign-in file gets on Windows: nothing inherited, the person and SYSTEM alone.
+    #[test]
+    fn a_private_file_on_windows_is_the_person_and_system_alone() {
+        let sid = "S-1-5-21-1004336348-1177238915-682003330-1001";
+        assert_eq!(
+            owner_only_sddl(sid, false),
+            "D:P(A;;FA;;;S-1-5-21-1004336348-1177238915-682003330-1001)(A;;FA;;;SY)"
+        );
+        // A folder passes both on to what is made in it, the server's renewals included.
+        assert_eq!(
+            owner_only_sddl(sid, true),
+            "D:P(A;OICI;FA;;;S-1-5-21-1004336348-1177238915-682003330-1001)(A;OICI;FA;;;SY)"
+        );
+    }
+
+    /// Check that Windows kept the permissions on the sign-in files: what it reads back counts as
+    /// private only when it is the owner-only DACL itself. As read back on Windows Server 2025
+    /// (OpenBot issue 4383): an NTFS record and folder, and an exFAT drive, which keeps none.
+    #[test]
+    fn only_the_owner_only_dacl_read_back_counts_as_private() {
+        let sid = "S-1-5-21-1004336348-1177238915-682003330-1001";
+        let set = owner_only_sddl(sid, false);
+        let kept = |sddl: &str| owner_only_kept(sddl, &set);
+        assert!(kept(&format!("D:PAI(A;;FA;;;{sid})(A;;FA;;;SY)")));
+        assert!(kept(&format!("D:PAI(A;OICI;FA;;;{sid})(A;OICI;FA;;;SY)")));
+        assert!(kept(&owner_only_sddl(sid, false)));
+        // exFAT and FAT32: no DACL at all, or an empty answer.
+        assert!(!kept(""));
+        assert!(!kept("D:NO_ACCESS_CONTROL"));
+        assert!(!kept("D:P"));
+        // Inheritance on, or what an ordinary NTFS folder hands down.
+        assert!(!kept(&format!("D:AI(A;;FA;;;{sid})(A;;FA;;;SY)")));
+        assert!(!kept(&format!("D:PAI(A;ID;FA;;;{sid})(A;ID;FA;;;SY)")));
+        assert!(!kept(
+            "D:AI(A;ID;0x1301bf;;;BU)(A;ID;FA;;;SY)(A;ID;FA;;;BA)"
+        ));
+        // Any other entry, a missing one, or less than full control.
+        assert!(!kept(&format!(
+            "D:PAI(A;;FA;;;{sid})(A;;FA;;;SY)(A;;FA;;;BA)"
+        )));
+        assert!(!kept(&format!("D:PAI(A;;FA;;;{sid})")));
+        assert!(!kept(&format!("D:PAI(A;;FR;;;{sid})(A;;FA;;;SY)")));
+        assert!(!kept(&format!("D:PAI(D;;FA;;;{sid})(A;;FA;;;SY)")));
+        assert!(!kept("D:PAI(A;;FA;;;SY)(A;;FA;;;SY)"));
+        let system = "D:P(A;;FA;;;SY)(A;;FA;;;SY)";
+        assert!(!owner_only_kept(system, system));
+        // The built-in Administrator: Windows writes it as `LA`, in what was set and in what it
+        // reads back alike. Another account read back is still refused.
+        let administrator = "D:P(A;;FA;;;LA)(A;;FA;;;SY)";
+        assert!(owner_only_kept(
+            "D:PAI(A;;FA;;;LA)(A;;FA;;;SY)",
+            administrator
+        ));
+        assert!(!owner_only_kept(
+            &format!("D:PAI(A;;FA;;;{sid})(A;;FA;;;SY)"),
+            administrator
+        ));
+        assert!(!kept("D:PAI(A;;FA;;;LA)(A;;FA;;;SY)"));
+    }
+
+    /// What Windows itself says the plan's record and a file the server later makes beside it
+    /// allow (OpenBot issue 4383): protected, the person and SYSTEM, nobody else.
+    #[cfg(windows)]
+    #[test]
+    fn windows_keeps_the_plans_record_and_its_folder_to_the_person() {
+        use windows::core::{HSTRING, PWSTR};
+        use windows::Win32::Foundation::{LocalFree, ERROR_SUCCESS, HLOCAL};
+        use windows::Win32::Security::Authorization::{
+            ConvertSecurityDescriptorToStringSecurityDescriptorW, ConvertStringSidToSidW,
+            GetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT,
+        };
+        use windows::Win32::Security::{
+            EqualSid, DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
+        };
+
+        fn dacl(path: &Path) -> String {
+            let mut descriptor = PSECURITY_DESCRIPTOR::default();
+            let status = unsafe {
+                GetNamedSecurityInfoW(
+                    &HSTRING::from(path.as_os_str()),
+                    SE_FILE_OBJECT,
+                    DACL_SECURITY_INFORMATION,
+                    None,
+                    None,
+                    None,
+                    None,
+                    &mut descriptor,
+                )
+            };
+            assert_eq!(status, ERROR_SUCCESS);
+            let mut text = PWSTR::null();
+            unsafe {
+                ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                    descriptor,
+                    SDDL_REVISION_1,
+                    DACL_SECURITY_INFORMATION,
+                    &mut text,
+                    None,
+                )
+            }
+            .unwrap();
+            let sddl = unsafe { text.to_string() }.unwrap();
+            unsafe {
+                LocalFree(Some(HLOCAL(text.0.cast())));
+                LocalFree(Some(HLOCAL(descriptor.0)));
+            }
+            sddl
+        }
+
+        // Whether two SIDs in SDDL, either by a short name or in full, are one account.
+        fn same_account(a: &str, b: &str) -> bool {
+            let (mut first, mut second) = (PSID::default(), PSID::default());
+            unsafe {
+                ConvertStringSidToSidW(&HSTRING::from(a), &mut first).unwrap();
+                ConvertStringSidToSidW(&HSTRING::from(b), &mut second).unwrap();
+                let same = EqualSid(first, second).is_ok();
+                LocalFree(Some(HLOCAL(first.0)));
+                LocalFree(Some(HLOCAL(second.0)));
+                same
+            }
+        }
+
+        let sid = owner_only_acl::current_user_sid().unwrap();
+        let root = temp_root("owner-only-acl");
+        write_plan_store(
+            &root,
+            &ModelCredential::ChatGptPlan {
+                store: "{\"client_id\":\"c\"}".into(),
+            },
+        )
+        .unwrap();
+        // Who each entry lets in, and how: full control for the person and SYSTEM, nobody else.
+        let entries = |sddl: &str| -> Vec<(String, String, String)> {
+            sddl.split('(')
+                .skip(1)
+                .map(|ace| {
+                    let fields: Vec<&str> = ace.trim_end_matches(')').split(';').collect();
+                    (fields[0].into(), fields[2].into(), fields[5].into())
+                })
+                .collect()
+        };
+        let alone = |sddl: &str| {
+            let who: Vec<_> = entries(sddl)
+                .into_iter()
+                .map(|(kind, rights, trustee)| {
+                    assert_eq!((kind.as_str(), rights.as_str()), ("A", "FA"), "{sddl}");
+                    trustee
+                })
+                .collect();
+            // Windows writes some accounts by a short name (the built-in Administrator as `LA`),
+            // so the person's entry is compared as an account, not as text.
+            let person: Vec<_> = who.iter().filter(|trustee| *trustee != "SY").collect();
+            assert_eq!(who.len(), 2, "{sddl}");
+            assert_eq!(person.len(), 1, "{sddl}");
+            assert!(same_account(person[0], &sid), "{sddl}");
+        };
+        let record = root.join(CHATGPT_STORE_FILE);
+        let sddl = dacl(&record);
+        assert!(sddl.starts_with("D:P"), "nothing inherited: {sddl}");
+        alone(&sddl);
+        // A renewal the server writes beside it inherits the folder's entries and nothing else.
+        let renewal = record.parent().unwrap().join("renewal.tmp");
+        std::fs::write(&renewal, "{}").unwrap();
+        alone(&dacl(&renewal));
+    }
 
     fn intelligence() -> Intelligence {
         Intelligence {
@@ -2183,6 +2827,135 @@ HTTPS_PROXY=http://proxy:8080
             &kept,
         );
         assert_eq!(again.get(name), Some(&minted), "minted again");
+    }
+
+    /**
+    An installation a Desktop from before the codes set up, whose token is in the window's history
+    as part of an entry address: the first Start of this Desktop gives the server a new one, and
+    every Start after it keeps that one. Every other minted secret is kept throughout, the
+    encryption key above all.
+    */
+    #[test]
+    fn a_token_that_went_in_an_address_is_replaced_once_and_the_rest_kept() {
+        let name = crate::install_token::NAME;
+        let root = std::env::temp_dir().join(format!(
+            "openbot-env-install-token-{}",
+            rand::random::<u64>()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let start = |kept: &BTreeMap<String, String>| {
+            compose(
+                &intelligence(),
+                &Model::default(),
+                &engine_status(None),
+                &Ports::default(),
+                &pinned(),
+                None,
+                kept,
+            )
+        };
+        let minted_by = |env: &BTreeMap<String, String>| -> BTreeMap<String, String> {
+            MINTED
+                .iter()
+                .map(|key| ((*key).to_string(), env[*key].clone()))
+                .collect()
+        };
+        // What a Desktop from before the codes minted and stored.
+        let before = minted_by(&start(&BTreeMap::new()));
+
+        // This Desktop's first Start: the token goes, the rest stays.
+        let mut kept = before.clone();
+        assert!(crate::install_token::kept_for_start(&root, &mut kept));
+        let first = start(&kept);
+        assert_ne!(
+            first.get(name),
+            before.get(name),
+            "the token in history still opens it"
+        );
+        for key in MINTED.iter().filter(|key| **key != name) {
+            assert_eq!(first.get(*key), before.get(*key), "{key} changed");
+        }
+        crate::install_token::mark_kept_out_of_addresses(&root).unwrap();
+
+        // Every Start after it keeps the new one.
+        let mut kept = minted_by(&first);
+        assert!(!crate::install_token::kept_for_start(&root, &mut kept));
+        assert_eq!(start(&kept).get(name), first.get(name));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /**
+    The artifacts store's root credentials: minted by the first Start, in a shape an S3 signature
+    and the store both take (hex, 20 and 40 characters), kept by every Start after it, and put in
+    the credential store, never in `.env`. The store's data outlives a Start, so a key minted again
+    would lock the server out of every artifact.
+    */
+    #[test]
+    fn the_artifacts_store_keys_are_minted_once_in_a_shape_s3_takes_and_never_written_to_the_file()
+    {
+        let first = compose(
+            &intelligence(),
+            &Model::default(),
+            &engine_status(None),
+            &Ports::default(),
+            &pinned(),
+            None,
+            &BTreeMap::new(),
+        );
+        for (name, length) in [
+            (OBJECT_STORAGE_ACCESS_KEY, 20),
+            (OBJECT_STORAGE_SECRET_KEY, 40),
+        ] {
+            assert!(MINTED.contains(&name), "Start reads only MINTED back");
+            assert!(crate::vault::is_secret(name), "{name} is a credential");
+            let minted = first.get(name).expect("the first Start mints it");
+            assert_eq!(minted.len(), length, "{name}: {minted}");
+            assert!(
+                minted
+                    .chars()
+                    .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)),
+                "{name} is hex: {minted}"
+            );
+        }
+        assert_ne!(
+            first[OBJECT_STORAGE_ACCESS_KEY],
+            first[OBJECT_STORAGE_SECRET_KEY]
+        );
+        let (settings, secrets) = crate::vault::split(first.clone());
+        let kept: BTreeMap<String, String> = secrets
+            .into_iter()
+            .filter(|(key, _)| MINTED.contains(&key.as_str()))
+            .collect();
+        for name in [OBJECT_STORAGE_ACCESS_KEY, OBJECT_STORAGE_SECRET_KEY] {
+            assert!(!settings.contains_key(name), "{name} is never in .env");
+            assert_eq!(kept.get(name), first.get(name));
+        }
+        let again = compose(
+            &intelligence(),
+            &Model::default(),
+            &engine_status(None),
+            &Ports::default(),
+            &pinned(),
+            None,
+            &kept,
+        );
+        for name in [OBJECT_STORAGE_ACCESS_KEY, OBJECT_STORAGE_SECRET_KEY] {
+            assert_eq!(again.get(name), first.get(name), "{name} was minted again");
+        }
+        // Two installations do not share a store key.
+        let other = compose(
+            &intelligence(),
+            &Model::default(),
+            &engine_status(None),
+            &Ports::default(),
+            &pinned(),
+            None,
+            &BTreeMap::new(),
+        );
+        assert_ne!(
+            other[OBJECT_STORAGE_SECRET_KEY],
+            first[OBJECT_STORAGE_SECRET_KEY]
+        );
     }
 
     /// A blank one is not a value to keep. An empty line is what clearing looks like, not a secret.
@@ -2982,7 +3755,7 @@ HTTPS_PROXY=http://proxy:8080
 
     /// After the person approves an app in their browser, Composio sends them back to the app's
     /// own address, which the server takes from the first of `TRUSTED_ORIGINS` (`appUrl` in
-    /// server/src/config.ts). That was `http://localhost:3010`: `localhost` may resolve to the
+    /// the server). That was `http://localhost:3010`: `localhost` may resolve to the
     /// address the engine did not publish, and OpenBot names this machine by number everywhere
     /// else. The first is 127.0.0.1, and the other two names are still trusted.
     #[test]
@@ -2992,6 +3765,32 @@ HTTPS_PROXY=http://proxy:8080
         assert_eq!(origins.first(), Some(&"http://127.0.0.1:3010"));
         assert!(origins.contains(&"http://localhost:3010"));
         assert!(origins.contains(&"http://[::1]:3010"));
+    }
+
+    /**
+    An artifact's page opened nowhere on Desktop ("This page can't be shown here"): the server frames
+    a page only from an artifacts host, and Desktop gave it none. Start now records a port of the
+    artifacts host's own, which `docker-compose.yml` publishes on 127.0.0.1 and names to the server
+    as `ARTIFACTS_PUBLIC_HOST`. It is never the app's or the server's port, and never one of the
+    app's trusted origins: a page there is untrusted, and must not be able to write as the app.
+    */
+    #[test]
+    fn start_records_an_artifacts_port_of_its_own_that_the_app_never_trusts() {
+        let env = fresh();
+        let artifacts = &env["ARTIFACTS_PORT"];
+        assert_eq!(artifacts, "3011");
+        assert_ne!(artifacts, &env["APP_PORT"]);
+        assert_ne!(artifacts, &env["SERVER_PORT"]);
+        for origin in env["TRUSTED_ORIGINS"].split(',') {
+            assert!(!origin.ends_with(&format!(":{artifacts}")), "{origin}");
+        }
+        // Kept across Starts like every other port, and moved like them when somebody holds it.
+        let root = crate::test_support::temp_root("artifacts-port");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join(".env"), "ARTIFACTS_PORT=52111\n").unwrap();
+        assert_eq!(Ports::read(&root).unwrap().artifacts, 52111);
+        assert!(Ports::recorded(&root).unwrap().contains(&52111));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -3216,15 +4015,16 @@ mod model_tests {
 
     /**
     Every Start points the engines at the model gateway with a token of the deployment's own, tells
-    the server which connection the setup window chose and never its key, and on a Claude plan
-    sends the server to the plan's own engine for the Claude Agent SDK Bot the plan picked.
+    the server which connection the setup window chose and never its key, and runs the Bot the
+    person picked in its own container whatever the plan: on a Claude plan the Bot's model calls go
+    to the plan's model service, and on a ChatGPT plan nothing of the plan's own runs.
     */
     #[test]
-    fn a_start_names_the_gateway_and_the_connection_and_a_plan_serves_its_own_bot() {
-        let claude_sdk = PickedHarness::Installed {
-            image: "ghcr.io/copilotkit/openbot-agent-claude-sdk@sha256:abc".into(),
-            port: 4212,
-            name: "Claude Agent SDK".into(),
+    fn a_start_names_the_gateway_and_the_connection_and_a_plan_never_moves_the_bot() {
+        let typescript = PickedHarness::Installed {
+            image: "ghcr.io/copilotkit/openbot-agent-langgraph-ts@sha256:abc".into(),
+            port: 4215,
+            name: "LangGraph TypeScript".into(),
             mastra: false,
             run_path: String::new(),
             remote_agent_id: String::new(),
@@ -3239,7 +4039,7 @@ mod model_tests {
             &engine(),
             &Ports::default(),
             &pinned(),
-            Some(&claude_sdk),
+            Some(&typescript),
             &BTreeMap::new(),
         );
         assert!(usable(
@@ -3256,16 +4056,44 @@ mod model_tests {
         );
         assert_eq!(
             env["PICKED_HARNESS_CONTAINER_URL"],
-            "http://agent-claude-plan:4212"
+            "http://agent-harness:4215"
+        );
+        // Retired with each plan's own engine, and written empty.
+        for retired in [
+            "CHATGPT_PLAN_HARNESS_URL",
+            "CHATGPT_AUTH_FILE",
+            "CLAUDE_PLAN_HARNESS_URL",
+            "CLAUDE_PLAN_IMAGE",
+        ] {
+            assert_eq!(env[retired], "", "{retired}");
+        }
+
+        // A ChatGPT plan: the same Bot, in the same container, and nothing of the plan's own.
+        let env = compose(
+            &intelligence(),
+            &Model {
+                credential: ModelCredential::ChatGptPlan {
+                    store: r#"{"access_token":"sentinel-plan-token"}"#.into(),
+                },
+            },
+            &engine(),
+            &Ports::default(),
+            &pinned(),
+            Some(&typescript),
+            &BTreeMap::new(),
         );
         assert_eq!(
-            env["CLAUDE_PLAN_HARNESS_URL"],
-            "http://agent-claude-plan:4212"
+            env[crate::ai_connection::CONNECTION_ENV],
+            r#"{"login":"plan","provider":"openai"}"#
         );
         assert_eq!(
-            env["CHATGPT_PLAN_HARNESS_URL"],
-            "http://agent-chatgpt-plan:4216"
+            env["PICKED_HARNESS_CONTAINER_URL"],
+            "http://agent-harness:4215"
         );
+        for retired in ["CHATGPT_PLAN_HARNESS_URL", "CHATGPT_AUTH_FILE"] {
+            assert_eq!(env[retired], "", "{retired}");
+        }
+        assert!(env.values().all(|value| !value.contains("sentinel")));
 
         // The same Bot on an Anthropic key runs in its own container, on the gateway.
         let env = compose(
@@ -3278,7 +4106,7 @@ mod model_tests {
             &engine(),
             &Ports::default(),
             &pinned(),
-            Some(&claude_sdk),
+            Some(&typescript),
             &BTreeMap::from([(
                 crate::ai_connection::GATEWAY_TOKEN.to_string(),
                 "kept-gateway-token-from-the-last-start".to_string(),
@@ -3286,7 +4114,7 @@ mod model_tests {
         );
         assert_eq!(
             env["PICKED_HARNESS_CONTAINER_URL"],
-            "http://agent-harness:4212"
+            "http://agent-harness:4215"
         );
         // Minted once per installation, as the other tokens are.
         assert_eq!(
@@ -3356,10 +4184,12 @@ mod model_tests {
 
     /// The must-not case, and the reason `ModelCredential` is a choice rather than two fields.
     ///
-    /// `ANTHROPIC_API_KEY` wins over the plan's OAuth token in the Claude Agent SDK, so a stack
-    /// carrying both bills a person who signed in to a plan they already pay for. The key is
-    /// written EMPTY rather than left out, because `write` preserves lines it does not own and an
-    /// older key would otherwise survive.
+    /// A key beside the plan's sign-in decides what the person is billed for, so a stack carrying
+    /// both bills a person who signed in to a plan they already pay for. The key is written EMPTY
+    /// rather than left out, because `write` preserves lines it does not own and an older key would
+    /// otherwise survive. And the plan's own token is never in this file or the server's settings:
+    /// it is handed over in a file only the person can read (`crate::ai_connection`), and a token an
+    /// earlier version wrote here is emptied.
     #[test]
     fn a_claude_plan_never_leaves_an_anthropic_key_in_place() {
         let env = compose(
@@ -3375,10 +4205,8 @@ mod model_tests {
             None,
             &BTreeMap::new(),
         );
-        assert_eq!(
-            env.get("CLAUDE_CODE_OAUTH_TOKEN"),
-            Some(&"oauth-token".to_string())
-        );
+        assert_eq!(env.get("CLAUDE_CODE_OAUTH_TOKEN"), Some(&String::new()));
+        assert!(!env.values().any(|value| value.contains("oauth-token")));
         assert_eq!(env.get("ANTHROPIC_API_KEY"), Some(&String::new()));
     }
 
@@ -3537,8 +4365,8 @@ mod model_tests {
     }
 
     /// The must-not case for the other plan. A ChatGPT plan token is not an OpenAI key and is not
-    /// aimed with a base URL: the library pins the Codex address precisely so a token cannot be
-    /// pointed at somebody else's server, and a leftover key would outrank the plan.
+    /// aimed with a base URL: it is a bearer for OpenAI's own plan address only, and a leftover key
+    /// would outrank the plan. Nor is it handed to an engine of its own: the server reads the record.
     #[test]
     fn a_chatgpt_plan_writes_no_key_and_aims_at_nothing() {
         let env = compose(
@@ -3554,10 +4382,8 @@ mod model_tests {
             None,
             &BTreeMap::new(),
         );
-        assert_eq!(
-            env.get("CHATGPT_AUTH_FILE"),
-            Some(&CHATGPT_STORE_INSIDE.to_string())
-        );
+        assert_eq!(env.get("CHATGPT_AUTH_FILE"), Some(&String::new()));
+        assert_eq!(env.get("CHATGPT_PLAN_HARNESS_URL"), Some(&String::new()));
         assert_eq!(env.get("OPENAI_API_KEY"), Some(&String::new()));
         assert_eq!(env.get("OPENAI_BASE_URL"), Some(&String::new()));
     }
@@ -3647,7 +4473,6 @@ mod model_tests {
             path.file_name().and_then(|name| name.to_str()),
             Some("chatgpt-auth.json")
         );
-        assert_eq!(CHATGPT_STORE_INSIDE, "/root/.langchain/chatgpt-auth.json");
     }
 
     /// THE CREDENTIAL ITSELF NEVER REACHES THE `.env`, only the path of the file holding it.
@@ -3864,11 +4689,9 @@ mod model_tests {
             None,
             &BTreeMap::new(),
         );
-        assert_eq!(
-            env.get("CLAUDE_CODE_OAUTH_TOKEN"),
-            Some(&"oauth-token".to_string())
-        );
         for cleared in [
+            // The plan's own token too: it is handed over in a file, never kept here.
+            "CLAUDE_CODE_OAUTH_TOKEN",
             "OPENAI_API_KEY",
             "OPENAI_BASE_URL",
             "OPENAI_CONTAINER_BASE_URL",

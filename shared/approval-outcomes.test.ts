@@ -16,7 +16,7 @@ const {
 /*
  * A step that was not carried out comes back with a sentence written to the Bot, and the app drew it
  * as it stood: a person read "Do not try this action ... again" about their own decision. These are
- * the sentences the server sends (server/src/approvals/service.ts re-exports these constants), each
+ * the sentences the server sends (the server re-exports these constants), each
  * with what the person reads instead.
  */
 
@@ -88,6 +88,49 @@ test("nothing a person reads tells them what the Bot should do next", () => {
     );
     expect(read).not.toMatch(/\byou asked\b/);
   }
+});
+
+/*
+ * A NO TO ONE STEP IS NOT A STOP TO THE TASK (14 Dec 2026). A Bot told only "do not try again" after
+ * a declined card often ended a long task there. Every refusal now tells it to carry on with the work
+ * that doesn't depend on the step, without a way round it, as Claude Code's refusals do
+ * (code.claude.com/docs/en/permission-modes). The person never reads that part.
+ */
+test("every refusal tells the Bot to carry on with the rest, and the person never reads that", () => {
+  const {
+    CARRY_ON_AFTER_REFUSAL,
+    ASK_AFTER_REFUSALS,
+    SKIPPED_FOR_PERSON,
+    DECLINED_BY_PERSON_BEFORE,
+    declinedByPerson,
+    skippedForPerson,
+    withCarryOn,
+  } = outcomes;
+  expect(DECLINED_BY_PERSON).toContain("carry on");
+  expect(SKIPPED_FOR_PERSON).toContain("Carry on");
+  expect(CARRY_ON_AFTER_REFUSAL).toContain("carry on");
+  // A policy's reason is the person's to read; the paragraph after it is the Bot's.
+  const boundary = "Commands that delete files are not allowed here.";
+  const sent = withCarryOn(boundary);
+  expect(sent).not.toBe(boundary);
+  expect(withCarryOn(sent)).toBe(sent);
+  expect(outcomeForPerson(sent)).toBe(boundary);
+  expect(outcomeForPerson(`${sent}\n\n${ASK_AFTER_REFUSALS}`)).toBe(boundary);
+  // The person's own no, now and as it was said before, reads as theirs, with or without the
+  // paragraph that tells the Bot to stop and ask.
+  for (const declined of [DECLINED_BY_PERSON, DECLINED_BY_PERSON_BEFORE]) {
+    expect(declinedByPerson(declined)).toBe(true);
+    expect(outcomeForPerson(declined)).toBe("You declined it.");
+    expect(outcomeForPerson(`${declined}\n\n${ASK_AFTER_REFUSALS}`)).toBe(
+      "You declined it.",
+    );
+  }
+  // A step skipped for nobody to approve reads as waiting for them, never as their no.
+  expect(skippedForPerson(SKIPPED_FOR_PERSON)).toBe(true);
+  expect(declinedByPerson(SKIPPED_FOR_PERSON)).toBe(false);
+  expect(outcomeForPerson(SKIPPED_FOR_PERSON)).toBe(
+    "Skipped. It waits for your approval under Needs you.",
+  );
 });
 
 test("every step that did not run says what happened, then the same two ways on", async () => {

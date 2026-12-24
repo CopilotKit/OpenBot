@@ -96,6 +96,38 @@ test("a turn this tab runs stays Working across a reconnect; one only heard of i
   queryClient.clear();
 });
 
+/*
+ * The server says a person's run has ended as each run ends, so a row in another tab, or on a
+ * phone, stops saying Working when the browser that sent is gone. A turn this tab runs can be
+ * several runs (a step the browser takes between two), and its row stays Working until its own end.
+ */
+test("a run's end said by the server lets another tab's Working go, and leaves this tab's own turn Working until it ends", async () => {
+  const queryClient = client();
+  await queryClient.fetchInfiniteQuery(channelListQueryOptions());
+
+  // Another tab's turn in one conversation, which the server then says has ended.
+  applyToRoster(queryClient, busyEvent("hn", true));
+  expect(isWorking(listed(queryClient, "hn"), [])).toBe(true);
+  applyToRoster(queryClient, busyEvent("hn", false));
+  expect(isWorking(listed(queryClient, "hn"), [])).toBe(false);
+  await readAgain(queryClient);
+  expect(isWorking(listed(queryClient, "hn"), [])).toBe(false);
+
+  // This tab's own turn: its first run ends on a step the browser takes, and the server says so.
+  await setChannelBusy({ channelId: "followups", busy: true });
+  applyToRoster(queryClient, busyEvent("followups", true));
+  applyToRoster(queryClient, busyEvent("followups", false));
+  expect(isWorking(listed(queryClient, "followups"), [])).toBe(true);
+  await readAgain(queryClient);
+  expect(isWorking(listed(queryClient, "followups"), [])).toBe(true);
+
+  // The turn ends here: the tab says so, and the server's word is taken.
+  await setChannelBusy({ channelId: "followups", busy: false });
+  applyToRoster(queryClient, busyEvent("followups", false));
+  expect(isWorking(listed(queryClient, "followups"), [])).toBe(false);
+  queryClient.clear();
+});
+
 test("a conversation whose Bot handed work to a task says Working until the task is done", async () => {
   const queryClient = client();
   await queryClient.fetchInfiniteQuery(channelListQueryOptions());

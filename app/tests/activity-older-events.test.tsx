@@ -55,7 +55,7 @@ function storedRow(n: number) {
   };
 }
 
-// The server's own cursor encoding (`encodeCursor` in server/src/audit.ts): the last row's time and id.
+// The server's own cursor encoding (`encodeCursor` in the server): the last row's time and id.
 const CURSOR = Buffer.from(
   JSON.stringify({ createdAt: storedRow(50).createdAt, id: storedRow(50).id }),
 ).toString("base64url");

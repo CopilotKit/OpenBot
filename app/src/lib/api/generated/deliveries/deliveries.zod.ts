@@ -7,7 +7,9 @@ import * as zod from "zod";
  * Return one page of the updates Bots sent a person by push notification, Slack, Microsoft Teams or text message, the newest first, each with where it got to and why it failed if it did. Only the person themselves may list them; there is no administrator view. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List what was sent to a person outside OpenBot
  */
+export const listDeliveriesPathOrganizationIdMin = 1;
 
+export const listDeliveriesPathPersonIdMin = 1;
 export const listDeliveriesPathPersonIdMax = 200;
 
 export const listDeliveriesPathPersonIdRegExp = new RegExp("\\S");
@@ -15,13 +17,13 @@ export const listDeliveriesPathPersonIdRegExp = new RegExp("\\S");
 export const ListDeliveriesParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listDeliveriesPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(listDeliveriesPathPersonIdMin)
     .max(listDeliveriesPathPersonIdMax)
     .regex(listDeliveriesPathPersonIdRegExp)
     .describe(
@@ -30,8 +32,10 @@ export const ListDeliveriesParams = zod.object({
 });
 
 export const listDeliveriesQueryLimitDefault = 50;
+export const listDeliveriesQueryLimitMin = 1;
 export const listDeliveriesQueryLimitMax = 100;
 
+export const listDeliveriesQueryCursorMin = 1;
 export const listDeliveriesQueryCursorMax = 4096;
 
 export const listDeliveriesQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
@@ -39,13 +43,13 @@ export const listDeliveriesQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 export const ListDeliveriesQueryParams = zod.object({
   limit: zod
     .int()
-    .min(1)
+    .min(listDeliveriesQueryLimitMin)
     .max(listDeliveriesQueryLimitMax)
     .default(listDeliveriesQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listDeliveriesQueryCursorMin)
     .max(listDeliveriesQueryCursorMax)
     .regex(listDeliveriesQueryCursorRegExp)
     .optional()

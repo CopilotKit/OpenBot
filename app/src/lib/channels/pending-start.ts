@@ -32,6 +32,49 @@ export function endPendingStart(id: string): void {
   pendingStarts.delete(id);
 }
 
+/**
+ * The Bot OpenBot picked for each start, by the placeholder's id, once it has picked.
+ *
+ * THE PLACEHOLDER FILLS IN THE BOT THE MOMENT IT IS KNOWN, NOT WHEN THE CONVERSATION OPENS. Picking
+ * is one step of several before the conversation exists (its model pick saved, its files uploaded,
+ * the conversation made), and until now the placeholder said "Picking a Bot" over a pulsing outline
+ * of a Bot for all of them. Reported from dogfooding: that loading bar at the top was what made a
+ * task feel slow to get going, while the message and "Thinking" under it were already there. Now the
+ * top is empty until the Bot is known, then shows it, in place (`start.$startId.tsx`).
+ *
+ * Kept apart from `pendingStarts` and never deleted with it: the start forgets itself when it is
+ * done, a beat before the placeholder is replaced, and the Bot must not go blank in that beat.
+ */
+const pickedBots = new Map<string, string>();
+const pickListeners = new Set<() => void>();
+
+export function notePendingStartBot(id: string, agentId: string): void {
+  pickedBots.set(id, agentId);
+  for (const listener of pickListeners) listener();
+}
+
+export function pendingStartBot(id: string): string | null {
+  return pickedBots.get(id) ?? null;
+}
+
+/** For `useSyncExternalStore`: told whenever a start's Bot is picked. */
+export function onPendingStartBot(listener: () => void): () => void {
+  pickListeners.add(listener);
+  return () => {
+    pickListeners.delete(listener);
+  };
+}
+
+/**
+ * The name the placeholder's message box keeps its words under (the composer's `draftKey`). The box
+ * is live while the Bot is picked, and what is typed or attached there is handed on to the
+ * conversation's box once it is made (`handDraftOn`), or put back in home's box with the message if
+ * the start fails.
+ */
+export function startDraftKey(id: string): string {
+  return `start:${id}`;
+}
+
 /** Where the placeholder for a pending start lives. */
 export function pendingStartPath(id: string): string {
   return `/start/${id}`;

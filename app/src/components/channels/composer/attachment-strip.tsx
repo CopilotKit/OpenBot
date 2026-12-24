@@ -1,8 +1,11 @@
-import { IconPhoto, IconX } from "@tabler/icons-react";
 import { motion, useReducedMotion } from "motion/react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
+import { IconPhoto, IconX } from "@/components/icons";
 
+import { Button } from "@/components/ui/button";
+import { Progress, ProgressValue } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useUploadPercent } from "@/lib/channels/upload-progress";
 import { kindLabel } from "@/lib/computers/sent-file";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { FileTypeIcon } from "../file-icon";
@@ -45,6 +48,8 @@ export type StagedImage = {
   /** The type the server found in the bytes, once it has them. */
   mimeType?: string;
   size?: number;
+  /** The file being uploaded, whose progress the tile shows while it is sent in parts. */
+  uploadingFile?: File;
 };
 
 export type StagedFile = {
@@ -60,15 +65,22 @@ export type StagedFile = {
    * truncated — warned on the tile, never refused.
    */
   mayTruncate?: boolean;
+  /** The file being uploaded, whose progress the tile shows while it is sent in parts. */
+  uploadingFile?: File;
+  /** A long paste (`pasted-text.ts`): pressing the tile puts its words back in the message box. */
+  pasted?: boolean;
 };
 
 export function AttachmentStrip({
   files,
   images,
+  onEdit,
   onRemove,
 }: {
   files: readonly StagedFile[];
   images: readonly StagedImage[];
+  /** Put a pasted tile's words back in the message box, to edit them. */
+  onEdit?: (id: string) => void;
   onRemove: (id: string) => void;
 }) {
   const occupied = images.length > 0 || files.length > 0;
@@ -105,65 +117,140 @@ export function AttachmentStrip({
           />
         ))}
         {files.map((file) => (
-          /*
-           * The same height as a thumbnail, so a message carrying one of each reads as one row of
-           * attachments rather than as two things that happened to land next to each other.
-           */
-          <Staged className={FILE_TILE} key={file.id}>
-            {/*
-             * `shrink-0` because the tile's height is fixed and the text below it is not. A third
-             * line, which is exactly what the truncation warning adds, takes the extra out of the
-             * only child that can give: this icon. It renders visibly smaller on precisely the
-             * tiles that carry the warning, which is the wrong moment to look broken.
-             */}
-            <FileTypeIcon
-              className="size-5 shrink-0 text-muted-foreground"
-              mimeType={file.mimeType}
-            />
-            <div className="min-w-0">
-              <p className="truncate font-medium text-xs" title={file.name}>
-                {file.name}
-              </p>
-              {file.loading ? (
-                <p className="text-muted-foreground text-xs">Uploading…</p>
-              ) : file.size === undefined ? null : (
-                /*
-                 * ON THE SIZE LINE, NOT UNDER IT, AND THAT IS A LAYOUT CONSTRAINT RATHER THAN A
-                 * PREFERENCE. The tile's height is fixed so that a file and a thumbnail read as
-                 * one row. A third line does not fit: with three lines the two in-flow children
-                 * need 65px (a 20px icon and three 15px lines) inside a 62px box. Something
-                 * has to give, and the only choices are the icon shrinking to 17px or the text
-                 * spilling past the border. Folding the warning onto this line keeps two.
-                 *
-                 * `truncate` is the guarantee, not the wording: `formatBytes` is unbounded, so a
-                 * large enough file would wrap this line and put the third one back. The short
-                 * phrasing is what keeps it from ellipsizing at any realistic size; `title`
-                 * carries the sentence that actually explains it.
-                 */
-                <p
-                  className="truncate text-muted-foreground text-xs"
+          <FilePreview
+            icon={<FileTypeIcon className="size-4" mimeType={file.mimeType} />}
+            key={file.id}
+            name={file.name}
+            metadata={
+              !file.loading && file.size !== undefined ? (
+                <span
                   title={
-                    file.mayTruncate === true
+                    file.mayTruncate
                       ? "The Bot reads only the first 120,000 characters of this file."
                       : undefined
                   }
                 >
                   {formatBytes(file.size)}
-                  {file.mayTruncate === true ? " · may be cut" : null}
-                </p>
-              )}
-            </div>
-            <RemoveButton name={file.name} onRemove={() => onRemove(file.id)} />
-          </Staged>
+                  {file.mayTruncate ? " · may be cut" : null}
+                </span>
+              ) : undefined
+            }
+            uploading={
+              file.loading ? (
+                <UploadingLine file={file.uploadingFile} name={file.name} />
+              ) : undefined
+            }
+            onEdit={
+              file.pasted && onEdit && !file.loading
+                ? () => onEdit(file.id)
+                : undefined
+            }
+            onRemove={() => onRemove(file.id)}
+          />
         ))}
       </ul>
     </Collapse>
   );
 }
 
-/** A file's tile: the height of a thumbnail, so a row of both reads as one row. */
-const FILE_TILE =
-  "flex h-20 w-40 flex-col justify-between rounded-xl border border-border bg-muted/40 p-2";
+/**
+ * A file's tile while it uploads: "Uploading…", and for a file sent in parts how much has gone, as a
+ * percentage and a thin bar under it, as the upload tiles of chat apps draw it.
+ *
+ * The bar is a progressbar named for the file, with its value, for a screen reader; never a live
+ * region, so eight files going up don't speak over each other. A file sent in one request has no
+ * progress to tell (`useUploadPercent` is nothing for it) and keeps the line as it was.
+ */
+function UploadingLine({ file, name }: { file?: File; name: string }) {
+  const percent = useUploadPercent(file);
+  if (percent === undefined)
+    return <p className="text-muted-foreground text-xs">Uploading…</p>;
+  return (
+    <Progress
+      aria-label={`Uploading ${name}`}
+      className={`gap-1 ${TRACK_ON_MUTED}`}
+      value={percent}
+    >
+      <span className="text-muted-foreground text-xs">Uploading…</span>
+      <ProgressValue className="text-xs" />
+    </Progress>
+  );
+}
+
+/** A picture's placeholder while it is sent in parts: the same thin bar, along its foot. */
+function PictureProgress({ file, name }: { file?: File; name: string }) {
+  const percent = useUploadPercent(file);
+  if (percent === undefined) return null;
+  return (
+    <Progress
+      aria-label={`Uploading ${name}`}
+      className={`absolute inset-x-2 bottom-2 ${TRACK_ON_MUTED}`}
+      value={percent}
+    />
+  );
+}
+
+/**
+ * The track drawn in the line color. The primitive's track is `muted`, which is the tile's own
+ * fill here, so the part still to go would not show: a file waiting its turn would have no bar.
+ */
+const TRACK_ON_MUTED = "*:data-[slot=progress-track]:bg-border";
+
+/** A compact file preview. Upload progress gets its own line while it is needed. */
+function FilePreview({
+  icon,
+  name,
+  metadata,
+  uploading,
+  onEdit,
+  onRemove,
+}: {
+  icon: ReactNode;
+  name: string;
+  metadata?: ReactNode;
+  uploading?: ReactNode;
+  onEdit?: () => void;
+  onRemove: () => void;
+}) {
+  return (
+    <Staged className="max-w-full min-w-0 rounded-md border border-border bg-muted/50">
+      <div className="flex min-w-0 items-center gap-2 py-0.5 pr-0.5 pl-2">
+        <span aria-hidden className="shrink-0 text-muted-foreground">
+          {icon}
+        </span>
+        <span className="min-w-0 truncate font-medium text-xs" title={name}>
+          {name}
+        </span>
+        {metadata ? (
+          <span className="max-w-36 shrink-0 truncate text-muted-foreground text-xs">
+            {metadata}
+          </span>
+        ) : null}
+        {/* A finished paste may go back into the editor. Remove has its own button above it. */}
+        {onEdit ? (
+          <button
+            aria-label={`Edit ${name} in the message box`}
+            className="absolute inset-0 cursor-pointer rounded-md outline-none transition-colors hover:bg-foreground/5 focus-visible:ring-3 focus-visible:ring-ring/50"
+            onClick={onEdit}
+            title="Edit in the message box"
+            type="button"
+          />
+        ) : null}
+        <Button
+          aria-label={`Remove ${name}`}
+          className="relative text-muted-foreground"
+          onClick={onRemove}
+          size="icon-xs"
+          type="button"
+          variant="ghost"
+        >
+          <IconX />
+        </Button>
+      </div>
+      {uploading ? <div className="px-2 pb-1.5">{uploading}</div> : null}
+    </Staged>
+  );
+}
 
 /**
  * One picture on the composer: its thumbnail, or, when the browser cannot draw it, the file's tile.
@@ -189,20 +276,16 @@ function StagedPicture({
   if (failedUrl === image.url && !image.loading && image.url !== "") {
     const kind = image.mimeType ? kindLabel(image.mimeType, name) : "Image";
     return (
-      <Staged className={FILE_TILE}>
-        <IconPhoto className="size-5 shrink-0 text-muted-foreground" />
-        <div className="min-w-0">
-          <p className="truncate font-medium text-xs" title={name}>
-            {name}
-          </p>
-          <p className="truncate text-muted-foreground text-xs">
-            {image.size === undefined
-              ? kind
-              : `${kind} · ${formatBytes(image.size)}`}
-          </p>
-        </div>
-        <RemoveButton name={name} onRemove={onRemove} />
-      </Staged>
+      <FilePreview
+        icon={<IconPhoto className="size-4" />}
+        metadata={
+          image.size === undefined
+            ? kind
+            : `${kind} · ${formatBytes(image.size)}`
+        }
+        name={name}
+        onRemove={onRemove}
+      />
     );
   }
 
@@ -218,15 +301,18 @@ function StagedPicture({
          * A name, not an announcement. `role="status"` would make each of these a live
          * region, and a paste of eight images would interrupt eight times to say so.
          */
-        <Skeleton
-          aria-label={`${image.alt ?? "Attachment"}, uploading`}
-          className="size-20 rounded-xl"
-          role="img"
-        />
+        <>
+          <Skeleton
+            aria-label={`${image.alt ?? "Attachment"}, uploading`}
+            className="size-20 rounded-md"
+            role="img"
+          />
+          <PictureProgress file={image.uploadingFile} name={name} />
+        </>
       ) : (
         <img
           alt={image.alt ?? "Attachment"}
-          className="size-20 rounded-xl border border-border object-cover"
+          className="size-20 rounded-md border border-border object-cover"
           onError={() => setFailedUrl(image.url)}
           src={image.url}
         />
@@ -262,8 +348,8 @@ function Staged({
     <motion.li
       animate={{ opacity: 1, scale: 1 }}
       className={className ? `relative ${className}` : "relative"}
-      initial={{ opacity: 0, scale: shouldReduceMotion ? 1 : 0.85 }}
-      layout
+      initial={{ opacity: 0, scale: shouldReduceMotion ? 1 : 0.95 }}
+      layout={!shouldReduceMotion}
       transition={{ duration: ENTRANCE_SECONDS, ease: EASE_OUT }}
     >
       {children}
@@ -288,7 +374,7 @@ function RemoveButton({
   return (
     <button
       aria-label={`Remove ${name}`}
-      className="absolute top-1 right-1 grid size-5 place-items-center rounded-full border border-border bg-background/90 text-muted-foreground shadow-sm transition-colors hover:text-foreground"
+      className="absolute top-1 right-1 grid size-5 place-items-center rounded-full border border-border bg-background text-muted-foreground shadow-xs outline-none transition-colors after:absolute after:-inset-1.5 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
       onClick={onRemove}
       type="button"
     >

@@ -58,10 +58,18 @@ export type TodayReachability = {
     createdAt: string;
   }[];
   available?: Partial<Record<Transport, boolean>>;
-  routing?: Partial<Record<string, Transport[] | "all">>;
+  routing?: Partial<Record<string, string[] | "all">>;
+  /** For an admin: the ways OpenBot can tell them about a request for an app. None unless given. */
+  appAccessRequestChannels?: { id: string; title: string }[];
 };
 
-const KINDS = ["progress", "decision", "question", "attention"] as const;
+const KINDS = [
+  "progress",
+  "decision",
+  "question",
+  "attention",
+  "appAccessRequest",
+] as const;
 const TRANSPORTS: Transport[] = ["push", "slack", "teams", "telegram", "sms"];
 const TITLES: Record<Transport, string> = {
   push: "Push",
@@ -71,12 +79,16 @@ const TITLES: Record<Transport, string> = {
   sms: "SMS",
 };
 
-/** Every kind of update's route, with a kind the person never chose for going everywhere. */
+/**
+ * Every kind of update's route, with a kind the person never chose for going everywhere, and the
+ * ways an admin can hear about requests for apps.
+ */
 export function routingBody(today: TodayReachability = {}) {
   return {
     routing: Object.fromEntries(
       KINDS.map((kind) => [kind, today.routing?.[kind] ?? "all"]),
     ),
+    appAccessRequestChannels: today.appAccessRequestChannels ?? [],
   };
 }
 
@@ -137,8 +149,8 @@ export function notificationsResponse(
   ) {
     const changes =
       method === "PATCH"
-        ? ((body as { routing?: Record<string, Transport[] | "all"> })
-            ?.routing ?? {})
+        ? ((body as { routing?: Record<string, string[] | "all"> })?.routing ??
+          {})
         : {};
     return NativeResponse.json(
       routingBody({ ...today, routing: { ...today.routing, ...changes } }),

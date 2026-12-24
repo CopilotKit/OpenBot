@@ -5,6 +5,7 @@ import {
   beforeEach,
   expect,
   mock,
+  setDefaultTimeout,
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -32,6 +33,9 @@ import { MODEL_CATALOGUE_PATH } from "./models-api";
 import { CHECK_IN_USAGE_PATH } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /*
  * Admin in the personal edition. Every page opens where it is. One whose settings need a team says
@@ -252,13 +256,16 @@ test("AI providers shows who serves the models and what the Bots ran on, without
   expect(asked.filter(isOverviewRead)).toEqual([]);
 });
 
-test("Routines shows how check-ins went, and the check-in switch is for a team", async () => {
+test("Proactivity shows how proactivity went, and the switch is for a team", async () => {
   const view = await draw(CheckInsPage);
   expect(
-    await view.findByRole("heading", { level: 2, name: "How check-ins went" }),
+    await view.findByRole("heading", {
+      level: 2,
+      name: "How proactivity went",
+    }),
   ).toBeTruthy();
   const checkIns = (
-    await view.findByRole("heading", { level: 2, name: "Check-ins" })
+    await view.findByRole("heading", { level: 2, name: "For everybody" })
   ).closest("section") as HTMLElement;
   expect(within(checkIns).getByText(FOR_A_TEAM)).toBeTruthy();
   expect(within(checkIns).queryByRole("switch")).toBeNull();

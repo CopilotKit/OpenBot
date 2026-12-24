@@ -1,12 +1,12 @@
+import { HOST_COMMANDS_LABELS } from "@openbot/shared/approval-settings-words";
 import { ruleTitle } from "@openbot/shared/tool-name";
 import {
-  IconChevronRight,
-  IconLock,
-  IconPlus,
-  IconShieldCheck,
-} from "@tabler/icons-react";
-import { type UseMutationResult, useQuery } from "@tanstack/react-query";
+  type UseMutationResult,
+  useMutationState,
+  useQuery,
+} from "@tanstack/react-query";
 import { useId, useState } from "react";
+import { IconChevronRight } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -24,7 +24,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -35,9 +34,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { GONE_BOT, useBotNames } from "@/lib/agents/bot-names";
+import { useAppTitleOf } from "@/lib/apps/app-titles";
 import {
   type ApprovalRuleInput,
   type ApprovalRuleRow,
+  approvalRuleChangeKey,
+  approvalRuleRemoveKey,
   BEHAVIOUR_LABELS,
   type HostCommandPolicy,
   type RuleBehaviour,
@@ -55,11 +57,27 @@ import { failureSaid } from "@/lib/load-failure";
  */
 export const TOOL_PATTERN_EXAMPLE = "composio-gmail/*";
 
-export const HOST_LABELS: Record<HostCommandPolicy, string> = {
-  ask: "Ask every time",
-  allow: "Always allow",
-  never: "Never",
-};
+export const HOST_LABELS: Record<HostCommandPolicy, string> =
+  HOST_COMMANDS_LABELS;
+
+/**
+ * Which rules have a write out, by id: a behaviour being changed, or the rule being removed. Each
+ * row waits on its own write alone, so changing one rule leaves every other row as it was.
+ */
+export function useRuleWrites() {
+  const changing = useMutationState({
+    filters: { mutationKey: approvalRuleChangeKey, status: "pending" },
+    select: (write) =>
+      (write.state.variables as { id: string } | undefined)?.id,
+  });
+  const removing = useMutationState({
+    filters: { mutationKey: approvalRuleRemoveKey, status: "pending" },
+    select: (write) => write.state.variables as string | undefined,
+  });
+  return (id: string) => ({
+    disabled: removing.includes(id) || changing.includes(id),
+  });
+}
 
 /**
  * One value from a fixed set of labelled choices: a rule's behaviour, or how commands on a computer
@@ -68,17 +86,23 @@ export const HOST_LABELS: Record<HostCommandPolicy, string> = {
 export function LabelSelect<T extends string>({
   id,
   label,
+  describedBy,
   labels,
   value,
   disabled,
+  className,
   onChange,
 }: {
   id?: string;
   /** The trigger's accessible name, where no visible label names it. */
   label?: string;
+  /** The id of the sentence beside it that says what the choices mean. */
+  describedBy?: string;
   labels: Record<T, string>;
   value: T;
   disabled?: boolean;
+  /** The trigger's own classes, for where it sits in a row. */
+  className?: string;
   onChange: (value: T) => void;
 }) {
   return (
@@ -89,7 +113,12 @@ export function LabelSelect<T extends string>({
       }}
       value={value}
     >
-      <SelectTrigger aria-label={label} id={id}>
+      <SelectTrigger
+        aria-describedby={describedBy}
+        aria-label={label}
+        className={className}
+        id={id}
+      >
         <SelectValue>{labels[value]}</SelectValue>
       </SelectTrigger>
       <SelectContent>
@@ -111,7 +140,7 @@ const TEAM_BEHAVIOUR_LABELS = Object.fromEntries(
   ]),
 ) as Record<RuleBehaviour, string>;
 
-/** What kind of action a rule covers, in words. Any other kind is left unsaid. */
+/** What kind of action a rule covers, in words. */
 const EFFECT_WORDS: Record<string, string> = {
   read: "reading",
   write: "changes",
@@ -119,11 +148,28 @@ const EFFECT_WORDS: Record<string, string> = {
   delegate: "handing off work",
 };
 
+/**
+ * A rule's kind of action, in words, or as saved where it has none, never left unsaid: a rule of a
+ * kind no action has matches nothing, and left unsaid it read as broader than it was ("Any action").
+ * The server's cards name it the same way (`ruleName`).
+ */
+function kindWords(effect: string): string | null {
+  const kind = effect.trim();
+  if (kind === "*") return null;
+  return EFFECT_WORDS[kind] ?? `kind "${kind}"`;
+}
+
 /** "for Expenses"; nothing until the names arrive, so a Bot is never named by its id. */
 function forBot(name: string): string | null {
   if (!name) return null;
   return name === GONE_BOT ? "for a Bot no longer here" : `for ${name}`;
 }
+
+/**
+ * A rule's behaviour on a phone: as wide as its words, and never wider than the row, where its words
+ * give way before they run out of it.
+ */
+const PHONE_SELECT = "max-sm:min-w-0 max-sm:max-w-full";
 
 /** A rule saved from a folder's card is on the id OpenBot gave that folder (`host-access/broker.ts`). */
 const FOLDER_GRANT = "host-grant-";
@@ -159,6 +205,7 @@ export function RuleRow({
   rule: ApprovalRuleRow;
   team?: boolean;
   locked?: boolean;
+  /** A write on this rule is out: it waits, and still applies, until the server has answered. */
   disabled: boolean;
   onRevoke: () => void;
   onChange: (behaviour: RuleBehaviour) => void;
@@ -167,7 +214,10 @@ export function RuleRow({
   // The action in its approval card's words is the title ("Click", "Any action on Gmail"); the rest
   // of what the rule matches is the line beneath, never clamped, since two rules for one action
   // differ only there. The title already names an app's rule's place.
-  const { title, place } = ruleTitle(rule);
+  const { title, place } = ruleTitle(
+    rule,
+    useAppTitleOf((lookup) => ruleTitle(rule, lookup)),
+  );
   const botName = useBotNames();
   const folderRule = rule.scope.startsWith(FOLDER_GRANT);
   const folders = useQuery({
@@ -176,7 +226,7 @@ export function RuleRow({
     enabled: folderRule,
   });
   const match = [
-    EFFECT_WORDS[rule.effect] ?? null,
+    kindWords(rule.effect),
     rule.scope === "*" || place
       ? null
       : folderRule
@@ -194,26 +244,38 @@ export function RuleRow({
     .join(" ");
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        {locked ? <IconLock /> : <IconShieldCheck />}
-      </ItemMedia>
       <ItemContent>
         <ItemTitle>{title}</ItemTitle>
         {match ? (
-          <ItemDescription className="line-clamp-none break-all">
+          // A site, a folder or an address has nowhere to break, so it may break anywhere; words keep
+          // whole, so "for Expense Review" never reads "for E xpense Review".
+          <ItemDescription className="line-clamp-none wrap-anywhere">
             {match}
           </ItemDescription>
         ) : null}
         {locked ? <ItemDescription>Locked</ItemDescription> : null}
       </ItemContent>
-      <ItemActions>
+      {/*
+       * A behaviour and Remove are too much beside a rule on a phone, so there they take a line of
+       * their own under it, as a team's people take theirs under a name. The longest behaviour,
+       * "Ask before taking action (organization rule)", is nearly that line's width on its own, so
+       * Remove wraps under it when the two don't fit side by side.
+       */}
+      <ItemActions className="max-sm:basis-full max-sm:flex-wrap">
+        {/* Locked, the same select, shown and not changeable: one control on every row. */}
         {locked ? (
-          <span className="text-muted-foreground text-sm">
-            {labels[rule.behaviour]}
-          </span>
+          <LabelSelect
+            className={PHONE_SELECT}
+            disabled
+            label={`Behaviour for ${title}`}
+            labels={labels}
+            onChange={() => undefined}
+            value={rule.behaviour}
+          />
         ) : (
           <>
             <LabelSelect
+              className={PHONE_SELECT}
               disabled={disabled}
               label={`Behaviour for ${title}`}
               labels={labels}
@@ -293,13 +355,10 @@ export function RuleForm({
   return (
     <>
       <Item render={<button onClick={show} type="button" />} size="sm">
-        <ItemMedia variant="icon">
-          <IconPlus />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>{label}</ItemTitle>
           <ItemDescription>
-            A tool or app, and what a Bot does before using it.
+            A tool or connector, and what a Bot does before using it.
           </ItemDescription>
         </ItemContent>
         <ItemActions>
@@ -311,8 +370,8 @@ export function RuleForm({
           <DialogHeader>
             <DialogTitle>{label}</DialogTitle>
             <DialogDescription>
-              Use * to match anything. An app's tools start with its name, so{" "}
-              {TOOL_PATTERN_EXAMPLE} means every Gmail tool. A target of
+              Use * to match anything. A connector's tools start with its name,
+              so {TOOL_PATTERN_EXAMPLE} means every Gmail tool. A target of
               *.example.com means every page on that site.
             </DialogDescription>
           </DialogHeader>
@@ -330,7 +389,7 @@ export function RuleForm({
               <FieldGroup>
                 {field(
                   "toolRef",
-                  "Tool or app",
+                  "Tool or connector",
                   `${TOOL_PATTERN_EXAMPLE}, computer_click, host/*`,
                 )}
                 {field("effect", "Kind of action", "* , write, read, delegate")}

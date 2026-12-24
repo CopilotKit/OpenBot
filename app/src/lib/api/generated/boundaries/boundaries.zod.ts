@@ -7,15 +7,20 @@ import * as zod from "zod";
  * Return the boundaries in force: the mode, the deny rules, the allow rules, and each rule's name and description. Only an administrator may read them.
  * @summary Read the boundaries
  */
+export const getBoundariesPathOrganizationIdMin = 1;
 
 export const GetBoundariesParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getBoundariesPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
+
+export const getBoundariesResponseRulesItemConversionOneCheckedMin = 0;
+
+export const getBoundariesResponseRulesItemConversionOneMismatchesMin = 0;
 
 export const GetBoundariesResponse = zod
   .object({
@@ -24,12 +29,115 @@ export const GetBoundariesResponse = zod
       .describe(
         "enforce refuses what the rules refuse. dry-run records what they would have refused and lets it through, to try a rule before it stops anybody's work.",
       ),
+    rules: zod
+      .array(
+        zod
+          .object({
+            id: zod
+              .string()
+              .describe(
+                "The rule's own id, which stays when its text changes.",
+              ),
+            effect: zod
+              .enum(["forbid", "permit"])
+              .describe(
+                "forbid refuses an action the rule matches, whatever any other rule says. permit allows an action it matches, unless a forbid rule matches it too.",
+              ),
+            language: zod
+              .string()
+              .describe(
+                "The language that decides a rule now: cedar, or cel for a rule OpenBot couldn't yet move to Cedar with the same result.",
+              ),
+            cedar: zod
+              .string()
+              .nullable()
+              .describe(
+                "The rule as one Cedar policy. Null while the rule is still CEL.",
+              ),
+            cel: zod
+              .string()
+              .nullable()
+              .describe(
+                "The rule in CEL: the text it was written in, or the CEL form of a rule written in Cedar. Null when it has none, so a server older than the one that saved it doesn't apply it.",
+              ),
+            name: zod.string().nullable(),
+            description: zod
+              .string()
+              .nullable()
+              .describe("What the rule stops, in words."),
+            english: zod
+              .string()
+              .nullable()
+              .describe(
+                "The English the rule was written from, when OpenBot has it.",
+              ),
+            englishFrom: zod.union([
+              zod
+                .string()
+                .describe(
+                  "Where a rule's English came from: authoring, the sentence an administrator wrote it from; description, its description; reading, OpenBot's reading of the rule, for a rule typed by hand.",
+                ),
+              zod.null(),
+            ]),
+            conversion: zod
+              .union([
+                zod
+                  .object({
+                    tier: zod
+                      .string()
+                      .describe(
+                        "exact, translated rule for rule; model, written in Cedar by the deployment's model from the rule's English; none, no Cedar candidate could be written.",
+                      ),
+                    status: zod
+                      .string()
+                      .describe(
+                        "converted, the Cedar rule decided every action checked as the CEL rule did and now decides in its place; needs_rewrite, it didn't, or none could be written, so the CEL rule still decides and an administrator should rewrite it.",
+                      ),
+                    checked: zod
+                      .int()
+                      .min(
+                        getBoundariesResponseRulesItemConversionOneCheckedMin,
+                      )
+                      .describe(
+                        "How many actions, past and made up, both rules were asked about.",
+                      ),
+                    mismatches: zod
+                      .int()
+                      .min(
+                        getBoundariesResponseRulesItemConversionOneMismatchesMin,
+                      )
+                      .describe(
+                        "How many of them the two rules decided differently.",
+                      ),
+                    at: zod.iso
+                      .datetime({ offset: true })
+                      .describe("When the conversion ran."),
+                  })
+                  .describe(
+                    "How a rule written in CEL was moved to Cedar, or why it wasn't.",
+                  ),
+                zod.null(),
+              ])
+              .describe(
+                "How the rule was moved from CEL. Null for a rule written in Cedar.",
+              ),
+          })
+          .describe(
+            "One rule, in the administrator's order. A rule is decided in Cedar when it has Cedar, and in CEL while it has none.",
+          ),
+      )
+      .optional()
+      .describe("Every rule, forbid and permit, in the administrator's order."),
     deny: zod
       .array(zod.string())
-      .describe("The deny rules, each a CEL expression."),
+      .describe(
+        "Deprecated. Read `rules` instead. The forbid rules that have a CEL form, each a CEL expression.",
+      ),
     allow: zod
       .array(zod.string())
-      .describe("The allow rules, each a CEL expression."),
+      .describe(
+        "Deprecated. Read `rules` instead. The permit rules that have a CEL form, each a CEL expression.",
+      ),
     labels: zod
       .record(
         zod.string(),
@@ -43,41 +151,67 @@ export const GetBoundariesResponse = zod
           ),
       )
       .describe(
-        "Each rule's name and description, keyed by the rule's own text.",
+        "Deprecated. Read `rules` instead. Each CEL rule's name and description, keyed by the rule's own text.",
       ),
   })
   .describe(
-    "What every Bot may do. Deny rules are read first: an action any of them is true for is refused, whatever an allow rule says. Then an action any allow rule is true for is permitted, and one that none is true for is refused.",
+    "What every Bot may do. Forbid rules are read first: an action any of them matches is refused, whatever a permit rule says. Then an action any permit rule matches is allowed, and one that none matches is refused.",
   );
 
 /**
  * Replace the boundaries whole: the mode and both lists of rules, in the order given. Every rule added must be one OpenBot can evaluate, so a rule with a mistake in it is refused and nothing is saved. The new boundaries apply to every Bot's next action. The audit trail records who changed them, the rules added and removed, and the sentence a rule was written from when it was described in English. Only an administrator may set them.
  * @summary Set the boundaries
  */
+export const replaceBoundariesPathOrganizationIdMin = 1;
 
 export const ReplaceBoundariesParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(replaceBoundariesPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const replaceBoundariesHeaderIdempotencyKeyMin = 1;
 export const replaceBoundariesHeaderIdempotencyKeyMax = 128;
 
 export const ReplaceBoundariesHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(replaceBoundariesHeaderIdempotencyKeyMin)
     .max(replaceBoundariesHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const replaceBoundariesBodyRulesItemIdMin = 1;
+export const replaceBoundariesBodyRulesItemIdMax = 64;
+
+export const replaceBoundariesBodyRulesItemCedarMin = 1;
+
+export const replaceBoundariesBodyRulesItemCelMin = 1;
+
+export const replaceBoundariesBodyRulesItemNameMin = 1;
+export const replaceBoundariesBodyRulesItemNameMax = 80;
+
+export const replaceBoundariesBodyRulesItemNameRegExp = new RegExp(
+  "^[^\\x00]*[^\\s\\x00][^\\x00]*$",
+);
+export const replaceBoundariesBodyRulesItemDescriptionMax = 300;
+
+export const replaceBoundariesBodyRulesItemDescriptionRegExp = new RegExp(
+  "^[^\\x00]*$",
+);
+export const replaceBoundariesBodyRulesItemEnglishMax = 1000;
+
+export const replaceBoundariesBodyRulesItemEnglishRegExp = new RegExp(
+  "^[^\\x00]*$",
+);
 export const replaceBoundariesBodyDenyDefault = [];
 export const replaceBoundariesBodyAllowDefault = [];
+export const replaceBoundariesBodyLabelsNameMin = 1;
 export const replaceBoundariesBodyLabelsNameMax = 80;
 
 export const replaceBoundariesBodyLabelsNameRegExp = new RegExp(
@@ -88,64 +222,158 @@ export const replaceBoundariesBodyLabelsDescriptionMax = 300;
 export const replaceBoundariesBodyLabelsDescriptionRegExp = new RegExp(
   "^[^\\x00]*$",
 );
+export const replaceBoundariesBodyAuthoringTextMin = 1;
 export const replaceBoundariesBodyAuthoringTextMax = 2000;
 
 export const replaceBoundariesBodyAuthoringTextRegExp = new RegExp(
   "^[^\\x00]*[^\\s\\x00][^\\x00]*$",
 );
 
-export const ReplaceBoundariesBody = zod.object({
-  mode: zod
-    .enum(["enforce", "dry-run"])
-    .describe(
-      "enforce refuses what the rules refuse. dry-run records what they would have refused and lets it through, to try a rule before it stops anybody's work.",
-    ),
-  deny: zod
-    .array(zod.string())
-    .default(replaceBoundariesBodyDenyDefault)
-    .describe(
-      "The deny rules, each a CEL expression. One added here must be one OpenBot can evaluate.",
-    ),
-  allow: zod
-    .array(zod.string())
-    .default(replaceBoundariesBodyAllowDefault)
-    .describe("The allow rules, each a CEL expression. Empty permits nothing."),
-  labels: zod
-    .record(
-      zod.string(),
-      zod.object({
-        name: zod
+export const ReplaceBoundariesBody = zod
+  .object({
+    mode: zod
+      .enum(["enforce", "dry-run"])
+      .describe(
+        "enforce refuses what the rules refuse. dry-run records what they would have refused and lets it through, to try a rule before it stops anybody's work.",
+      ),
+    rules: zod
+      .array(
+        zod
+          .object({
+            id: zod
+              .string()
+              .min(replaceBoundariesBodyRulesItemIdMin)
+              .max(replaceBoundariesBodyRulesItemIdMax)
+              .optional()
+              .describe(
+                "The id of a rule being kept or changed. Leave it out for a new rule.",
+              ),
+            effect: zod
+              .enum(["forbid", "permit"])
+              .describe(
+                "forbid refuses an action the rule matches, whatever any other rule says. permit allows an action it matches, unless a forbid rule matches it too.",
+              ),
+            cedar: zod
+              .string()
+              .min(replaceBoundariesBodyRulesItemCedarMin)
+              .nullish()
+              .describe(
+                "The rule as one Cedar policy whose effect matches `effect`. It must be one OpenBot can check against its schema. Null, as a read answers it for a rule still in CEL, is the same as leaving it out: the rule is saved from its `cel`.",
+              ),
+            cel: zod
+              .string()
+              .min(replaceBoundariesBodyRulesItemCelMin)
+              .nullish()
+              .describe(
+                "The rule in CEL, for a rule that has no Cedar yet. OpenBot moves it to Cedar when the result decides the same. Sent beside `cedar`, it is ignored: the CEL form of a rule in Cedar is OpenBot's own. Null is the same as leaving it out.",
+              ),
+            name: zod
+              .string()
+              .min(replaceBoundariesBodyRulesItemNameMin)
+              .max(replaceBoundariesBodyRulesItemNameMax)
+              .regex(replaceBoundariesBodyRulesItemNameRegExp)
+              .nullish()
+              .describe(
+                "1 to 80 characters once trimmed. Null or left out, the rule has no name.",
+              ),
+            description: zod
+              .string()
+              .max(replaceBoundariesBodyRulesItemDescriptionMax)
+              .regex(replaceBoundariesBodyRulesItemDescriptionRegExp)
+              .nullish()
+              .describe(
+                "At most 300 characters once trimmed. Null or left out, the rule has no description.",
+              ),
+            english: zod
+              .string()
+              .max(replaceBoundariesBodyRulesItemEnglishMax)
+              .regex(replaceBoundariesBodyRulesItemEnglishRegExp)
+              .nullish()
+              .describe(
+                "The English the rule was written from. Left out, a rule kept by its id keeps the English it has. Null, like an empty string, says it has none.",
+              ),
+            language: zod
+              .string()
+              .optional()
+              .describe(
+                "Read-only: the language a read says decides the rule. Accepted so a rule read can be sent back as it is, and ignored; OpenBot works it out from `cedar` and `cel`.",
+              ),
+            englishFrom: zod
+              .string()
+              .nullish()
+              .describe(
+                "Read-only: where a read says the rule's English came from. Accepted so a rule read can be sent back as it is, and ignored; OpenBot keeps its own.",
+              ),
+            conversion: zod
+              .looseObject({})
+              .nullish()
+              .describe(
+                "Read-only: how a read says the rule was moved from CEL. Accepted so a rule read can be sent back as it is, and ignored; OpenBot keeps its own.",
+              ),
+          })
+          .describe(
+            "One rule to save. Give its Cedar, or its CEL to have OpenBot move it to Cedar; a rule with neither is refused. A rule exactly as a read answers it (`BoundaryRule`) is accepted too, so a client can send back what it read: a null field is one left out, and the fields only OpenBot sets (`language`, `englishFrom`, `conversion`) are ignored.",
+          ),
+      )
+      .optional()
+      .describe(
+        "Every rule, forbid and permit, in order. A rule added here must be one OpenBot can check.",
+      ),
+    deny: zod
+      .array(zod.string())
+      .default(replaceBoundariesBodyDenyDefault)
+      .describe(
+        "Deprecated. Send `rules` instead. The deny rules, each a CEL expression. One added here must be one OpenBot can evaluate.",
+      ),
+    allow: zod
+      .array(zod.string())
+      .default(replaceBoundariesBodyAllowDefault)
+      .describe(
+        "Deprecated. Send `rules` instead. The allow rules, each a CEL expression. Empty permits nothing.",
+      ),
+    labels: zod
+      .record(
+        zod.string(),
+        zod.object({
+          name: zod
+            .string()
+            .min(replaceBoundariesBodyLabelsNameMin)
+            .max(replaceBoundariesBodyLabelsNameMax)
+            .regex(replaceBoundariesBodyLabelsNameRegExp)
+            .describe("1 to 80 characters once trimmed."),
+          description: zod
+            .string()
+            .max(replaceBoundariesBodyLabelsDescriptionMax)
+            .regex(replaceBoundariesBodyLabelsDescriptionRegExp)
+            .optional()
+            .describe("At most 300 characters once trimmed."),
+        }),
+      )
+      .optional()
+      .describe(
+        "Deprecated. Send `rules` instead. Each rule's name and description, keyed by the rule's own text. A label for a rule in neither list is dropped.",
+      ),
+    authoring: zod
+      .object({
+        source: zod.literal("english"),
+        text: zod
           .string()
-          .min(1)
-          .max(replaceBoundariesBodyLabelsNameMax)
-          .regex(replaceBoundariesBodyLabelsNameRegExp)
-          .describe("1 to 80 characters once trimmed."),
-        description: zod
-          .string()
-          .max(replaceBoundariesBodyLabelsDescriptionMax)
-          .regex(replaceBoundariesBodyLabelsDescriptionRegExp)
-          .optional()
-          .describe("At most 300 characters once trimmed."),
-      }),
-    )
-    .optional()
-    .describe(
-      "Each rule's name and description, keyed by the rule's own text. A label for a rule in neither list is dropped.",
-    ),
-  authoring: zod
-    .object({
-      source: zod.literal("english"),
-      text: zod
-        .string()
-        .min(1)
-        .max(replaceBoundariesBodyAuthoringTextMax)
-        .regex(replaceBoundariesBodyAuthoringTextRegExp),
-    })
-    .optional()
-    .describe(
-      "The sentence in English a change was written from, recorded with it.",
-    ),
-});
+          .min(replaceBoundariesBodyAuthoringTextMin)
+          .max(replaceBoundariesBodyAuthoringTextMax)
+          .regex(replaceBoundariesBodyAuthoringTextRegExp),
+      })
+      .optional()
+      .describe(
+        "The sentence in English a change was written from, recorded with it.",
+      ),
+  })
+  .describe(
+    "The boundaries to save. With `rules`, the rules are exactly those, in that order, and `deny`, `allow` and `labels` are ignored. Without it, `deny` and `allow` replace the rules that have a CEL form, and a rule that has none is kept as it is.",
+  );
+
+export const replaceBoundariesResponseRulesItemConversionOneCheckedMin = 0;
+
+export const replaceBoundariesResponseRulesItemConversionOneMismatchesMin = 0;
 
 export const ReplaceBoundariesResponse = zod
   .object({
@@ -154,12 +382,115 @@ export const ReplaceBoundariesResponse = zod
       .describe(
         "enforce refuses what the rules refuse. dry-run records what they would have refused and lets it through, to try a rule before it stops anybody's work.",
       ),
+    rules: zod
+      .array(
+        zod
+          .object({
+            id: zod
+              .string()
+              .describe(
+                "The rule's own id, which stays when its text changes.",
+              ),
+            effect: zod
+              .enum(["forbid", "permit"])
+              .describe(
+                "forbid refuses an action the rule matches, whatever any other rule says. permit allows an action it matches, unless a forbid rule matches it too.",
+              ),
+            language: zod
+              .string()
+              .describe(
+                "The language that decides a rule now: cedar, or cel for a rule OpenBot couldn't yet move to Cedar with the same result.",
+              ),
+            cedar: zod
+              .string()
+              .nullable()
+              .describe(
+                "The rule as one Cedar policy. Null while the rule is still CEL.",
+              ),
+            cel: zod
+              .string()
+              .nullable()
+              .describe(
+                "The rule in CEL: the text it was written in, or the CEL form of a rule written in Cedar. Null when it has none, so a server older than the one that saved it doesn't apply it.",
+              ),
+            name: zod.string().nullable(),
+            description: zod
+              .string()
+              .nullable()
+              .describe("What the rule stops, in words."),
+            english: zod
+              .string()
+              .nullable()
+              .describe(
+                "The English the rule was written from, when OpenBot has it.",
+              ),
+            englishFrom: zod.union([
+              zod
+                .string()
+                .describe(
+                  "Where a rule's English came from: authoring, the sentence an administrator wrote it from; description, its description; reading, OpenBot's reading of the rule, for a rule typed by hand.",
+                ),
+              zod.null(),
+            ]),
+            conversion: zod
+              .union([
+                zod
+                  .object({
+                    tier: zod
+                      .string()
+                      .describe(
+                        "exact, translated rule for rule; model, written in Cedar by the deployment's model from the rule's English; none, no Cedar candidate could be written.",
+                      ),
+                    status: zod
+                      .string()
+                      .describe(
+                        "converted, the Cedar rule decided every action checked as the CEL rule did and now decides in its place; needs_rewrite, it didn't, or none could be written, so the CEL rule still decides and an administrator should rewrite it.",
+                      ),
+                    checked: zod
+                      .int()
+                      .min(
+                        replaceBoundariesResponseRulesItemConversionOneCheckedMin,
+                      )
+                      .describe(
+                        "How many actions, past and made up, both rules were asked about.",
+                      ),
+                    mismatches: zod
+                      .int()
+                      .min(
+                        replaceBoundariesResponseRulesItemConversionOneMismatchesMin,
+                      )
+                      .describe(
+                        "How many of them the two rules decided differently.",
+                      ),
+                    at: zod.iso
+                      .datetime({ offset: true })
+                      .describe("When the conversion ran."),
+                  })
+                  .describe(
+                    "How a rule written in CEL was moved to Cedar, or why it wasn't.",
+                  ),
+                zod.null(),
+              ])
+              .describe(
+                "How the rule was moved from CEL. Null for a rule written in Cedar.",
+              ),
+          })
+          .describe(
+            "One rule, in the administrator's order. A rule is decided in Cedar when it has Cedar, and in CEL while it has none.",
+          ),
+      )
+      .optional()
+      .describe("Every rule, forbid and permit, in the administrator's order."),
     deny: zod
       .array(zod.string())
-      .describe("The deny rules, each a CEL expression."),
+      .describe(
+        "Deprecated. Read `rules` instead. The forbid rules that have a CEL form, each a CEL expression.",
+      ),
     allow: zod
       .array(zod.string())
-      .describe("The allow rules, each a CEL expression."),
+      .describe(
+        "Deprecated. Read `rules` instead. The permit rules that have a CEL form, each a CEL expression.",
+      ),
     labels: zod
       .record(
         zod.string(),
@@ -173,39 +504,924 @@ export const ReplaceBoundariesResponse = zod
           ),
       )
       .describe(
-        "Each rule's name and description, keyed by the rule's own text.",
+        "Deprecated. Read `rules` instead. Each CEL rule's name and description, keyed by the rule's own text.",
       ),
   })
   .describe(
-    "What every Bot may do. Deny rules are read first: an action any of them is true for is refused, whatever an allow rule says. Then an action any allow rule is true for is permitted, and one that none is true for is refused.",
+    "What every Bot may do. Forbid rules are read first: an action any of them matches is refused, whatever a permit rule says. Then an action any permit rule matches is allowed, and one that none matches is refused.",
+  );
+
+/**
+ * Change what is sent and keep the rest: today, the mode. The rules are left exactly as they are, whoever changed them last, so switching Trial mode never writes back a rule list read before another administrator's change. To change the rules, add, change or remove one at a time. The audit trail records who changed it. Only an administrator may change it.
+ * @summary Change the boundaries' mode
+ */
+export const updateBoundariesPathOrganizationIdMin = 1;
+
+export const UpdateBoundariesParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(updateBoundariesPathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const updateBoundariesHeaderIdempotencyKeyMin = 1;
+export const updateBoundariesHeaderIdempotencyKeyMax = 128;
+
+export const UpdateBoundariesHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(updateBoundariesHeaderIdempotencyKeyMin)
+    .max(updateBoundariesHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const UpdateBoundariesBody = zod
+  .object({
+    mode: zod
+      .enum(["enforce", "dry-run"])
+      .optional()
+      .describe(
+        "enforce refuses what the rules refuse. dry-run records what they would have refused and lets it through, to try a rule before it stops anybody's work.",
+      ),
+  })
+  .describe(
+    "What to change about the boundaries as a whole. A field left out keeps its value. The rules are changed one at a time, never here.",
+  );
+
+export const updateBoundariesResponseRulesItemConversionOneCheckedMin = 0;
+
+export const updateBoundariesResponseRulesItemConversionOneMismatchesMin = 0;
+
+export const UpdateBoundariesResponse = zod
+  .object({
+    mode: zod
+      .enum(["enforce", "dry-run"])
+      .describe(
+        "enforce refuses what the rules refuse. dry-run records what they would have refused and lets it through, to try a rule before it stops anybody's work.",
+      ),
+    rules: zod
+      .array(
+        zod
+          .object({
+            id: zod
+              .string()
+              .describe(
+                "The rule's own id, which stays when its text changes.",
+              ),
+            effect: zod
+              .enum(["forbid", "permit"])
+              .describe(
+                "forbid refuses an action the rule matches, whatever any other rule says. permit allows an action it matches, unless a forbid rule matches it too.",
+              ),
+            language: zod
+              .string()
+              .describe(
+                "The language that decides a rule now: cedar, or cel for a rule OpenBot couldn't yet move to Cedar with the same result.",
+              ),
+            cedar: zod
+              .string()
+              .nullable()
+              .describe(
+                "The rule as one Cedar policy. Null while the rule is still CEL.",
+              ),
+            cel: zod
+              .string()
+              .nullable()
+              .describe(
+                "The rule in CEL: the text it was written in, or the CEL form of a rule written in Cedar. Null when it has none, so a server older than the one that saved it doesn't apply it.",
+              ),
+            name: zod.string().nullable(),
+            description: zod
+              .string()
+              .nullable()
+              .describe("What the rule stops, in words."),
+            english: zod
+              .string()
+              .nullable()
+              .describe(
+                "The English the rule was written from, when OpenBot has it.",
+              ),
+            englishFrom: zod.union([
+              zod
+                .string()
+                .describe(
+                  "Where a rule's English came from: authoring, the sentence an administrator wrote it from; description, its description; reading, OpenBot's reading of the rule, for a rule typed by hand.",
+                ),
+              zod.null(),
+            ]),
+            conversion: zod
+              .union([
+                zod
+                  .object({
+                    tier: zod
+                      .string()
+                      .describe(
+                        "exact, translated rule for rule; model, written in Cedar by the deployment's model from the rule's English; none, no Cedar candidate could be written.",
+                      ),
+                    status: zod
+                      .string()
+                      .describe(
+                        "converted, the Cedar rule decided every action checked as the CEL rule did and now decides in its place; needs_rewrite, it didn't, or none could be written, so the CEL rule still decides and an administrator should rewrite it.",
+                      ),
+                    checked: zod
+                      .int()
+                      .min(
+                        updateBoundariesResponseRulesItemConversionOneCheckedMin,
+                      )
+                      .describe(
+                        "How many actions, past and made up, both rules were asked about.",
+                      ),
+                    mismatches: zod
+                      .int()
+                      .min(
+                        updateBoundariesResponseRulesItemConversionOneMismatchesMin,
+                      )
+                      .describe(
+                        "How many of them the two rules decided differently.",
+                      ),
+                    at: zod.iso
+                      .datetime({ offset: true })
+                      .describe("When the conversion ran."),
+                  })
+                  .describe(
+                    "How a rule written in CEL was moved to Cedar, or why it wasn't.",
+                  ),
+                zod.null(),
+              ])
+              .describe(
+                "How the rule was moved from CEL. Null for a rule written in Cedar.",
+              ),
+          })
+          .describe(
+            "One rule, in the administrator's order. A rule is decided in Cedar when it has Cedar, and in CEL while it has none.",
+          ),
+      )
+      .optional()
+      .describe("Every rule, forbid and permit, in the administrator's order."),
+    deny: zod
+      .array(zod.string())
+      .describe(
+        "Deprecated. Read `rules` instead. The forbid rules that have a CEL form, each a CEL expression.",
+      ),
+    allow: zod
+      .array(zod.string())
+      .describe(
+        "Deprecated. Read `rules` instead. The permit rules that have a CEL form, each a CEL expression.",
+      ),
+    labels: zod
+      .record(
+        zod.string(),
+        zod
+          .object({
+            name: zod.string(),
+            description: zod.string(),
+          })
+          .describe(
+            "What a rule is called and what it stops, in words. Never evaluated.",
+          ),
+      )
+      .describe(
+        "Deprecated. Read `rules` instead. Each CEL rule's name and description, keyed by the rule's own text.",
+      ),
+  })
+  .describe(
+    "What every Bot may do. Forbid rules are read first: an action any of them matches is refused, whatever a permit rule says. Then an action any permit rule matches is allowed, and one that none matches is refused.",
+  );
+
+/**
+ * Add one rule after the rules in force, and keep every other rule and the mode exactly as they are, whoever changed them last. The rule must be one OpenBot can evaluate, so a rule with a mistake in it is refused and nothing is saved. It applies to every Bot's next action. The audit trail records who added it, and the sentence it was written from when it was described in English. Only an administrator may add one.
+ * @summary Add a boundary rule
+ */
+export const addBoundaryRulePathOrganizationIdMin = 1;
+
+export const AddBoundaryRuleParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(addBoundaryRulePathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const addBoundaryRuleHeaderIdempotencyKeyMin = 1;
+export const addBoundaryRuleHeaderIdempotencyKeyMax = 128;
+
+export const AddBoundaryRuleHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(addBoundaryRuleHeaderIdempotencyKeyMin)
+    .max(addBoundaryRuleHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const addBoundaryRuleBodyCedarMin = 1;
+
+export const addBoundaryRuleBodyCelMin = 1;
+
+export const addBoundaryRuleBodyNameMin = 1;
+export const addBoundaryRuleBodyNameMax = 80;
+
+export const addBoundaryRuleBodyNameRegExp = new RegExp(
+  "^[^\\x00]*[^\\s\\x00][^\\x00]*$",
+);
+export const addBoundaryRuleBodyDescriptionMax = 300;
+
+export const addBoundaryRuleBodyDescriptionRegExp = new RegExp("^[^\\x00]*$");
+export const addBoundaryRuleBodyEnglishMax = 1000;
+
+export const addBoundaryRuleBodyEnglishRegExp = new RegExp("^[^\\x00]*$");
+export const addBoundaryRuleBodyAuthoringTextMin = 1;
+export const addBoundaryRuleBodyAuthoringTextMax = 2000;
+
+export const addBoundaryRuleBodyAuthoringTextRegExp = new RegExp(
+  "^[^\\x00]*[^\\s\\x00][^\\x00]*$",
+);
+
+export const AddBoundaryRuleBody = zod
+  .object({
+    effect: zod
+      .enum(["forbid", "permit"])
+      .describe(
+        "forbid refuses an action the rule matches, whatever any other rule says. permit allows an action it matches, unless a forbid rule matches it too.",
+      ),
+    cedar: zod
+      .string()
+      .min(addBoundaryRuleBodyCedarMin)
+      .optional()
+      .describe(
+        "The rule as one Cedar policy whose effect matches `effect`. It must be one OpenBot can check against its schema.",
+      ),
+    cel: zod
+      .string()
+      .min(addBoundaryRuleBodyCelMin)
+      .optional()
+      .describe(
+        "The rule in CEL, for a rule written by hand in it. OpenBot moves it to Cedar when the result decides the same. Sent beside `cedar`, it is ignored.",
+      ),
+    name: zod
+      .string()
+      .min(addBoundaryRuleBodyNameMin)
+      .max(addBoundaryRuleBodyNameMax)
+      .regex(addBoundaryRuleBodyNameRegExp)
+      .optional()
+      .describe(
+        "1 to 80 characters once trimmed. Left out, the rule has no name.",
+      ),
+    description: zod
+      .string()
+      .max(addBoundaryRuleBodyDescriptionMax)
+      .regex(addBoundaryRuleBodyDescriptionRegExp)
+      .optional()
+      .describe(
+        "At most 300 characters once trimmed. Left out, the rule has none.",
+      ),
+    english: zod
+      .string()
+      .max(addBoundaryRuleBodyEnglishMax)
+      .regex(addBoundaryRuleBodyEnglishRegExp)
+      .optional()
+      .describe(
+        "The English the rule was written from. Left out, it has none.",
+      ),
+    authoring: zod
+      .object({
+        source: zod.literal("english"),
+        text: zod
+          .string()
+          .min(addBoundaryRuleBodyAuthoringTextMin)
+          .max(addBoundaryRuleBodyAuthoringTextMax)
+          .regex(addBoundaryRuleBodyAuthoringTextRegExp),
+      })
+      .optional()
+      .describe(
+        "The sentence in English a change was written from, recorded with it.",
+      ),
+  })
+  .describe(
+    "One rule to add after the rules in force. Give its Cedar, or its CEL to have OpenBot move it to Cedar; a rule with neither is refused.",
+  );
+
+export const addBoundaryRuleResponseRulesItemConversionOneCheckedMin = 0;
+
+export const addBoundaryRuleResponseRulesItemConversionOneMismatchesMin = 0;
+
+export const AddBoundaryRuleResponse = zod
+  .object({
+    mode: zod
+      .enum(["enforce", "dry-run"])
+      .describe(
+        "enforce refuses what the rules refuse. dry-run records what they would have refused and lets it through, to try a rule before it stops anybody's work.",
+      ),
+    rules: zod
+      .array(
+        zod
+          .object({
+            id: zod
+              .string()
+              .describe(
+                "The rule's own id, which stays when its text changes.",
+              ),
+            effect: zod
+              .enum(["forbid", "permit"])
+              .describe(
+                "forbid refuses an action the rule matches, whatever any other rule says. permit allows an action it matches, unless a forbid rule matches it too.",
+              ),
+            language: zod
+              .string()
+              .describe(
+                "The language that decides a rule now: cedar, or cel for a rule OpenBot couldn't yet move to Cedar with the same result.",
+              ),
+            cedar: zod
+              .string()
+              .nullable()
+              .describe(
+                "The rule as one Cedar policy. Null while the rule is still CEL.",
+              ),
+            cel: zod
+              .string()
+              .nullable()
+              .describe(
+                "The rule in CEL: the text it was written in, or the CEL form of a rule written in Cedar. Null when it has none, so a server older than the one that saved it doesn't apply it.",
+              ),
+            name: zod.string().nullable(),
+            description: zod
+              .string()
+              .nullable()
+              .describe("What the rule stops, in words."),
+            english: zod
+              .string()
+              .nullable()
+              .describe(
+                "The English the rule was written from, when OpenBot has it.",
+              ),
+            englishFrom: zod.union([
+              zod
+                .string()
+                .describe(
+                  "Where a rule's English came from: authoring, the sentence an administrator wrote it from; description, its description; reading, OpenBot's reading of the rule, for a rule typed by hand.",
+                ),
+              zod.null(),
+            ]),
+            conversion: zod
+              .union([
+                zod
+                  .object({
+                    tier: zod
+                      .string()
+                      .describe(
+                        "exact, translated rule for rule; model, written in Cedar by the deployment's model from the rule's English; none, no Cedar candidate could be written.",
+                      ),
+                    status: zod
+                      .string()
+                      .describe(
+                        "converted, the Cedar rule decided every action checked as the CEL rule did and now decides in its place; needs_rewrite, it didn't, or none could be written, so the CEL rule still decides and an administrator should rewrite it.",
+                      ),
+                    checked: zod
+                      .int()
+                      .min(
+                        addBoundaryRuleResponseRulesItemConversionOneCheckedMin,
+                      )
+                      .describe(
+                        "How many actions, past and made up, both rules were asked about.",
+                      ),
+                    mismatches: zod
+                      .int()
+                      .min(
+                        addBoundaryRuleResponseRulesItemConversionOneMismatchesMin,
+                      )
+                      .describe(
+                        "How many of them the two rules decided differently.",
+                      ),
+                    at: zod.iso
+                      .datetime({ offset: true })
+                      .describe("When the conversion ran."),
+                  })
+                  .describe(
+                    "How a rule written in CEL was moved to Cedar, or why it wasn't.",
+                  ),
+                zod.null(),
+              ])
+              .describe(
+                "How the rule was moved from CEL. Null for a rule written in Cedar.",
+              ),
+          })
+          .describe(
+            "One rule, in the administrator's order. A rule is decided in Cedar when it has Cedar, and in CEL while it has none.",
+          ),
+      )
+      .optional()
+      .describe("Every rule, forbid and permit, in the administrator's order."),
+    deny: zod
+      .array(zod.string())
+      .describe(
+        "Deprecated. Read `rules` instead. The forbid rules that have a CEL form, each a CEL expression.",
+      ),
+    allow: zod
+      .array(zod.string())
+      .describe(
+        "Deprecated. Read `rules` instead. The permit rules that have a CEL form, each a CEL expression.",
+      ),
+    labels: zod
+      .record(
+        zod.string(),
+        zod
+          .object({
+            name: zod.string(),
+            description: zod.string(),
+          })
+          .describe(
+            "What a rule is called and what it stops, in words. Never evaluated.",
+          ),
+      )
+      .describe(
+        "Deprecated. Read `rules` instead. Each CEL rule's name and description, keyed by the rule's own text.",
+      ),
+  })
+  .describe(
+    "What every Bot may do. Forbid rules are read first: an action any of them matches is refused, whatever a permit rule says. Then an action any permit rule matches is allowed, and one that none matches is refused.",
+  );
+
+/**
+ * Change the fields sent on one rule and keep the rest of it, its place, every other rule and the mode exactly as they are. At least one field is required. A new text must be one OpenBot can evaluate, so a rule with a mistake in it is refused and nothing is saved. The audit trail records who changed it. Only an administrator may change one.
+ * @summary Change a boundary rule
+ */
+export const updateBoundaryRulePathOrganizationIdMin = 1;
+
+export const updateBoundaryRulePathBoundaryRuleIdMin = 1;
+export const updateBoundaryRulePathBoundaryRuleIdMax = 64;
+
+export const updateBoundaryRulePathBoundaryRuleIdRegExp = new RegExp("\\S");
+
+export const UpdateBoundaryRuleParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(updateBoundaryRulePathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  boundaryRuleId: zod
+    .string()
+    .min(updateBoundaryRulePathBoundaryRuleIdMin)
+    .max(updateBoundaryRulePathBoundaryRuleIdMax)
+    .regex(updateBoundaryRulePathBoundaryRuleIdRegExp)
+    .describe(
+      "The boundary rule's id, as a read of the boundaries answers it.",
+    ),
+});
+
+export const updateBoundaryRuleHeaderIdempotencyKeyMin = 1;
+export const updateBoundaryRuleHeaderIdempotencyKeyMax = 128;
+
+export const UpdateBoundaryRuleHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(updateBoundaryRuleHeaderIdempotencyKeyMin)
+    .max(updateBoundaryRuleHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const updateBoundaryRuleBodyCedarMin = 1;
+
+export const updateBoundaryRuleBodyCelMin = 1;
+
+export const updateBoundaryRuleBodyNameMin = 1;
+export const updateBoundaryRuleBodyNameMax = 80;
+
+export const updateBoundaryRuleBodyNameRegExp = new RegExp(
+  "^[^\\x00]*[^\\s\\x00][^\\x00]*$",
+);
+export const updateBoundaryRuleBodyDescriptionMax = 300;
+
+export const updateBoundaryRuleBodyDescriptionRegExp = new RegExp(
+  "^[^\\x00]*$",
+);
+export const updateBoundaryRuleBodyEnglishMax = 1000;
+
+export const updateBoundaryRuleBodyEnglishRegExp = new RegExp("^[^\\x00]*$");
+export const updateBoundaryRuleBodyAuthoringTextMin = 1;
+export const updateBoundaryRuleBodyAuthoringTextMax = 2000;
+
+export const updateBoundaryRuleBodyAuthoringTextRegExp = new RegExp(
+  "^[^\\x00]*[^\\s\\x00][^\\x00]*$",
+);
+
+export const UpdateBoundaryRuleBody = zod
+  .object({
+    cedar: zod
+      .string()
+      .min(updateBoundaryRuleBodyCedarMin)
+      .optional()
+      .describe(
+        "The rule's new text, as one Cedar policy whose effect matches the rule's. It must be one OpenBot can check against its schema.",
+      ),
+    cel: zod
+      .string()
+      .min(updateBoundaryRuleBodyCelMin)
+      .optional()
+      .describe(
+        "The rule's new text in CEL, which OpenBot moves to Cedar when the result decides the same. Sent beside `cedar`, it is ignored.",
+      ),
+    name: zod
+      .string()
+      .min(updateBoundaryRuleBodyNameMin)
+      .max(updateBoundaryRuleBodyNameMax)
+      .regex(updateBoundaryRuleBodyNameRegExp)
+      .nullish()
+      .describe(
+        "1 to 80 characters once trimmed. Null takes the rule's name away.",
+      ),
+    description: zod
+      .string()
+      .max(updateBoundaryRuleBodyDescriptionMax)
+      .regex(updateBoundaryRuleBodyDescriptionRegExp)
+      .nullish()
+      .describe(
+        "At most 300 characters once trimmed. Null, like an empty string, takes it away.",
+      ),
+    english: zod
+      .string()
+      .max(updateBoundaryRuleBodyEnglishMax)
+      .regex(updateBoundaryRuleBodyEnglishRegExp)
+      .nullish()
+      .describe(
+        "The English the rule's text was written from. Null, like an empty string, says it has none, as for a text typed by hand.",
+      ),
+    authoring: zod
+      .object({
+        source: zod.literal("english"),
+        text: zod
+          .string()
+          .min(updateBoundaryRuleBodyAuthoringTextMin)
+          .max(updateBoundaryRuleBodyAuthoringTextMax)
+          .regex(updateBoundaryRuleBodyAuthoringTextRegExp),
+      })
+      .optional()
+      .describe(
+        "The sentence in English a change was written from, recorded with it.",
+      ),
+  })
+  .describe(
+    "What to change on one rule. A field left out keeps its value. A new `cedar` or `cel` replaces the text that decides the rule; its effect, id and place stay.",
+  );
+
+export const updateBoundaryRuleResponseRulesItemConversionOneCheckedMin = 0;
+
+export const updateBoundaryRuleResponseRulesItemConversionOneMismatchesMin = 0;
+
+export const UpdateBoundaryRuleResponse = zod
+  .object({
+    mode: zod
+      .enum(["enforce", "dry-run"])
+      .describe(
+        "enforce refuses what the rules refuse. dry-run records what they would have refused and lets it through, to try a rule before it stops anybody's work.",
+      ),
+    rules: zod
+      .array(
+        zod
+          .object({
+            id: zod
+              .string()
+              .describe(
+                "The rule's own id, which stays when its text changes.",
+              ),
+            effect: zod
+              .enum(["forbid", "permit"])
+              .describe(
+                "forbid refuses an action the rule matches, whatever any other rule says. permit allows an action it matches, unless a forbid rule matches it too.",
+              ),
+            language: zod
+              .string()
+              .describe(
+                "The language that decides a rule now: cedar, or cel for a rule OpenBot couldn't yet move to Cedar with the same result.",
+              ),
+            cedar: zod
+              .string()
+              .nullable()
+              .describe(
+                "The rule as one Cedar policy. Null while the rule is still CEL.",
+              ),
+            cel: zod
+              .string()
+              .nullable()
+              .describe(
+                "The rule in CEL: the text it was written in, or the CEL form of a rule written in Cedar. Null when it has none, so a server older than the one that saved it doesn't apply it.",
+              ),
+            name: zod.string().nullable(),
+            description: zod
+              .string()
+              .nullable()
+              .describe("What the rule stops, in words."),
+            english: zod
+              .string()
+              .nullable()
+              .describe(
+                "The English the rule was written from, when OpenBot has it.",
+              ),
+            englishFrom: zod.union([
+              zod
+                .string()
+                .describe(
+                  "Where a rule's English came from: authoring, the sentence an administrator wrote it from; description, its description; reading, OpenBot's reading of the rule, for a rule typed by hand.",
+                ),
+              zod.null(),
+            ]),
+            conversion: zod
+              .union([
+                zod
+                  .object({
+                    tier: zod
+                      .string()
+                      .describe(
+                        "exact, translated rule for rule; model, written in Cedar by the deployment's model from the rule's English; none, no Cedar candidate could be written.",
+                      ),
+                    status: zod
+                      .string()
+                      .describe(
+                        "converted, the Cedar rule decided every action checked as the CEL rule did and now decides in its place; needs_rewrite, it didn't, or none could be written, so the CEL rule still decides and an administrator should rewrite it.",
+                      ),
+                    checked: zod
+                      .int()
+                      .min(
+                        updateBoundaryRuleResponseRulesItemConversionOneCheckedMin,
+                      )
+                      .describe(
+                        "How many actions, past and made up, both rules were asked about.",
+                      ),
+                    mismatches: zod
+                      .int()
+                      .min(
+                        updateBoundaryRuleResponseRulesItemConversionOneMismatchesMin,
+                      )
+                      .describe(
+                        "How many of them the two rules decided differently.",
+                      ),
+                    at: zod.iso
+                      .datetime({ offset: true })
+                      .describe("When the conversion ran."),
+                  })
+                  .describe(
+                    "How a rule written in CEL was moved to Cedar, or why it wasn't.",
+                  ),
+                zod.null(),
+              ])
+              .describe(
+                "How the rule was moved from CEL. Null for a rule written in Cedar.",
+              ),
+          })
+          .describe(
+            "One rule, in the administrator's order. A rule is decided in Cedar when it has Cedar, and in CEL while it has none.",
+          ),
+      )
+      .optional()
+      .describe("Every rule, forbid and permit, in the administrator's order."),
+    deny: zod
+      .array(zod.string())
+      .describe(
+        "Deprecated. Read `rules` instead. The forbid rules that have a CEL form, each a CEL expression.",
+      ),
+    allow: zod
+      .array(zod.string())
+      .describe(
+        "Deprecated. Read `rules` instead. The permit rules that have a CEL form, each a CEL expression.",
+      ),
+    labels: zod
+      .record(
+        zod.string(),
+        zod
+          .object({
+            name: zod.string(),
+            description: zod.string(),
+          })
+          .describe(
+            "What a rule is called and what it stops, in words. Never evaluated.",
+          ),
+      )
+      .describe(
+        "Deprecated. Read `rules` instead. Each CEL rule's name and description, keyed by the rule's own text.",
+      ),
+  })
+  .describe(
+    "What every Bot may do. Forbid rules are read first: an action any of them matches is refused, whatever a permit rule says. Then an action any permit rule matches is allowed, and one that none matches is refused.",
+  );
+
+/**
+ * Remove one rule, and keep every other rule and the mode exactly as they are. Bots can do what it stopped from their next action. The audit trail records who removed it. Only an administrator may remove one.
+ * @summary Remove a boundary rule
+ */
+export const deleteBoundaryRulePathOrganizationIdMin = 1;
+
+export const deleteBoundaryRulePathBoundaryRuleIdMin = 1;
+export const deleteBoundaryRulePathBoundaryRuleIdMax = 64;
+
+export const deleteBoundaryRulePathBoundaryRuleIdRegExp = new RegExp("\\S");
+
+export const DeleteBoundaryRuleParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(deleteBoundaryRulePathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  boundaryRuleId: zod
+    .string()
+    .min(deleteBoundaryRulePathBoundaryRuleIdMin)
+    .max(deleteBoundaryRulePathBoundaryRuleIdMax)
+    .regex(deleteBoundaryRulePathBoundaryRuleIdRegExp)
+    .describe(
+      "The boundary rule's id, as a read of the boundaries answers it.",
+    ),
+});
+
+export const deleteBoundaryRuleHeaderIdempotencyKeyMin = 1;
+export const deleteBoundaryRuleHeaderIdempotencyKeyMax = 128;
+
+export const DeleteBoundaryRuleHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(deleteBoundaryRuleHeaderIdempotencyKeyMin)
+    .max(deleteBoundaryRuleHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const deleteBoundaryRuleResponseRulesItemConversionOneCheckedMin = 0;
+
+export const deleteBoundaryRuleResponseRulesItemConversionOneMismatchesMin = 0;
+
+export const DeleteBoundaryRuleResponse = zod
+  .object({
+    mode: zod
+      .enum(["enforce", "dry-run"])
+      .describe(
+        "enforce refuses what the rules refuse. dry-run records what they would have refused and lets it through, to try a rule before it stops anybody's work.",
+      ),
+    rules: zod
+      .array(
+        zod
+          .object({
+            id: zod
+              .string()
+              .describe(
+                "The rule's own id, which stays when its text changes.",
+              ),
+            effect: zod
+              .enum(["forbid", "permit"])
+              .describe(
+                "forbid refuses an action the rule matches, whatever any other rule says. permit allows an action it matches, unless a forbid rule matches it too.",
+              ),
+            language: zod
+              .string()
+              .describe(
+                "The language that decides a rule now: cedar, or cel for a rule OpenBot couldn't yet move to Cedar with the same result.",
+              ),
+            cedar: zod
+              .string()
+              .nullable()
+              .describe(
+                "The rule as one Cedar policy. Null while the rule is still CEL.",
+              ),
+            cel: zod
+              .string()
+              .nullable()
+              .describe(
+                "The rule in CEL: the text it was written in, or the CEL form of a rule written in Cedar. Null when it has none, so a server older than the one that saved it doesn't apply it.",
+              ),
+            name: zod.string().nullable(),
+            description: zod
+              .string()
+              .nullable()
+              .describe("What the rule stops, in words."),
+            english: zod
+              .string()
+              .nullable()
+              .describe(
+                "The English the rule was written from, when OpenBot has it.",
+              ),
+            englishFrom: zod.union([
+              zod
+                .string()
+                .describe(
+                  "Where a rule's English came from: authoring, the sentence an administrator wrote it from; description, its description; reading, OpenBot's reading of the rule, for a rule typed by hand.",
+                ),
+              zod.null(),
+            ]),
+            conversion: zod
+              .union([
+                zod
+                  .object({
+                    tier: zod
+                      .string()
+                      .describe(
+                        "exact, translated rule for rule; model, written in Cedar by the deployment's model from the rule's English; none, no Cedar candidate could be written.",
+                      ),
+                    status: zod
+                      .string()
+                      .describe(
+                        "converted, the Cedar rule decided every action checked as the CEL rule did and now decides in its place; needs_rewrite, it didn't, or none could be written, so the CEL rule still decides and an administrator should rewrite it.",
+                      ),
+                    checked: zod
+                      .int()
+                      .min(
+                        deleteBoundaryRuleResponseRulesItemConversionOneCheckedMin,
+                      )
+                      .describe(
+                        "How many actions, past and made up, both rules were asked about.",
+                      ),
+                    mismatches: zod
+                      .int()
+                      .min(
+                        deleteBoundaryRuleResponseRulesItemConversionOneMismatchesMin,
+                      )
+                      .describe(
+                        "How many of them the two rules decided differently.",
+                      ),
+                    at: zod.iso
+                      .datetime({ offset: true })
+                      .describe("When the conversion ran."),
+                  })
+                  .describe(
+                    "How a rule written in CEL was moved to Cedar, or why it wasn't.",
+                  ),
+                zod.null(),
+              ])
+              .describe(
+                "How the rule was moved from CEL. Null for a rule written in Cedar.",
+              ),
+          })
+          .describe(
+            "One rule, in the administrator's order. A rule is decided in Cedar when it has Cedar, and in CEL while it has none.",
+          ),
+      )
+      .optional()
+      .describe("Every rule, forbid and permit, in the administrator's order."),
+    deny: zod
+      .array(zod.string())
+      .describe(
+        "Deprecated. Read `rules` instead. The forbid rules that have a CEL form, each a CEL expression.",
+      ),
+    allow: zod
+      .array(zod.string())
+      .describe(
+        "Deprecated. Read `rules` instead. The permit rules that have a CEL form, each a CEL expression.",
+      ),
+    labels: zod
+      .record(
+        zod.string(),
+        zod
+          .object({
+            name: zod.string(),
+            description: zod.string(),
+          })
+          .describe(
+            "What a rule is called and what it stops, in words. Never evaluated.",
+          ),
+      )
+      .describe(
+        "Deprecated. Read `rules` instead. Each CEL rule's name and description, keyed by the rule's own text.",
+      ),
+  })
+  .describe(
+    "What every Bot may do. Forbid rules are read first: an action any of them matches is refused, whatever a permit rule says. Then an action any permit rule matches is allowed, and one that none matches is refused.",
   );
 
 /**
  * Turn a description in English into one rule, written by the deployment's model and checked as a save would check it. A second call that never sees the description reads the rule back, so the explanation says what the rule does, not what was asked for. Nothing is saved. The audit trail records the description and what it became. Only an administrator may ask.
  * @summary Write a boundary rule from a description
  */
+export const translateBoundaryPathOrganizationIdMin = 1;
 
 export const TranslateBoundaryParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(translateBoundaryPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const translateBoundaryHeaderIdempotencyKeyMin = 1;
 export const translateBoundaryHeaderIdempotencyKeyMax = 128;
 
 export const TranslateBoundaryHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(translateBoundaryHeaderIdempotencyKeyMin)
     .max(translateBoundaryHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const translateBoundaryBodyTextMin = 1;
 export const translateBoundaryBodyTextMax = 1000;
 
 export const translateBoundaryBodyTextRegExp = new RegExp(
@@ -215,16 +1431,26 @@ export const translateBoundaryBodyTextRegExp = new RegExp(
 export const TranslateBoundaryBody = zod.object({
   text: zod
     .string()
-    .min(1)
+    .min(translateBoundaryBodyTextMin)
     .max(translateBoundaryBodyTextMax)
     .regex(translateBoundaryBodyTextRegExp)
     .describe(
       "The change in a sentence or two, at most 1,000 characters once trimmed.",
     ),
+  language: zod
+    .enum(["cel", "cedar"])
+    .optional()
+    .describe(
+      "The language to write the rule in. Leave it out for cel, as before; send cedar for a rule in Cedar.",
+    ),
 });
 
 export const TranslateBoundaryResponse = zod.object({
-  rule: zod.string().describe("The rule the model wrote, as a CEL expression."),
+  language: zod
+    .string()
+    .optional()
+    .describe("The language `rule` is written in. Absent means cel."),
+  rule: zod.string().describe("The rule the model wrote, in `language`."),
   effect: zod
     .enum(["deny", "allow"])
     .describe("Which list the rule belongs in."),
@@ -261,30 +1487,55 @@ export const TranslateBoundaryResponse = zod.object({
  * Say what a set of boundaries would have decided about the actions Bots took lately, on their computers and in apps, without saving it: each action it would refuse that was allowed, and the other way round, with the rule that decides it. Nothing is saved and nothing is recorded. Only an administrator may ask.
  * @summary Test boundaries against recent actions
  */
+export const replayBoundariesPathOrganizationIdMin = 1;
 
 export const ReplayBoundariesParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(replayBoundariesPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const replayBoundariesHeaderIdempotencyKeyMin = 1;
 export const replayBoundariesHeaderIdempotencyKeyMax = 128;
 
 export const ReplayBoundariesHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(replayBoundariesHeaderIdempotencyKeyMin)
     .max(replayBoundariesHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const replayBoundariesBodyBoundariesRulesItemIdMin = 1;
+export const replayBoundariesBodyBoundariesRulesItemIdMax = 64;
+
+export const replayBoundariesBodyBoundariesRulesItemCedarMin = 1;
+
+export const replayBoundariesBodyBoundariesRulesItemCelMin = 1;
+
+export const replayBoundariesBodyBoundariesRulesItemNameMin = 1;
+export const replayBoundariesBodyBoundariesRulesItemNameMax = 80;
+
+export const replayBoundariesBodyBoundariesRulesItemNameRegExp = new RegExp(
+  "^[^\\x00]*[^\\s\\x00][^\\x00]*$",
+);
+export const replayBoundariesBodyBoundariesRulesItemDescriptionMax = 300;
+
+export const replayBoundariesBodyBoundariesRulesItemDescriptionRegExp =
+  new RegExp("^[^\\x00]*$");
+export const replayBoundariesBodyBoundariesRulesItemEnglishMax = 1000;
+
+export const replayBoundariesBodyBoundariesRulesItemEnglishRegExp = new RegExp(
+  "^[^\\x00]*$",
+);
 export const replayBoundariesBodyBoundariesDenyDefault = [];
 export const replayBoundariesBodyBoundariesAllowDefault = [];
+export const replayBoundariesBodyBoundariesLabelsNameMin = 1;
 export const replayBoundariesBodyBoundariesLabelsNameMax = 80;
 
 export const replayBoundariesBodyBoundariesLabelsNameRegExp = new RegExp(
@@ -296,6 +1547,7 @@ export const replayBoundariesBodyBoundariesLabelsDescriptionRegExp = new RegExp(
   "^[^\\x00]*$",
 );
 export const replayBoundariesBodyLimitDefault = 200;
+export const replayBoundariesBodyLimitMin = 1;
 export const replayBoundariesBodyLimitMax = 500;
 
 export const ReplayBoundariesBody = zod.object({
@@ -306,19 +1558,106 @@ export const ReplayBoundariesBody = zod.object({
         .describe(
           "enforce refuses what the rules refuse. dry-run records what they would have refused and lets it through, to try a rule before it stops anybody's work.",
         ),
+      rules: zod
+        .array(
+          zod
+            .object({
+              id: zod
+                .string()
+                .min(replayBoundariesBodyBoundariesRulesItemIdMin)
+                .max(replayBoundariesBodyBoundariesRulesItemIdMax)
+                .optional()
+                .describe(
+                  "The id of a rule being kept or changed. Leave it out for a new rule.",
+                ),
+              effect: zod
+                .enum(["forbid", "permit"])
+                .describe(
+                  "forbid refuses an action the rule matches, whatever any other rule says. permit allows an action it matches, unless a forbid rule matches it too.",
+                ),
+              cedar: zod
+                .string()
+                .min(replayBoundariesBodyBoundariesRulesItemCedarMin)
+                .nullish()
+                .describe(
+                  "The rule as one Cedar policy whose effect matches `effect`. It must be one OpenBot can check against its schema. Null, as a read answers it for a rule still in CEL, is the same as leaving it out: the rule is saved from its `cel`.",
+                ),
+              cel: zod
+                .string()
+                .min(replayBoundariesBodyBoundariesRulesItemCelMin)
+                .nullish()
+                .describe(
+                  "The rule in CEL, for a rule that has no Cedar yet. OpenBot moves it to Cedar when the result decides the same. Sent beside `cedar`, it is ignored: the CEL form of a rule in Cedar is OpenBot's own. Null is the same as leaving it out.",
+                ),
+              name: zod
+                .string()
+                .min(replayBoundariesBodyBoundariesRulesItemNameMin)
+                .max(replayBoundariesBodyBoundariesRulesItemNameMax)
+                .regex(replayBoundariesBodyBoundariesRulesItemNameRegExp)
+                .nullish()
+                .describe(
+                  "1 to 80 characters once trimmed. Null or left out, the rule has no name.",
+                ),
+              description: zod
+                .string()
+                .max(replayBoundariesBodyBoundariesRulesItemDescriptionMax)
+                .regex(replayBoundariesBodyBoundariesRulesItemDescriptionRegExp)
+                .nullish()
+                .describe(
+                  "At most 300 characters once trimmed. Null or left out, the rule has no description.",
+                ),
+              english: zod
+                .string()
+                .max(replayBoundariesBodyBoundariesRulesItemEnglishMax)
+                .regex(replayBoundariesBodyBoundariesRulesItemEnglishRegExp)
+                .nullish()
+                .describe(
+                  "The English the rule was written from. Left out, a rule kept by its id keeps the English it has. Null, like an empty string, says it has none.",
+                ),
+              language: zod
+                .string()
+                .optional()
+                .describe(
+                  "Read-only: the language a read says decides the rule. Accepted so a rule read can be sent back as it is, and ignored; OpenBot works it out from `cedar` and `cel`.",
+                ),
+              englishFrom: zod
+                .string()
+                .nullish()
+                .describe(
+                  "Read-only: where a read says the rule's English came from. Accepted so a rule read can be sent back as it is, and ignored; OpenBot keeps its own.",
+                ),
+              conversion: zod
+                .looseObject({})
+                .nullish()
+                .describe(
+                  "Read-only: how a read says the rule was moved from CEL. Accepted so a rule read can be sent back as it is, and ignored; OpenBot keeps its own.",
+                ),
+            })
+            .describe(
+              "One rule to save. Give its Cedar, or its CEL to have OpenBot move it to Cedar; a rule with neither is refused. A rule exactly as a read answers it (`BoundaryRule`) is accepted too, so a client can send back what it read: a null field is one left out, and the fields only OpenBot sets (`language`, `englishFrom`, `conversion`) are ignored.",
+            ),
+        )
+        .optional()
+        .describe("Every rule to test, forbid and permit, in order."),
       deny: zod
         .array(zod.string())
-        .default(replayBoundariesBodyBoundariesDenyDefault),
+        .default(replayBoundariesBodyBoundariesDenyDefault)
+        .describe(
+          "Deprecated. Send `rules` instead. The deny rules, each a CEL expression.",
+        ),
       allow: zod
         .array(zod.string())
-        .default(replayBoundariesBodyBoundariesAllowDefault),
+        .default(replayBoundariesBodyBoundariesAllowDefault)
+        .describe(
+          "Deprecated. Send `rules` instead. The allow rules, each a CEL expression.",
+        ),
       labels: zod
         .record(
           zod.string(),
           zod.object({
             name: zod
               .string()
-              .min(1)
+              .min(replayBoundariesBodyBoundariesLabelsNameMin)
               .max(replayBoundariesBodyBoundariesLabelsNameMax)
               .regex(replayBoundariesBodyBoundariesLabelsNameRegExp)
               .describe("1 to 80 characters once trimmed."),
@@ -332,13 +1671,15 @@ export const ReplayBoundariesBody = zod.object({
         )
         .optional()
         .describe(
-          "Each rule's name and description, keyed by the rule's own text. A label for a rule in neither list is dropped.",
+          "Deprecated. Send `rules` instead. Each rule's name and description, keyed by the rule's own text. A label for a rule in neither list is dropped.",
         ),
     })
-    .describe("Boundaries to test, as a save would take them."),
+    .describe(
+      "Boundaries to test, as a save would take them. With `rules`, the rules are those and `deny`, `allow` and `labels` are ignored.",
+    ),
   limit: zod
     .int()
-    .min(1)
+    .min(replayBoundariesBodyLimitMin)
     .max(replayBoundariesBodyLimitMax)
     .default(replayBoundariesBodyLimitDefault)
     .describe("How many of the newest recorded actions to test against."),
@@ -405,6 +1746,12 @@ export const ReplayBoundariesResponse = zod.object({
             .nullable()
             .describe(
               "The rule that decides it. Null when no rule permits the action, so it is refused.",
+            ),
+          ruleId: zod
+            .string()
+            .nullish()
+            .describe(
+              "The id of the rule that decides it, as in `rules`. Null when no rule permits the action, or the rule has no id.",
             ),
           reason: zod.string(),
         })

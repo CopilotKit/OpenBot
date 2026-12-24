@@ -1,0 +1,5 @@
+# What the Bot's tests add, compiled into requirements-test.txt against the Bot's own lock, so the
+# tests run on exactly what the image ships: scripts/python-locks.sh agent-langgraph-agui
+-c requirements.txt
+pytest==9.0.2
+pytest-asyncio==1.3.0
