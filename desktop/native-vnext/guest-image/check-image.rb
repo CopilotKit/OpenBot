@@ -181,9 +181,9 @@ begin
     shell << "User= is #{user.empty? ? 'unset (root)' : user}" if user.empty? || %w[0 root].include?(user)
     shell << "no explicit CapabilityBoundingSet" if caps.empty?
     # CAP_DAC_OVERRIDE stays allowed: `sudo openbot-apt` needs it for apt's _apt-owned 0700 folders.
-    # CAP_NET_RAW stays allowed: Regular's agent-computer has it (`cap_add: NET_RAW`) for `ping`.
+    # No CAP_NET_RAW: `ping` uses an unprivileged ICMP socket (net.ipv4.ping_group_range).
     banned = %w[CAP_SYS_ADMIN CAP_SYS_MODULE CAP_DAC_READ_SEARCH CAP_SYS_CHROOT CAP_SETPCAP CAP_SETFCAP
-                CAP_MKNOD CAP_NET_ADMIN CAP_SYS_PTRACE CAP_BPF]
+                CAP_MKNOD CAP_NET_ADMIN CAP_SYS_PTRACE CAP_BPF CAP_NET_RAW]
     shell << "bounding set holds #{(caps & banned).join(' ')}" unless (caps & banned).empty?
     check.("the Computer and a Bot's shell run unprivileged", shell)
 

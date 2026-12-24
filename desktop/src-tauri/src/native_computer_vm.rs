@@ -2725,7 +2725,7 @@ fn a_governed_seed_relays_the_app_without_the_recorder() {
     assert!(!std::str::from_utf8(&plain).unwrap().contains("app-relays"));
 }
 
-/// What a Bot's shell has in a real governed guest: `ping` (with CAP_NET_RAW, after
+/// What a Bot's shell has in a real governed guest: `ping` (an unprivileged ICMP socket, after
 /// `sudo openbot-apt update && sudo openbot-apt install iputils-ping`), UDP DNS at the gateway and
 /// to the internet, and the app's port relayed to this computer.
 ///

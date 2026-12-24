@@ -103,10 +103,11 @@ def guest_policy_dropin(recorder_ports, split_data)
         # "Problem unlinking the file /var/lib/apt/lists/partial/... (13: Permission denied)", and
         # every install after it found no package. The empty line drops the unit's own,
         # longer list. The Computer itself, as pwuser, holds none. No NoNewPrivileges: it would
-        # stop sudo. CAP_NET_RAW, so a `ping` a Bot installs works: its file capability, or the setuid bit dpkg falls back
-        # to, takes only what this set allows.
+        # stop sudo. No CAP_NET_RAW: a file capability or setuid bit a package installs takes only
+        # what this set allows, so no program here opens a raw socket. `ping` uses an unprivileged
+        # ICMP socket instead (net.ipv4.ping_group_range, below).
         "CapabilityBoundingSet=",
-        "CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_FSETID CAP_SETUID CAP_SETGID CAP_AUDIT_WRITE CAP_NET_RAW"
+        "CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_FSETID CAP_SETUID CAP_SETGID CAP_AUDIT_WRITE"
     ])
     if split_data
         lines << "BindPaths=/run/openbot-vnext-guest-data/data/workspace:/workspace"
@@ -194,6 +195,9 @@ Dir.mktmpdir(".openbot-guest-", File.dirname(output)) do |temporary|
         install(root, ENGINE_TMPFILES, File.binread(File.join(__dir__, "engine.tmpfiles")))
     end
     install(root, "/usr/lib/sysusers.d/openbot-computer.conf", File.binread(File.join(__dir__, "computer.sysusers")))
+    # The Computer's group (1001) may open unprivileged ICMP echo sockets, so `ping` works without
+    # CAP_NET_RAW.
+    install(root, "/usr/lib/sysctl.d/60-openbot-ping.conf", "net.ipv4.ping_group_range = 1001 1001\n")
     install(root, "/etc/systemd/system/#{SERVICE}.d/20-vnext-guest-policy.conf", guest_policy_dropin(recorder_ports, split_data))
     assets = Dir.glob("**/*", base: root).sort.select { |path| File.file?(File.join(root, path)) }
     manifest = {

@@ -54,4 +54,17 @@ class GuestOverlayEngineTest < Minitest::Test
         ENABLED.each { |unit| assert_includes manifest.fetch("enableUnits", []), unit }
         assert_includes manifest.fetch("tmpfiles", []), "/usr/lib/tmpfiles.d/openbot-engine.conf"
     end
+
+    # The Computer's unit has no CAP_NET_RAW in its bounding set, so no file capability can give it
+    # back, and `ping` uses an unprivileged ICMP socket that the group range allows for gid 1001.
+    def test_the_computer_has_no_raw_network_capability_and_ping_uses_icmp_sockets
+        output, manifest = build
+        dropin = File.read(File.join(output, "etc/systemd/system/openbot-managed-computer.service.d/20-vnext-guest-policy.conf"))
+        bounding = dropin.lines.grep(/\ACapabilityBoundingSet=/)
+        assert_equal "CapabilityBoundingSet=", bounding.first.chomp
+        bounding.drop(1).each { |line| refute_match(/CAP_NET_RAW/, line) }
+        sysctl = "usr/lib/sysctl.d/60-openbot-ping.conf"
+        assert_equal "net.ipv4.ping_group_range = 1001 1001\n", File.read(File.join(output, sysctl))
+        assert manifest.fetch("files").key?(sysctl), "#{sysctl} not in the manifest"
+    end
 end
