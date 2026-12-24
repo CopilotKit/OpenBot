@@ -243,10 +243,12 @@ Dir.mktmpdir(".stage-native-export-tools-", output) do |work|
         *platforms, "--implementation", "cp", "--python-version", "3.12", "--abi", "cp312",
         "--target", site, "-r", REQUIREMENTS,
         env: { "PIP_CONFIG_FILE" => File::NULL, "PYTHONNOUSERSITE" => "1" })
-    pins = File.readlines(REQUIREMENTS).filter_map { |line| line[/\A([a-z0-9][a-z0-9._-]*==[^ ]+)/i, 1] }
+    pins = File.readlines(REQUIREMENTS, encoding: Encoding::UTF_8).filter_map { |line| line[/\A([a-z0-9][a-z0-9._-]*==[^ ]+)/i, 1] }
         .to_h { |pin| name, version = pin.split("=="); [name.downcase.tr("_.", "--"), version] }
     installed = Dir.glob("*.dist-info/METADATA", base: site).to_h do |metadata|
-        text = File.read(File.join(site, metadata))
+        # UTF-8 whatever the locale: a wheel's METADATA is UTF-8, and a run without a UTF-8
+        # locale would read it as US-ASCII and fail on its first other character.
+        text = File.read(File.join(site, metadata), encoding: Encoding::UTF_8)
         [text[/^Name: (.+)$/, 1].strip.downcase.tr("_.", "--"), text[/^Version: (.+)$/, 1].strip]
     end
     abort "pip installed #{installed.inspect}, not Regular's #{pins.inspect}" unless installed == pins
