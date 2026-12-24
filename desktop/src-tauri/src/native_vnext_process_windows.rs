@@ -47,6 +47,7 @@ use windows::Win32::Storage::FileSystem::{
     FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
     FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_ALWAYS, OPEN_EXISTING, READ_CONTROL,
 };
+use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::JobObjects::{
     CreateJobObjectW, IsProcessInJob, JobObjectBasicAccountingInformation,
     JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
@@ -63,6 +64,7 @@ use windows::Win32::System::Threading::{
     PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_JOB_LIST, STARTF_USESTDHANDLES,
     STARTUPINFOEXW,
 };
+use windows::Win32::UI::Shell::{FOLDERID_ProgramData, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
 
 const INTERVAL: Duration = Duration::from_millis(25);
 const POLL_SOCKET: Duration = Duration::from_millis(250);
@@ -431,6 +433,17 @@ pub fn create_private_directory(path: &Path) -> io::Result<()> {
         }
     })?;
     require_private_directory(path)
+}
+
+/// The machine's program data folder (`FOLDERID_ProgramData`, normally `C:\ProgramData`): a short
+/// path, whatever the profile folder's name. Its standard DACL lets every user create a folder in
+/// it, and gives no user but an administrator the right to remove or rename another's.
+pub fn program_data() -> io::Result<PathBuf> {
+    let path = unsafe { SHGetKnownFolderPath(&FOLDERID_ProgramData, KF_FLAG_DEFAULT, None) }
+        .map_err(io::Error::other)?;
+    let value = unsafe { path.to_string() }.map_err(io::Error::other);
+    unsafe { CoTaskMemFree(Some(path.0 as *const c_void)) };
+    value.map(PathBuf::from)
 }
 
 /// A local NTFS directory reached without links, owned by the current user, whose protected

@@ -385,8 +385,8 @@ impl ManagedComputer {
         #[cfg(unix)]
         let scratch = Scratch::new()?;
         // Windows: the VM's control sockets live in the per-run directory, so it is created fresh,
-        // with a protected owner-only DACL read back before use, beside the installation's own
-        // folders (never a shared temporary folder) under a short name that leaves room for them.
+        // with a protected owner-only DACL read back before use, in the machine's program data
+        // folder, whose short path leaves room for them under any profile folder name.
         #[cfg(windows)]
         let scratch = {
             windows_host::require_unix_sockets()?;
@@ -1533,17 +1533,18 @@ impl Scratch {
         Ok(Self(path))
     }
 
-    /// Windows: the run's directory for QEMU's control sockets, `vm-<12 hex>` beside the
-    /// installation `root` (in its parent, the app's own data folder). Created only if the name
-    /// is new (never an existing folder, junction or link), with a protected DACL for the current
-    /// user alone, read back here and again by the launch before QEMU starts.
+    /// Windows: the run's directory for QEMU's control sockets, `ob-vm-<uuid>` in the machine's
+    /// program data folder, as the Mac's is in `/private/tmp`. Not under the installation `root`:
+    /// a socket path has at most 107 bytes, and the profile folder's name is in that path (a name
+    /// over 28 bytes left no room). Every user may create a folder there, none may remove or rename
+    /// another's. Created only if the name is new (never an existing folder, junction or link), with
+    /// a protected DACL for the current user alone, read back here and again by the launch before
+    /// QEMU starts.
     #[cfg(windows)]
-    fn for_sockets(root: &Path) -> Result<Self, Problem> {
-        let parent = root.parent().unwrap_or(root);
-        let name = Uuid::new_v4().simple().to_string();
-        let path = parent.join(format!("vm-{}", &name[..12]));
-        create_private(&path, false)?;
-        let scratch = Self(path);
+    fn for_sockets(_root: &Path) -> Result<Self, Problem> {
+        let parent = openbot_desktop_lib::native_vnext_process::program_data()
+            .map_err(|error| problem(format!("The Computer's private run folder: {error}")))?;
+        let scratch = Self::new_in(&parent)?;
         openbot_desktop_lib::native_vnext_process::require_private_directory(&scratch.0)
             .map_err(|error| problem(format!("The Computer's private run folder: {error}")))?;
         Ok(scratch)
