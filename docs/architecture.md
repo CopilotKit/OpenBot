@@ -20,7 +20,7 @@ Regenerate it with `bun run diagram` after changing anything it shows.
 | `agent-langgraph-ts`     | 4215                       | The TypeScript LangGraph engine new Bots run on, started in every edition.                                                                 |
 | `agent-harness`          | 4202                       | The Bot framework harness chosen during setup, one of the `agent-<framework>` images, behind the `harness` compose profile.                 |
 | `supervisor`             | 4500 host / 4300 container | Creates, stops, resets, and lists per-Bot computer containers.                                                                              |
-| PostgreSQL               | 5432                       | Product data, audit rows, credentials, policy, grants, channels, components, and the work queue.                                           |
+| PostgreSQL               | none on the host           | Product data, audit rows, credentials, policy, grants, channels, components, and the work queue.                                           |
 | `object-storage`         | none on the host           | The S3-compatible store artifacts are kept in, with versioning on, so every save is a version. Only `server` reads and writes it.           |
 | CopilotKit Intelligence  | external                   | Durable threads, memory, Learning, and realtime gateway. OpenBot Desktop runs a local one through its bundled CopilotKit CLI, on k3d.      |
 

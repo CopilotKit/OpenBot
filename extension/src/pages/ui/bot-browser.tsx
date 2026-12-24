@@ -20,7 +20,8 @@ export const BOT_BROWSER_WORDS = {
   description:
     "A Bot can open, read and click pages in this browser, where you're signed in. OpenBot asks you before it uses each site.",
   switch: "Let your Bots use this browser",
-  on: "On. A Bot can use this browser after you approve each site in OpenBot.",
+  on: (openbot: string) =>
+    `On for ${openbot}. A Bot there can use this browser after you approve each site in OpenBot.`,
   off: "Off. A Bot that asks opens a page here where you can allow it.",
   using: (botName: string) => `${botName} is using this browser`,
   tabs: (count: number) =>
@@ -35,7 +36,8 @@ function watchBotBrowser(changed: () => void): () => void {
     area: string,
   ) => {
     if (
-      (area === "local" && "botBrowser" in changes) ||
+      (area === "local" &&
+        ("botBrowser" in changes || "connection" in changes)) ||
       (area === "session" && "botSessions" in changes)
     )
       changed();
@@ -75,7 +77,7 @@ export function BotBrowserSection({
 
   const act = async (
     message:
-      | { type: "page.browser.allow"; on: boolean }
+      | { type: "page.browser.allow"; on: boolean; connection: string }
       | { type: "page.browser.stop"; sessionId?: string },
   ) => {
     const answer = await ask(message);
@@ -84,6 +86,7 @@ export function BotBrowserSection({
   };
 
   if (!state) return null;
+  const { connection, openbot } = state;
   const switchRow = (
     <Item size="sm">
       <ItemMedia variant="icon">
@@ -92,14 +95,20 @@ export function BotBrowserSection({
       <ItemContent>
         <ItemTitle>{BOT_BROWSER_WORDS.switch}</ItemTitle>
         <ItemDescription className="line-clamp-none">
-          {state.allowed ? BOT_BROWSER_WORDS.on : BOT_BROWSER_WORDS.off}
+          {state.allowed && openbot
+            ? BOT_BROWSER_WORDS.on(openbot)
+            : BOT_BROWSER_WORDS.off}
         </ItemDescription>
       </ItemContent>
       <ItemActions>
         <Switch
           aria-label={BOT_BROWSER_WORDS.switch}
           checked={state.allowed}
-          onCheckedChange={(on) => void act({ type: "page.browser.allow", on })}
+          disabled={connection === null}
+          onCheckedChange={(on) => {
+            if (connection !== null)
+              void act({ type: "page.browser.allow", on, connection });
+          }}
         />
       </ItemActions>
     </Item>
