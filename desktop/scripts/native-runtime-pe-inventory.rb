@@ -56,7 +56,8 @@ def signature(bytes, offset, length)
     return { "signed" => false } if offset.zero? || length.zero?
 
     entry = bytes.byteslice(offset, length)
-    size, _revision, type = entry.unpack("VvV")
+    # WIN_CERTIFICATE: dwLength (32 bits), wRevision and wCertificateType (16 bits each).
+    size, _revision, type = entry.unpack("Vvv")
     return { "signed" => true, "problem" => "certificate entry is not PKCS#7 signed data" } unless
         type == WIN_CERT_PKCS_SIGNED_DATA && size <= length
 
