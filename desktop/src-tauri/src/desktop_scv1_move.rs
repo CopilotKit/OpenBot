@@ -474,6 +474,25 @@ pub(crate) async fn scv1_export_session(
 }
 
 /**
+scv1's engine woken, then made ready the way setup makes it (`engine_ready`): installed when it is
+missing, Docker Desktop opened or OpenBot's Podman machine made when it won't start, updated when it
+is too old. A wake that fails is only the first try, never the end of the move: only what setup's
+own step can't do ends it, and nothing is deleted then.
+*/
+async fn woken_or_set_up<T>(
+    wake: impl AsyncFnOnce() -> Result<(), Problem>,
+    set_up: impl AsyncFnOnce() -> Result<T, Problem>,
+) -> Result<T, Problem> {
+    if let Err(problem) = wake().await {
+        log::warn!(
+            "[scv1 move] the engine didn't wake ({}); making it ready as setup does",
+            problem.detail.as_deref().unwrap_or(&problem.said)
+        );
+    }
+    set_up().await
+}
+
+/**
 What every start of scv1 needs before its containers, for the export (`scv1_export_session`): its
 engine awake, scv1 at this app's release (backed up and put back on failure), and its local
 Platform cluster ready. Its engine's address.
@@ -490,14 +509,14 @@ async fn scv1_ready(
             problem.detail.unwrap_or(problem.said),
         )
     };
-    crate::wake_installation_engine(app, saved)
-        .await
-        .map_err(engine_problem)?;
-    let address = crate::engine_ready(app, saved)
-        .await
-        .map_err(engine_problem)?
-        .pin()
-        .map_err(|detail| engine_problem(Problem::plain(detail)))?;
+    let address = woken_or_set_up(
+        async || crate::wake_installation_engine(app, saved).await,
+        async || crate::engine_ready(app, saved).await,
+    )
+    .await
+    .map_err(engine_problem)?
+    .pin()
+    .map_err(|detail| engine_problem(Problem::plain(detail)))?;
 
     // At this app's release, so the export is one this app's importer reads.
     let handle = app.clone();
@@ -1460,6 +1479,29 @@ fn put_right_after_export(root: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Docker Desktop removed, or OpenBot's Podman machine that won't start: waking it fails, and
+    /// the move goes on to setup's own step, which installs or starts it. Only that step's answer
+    /// ends the move.
+    #[test]
+    fn an_engine_that_wont_wake_is_made_ready_as_setup_does() {
+        let set_up = std::cell::Cell::new(0);
+        let ready = tauri::async_runtime::block_on(woken_or_set_up(
+            async || Err(Problem::plain("Docker Desktop isn't installed".to_owned())),
+            async || {
+                set_up.set(set_up.get() + 1);
+                Ok("installed")
+            },
+        ));
+        assert_eq!(ready.unwrap(), "installed");
+        assert_eq!(set_up.get(), 1);
+
+        let failed: Result<(), Problem> = tauri::async_runtime::block_on(woken_or_set_up(
+            async || Ok(()),
+            async || Err(Problem::plain("still not answering".to_owned())),
+        ));
+        assert_eq!(failed.unwrap_err().said, "still not answering");
+    }
 
     /**
     The move runs with the native OpenBot up, and the native front holds the ports in scv1's own
