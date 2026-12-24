@@ -23,6 +23,10 @@ import (
 type launcherControl struct {
 	Operation string `json:"operation"`
 	PID       int    `json:"pid,omitempty"`
+	// The launching Desktop's own PID, on `expect` only: it turns on the relay to this Mac's
+	// loopback (addresses.go, hostAliasV4), with every port of Desktop's process tree refused.
+	// Absent, or not this carrier's parent, the relay stays off.
+	Owner int `json:"owner,omitempty"`
 }
 
 func main() {
@@ -99,6 +103,9 @@ func readControl(ctx context.Context, control io.Reader, expected chan<- int, li
 		case "expect":
 			if message.PID < 2 {
 				return fmt.Errorf("invalid QEMU child PID")
+			}
+			if message.Owner > 1 && message.Owner == os.Getppid() {
+				relayOwner.Store(int64(message.Owner))
 			}
 			select {
 			case expected <- message.PID:

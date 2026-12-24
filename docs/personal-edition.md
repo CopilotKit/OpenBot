@@ -74,6 +74,12 @@ and the server's ports to the server's container, and a local Platform gateway's
 `host.docker.internal`. The computer listens on those ports at its own loopback and passes each
 connection on. Unset, it relays nothing.
 
+A Bot's computer can reach services on your computer that listen locally without a password. It
+reaches your computer as `host.docker.internal`, in the Self-Contained setup on a Mac as with
+Docker or Podman. On a Mac, Self-Contained refuses every port OpenBot itself listens on through that
+name: its server, its app, the engine, the Platform, and the computers' own ports. Self-Contained on
+Windows does not offer `host.docker.internal` yet.
+
 An installation from an earlier OpenBot Desktop, which ran the team edition, becomes the personal
 edition on its next Start. Its Bots and conversations stay in the database. The team edition's
 settings stored there are not read (see [What is fixed](#what-is-fixed)). The package keeps the

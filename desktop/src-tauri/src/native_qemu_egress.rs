@@ -202,7 +202,13 @@ impl EgressCarrier {
                 "Invalid QEMU carrier peer registration.",
             ));
         }
-        self.send(&format!("{{\"operation\":\"expect\",\"pid\":{pid}}}\n"))?;
+        // `owner`, this Desktop, turns on the guest's `host.docker.internal` relay to this
+        // computer's loopback, with every port of this Desktop's process tree refused
+        // (qemu-egress addresses.go). The carrier keeps it off unless `owner` is its parent.
+        let owner = std::process::id();
+        self.send(&format!(
+            "{{\"operation\":\"expect\",\"pid\":{pid},\"owner\":{owner}}}\n"
+        ))?;
         self.qemu_pid = Some(pid);
         Ok(())
     }
