@@ -602,6 +602,13 @@ fn server_environment(
     environment.extend([
         pair("PORT", port.to_string()),
         pair("SERVER_PORT", port.to_string()),
+        // As Regular's computer (`env.rs`, AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS): a Bot's browser
+        // may open the person's own local and LAN services, and reaches this Mac as
+        // `host.docker.internal` (the egress carrier's `hostAliasV4`). The navigation-only switch,
+        // not Regular's wider one: this server runs on the person's own computer, so it must not
+        // dial a Bot's endpoint at their loopback itself. Refused only under NODE_ENV=production,
+        // which this environment never sets.
+        pair("AGENT_COMPUTER_ALLOW_PRIVATE_NAVIGATION", "true"),
     ]);
     environment.extend(model_environment(connection, root, port));
     environment.extend(broker_environment(root));
@@ -1428,6 +1435,34 @@ mod model_parity_tests {
         }
         assert_eq!(env["ARCADE_API_KEY"], "synthetic-arcade");
         assert_eq!(env["OPENBOT_BROKER_PROVIDER"], "arcade");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// FOUND IN THE SCv1/SCv2 PARITY AUDIT. Regular's computer opens the person's own local
+    /// services (`AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS=true`, env.rs); native's did not. Native takes
+    /// the navigation-only switch and never the wider one, which would let this host-side server
+    /// dial the person's loopback; the server refuses either under NODE_ENV=production.
+    #[test]
+    fn the_native_server_lets_a_bot_reach_this_macs_services_as_regular_does() {
+        let root = crate::test_support::temp_root("native-private-hosts");
+        fs::create_dir_all(&root).unwrap();
+        let env: BTreeMap<String, String> =
+            server_environment(&[], &Connection::chosen(ModelCredential::None), &root, PORT)
+                .into_iter()
+                .map(|(name, value)| {
+                    (
+                        name.to_string_lossy().into_owned(),
+                        value.to_string_lossy().into_owned(),
+                    )
+                })
+                .collect();
+        assert_eq!(
+            env.get("AGENT_COMPUTER_ALLOW_PRIVATE_NAVIGATION")
+                .map(String::as_str),
+            Some("true")
+        );
+        assert_eq!(env.get("AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS"), None);
+        assert_eq!(env.get("NODE_ENV"), None);
         fs::remove_dir_all(&root).unwrap();
     }
 

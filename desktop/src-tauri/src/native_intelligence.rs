@@ -546,7 +546,6 @@ impl Intelligence {
                 "APP_API_SOCKETS_ENABLED",
                 if recorder { "true" } else { "false" },
             ),
-            pair("APP_DASHBOARD_ENABLED", "false"),
             pair("AUTH_COOKIE_SECURE", "false"),
             pair("AUTH_TRUST_HOST", "true"),
             pair("AUTH_SECRET", random_hex()),
@@ -565,6 +564,14 @@ impl Intelligence {
         if let Some(capture_port) = capture_port {
             env.push(pair("APP_API_SOCKET_PORT", capture_port.to_string()));
         }
+        let dashboard_files = if profile.declares_resource(DASHBOARD_INDEX)? {
+            let index = profile.verified_resource(DASHBOARD_INDEX, false)?;
+            index.parent().map(Path::to_path_buf)
+        } else {
+            None
+        };
+        let (dashboard_env, dashboard) = dashboard_settings(dashboard_files.as_deref(), &origin);
+        env.extend(dashboard_env);
         // Learning as SCv1 runs it, for a licence with Learning: the model `learning_model` gives
         // SCv1's agent for this sign-in, a plan's through the OpenBot server's port on loopback.
         let learning_token = license
@@ -630,7 +637,7 @@ impl Intelligence {
                 step: "intelligence-ready".into(),
                 urls: Urls {
                     api: origin,
-                    dashboard: String::new(),
+                    dashboard,
                     gateway: String::new(),
                 },
                 has_failed_step: false,
@@ -786,6 +793,30 @@ impl Intelligence {
 /// The bundled Learning agent the owned API runs as its child, with the bundled Bun
 /// (`APP_API_WORKER_CHILD_BUN_PATH`).
 const LEARNING_AGENT: &str = "intelligence/learning-agent/server.mjs";
+
+/// The dashboard's built web app, when the runtime part carries it.
+const DASHBOARD_INDEX: &str = "intelligence/dashboard/index.html";
+
+/**
+FOUND IN THE SCv1/SCv2 PARITY AUDIT. Regular offers the back end's local dashboard (the app page's
+"open the back end's local dashboard", `intelligence_bridge.rs`); native turned it off. The API
+serves the dashboard itself (Intelligence `dashboard-files.ts`), on the API's own loopback origin
+(HOST=127.0.0.1), so it is on there and reported as that address, as Regular reports its
+dashboard. A runtime part without the dashboard's files keeps it off and reports none, as before:
+APP_DASHBOARD_ENABLED=true with no files would stop the API from starting.
+*/
+fn dashboard_settings(files: Option<&Path>, origin: &str) -> (Vec<(OsString, OsString)>, String) {
+    match files {
+        Some(directory) => (
+            vec![
+                pair("APP_DASHBOARD_ENABLED", "true"),
+                pair("APP_DASHBOARD_DIRECTORY", spelled(directory)),
+            ],
+            origin.to_owned(),
+        ),
+        None => (vec![pair("APP_DASHBOARD_ENABLED", "false")], String::new()),
+    }
+}
 
 /**
 Learning's settings for the owned API, the same Learning SCv1 runs (Regular Desktop on local
@@ -2390,6 +2421,29 @@ mod data_folder_argument_tests {
         );
         // The program's own name is not an argument.
         assert_eq!(data_folder_argument(&[joined("-D")]), None);
+    }
+}
+
+#[cfg(test)]
+mod dashboard_tests {
+    use super::*;
+
+    /// The dashboard is on, on the API's loopback origin, and reported there when the runtime part
+    /// carries its files; off, and reported as none, when it does not.
+    #[test]
+    fn the_dashboard_is_served_on_loopback_and_reported_as_regular_reports_it() {
+        let origin = "http://127.0.0.1:45001";
+        let (env, url) =
+            dashboard_settings(Some(Path::new("/runtime/intelligence/dashboard")), origin);
+        assert_eq!(url, origin);
+        assert!(env.contains(&pair("APP_DASHBOARD_ENABLED", "true")));
+        assert!(env.contains(&pair(
+            "APP_DASHBOARD_DIRECTORY",
+            "/runtime/intelligence/dashboard"
+        )));
+        let (env, url) = dashboard_settings(None, origin);
+        assert_eq!(url, "");
+        assert_eq!(env, vec![pair("APP_DASHBOARD_ENABLED", "false")]);
     }
 }
 

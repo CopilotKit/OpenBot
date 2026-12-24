@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -49,7 +52,141 @@ func permittedAddress(ip netip.Addr, local []net.Addr) bool {
 	return true
 }
 
+// THIS MAC, AS REGULAR'S COMPUTER REACHES IT. Regular's Computer container has
+// `host.docker.internal` (docker-compose.yml `extra_hosts: host-gateway`), and Docker and
+// Podman relay it to the Mac's own loopback, so a Bot can open a service the person runs on
+// this Mac. The guest gets the same name (answered by the carrier's DNS) at this address,
+// and the carrier relays it to the Mac's loopback. The address is in TEST-NET-2
+// (RFC 5737), which is never a real destination, and outside the guest's on-link
+// 192.0.2.0/24, so the guest routes it through the gateway like any other address.
+// Every other loopback, link-local and Mac-own address stays refused below.
+//
+// NOT OPENBOT'S OWN PORTS. OpenBot's own services on this Mac (the server, the front, the
+// engine, native Platform, the Recorder, every Bot's VM control and forwarded ports, Desktop's
+// own listeners, PostgreSQL) see a relayed call as coming from 127.0.0.1, the same as the
+// person's own Desktop. So the relay refuses a port when its listener is the launching Desktop
+// or one of its descendants, or when the listener's program lies in one of OpenBot's folders
+// (its app, its data and runtime), whoever its parent is: PostgreSQL started through pg_ctl,
+// which leaves Desktop's tree, and a server, VM or database left over from a crash. It is
+// checked against the live listener both before and after the connection is made, so a port
+// opened after the VM started is refused too, and a listener it can't read is refused.
+//
+// THE ONE EXCEPTION: the OpenBot ports Desktop names (`ports`, one to four, fixed for the
+// launch: the native front's app port), which the guest reaches here as Regular's Computer
+// reaches the app through its loopback relays (COMPUTER_LOOPBACK_RELAYS). Only through this
+// address. The guest keeps other processes off the uplink, but this side does not rely on it:
+// whatever in the guest sends, every OpenBot port Desktop did not name stays refused here.
+//
+// The relay is off until Desktop names itself, its folders and its ports on `expect`; the guest
+// starts either way.
+var hostAliasV4 = netip.MustParseAddr("198.51.100.254")
+
+const hostAliasName = "host.docker.internal."
+
+var macLoopbackV4 = netip.MustParseAddr("127.0.0.1")
+
+// What Desktop named on `expect`, set once. Nil keeps the relay off.
+type hostRelay struct {
+	owner   int
+	folders []string
+	ports   map[uint16]bool
+}
+
+var hostRelayOn atomic.Pointer[hostRelay]
+
+// Ports refused through the name whoever listens and whatever Desktop names: SSH, and the
+// guest's own DNS and engine ports.
+var refusedHostPorts = map[uint16]bool{22: true, 53: true, 4100: true}
+
+const maxNamedPorts = 4
+
+// newHostRelay checks what Desktop named: its PID, at least one absolute folder, and one to four
+// ports, none refused outright. Anything else keeps the relay off.
+func newHostRelay(owner int, folders []string, ports []uint16) (*hostRelay, bool) {
+	if owner < 2 || len(folders) == 0 || len(ports) == 0 || len(ports) > maxNamedPorts {
+		return nil, false
+	}
+	for _, folder := range folders {
+		if !filepath.IsAbs(folder) || filepath.Clean(folder) != folder || filepath.Dir(folder) == folder {
+			return nil, false
+		}
+	}
+	named := map[uint16]bool{}
+	for _, port := range ports {
+		if port == 0 || refusedHostPorts[port] {
+			return nil, false
+		}
+		named[port] = true
+	}
+	return &hostRelay{owner: owner, folders: append([]string(nil), folders...), ports: named}, true
+}
+
+// The relay's own limit on open connections, named ports and the person's services together,
+// so one Bot can't use up the front's connections and lock the person out of the app (and its
+// Stop button). A slot is taken before the listener check and held until the connection closes;
+// past the limit a connection is refused.
+const maxHostConnections = 8
+
+var hostConnections = make(chan struct{}, maxHostConnections)
+
+// hostConnection gives its slot back when it closes, once.
+type hostConnection struct {
+	*net.TCPConn
+	release sync.Once
+}
+
+func (connection *hostConnection) Close() error {
+	err := connection.TCPConn.Close()
+	connection.release.Do(func() { <-hostConnections })
+	return err
+}
+
+func dialThisMac(ctx context.Context, port uint16) (net.Conn, error) {
+	relay := hostRelayOn.Load()
+	if relay == nil || port == 0 || refusedHostPorts[port] {
+		return nil, fmt.Errorf("destination is unavailable to the guest")
+	}
+	select {
+	case hostConnections <- struct{}{}:
+	default:
+		return nil, fmt.Errorf("destination is unavailable to the guest: too many connections to this computer")
+	}
+	upstream, err := dialThisMacHolding(ctx, relay, port)
+	if err != nil {
+		<-hostConnections
+		return nil, err
+	}
+	return &hostConnection{TCPConn: upstream}, nil
+}
+
+func dialThisMacHolding(ctx context.Context, relay *hostRelay, port uint16) (*net.TCPConn, error) {
+	check := func(connected bool) error {
+		if relay.ports[port] {
+			return nil
+		}
+		return refuseOpenBotListener(ctx, relay.owner, relay.folders, port, connected)
+	}
+	if err := check(false); err != nil {
+		return nil, err
+	}
+	timeout := net.Dialer{Timeout: 2 * time.Second}
+	dialed, err := timeout.DialContext(ctx, "tcp4", netip.AddrPortFrom(macLoopbackV4, port).String())
+	if err != nil {
+		return nil, err
+	}
+	upstream := dialed.(*net.TCPConn)
+	// The listener may have changed between the check and the connection, and now one must be seen.
+	if err := check(true); err != nil {
+		_ = upstream.Close()
+		return nil, err
+	}
+	return upstream, nil
+}
+
 func literalDial(ctx context.Context, target netip.AddrPort) (net.Conn, error) {
+	if target.Addr() == hostAliasV4 {
+		return dialThisMac(ctx, target.Port())
+	}
 	local, err := net.InterfaceAddrs()
 	if err != nil {
 		return nil, fmt.Errorf("read Mac interface addresses: %w", err)
