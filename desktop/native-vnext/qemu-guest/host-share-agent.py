@@ -28,7 +28,8 @@ import threading
 import time
 
 PROTOCOL = 1
-VERSION = "1"
+# 2: each operation runs as its own slot's user. Desktop refuses an agent older than that.
+VERSION = "2"
 CONTROL = "/dev/virtio-ports/openbot-vnext.host-share"
 PORTS = "/dev/virtio-ports"
 SANDBOX_USER = "openbot-share"

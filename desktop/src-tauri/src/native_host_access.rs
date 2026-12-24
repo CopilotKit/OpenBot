@@ -52,6 +52,9 @@ pub(crate) const GUEST_AGENT_PORT: &str = "openbot-vnext.host-share";
 #[cfg(unix)]
 pub(crate) const CONTROL_SOCKET: &str = "host-share.sock";
 const PROTOCOL: u64 = 1;
+/// The oldest agent Desktop uses: 2 runs each operation as its own slot's user, so one Bot's
+/// script cannot reach another's share. An older guest is refused as one that needs updating.
+const LOWEST_AGENT_VERSION: u64 = 2;
 const BUS: &str = "guest-policy-bus.0";
 const SHARE_PORT_PREFIX: &str = "openbot-vnext.share.";
 /// The QEMU ids of share ports and their chardevs: `hs<n>`.
@@ -733,6 +736,10 @@ impl Control {
         match frame["type"].as_str() {
             Some("hello") => {
                 let valid = frame["protocol"].as_u64() == Some(PROTOCOL)
+                    && frame["version"]
+                        .as_str()
+                        .and_then(|version| version.parse::<u64>().ok())
+                        .is_some_and(|version| version >= LOWEST_AGENT_VERSION)
                     && frame["features"]
                         .as_array()
                         .is_some_and(|features| features.iter().any(|feature| feature == "run"));
@@ -748,7 +755,9 @@ impl Control {
                 }
                 state.hello = valid.then(|| frame["version"].as_str().unwrap_or("?").to_owned());
                 if !valid {
-                    log::warn!("[host access] the folder-share agent does not speak protocol 1");
+                    log::warn!(
+                        "[host access] the folder-share agent does not speak protocol 1, or is older than version {LOWEST_AGENT_VERSION}"
+                    );
                     state.greeting = false;
                 } else if state.greeting && state.synced_at.is_none() {
                     self.sync(&mut state);
@@ -956,6 +965,46 @@ mod tests {
         assert_ne!(heard, timed_out_sentence(&config));
     }
 
+    /// An agent older than version 2 runs every slot's operations as one user, so one Bot's script
+    /// could reach another's share. Its hello said the same as the fixed one's, so Desktop could not
+    /// tell them apart; it is refused now, as an agent that needs updating.
+    #[cfg(unix)]
+    #[test]
+    fn an_agent_older_than_one_user_per_slot_is_refused() {
+        for (version, greeting) in [
+            (json!("1"), Greeting::Refused),
+            (json!(null), Greeting::Refused),
+            (json!("x"), Greeting::Refused),
+            (json!("2"), Greeting::Ready),
+        ] {
+            let (desktop, agent) = std::os::unix::net::UnixStream::pair().unwrap();
+            let control = Control::start(desktop).unwrap();
+            let agent_hello = json!({"type": "hello", "protocol": 1, "version": version.clone(),
+                "features": ["run", "cancel"]});
+            // Left running: it ends with the test, as the Control's reader does.
+            thread::spawn(move || {
+                let mut writer = agent.try_clone().unwrap();
+                for line in BufReader::new(agent).lines() {
+                    let Ok(line) = line else { return };
+                    let frame: Value = serde_json::from_str(&line).unwrap();
+                    let answer = match frame["type"].as_str() {
+                        Some("hello") => agent_hello.clone(),
+                        _ => json!({"type": "error", "id": frame["id"], "code": "bad_request",
+                            "message": "unknown type"}),
+                    };
+                    if writer.write_all(format!("{answer}\n").as_bytes()).is_err() {
+                        return;
+                    }
+                }
+            });
+            assert_eq!(
+                control.wait_for_hello(Duration::from_secs(5)),
+                greeting,
+                "an agent of version {version}"
+            );
+        }
+    }
+
     /// An agent that starts after Desktop said hello several times (a booting guest holds the
     /// hellos) says its own hello, then answers each held one. Those late answers are not a
     /// restart: the operation that begins once the agent is ready gets its result. The agent
@@ -973,7 +1022,7 @@ mod tests {
             let mut say = |frame: Value| {
                 writer.write_all(format!("{frame}\n").as_bytes()).unwrap();
             };
-            let agent_hello = json!({"type": "hello", "protocol": 1, "version": "1",
+            let agent_hello = json!({"type": "hello", "protocol": 1, "version": "2",
                 "features": ["run", "cancel"]});
             say(agent_hello.clone());
             // As slow as a guest that just started reading its port.
