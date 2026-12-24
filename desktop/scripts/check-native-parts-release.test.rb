@@ -145,6 +145,16 @@ Dir.mktmpdir("check-native-parts-release-test-") do |work|
     floor_feed = publish_feed.call("floor-feed", sequence: 2, floor: 2)
     foreign_feed = publish_feed.call("foreign-feed", origin: FOREIGN)
     empty_feed = FileUtils.mkdir_p(File.join(work, "empty-feed")).first
+    # The feed with each descriptor's signature changed: its floor can no longer be trusted.
+    tampered_feed = File.join(work, "tampered-feed")
+    FileUtils.cp_r(feed, tampered_feed)
+    Dir.glob(File.join(tampered_feed, "native/*/#{TARGET}/stable/descriptor.json")).each do |path|
+        document = JSON.parse(File.read(path))
+        signature = Base64.strict_decode64(document.fetch("signature"))
+        document["signature"] = Base64.strict_encode64(signature.bytes.tap { |bytes| bytes[0] ^= 1 }.pack("C*"))
+        File.delete(path)
+        File.write(path, JSON.generate(document))
+    end
 
     serve = lambda do |root|
         port = TCPServer.open("127.0.0.1", 0) { |probe| probe.addr[1] }
@@ -154,7 +164,14 @@ Dir.mktmpdir("check-native-parts-release-test-") do |work|
         [port, server, Thread.new { server.start }]
     end
     served = { feed => ORIGIN, mismatch_feed => ORIGIN, floor_feed => ORIGIN, empty_feed => ORIGIN,
-               foreign_feed => FOREIGN }.map { |root, origin| [root, origin, *serve.call(root)] }
+               foreign_feed => FOREIGN, tampered_feed => ORIGIN }.map { |root, origin| [root, origin, *serve.call(root)] }
+    # A release origin that answers 503 to everything, and one that takes the connection and never
+    # answers: the floor cannot be read, so the gate must stop, never pass.
+    failing = serve.call(empty_feed)
+    failing[1].mount_proc("/") { |_, response| response.status = 503; response.body = "unavailable" }
+    hanging = TCPServer.new("127.0.0.1", 0)
+    held = []
+    hanging_thread = Thread.new { loop { held << hanging.accept } rescue nil }
     port = served.first[2]
     to = ->(root) do
         _, origin, at = served.find { |entry| entry.first == root }
@@ -250,6 +267,20 @@ Dir.mktmpdir("check-native-parts-release-test-") do |work|
             "The guest's floor was not checked:\n#{text}")
         text, ok = gate.call(keyed.call("minimum_runtime_sequence" => 2, "minimum_guest_sequence" => 2), *to.call(floor_feed))
         assert(ok, "A policy minimum at the published floor was refused:\n#{text}")
+        # The floor fails closed. When it cannot be read and trusted, the gate stops: a 5xx, a
+        # connection that never answers, a signature that does not verify. A 404 is never read as
+        # "nothing published yet, so no floor": it stops the gate too (above), for every part, so a
+        # missing descriptor cannot reset the floor. The gate has no first-publish exception.
+        at = ->(port) { ["--connect-to", "#{ORIGIN}=https://127.0.0.1:#{port}", "--ca-file", ca_file] }
+        text, ok = gate.call(keyed.call, *at.call(failing[0]))
+        refused.call([text, ok], /runtime: .* answered HTTP 503/, "A release origin answering 503")
+        assert(text.include?("guest: ") && text.include?("answered HTTP 503"), "The guest's 503 was not a failure:\n#{text}")
+        text, ok = gate.call(keyed.call, *at.call(hanging.addr[1]))
+        refused.call([text, ok], /runtime: .* could not be fetched \(Net::(Open|Read)Timeout/, "A release origin that never answers")
+        text, ok = gate.call(keyed.call, *to.call(tampered_feed))
+        refused.call([text, ok], /runtime: the descriptor at .* is refused/, "A descriptor whose signature does not verify")
+        assert(text.include?("guest: the descriptor at"), "The guest's bad signature was not a failure:\n#{text}")
+        assert(!text.include?("floor"), "A floor was read from a descriptor that does not verify:\n#{text}")
 
         # The test-only flags are refused under CI, so a workflow step can never use them.
         refused.call(gate.call(keyed.call, *local, env: { "CI" => "true" }), /refused when CI is set/, "--connect-to under CI")
@@ -290,6 +321,11 @@ Dir.mktmpdir("check-native-parts-release-test-") do |work|
     ensure
         served.each { |_, _, _, server| server.shutdown }
         served.each { |_, _, _, _, thread| thread.join }
+        failing[1].shutdown
+        failing[2].join
+        hanging.close
+        hanging_thread.join
+        held.each(&:close)
     end
 end
 
