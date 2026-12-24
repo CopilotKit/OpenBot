@@ -226,6 +226,49 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         openbot_desktop_lib::vault::remember(directory, "NATIVE_OPERATOR_LICENSE", license.trim())
             .unwrap();
         assert_eq!(status().unwrap()["status"], "valid");
+        // `OPENBOT_TEST_NATIVE_PICK`: the Bot engine a moved Bot runs on (its name, "CrewAI"),
+        // written as the move from Regular writes it (`scv1_move::carry_picked_harness`). With
+        // `OPENBOT_TEST_NATIVE_ENGINE_CACHE`, that engine's tar and record (S2's cache layout) are
+        // put in this HOME's cache first, so the Start does not pull 1 GB again.
+        let pick = std::env::var("OPENBOT_TEST_NATIVE_PICK").ok();
+        if let Some(name) = &pick {
+            let settings = std::collections::BTreeMap::from([
+                ("PICKED_HARNESS_NAME".to_string(), name.clone()),
+                ("PICKED_HARNESS_SOURCE".to_string(), "installed".to_string()),
+            ]);
+            openbot_desktop_lib::ai_connection::write_picked_harness_file(directory, &settings)
+                .unwrap();
+            if let Some(cache) = std::env::var_os("OPENBOT_TEST_NATIVE_ENGINE_CACHE") {
+                let into = openbot_desktop_lib::native_dirs::data_under_home(&home)
+                    .join("engine-images");
+                fs::create_dir_all(&into).unwrap();
+                for entry in fs::read_dir(cache).unwrap() {
+                    let from = entry.unwrap().path();
+                    let to = into.join(from.file_name().unwrap());
+                    if fs::hard_link(&from, &to).is_err() {
+                        fs::copy(&from, &to).unwrap();
+                    }
+                }
+            }
+        }
+        let engine_configs = || -> Vec<PathBuf> {
+            fn walk(at: &Path, found: &mut Vec<PathBuf>) {
+                let Ok(entries) = fs::read_dir(at) else { return };
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.is_dir() {
+                        if path.file_name().is_some_and(|name| name == "engine-config") {
+                            found.extend(fs::read_dir(&path).unwrap().flatten().map(|e| e.path()));
+                        } else {
+                            walk(&path, found);
+                        }
+                    }
+                }
+            }
+            let mut found = Vec::new();
+            walk(&home, &mut found);
+            found
+        };
         let start_openbot = |aimock: &str| {
             invoke(
                 "start_stack",
@@ -255,6 +298,22 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
             assert!(intelligence_status().is_err());
             let start = start_openbot(aimock);
             println!("ordinary native Desktop first Start after verified enrollment {start:?}");
+            // `OPENBOT_TEST_NATIVE_PICK_REFUSED`: the picked engine can't start. The person is told
+            // which and why, and nothing runs: no QEMU, no settings file, no Bot on another engine.
+            if std::env::var_os("OPENBOT_TEST_NATIVE_PICK_REFUSED").is_some() {
+                let refused = start.expect_err("a Start whose engine can't start must fail");
+                let name = pick.as_deref().expect("set OPENBOT_TEST_NATIVE_PICK");
+                assert_eq!(
+                    refused["said"],
+                    format!("The Bot engine you picked, {name}, could not start.")
+                );
+                println!("picked engine refused, as the person sees it: {refused}");
+                #[cfg(unix)]
+                assert!(live_fixture_children().is_empty(), "a refused Start left QEMU running");
+                assert_eq!(engine_configs(), Vec::<PathBuf>::new());
+                assert!(intelligence_status().is_err());
+                return;
+            }
             start.expect("first Start should launch the enrolled native installation");
             if profile.declares_resource("computer-vm/base.qcow2").unwrap() {
                 fixture_computer_monitor(profile);
@@ -298,6 +357,12 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
                 if std::env::var_os("OPENBOT_TEST_NATIVE_ARTIFACTS").is_some() {
                     prove_native_artifacts(&proven.0, &proven.1, &proven.2, directory);
                 }
+                if pick.is_some() {
+                    prove_native_picked_turn(&proven.0, &proven.1, &proven.2);
+                    // On macOS the settings file goes once QEMU holds it.
+                    #[cfg(target_os = "macos")]
+                    assert_eq!(engine_configs(), Vec::<PathBuf>::new());
+                }
                 front = Some(proven);
             }
             #[cfg(unix)]
@@ -331,6 +396,10 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         )
         .unwrap();
         assert_eq!(stopped["readiness"], "stopped");
+        if pick.is_some() {
+            assert_eq!(engine_configs(), Vec::<PathBuf>::new(), "a settings file outlived Stop");
+            println!("after Stop no engine settings file is left under the test HOME");
+        }
         if let Some((client, app_url, cookie)) = &front {
             let status = client
                 .get(app_url.join("/api/me").unwrap())
@@ -745,6 +814,47 @@ fn prove_native_front(
     assert_eq!(replay.status(), 403);
     println!("owned frontend accepted a one-time code, served app HTML and /api/me 200; raw install cookie absent, replay refused 403");
     (client, origin, cookie)
+}
+
+/// A moved Bot on its picked engine answers: a turn to the picked harness's Bot goes from the
+/// server to the engine in the Computer's guest, which reaches the model through the relay and the
+/// server's gateway (aimock here), and streams an answer back with no run error.
+fn prove_native_picked_turn(client: &reqwest::blocking::Client, origin: &tauri::Url, cookie: &str) {
+    let response = client
+        .post(origin.join("/api/copilotkit/agent/picked-harness/run").unwrap())
+        .timeout(patient(300))
+        .header(reqwest::header::COOKIE, cookie)
+        .header(reqwest::header::ORIGIN, origin.origin().ascii_serialization())
+        .header("OpenBot-Organization", "default")
+        .json(&serde_json::json!({
+            "threadId": uuid::Uuid::new_v4().to_string(),
+            "runId": uuid::Uuid::new_v4().to_string(),
+            "state": {}, "tools": [], "context": [], "forwardedProps": {},
+            "messages": [{"id": uuid::Uuid::new_v4().to_string(), "role": "user", "content":
+                "In two short plain sentences with no formatting, how often should I water basil growing in a pot on a sunny balcony?"}]
+        }))
+        .send()
+        .unwrap();
+    let status = response.status();
+    let text = response.text().unwrap();
+    assert_eq!(status, 200, "the picked engine's Bot refused the turn: {text}");
+    let events: Vec<serde_json::Value> = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .filter(|body| body.starts_with('{'))
+        .filter_map(|body| serde_json::from_str(body).ok())
+        .collect();
+    if let Some(error) = events.iter().find(|event| event["type"] == "RUN_ERROR") {
+        panic!("the picked engine's turn failed: {}", error["message"]);
+    }
+    let answer: String = events
+        .iter()
+        .filter(|event| event["type"] == "TEXT_MESSAGE_CONTENT")
+        .filter_map(|event| event["delta"].as_str())
+        .collect();
+    assert!(!answer.is_empty(), "the picked engine streamed no answer: {text}");
+    assert!(events.iter().any(|event| event["type"] == "RUN_FINISHED"));
+    println!("the moved Bot answered on its picked engine: {answer:?}");
 }
 
 fn prove_native_front_turn(client: &reqwest::blocking::Client, origin: &tauri::Url, cookie: &str) {

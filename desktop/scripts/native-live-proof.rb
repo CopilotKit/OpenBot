@@ -48,7 +48,17 @@ OptionParser.new do |parser|
     parser.on("--license FILE") { |value| options[:license] = File.realpath(value) }
     parser.on("--work DIR") { |value| options[:work] = value }
     parser.on("--export-tools DIR") { |value| options[:export_tools] = File.realpath(value) }
+    # The picked engine: a moved Bot's engine by name ("CrewAI"), the image list the build is
+    # pinned to (it names that engine's image by digest), an optional cache already holding its
+    # tar, and whether this run proves the engine can't start (the person sees why).
+    parser.on("--engine-pick NAME") { |value| options[:pick] = value }
+    parser.on("--pinned-deployment FILE") { |value| options[:pinned] = File.realpath(value) }
+    parser.on("--engine-cache DIR") { |value| options[:engine_cache] = File.realpath(value) }
+    parser.on("--pick-refused") { options[:pick_refused] = true }
+    # A cap on cargo's parallel jobs, for a Mac shared with other work.
+    parser.on("--jobs N") { |value| options[:jobs] = value }
 end.parse!
+abort "--engine-pick needs --pinned-deployment" if options[:pick] && !options[:pinned]
 abort "usage: --input DIR --manifest-sha256 PIN --license FILE --work DIR [--export-tools DIR]" unless
     options.values_at(:input, :pin, :license, :work).all?
 abort "--manifest-sha256 must be 64 lowercase hex" unless /\A[0-9a-f]{64}\z/.match?(options[:pin])
@@ -158,6 +168,8 @@ say("feed at #{origin}")
 build_env = { "OPENBOT_NATIVE_PARTS_POLICY" => policy_file,
     "OPENBOT_NATIVE_PARTS_POLICY_SHA256" => Digest::SHA256.file(policy_file).hexdigest,
     "OPENBOT_NATIVE_PROOF_BUILD" => "1" }
+build_env["OPENBOT_PINNED_DEPLOYMENT"] = options[:pinned] if options[:pinned]
+build_env["CARGO_BUILD_JOBS"] = options[:jobs] if options[:jobs]
 built = run!(build_env, "cargo", "test", "--locked", "--bin", "openbot-desktop", "--no-run", "--message-format=json",
     chdir: TAURI)
 binary = built.lines.filter_map { |line| JSON.parse(line) rescue nil }
@@ -190,6 +202,9 @@ begin
         "OPENBOT_TEST_NATIVE_GUEST_BYTES" => guest_receipt.fetch("byte_length").to_s,
         "OPENBOT_TEST_NATIVE_PATIENCE_SECS" => "300",
     }
+    test_env["OPENBOT_TEST_NATIVE_PICK"] = options[:pick] if options[:pick]
+    test_env["OPENBOT_TEST_NATIVE_ENGINE_CACHE"] = options[:engine_cache] if options[:engine_cache]
+    test_env["OPENBOT_TEST_NATIVE_PICK_REFUSED"] = "1" if options[:pick_refused]
     say("live test: #{CASE}")
     test = Process.spawn(test_env, binary, CASE, "--exact", "--ignored", "--nocapture", "--test-threads=1",
         chdir: WORK, unsetenv_others: true, pgroup: true)
