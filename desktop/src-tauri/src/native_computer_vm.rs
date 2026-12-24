@@ -1,5 +1,8 @@
 //! Managed Computer in an owned Linux guest: Apple Silicon under HVF, Windows x64 under WHPX.
 
+mod app_relays;
+pub(crate) mod size;
+
 #[cfg(windows)]
 pub(super) use self::windows_host::random_hex;
 #[cfg(windows)]
@@ -82,8 +85,7 @@ mod host {
     pub(super) const VARIABLES: &str = "computer-vm/share/edk2-arm-vars.fd";
     pub(super) const RESOURCE_DIRECTORIES: &[&str] =
         &["computer-vm/bin", "computer-vm/lib", "computer-vm/share"];
-    pub(super) const MACHINE: [&str; 6] =
-        ["-machine", "virt,accel=hvf", "-cpu", "host", "-smp", "4"];
+    pub(super) const MACHINE: [&str; 4] = ["-machine", "virt,accel=hvf", "-cpu", "host"];
 }
 
 #[cfg(windows)]
@@ -95,14 +97,7 @@ mod host {
     // Windows QEMU keeps its DLLs beside the executables.
     pub(super) const RESOURCE_DIRECTORIES: &[&str] = &["computer-vm/bin", "computer-vm/share"];
     // SSE4.2 is the stock Computer's floor; Nehalem is the oldest model WHPX exposes with it.
-    pub(super) const MACHINE: [&str; 6] = [
-        "-machine",
-        "q35,accel=whpx",
-        "-cpu",
-        "Nehalem-v1",
-        "-smp",
-        "2",
-    ];
+    pub(super) const MACHINE: [&str; 4] = ["-machine", "q35,accel=whpx", "-cpu", "Nehalem-v1"];
 }
 
 /// Where the Computer's system image comes from: bundled in the app, or downloaded into the
@@ -135,6 +130,19 @@ impl ManagedComputer {
         Self::launch_on(None, profile, root, token, recorder)
     }
 
+    /// As `launch`, with the Bot's browser able to open the app at its own address: each of
+    /// `app_ports` is relayed from the guest's loopback to the same port on this computer
+    /// (`app_relays`), as Regular relays the app's and server's ports (`env::loopback_relays`).
+    pub(super) fn launch_relaying(
+        profile: &Runtime,
+        root: &Path,
+        token: &str,
+        recorder: Option<&RecorderEndpoint>,
+        app_ports: &[u16],
+    ) -> Result<Self, Problem> {
+        Self::launch_with(None, profile, root, token, recorder, app_ports)
+    }
+
     /// As `launch`, with the parts store of `native` (tests) in place of this build's.
     pub(super) fn launch_on(
         native: Option<&NativeHost>,
@@ -142,6 +150,17 @@ impl ManagedComputer {
         root: &Path,
         token: &str,
         recorder: Option<&RecorderEndpoint>,
+    ) -> Result<Self, Problem> {
+        Self::launch_with(native, profile, root, token, recorder, &[])
+    }
+
+    fn launch_with(
+        native: Option<&NativeHost>,
+        profile: &Runtime,
+        root: &Path,
+        token: &str,
+        recorder: Option<&RecorderEndpoint>,
+        app_ports: &[u16],
     ) -> Result<Self, Problem> {
         // The setup window's step: the image downloaded, checked and installed (`Part::Guest`).
         native_part_progress::step(Step::ComputerParts);
@@ -276,6 +295,12 @@ impl ManagedComputer {
             .map(|endpoint| GuestRecorderRelay::start(endpoint, &scratch.0.join("recorder-sock")))
             .transpose()
             .map_err(problem)?;
+        let relays_marker = app_relays::marker(&initialized);
+        let relays = app_relays::ports(
+            app_ports,
+            governed,
+            boot_seed || private_file_exists(&relays_marker)?,
+        );
         if boot_seed {
             let instance = credential(root, "NATIVE_OPENBOT_COMPUTER_INSTANCE", random_hex)?;
             if instance.len() != 64 || !instance.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -293,10 +318,16 @@ impl ManagedComputer {
             network.push_str(forward);
         }
         let mut args: Vec<OsString> = host::MACHINE.into_iter().map(OsString::from).collect();
+        // Sized from this computer, as Regular sizes its Podman machine, or as the person resized it.
+        let size = size::chosen(root);
+        args.extend([
+            "-smp".into(),
+            size.cpus.to_string().into(),
+            "-m".into(),
+            size.memory_mib.to_string().into(),
+        ]);
         args.extend(
             [
-                "-m",
-                "4096",
                 "-display",
                 "none",
                 "-monitor",
@@ -429,6 +460,12 @@ impl ManagedComputer {
             )
             .into(),
         ]);
+        // The app ports for the guest's relay unit, on the same bus (`app_relays`).
+        let mut port_list = app_relays::PortList::listen(&scratch.0, &relays)
+            .map_err(|error| problem(format!("Prepare the app relays: {error}")))?;
+        if let Some(port_list) = &port_list {
+            args.extend(port_list.arguments());
+        }
         if boot_seed {
             args.extend([
                 "-device".into(),
@@ -469,17 +506,20 @@ impl ManagedComputer {
             timeout: boot_limit(boot_seed),
             log: Some(&log),
         };
-        let recorder_ports: &[u16] = if guest_recorder.is_some() {
-            &[GUEST_PORT]
-        } else {
-            &[]
-        };
+        // The loopback port the stock Computer must hold: the Recorder's. The app relays are not
+        // required: a guest that never reads its list starts without them.
+        let recorder_ports: Vec<u16> = guest_recorder.iter().map(|_| GUEST_PORT).collect();
         let (child, egress) = if let Some((mut carrier, readiness)) = pending_egress {
             let (child, verified) =
                 OwnedChild::launch_with_vm_registration(spec, |pid, deadline| {
                     carrier.expect_owned_qemu(pid)?;
                     carrier.wait_for_link(deadline)?;
-                    readiness.verify(pid, deadline, recorder_ports)
+                    if let Some(port_list) = port_list.take() {
+                        if let Err(error) = port_list.deliver(pid, deadline) {
+                            log::warn!("[guest] the Bot's browser has no app relay: {error}");
+                        }
+                    }
+                    readiness.verify(pid, deadline, &recorder_ports)
                 })
                 .map_err(|error| problem(format!("Verify governed QEMU guest: {error}")))?;
             (child, Some((carrier, verified)))
@@ -555,6 +595,12 @@ impl ManagedComputer {
             fs::remove_file(managed.scratch.0.join("seed.iso")).map_err(problem)?;
             if recorder.is_some() && !private_file_exists(&recorder_configuration)? {
                 private_record(&recorder_configuration)?
+                    .sync_all()
+                    .map_err(problem)?;
+            }
+            // This root's seed holds the relay unit (`app_relays::seed`), so later Starts relay too.
+            if governed {
+                private_record(&relays_marker)?
                     .sync_all()
                     .map_err(problem)?;
             }
@@ -1184,6 +1230,21 @@ impl Scratch {
         recorder: bool,
         governed: bool,
     ) -> Result<(), Problem> {
+        let user = Self::user_data(token, recorder, governed)?;
+        let mut metadata = serde_json::to_vec(&json!({
+            "instance-id": instance, "local-hostname": "openbot-computer"
+        }))
+        .map_err(problem)?;
+        metadata.push(b'\n');
+        self.write_seed(&user, &metadata)
+    }
+
+    /// The seed's cloud-config: the Computer's environment, its unit drop-ins, and its first start.
+    fn user_data(
+        token: &str,
+        recorder: bool,
+        governed: bool,
+    ) -> Result<Zeroizing<Vec<u8>>, Problem> {
         let mut environment = Zeroizing::new(format!(
             "PORT=4100\nCOMPUTER_BROWSER_MODE=headed\nOPENBOT_EDITION=personal\nCOMPUTER_PERSON_ID=personal\nCOMPUTER_SEPARATE_WORKSPACES=on\nCOMPUTER_TOKEN={token}\n"
         ));
@@ -1196,8 +1257,10 @@ impl Scratch {
         let governed_recorder = recorder && governed;
         let environment_path = "/etc/openbot-computer/managed.env";
         let pending_environment_path = "/etc/openbot-computer/managed.env.pending";
+        // A governed guest always gets the app relays' unit, so its Computer starts after it.
+        let pending = governed;
         let mut write_files = vec![json!({
-            "path": if governed_recorder { pending_environment_path } else { environment_path },
+            "path": if pending { pending_environment_path } else { environment_path },
             "owner": "root:root",
             "permissions": "0600",
             "content": &*environment
@@ -1218,6 +1281,13 @@ impl Scratch {
                     "[Service]\nExecStartPre=+/usr/sbin/bpftool map update pinned /sys/fs/bpf/openbot-vnext/${{INVOCATION_ID}}/maps/openbot_rec key hex {key} value hex 01 00 00 00\n"
                 )
             }));
+        }
+        if governed {
+            write_files.extend(app_relays::seed(
+                recorder.then(GuestRecorderRelay::seed_relay).as_deref(),
+            ));
+        }
+        if pending {
             start.push(vec!["systemctl", "daemon-reload"]);
             // The enabled stock unit can start as soon as its environment path exists.
             start.push(vec![
@@ -1242,12 +1312,7 @@ impl Scratch {
         )
         .map_err(problem)?;
         user.push(b'\n');
-        let mut metadata = serde_json::to_vec(&json!({
-            "instance-id": instance, "local-hostname": "openbot-computer"
-        }))
-        .map_err(problem)?;
-        metadata.push(b'\n');
-        self.write_seed(&user, &metadata)
+        Ok(user)
     }
 
     /// NoCloud media: an ISO 9660 volume labelled `cidata` holding the two documents.
@@ -1609,6 +1674,148 @@ fn egress_nic_never_takes_the_primary_nic_name() {
     // Every auto-placed device comes before slot 0x10: primary disk, primary NIC, data disk,
     // guest-policy serial bus and the seed bus take slots 1 to 5.
     assert!(slot > 5);
+}
+
+/// The guest's CPUs and memory come from this computer at each launch (`size::chosen`), never from
+/// a fixed machine line, so a resize takes effect at the next start.
+#[test]
+fn the_machine_line_fixes_no_guest_size() {
+    assert!(!host::MACHINE.contains(&"-smp") && !host::MACHINE.contains(&"-m"));
+}
+
+/// A governed guest's seed always carries the app relays' unit, Recorder or not, and holds the
+/// stock Computer back until the unit is in place, as it does for the Recorder's.
+#[test]
+fn a_governed_seed_relays_the_app_without_the_recorder() {
+    let user = Scratch::user_data(&"a".repeat(64), false, true).unwrap();
+    let text = std::str::from_utf8(&user).unwrap();
+    let config: Value =
+        serde_json::from_str(text.strip_prefix("#cloud-config\n").unwrap()).unwrap();
+    let paths: Vec<&str> = config["write_files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|file| file["path"].as_str().unwrap())
+        .collect();
+    assert!(
+        paths.contains(&"/etc/openbot-computer/managed.env.pending"),
+        "{paths:?}"
+    );
+    assert!(
+        paths.contains(
+            &"/etc/systemd/system/openbot-managed-computer.service.d/31-vnext-app-relays.conf"
+        ),
+        "{paths:?}"
+    );
+    assert!(
+        paths.contains(&"/etc/openbot-computer/app-relays.sh"),
+        "{paths:?}"
+    );
+    let commands: Vec<String> = config["runcmd"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|command| {
+            command
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|part| part.as_str().unwrap())
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect();
+    assert_eq!(
+        commands,
+        [
+            "systemctl daemon-reload",
+            "/usr/bin/mv -- /etc/openbot-computer/managed.env.pending /etc/openbot-computer/managed.env",
+            "systemctl start openbot-managed-computer.service",
+        ]
+    );
+    // An ungoverned guest has no carrier to relay through, so its seed is as before.
+    let plain = Scratch::user_data(&"a".repeat(64), false, false).unwrap();
+    assert!(!std::str::from_utf8(&plain).unwrap().contains("app-relays"));
+}
+
+/// What a Bot's shell has in Regular's computer container, in a real governed guest: `ping` (with
+/// CAP_NET_RAW, after `sudo openbot-apt install iputils-ping`), UDP DNS at the gateway and to the
+/// internet, and the app's own loopback port relayed to this computer.
+///
+/// Needs an Apple Silicon Mac with HVF and network, and a native bundle (OPENBOT_TEST_NATIVE_BUNDLE)
+/// whose guest image is built from this branch's recipe (guest-image/build-image.rb, on Linux) and
+/// whose qemu-egress is built from this branch.
+#[cfg(all(test, unix))]
+#[test]
+#[ignore = "requires a built native OpenBot bundle with this branch's guest and carrier"]
+fn bot_shell_has_ping_udp_and_the_app_relay() {
+    let bundle = std::env::var_os("OPENBOT_TEST_NATIVE_BUNDLE").expect("set the real bundle path");
+    let resources = PathBuf::from(bundle).join("Contents/Resources/native-vnext");
+    let manifest = fs::read(resources.join("manifest.json")).unwrap();
+    let profile = Runtime::verify(
+        &resources,
+        &format!("{:x}", Sha256::digest(manifest)),
+        "embedded-postgres",
+    )
+    .unwrap();
+    let app = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let app_port = app.local_addr().unwrap().port();
+    thread::spawn(move || {
+        for mut connection in app.incoming().flatten() {
+            let _ = connection.read(&mut [0; 1024]);
+            let _ = connection.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\napp-relay!",
+            );
+        }
+    });
+    let installation = Scratch::new().unwrap();
+    let token = random_hex();
+    let mut computer =
+        ManagedComputer::launch_relaying(&profile, &installation.0, &token, None, &[app_port])
+            .unwrap();
+    let client = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(180))
+        .build()
+        .unwrap();
+    let exec = |command: String| -> Value {
+        client
+            .post(format!("{}/exec", computer.origin()))
+            .bearer_auth(&token)
+            .header("x-openbot-bot-id", "vm-parity-fixture")
+            .json(&json!({ "command": command }))
+            .send()
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .unwrap()
+    };
+    let ran = exec("sudo openbot-apt install -y iputils-ping && ping -c 1 -W 3 1.1.1.1".into());
+    println!("ping: {ran}");
+    assert_eq!(ran["exitCode"], 0, "ping from a Bot's shell: {ran}");
+    let dns = r#"const dgram = require("node:dgram");
+const query = Buffer.from("000101000001000000000000076578616d706c6503636f6d0000010001", "hex");
+const ask = (host) => new Promise((done, fail) => {
+  const socket = dgram.createSocket("udp4");
+  const timer = setTimeout(() => { socket.close(); fail(new Error(host + " gave no answer")); }, 4000);
+  socket.on("message", (answer) => { clearTimeout(timer); socket.close(); done(answer.length); });
+  socket.send(query, 53, host);
+});
+console.log(await ask("192.0.2.1"), await ask("1.1.1.1"));"#;
+    let ran = exec(format!("bun -e '{dns}'"));
+    println!("udp: {ran}");
+    assert_eq!(ran["exitCode"], 0, "UDP DNS from a Bot's shell: {ran}");
+    let ran = exec(format!(
+        "bun -e 'console.log(await (await fetch(\"http://127.0.0.1:{app_port}/\")).text())'"
+    ));
+    println!("relay: {ran}");
+    assert_eq!(
+        ran["stdout"].as_str().map(str::trim),
+        Some("app-relay!"),
+        "{ran}"
+    );
+    computer.stop().unwrap();
 }
 
 #[cfg(all(test, unix))]
