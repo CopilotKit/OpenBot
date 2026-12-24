@@ -297,6 +297,10 @@ export function withNativeUpdater(overlay: Json, hostTarget: string): Json {
     );
   }
   updater.endpoints = native;
+  // latest.json is not signed. The native app takes an update only when its signature names the
+  // version the feed announces (sign-update-archive.sh signs it so), so an older signed app is never
+  // offered as a newer one. Native has no installed base whose older signatures this would refuse.
+  updater.requireSignedVersion = true;
   return copy;
 }
 

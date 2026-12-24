@@ -673,6 +673,19 @@ jobs:
             ruby desktop/scripts/check-no-homebrew.rb "$app"
             "$app/Contents/MacOS/openbot-desktop" --self-contained-native-preflight
           fi
+      # A native app is built with requireSignedVersion: its updater archive is signed again, with
+      # the version under the signature, which `tauri build` does not put there.
+      - name: Install minisign
+        if: steps.native.outputs.policy != '' && steps.build.outputs.updater == 'true'
+        run: bash scripts/retry.sh brew install minisign
+      - name: Sign the native updater archive with its version
+        if: steps.native.outputs.policy != '' && steps.build.outputs.updater == 'true'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          desktop/scripts/sign-update-archive.sh "$BUNDLE/macos/OpenBot.app.tar.gz" \
+            "$(jq -r '.version' desktop/build-version.json)" desktop/src-tauri/tauri.macos-signing.conf.json
       # Named by architecture because both builds produce `OpenBot.app.tar.gz`, and latest.json
       # points at one URL per platform. A pinned build made no updater archive.
       - name: Collect the artifacts

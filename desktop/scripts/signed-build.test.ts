@@ -284,6 +284,7 @@ test("the native Mac build compiles in its parts policy, carries no native-vnext
     endpoints: [
       "https://downloads.copilotkit.ai/native/desktop/aarch64-apple-darwin/latest/latest.json",
     ],
+    requireSignedVersion: true,
   });
   expect(overlay.bundle).toEqual(stock.bundle);
   // The updater key and the checked policy reach the build, which compiles the policy in.
@@ -372,6 +373,9 @@ for (const [platform, arch, policy, feedTarget] of [
     expect(overlay.plugins.updater.endpoints).toEqual([
       `https://downloads.copilotkit.ai/native/desktop/${feedTarget}/latest/latest.json`,
     ]);
+    // latest.json is not signed: the native app takes an update only when its signature names the
+    // version the feed announces, so an older signed app is never offered as a newer one.
+    expect(overlay.plugins.updater.requireSignedVersion).toBe(true);
     const env = buildEnv(
       { PATH: "/bin", TAURI_SIGNING_PRIVATE_KEY: "fixture" },
       result,
@@ -512,6 +516,7 @@ test("the native Windows build names its target and identifier, carries no nativ
     endpoints: [
       "https://downloads.copilotkit.ai/native/desktop/x86_64-pc-windows-msvc/latest/latest.json",
     ],
+    requireSignedVersion: true,
   });
   expect(
     buildEnv({ PATH: "/bin", TAURI_SIGNING_PRIVATE_KEY: "fixture" }, result),
@@ -1075,7 +1080,9 @@ test("a native Windows release run leaves the artifact the native Desktop feed p
     );
   }
 
-  // `tauri signer sign` writes `<installer>.sig`: base64 of a minisign signature (prehashed Ed25519).
+  // A native installer is signed by sign-update-archive.sh with minisign itself, the version in the
+  // trusted comment (requireSignedVersion), and its .sig is base64 of the minisign signature
+  // (prehashed Ed25519). Here minisign writes this one, signed with a throwaway key.
   const { privateKey } = generateKeyPairSync("ed25519");
   const keyId = Buffer.from("0123456789abcdef", "hex");
   const signature = signBytes(
@@ -1083,30 +1090,32 @@ test("a native Windows release run leaves the artifact the native Desktop feed p
     createHash("blake2b512").update(installerBytes).digest(),
     privateKey,
   );
-  const trusted = `timestamp:1\tfile:${installer}`;
+  const trusted = `timestamp:1\tfile:${installer}\tversion:${version}`;
   const global = signBytes(
     null,
     Buffer.concat([signature, Buffer.from(trusted)]),
     privateKey,
   );
-  const sig = Buffer.from(
-    `untrusted comment: signature from tauri secret key\n${Buffer.concat([Buffer.from("ED"), keyId, signature]).toString("base64")}\ntrusted comment: ${trusted}\n${global.toString("base64")}\n`,
-  ).toString("base64");
+  const minisig = `untrusted comment: signature from tauri secret key\n${Buffer.concat([Buffer.from("ED"), keyId, signature]).toString("base64")}\ntrusted comment: ${trusted}\n${global.toString("base64")}\n`;
+  const sig = Buffer.from(minisig).toString("base64");
   const stubs = join(dir, "stubs");
   mkdirSync(stubs);
-  writeFileSync(join(dir, "fixture.sig"), sig);
+  writeFileSync(join(dir, "fixture.minisig"), minisig);
+  // minisign -S writes the fixture to its -x path (reading the password from standard input); -V
+  // stands in for the check against the app's public key.
   writeFileSync(
-    join(stubs, "tauri"),
-    `#!/bin/sh\ncp "${join(dir, "fixture.sig")}" "$3.sig"\n`,
+    join(stubs, "minisign"),
+    `#!/bin/bash\nout=""\nsign=false\nwhile [ $# -gt 0 ]; do case "$1" in -S) sign=true ;; -x) out="$2"; shift ;; esac; shift; done\nif $sign; then cat > /dev/null; cp "${join(dir, "fixture.minisig")}" "$out"; fi\nexit 0\n`,
     { mode: 0o755 },
   );
-  writeFileSync(join(stubs, "minisign"), "#!/bin/sh\nexit 0\n", {
-    mode: 0o755,
-  });
+  const step = signing.jobs["sign-update"]?.steps?.find(
+    (entry) => entry.name === "Sign and verify against the app's public key",
+  );
+  expect(step?.env?.NATIVE).toBe(expression("inputs.native == true"));
   const env = {
     PATH: `${stubs}:${process.env.PATH ?? ""}`,
-    TAURI: join(stubs, "tauri"),
-    TAURI_SIGNING_PRIVATE_KEY: "fixture",
+    TAURI_SIGNING_PRIVATE_KEY: Buffer.from("fixture key").toString("base64"),
+    NATIVE: "true",
     RUNNER_TEMP: dir,
   };
   const signed = bash(

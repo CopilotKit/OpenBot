@@ -94,10 +94,17 @@ Dir.mktmpdir("publish-native-desktop-update-test-") do |directory|
     assert(feed.dig("platforms", "darwin-aarch64", "signature") == right, "The feed does not carry the .sig as is")
     assert(feed.fetch("version") == "0.4.1", "The feed names #{feed.fetch('version')}")
 
-    # A signature with no signed version (timestamp and file only) is published: nothing to compare.
+    # A signature with no signed version (timestamp and file only, as `tauri signer sign` writes it)
+    # is refused. latest.json is not signed: with no version under the signature, whoever serves the
+    # feed could announce any version over an older signed archive, and the native Desktop, built
+    # with requireSignedVersion, refuses it at install.
     plain = minisign_sig(key, key_id, data, stamp)
-    expect_success(run_publish(File.join(directory, "plain"), write_archive(File.join(directory, "plain"), plain), "0.4.1"),
-        "A signature without a signed version")
+    expect_refusal(run_publish(File.join(directory, "plain"), write_archive(File.join(directory, "plain"), plain), "0.4.1"),
+        /carries no signed version/, "A signature without a signed version")
+    # Two version fields: which one a reader takes is not ours to guess.
+    twice = minisign_sig(key, key_id, data, "#{stamp}\tversion:0.4.1\tversion:0.4.1")
+    expect_refusal(run_publish(File.join(directory, "twice"), write_archive(File.join(directory, "twice"), twice), "0.4.1"),
+        /more than one signed version/, "A signature with two signed versions")
 end
 
 puts "publish-native-desktop-update tests passed"

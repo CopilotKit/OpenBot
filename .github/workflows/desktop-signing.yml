@@ -543,6 +543,8 @@ jobs:
         name: Sign and verify against the app's public key
         env:
           ARTIFACTS: artifacts
+          # A native installer is signed with its version under the signature (requireSignedVersion).
+          NATIVE: ${{ inputs.native == true }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: desktop/scripts/sign-windows-update.sh

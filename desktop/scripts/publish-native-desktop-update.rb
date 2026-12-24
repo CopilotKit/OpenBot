@@ -93,12 +93,16 @@ rescue ArgumentError
 end
 trusted_comment = minisign_trusted_comment(signature)
 abort "#{name}.sig is not a Tauri updater signature (base64 of a minisign signature)" unless trusted_comment
-# Tauri's signer writes tab-separated key:value fields (timestamp, file, and version when it knows it).
-# Desktop refuses an update whose signed version is not the one the feed announces; the file name is
-# not checked, because the signing run renames the archive after Tauri signs it.
+# The trusted comment is tab-separated key:value fields (timestamp, file, version). The native Desktop
+# is built with requireSignedVersion: it refuses an update whose signature names no version, or
+# another one than the feed announces. latest.json itself is not signed, so the version under the
+# signature is what stops an older signed archive being offered as a newer release. The file name is
+# not checked, because the signing run renames the archive after it is signed.
 signed_version = trusted_comment.split("\t").filter_map { |field| field.delete_prefix("version:") if field.start_with?("version:") }
-unless signed_version.all? { |value| value == version }
-    abort "#{name}.sig was signed for version #{signed_version.join(', ')}, not --version #{version}"
+abort "#{name}.sig carries no signed version: sign it with sign-update-archive.sh" if signed_version.empty?
+abort "#{name}.sig carries more than one signed version" if signed_version.size > 1
+unless signed_version.first == version
+    abort "#{name}.sig was signed for version #{signed_version.first}, not --version #{version}"
 end
 
 if options[:published_feed]
