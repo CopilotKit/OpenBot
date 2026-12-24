@@ -166,6 +166,9 @@ jobs:
           end
       # The export's tools, from pinned, hashed downloads: Playwright's Chromium headless shell and
       # playwright-core, and a relocatable CPython with the Office packages.
+      # The app's packages, for the proof's web build: installed before the license is written.
+      - uses: $/.github/actions/setup-bun
+      - run: bun install --frozen-lockfile
       - name: Write the test operator license
         env:
           LICENSE: ${{ secrets.OPENBOT_NATIVE_TEST_LICENSE }}
@@ -178,8 +181,6 @@ jobs:
       # The proof stages the export's tools itself (stage-native-export-tools.rb), as the runtime
       # publish does, and passes them to build-native-runtime.rb. It builds the web app from this
       # commit (bun run --cwd app build), never taking the input's.
-      - uses: $/.github/actions/setup-bun
-      - run: bun install --frozen-lockfile
       - name: Native live lifecycle and artifacts proof
         env:
           INPUT: ${{ steps.native_input.outputs.input }}
