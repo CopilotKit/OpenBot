@@ -425,7 +425,7 @@ func startCarrier(t *testing.T) *guestLink {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = serve(ctx, carrierSide, admitted, literalDial, nil, func() error { return nil })
+		_ = serve(ctx, carrierSide, admitted, upstreams{dial: literalDial}, func() error { return nil })
 	}()
 	t.Cleanup(func() { cancel(); _ = guestSide.Close(); <-done })
 	guest := &guestLink{link: guestSide, replies: make(chan header.TCPFlags, 16), source: 40000}

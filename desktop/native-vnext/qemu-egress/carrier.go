@@ -47,6 +47,11 @@ func main() {
 	}
 }
 
+// The system's own UDP and echo, behind the same address floor as TCP.
+func systemUpstreams(dial dialDestination, resolve dnsResolver) upstreams {
+	return upstreams{dial: dial, resolve: resolve, dialUDP: literalDialUDP, ping: systemPing}
+}
+
 func launch(ctx context.Context, control io.Reader, out io.Writer, dial dialDestination, resolve dnsResolver) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -92,7 +97,7 @@ func launch(ctx context.Context, control io.Reader, out io.Writer, dial dialDest
 		close(linkedReady)
 		return nil
 	}
-	return controlResult(ctx, controlStatus, serve(ctx, connection, admitted, dial, resolve, linked))
+	return controlResult(ctx, controlStatus, serve(ctx, connection, admitted, systemUpstreams(dial, resolve), linked))
 }
 
 func readControl(ctx context.Context, control io.Reader, expected chan<- int, linkedReady <-chan struct{}, admitted chan<- struct{}, out io.Writer) error {

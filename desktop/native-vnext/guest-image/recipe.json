@@ -1,0 +1,53 @@
+{
+  "recipe": 1,
+  "distribution": {
+    "id": "ubuntu",
+    "version": "24.04",
+    "codename": "noble",
+    "snapshot": "20261223T000000Z",
+    "mirror": "https://snapshot.ubuntu.com/ubuntu",
+    "suites": ["noble", "noble-updates", "noble-security"],
+    "components": ["main", "universe"],
+    "keyring": "keys/ubuntu-archive-2018.gpg",
+    "keyringSha256": "5ebbeeb474034b1fa7e50abbe6f136e177fc826219e01f314b3623f7b3097e96",
+    "keyFingerprint": "F6ECB3762474EDA9D21B7022871920D1991BC93C"
+  },
+  "kernel": "6.8.0-163-generic",
+  "packages": [
+    "systemd", "systemd-sysv", "systemd-resolved", "udev", "dbus", "kmod", "util-linux", "mount",
+    "e2fsprogs", "iproute2", "nftables", "netplan.io", "cloud-init", "curl", "ca-certificates", "python3",
+    "initramfs-tools", "linux-image-6.8.0-163-generic", "linux-modules-6.8.0-163-generic",
+    "linux-tools-common", "linux-tools-6.8.0-163-generic", "systemd-boot-efi"
+  ],
+  "architectures": {
+    "arm64": { "console": "ttyAMA0", "efiBoot": "BOOTAA64.EFI", "systemdBoot": "systemd-bootaa64.efi" },
+    "amd64": { "console": "ttyS0", "efiBoot": "BOOTX64.EFI", "systemdBoot": "systemd-bootx64.efi" }
+  },
+  "stockComputer": {
+    "image": "ghcr.io/copilotkit/openbot",
+    "release": "v1.2.25",
+    "commit": "e0fd8e72519c9cd28cda3f15e1651a509e409dc2",
+    "indexDigest": "sha256:ce615d77c45076a32619c936861fa40cee2ad01d3f55d4c3ec5359cec39b978e",
+    "cosignKey": "docs/cosign.pub",
+    "platforms": {
+      "arm64": {
+        "digest": "sha256:3dfd87841121fd866362f7861f89e7ca0b8b850f5ff90cc71e06e4cc826173a3",
+        "computerSha256": "0193eb0b2157038373d36314b7f40bc5ee1dd4c7a74dcc351a06d1d3310b3e76"
+      },
+      "amd64": {
+        "digest": "sha256:7b8c0a224d416a25b04b3848284d41bd033aff355d91e2522187bf6201959653",
+        "computerSha256": "5ea422bba1f9ee932ec3ab700977462e2711c230961d2427c6263cd2791e3d37"
+      }
+    }
+  },
+  "disk": {
+    "bytes": 19327352832,
+    "espMiB": 256,
+    "diskGuid": "8F3E2B4C-0B6E-4D1A-9C55-0E7B0A1F4D01",
+    "espPartuuid": "8F3E2B4C-0B6E-4D1A-9C55-0E7B0A1F4D02",
+    "rootPartuuid": "8F3E2B4C-0B6E-4D1A-9C55-0E7B0A1F4D03",
+    "rootFsUuid": "5d3c1a7e-2b4f-4e8a-9a61-7c0d4e2f8b31",
+    "rootHashSeed": "1b7e0c42-6a9d-4f3e-8d25-3c9f1e0a7b64",
+    "espVolumeId": "4F42E5F1"
+  }
+}

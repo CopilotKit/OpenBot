@@ -15440,11 +15440,15 @@ async fn local_eval_room() -> Option<local_eval::Shortfall> {
 /// it isn't a Podman machine on a Mac, or a bigger one isn't the answer.
 #[tauri::command]
 async fn podman_machine_plan(short: machine_size::Short) -> Option<machine_size::Plan> {
-    // A native build runs no Podman machine to resize.
+    // A native build has no Podman machine: its Computer's guest is sized and resized the same way.
     #[cfg(openbot_native)]
     {
-        let _ = short;
-        None
+        tauri::async_runtime::spawn_blocking(move || {
+            native_computer_vm::size::plan(&native_guest_root()?, &short)
+        })
+        .await
+        .ok()
+        .flatten()
     }
     #[cfg(not(openbot_native))]
     tauri::async_runtime::spawn_blocking(move || machine_size::plan_here(&short))
@@ -15469,17 +15473,35 @@ struct ResizeStopped {
 /// A failure is said plainly; Podman's own words are in the log.
 #[tauri::command]
 async fn resize_podman_machine(cpus: u64, memory_mib: u64) -> Result<(), ResizeStopped> {
-    // A native build runs no Podman machine to resize.
+    // A native build resizes its Computer's guest, from the Computer's next start.
     #[cfg(openbot_native)]
     {
-        let _ = (cpus, memory_mib);
-        Err(ResizeStopped {
-            said: regular_removed().said,
-            resized: false,
+        tauri::async_runtime::spawn_blocking(move || {
+            let root = native_guest_root().ok_or("no native installation")?;
+            native_computer_vm::size::resize(&root, machine_size::Size { cpus, memory_mib })
+        })
+        .await
+        .unwrap_or_else(|error| Err(error.to_string()))
+        .map_err(|error| {
+            log::warn!("[machine-size] could not resize the native Computer: {error}");
+            ResizeStopped {
+                said: "OpenBot couldn't resize its Computer.".to_string(),
+                resized: false,
+            }
         })
     }
     #[cfg(not(openbot_native))]
     resize_regular_podman_machine(cpus, memory_mib).await
+}
+
+/// The native installation whose Computer guest is sized (`native_computer_vm::size`).
+#[cfg(openbot_native)]
+fn native_guest_root() -> Option<std::path::PathBuf> {
+    native_vnext::NativeHost::from_build()
+        .ok()
+        .flatten()?
+        .root(None)
+        .ok()
 }
 
 #[cfg(not(openbot_native))]
