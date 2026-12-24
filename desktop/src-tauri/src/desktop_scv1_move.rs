@@ -35,7 +35,7 @@ use openbot_desktop_lib::{
     env as openbot_env, local_eval_state, own_podman, preparation, stack, uninstall, upgrade,
 };
 use openbot_desktop_lib::{
-    scv1_computer_files, scv1_delivery, scv1_profiles, scv1_secrets, scv1_tables,
+    scv1_computer_files, scv1_delivery, scv1_learning, scv1_profiles, scv1_secrets, scv1_tables,
 };
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -142,6 +142,7 @@ the earlier OpenBot.
 */
 #[tauri::command]
 pub(crate) async fn scv1_move_again(app: tauri::AppHandle) -> Result<(), Problem> {
+    no_move_under_way()?;
     let (_, folder) = native_places(&app)?;
     let found = scv1_move::move_again(&candidates(&app), &folder, &version(&app))
         .map_err(journal_problem)?
@@ -220,6 +221,7 @@ pub(crate) async fn scv1_move_start_fresh(
     app: tauri::AppHandle,
     root: String,
 ) -> Result<(), Problem> {
+    no_move_under_way()?;
     let (_, folder) = native_places(&app)?;
     let mut journal = Journal::for_source(&folder, Path::new(&root));
     journal.started_fresh = true;
@@ -230,14 +232,30 @@ pub(crate) async fn scv1_move_start_fresh(
 /// A move from the earlier OpenBot under way now (`scv1_move_run`), for Settings → Computer.
 static MOVING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Said when a move from the earlier OpenBot is asked for while one is under way.
+const MOVE_UNDER_WAY: &str =
+    "Your earlier OpenBot is being moved already. Wait for that move to finish.";
+
 /// Clears `MOVING` however the move ends.
 struct Moving;
 
 impl Moving {
-    fn start() -> Self {
-        MOVING.store(true, std::sync::atomic::Ordering::SeqCst);
-        Moving
+    /// The move under way, or refused when one already is: one move at a time in this app.
+    fn start() -> Result<Self, Problem> {
+        use std::sync::atomic::Ordering::SeqCst;
+        MOVING
+            .compare_exchange(false, true, SeqCst, SeqCst)
+            .map(|_| Moving)
+            .map_err(|_| Problem::refusal(MOVE_UNDER_WAY))
     }
+}
+
+/// Refused while a move is under way (`Moving`): what changes the move's journal waits for it.
+fn no_move_under_way() -> Result<(), Problem> {
+    if MOVING.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err(Problem::refusal(MOVE_UNDER_WAY));
+    }
+    Ok(())
 }
 
 impl Drop for Moving {
@@ -278,9 +296,13 @@ goes to the move's own event (`desktop_move::PROGRESS_EVENT`); scv1's start goes
 */
 #[tauri::command]
 pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result<Done, Problem> {
-    let _moving = Moving::start();
+    let _moving = Moving::start()?;
     let scv1 = PathBuf::from(root);
     let (native, folder) = native_places(&app)?;
+    // A journal that can't be read says nothing of how far a move got: nothing is touched.
+    if let Some(detail) = Journal::read(&folder).unreadable {
+        return Err(Problem::with(scv1_move::JOURNAL_UNREADABLE, detail));
+    }
     // An export settings file a crashed move left holds the person's secrets: never kept.
     if let Err(error) = clear_paused_settings(&scv1) {
         log::warn!("[scv1 move] the export's settings file stayed: {error}");
@@ -629,11 +651,12 @@ The move gave up before anything moved: what the window says, in one sentence, a
 It is true when said: `move_from_session` takes down what the session raised, and scv1's `.env`
 was never written (`scv1_session_ports`).
 */
+/// What `gave_up` says. scv1 was updated to this release before the move (`scv1_ready`).
+const GAVE_UP_SAID: &str = "Your earlier OpenBot didn't start, so OpenBot moved nothing; its data \
+                            is still there, updated for this version of OpenBot.";
+
 fn gave_up(detail: String) -> Problem {
-    Problem::with(
-        "Your earlier OpenBot didn't start, so OpenBot moved nothing and left it just as it was.",
-        detail,
-    )
+    Problem::with(GAVE_UP_SAID, detail)
 }
 
 /**
@@ -736,6 +759,19 @@ fn move_into_native(
             detail,
         )
     })?;
+    // What a person set there that no move carries stays there, and the result says so.
+    let ownerless = stack::database_answer(
+        &engine,
+        scv1,
+        &scv1_tables::ownerless_rules_query(),
+        DATABASE_WITHIN,
+    );
+    if let Err(detail) = &ownerless {
+        log::warn!(
+            "[scv1 move] the approval rules that belong to no one couldn't be counted: {detail}"
+        );
+    }
+    let left_there = scv1_tables::left_there(&held, ownerless.as_deref().map_err(String::as_str));
     // So is anyone else who uses it, or doubt about who does: it is never removed for them.
     let mut kinds = scv1_tables::blocking(&held);
     let people = scv1_people(&engine, scv1);
@@ -821,6 +857,10 @@ fn move_into_native(
     moved
         .notes
         .extend(before_start_notes(&names, &delivery.set_again, &triggers));
+    if let Some(said) = scv1_tables::left_there_said(&left_there) {
+        log::info!("[scv1 move] {said}");
+        moved.notes.push(said);
+    }
     Ok((moved, delivery))
 }
 
@@ -1036,6 +1076,9 @@ fn regular_rows(
          secrets sealed again, {unreadable} left out to sign in again",
         records.len()
     );
+    // The skills its Bots learned are in its Intelligence, not its database.
+    let learned = scv1_learning::add_learned_skills(root, &mut records)?;
+    log::info!("[scv1 move] learned skills read from the earlier OpenBot for the move: {learned}");
     sign_in_again
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1729,7 +1772,7 @@ async fn start_earlier_openbot(app: &tauri::AppHandle, root: &Path) -> Result<()
         )
         .map_err(|not_ready| {
             Problem::with(
-                "Your earlier OpenBot didn't start. Nothing in it was changed or removed.",
+                "Your earlier OpenBot didn't start. Nothing in it was removed.",
                 format!("{not_ready:?}"),
             )
         })?;
@@ -2112,6 +2155,7 @@ this OpenBot and runs the move, as at the first launch.
 */
 #[tauri::command]
 pub(crate) async fn scv1_move_here_again(app: tauri::AppHandle) -> Result<(), Problem> {
+    no_move_under_way()?;
     let (_, folder) = native_places(&app)?;
     let found = scv1_move::find(&candidates(&app))
         .ok_or_else(|| Problem::refusal("There's no earlier OpenBot on this computer to move."))?;
@@ -2324,13 +2368,31 @@ mod tests {
         drop(front);
     }
 
-    /// The move gave up: the window says, in one sentence, that the earlier OpenBot is as it was.
+    /// One move at a time in this app: a second start, Start fresh or Move here again while one runs
+    /// is refused with what to do; once it ends, a move starts again.
+    #[test]
+    fn a_second_move_while_one_runs_is_refused() {
+        let first = Moving::start().unwrap();
+        let again = Moving::start().err().map(|problem| problem.said);
+        let fresh = no_move_under_way().err().map(|problem| problem.said);
+        drop(first);
+        assert_eq!(again.as_deref(), Some(MOVE_UNDER_WAY));
+        assert_eq!(fresh.as_deref(), Some(MOVE_UNDER_WAY));
+        assert!(no_move_under_way().is_ok());
+        let next = Moving::start();
+        assert!(next.is_ok());
+        drop(next);
+    }
+
+    /// The move gave up: the window says, in one sentence, that nothing moved and that the earlier
+    /// OpenBot's data is there, updated for this version.
     #[test]
     fn a_move_that_gave_up_says_so_in_one_sentence() {
         let problem = gave_up("the API is not answering on port 3001.".into());
         assert_eq!(
             problem.said,
-            "Your earlier OpenBot didn't start, so OpenBot moved nothing and left it just as it was."
+            "Your earlier OpenBot didn't start, so OpenBot moved nothing; its data is still there, \
+             updated for this version of OpenBot."
         );
         assert_eq!(problem.said.matches(['.', '!', '?']).count(), 1);
     }
@@ -2514,8 +2576,7 @@ mod tests {
 
     /// A row in any table no move carries keeps the earlier OpenBot, and the window names it in one
     /// sentence; a carried table, a table with no rows, or one only system history fills keeps
-    /// nothing. Found 23 Dec 2026: the list this replaced named 15 tables, so the app actions a person
-    /// had blocked, their network rules and saved logins were removed with the install.
+    /// nothing. The list names every table of the earlier OpenBot's database.
     #[test]
     fn what_cant_move_yet_is_named_in_one_sentence() {
         assert_eq!(

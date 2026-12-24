@@ -310,16 +310,18 @@ export function Scv1MoveRun({
  */
 export const EARLIER_SAID = {
   stopped:
-    "Your earlier OpenBot is stopped. Its routines and channels don't run while it's stopped. Nothing in it was changed or removed.",
+    "Your earlier OpenBot is stopped. Its routines and channels don't run while it's stopped. Its data is still there, updated for this version of OpenBot.",
   goBack: "Go back to your earlier OpenBot",
-  asItWas: "This stops this OpenBot and starts your earlier one, as it was.",
+  // Two spaces between the sentences.
+  asItWas:
+    "This stops this OpenBot and starts your earlier one, on the version the move updated it to.  Anything you did in this OpenBot stays here and doesn't go back with you.",
   // Two spaces between the sentences.
   usedHere:
     "What you did here since the move stays here and doesn't go back with you.  You may have to sign in to some apps again.",
   starting: "Starting your earlier OpenBot…",
   running: "Your earlier OpenBot is running.",
   moveHere: "Move your earlier OpenBot here",
-  // Security's approved words, two spaces between the sentences.
+  // Two spaces between the sentences.
   moveHereSaid:
     "What you did here since the move stays here and doesn't go back with you.  You may have to sign in to some apps again.",
   start: "Start your earlier OpenBot",

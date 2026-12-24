@@ -123,7 +123,17 @@ pub struct Journal {
     /// begins, so a crash part-way is finished at the next launch (`Journal::at_launch`).
     #[serde(default, skip_serializing_if = "Active::is_this")]
     pub active: Active,
+    /// The journal on disk couldn't be read: why, in plain words. Then nothing is known of the move,
+    /// so nothing moves, nothing is removed, no switch starts, and this journal is never written
+    /// over it (`Journal::read`, `next`, `write`). This OpenBot still starts. Never on disk itself.
+    #[serde(skip)]
+    pub unreadable: Option<String>,
 }
+
+/// Said when the move's journal is on disk but can't be read.
+pub const JOURNAL_UNREADABLE: &str = "OpenBot couldn't read its record of the move from your \
+     earlier OpenBot, so it doesn't move, remove or go back to it. This OpenBot works as usual. To \
+     try again, check the disk, then open OpenBot again.";
 
 /**
 Which of the two OpenBots on this computer runs: this one, or the earlier one the person went back
@@ -289,19 +299,30 @@ impl Journal {
             .join("Migration")
     }
 
-    /// What is on record in `folder`. A file that can't be read is a move not yet begun.
+    /// What is on record in `folder`. No file is a move not yet begun. A file that can't be read or
+    /// parsed is `unreadable`: never taken for a move not yet begun.
     pub fn read(folder: &Path) -> Journal {
-        std::fs::read(folder.join(JOURNAL))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+        let path = folder.join(JOURNAL);
+        let unreadable = |detail: String| {
+            log::warn!("[scv1 move] the move's journal can't be read: {detail}");
+            Journal {
+                unreadable: Some(detail),
+                ..Journal::default()
+            }
+        };
+        match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .unwrap_or_else(|error| unreadable(format!("it isn't readable: {error}"))),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Journal::default(),
+            Err(error) => unreadable(error.to_string()),
+        }
     }
 
     /// The journal for a move from `source`: the one on record when it is for the same folder,
-    /// else a new one.
+    /// else a new one. An unreadable one stays unreadable, whatever its folder.
     pub fn for_source(folder: &Path, source: &Path) -> Journal {
         let kept = Journal::read(folder);
-        if kept.source.as_deref() == Some(source) {
+        if kept.unreadable.is_some() || kept.source.as_deref() == Some(source) {
             kept
         } else {
             Journal {
@@ -368,6 +389,10 @@ impl Journal {
 
     /// What a launch that finds this journal does next.
     pub fn next(&self) -> Next {
+        // Nothing is known of the move: nothing moves and nothing is removed.
+        if self.unreadable.is_some() {
+            return Next::Nothing;
+        }
         // The earlier OpenBot runs, or is being gone back to: no launch moves it.
         if matches!(self.active, Active::Earlier | Active::ToEarlier) {
             return Next::Nothing;
@@ -394,13 +419,40 @@ impl Journal {
         self.write(folder)
     }
 
+    /// Written whole: to a file beside it, flushed to disk, renamed over it, and the folder flushed,
+    /// so a power loss leaves the old journal or the new one. Never over a journal that couldn't be
+    /// read (`unreadable`).
     pub fn write(&self, folder: &Path) -> std::io::Result<()> {
+        use std::io::Write;
+        if let Some(detail) = &self.unreadable {
+            return Err(std::io::Error::other(format!(
+                "the move's journal can't be read: {detail}"
+            )));
+        }
         std::fs::create_dir_all(folder)?;
         let path = folder.join(JOURNAL);
         let partial = folder.join(format!("{JOURNAL}.partial"));
-        std::fs::write(&partial, serde_json::to_vec_pretty(self)?)?;
-        std::fs::rename(&partial, &path)
+        let mut file = std::fs::File::create(&partial)?;
+        file.write_all(&serde_json::to_vec_pretty(self)?)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&partial, &path)?;
+        sync_folder(folder)
     }
+}
+
+/// The folder's entries flushed to disk, so a rename in it lasts. Windows flushes a rename with the
+/// file, and can't open a folder for this.
+fn sync_folder(folder: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::fs::File::open(folder)?.sync_all()?;
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = folder;
+    }
+    Ok(())
 }
 
 /// The credentials, by name in the credential store, that the AI connection runs on. Everything
@@ -954,6 +1006,42 @@ mod tests {
         let other = Journal::for_source(&folder, Path::new("/Users/a/Elsewhere"));
         assert!(other.done.is_empty());
         let _ = std::fs::remove_dir_all(folder.parent().unwrap().parent().unwrap());
+    }
+
+    /// Only a missing journal is a move not yet begun. One that is there and can't be read or parsed
+    /// moves nothing, removes nothing, and is never written over. This OpenBot still starts.
+    #[test]
+    fn a_journal_that_cant_be_read_moves_and_removes_nothing() {
+        let source = PathBuf::from("/Users/a/OpenBot");
+
+        let damaged = temp_root("scv1-journal-damaged");
+        let mut journal = Journal::for_source(&damaged, &source);
+        journal.started_fresh = true;
+        journal.write(&damaged).unwrap();
+        std::fs::write(damaged.join(JOURNAL), b"{\"source\": \"/Us").unwrap();
+        assert_eq!(Journal::for_source(&damaged, &source).next(), Next::Nothing);
+        assert!(crate::scv1_go_back::this_may_start(&damaged));
+        let mut again = Journal::for_source(&damaged, &source);
+        assert!(again.record(&damaged, Step::Moved).is_err());
+        assert_eq!(
+            std::fs::read(damaged.join(JOURNAL)).unwrap(),
+            b"{\"source\": \"/Us"
+        );
+
+        // Read refused (here: a folder where the file is).
+        let refused = temp_root("scv1-journal-refused");
+        std::fs::create_dir_all(refused.join(JOURNAL)).unwrap();
+        assert_eq!(Journal::for_source(&refused, &source).next(), Next::Nothing);
+        assert!(crate::scv1_go_back::this_may_start(&refused));
+
+        // No journal at all: a move not yet begun.
+        let none = temp_root("scv1-journal-none");
+        assert_eq!(Journal::for_source(&none, &source).next(), Next::Move);
+        assert!(crate::scv1_go_back::this_may_start(&none));
+
+        for folder in [damaged, refused, none] {
+            let _ = std::fs::remove_dir_all(folder);
+        }
     }
 
     /**

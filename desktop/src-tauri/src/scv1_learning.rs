@@ -204,6 +204,19 @@ pub fn learned_skills(scv1_root: &Path, containers: &[String]) -> Result<Vec<Val
     Ok(records)
 }
 
+/**
+The skills scv1's Intelligence learned in the containers the person's Learning `rows` name (and the
+shared one), added to `rows` as `learned-skill` records, for the move's bundle. Their count goes in
+the manifest (`scv1_tables::extend`), and the check holds the import to it (`scv1_tables::not_arrived`,
+`LEARNED_SKILLS`). Skills that can't be read stop the move.
+*/
+pub fn add_learned_skills(scv1_root: &Path, rows: &mut Vec<Value>) -> Result<usize, String> {
+    let learned = learned_skills(scv1_root, &containers(rows))?;
+    let count = learned.len();
+    rows.extend(learned);
+    Ok(count)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -310,6 +323,103 @@ mod tests {
         assert!(!serde_json::to_string(&records)
             .unwrap()
             .contains("made-up-key"));
+    }
+
+    /// An export as scv1 serves it once the move added its rows: part 1 the manifest, the rest data.
+    struct Served(std::collections::HashMap<u32, Vec<u8>>);
+
+    impl crate::move_to_cloud::Local for Served {
+        fn estimate(&mut self) -> Result<crate::move_to_cloud::Estimate, String> {
+            unreachable!()
+        }
+        fn create_export(
+            &mut self,
+            _: Option<&Value>,
+            _: bool,
+        ) -> Result<crate::move_to_cloud::Export, String> {
+            unreachable!()
+        }
+        fn export(&mut self, _: &str) -> Result<crate::move_to_cloud::Export, String> {
+            unreachable!()
+        }
+        fn download(&mut self, _: &str, part: u32, from: u64) -> Result<Vec<u8>, String> {
+            Ok(self.0[&part][from as usize..].to_vec())
+        }
+    }
+
+    fn verified(kinds: &[(&str, u64)]) -> crate::move_to_cloud::Verification {
+        crate::move_to_cloud::Verification {
+            matches: true,
+            kinds: kinds
+                .iter()
+                .map(|(kind, found)| crate::move_to_cloud::VerifiedKind {
+                    kind: (*kind).to_owned(),
+                    expected: *found,
+                    found: *found,
+                    left_out: 0,
+                })
+                .collect(),
+            notes: Vec::new(),
+            reconnect: Vec::new(),
+            carried: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn learned_skills_go_with_the_move_and_are_held_to_what_arrived() {
+        use crate::move_to_cloud::Local;
+        let zip = zip_of(&[
+            (
+                "manifest.json",
+                r#"{"schemaVersion":1,"revision":"native-r3-c7","skills":[{"name":"weekly-report","description":"How the report is written.","files":[{"path":"SKILL.md","size":1,"sha256":"x"}]}]}"#,
+            ),
+            ("weekly-report/SKILL.md", "# Weekly report\n"),
+        ]);
+        let (port, server) = serve(zip, "made-up-key");
+        let root = root(&format!(
+            "INTELLIGENCE_API_URL=http://127.0.0.1:{port}\nCPK_INTELLIGENCE_API_KEY=made-up-key\n"
+        ));
+        let mut rows = vec![json!({
+            "t": "row",
+            "table": "learning_person_spaces",
+            "row": { "userId": "person", "containerId": "user-abc" },
+        })];
+        assert_eq!(add_learned_skills(&root, &mut rows).unwrap(), 1);
+        server.join().unwrap();
+
+        // The bundle as the move sends it, read as it goes.
+        let manifest = br#"{"sourcePersonId":"person","counts":[],"dataParts":[{"number":2,"bytes":0,"sha256":"00"}]}"#;
+        let extended = crate::scv1_tables::extend(manifest, &rows).unwrap();
+        let sent: Value = serde_json::from_slice(&extended.manifest).unwrap();
+        assert_eq!(sent["learned"], 1);
+        let mut parts = std::collections::HashMap::from([(1, extended.manifest.clone())]);
+        for (part, bytes) in &extended.parts {
+            parts.insert(part.number, bytes.clone());
+        }
+        let numbers: Vec<u32> = parts.keys().copied().collect();
+        let mut tap = crate::scv1_computer_files::Tap::new(Served(parts));
+        for number in numbers {
+            tap.download("e", number, 0).unwrap();
+        }
+        let carried = tap.reading().lock().unwrap().carried().unwrap().rows;
+        assert_eq!(carried.get(crate::scv1_tables::LEARNED_SKILLS), Some(&1));
+
+        // Not arrived: named, and the earlier OpenBot stays. Arrived: nothing is said.
+        assert_eq!(
+            crate::scv1_tables::not_arrived(
+                &carried,
+                &verified(&[("rows:learning_person_spaces", 1)])
+            ),
+            vec![crate::scv1_tables::LEARNED_SAID.to_owned()]
+        );
+        assert!(crate::scv1_tables::not_arrived(
+            &carried,
+            &verified(&[
+                ("rows:learning_person_spaces", 1),
+                ("rows:learned_skills", 1)
+            ])
+        )
+        .is_empty());
     }
 
     #[test]

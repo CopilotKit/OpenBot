@@ -26,9 +26,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// Windows' own programs the shell runs, by bare name (without `.exe`), and where each lives under
 /// the system directory.
 ///
-/// A bare name is looked for in places the person can write to: the app's own folder first (a
-/// per-user install), the current directory and `App Paths` for `ShellExecute`, and `PATH` in
-/// PowerShell. So these are always run by full path, from the folder Windows itself reports.
+/// Each is run by its full path, under the system directory Windows itself reports.
 #[cfg_attr(not(windows), allow(dead_code))]
 const SYSTEM_PROGRAMS: &[(&str, &[&str])] = &[
     (

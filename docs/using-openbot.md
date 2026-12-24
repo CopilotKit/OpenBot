@@ -920,10 +920,15 @@ The button opens the move in the main window. The move adds your earlier Bots, c
 files beside what you made since: nothing here is replaced. While the move runs, the row says so.
 
 The earlier OpenBot is removed only after OpenBot checks that everything you made there arrived:
-every Bot, conversation, file, setting and saved sign-in, and your approval rules, the app actions
-you set to ask or blocked, and which Bots may ask each other. If it holds something this version
-can't move yet, such as your saved site logins or network rules, it stays on this computer, and
-**Earlier OpenBot** names what kept it. Nothing of it is lost.
+every Bot, conversation, file, setting and saved sign-in, the skills your Bots learned, and your
+approval rules, the app actions you set to ask or blocked, and which Bots may ask each other. If it
+holds something this version can't move yet, such as your saved site logins or network rules, it
+stays on this computer, and **Earlier OpenBot** names what kept it. Nothing of it is lost. Before
+the move, OpenBot updates your earlier OpenBot and its data to this version.
+
+Some things stay in your earlier OpenBot and don't come here: your own instructions to your Bots,
+your team's approval rules, and approval rules that belong to no one. When the move is done, the
+screen names the ones your earlier OpenBot holds.
 
 Your saved passwords and sign-ins come over sealed for this OpenBot. Your text message, Slack,
 Teams and phone notification settings come too, and OpenBot starts its server again so they work at
@@ -937,10 +942,11 @@ runs again from the start: what moved the first time isn't added twice.
 
 You can go back to your earlier OpenBot. After a move that failed, the move's screen has **Go back
 to your earlier OpenBot**. After a move that kept it, **Settings → Computer** has the same button
-under **Earlier OpenBot**. Going back stops this OpenBot first, then starts your earlier one as it
-was, with its own Bots, routines, channels and folder access. Only one of the two runs at a time,
-so a sign-in such as ChatGPT's is never used by both. What you did in this OpenBot since the move
-stays here and doesn't go back with you, and you may have to sign in to some apps again.
+under **Earlier OpenBot**. Going back stops this OpenBot first, then starts your earlier one, on
+the version the move updated it to, with its own Bots, routines, channels and folder access. Only
+one of the two runs at a time, so a sign-in such as ChatGPT's is never used by both. Anything you did
+in this OpenBot stays here and doesn't go back with you, and you may have to sign in to some apps
+again.
 
 While your earlier OpenBot runs, the main window shows its own app, as before the move, and the tray
 or menu bar says **Running**. Its Learning and its AI connection work as before. The **Status**

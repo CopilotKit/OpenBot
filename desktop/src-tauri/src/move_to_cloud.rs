@@ -426,7 +426,7 @@ pub fn grew_since(exported: &[Count], now: &[Count]) -> Option<String> {
 /**
 What the move from Regular into native, on the same computer, must find arrived before it removes
 Regular (`Scv1Here`): the conversations and their messages, the files, the settings, and the saved
-browser sign-ins. Security's rule: any doubt means nothing is removed.
+browser sign-ins. Any doubt means nothing is removed.
 */
 pub const SAME_COMPUTER_ARRIVES: &[Arrives] = &[
     // What a person made that the export always lists (`Tally.list`), each to arrive whole too.

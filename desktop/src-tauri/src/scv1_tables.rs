@@ -328,8 +328,71 @@ pub fn others(answer: Result<&str, &str>, person: Option<&str>) -> Option<&'stat
     (!alone).then_some(OTHER_PEOPLE)
 }
 
+/**
+Tables a person may have set things in that no move carries, and that never keep scv1 (`history`
+in the list), by the words the move's result names them in. Their rows stay in scv1.
+*/
+pub const LEFT_THERE: &[(&str, &str)] = &[
+    ("user_instructions", "your own instructions to your Bots"),
+    ("approval_team_rules", "your team's approval rules"),
+];
+/// Said for approval rules in force that belong to no one: `approval_rules` carries only a person's.
+pub const OWNERLESS_RULES_SAID: &str = "approval rules that belong to no one";
+
+/// The question asked of scv1's database, read only, for how many approval rules in force belong to
+/// no one. `0` where its `approval_rules` lacks the columns that say so.
+pub fn ownerless_rules_query() -> String {
+    "select case when (select count(*) from information_schema.columns where table_schema = \
+     'public' and table_name = 'approval_rules' and column_name in ('revoked_at', \
+     'owner_user_id')) = 2 then (xpath('/row/c/text()', query_to_xml('select count(*) as c from \
+     approval_rules where revoked_at is null and owner_user_id is null', false, true, '')))[1]::text \
+     else '0' end"
+        .to_owned()
+}
+
+/**
+What stays in scv1 and doesn't come with the move, by the result's words: each `LEFT_THERE` table
+with rows in `held`, and the approval rules that belong to no one (`ownerless`, the
+`ownerless_rules_query` answer). An answer that couldn't be read names them too.
+*/
+pub fn left_there(held: &BTreeMap<String, u64>, ownerless: Result<&str, &str>) -> Vec<String> {
+    let mut said = Vec::new();
+    for (table, words) in LEFT_THERE {
+        if held.get(*table).is_some_and(|rows| *rows > 0) {
+            add(&mut said, words);
+        }
+    }
+    let ownerless = ownerless
+        .ok()
+        .and_then(|answer| answer.trim().parse::<u64>().ok());
+    if ownerless != Some(0) {
+        add(&mut said, OWNERLESS_RULES_SAID);
+    }
+    said
+}
+
+/// The note the move's result says for what stays in scv1 (`left_there`), or None.
+pub fn left_there_said<S: AsRef<str>>(kinds: &[S]) -> Option<String> {
+    (!kinds.is_empty()).then(|| {
+        format!(
+            "These stay in your earlier OpenBot and didn't come here: {}.",
+            kinds
+                .iter()
+                .map(AsRef::as_ref)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    })
+}
+
 /// The kind the import answers a moved table's rows under.
 pub const ROWS: &str = "rows:";
+
+/// What the import answers the learned skills it wrote under, after `ROWS` (server
+/// moves/import/verify.ts), and how the move counts the `learned-skill` records that left.
+pub const LEARNED_SKILLS: &str = "learned_skills";
+/// Said when learned skills that left aren't all there.
+pub const LEARNED_SAID: &str = "the skills your Bots learned";
 
 /**
 What was carried and the check doesn't show arrived, by the window's words: each `exported` or
@@ -344,10 +407,12 @@ pub fn not_arrived(carried: &HashMap<String, u64>, verification: &Verification) 
             continue;
         }
         let entry = tables().get(table);
-        let carried_here = matches!(
-            entry.map(|entry| entry.class),
-            Some(Class::Exported) | Some(Class::ReadHere)
-        );
+        let learned = table == LEARNED_SKILLS;
+        let carried_here = learned
+            || matches!(
+                entry.map(|entry| entry.class),
+                Some(Class::Exported) | Some(Class::ReadHere)
+            );
         if !carried_here {
             continue;
         }
@@ -360,12 +425,14 @@ pub fn not_arrived(carried: &HashMap<String, u64>, verification: &Verification) 
             .unwrap_or(0);
         if found < *left {
             log::info!("[scv1 move] {table}: {left} left, {found} arrived");
-            add(
-                &mut said,
+            let what = if learned {
+                LEARNED_SAID
+            } else {
                 entry
                     .and_then(|entry| entry.said.as_deref())
-                    .unwrap_or(OTHER),
-            );
+                    .unwrap_or(OTHER)
+            };
+            add(&mut said, what);
         }
     }
     said.sort();
@@ -1539,6 +1606,34 @@ mod tests {
             still_holding(&["a_table_from_later", "artifact_policies"]),
             vec![OTHER.to_owned()]
         );
+    }
+
+    #[test]
+    fn what_stays_in_the_earlier_openbot_is_named_in_the_result() {
+        let held = held("user_instructions=2\napproval_team_rules=0\nagents=1\n").unwrap();
+        assert_eq!(
+            left_there(&held, Ok("1\n")),
+            vec![
+                "your own instructions to your Bots".to_owned(),
+                OWNERLESS_RULES_SAID.to_owned()
+            ]
+        );
+        assert_eq!(left_there(&held, Err("no answer")).len(), 2);
+        let none = held_none();
+        assert_eq!(left_there(&none, Ok("0")), Vec::<String>::new());
+        assert_eq!(left_there_said::<&str>(&[]), None);
+        assert!(left_there_said(&["a", "b"]).unwrap().contains("a, b"));
+        // Every table named is in the list, and is one no move carries.
+        for (table, _) in LEFT_THERE {
+            assert_eq!(
+                tables().get(*table).map(|entry| entry.class),
+                Some(Class::History)
+            );
+        }
+    }
+
+    fn held_none() -> BTreeMap<String, u64> {
+        held("user_instructions=0\nagents=3\n").unwrap()
     }
 
     #[test]

@@ -1299,8 +1299,7 @@ fn quoted_path(path: &Path) -> String {
 }
 
 /// A fix script with `$system` set to Windows' system directory, which it runs Windows' own
-/// programs from, by full path. PowerShell looks for a bare `dism.exe` on `PATH`, which can
-/// hold other folders first.
+/// programs from, by full path.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 fn with_system(script: &str, system: &Path) -> String {
     format!("$system = {}\n{script}", quoted_path(system))

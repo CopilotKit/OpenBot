@@ -72,9 +72,22 @@ fn journal_problem(error: std::io::Error) -> Problem {
 }
 
 /// Whether this OpenBot may start now: only while the journal in `folder` says it is the one that
-/// runs. While the earlier one runs, or a switch is under way, it may not.
+/// runs. While the earlier one runs, or a switch is under way, it may not. A journal that can't be
+/// read (`Journal::unreadable`) never keeps this one from starting: only the move, going back and
+/// removing the earlier one wait for it.
 pub fn this_may_start(folder: &Path) -> bool {
     Journal::read(folder).active == Active::This
+}
+
+/// Refused, with why, while the journal in `folder` can't be read: nothing of either side is touched.
+fn journal_readable(journal: &Journal) -> Result<(), Problem> {
+    match &journal.unreadable {
+        Some(detail) => Err(Problem::with(
+            crate::scv1_move::JOURNAL_UNREADABLE,
+            detail.clone(),
+        )),
+        None => Ok(()),
+    }
 }
 
 /// Whether the earlier OpenBot is the one the person chose (`Active::Earlier`) or is being gone
@@ -94,6 +107,7 @@ twice, and nothing is left half started.
 */
 pub fn go_back(folder: &Path, source: &Path, sides: &mut dyn Sides) -> Result<(), Problem> {
     let mut journal = Journal::for_source(folder, source);
+    journal_readable(&journal)?;
     journal
         .switch_begun(folder, Active::Earlier)
         .map_err(journal_problem)?;
@@ -133,6 +147,7 @@ runs, as at the first launch.
 */
 pub fn move_here(folder: &Path, source: &Path, sides: &mut dyn Sides) -> Result<(), Problem> {
     let mut journal = Journal::for_source(folder, source);
+    journal_readable(&journal)?;
     if !journal.has(Step::Removed) {
         journal.started_fresh = false;
         journal.done.retain(|step| *step != Step::Moved);
@@ -430,6 +445,37 @@ mod tests {
         assert!(ended.is_err(), "the crash happened");
     }
 
+    /// A move journal that can't be read never keeps this OpenBot from starting. Going back and
+    /// moving here again are refused with why, touch neither side, and leave the journal as it is.
+    #[test]
+    fn an_unreadable_journal_lets_this_openbot_start_and_refuses_going_back() {
+        let base = temp_root("scv1-go-back-unreadable");
+        let folder = base.join("Migration");
+        let source = base.join("OpenBot");
+        std::fs::create_dir_all(&folder).unwrap();
+        let damaged = b"{\"source\": \"/Us".to_vec();
+        std::fs::write(folder.join(crate::scv1_move::JOURNAL), &damaged).unwrap();
+        let world = Rc::new(RefCell::new(World::default()));
+        assert!(start_this(&folder, &world));
+        assert!(matches!(
+            at_launch(&folder, &mut Fake::on(&world)),
+            Ok(Launch::This)
+        ));
+
+        let mut fake = Fake::on(&world);
+        let refused = go_back(&folder, &source, &mut fake).unwrap_err();
+        assert_eq!(refused.said, crate::scv1_move::JOURNAL_UNREADABLE);
+        let refused = move_here(&folder, &source, &mut fake).unwrap_err();
+        assert_eq!(refused.said, crate::scv1_move::JOURNAL_UNREADABLE);
+        assert!(fake.calls.is_empty(), "{:?}", fake.calls);
+        assert!(world.borrow().this && !world.borrow().earlier);
+        assert_eq!(
+            std::fs::read(folder.join(crate::scv1_move::JOURNAL)).unwrap(),
+            damaged
+        );
+        let _ = std::fs::remove_dir_all(base);
+    }
+
     /**
     Only one OpenBot ever runs. Going back and coming here again each stop one side before the
     other starts; a crash in the middle of either is finished at the next launch, by stopping both
@@ -555,7 +601,7 @@ mod tests {
     }
 
     /**
-    Security's rule: the earlier OpenBot's folder access answers only to the earlier server, on the
+    The earlier OpenBot's folder access answers only to the earlier server, on the
     server port its own `.env` records, with the host token handed to its own containers, and
     forbids its own installation folder. This OpenBot's token, port and folder are never in it,
     and a token or port missing from what its Compose gets is refused, never filled in.

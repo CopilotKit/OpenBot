@@ -57,12 +57,12 @@ const RUNNING = {
   problem: null,
 };
 
-test("a failed move offers Go back to your earlier OpenBot, which starts it as it was", async () => {
+test("a failed move offers Go back to your earlier OpenBot, and says what stays here", async () => {
   const going = deferred<null>();
   invokeHandler = async (command) => {
     if (command === "scv1_move_run")
       throw {
-        said: "Your earlier OpenBot didn't start, so OpenBot moved nothing and left it just as it was.",
+        said: "Your earlier OpenBot didn't start, so OpenBot moved nothing; its data is still there, updated for this version of OpenBot.",
         kind: "scv1-start-fresh",
       };
     if (command === "scv1_go_back") return going.promise;
@@ -80,11 +80,12 @@ test("a failed move offers Go back to your earlier OpenBot, which starts it as i
   await view.findByText(EARLIER_SAID.stopped);
   expect(
     EARLIER_SAID.stopped ===
-      "Your earlier OpenBot is stopped. Its routines and channels don't run while it's stopped. Nothing in it was changed or removed.",
+      "Your earlier OpenBot is stopped. Its routines and channels don't run while it's stopped. Its data is still there, updated for this version of OpenBot.",
   ).toBe(true);
-  view.getByText(
-    "This stops this OpenBot and starts your earlier one, as it was.",
+  expect(EARLIER_SAID.asItWas).toBe(
+    "This stops this OpenBot and starts your earlier one, on the version the move updated it to.  Anything you did in this OpenBot stays here and doesn't go back with you.",
   );
+  view.getByText((_, node) => node?.textContent === EARLIER_SAID.asItWas);
   expect(view.queryByText(EARLIER_SAID.usedHere)).toBeNull();
   await userEvent.click(
     view.getByRole("button", { name: "Go back to your earlier OpenBot" }),
@@ -264,7 +265,7 @@ test("going back that didn't start says why, and offers to try again or to use t
   expect(invokeCalls).toContain("scv1_earlier_dismiss");
 });
 
-test("Move your earlier OpenBot here says what stays here, in security's words", async () => {
+test("Move your earlier OpenBot here says what stays here, in its fixed words", async () => {
   invokeHandler = async (command) =>
     command === "scv1_earlier_now" ? RUNNING : null;
   const view = render(
@@ -273,7 +274,7 @@ test("Move your earlier OpenBot here says what stays here, in security's words",
     </EarlierGate>,
   );
   await view.findByRole("button", { name: "Move your earlier OpenBot here" });
-  // The wording is what's under test: security approved these words.
+  // The wording is what's under test.
   expect(EARLIER_SAID.moveHereSaid).toBe(
     "What you did here since the move stays here and doesn't go back with you.  You may have to sign in to some apps again.",
   );

@@ -51,12 +51,21 @@ impl Lines {
         let workspace = contains(line, br#""t":"workspace-file""#);
         let profile = contains(line, br#""t":"browser-profile-file""#);
         let row = contains(line, br#""t":"row""#);
-        if !workspace && !profile && !row {
+        let learned = contains(line, br#""t":"learned-skill""#);
+        if !workspace && !profile && !row && !learned {
             return;
         }
         let Ok(record) = serde_json::from_slice::<Value>(line) else {
             return;
         };
+        if record["t"] == "learned-skill" {
+            *self
+                .carried
+                .rows
+                .entry(crate::scv1_tables::LEARNED_SKILLS.to_owned())
+                .or_insert(0) += 1;
+            return;
+        }
         if record["t"] == "row" {
             if let Some(table) = record["table"].as_str() {
                 *self.carried.rows.entry(table.to_owned()).or_insert(0) += 1;
@@ -321,7 +330,7 @@ mod tests {
     }
 
     /**
-    Security's rule for a Bot's computer: the earlier OpenBot is removed only when every file that
+    For a Bot's computer, the earlier OpenBot is removed only when every file that
     lasts on it went. A file elsewhere in its workspace volume, outside every Bot's own folder, or
     one too big to move, keeps it; with only the Bots' workspace files and sign-ins there, nothing
     lasting is left behind and it is removed. Chromium's locks and caches are not the person's.

@@ -37,6 +37,12 @@ pub const SETTINGS: [&str; 10] = [
     "DELIVERY_PUBLIC_URL",
 ];
 
+/// The delivery a setting belongs to, by the start of its name: `OPENTAG`, `TWILIO`, `EXPO`,
+/// `DELIVERY`.
+fn group(setting: &str) -> &str {
+    setting.split('_').next().unwrap_or(setting)
+}
+
 /// Where native's credential store keeps one of them.
 fn stored_name(setting: &str) -> String {
     format!("NATIVE_DELIVERY_{setting}")
@@ -83,12 +89,24 @@ fn set_on_scv1(scv1_root: &Path, setting: &str) -> Result<Option<Zeroizing<Strin
 /**
 Each delivery setting scv1 had set, put in native's credential store. Answers which came, and which
 were kept there but couldn't be read or stored (named to set again before Start), by name, never a
-value. A setting scv1 didn't set is left as native has it. A `.env` that can't be read at all is an
-error: what it set can't be named, so the move doesn't go on as if it set nothing.
+value. A setting scv1 didn't set is left as native has it. A delivery native already has any setting
+of (`group`: its Twilio account, say) is left as native has it, whole: what was set here is never
+replaced, nor paired with another account's. A `.env` that can't be read at all is an error: what it
+set can't be named, so the move doesn't go on as if it set nothing.
 */
 pub fn carry(scv1_root: &Path, native_root: &Path) -> Result<Carried, Problem> {
     let mut done = Carried::default();
+    let mut set_here = Vec::new();
     for setting in SETTINGS {
+        let stored = crate::vault::recall(native_root, &stored_name(setting))?;
+        if stored.is_some_and(|value| !value.trim().is_empty()) {
+            set_here.push(group(setting));
+        }
+    }
+    for setting in SETTINGS {
+        if set_here.contains(&group(setting)) {
+            continue;
+        }
         let found = match set_on_scv1(scv1_root, setting) {
             Ok(found) => found,
             Err(_) if kept_there(scv1_root, setting) => {
@@ -187,6 +205,37 @@ mod tests {
         std::fs::write(bare.join(".env"), "OPENBOT_PORT=3100\n").unwrap();
         assert_eq!(carry(&bare, &fresh).unwrap(), Carried::default());
         assert!(environment(&fresh).unwrap().is_empty());
+    }
+
+    #[test]
+    fn delivery_settings_native_already_has_are_never_replaced() {
+        let (scv1, native) = roots();
+        std::fs::write(
+            scv1.join(".env"),
+            "TWILIO_ACCOUNT_SID=ACold\nTWILIO_AUTH_TOKEN=old-token\nEXPO_PROJECT_ID=old-project\n",
+        )
+        .unwrap();
+        // Set here since: a text message account of its own, its token not yet.
+        crate::vault::remember(&native, &stored_name("TWILIO_ACCOUNT_SID"), "ACnew").unwrap();
+        let done = carry(&scv1, &native).unwrap();
+        assert_eq!(done.carried, vec!["EXPO_PROJECT_ID"]);
+        let started: Vec<(String, String)> = environment(&native)
+            .unwrap()
+            .into_iter()
+            .map(|(name, value)| {
+                (
+                    name.to_string_lossy().into_owned(),
+                    value.to_string_lossy().into_owned(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            started,
+            vec![
+                ("TWILIO_ACCOUNT_SID".to_owned(), "ACnew".to_owned()),
+                ("EXPO_PROJECT_ID".to_owned(), "old-project".to_owned()),
+            ]
+        );
     }
 
     #[test]
