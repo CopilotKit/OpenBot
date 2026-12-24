@@ -193,7 +193,9 @@ test("an earlier OpenBot kept here can be gone back to, saying what stays here",
   queryClient.clear();
   earlier = { state: "offered" };
   const offered = page();
-  await offered.findByRole("button", { name: "Move your earlier OpenBot here" });
+  await offered.findByRole("button", {
+    name: "Move your earlier OpenBot here",
+  });
   expect(
     offered.queryByRole("button", { name: "Go back to your earlier OpenBot" }),
   ).toBeNull();

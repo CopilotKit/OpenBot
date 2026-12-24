@@ -176,7 +176,9 @@ export function Scv1MoveResult({
         </StatusLine>
       ))}
       {restarting ? (
-        <StatusLine>Starting OpenBot again with your delivery settings…</StatusLine>
+        <StatusLine>
+          Starting OpenBot again with your delivery settings…
+        </StatusLine>
       ) : (
         failed && (
           <>
@@ -393,7 +395,11 @@ export function GoBack({
  * Stop, Start and Move your earlier OpenBot here. This OpenBot doesn't start meanwhile
  * (`scv1_go_back::this_may_start`).
  */
-export function EarlierOpenBot({ readEveryMs = 2000 }: { readEveryMs?: number }) {
+export function EarlierOpenBot({
+  readEveryMs = 2000,
+}: {
+  readEveryMs?: number;
+}) {
   const [now, setNow] = useState<EarlierNow | null>(null);
   const [busy, setBusy] = useState<"stop" | "start" | "move" | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -501,13 +507,10 @@ export function EarlierDidntStart({
   const [failed, setFailed] = useState<Problem>({ said: problem });
   const tryAgain = () => {
     setBusy(true);
-    invoke("scv1_go_back").then(
-      onGoneBack,
-      (error) => {
-        setBusy(false);
-        setFailed(asProblem(error));
-      },
-    );
+    invoke("scv1_go_back").then(onGoneBack, (error) => {
+      setBusy(false);
+      setFailed(asProblem(error));
+    });
   };
   const useThis = () => {
     void invoke("scv1_earlier_dismiss")

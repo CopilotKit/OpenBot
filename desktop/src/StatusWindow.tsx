@@ -433,7 +433,10 @@ export function StatusWindow({
         ) : (
           <>
             {earlier?.chosen ? (
-              <section className="status-part" aria-label="Your earlier OpenBot">
+              <section
+                className="status-part"
+                aria-label="Your earlier OpenBot"
+              >
                 <div className="status-head">
                   <h2>App</h2>
                   <span className="status-state">
@@ -489,9 +492,7 @@ export function StatusWindow({
                     className="quiet"
                     disabled={held || earlier.starting}
                     onClick={() =>
-                      act("openbot-move", () =>
-                        invoke("scv1_move_here_again"),
-                      )
+                      act("openbot-move", () => invoke("scv1_move_here_again"))
                     }
                   >
                     {EARLIER_SAID.moveHere}
@@ -499,110 +500,110 @@ export function StatusWindow({
                 </div>
               </section>
             ) : (
-            <section className="status-part" aria-label="App">
-              <div className="status-head">
-                <h2>App</h2>
-                <span className="status-state">
-                  {updating
-                    ? "Updating"
-                    : stopping
-                      ? "Stopping"
-                      : starting
-                        ? "Starting"
-                        : status.openbotRunning
-                          ? "Running"
-                          : "Stopped"}
-                  {openbotMemory !== null &&
-                    status.openbotRunning &&
-                    !updating &&
-                    !stopping &&
-                    !starting &&
-                    ` · ${formatBytes(openbotMemory)}`}
-                </span>
-              </div>
-              <PartList
-                group="bots"
-                parts={[...status.processes, ...status.containers]}
-              />
-              {/* Updating, OpenBot stops and starts again on its own, as the main window says: no
+              <section className="status-part" aria-label="App">
+                <div className="status-head">
+                  <h2>App</h2>
+                  <span className="status-state">
+                    {updating
+                      ? "Updating"
+                      : stopping
+                        ? "Stopping"
+                        : starting
+                          ? "Starting"
+                          : status.openbotRunning
+                            ? "Running"
+                            : "Stopped"}
+                    {openbotMemory !== null &&
+                      status.openbotRunning &&
+                      !updating &&
+                      !stopping &&
+                      !starting &&
+                      ` · ${formatBytes(openbotMemory)}`}
+                  </span>
+                </div>
+                <PartList
+                  group="bots"
+                  parts={[...status.processes, ...status.containers]}
+                />
+                {/* Updating, OpenBot stops and starts again on its own, as the main window says: no
                   Start, Restart or Stop here meanwhile. Seen on a Mac, opened mid-update, this row
                   said Stopped and offered Start. */}
-              {updating && (
-                <p className="footnote">
-                  OpenBot is updating and opens by itself when it's done.
-                </p>
-              )}
-              {/* Stopped, Start is the main window's own Start OpenBot, run there: the services
+                {updating && (
+                  <p className="footnote">
+                    OpenBot is updating and opens by itself when it's done.
+                  </p>
+                )}
+                {/* Stopped, Start is the main window's own Start OpenBot, run there: the services
                   first, then OpenBot. After Stop this row offered nothing, and the services' Start
                   below brought up only the services. Below the floor nothing starts here. */}
-              {!status.openbotRunning && !updating && !belowFloor && (
-                <div className="row">
-                  <button
-                    type="button"
-                    className="quiet"
-                    disabled={held}
-                    onClick={() =>
-                      act("openbot-start", () =>
-                        invoke("start_openbot_from_status"),
-                      )
-                    }
-                  >
-                    Start
-                  </button>
-                </div>
-              )}
-              {status.openbotRunning && !updating && (
-                <div className="row">
-                  {/* Restart makes the server's container again from .env, as Start does. */}
-                  {status.openbotHeld && !belowFloor && (
+                {!status.openbotRunning && !updating && !belowFloor && (
+                  <div className="row">
                     <button
                       type="button"
                       className="quiet"
                       disabled={held}
                       onClick={() =>
-                        act("openbot-restart", async () => {
-                          await invoke("restart_openbot");
-                          // The supervisor brings each process back after a short backoff.
-                          await new Promise((resolve) =>
-                            setTimeout(resolve, 3000),
-                          );
-                        })
+                        act("openbot-start", () =>
+                          invoke("start_openbot_from_status"),
+                        )
                       }
                     >
-                      Restart
+                      Start
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    className="quiet"
-                    disabled={held}
-                    onClick={() =>
-                      act("openbot-stop", () =>
-                        invoke("stop_openbot_from_status"),
-                      )
-                    }
-                  >
-                    Stop
-                  </button>
-                </div>
-              )}
-              {/* The move's own screen, in the main window (`scv1_move_again`). What was made
+                  </div>
+                )}
+                {status.openbotRunning && !updating && (
+                  <div className="row">
+                    {/* Restart makes the server's container again from .env, as Start does. */}
+                    {status.openbotHeld && !belowFloor && (
+                      <button
+                        type="button"
+                        className="quiet"
+                        disabled={held}
+                        onClick={() =>
+                          act("openbot-restart", async () => {
+                            await invoke("restart_openbot");
+                            // The supervisor brings each process back after a short backoff.
+                            await new Promise((resolve) =>
+                              setTimeout(resolve, 3000),
+                            );
+                          })
+                        }
+                      >
+                        Restart
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="quiet"
+                      disabled={held}
+                      onClick={() =>
+                        act("openbot-stop", () =>
+                          invoke("stop_openbot_from_status"),
+                        )
+                      }
+                    >
+                      Stop
+                    </button>
+                  </div>
+                )}
+                {/* The move's own screen, in the main window (`scv1_move_again`). What was made
                   here meanwhile stays: the move adds beside it. */}
-              {moveOffered && status.openbotRunning && !updating && (
-                <div className="row">
-                  <button
-                    type="button"
-                    className="quiet"
-                    disabled={held}
-                    onClick={() =>
-                      act("openbot-move", () => invoke("scv1_move_again"))
-                    }
-                  >
-                    Move your earlier OpenBot here
-                  </button>
-                </div>
-              )}
-            </section>
+                {moveOffered && status.openbotRunning && !updating && (
+                  <div className="row">
+                    <button
+                      type="button"
+                      className="quiet"
+                      disabled={held}
+                      onClick={() =>
+                        act("openbot-move", () => invoke("scv1_move_again"))
+                      }
+                    >
+                      Move your earlier OpenBot here
+                    </button>
+                  </div>
+                )}
+              </section>
             )}
 
             {status.intelligenceStack && (

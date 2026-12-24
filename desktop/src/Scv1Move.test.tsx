@@ -23,7 +23,10 @@ mock.module("@tauri-apps/api/core", () => ({
 // Events the shell sends, delivered to the screens that listen, as Tauri delivers them.
 const listeners = new Map<string, (event: { payload: unknown }) => void>();
 mock.module("@tauri-apps/api/event", () => ({
-  listen: async (name: string, handler: (event: { payload: unknown }) => void) => {
+  listen: async (
+    name: string,
+    handler: (event: { payload: unknown }) => void,
+  ) => {
     listeners.set(name, handler);
     return () => listeners.delete(name);
   },
@@ -202,9 +205,7 @@ test("the setup window shows the earlier OpenBot in place of setup while it is t
     </EarlierGate>,
   );
   await here.findByText("setup");
-  await waitFor(() =>
-    expect(invokeCalls).toContain("scv1_earlier_now"),
-  );
+  await waitFor(() => expect(invokeCalls).toContain("scv1_earlier_now"));
 });
 
 test("once the earlier OpenBot runs, the window opens its own app", async () => {
@@ -253,7 +254,9 @@ test("going back that didn't start says why, and offers to try again or to use t
   expect(view.queryByText("setup")).toBeNull();
   await userEvent.click(view.getByRole("button", { name: "Try again" }));
   await waitFor(() =>
-    expect(invokeCalls.filter((call) => call === "scv1_go_back")).toHaveLength(1),
+    expect(invokeCalls.filter((call) => call === "scv1_go_back")).toHaveLength(
+      1,
+    ),
   );
   await view.findByText(said);
   await userEvent.click(view.getByRole("button", { name: "Use this OpenBot" }));

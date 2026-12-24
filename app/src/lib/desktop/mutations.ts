@@ -111,9 +111,12 @@ export function moveEarlierOpenBotMutationOptions(queryClient: QueryClient) {
  * stops this OpenBot and starts the earlier one as it was (`go_back_to_earlier_openbot` in
  * desktop_page.rs), then shows it. This page goes with this OpenBot.
  */
-export function goBackToEarlierOpenBotMutationOptions(queryClient: QueryClient) {
+export function goBackToEarlierOpenBotMutationOptions(
+  queryClient: QueryClient,
+) {
   return mutationOptions({
-    mutationFn: (): Promise<void> => invokeDesktop("go_back_to_earlier_openbot"),
+    mutationFn: (): Promise<void> =>
+      invokeDesktop("go_back_to_earlier_openbot"),
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: desktopKeys.earlierOpenBot }),
   });
