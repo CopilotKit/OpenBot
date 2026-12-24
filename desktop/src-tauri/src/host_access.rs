@@ -527,9 +527,23 @@ pub fn command_approval(
 /// computer is collected here. Keyed by Bot and folder path because grants are session-only and
 /// their ids do not survive a restart. A file that cannot be read counts as empty, so a damaged
 /// file asks again rather than allowing.
+///
+/// Every read-change-write of the file runs under one lock (`ALLOW_LISTS`), whichever thread and
+/// whichever copy of the list makes it. An approval whose removal could not be saved is held in
+/// that lock as removed: `allows` refuses it for as long as Desktop runs.
 #[derive(Clone, Debug)]
 pub struct LocalCommandAllowList {
     path: PathBuf,
+}
+
+/// The approvals removed in this run whose file could not be written: file, Bot, folder.
+type Unsaved = std::collections::BTreeSet<(PathBuf, AllowedFolder)>;
+static ALLOW_LISTS: Mutex<Unsaved> = Mutex::new(std::collections::BTreeSet::new());
+
+fn allow_lists() -> std::sync::MutexGuard<'static, Unsaved> {
+    ALLOW_LISTS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 #[derive(Debug, Default, Deserialize, Serialize)]
@@ -538,7 +552,7 @@ struct AllowListFile {
     folders: Vec<AllowedFolder>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "camelCase")]
 struct AllowedFolder {
     bot_id: String,
@@ -565,7 +579,10 @@ impl LocalCommandAllowList {
     }
 
     pub fn allows(&self, bot_id: &str, root: &Path) -> bool {
-        self.read().folders.contains(&Self::entry(bot_id, root))
+        let unsaved = allow_lists();
+        let entry = Self::entry(bot_id, root);
+        !unsaved.contains(&(self.path.clone(), entry.clone()))
+            && self.read().folders.contains(&entry)
     }
 
     fn write(&self, file: &AllowListFile) -> HostAccessResult<()> {
@@ -580,19 +597,36 @@ impl LocalCommandAllowList {
     }
 
     pub fn remember(&self, bot_id: &str, root: &Path) -> HostAccessResult<()> {
+        let mut unsaved = allow_lists();
         let mut file = self.read();
         let entry = Self::entry(bot_id, root);
         if !file.folders.contains(&entry) {
-            file.folders.push(entry);
+            file.folders.push(entry.clone());
         }
-        self.write(&file)
+        self.write(&file)?;
+        // Given again and saved: no longer held as removed.
+        unsaved.remove(&(self.path.clone(), entry));
+        Ok(())
     }
 
+    /// Removes the approval. When the file cannot be written it still counts as removed for as
+    /// long as Desktop runs, and the error says so to the caller.
     pub fn forget(&self, bot_id: &str, root: &Path) -> HostAccessResult<()> {
+        let mut unsaved = allow_lists();
         let mut file = self.read();
         let entry = Self::entry(bot_id, root);
         file.folders.retain(|folder| folder != &entry);
-        self.write(&file)
+        let key = (self.path.clone(), entry);
+        match self.write(&file) {
+            Ok(()) => {
+                unsaved.remove(&key);
+                Ok(())
+            }
+            Err(error) => {
+                unsaved.insert(key);
+                Err(error)
+            }
+        }
     }
 }
 
@@ -3287,6 +3321,74 @@ mod command_policy_tests {
         assert!(!list.allows("bot-a", root));
         fs::write(&path, b"not json").unwrap();
         assert!(!list.allows("bot-a", root));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// Two Bots at once, each through its own copy of the list as Desktop makes them: one is given
+    /// "Always allow" while the other's is removed, many times over. Every save is kept and every
+    /// removal stays removed.
+    #[test]
+    fn always_allow_for_one_bot_and_a_revoke_for_another_at_once_both_hold() {
+        let dir = std::env::temp_dir().join(fresh_id("allow-list-at-once"));
+        let path = dir.join("host-command-approvals.json");
+        let root = Path::new("/Users/someone/project");
+        for round in 0..50 {
+            let kept = format!("bot-kept-{round}");
+            let removed = format!("bot-removed-{round}");
+            LocalCommandAllowList::new(&path)
+                .remember(&removed, root)
+                .unwrap();
+            let start = Arc::new(std::sync::Barrier::new(2));
+            let giving = {
+                let (path, start, kept) = (path.clone(), start.clone(), kept.clone());
+                thread::spawn(move || {
+                    start.wait();
+                    LocalCommandAllowList::new(&path).remember(&kept, root)
+                })
+            };
+            let revoking = {
+                let (path, start, removed) = (path.clone(), start.clone(), removed.clone());
+                thread::spawn(move || {
+                    start.wait();
+                    LocalCommandAllowList::new(&path).forget(&removed, root)
+                })
+            };
+            giving.join().unwrap().unwrap();
+            revoking.join().unwrap().unwrap();
+            let list = LocalCommandAllowList::new(&path);
+            assert!(list.allows(&kept, root), "round {round}: the save was lost");
+            assert!(
+                !list.allows(&removed, root),
+                "round {round}: the removed approval came back"
+            );
+        }
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// The file cannot be written when an approval is removed: the removal is an error to the
+    /// caller, and the approval no longer counts in this run, for any copy of the list. Given again
+    /// once the file can be written, it counts again.
+    #[test]
+    fn an_approval_removed_while_its_file_cannot_be_written_no_longer_counts() {
+        let dir = std::env::temp_dir().join(fresh_id("allow-list-unwritable"));
+        let path = dir.join("host-command-approvals.json");
+        let root = Path::new("/Users/someone/project");
+        LocalCommandAllowList::new(&path)
+            .remember("bot-a", root)
+            .unwrap();
+        // The write goes through `<file>.tmp`: a folder there makes it fail.
+        let blocker = path.with_extension("json.tmp");
+        fs::create_dir_all(&blocker).unwrap();
+        assert!(LocalCommandAllowList::new(&path)
+            .forget("bot-a", root)
+            .is_err());
+        assert!(String::from_utf8_lossy(&fs::read(&path).unwrap()).contains("bot-a"));
+        assert!(!LocalCommandAllowList::new(&path).allows("bot-a", root));
+        fs::remove_dir_all(&blocker).unwrap();
+        LocalCommandAllowList::new(&path)
+            .remember("bot-a", root)
+            .unwrap();
+        assert!(LocalCommandAllowList::new(&path).allows("bot-a", root));
         let _ = fs::remove_dir_all(dir);
     }
 
