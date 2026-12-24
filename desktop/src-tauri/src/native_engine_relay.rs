@@ -11,14 +11,13 @@ use bytes::Bytes;
 use http_body_util::{combinators::UnsyncBoxBody, BodyExt, Empty};
 use hyper::{body::Incoming, header, HeaderMap, Request, Response, StatusCode};
 use hyper_util::rt::{TokioIo, TokioTimer};
+#[cfg(unix)]
 use std::{
-    convert::Infallible,
-    fs, io,
+    fs,
     os::unix::{fs::PermissionsExt, net::UnixListener},
     path::Path,
-    sync::Arc,
-    time::Duration,
 };
+use std::{convert::Infallible, io, sync::Arc, time::Duration};
 use tokio::{net::TcpStream, sync::Semaphore, time::timeout};
 
 /// Where the engine finds the server, as `server:3001` in Regular.
@@ -36,9 +35,36 @@ pub(crate) struct EngineRelay {
     _runtime: tokio::runtime::Runtime,
 }
 
+fn runtime() -> io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+}
+
 impl EngineRelay {
+    /// Listen on a new port on 127.0.0.1 and relay to the server on `127.0.0.1:server_port`, for
+    /// a QEMU that can't run a forwarding helper per connection (Windows). Returns the relay and
+    /// its port.
+    pub(crate) fn start_loopback(server_port: u16) -> io::Result<(Self, u16)> {
+        if server_port == 0 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
+        let port = listener.local_addr()?.port();
+        listener.set_nonblocking(true)?;
+        let runtime = runtime()?;
+        let listener = {
+            let _runtime = runtime.enter();
+            tokio::net::TcpListener::from_std(listener)?
+        };
+        runtime.spawn(serve_tcp(listener, server_port));
+        Ok((Self { _runtime: runtime }, port))
+    }
+
     /// Listen on `path` and relay to the server on `127.0.0.1:server_port`. Returns the relay and
     /// the guestfwd for the Computer's primary network.
+    #[cfg(unix)]
     pub(crate) fn start(path: &Path, server_port: u16) -> io::Result<(Self, String)> {
         if server_port == 0 {
             return Err(io::ErrorKind::InvalidInput.into());
@@ -56,10 +82,7 @@ impl EngineRelay {
         let listener = UnixListener::bind(path)?;
         fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
         listener.set_nonblocking(true)?;
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
-            .enable_all()
-            .build()?;
+        let runtime = runtime()?;
         let listener = {
             let _runtime = runtime.enter();
             tokio::net::UnixListener::from_std(listener)?
@@ -82,26 +105,42 @@ fn passes(path: &str) -> bool {
     plain && (path == TOOLS || (path.starts_with(GATEWAY) && path.len() > GATEWAY.len()))
 }
 
+#[cfg(unix)]
 async fn serve(listener: tokio::net::UnixListener, port: u16) {
     let slots = Arc::new(Semaphore::new(CONNECTIONS));
     while let Ok((stream, _)) = listener.accept().await {
-        let Ok(slot) = slots.clone().try_acquire_owned() else {
-            continue;
-        };
-        tokio::spawn(async move {
-            let _slot = slot;
-            let _ = hyper::server::conn::http1::Builder::new()
-                .timer(TokioTimer::new())
-                .header_read_timeout(HEADERS)
-                .serve_connection(
-                    TokioIo::new(stream),
-                    hyper::service::service_fn(move |request| async move {
-                        Ok::<_, Infallible>(relay(request, port).await)
-                    }),
-                )
-                .await;
-        });
+        answer(stream, &slots, port);
     }
+}
+
+async fn serve_tcp(listener: tokio::net::TcpListener, port: u16) {
+    let slots = Arc::new(Semaphore::new(CONNECTIONS));
+    while let Ok((stream, _)) = listener.accept().await {
+        answer(stream, &slots, port);
+    }
+}
+
+/// One guest connection, while a slot is free (a guest can't hold the host's threads).
+fn answer<S>(stream: S, slots: &Arc<Semaphore>, port: u16)
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+{
+    let Ok(slot) = Arc::clone(slots).try_acquire_owned() else {
+        return;
+    };
+    tokio::spawn(async move {
+        let _slot = slot;
+        let _ = hyper::server::conn::http1::Builder::new()
+            .timer(TokioTimer::new())
+            .header_read_timeout(HEADERS)
+            .serve_connection(
+                TokioIo::new(stream),
+                hyper::service::service_fn(move |request| async move {
+                    Ok::<_, Infallible>(relay(request, port).await)
+                }),
+            )
+            .await;
+    });
 }
 
 fn refused(status: StatusCode) -> Response<RelayBody> {
