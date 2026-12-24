@@ -227,6 +227,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      # To read this run's jobs: the guest test this build waits on (scripts/wait-for-job.sh).
+      actions: read
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-2025' || 'depot-windows-2025-16' }}
     timeout-minutes: 60
     defaults:
@@ -401,6 +403,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ruby desktop/native-vnext/guest-image/check-release-pin.rb --branch-kind release
+      # The pinned amd64 guest passed against this release's server in this run
+      # (release-guest-test.yml): refused when this run has no such job, or it did not succeed.
+      - name: The guest passed against this release's server
+        if: steps.native.outputs.release == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WAIT_FOR_JOB_MINUTES: "5"
+        run: bash scripts/wait-for-job.sh "Release guest against its server (amd64)"
       - name: Build and sign
         id: build
         env:

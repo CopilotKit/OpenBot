@@ -2144,6 +2144,53 @@ describe("a publish dispatch reaches the publish job for every part and mode", (
     }
   });
 
+  // Installed Desktops of earlier releases take a newer channel guest, so a guest is published only
+  // once the image this run publishes passed against the last published release's server.
+  test("a guest is published only when its test against the last published server passed", () => {
+    const ok = plan(dispatch("guest", "publish"));
+    expect([ok["guest-test"], ok.sign, ok.publish]).toEqual([
+      "success",
+      "success",
+      "success",
+    ]);
+    for (const outcome of ["failure", "cancelled"]) {
+      const red = plan(
+        dispatch("guest", "publish"),
+        { "guest-test": outcome },
+        outcome === "cancelled",
+      );
+      expect([outcome, red.sign, red.publish]).toEqual([
+        outcome,
+        "skipped",
+        "skipped",
+      ]);
+    }
+    // Skipped (its check failed), it publishes nothing either.
+    const skipped = plan(dispatch("guest", "publish"), { check: "failure" });
+    expect([skipped["guest-test"], skipped.sign]).toEqual([
+      "skipped",
+      "skipped",
+    ]);
+    // A runtime or a republish has no guest to test.
+    for (const [part, mode] of [
+      ["runtime", "publish"],
+      ["runtime", "republish"],
+      ["guest", "republish"],
+    ] as const) {
+      expect(plan(dispatch(part, mode))["guest-test"]).toBe("skipped");
+    }
+    const run = (jobs["guest-test"]?.steps ?? [])
+      .map((step) => step.run ?? "")
+      .join("\n")
+      .replace(/\\\n/g, " ")
+      .replace(/[ \t]+/g, " ");
+    expect(run).toContain(
+      'ruby desktop/native-vnext/guest-image/release-guest-test.rb --arch "$GUEST_ARCH" --server "$SERVER" --images "$RUNNER_TEMP/container-images.json" --image "$RUNNER_TEMP/guest-run/guest-$GUEST_ARCH.qcow2"',
+    );
+    expect(run).not.toContain("--pins");
+    expect(run).toContain("gh release view");
+  });
+
   test("a desktop publish runs desktop-feed and publish-desktop, and no part job", () => {
     const results = plan(dispatch("desktop", "publish"));
     expect([
@@ -2884,6 +2931,7 @@ describe("the native runtime's app commit checks", () => {
     "desktop/scripts/build-native-runtime.test.rb",
     "desktop/native-vnext/guest-image/check-recipe-sum.test.rb",
     "desktop/native-vnext/guest-image/check-release-pin.test.rb",
+    "desktop/native-vnext/guest-image/release-guest-test.test.rb",
   ]) {
     test(`${file} passes`, () => {
       const proc = Bun.spawnSync(["ruby", join(root, file)], { cwd: root });

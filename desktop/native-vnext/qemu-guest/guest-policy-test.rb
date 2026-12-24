@@ -8,7 +8,8 @@
 #
 #   sudo ruby guest-policy-test.rb [GUEST_POLICY_SOURCE [UPLINK_NFT]]
 #
-# OPENBOT_BPF_CLANG names clang 23.1.7, as for build.rb. Checks:
+# OPENBOT_BPF_CLANG names clang 23.1.7, as for build.rb. OPENBOT_BPF_OBJECT names a compiled policy
+# to load instead, such as a guest image's own guest-policy.bpf.o (release-guest-test.rb). Checks:
 #   - the stock Computer (the process that binds 4100) reaches the internet through the uplink;
 #   - a Bot's shell in the Computer's unit (its user, and a second root process) does too, over TCP
 #     and UDP with the answer and by ping, and reaches host services at host.docker.internal;
@@ -213,9 +214,12 @@ check = lambda do |name, got, want|
 end
 
 # The policy, compiled as build.rb compiles it, pinned and attached to the Computer's unit.
-object = "/tmp/openbot-policy-test.bpf.o"
-run(CLANG, "--target=bpfel", "-mcpu=v3", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
-    "-Wno-unused-parameter", "-c", SOURCE, "-o", object)
+object = ENV["OPENBOT_BPF_OBJECT"].to_s
+if object.empty?
+    object = "/tmp/openbot-policy-test.bpf.o"
+    run(CLANG, "--target=bpfel", "-mcpu=v3", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
+        "-Wno-unused-parameter", "-c", SOURCE, "-o", object)
+end
 FileUtils.mkdir_p([UNIT, OUTSIDE, "#{PINS}/maps"])
 run("bpftool", "prog", "loadall", object, "#{PINS}/programs", "pinmaps", "#{PINS}/maps")
 HOOKS.each { |hook, program| run("bpftool", "cgroup", "attach", UNIT, hook, "pinned", "#{PINS}/programs/#{program}") }

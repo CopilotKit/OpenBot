@@ -519,6 +519,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ruby desktop/native-vnext/guest-image/check-release-pin.rb --branch-kind release
+      # The pinned arm64 guest passed against this release's server in this run
+      # (release-guest-test.yml): refused when this run has no such job, or it did not succeed.
+      - name: The guest passed against this release's server
+        if: steps.native.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WAIT_FOR_JOB_MINUTES: "5"
+        run: bash scripts/wait-for-job.sh "Release guest against its server (arm64)"
       - name: Import the Developer ID certificate into a temporary keychain
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}

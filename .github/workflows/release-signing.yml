@@ -22,7 +22,8 @@ name: Release signing
 # its release's container-images.json (signed-build.ts), which exists only once Publish release has
 # made the release, so it cannot be built at the cut. That run signs nothing stock, and a run at the
 # cut signs nothing native, so a native failure never holds back the stock installers. Its builds
-# are what Native part publish's desktop feed publishes (part `desktop`).
+# are what Native part publish's desktop feed publishes (part `desktop`). Both native calls need
+# `guest`, the test of the pinned guest against this release's server, and sign nothing without it.
 on:
   workflow_dispatch:
     inputs:
@@ -146,6 +147,20 @@ jobs:
           fi
           echo "Signing the native Desktop of $VERSION from $GITHUB_REF at $GITHUB_SHA."
 
+  # The guest the native run ships, pinned in guest-image/pinned.json, tested against this
+  # release's server (release-guest-test.yml). Both native calls need it, so every job of theirs
+  # that waits for an approval starts waiting when it ends, together: one review still approves them
+  # all. Red, skipped or cancelled, the native calls are skipped and sign nothing.
+  guest:
+    name: guest
+    needs: native-ref
+    if: inputs.native == true
+    uses: $/.github/workflows/release-guest-test.yml
+    permissions:
+      contents: read
+    with:
+      version: ${{ inputs.version }}
+
   # The native Apple silicon build, from the release's tag, with the committed stable parts policy
   # and the release's own images (desktop-macos-signing.yml, signed-build.ts). `release-tag` makes it
   # a release build, so the native parts release gate runs, and attaches nothing: the called
@@ -153,9 +168,10 @@ jobs:
   # is what the native Desktop feed takes. Permissions and secrets as for `mac`.
   mac-native:
     name: mac native
+    needs: guest
     if: >-
       inputs.native == true && github.ref == format('refs/tags/{0}', inputs.version) &&
-      !contains(inputs.version, '-')
+      !contains(inputs.version, '-') && needs.guest.result == 'success'
     uses: $/.github/workflows/desktop-macos-signing.yml
     permissions:
       contents: write
@@ -178,9 +194,10 @@ jobs:
   # `sign-update` sign it for the updater and keep the `openbot-native-windows-release-...` artifact.
   windows-native:
     name: windows native
+    needs: guest
     if: >-
       inputs.native == true && github.ref == format('refs/tags/{0}', inputs.version) &&
-      !contains(inputs.version, '-')
+      !contains(inputs.version, '-') && needs.guest.result == 'success'
     uses: $/.github/workflows/desktop-signing.yml
     permissions:
       contents: write

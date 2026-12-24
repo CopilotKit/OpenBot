@@ -756,17 +756,68 @@ jobs:
             --allow "native/$PART/$HOST_TARGET/$CHANNEL/descriptors/$SEQUENCE.json"
           echo "The bucket holds no $PART on $CHANNEL for $HOST_TARGET"
 
+  # A guest goes onto a channel that installed Desktops of earlier releases read too: each takes the
+  # newest signed guest its launcher and data layout accept (native_parts.rs), and runs it against
+  # its own server. So before a guest is published, the image this run publishes (it must be the
+  # one pinned.json pins) is tested against the last published release's server, as a release's
+  # native signing tests its guest (release-guest-test.rb).
+  guest-test:
+    name: Release guest against its server (${{ inputs.host_target == 'x86_64-pc-windows-msvc' && 'amd64' || 'arm64' }})
+    needs: check
+    if: inputs.part == 'guest' && inputs.mode == 'publish' && github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
+    runs-on: ${{ inputs.host_target == 'x86_64-pc-windows-msvc' && 'depot-ubuntu-24.04-16' || 'depot-ubuntu-24.04-arm-16' }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # Download the Guest image run's artifact.
+      actions: read
+    env:
+      GUEST_ARCH: ${{ inputs.host_target == 'x86_64-pc-windows-msvc' && 'amd64' || 'arm64' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the test tools
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            ruby python3 qemu-utils skopeo nftables iproute2 bpftool util-linux
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: guest-image-${{ env.GUEST_ARCH }}
+          run-id: ${{ inputs.guest_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/guest-run
+      - name: The last published release's server
+        id: server
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern container-images.json --dir "$RUNNER_TEMP"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: The guest against that server
+        env:
+          SERVER: ${{ steps.server.outputs.tag }}
+        run: |
+          sudo --preserve-env=PATH,CI ruby desktop/native-vnext/guest-image/release-guest-test.rb \
+            --arch "$GUEST_ARCH" --server "$SERVER" --images "$RUNNER_TEMP/container-images.json" \
+            --image "$RUNNER_TEMP/guest-run/guest-$GUEST_ARCH.qcow2"
+
   sign:
     name: Sign the part and its descriptor
-    needs: [check, runtime-mac, runtime-windows, first-listing]
+    needs: [check, runtime-mac, runtime-windows, first-listing, guest-test]
     # Main's code only: this job holds the parts signing key Desktop trusts. A Windows runtime
     # publish needs its signed build: runtime-windows skipped there means a stage before it failed.
+    # A guest publish needs its test against the last published server to have passed.
     if: >-
       !cancelled() && needs.check.result == 'success' && inputs.part != 'desktop' &&
       (needs.runtime-mac.result == 'success' || needs.runtime-mac.result == 'skipped') &&
       (needs.runtime-windows.result == 'success' || (needs.runtime-windows.result == 'skipped' &&
        !(inputs.part == 'runtime' && inputs.mode == 'publish' && inputs.host_target == 'x86_64-pc-windows-msvc'))) &&
       (needs.first-listing.result == 'success' || (needs.first-listing.result == 'skipped' && !inputs.first_on_channel)) &&
+      (needs.guest-test.result == 'success' || (needs.guest-test.result == 'skipped' &&
+       !(inputs.part == 'guest' && inputs.mode == 'publish'))) &&
       github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 60

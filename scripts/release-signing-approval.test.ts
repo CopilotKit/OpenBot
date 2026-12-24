@@ -82,10 +82,52 @@ test("every job of the release's signing run that waits for an approval waits fr
   for (const [id, job] of gated) {
     expect({ id, needs: needs(job) }).toEqual({ id, needs: [] });
   }
-  // The calls themselves wait for nothing either.
-  for (const id of ["mac", "windows", "mac-native", "windows-native"]) {
+  // The stock calls wait for nothing either. The native calls both wait for the one guest test, so
+  // all their approvals are still asked for at one moment, together.
+  for (const id of ["mac", "windows"]) {
     expect(needs(workflow("release-signing.yml").jobs[id] as Job)).toEqual([]);
   }
+  for (const id of ["mac-native", "windows-native"]) {
+    expect(needs(workflow("release-signing.yml").jobs[id] as Job)).toEqual([
+      "guest",
+    ]);
+  }
+});
+
+// The test is the gate: the native Desktop is signed only once the guest it ships, exactly the one
+// guest-image/pinned.json pins, passed against this release's server. Red, skipped or cancelled,
+// the native calls are skipped; and each signing job checks again inside itself, so a signing run
+// that never ran the test (a direct dispatch) fails rather than signs.
+test("the native Desktop is signed only after the pinned guest passed against the release's server", () => {
+  const signing = workflow("release-signing.yml");
+  const guest = signing.jobs.guest as Job;
+  expect(guest.uses).toBe("$/.github/workflows/release-guest-test.yml");
+  expect(guest.if).toBe("inputs.native == true");
+  expect(needs(guest)).toEqual(["native-ref"]);
+  expect(guest.with).toEqual({ version: expression("inputs.version") });
+  expect(guest.permissions).toEqual({ contents: "read" });
+  for (const id of ["mac-native", "windows-native"]) {
+    expect(oneLine(signing.jobs[id]?.if), id).toContain(
+      "needs.guest.result == 'success'",
+    );
+  }
+  const test = workflow("release-guest-test.yml").jobs.test as Job & {
+    strategy?: { matrix?: { include?: { arch: string }[] } };
+  };
+  expect(test.name).toBe(
+    "Release guest against its server (${{ matrix.arch }})",
+  );
+  expect(test.strategy?.matrix?.include?.map((entry) => entry.arch)).toEqual([
+    "arm64",
+    "amd64",
+  ]);
+  expect(environment(test)).toBeUndefined();
+  const run = oneLine(test.steps?.at(-1)?.run);
+  expect(run).toContain(
+    'ruby desktop/native-vnext/guest-image/release-guest-test.rb --arch "$ARCH" --server "$VERSION" --images "$RUNNER_TEMP/container-images.json"',
+  );
+  expect(run).not.toContain("--image ");
+  expect(test.env?.VERSION).toBe(expression("inputs.version"));
 });
 
 test("the signing run signs the release PR's branch, and attaches nothing", () => {

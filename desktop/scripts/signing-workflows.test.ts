@@ -482,6 +482,23 @@ test("a native build whose policy is the CI no-keys policy is not published: a r
     );
     expect(pinned, path).toBeGreaterThan(gated);
     expect(build, path).toBeGreaterThan(pinned);
+    // The pinned guest of this build's architecture passed against the release's server in this
+    // run, checked inside the job, before the build: a run without that job, or with it red or
+    // skipped, fails here (wait-for-job.sh refuses anything but a success).
+    const arch = path.includes("macos") ? "arm64" : "amd64";
+    const tested = steps.findIndex((step) =>
+      (step.run ?? "").includes("scripts/wait-for-job.sh"),
+    );
+    expect(steps[tested]?.if, path).toBe(
+      "steps.native.outputs.release == 'true'",
+    );
+    expect(steps[tested]?.shell ?? "bash", path).toBe("bash");
+    expect(steps[tested]?.run?.trim(), path).toBe(
+      `bash scripts/wait-for-job.sh "Release guest against its server (${arch})"`,
+    );
+    expect(tested, path).toBeGreaterThan(pinned);
+    expect(build, path).toBeGreaterThan(tested);
+    expect(jobs.sign?.permissions?.actions, path).toBe("read");
     // A qualification build compiles in the CI policy, which the gate refuses; a release build
     // compiles in the committed stable one, chosen only inside the release branch of the step.
     const run = native?.run ?? "";

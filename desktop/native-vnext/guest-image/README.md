@@ -77,20 +77,37 @@ only from a successful run of that workflow (`guest_run_id`). The image, its rec
 must agree. A Desktop release's gate (`desktop/scripts/check-native-parts-release.rb`) refuses a channel
 guest that `pinned.json` does not pin, or one whose Computer is not the release `recipe.json` names.
 
-Release vN's GitHub release is published only after its signed Desktop (`publish-release.yml`), so
-vN's Desktop ships a guest built from an earlier published release. In order:
+The guest is built on main and pinned there before vN is cut, while vN is not yet published, so vN's
+native Desktop ships a guest built from an earlier published release. In order:
 
 1. On main, pin the latest published release in `recipe.json` `stockComputer` (version, commit,
    index and per-architecture digests, `openbot-computer` sha256) and the same sha256 in
    `../qemu-guest/build.rb`.
 2. Run `guest-image.yml` on main. Its check refuses a Computer older than the latest published release.
 3. Copy each receipt's `sha256`, `manifestSha256` and `stockComputer.release` into `pinned.json`.
-4. Publish the guest with `native-part-publish.yml` from that run.
+4. Publish the guest with `native-part-publish.yml` from that run. Its `guest-test` job first runs
+   the image against the last published release's server (`release-guest-test.rb`), and the guest
+   is signed only when that passed.
 5. Cut release vN from main, so its branch carries that recipe and `pinned.json`. The release PR
    pins vN in `backend-images.env`.
-6. The signing workflows check the recipe's release (published, no newer than vN) and the channel's
-   guest against `pinned.json`, then build and sign vN's Desktop; the signing run publishes vN.
-7. After vN is published, repeat from step 1 with vN for the next release.
+6. Once vN is published, Release signing's native run on vN's tag runs `release-guest-test.yml`:
+   the image `pinned.json` pins, by its sha256, against vN's server (engine-prepare, engine-carried,
+   every engine image of vN's `container-images.json`, and the Recorder relay). The native calls
+   need it to pass, and each signing job checks again that it passed in the same run. The signing
+   jobs then check the recipe's release (published, no newer than vN) and the channel's guest
+   against `pinned.json`, and build and sign vN's native Desktop.
+7. Repeat from step 1 with vN for the next release.
+
+An installed Desktop takes the newest signed channel guest that its launcher and data layout accept,
+without a Desktop update (`desktop/src-tauri/src/native_parts.rs`). So a fix to the Computer reaches
+people as a new guest: fix the guest's own files on main, or publish a patch release whose Computer
+carries the fix and pin it in `recipe.json`, then build, pin and publish that guest (steps 1 to 4,
+which test it against the last published server), with a higher `minimum_eligible_sequence` so that
+Desktops stop taking the earlier guest.
+
+`release-guest-test.rb` mounts the image read-only and boots nothing. It needs root on Linux, and
+`release-guest-test.test.rb` covers what it refuses before it tests: an image that is not the pinned
+one, a pin whose Computer is not the recipe's, a Computer newer than the server.
 
 With every release, raise `minimum_runtime_sequence` and `minimum_guest_sequence` in
 `desktop/src-tauri/native-parts-policy.stable.json` and `native-parts-policy.windows.stable.json` to
