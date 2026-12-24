@@ -136,7 +136,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: desktop-macos-signing-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  # A native run (Release signing, on the release's tag) has a group of its own, so it never holds
+  # up or replaces Regular's signing of the same tag.
+  group: desktop-macos-signing-${{ inputs.native == true && 'native-' || '' }}${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   # A pull request's newer push replaces its dry run, freeing a macOS runner. Signing runs (tags,
   # main, dispatch) never cancel, and every commit on main keeps its own run. A reopen or a re-run
   # on the same commit waits for the run in progress (scripts/workflow-concurrency.test.ts).
