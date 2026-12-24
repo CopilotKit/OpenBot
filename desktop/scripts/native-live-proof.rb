@@ -200,7 +200,12 @@ end
 
 # 6. aimock, then the live test, in a home of its own.
 aimock_port = TCPServer.open("127.0.0.1", 0) { |socket| socket.addr[1] }
-File.write(path("aimock.json"), JSON.generate({ "host" => "127.0.0.1", "port" => aimock_port, "llm" => {} }))
+# One catch-all fixture: any chat, Responses or messages request gets a short text answer (the
+# picked engine's turn, whatever its harness's prompt and wire).
+File.write(path("aimock-fixtures.json"), JSON.generate({ "fixtures" => [
+    { "match" => {}, "response" => { "content" => "Water when the top inch of soil feels dry, which is often every day or two on a hot, sunny balcony. Water thoroughly until excess drains out, then let the soil dry slightly before watering again." } },
+] }))
+File.write(path("aimock.json"), JSON.generate({ "host" => "127.0.0.1", "port" => aimock_port, "llm" => { "fixtures" => path("aimock-fixtures.json") } }))
 aimock = Process.spawn("npx", "--yes", "@copilotkit/aimock", "-c", path("aimock.json"),
     out: path("aimock.log"), err: [:child, :out], pgroup: true)
 status = nil
@@ -226,6 +231,8 @@ begin
     test_env["OPENBOT_TEST_NATIVE_PICK"] = options[:pick] if options[:pick]
     test_env["OPENBOT_TEST_NATIVE_ENGINE_CACHE"] = options[:engine_cache] if options[:engine_cache]
     test_env["OPENBOT_TEST_NATIVE_PICK_REFUSED"] = "1" if options[:pick_refused]
+    # The guest's journal on its serial console (the Agent Computer's log), to read an engine's errors.
+    test_env["OPENBOT_TEST_GUEST_JOURNAL"] = "1" if ENV["OPENBOT_TEST_GUEST_JOURNAL"]
     say("live test: #{CASE}")
     test = Process.spawn(test_env, binary, CASE, "--exact", "--ignored", "--nocapture", "--test-threads=1",
         chdir: WORK, unsetenv_others: true, pgroup: true)

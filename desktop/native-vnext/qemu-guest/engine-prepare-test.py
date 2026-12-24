@@ -375,6 +375,48 @@ class Config(unittest.TestCase):
         }.items():
             self.assertEqual(written.get(name), value, name)
 
+    def test_only_the_carrier_relay_is_known(self):
+        self.assertEqual(self.config(relay="carrier")["relay"], "carrier")
+        for relay in ("", "guestfwd", "carrier ", None):
+            with self.assertRaises(engine.Refused, msg=repr(relay)):
+                self.config(relay=relay)
+
+
+class CarriedRules(unittest.TestCase):
+    """Windows' carried rules are exactly one DNAT and one accept for the alias's 3001, both by the
+    engine's slice; the Mac's firewall has none of them (engine-carried-test.py runs them)."""
+
+    def test_the_macs_firewall_is_unchanged(self):
+        self.assertIn(
+            'meta skuid "openbot-engine" ip daddr 10.0.2.100 tcp dport 3001 accept\n', engine.RULESET
+        )
+        self.assertNotIn("198.51.100.254", engine.RULESET)
+        self.assertNotIn("cgroupv2", engine.RULESET)
+
+    def test_one_dnat_and_one_accept_by_the_engines_slice_for_the_alias_3001(self):
+        lines = [line.strip() for line in engine.CARRIED_RULESET.splitlines()]
+        dnats = [line for line in lines if " dnat " in line]
+        accepts = [line for line in lines if line.endswith(" accept")]
+        self.assertEqual(
+            dnats,
+            # Counted, so engine-carried-test.py can see that only the engine's connections took it.
+            ['socket cgroupv2 level 1 "openbotengine.slice" ip daddr 10.0.2.100 tcp dport 3001 counter dnat ip to 198.51.100.254:3001'],
+        )
+        self.assertEqual(len(accepts), 1, accepts)
+        self.assertIn('socket cgroupv2 level 1 "openbotengine.slice"', accepts[0])
+        self.assertEqual(
+            engine.CARRIED_JUMP,
+            "ip daddr 198.51.100.254 tcp dport 3001 jump engine_relay",
+        )
+
+    def test_the_engines_firewall_passes_only_what_it_sent_to_10_0_2_100_3001(self):
+        carried = engine.engine_ruleset(engine.CARRIED_RELAY_ACCEPT)
+        self.assertEqual(carried.count(" accept\n"), engine.RULESET.count(" accept\n"))
+        self.assertIn(
+            "ct original ip daddr 10.0.2.100 ct original proto-dst 3001 ip daddr 198.51.100.254 tcp dport 3001 accept",
+            carried,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

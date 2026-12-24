@@ -32,6 +32,11 @@ mod native_computer_vm;
 // Used once a Start picks an engine other than LangGraph's (`native_openbot`).
 #[allow(dead_code)]
 mod native_engine_config;
+// With the Computer launcher, its only user: it carries the guest's relay as the Recorder's does.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
 #[allow(dead_code)]
 mod native_engine_relay;
 #[cfg(all(
@@ -2343,12 +2348,26 @@ fn launch_native(
         connection.credential(),
     )?);
     remember_selected_root(shell, root);
-    start_native_openbot(
+    let started = start_native_openbot(
         shell,
         intelligence,
         root,
         NativeConnection::Kept(connection),
-    )
+    );
+    // A Start that fails once the backend runs (a refused engine, or any later step) leaves
+    // nothing running: the backend's own Stop ends its server, then its database cleanly.
+    if let Err(problem) = started {
+        if let Some(mut running) = owned.take() {
+            if let Err(stop) = running.stop() {
+                log::error!(
+                    "[native start] could not stop the failed Start: {}",
+                    stop.said
+                );
+            }
+        }
+        return Err(problem);
+    }
+    Ok(())
 }
 
 /// The connection `model` comes to: the setup window's choice, resolved and kept, or the one kept.
@@ -19251,18 +19270,6 @@ fn main() {
     #[cfg(windows)]
     if notice::launched_by_link(args.iter().map(|arg| arg.to_string_lossy().into_owned())) {
         notice::let_running_openbot_come_forward();
-    }
-    // QEMU starting the Recorder's guest bridge for one guest connection (Windows native; see
-    // `GuestRecorderRelay::start`): carry it and exit, before anything of the app.
-    #[cfg(any(
-        all(target_os = "macos", target_arch = "aarch64"),
-        all(target_os = "windows", target_arch = "x86_64")
-    ))]
-    if args
-        .get(1)
-        .is_some_and(|argument| argument == native_intelligence::recorder::BRIDGE_FLAG)
-    {
-        std::process::exit(native_intelligence::recorder::guest_bridge(&args[2..]));
     }
     // Chrome, Edge or Chromium starting the Recorder's native messaging host: answer it and exit, before
     // anything of the app (the single-instance plugin would forward this launch to a running app).

@@ -130,6 +130,8 @@ def read_config(path=CONFIG_DISK):
             raise Refused(f"engine environment name {name!r} is not allowed")
         if not isinstance(value, str) or not VALUE.match(value):
             raise Refused(f"engine environment value for {name} is not one line")
+    if "relay" in config and config["relay"] != CARRIED:
+        raise Refused("engine relay is not one this guest knows")
     return config
 
 
@@ -364,6 +366,9 @@ def prepare():
         finally:
             shutil.rmtree(staging, ignore_errors=True)
     bind_read_only(final)
+    if config.get("relay") == CARRIED:
+        place_engine_in_its_slice()
+        load_carried_rules()
     write_environment(config)
     with open(CURRENT, "w") as handle:
         handle.write(digest)
@@ -396,6 +401,22 @@ ENGINE_UID = '"openbot-engine"'
 # The host's relay to the server's model gateway and tool route (QEMU `guestfwd`).
 RELAY_ADDRESS = "10.0.2.100"
 RELAY_PORT = 3001
+# Windows: QEMU's guestfwd can't start its command there, so the engine's 10.0.2.100:3001 is led to
+# the governed carrier's alias instead, which carries it to Desktop's relay. The config disk says so
+# (`"relay": "carrier"`); without it (the Mac) nothing below `CARRIED_RULESET` is loaded.
+CARRIED = "carrier"
+CARRIER_ALIAS = "198.51.100.254"
+# The engine's own slice, on Windows alone: a cgroup that outlives the engine's restarts, so the
+# rules matched by it hold for every start. Made at run time (`place_engine_in_its_slice`), so the
+# Mac's units are as they were.
+ENGINE_SLICE = '"openbotengine.slice"'
+SLICE_UNIT = "/run/systemd/system/openbotengine.slice"
+SLICE_DROPIN = "/run/systemd/system/openbot-engine.service.d/50-carried-slice.conf"
+SLICE_CGROUP = "/sys/fs/cgroup/openbotengine.slice"
+# The uplink's table (uplink.service), which the carried rules join; the uplink starts on its own.
+UPLINK_WAIT_SECONDS = 60
+# The governed uplink's mark and table (uplink.nft).
+UPLINK_MARK = "0x4f42"
 
 
 # Every engine's port is in this range (shared/harnesses.json); the Computer's 4100 is not.
@@ -403,7 +424,15 @@ ENGINE_PORTS = "4200-4299"
 # Where QEMU's user network delivers a host forward from: its host address.
 SLIRP_HOST = "10.0.2.2"
 
-RULESET = f"""\
+RELAY_ACCEPT = f"meta skuid {ENGINE_UID} ip daddr {RELAY_ADDRESS} tcp dport {RELAY_PORT} accept"
+# The same one way out, once the carried rules led it to the alias: still only what the engine sent
+# to 10.0.2.100:3001, now on its way to the alias's 3001 alone.
+CARRIED_RELAY_ACCEPT = (
+    f"meta skuid {ENGINE_UID} ct original ip daddr {RELAY_ADDRESS} ct original proto-dst {RELAY_PORT}"
+    f" ip daddr {CARRIER_ALIAS} tcp dport {RELAY_PORT} accept"
+)
+
+RULESET_TEMPLATE = """\
 table inet openbot_engine
 delete table inet openbot_engine
 table inet openbot_engine {{
@@ -411,7 +440,7 @@ table inet openbot_engine {{
         type filter hook output priority filter - 10; policy accept;
         tcp sport {ENGINE_PORTS} meta skuid != {ENGINE_UID} drop
         meta skuid {ENGINE_UID} tcp sport {ENGINE_PORTS} ct state established,related accept
-        meta skuid {ENGINE_UID} ip daddr {RELAY_ADDRESS} tcp dport {RELAY_PORT} accept
+        {relay_accept}
         meta skuid {ENGINE_UID} oifname "lo" ip daddr 127.0.0.1 tcp dport {ENGINE_PORTS} accept
         meta skuid {ENGINE_UID} limit rate 20/minute log prefix "openbot-engine refused: " level info
         meta skuid {ENGINE_UID} drop
@@ -426,6 +455,57 @@ table inet openbot_engine {{
     }}
 }}
 """
+
+
+def engine_ruleset(relay_accept):
+    return RULESET_TEMPLATE.format(
+        ENGINE_PORTS=ENGINE_PORTS,
+        ENGINE_UID=ENGINE_UID,
+        RELAY_ADDRESS=RELAY_ADDRESS,
+        RELAY_PORT=RELAY_PORT,
+        SLIRP_HOST=SLIRP_HOST,
+        relay_accept=relay_accept,
+    )
+
+
+RULESET = engine_ruleset(RELAY_ACCEPT)
+
+# Windows only (`"relay": "carrier"`), on top of the engine's firewall: exactly one DNAT and one
+# accept, both matched by the engine's own slice, for the alias's 3001 alone.
+# - The engine's 10.0.2.100:3001 is marked for the governed uplink (so it routes there, and leaves
+#   from the uplink's address, uplink.nft `guest_source`) and led to 198.51.100.254:3001.
+#   The DNAT counts what it leads (`counter`), so a check can see that only the engine's
+#   connections took it: the accept below would drop anyone else's anyway, and hides a wider DNAT.
+# - On the carrier's card, every connection to the alias's 3001 is dropped but the engine's.
+# Nobody else's connection is led anywhere: the Bot's shell keeps its drop at 10.0.2.100:3001
+# (`RULESET`), and the alias's 3001 refuses it. Every other alias port stays refused to the engine
+# (`CARRIED_RELAY_ACCEPT` is its only way out).
+CARRIED_RULESET = f"""\
+table inet openbot_engine_carried
+delete table inet openbot_engine_carried
+table inet openbot_engine_carried {{
+    chain carried_route {{
+        type route hook output priority mangle; policy accept;
+        socket cgroupv2 level 1 {ENGINE_SLICE} ip daddr {RELAY_ADDRESS} tcp dport {RELAY_PORT} meta mark set {UPLINK_MARK}
+    }}
+    chain carried_dnat {{
+        type nat hook output priority dstnat; policy accept;
+        socket cgroupv2 level 1 {ENGINE_SLICE} ip daddr {RELAY_ADDRESS} tcp dport {RELAY_PORT} counter dnat ip to {CARRIER_ALIAS}:{RELAY_PORT}
+    }}
+}}
+table inet openbot_vnext_uplink {{
+    chain engine_relay {{
+    }}
+}}
+flush chain inet openbot_vnext_uplink engine_relay
+add rule inet openbot_vnext_uplink engine_relay meta mark {UPLINK_MARK} socket cgroupv2 level 1 {ENGINE_SLICE} ct mark set {UPLINK_MARK} accept
+add rule inet openbot_vnext_uplink engine_relay drop
+"""
+# Ahead of everything else in uplink.nft's `guest_output`, once, and on any card: the engine's
+# packet is led to the carrier's card by `carried_route` inside the output hook, and every output
+# chain after it still sees the card it was first routed to (`oifname` is fixed when the hook
+# starts), so a match on the carrier's card would never see it.
+CARRIED_JUMP = f"ip daddr {CARRIER_ALIAS} tcp dport {RELAY_PORT} jump engine_relay"
 
 
 def load_rules():
@@ -449,6 +529,57 @@ def load_rules():
       back in from 10.0.2.2 and pass the inbound rule. Replies to the host's forwards pass.
     """
     subprocess.run(["nft", "-f", "-"], input=RULESET, text=True, check=True)
+
+
+def place_engine_in_its_slice():
+    """
+    Windows only: a runtime slice unit and a runtime drop-in put `openbot-engine.service` in
+    `openbotengine.slice`, before the engine starts; both live in /run and go with the boot. The
+    slice is started, so its cgroup exists when the carried rules name it.
+    """
+    for path, text in (
+        (SLICE_UNIT, "[Unit]\nDescription=OpenBot engine (carried relay)\n\n[Slice]\n"),
+        (SLICE_DROPIN, "[Service]\nSlice=openbotengine.slice\n"),
+    ):
+        os.makedirs(os.path.dirname(path), mode=0o755, exist_ok=True)
+        with open(path, "w") as handle:
+            handle.write(text)
+        os.chmod(path, 0o644)
+    subprocess.run(["systemctl", "daemon-reload"], check=True)
+    subprocess.run(["systemctl", "start", "openbotengine.slice"], check=True)
+    if not os.path.isdir(SLICE_CGROUP):
+        raise Refused("the engine's slice has no cgroup")
+
+
+def load_carried_rules():
+    """
+    Windows (the config's `"relay": "carrier"`): the engine's one way out goes through the governed
+    carrier (`CARRIED_RULESET`), and the engine's firewall passes it there alone
+    (`CARRIED_RELAY_ACCEPT`). One transaction; it fails, and the engine does not start, when the
+    uplink's table or the engine's slice is missing.
+    """
+    deadline = time.monotonic() + UPLINK_WAIT_SECONDS
+    while True:
+        listed = subprocess.run(
+            ["nft", "-j", "list", "chain", "inet", "openbot_vnext_uplink", "guest_output"],
+            capture_output=True,
+            text=True,
+        )
+        if listed.returncode == 0:
+            break
+        if time.monotonic() > deadline:
+            raise Refused("the governed uplink's firewall never loaded")
+        time.sleep(1)
+    jumps = [
+        item["rule"]
+        for item in json.loads(listed.stdout).get("nftables", [])
+        if "rule" in item and any("jump" in statement and statement["jump"].get("target") == "engine_relay"
+                                  for statement in item["rule"].get("expr", []))
+    ]
+    rules = engine_ruleset(CARRIED_RELAY_ACCEPT) + CARRIED_RULESET
+    if not jumps:
+        rules += f"insert rule inet openbot_vnext_uplink guest_output {CARRIED_JUMP}\n"
+    subprocess.run(["nft", "-f", "-"], input=rules, text=True, check=True)
 
 
 def main(argv):

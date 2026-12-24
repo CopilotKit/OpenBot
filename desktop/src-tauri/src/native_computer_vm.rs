@@ -9,6 +9,7 @@ pub(super) use self::windows_host::random_hex;
 use self::windows_host::{credential, free_port, pair, run};
 #[cfg(windows)]
 pub(crate) use crate::native_intelligence::recorder::RecorderEndpoint;
+use crate::native_intelligence::recorder::{CarrierRoute, GuestForward};
 #[cfg(windows)]
 use crate::native_intelligence::recorder::{GuestRecorderRelay, GUEST_PORT};
 #[cfg(unix)]
@@ -141,8 +142,9 @@ struct EngineAttached {
 }
 
 /// How this host's guest reaches the engine's relay: a Unix socket in the run's scratch folder on
-/// the Mac; on Windows the Recorder's guest bridge, to a token-checked loopback port.
-type RelayStart = fn(&Path, u16) -> io::Result<(crate::native_engine_relay::EngineRelay, String)>;
+/// the Mac (slirp's guestfwd); on Windows the governed carrier, to a token-checked loopback port.
+type RelayStart =
+    fn(&Path, u16) -> io::Result<(crate::native_engine_relay::EngineRelay, GuestForward)>;
 
 #[cfg(unix)]
 const ENGINE_RELAY: RelayStart = |scratch, server_port| {
@@ -150,28 +152,39 @@ const ENGINE_RELAY: RelayStart = |scratch, server_port| {
 };
 
 #[cfg_attr(unix, allow(dead_code))]
-fn bridged_engine_relay(
-    scratch: &Path,
-    server_port: u16,
-) -> io::Result<(crate::native_engine_relay::EngineRelay, String)> {
-    crate::native_engine_relay::EngineRelay::start_bridged(
-        &plain(&std::env::current_exe()?),
-        &plain(&scratch.join("engine-bridge-token")),
-        server_port,
-    )
-}
+const CARRIED_ENGINE_RELAY: RelayStart =
+    |_scratch, server_port| crate::native_engine_relay::EngineRelay::start_carried(server_port);
 
 #[cfg(windows)]
-const ENGINE_RELAY: RelayStart = bridged_engine_relay;
+const ENGINE_RELAY: RelayStart = CARRIED_ENGINE_RELAY;
 
-/// The engine's QEMU arguments and its two forwards on the primary network: the host's forward to
-/// the engine's port (on 127.0.0.1 only) and the guest's one way out, to the relay (`relay`).
+/// A relay's forward: slirp's guestfwd joins the primary network's options; a carrier route goes
+/// to the governed carrier, which must take it (`carry_guest_relays`).
+fn split_forward(forward: GuestForward) -> (Option<String>, Option<CarrierRoute>) {
+    match forward {
+        GuestForward::Netdev(forward) => (Some(forward), None),
+        GuestForward::Carrier(route) => (None, Some(route)),
+    }
+}
+
+/// The engine's QEMU arguments, its forwards on the primary network (the host's forward to the
+/// engine's port, on 127.0.0.1 only, and on the Mac the guest's one way out, to the relay), and on
+/// Windows the carrier's route to the relay (`relay`).
+#[allow(clippy::type_complexity)]
 fn attach_engine(
     state: &Path,
     scratch: &Path,
     engine: EngineLaunch,
     relay: RelayStart,
-) -> Result<(EngineAttached, Vec<String>, Vec<OsString>), Problem> {
+) -> Result<
+    (
+        EngineAttached,
+        Vec<String>,
+        Vec<OsString>,
+        Option<CarrierRoute>,
+    ),
+    Problem,
+> {
     if !(4200..=4299).contains(&engine.guest_port) {
         return Err(problem("The engine's port is outside 4200-4299."));
     }
@@ -186,6 +199,7 @@ fn attach_engine(
     let host_port = free_port()?;
     let (relay, relay_forward) = relay(scratch, engine.server_port)
         .map_err(|error| problem(format!("Start the engine's relay: {error}")))?;
+    let (relay_forward, route) = split_forward(relay_forward);
     let mut args = vec![
         "-drive".into(),
         drive("if=none,id=engine,format=raw,readonly=on", &engine.tar)?,
@@ -193,10 +207,11 @@ fn attach_engine(
         "virtio-blk-pci,drive=engine,serial=openbot-engine-v1".into(),
     ];
     args.extend(config.drive_args()?);
-    let forwards = vec![
-        format!("hostfwd=tcp:127.0.0.1:{host_port}-:{}", engine.guest_port),
-        relay_forward,
-    ];
+    let mut forwards = vec![format!(
+        "hostfwd=tcp:127.0.0.1:{host_port}-:{}",
+        engine.guest_port
+    )];
+    forwards.extend(relay_forward);
     Ok((
         EngineAttached {
             host_port,
@@ -205,6 +220,7 @@ fn attach_engine(
         },
         forwards,
         args,
+        route,
     ))
 }
 
@@ -325,7 +341,7 @@ impl ManagedComputer {
             GuestSource::Bundled => (
                 prepare_disk(&state, &image_tool, &base, "state.qcow2")?,
                 state.join("initialized"),
-                None,
+                bundled_data_disk(&state, &image_tool)?,
             ),
             GuestSource::Delivered => {
                 let root = format!("root-{base_digest}.qcow2");
@@ -412,11 +428,29 @@ impl ManagedComputer {
             .map(|engine| attach_engine(&state, &scratch.0, engine, ENGINE_RELAY))
             .transpose()?;
         let port = free_port()?;
+        // On Windows the guest's Recorder and engine relays are the carrier's routes, never a
+        // guestfwd (whose `cmd:` can't start there); the Start fails without the carrier.
+        let (guest_recorder, recorder_route) = match guest_recorder {
+            Some((relay, forward)) => {
+                let (forward, route) = split_forward(forward);
+                (Some((relay, forward)), route)
+            }
+            None => (None, None),
+        };
+        let mut guest_routes: Vec<CarrierRoute> = recorder_route.into_iter().collect();
+        if let Some((_, _, _, Some(route))) = &engine {
+            guest_routes.push(route.clone());
+        }
+        if !guest_routes.is_empty() && pending_egress.is_none() {
+            return Err(problem(
+                "The guest's Recorder and engine relays need the governed QEMU carrier, which this runtime does not have.",
+            ));
+        }
         let mut extras: Vec<&str> = Vec::new();
-        if let Some((_, forward)) = &guest_recorder {
+        if let Some((_, Some(forward))) = &guest_recorder {
             extras.push(forward);
         }
-        if let Some((_, forwards, _)) = &engine {
+        if let Some((_, forwards, _, _)) = &engine {
             extras.extend(forwards.iter().map(String::as_str));
         }
         let extras = extras.join(",");
@@ -500,7 +534,7 @@ impl ManagedComputer {
                 format!("virtio-blk-pci,drive=data,serial={serial}").into(),
             ]);
         }
-        if let Some((_, _, engine_args)) = &engine {
+        if let Some((_, _, engine_args, _)) = &engine {
             args.extend(engine_args.iter().cloned());
         }
         if let Some((_carrier, readiness)) = &pending_egress {
@@ -621,6 +655,7 @@ impl ManagedComputer {
                 OwnedChild::launch_with_vm_registration(spec, |pid, deadline| {
                     // The one host relay (qemu-egress), open only for these ports.
                     carrier.relay_host_ports(&relays);
+                    carrier.carry_guest_relays(std::mem::take(&mut guest_routes))?;
                     carrier.expect_owned_qemu(pid)?;
                     carrier.wait_for_link(deadline)?;
                     if let Some(port_list) = port_list.take() {
@@ -662,7 +697,7 @@ impl ManagedComputer {
             scratch,
             stopped: false,
             ports,
-            engine: engine.map(|(attached, _, _)| attached),
+            engine: engine.map(|(attached, _, _, _)| attached),
         };
         {
             let mut child = managed
@@ -1104,6 +1139,20 @@ fn prepare_data_disk(state: &Path, tool: &Path) -> Result<(PathBuf, bool), Probl
     Ok((disk, initialized))
 }
 
+/// A bundled image has no data disk in a shipped build.
+#[cfg(not(test))]
+fn bundled_data_disk(_: &Path, _: &Path) -> Result<Option<(PathBuf, bool)>, Problem> {
+    Ok(None)
+}
+
+/// Tests: a test bundle's base image is a sealed guest (the one a Start is delivered), and a
+/// sealed guest starts its Computer only on its data disk. So a test boots it with the same data
+/// disk a delivered guest gets (`prepare_data_disk`).
+#[cfg(test)]
+fn bundled_data_disk(state: &Path, tool: &Path) -> Result<Option<(PathBuf, bool)>, Problem> {
+    prepare_data_disk(state, tool).map(Some)
+}
+
 fn data_marker(disk: &Path) -> PathBuf {
     disk.with_extension("initialized")
 }
@@ -1438,6 +1487,7 @@ impl Scratch {
             "content": &*environment
         })];
         let mut start = Vec::new();
+        guest_journal_to_console(&mut write_files, &mut start);
         if governed_recorder {
             // The sealed policy creates a fresh map per systemd invocation. Register only the
             // owned relay port after the policy loader and before stock Computer binds it.
@@ -1486,7 +1536,87 @@ impl Scratch {
         user.push(b'\n');
         Ok(user)
     }
+}
 
+/// A shipped build's guest keeps its journal to itself.
+#[cfg(not(test))]
+fn guest_journal_to_console(_: &mut Vec<serde_json::Value>, _: &mut Vec<Vec<&'static str>>) {}
+
+/// Tests, with OPENBOT_TEST_GUEST_JOURNAL set: the guest's journal (the engine's own output among
+/// it) also goes to its serial console, which is the Agent Computer's log on this computer.
+#[cfg(test)]
+fn guest_journal_to_console(
+    write_files: &mut Vec<serde_json::Value>,
+    start: &mut Vec<Vec<&'static str>>,
+) {
+    if std::env::var_os("OPENBOT_TEST_GUEST_JOURNAL").is_none() {
+        return;
+    }
+    let console = if cfg!(target_arch = "aarch64") {
+        "/dev/ttyAMA0"
+    } else {
+        "/dev/ttyS0"
+    };
+    write_files.push(json!({
+        "path": "/etc/systemd/journald.conf.d/90-openbot-test-console.conf",
+        "owner": "root:root",
+        "permissions": "0644",
+        "content": format!("[Journal]\nForwardToConsole=yes\nTTYPath={console}\nMaxLevelConsole=info\n")
+    }));
+    start.push(vec!["systemctl", "restart", "systemd-journald.service"]);
+    // The guest's network as the engine and `openbot-apt` see it, on the console at first boot and
+    // again around the first turn.
+    write_files.push(json!({
+        "path": "/etc/openbot-test-network.sh",
+        "owner": "root:root",
+        "permissions": "0700",
+        "content": format!("#!/bin/sh\nexec >{console} 2>&1\n{GUEST_NETWORK_REPORT}")
+    }));
+    start.push(vec!["/bin/sh", "/etc/openbot-test-network.sh"]);
+    start.push(vec![
+        "systemd-run",
+        "--on-active=40",
+        "/bin/sh",
+        "/etc/openbot-test-network.sh",
+    ]);
+    start.push(vec![
+        "systemd-run",
+        "--on-active=100",
+        "/bin/sh",
+        "/etc/openbot-test-network.sh",
+    ]);
+}
+
+/// Tests: what the guest's network report prints (`guest_journal_to_console`). Only the engine's
+/// `*_URL` settings are shown, never its keys.
+#[cfg(test)]
+const GUEST_NETWORK_REPORT: &str = r#"echo "=== openbot-test-network $(date +%s) uptime $(cut -d' ' -f1 /proc/uptime)"
+echo "--- /etc/resolv.conf"; ls -l /etc/resolv.conf; cat /etc/resolv.conf
+echo "--- resolvectl"; resolvectl status 2>&1 | head -40
+echo "--- ip addr"; ip addr
+echo "--- ip route"; ip route
+echo "--- ip rule"; ip rule
+echo "--- Computer route table 121"; ip route show table 121; ip -6 route show table 121
+echo "--- Computer resolv.conf"; cat /usr/lib/openbot-vnext-qemu/resolv.conf
+echo "--- stock root openbot-apt"; ls -l /opt/openbot-managed-stock/usr/local/bin/openbot-apt /opt/openbot-managed-stock/usr/local/sbin/openbot-apt /opt/openbot-managed-stock/usr/sbin/openbot-apt /opt/openbot-managed-stock/usr/bin/openbot-apt 2>&1
+echo "--- stock root sudoers"; grep -r -h openbot-apt /opt/openbot-managed-stock/etc/sudoers /opt/openbot-managed-stock/etc/sudoers.d 2>&1
+echo "--- stock root apt lists"; ls /opt/openbot-managed-stock/var/lib/apt/lists 2>&1 | head -20
+echo "--- stock root apt sources"; cat /opt/openbot-managed-stock/etc/apt/sources.list /opt/openbot-managed-stock/etc/apt/sources.list.d/* 2>&1 | grep -v -e '^#' -e '^$'
+echo "--- getent hosts"
+for name in openbot-computer localhost archive.ubuntu.com ports.ubuntu.com security.ubuntu.com deb.debian.org registry.npmjs.org pypi.org api.openai.com; do printf '%s: ' "$name"; getent hosts "$name" || echo "(none, exit $?)"; done
+echo "--- /etc/hosts"; cat /etc/hosts
+echo "--- apt sources"; ls -la /etc/apt/sources.list.d; cat /etc/apt/sources.list /etc/apt/sources.list.d/* 2>&1
+echo "--- apt lists"; ls /var/lib/apt/lists 2>&1 | head -40
+echo "--- apt config"; apt-config dump 2>&1 | grep -i -E 'proxy|Acquire::|Dir::Etc|Dir::State'
+echo "--- openbot-apt"; command -v openbot-apt; ls -l "$(command -v openbot-apt)"; head -80 "$(command -v openbot-apt)"
+echo "--- sudoers openbot-apt"; grep -r -h openbot-apt /etc/sudoers /etc/sudoers.d 2>&1
+echo "--- engine URLs"; grep -E '^[A-Z_]*_URL=' /run/openbot-engine/env 2>&1
+echo "--- engine units"; systemctl --no-pager status 'openbot-engine*' 2>&1 | head -60
+echo "--- nft"; nft list ruleset 2>&1 | head -120
+echo "=== end openbot-test-network"
+"#;
+
+impl Scratch {
     /// NoCloud media: an ISO 9660 volume labelled `cidata` holding the two documents.
     #[cfg(windows)]
     fn write_seed(&self, user: &[u8], metadata: &[u8]) -> Result<(), Problem> {
@@ -1533,8 +1663,23 @@ impl Scratch {
 
 impl Drop for Scratch {
     fn drop(&mut self) {
+        if keep_scratch() {
+            return;
+        }
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+/// A shipped build always clears its scratch.
+#[cfg(not(test))]
+fn keep_scratch() -> bool {
+    false
+}
+
+/// Tests, with OPENBOT_TEST_KEEP_SCRATCH set: keep it (the Agent Computer's log among it).
+#[cfg(test)]
+fn keep_scratch() -> bool {
+    std::env::var_os("OPENBOT_TEST_KEEP_SCRATCH").is_some()
 }
 
 #[cfg(unix)]
@@ -1900,7 +2045,7 @@ fn an_engine_attaches_read_only_and_forwards_on_127_0_0_1_and_to_its_relay_only(
         document: zeroize::Zeroizing::new(br#"{"version":1}"#.to_vec()),
         server_port: 3999,
     };
-    let (attached, forwards, args) =
+    let (attached, forwards, args, route) =
         attach_engine(&state, &scratch, launch(), ENGINE_RELAY).unwrap();
     let args: Vec<String> = args
         .iter()
@@ -1949,6 +2094,19 @@ fn an_engine_attaches_read_only_and_forwards_on_127_0_0_1_and_to_its_relay_only(
         )
         .as_str()]
     );
+    assert!(
+        route.is_none(),
+        "the Mac's engine relay went to the carrier"
+    );
+    // Windows' way, run here: no guestfwd, only the carrier's route to the guest's 3001.
+    let (carried, carried_forwards, _, carried_route) =
+        attach_engine(&state, &scratch, launch(), CARRIED_ENGINE_RELAY).unwrap();
+    assert_eq!(carried_forwards.len(), 1, "{carried_forwards:?}");
+    assert!(carried_forwards[0].starts_with("hostfwd=tcp:127.0.0.1:"));
+    let carried_route = carried_route.expect("the carried engine relay has no route");
+    assert_eq!(carried_route.port, 3001);
+    assert!(std::net::TcpStream::connect(("127.0.0.1", carried_route.target)).is_ok());
+    drop(carried);
     // The relay answers on its socket, owner-only.
     {
         use std::os::unix::fs::PermissionsExt as _;
@@ -2064,8 +2222,8 @@ fn a_governed_seed_relays_the_app_without_the_recorder() {
 }
 
 /// What a Bot's shell has in a real governed guest: `ping` (with CAP_NET_RAW, after
-/// `sudo openbot-apt install iputils-ping`), UDP DNS at the gateway and to the internet, and the
-/// app's port relayed to this computer.
+/// `sudo openbot-apt update && sudo openbot-apt install iputils-ping`), UDP DNS at the gateway and
+/// to the internet, and the app's port relayed to this computer.
 ///
 /// Needs an Apple Silicon Mac with HVF and network, and a native bundle (OPENBOT_TEST_NATIVE_BUNDLE)
 /// whose guest image is built from this branch's recipe (guest-image/build-image.rb, on Linux) and
@@ -2122,7 +2280,31 @@ fn bot_shell_has_ping_udp_and_the_app_relay() {
             .json()
             .unwrap()
     };
-    let ran = exec("sudo openbot-apt install -y iputils-ping && ping -c 1 -W 3 1.1.1.1".into());
+    // The Bot's network policy, pushed as the server pushes it (`PUT /egress-policy`, the computer's
+    // token in `x-openbot-computer-token`): until one arrives the computer's filter refuses every
+    // connection. A Personal install's Bot gets `allow_all`.
+    client
+        .put(format!("{}/egress-policy", computer.origin()))
+        .header("x-openbot-computer-token", &token)
+        .header("x-openbot-bot-id", "vm-parity-fixture")
+        .json(&json!({ "policy": { "mode": "allow_all", "rules": [] } }))
+        .send()
+        .unwrap()
+        .error_for_status()
+        .expect("the computer takes the Bot's network policy");
+    let ran = exec(
+        "bun -e 'console.log((await fetch(\"http://deb.debian.org/debian/\")).status)'".into(),
+    );
+    println!("through the filter: {ran}");
+    assert_eq!(
+        ran["stdout"].as_str().map(str::trim),
+        Some("200"),
+        "the Bot's shell through its computer's filter: {ran}"
+    );
+    let ran = exec(
+        "sudo openbot-apt update && sudo openbot-apt install -y iputils-ping && ping -c 1 -W 3 1.1.1.1"
+            .into(),
+    );
     println!("ping: {ran}");
     assert_eq!(ran["exitCode"], 0, "ping from a Bot's shell: {ran}");
     let dns = r#"const dgram = require("node:dgram");

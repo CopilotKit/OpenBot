@@ -304,6 +304,8 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
             // which and why, and nothing runs: no QEMU, no settings file, no Bot on another engine.
             if std::env::var_os("OPENBOT_TEST_NATIVE_PICK_REFUSED").is_some() {
                 let refused = start.expect_err("a Start whose engine can't start must fail");
+                #[cfg(unix)]
+                let refused_at = std::time::Instant::now();
                 let name = pick.as_deref().expect("set OPENBOT_TEST_NATIVE_PICK");
                 assert_eq!(
                     refused["said"],
@@ -311,10 +313,7 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
                 );
                 println!("picked engine refused, as the person sees it: {refused}");
                 #[cfg(unix)]
-                assert!(
-                    live_fixture_children().is_empty(),
-                    "a refused Start left QEMU running"
-                );
+                refused_start_left_nothing(refused_at);
                 assert_eq!(engine_configs(), Vec::<PathBuf>::new());
                 assert!(intelligence_status().is_err());
                 return;
@@ -690,6 +689,34 @@ fn fixture_computer_monitor(_: &native_vnext::Runtime) -> (u32, PathBuf) {
     panic!("the packaged-guest monitor probes run on macOS only")
 }
 
+/// A refused Start leaves no child running. If one is, the failure names each (pid and command)
+/// with the time since the refusal, and how long until they all ended (watched for up to 120 s).
+#[cfg(unix)]
+fn refused_start_left_nothing(refused_at: std::time::Instant) {
+    let left = live_fixture_children();
+    if left.is_empty() {
+        return;
+    }
+    let seen = refused_at.elapsed();
+    let mut running = left.clone();
+    while !running.is_empty() && refused_at.elapsed() < std::time::Duration::from_secs(120) {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        running = live_fixture_children();
+    }
+    let ended = if running.is_empty() {
+        format!(
+            "all ended {:.1}s after the refusal",
+            refused_at.elapsed().as_secs_f64()
+        )
+    } else {
+        format!("still running 120s after the refusal: {running:?}")
+    };
+    panic!(
+        "a refused Start left children running {:.1}s after the refusal: {left:?}; {ended}",
+        seen.as_secs_f64()
+    );
+}
+
 #[cfg(unix)]
 fn live_fixture_children() -> Vec<(u32, PathBuf)> {
     let output = std::process::Command::new("/bin/ps")
@@ -708,7 +735,12 @@ fn live_fixture_children() -> Vec<(u32, PathBuf)> {
             if parent.parse::<u32>().ok()? != std::process::id() || state.starts_with('Z') {
                 return None;
             }
-            Some((pid.parse().ok()?, PathBuf::from(path.trim_start())))
+            let path = PathBuf::from(path.trim_start());
+            // The `ps` that lists them is a child too.
+            if path == Path::new("/bin/ps") {
+                return None;
+            }
+            Some((pid.parse().ok()?, path))
         })
         .collect()
 }
@@ -859,14 +891,38 @@ fn prove_native_picked_turn(client: &reqwest::blocking::Client, origin: &tauri::
     if let Some(error) = events.iter().find(|event| event["type"] == "RUN_ERROR") {
         panic!("the picked engine's turn failed: {}", error["message"]);
     }
-    let answer: String = events
+    let streamed: String = events
         .iter()
         .filter(|event| event["type"] == "TEXT_MESSAGE_CONTENT")
         .filter_map(|event| event["delta"].as_str())
         .collect();
+    // An engine that asks its model without streaming (CrewAI: aimock's journal had
+    // `POST /v1/responses status=200 stream=(absent)`) sends its answer whole, as the assistant
+    // message of its last MESSAGES_SNAPSHOT, and no TEXT_MESSAGE_CONTENT. AG-UI allows either.
+    let answer = if streamed.is_empty() {
+        events
+            .iter()
+            .rev()
+            .filter(|event| event["type"] == "MESSAGES_SNAPSHOT")
+            .find_map(|event| {
+                event["messages"]
+                    .as_array()?
+                    .iter()
+                    .rev()
+                    .find_map(|message| {
+                        (message["role"] == "assistant")
+                            .then(|| message["content"].as_str())
+                            .flatten()
+                            .map(str::to_owned)
+                    })
+            })
+            .unwrap_or_default()
+    } else {
+        streamed
+    };
     assert!(
         !answer.is_empty(),
-        "the picked engine streamed no answer: {text}"
+        "the picked engine sent no answer: {text}"
     );
     assert!(events.iter().any(|event| event["type"] == "RUN_FINISHED"));
     println!("the moved Bot answered on its picked engine: {answer:?}");

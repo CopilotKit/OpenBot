@@ -110,7 +110,7 @@ pub(super) fn document<'a>(
     ] {
         env.insert(name.into(), value.into());
     }
-    let document = serde_json::json!({
+    let mut document = serde_json::json!({
         "version": 1,
         "tar": {"sha256": tar.sha256, "size": tar.size},
         "port": port,
@@ -118,6 +118,11 @@ pub(super) fn document<'a>(
         "command": tar.command,
         "env": env,
     });
+    // Windows: the engine's 10.0.2.100:3001 goes through the governed carrier (QEMU's guestfwd
+    // can't start its command there); the guest loads its carried rules (engine-prepare.py).
+    if cfg!(windows) {
+        document["relay"] = "carrier".into();
+    }
     Ok(zeroize::Zeroizing::new(
         serde_json::to_vec(&document).map_err(problem)?,
     ))
