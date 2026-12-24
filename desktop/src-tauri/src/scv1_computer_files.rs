@@ -37,6 +37,16 @@ pub struct Carried {
     pub person: Option<String>,
     /// How many rows of each table went (`row` records), for the move to hold the import to.
     pub rows: HashMap<String, u64>,
+    /// Each workspace file left out for its size (`workspace-file-left`), in the export's order.
+    pub left: Vec<LeftFile>,
+}
+
+/// A Bot's workspace file the export left out for its size.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeftFile {
+    pub bot: String,
+    pub path: String,
+    pub bytes: u64,
 }
 
 /// Records, a line each, as they come out of the data parts' gzip stream.
@@ -52,12 +62,27 @@ impl Lines {
         let profile = contains(line, br#""t":"browser-profile-file""#);
         let row = contains(line, br#""t":"row""#);
         let learned = contains(line, br#""t":"learned-skill""#);
-        if !workspace && !profile && !row && !learned {
+        let left = contains(line, br#""t":"workspace-file-left""#);
+        if !workspace && !profile && !row && !learned && !left {
             return;
         }
         let Ok(record) = serde_json::from_slice::<Value>(line) else {
             return;
         };
+        if record["t"] == "workspace-file-left" {
+            if let (Some(bot), Some(path), Some(bytes)) = (
+                record["botId"].as_str(),
+                record["path"].as_str(),
+                record["bytes"].as_u64(),
+            ) {
+                self.carried.left.push(LeftFile {
+                    bot: bot.to_owned(),
+                    path: path.to_owned(),
+                    bytes,
+                });
+            }
+            return;
+        }
         if record["t"] == "learned-skill" {
             *self
                 .carried
@@ -222,6 +247,19 @@ impl Outside {
 /// The Bot a workspace seat is for: `<bot>`, or `<person>~<bot>`.
 fn seat_bot(seat: &str) -> &str {
     seat.split_once('~').map_or(seat, |(_, bot)| bot)
+}
+
+/// Where the shared computer may keep a file the export left out, as `outside` reads its places:
+/// the person's seat for the Bot, then the Bot's own, or the one folder for every Bot.
+pub fn left_at(file: &LeftFile, separate: bool, person: Option<&str>) -> Vec<String> {
+    if !separate {
+        return vec![format!("/workspace/{}", file.path)];
+    }
+    person
+        .map(|person| format!("/workspace/computers/{person}~{}/{}", file.bot, file.path))
+        .into_iter()
+        .chain([format!("/workspace/computers/{}/{}", file.bot, file.path)])
+        .collect()
 }
 
 /**

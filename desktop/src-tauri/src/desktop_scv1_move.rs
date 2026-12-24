@@ -34,7 +34,8 @@ use openbot_desktop_lib::{
     env as openbot_env, local_eval_state, own_podman, preparation, stack, uninstall, upgrade,
 };
 use openbot_desktop_lib::{
-    scv1_computer_files, scv1_delivery, scv1_learning, scv1_profiles, scv1_secrets, scv1_tables,
+    scv1_computer_files, scv1_delivery, scv1_learning, scv1_profiles, scv1_secrets, scv1_set_aside,
+    scv1_tables,
 };
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -738,6 +739,8 @@ fn move_into_native(
         holders: Vec::new(),
         export_started: None,
         person,
+        computer: None,
+        aside: Vec::new(),
     };
     let asked = moving::Asked {
         include_model_keys: true,
@@ -852,11 +855,52 @@ struct Scv1Here {
     export_started: Option<String>,
     /// The person the export named, once it was read (`WithRegularRows`).
     person: Arc<Mutex<Option<String>>>,
+    /// Its shared computer, stopped, once the move reads it (`computer`).
+    computer: Option<stack::StoppedComputer>,
+    /// The files left out for their size, kept on this computer (`set_aside`).
+    aside: Vec<scv1_set_aside::Kept>,
 }
 
 impl Scv1Here {
     fn person(&self) -> Option<String> {
         self.person.lock().ok().and_then(|person| person.clone())
+    }
+
+    /// Its shared computer, stopped from now until it is removed, so nothing writes to its files.
+    fn computer(&mut self) -> Result<&mut stack::StoppedComputer, String> {
+        if self.computer.is_none() {
+            self.computer = Some(stack::stopped_shared_computer(&self.engine, &self.root)?);
+        }
+        self.computer
+            .as_mut()
+            .ok_or_else(|| "the shared computer wasn't found".to_owned())
+    }
+
+    /// Each Bot's name in its database, by id; a Bot with none is named by its id.
+    fn bot_names(
+        &self,
+        left: &[scv1_computer_files::LeftFile],
+    ) -> std::collections::HashMap<String, String> {
+        let mut names = std::collections::HashMap::new();
+        for file in left {
+            if names.contains_key(&file.bot) {
+                continue;
+            }
+            let query = format!(
+                "select name from agents where id = '{}'",
+                file.bot.replace('\'', "''")
+            );
+            let name = stack::database_answer(&self.engine, &self.root, &query, DATABASE_WITHIN)
+                .map(|answer| answer.trim().to_owned())
+                .unwrap_or_default();
+            let name = if name.is_empty() {
+                file.bot.clone()
+            } else {
+                name
+            };
+            names.insert(file.bot.clone(), name);
+        }
+        names
     }
 
     /// The removal found scv1 isn't the moved person's alone, or couldn't tell: nothing deleted,
@@ -884,6 +928,22 @@ const OWN_COMPUTERS: &str = "files on your Bots' own computers";
 /// Said when the computer's files couldn't be read or compared.
 const COMPUTER_UNREAD: &str = "files on your Bots' computers";
 
+/// Said, in the window and on the finish screen, for the files too big to bring that were kept on
+/// this computer (`scv1_set_aside::FOLDER`, beside OpenBot's data: `native_dirs`).
+#[cfg(not(windows))]
+const KEPT_ASIDE_SAID: &str = "The files on your Bots' computers that were too big to bring are \
+                               kept on this computer, in the folder “Files from your earlier \
+                               OpenBot”: in your Library folder, under Application Support, then \
+                               OpenBot, then Self-Contained. Your Bots can't see them there.";
+#[cfg(windows)]
+const KEPT_ASIDE_SAID: &str = "The files on your Bots' computers that were too big to bring are \
+                               kept on this computer, in the folder “Files from your earlier \
+                               OpenBot”: in your local app data folder, under OpenBot, then \
+                               Self-Contained. Your Bots can't see them there.";
+/// Said when they couldn't be read from the earlier OpenBot's computer.
+const KEPT_ASIDE_UNREAD: &str = "The files on your Bots' computers that were too big to bring \
+                                 couldn't be copied to this computer.";
+
 /**
 What lasts on scv1's Bots' computers that the move didn't carry, by the words the window says it
 in. Every file on the shared computer's two volumes (`/workspace`, `/profiles`: openbot-backend
@@ -895,6 +955,8 @@ fn computer_kinds(
     engine: &openbot_desktop_lib::engine::Address,
     root: &Path,
     reading: &Mutex<scv1_computer_files::Reading>,
+    computer: Result<&stack::StoppedComputer, String>,
+    kept: &[scv1_set_aside::Kept],
 ) -> Vec<&'static str> {
     let doubt = |what: &str, detail: String| {
         log::warn!("[scv1 move] {what}: {detail}");
@@ -904,29 +966,24 @@ fn computer_kinds(
         Ok(mut reading) => reading.carried(),
         Err(_) => Err("the export's reading stopped".to_owned()),
     };
-    let carried = match carried {
+    let mut carried = match carried {
         Ok(carried) => carried,
         Err(detail) => return doubt("what the move carried couldn't be read", detail),
     };
-    let separate = match stack::service_answer(
-        engine,
-        root,
-        "agent-computer",
-        // That one setting, never the rest of its environment, which holds its token.
-        &["sh", "-c", "echo \"${COMPUTER_SEPARATE_WORKSPACES-}\""],
-        DATABASE_WITHIN,
-    ) {
-        // Unset is one folder for every Bot.
-        Ok(said) => said.trim().eq_ignore_ascii_case("on"),
+    // What was kept on this computer, checked whole, is carried too.
+    carried.workspace.extend(
+        kept.iter()
+            .map(|file| (file.bot.clone(), file.path.clone())),
+    );
+    let computer = match computer {
+        Ok(computer) => computer,
+        Err(detail) => return doubt("its computer couldn't be found", detail),
+    };
+    let separate = match computer.separate() {
+        Ok(separate) => separate,
         Err(detail) => return doubt("its computer couldn't be asked", detail),
     };
-    let listing = match stack::service_answer(
-        engine,
-        root,
-        "agent-computer",
-        &["find", "/workspace", "/profiles", "-type", "f"],
-        DATABASE_WITHIN,
-    ) {
+    let listing = match computer.listing() {
         Ok(listing) => listing,
         Err(detail) => return doubt("its computer's files couldn't be listed", detail),
     };
@@ -1259,6 +1316,69 @@ impl moving::Here for Scv1Here {
         Ok((!ran.is_empty()).then(|| format!("runs since the export started: {}", ran.join(", "))))
     }
 
+    /// Each workspace file the export left out for its size, copied from scv1's shared computer
+    /// beside this OpenBot's data and checked whole (`scv1_set_aside`).
+    fn set_aside(
+        &mut self,
+        _verification: &moving::Verification,
+    ) -> Result<moving::KeptAside, String> {
+        let carried = match self.reading.lock() {
+            Ok(mut reading) => reading.carried(),
+            Err(_) => Err("the export's reading stopped".to_owned()),
+        };
+        let carried = match carried {
+            Ok(carried) if carried.left.is_empty() => return Ok(moving::KeptAside::default()),
+            Ok(carried) => carried,
+            Err(detail) => {
+                // Nothing kept: what was left out stays short, and keeps scv1.
+                log::warn!("[scv1 move] what the move left out couldn't be read: {detail}");
+                return Ok(moving::KeptAside::default());
+            }
+        };
+        let (native_root, _) = native_places(&self.app).map_err(|problem| problem.said)?;
+        let parent = native_root
+            .parent()
+            .ok_or_else(|| "OpenBot's data folder wasn't found.".to_owned())?
+            .to_path_buf();
+        let names = self.bot_names(&carried.left);
+        let computer = self.computer().map_err(|detail| {
+            log::warn!("[scv1 move] its shared computer couldn't be read: {detail}");
+            KEPT_ASIDE_UNREAD.to_owned()
+        })?;
+        let separate = computer.separate().map_err(|detail| {
+            log::warn!("[scv1 move] its shared computer couldn't be asked: {detail}");
+            KEPT_ASIDE_UNREAD.to_owned()
+        })?;
+        let free = openbot_desktop_lib::early_downloads::free_space(&parent);
+        let kept = scv1_set_aside::set_aside(
+            computer,
+            &carried.left,
+            &|bot| names.get(bot).cloned().unwrap_or_else(|| bot.to_owned()),
+            &|file| scv1_computer_files::left_at(file, separate, carried.person.as_deref()),
+            &parent,
+            free,
+        )
+        .map_err(|said| {
+            if said != scv1_set_aside::NO_ROOM {
+                log::warn!("[scv1 move] files too big to bring couldn't be kept: {said}");
+                return KEPT_ASIDE_UNREAD.to_owned();
+            }
+            said
+        })?;
+        self.aside = kept;
+        Ok(moving::KeptAside {
+            files: self
+                .aside
+                .iter()
+                .map(|file| moving::SetAside {
+                    kind: "files".to_owned(),
+                    path: file.path.clone(),
+                })
+                .collect(),
+            said: (!self.aside.is_empty()).then(|| KEPT_ASIDE_SAID.to_owned()),
+        })
+    }
+
     /// What the database held that no move carries, said as the move began; what of every table's
     /// rows that left the check doesn't show arrived (`scv1_tables::not_arrived`); and now what lasts
     /// on scv1's computers that the move didn't carry (`computer_kinds`).
@@ -1272,9 +1392,36 @@ impl moving::Here for Scv1Here {
         }
         let mut kinds = scv1_tables::keeps(&self.held, rows.as_ref().ok(), verification);
         self.holders = scv1_tables::holders(&self.held, rows.as_ref().ok(), verification);
-        let computer = computer_kinds(&self.engine, &self.root, &self.reading)
-            .into_iter()
-            .map(str::to_owned);
+        let found = self.computer().map(drop);
+        let mut computer: Vec<String> = computer_kinds(
+            &self.engine,
+            &self.root,
+            &self.reading,
+            found.and_then(|()| {
+                self.computer
+                    .as_ref()
+                    .ok_or_else(|| "the shared computer wasn't found".to_owned())
+            }),
+            &self.aside,
+        )
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        // What was kept on this computer is, on the earlier OpenBot's, still what was copied: its
+        // computer stayed stopped. Anything else keeps it.
+        if !self.aside.is_empty() {
+            let same = match self.computer.as_mut() {
+                Some(source) => scv1_set_aside::unchanged(source, &self.aside),
+                None => Err("the shared computer wasn't found".to_owned()),
+            };
+            if !matches!(same, Ok(true)) {
+                log::warn!(
+                    "[scv1 move] a file kept on this computer changed on the earlier OpenBot's since it was copied: {same:?}"
+                );
+                computer.push(WORKSPACE_FILES_LEFT.to_owned());
+            }
+        }
+        let computer = computer.into_iter();
         // Anyone but the person moved who uses it, asked again now (`scv1_tables::others`).
         let people = scv1_people(&self.engine, &self.root);
         let person = self.person();
@@ -1670,7 +1817,7 @@ mod tests {
             reconnect: Vec::new(),
             carried: Vec::new(),
         };
-        let detail = moving::not_all_here(&exported, &verified, moving::SAME_COMPUTER_ARRIVES)
+        let detail = moving::not_all_here(&exported, &verified, moving::SAME_COMPUTER_ARRIVES, &[])
             .expect("what didn't arrive keeps the earlier OpenBot");
         let said = not_here_said(&detail).expect("named in the window's words");
         assert!(said.contains("conversations"), "{said}");
@@ -1710,17 +1857,21 @@ mod tests {
                     code: "item-skipped".to_owned(),
                     message: why.to_owned(),
                     kind: Some("files".to_owned()),
+                    count: Some(1),
+                    items: vec!["big.iso".to_owned()],
                 },
                 moving::Note {
                     code: "isolated-bot-made-ordinary".to_owned(),
                     message: "Research runs on an ordinary computer here.".to_owned(),
                     kind: None,
+                    count: None,
+                    items: Vec::new(),
                 },
             ],
             reconnect: Vec::new(),
             carried: Vec::new(),
         };
-        let detail = moving::not_all_here(&exported, &verified, moving::SAME_COMPUTER_ARRIVES)
+        let detail = moving::not_all_here(&exported, &verified, moving::SAME_COMPUTER_ARRIVES, &[])
             .expect("a file left out keeps the earlier OpenBot");
         let said = not_here_said(&detail).expect("named in the window's words");
         assert!(said.contains("files"), "{said}");

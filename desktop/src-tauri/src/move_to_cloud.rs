@@ -288,7 +288,33 @@ pub struct Note {
     /// The kind it left out, where it left some out (`not_all_here` says why with it).
     #[serde(default)]
     pub kind: Option<String>,
+    /// How many of `kind` it left out.
+    #[serde(default)]
+    pub count: Option<u64>,
+    /// What it left out, by path, up to ten.
+    #[serde(default)]
+    pub items: Vec<String>,
 }
+
+/// A file this OpenBot left out for its size, kept on this computer and checked whole
+/// (`Here::set_aside`): its kind, and its path as the export named it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SetAside {
+    pub kind: String,
+    pub path: String,
+}
+
+/// What `Here::set_aside` kept, and the sentence that says where.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KeptAside {
+    pub files: Vec<SetAside>,
+    pub said: Option<String>,
+}
+
+/// Each kind whose files this OpenBot leaves out for their size, with the reason it gives
+/// (openbot-backend `moves/import/apply.ts`, `COMPUTER_TREES_IN`).
+pub const LEFT_FOR_SIZE: &[(&str, &str)] =
+    &[("files", "a file on a Bot's computer is over 100 MB")];
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -389,6 +415,12 @@ pub trait Here {
     fn ran_since(&mut self) -> Result<Option<String>, String> {
         Ok(None)
     }
+    /// What this OpenBot left out for its size (`LEFT_FOR_SIZE`), kept on this computer and checked
+    /// whole, so it counts as accounted for (`not_all_here`). Err: why it couldn't be, in one
+    /// sentence; nothing is removed then.
+    fn set_aside(&mut self, _verification: &Verification) -> Result<KeptAside, String> {
+        Ok(KeptAside::default())
+    }
     /// Why this OpenBot stays on this computer once everything moved, in one sentence: what it
     /// holds that no move carries yet, or that the check (`verification`) doesn't show arrived.
     /// None, and it is removed.
@@ -485,13 +517,53 @@ pub const SAME_COMPUTER_ARRIVES: &[Arrives] = &[
     },
 ];
 
-/// What of `kinds` isn't all here, or None: nothing left out counts, and a kind the export must
-/// count and didn't is short. After the counts, one line each, what this OpenBot said it left out
-/// of a short kind, as it said it.
+/**
+Whether what `kind` is short by (`short`) is exactly what this OpenBot left out for its size and
+this computer kept whole (`aside`): its only note of that kind leaves them out for that reason
+alone, counts `short` and names each by path, and the copies kept are those paths, no more and no
+fewer. Anything else isn't accounted for.
+*/
+fn kept_aside_for(kind: &str, short: u64, verification: &Verification, aside: &[SetAside]) -> bool {
+    let Some((_, reason)) = LEFT_FOR_SIZE.iter().find(|(left, _)| *left == kind) else {
+        return false;
+    };
+    let notes: Vec<&Note> = verification
+        .notes
+        .iter()
+        .filter(|note| note.kind.as_deref() == Some(kind))
+        .collect();
+    let [note] = notes.as_slice() else {
+        return false;
+    };
+    if note.code != "item-skipped"
+        || !note
+            .message
+            .ends_with(&format!("couldn't be imported: {reason}."))
+        || note.count != Some(short)
+        || note.items.len() as u64 != short
+    {
+        return false;
+    }
+    let mut named: Vec<&str> = note.items.iter().map(String::as_str).collect();
+    let mut kept: Vec<&str> = aside
+        .iter()
+        .filter(|file| file.kind == kind)
+        .map(|file| file.path.as_str())
+        .collect();
+    named.sort_unstable();
+    kept.sort_unstable();
+    short > 0 && named == kept
+}
+
+/// What of `kinds` isn't all here, or None: nothing left out counts, but what this computer kept
+/// aside for its size (`kept_aside_for`), and a kind the export must count and didn't is short.
+/// After the counts, one line each, what this OpenBot said it left out of a short kind, as it said
+/// it.
 pub fn not_all_here(
     exported: &[Count],
     verification: &Verification,
     kinds: &[Arrives],
+    aside: &[SetAside],
 ) -> Option<String> {
     let mut short = Vec::new();
     let mut why = Vec::new();
@@ -508,7 +580,9 @@ pub fn not_all_here(
             .find(|kind| kind.kind == arrives.kind)
             .map(|kind| kind.found)
             .unwrap_or(0);
-        if found < count.count {
+        if found < count.count
+            && !kept_aside_for(arrives.kind, count.count - found, verification, aside)
+        {
             short.push(format!("{}: {found} of {} here", arrives.kind, count.count));
             // Why, in this OpenBot's own words: one line each, after the counts.
             why.extend(
@@ -802,12 +876,31 @@ pub fn run(
     let verification = cloud
         .verification(&import.id)
         .map_err(failed(Stage::Verify))?;
+    // What it left out for its size, kept on this computer first, checked whole.
+    let aside = here.set_aside(&verification);
+    let (kept, aside_said) = match &aside {
+        Ok(kept) => (kept.files.as_slice(), kept.said.clone()),
+        Err(said) => (&[][..], Some(said.clone())),
+    };
     // The one place that decides whether anything here is removed: past this, it is.
-    let short = short_of(&export.counts, &verification)
-        .or_else(|| not_all_here(&export.counts, &verification, here.kept_until_arrived()));
+    let short = short_of(&export.counts, &verification).or_else(|| {
+        not_all_here(
+            &export.counts,
+            &verification,
+            here.kept_until_arrived(),
+            kept,
+        )
+    });
     if let Some(short) = short {
-        return Err(Failure::Mismatch { detail: short });
+        // Where what was kept aside is, or why it couldn't be, as one more line.
+        let detail = match &aside_said {
+            Some(said) => format!("{short}\n{said}"),
+            None => short,
+        };
+        return Err(Failure::Mismatch { detail });
     }
+    // The notes of what was kept aside say where it is instead.
+    let kept_kinds: Vec<String> = kept.iter().map(|file| file.kind.clone()).collect();
     // What stays until it all arrived is counted again here, last: the earlier OpenBot runs while
     // it is exported, and a routine's run or a message it took since isn't in the bundle.
     if !here.kept_until_arrived().is_empty() {
@@ -857,7 +950,19 @@ pub fn run(
         carried,
         notes: stays
             .into_iter()
-            .chain(verification.notes.into_iter().map(|note| note.message))
+            .chain(
+                verification
+                    .notes
+                    .into_iter()
+                    .filter(|note| {
+                        !note
+                            .kind
+                            .as_ref()
+                            .is_some_and(|kind| kept_kinds.contains(kind))
+                    })
+                    .map(|note| note.message),
+            )
+            .chain(aside_said)
             .collect(),
         left_behind,
         connect_ai: None,

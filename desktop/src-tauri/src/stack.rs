@@ -6522,21 +6522,202 @@ impl Drop for ProfilesTar {
     }
 }
 
+/**
+The shared computer, stopped, for the files the move keeps on this computer (`scv1_set_aside`).
+Stopped as `shared_computer_profiles` stops it, so nothing writes to its files while they are read;
+the move removes it afterwards. Each read is a throwaway container from its own image with its
+volumes read-only, as there, that only ever reads.
+*/
+pub struct StoppedComputer {
+    engine: Address,
+    id: String,
+    image: String,
+}
+
+pub fn stopped_shared_computer(engine: &Address, root: &Path) -> Result<StoppedComputer, String> {
+    let listed = compose_command(engine, root, &Secrets::new())
+        .args(["ps", "--all", "--quiet", "agent-computer"])
+        .output()
+        .map_err(|error| format!("could not find the shared computer: {error}"))?;
+    if !listed.status.success() {
+        return Err(command_said(&listed.stderr));
+    }
+    let id = String::from_utf8_lossy(&listed.stdout)
+        .split_whitespace()
+        .next()
+        .map(str::to_string)
+        .ok_or("the shared computer has not been created")?;
+    let stopped = engine
+        .command()
+        .args(["stop", "--time", "30", &id])
+        .output()
+        .map_err(|error| format!("could not stop the shared computer: {error}"))?;
+    if !stopped.status.success() {
+        return Err(command_said(&stopped.stderr));
+    }
+    let inspected = engine
+        .command()
+        .args(["inspect", "--format", "{{.Image}}", &id])
+        .output()
+        .map_err(|error| format!("could not read the shared computer's image: {error}"))?;
+    if !inspected.status.success() {
+        return Err(command_said(&inspected.stderr));
+    }
+    let image = String::from_utf8_lossy(&inspected.stdout).trim().to_owned();
+    if image.is_empty() {
+        return Err("the shared computer names no image".into());
+    }
+    Ok(StoppedComputer {
+        engine: engine.clone(),
+        id,
+        image,
+    })
+}
+
+/// The first of its arguments that is a regular file reached by no link (`realpath` is itself):
+/// its path, size and SHA-256, a line each. None is exit 3.
+const COMPUTER_FILE_DIGEST: &str = r#"for p do
+  if [ -f "$p" ] && [ ! -L "$p" ] && [ "$(realpath -e -- "$p")" = "$p" ]; then
+    printf '%s\n%s\n%s\n' "$p" "$(stat -c %s -- "$p")" "$(sha256sum < "$p" | cut -d' ' -f1)"
+    exit 0
+  fi
+done
+exit 3"#;
+
+/// Its argument's bytes, when it is a regular file reached by no link.
+const COMPUTER_FILE_COPY: &str = r#"p=$1
+[ -f "$p" ] && [ ! -L "$p" ] && [ "$(realpath -e -- "$p")" = "$p" ] || exit 3
+exec cat -- "$p""#;
+
+impl StoppedComputer {
+    /// Every regular file in its two volumes, a path a line.
+    pub fn listing(&self) -> Result<String, String> {
+        let output = self
+            .read("exec find /workspace /profiles -type f", &[])
+            .output()
+            .map_err(|error| format!("could not list the shared computer's files: {error}"))?;
+        if !output.status.success() {
+            return Err(command_said(&output.stderr));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
+    /// Whether it keeps each Bot's files in a folder of its own (`COMPUTER_SEPARATE_WORKSPACES`
+    /// on). Only that one setting is printed, never the rest of its environment, which holds its
+    /// token.
+    pub fn separate(&self) -> Result<bool, String> {
+        let inspected = self
+            .engine
+            .command()
+            .args([
+                "inspect",
+                "--format",
+                r#"{{range .Config.Env}}{{if eq (index (split . "=") 0) "COMPUTER_SEPARATE_WORKSPACES"}}{{.}}{{"\n"}}{{end}}{{end}}"#,
+                &self.id,
+            ])
+            .output()
+            .map_err(|error| format!("could not read the shared computer's settings: {error}"))?;
+        if !inspected.status.success() {
+            return Err(command_said(&inspected.stderr));
+        }
+        // Unset is one folder for every Bot.
+        Ok(String::from_utf8_lossy(&inspected.stdout)
+            .lines()
+            .filter_map(|line| line.strip_prefix("COMPUTER_SEPARATE_WORKSPACES="))
+            .any(|value| value.trim().eq_ignore_ascii_case("on")))
+    }
+
+    fn read(&self, script: &str, args: &[String]) -> Command {
+        let mut command = self.engine.command();
+        command
+            .args([
+                "run",
+                "--rm",
+                "--pull",
+                "never",
+                "--network",
+                "none",
+                "--security-opt",
+                "no-new-privileges:true",
+                "--cap-drop",
+                "ALL",
+                "--cap-add",
+                "DAC_READ_SEARCH",
+                "--user",
+                "0:0",
+                "--label",
+                "openbot.move=set-aside",
+                "--volumes-from",
+                &format!("{}:ro", self.id),
+                "--entrypoint",
+                "sh",
+                &self.image,
+                "-c",
+                script,
+                "sh",
+            ])
+            .args(args)
+            .stdin(Stdio::null());
+        command
+    }
+}
+
+impl crate::scv1_set_aside::Source for StoppedComputer {
+    fn digest(&mut self, candidates: &[String]) -> Result<Option<(String, u64, String)>, String> {
+        let output = self
+            .read(COMPUTER_FILE_DIGEST, candidates)
+            .output()
+            .map_err(|error| format!("could not read a file on the shared computer: {error}"))?;
+        if output.status.code() == Some(3) {
+            return Ok(None);
+        }
+        if !output.status.success() {
+            return Err(command_said(&output.stderr));
+        }
+        let said = String::from_utf8_lossy(&output.stdout);
+        let mut lines = said.lines();
+        let (Some(at), Some(size), Some(sha256)) = (lines.next(), lines.next(), lines.next())
+        else {
+            return Err("the shared computer's answer about a file was cut short".into());
+        };
+        let size = size
+            .parse()
+            .map_err(|_| format!("the shared computer gave a file's size as {size:?}"))?;
+        if sha256.len() != 64 || !sha256.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err("the shared computer gave no file digest".into());
+        }
+        Ok(Some((at.to_owned(), size, sha256.to_ascii_lowercase())))
+    }
+
+    fn copy(&mut self, at: &str, into: fs::File) -> Result<(), String> {
+        let copied = self
+            .read(COMPUTER_FILE_COPY, &[at.to_owned()])
+            .stdout(Stdio::from(into))
+            .stderr(Stdio::piped())
+            .output()
+            .map_err(|error| format!("could not copy a file from the shared computer: {error}"))?;
+        if !copied.status.success() {
+            return Err(command_said(&copied.stderr));
+        }
+        Ok(())
+    }
+}
+
 /// A new folder only this user may open: mode 0700, or on Windows a protected DACL granting only
 /// this user (`native_vnext_process::create_private_directory`).
 #[cfg(unix)]
-fn private_folder(folder: &Path) -> io::Result<()> {
+pub(crate) fn private_folder(folder: &Path) -> io::Result<()> {
     use std::os::unix::fs::DirBuilderExt as _;
     fs::DirBuilder::new().mode(0o700).create(folder)
 }
 
 #[cfg(all(windows, target_arch = "x86_64"))]
-fn private_folder(folder: &Path) -> io::Result<()> {
+pub(crate) fn private_folder(folder: &Path) -> io::Result<()> {
     crate::native_vnext_process::create_private_directory(folder)
 }
 
 #[cfg(all(windows, not(target_arch = "x86_64")))]
-fn private_folder(folder: &Path) -> io::Result<()> {
+pub(crate) fn private_folder(folder: &Path) -> io::Result<()> {
     fs::create_dir(folder)
 }
 

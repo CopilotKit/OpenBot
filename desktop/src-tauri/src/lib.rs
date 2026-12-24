@@ -86,6 +86,7 @@ pub mod scv1_learning;
 pub mod scv1_move;
 pub mod scv1_profiles;
 pub mod scv1_secrets;
+pub mod scv1_set_aside;
 pub mod scv1_tables;
 pub mod scv1_triggers;
 pub mod security_floor;

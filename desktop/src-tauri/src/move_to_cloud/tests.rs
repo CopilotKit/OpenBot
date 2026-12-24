@@ -4,6 +4,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 
+mod set_aside;
+
 fn count(kind: &str, count: u64) -> Count {
     Count {
         kind: kind.into(),
@@ -482,6 +484,8 @@ impl Cloud for MemoryCloud {
                 code: "isolated-bot-made-ordinary".into(),
                 message: "Research runs on an ordinary computer here.".into(),
                 kind: None,
+                count: None,
+                items: Vec::new(),
             }],
             reconnect: vec![gmail()],
             ..verification(true, &[("bots", 2, 2, 0), ("conversations", 5, 5, 0)])
