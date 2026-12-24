@@ -369,6 +369,15 @@ impl<R: tauri::Runtime> HostApprovalUi for NativeApproval<R> {
         }
     }
 
+    fn grant_revoked(&self, bot_id: &str, root: &Path) {
+        let forgotten = self.allow_list().and_then(|list| list.forget(bot_id, root));
+        if let Err(error) = forgotten {
+            log::warn!(
+                "[host access] could not forget \"{ALWAYS_HERE}\" for a revoked folder: {error}"
+            );
+        }
+    }
+
     fn approval_lapsed(&self, notice: &LapsedApproval) {
         let bot = bot_label(notice.bot_name.as_deref(), &notice.bot_id);
         let (title, message) = lapsed_notice(&bot, notice.action);

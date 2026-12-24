@@ -259,6 +259,11 @@ pub trait HostApprovalUi: Send + Sync + 'static {
     /// on screen after the server gave up on it, still offering Allow once, and Allow did nothing
     /// anyone could see.
     fn approval_lapsed(&self, _notice: &LapsedApproval) {}
+    /// The person took `root` away from `bot_id`: a revoke of the grant, a Stop, or a folder the
+    /// server did not take back after it restarted (`restore_grants`). Anything kept for that Bot
+    /// and folder beyond the grant ("Always allow" for its commands) ends with it. Nothing by
+    /// default.
+    fn grant_revoked(&self, _bot_id: &str, _root: &Path) {}
 }
 
 /// An action the person allowed too late. See `HostApprovalUi::approval_lapsed`.
@@ -968,13 +973,20 @@ impl Inner {
             ))
         })?;
         let taken = restored.restored.into_iter().collect::<HashSet<_>>();
-        let mut state = self.state.lock().expect("host state poisoned");
-        for grant in state.grants.values_mut() {
-            if !taken.contains(&grant.id) {
-                grant.revoked = true;
+        let mut taken_away = Vec::new();
+        let live = {
+            let mut state = self.state.lock().expect("host state poisoned");
+            for grant in state.grants.values_mut() {
+                if !grant.revoked && !taken.contains(&grant.id) {
+                    grant.revoked = true;
+                    taken_away.push((grant.bot_id.clone(), grant.root.clone()));
+                }
             }
-        }
-        Ok(state.grants.values().filter(|grant| !grant.revoked).count())
+            state.grants.values().filter(|grant| !grant.revoked).count()
+        };
+        // Not taken back: the person ended it while the server was away (`grant_revoked`).
+        self.forget_taken_away(taken_away);
+        Ok(live)
     }
 
     fn end_work(&self, revoke_grants: bool) -> HostAccessResult<()> {
@@ -1517,6 +1529,7 @@ impl Inner {
             .as_deref()
             .unwrap_or(&operation.operation_id)
             .to_string();
+        let mut taken_away = Vec::new();
         let running = {
             let mut state = self.state.lock().expect("host state poisoned");
             state
@@ -1532,6 +1545,7 @@ impl Inner {
                 if let Some(grant) = state.grants.get_mut(grant_id) {
                     if grant.actor_id == operation.actor_id || operation.actor_id == "*" {
                         grant.revoked = true;
+                        taken_away.push((grant.bot_id.clone(), grant.root.clone()));
                     }
                 }
             }
@@ -1539,6 +1553,7 @@ impl Inner {
                 for grant in state.grants.values_mut() {
                     if operation.actor_id == "*" || grant.actor_id == operation.actor_id {
                         grant.revoked = true;
+                        taken_away.push((grant.bot_id.clone(), grant.root.clone()));
                     }
                 }
             }
@@ -1557,10 +1572,22 @@ impl Inner {
                 .cloned()
                 .collect::<Vec<_>>()
         };
+        // "Always allow" for a folder taken away ends with it: the same folder given again asks
+        // again before the Bot's read-only commands run.
+        self.forget_taken_away(taken_away);
         for container in &running {
             self.remove_running(container)?;
         }
         Ok(OperationSuccess::empty())
+    }
+
+    /// Tells the approvals each Bot and folder that was taken away, once each.
+    fn forget_taken_away(&self, mut taken_away: Vec<(String, PathBuf)>) {
+        taken_away.sort();
+        taken_away.dedup();
+        for (bot_id, root) in &taken_away {
+            self.approval.grant_revoked(bot_id, root);
+        }
     }
 
     fn require_grant(&self, operation: &DesktopOperation) -> HostAccessResult<LocalGrant> {
@@ -4617,6 +4644,87 @@ mod tests {
             "the dialog waited {asked_after:?} for the server"
         );
         drop(silent);
+    }
+
+    /// Keeps "Always allow" in a real allow-list file, and forgets it as Desktop does when told a
+    /// folder was taken away.
+    struct RememberingApprovalUi {
+        list: LocalCommandAllowList,
+    }
+
+    impl HostApprovalUi for RememberingApprovalUi {
+        fn choose_folder(&self, _: &ChooseFolderPrompt) -> HostAccessResult<ApprovedFolder> {
+            unreachable!("the grant is made by the test")
+        }
+
+        fn confirm_write(&self, _: &WritePrompt) -> HostAccessResult<()> {
+            unreachable!("no file is changed")
+        }
+
+        fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<()> {
+            unreachable!("no command is run")
+        }
+
+        fn grant_revoked(&self, bot_id: &str, root: &Path) {
+            self.list.forget(bot_id, root).unwrap();
+        }
+    }
+
+    /*
+     * "Always allow" for a Bot's commands in a folder ends when the person takes that folder away:
+     * given the same folder again, the Bot's read-only commands ask again. A revoke of the grant, a
+     * Stop, and a folder the server did not take back after a restart each end it.
+     */
+    #[test]
+    fn taking_a_folder_away_forgets_always_allow_for_it() {
+        let takings: [(&str, fn(&Inner)); 3] = [
+            ("a revoke of the grant", |inner| {
+                let mut revoke = shown_command("op-revoke", 0);
+                revoke.kind = HostOperationKind::Cancel;
+                revoke.target_operation_id = Some("op-other".into());
+                inner.cancel_or_stop(&revoke).unwrap();
+            }),
+            ("Stop", |inner| {
+                let mut stop = shown_command("op-stop", 0);
+                stop.kind = HostOperationKind::Stop;
+                stop.grant_id = None;
+                inner.cancel_or_stop(&stop).unwrap();
+            }),
+            ("a server that did not take it back", |inner| {
+                let client = Client::builder().no_proxy().build().unwrap();
+                assert_eq!(inner.restore_grants(&client).ok(), Some(0));
+            }),
+        ];
+        let directory = temp_root("host-access-always-allow");
+        let mut kept = Vec::new();
+        for (taking, take_away) in takings {
+            let list = LocalCommandAllowList::new(directory.join(format!("{taking}.json")));
+            // The server answers the hand-back with no folder taken back.
+            let server = ShownServer::start(200, r#"{"restored":[]}"#.into());
+            let inner = shown_inner(
+                &server.base_url,
+                Arc::new(RememberingApprovalUi { list: list.clone() }),
+            );
+            let root = inner.state.lock().unwrap().grants["grant"].root.clone();
+            list.remember("bot-a", &root).unwrap();
+            take_away(&inner);
+            assert!(
+                inner.state.lock().unwrap().grants["grant"].revoked,
+                "{taking}"
+            );
+            // The same folder given again: its read-only commands ask again.
+            if command_approval(CommandPolicy::Allow, list.allows("bot-a", &root), false)
+                == CommandApproval::Proceed
+            {
+                kept.push(taking);
+            }
+            fs::remove_dir_all(root).unwrap();
+        }
+        fs::remove_dir_all(directory).unwrap();
+        assert!(
+            kept.is_empty(),
+            "\"Always allow\" outlived taking the folder away by: {kept:?}"
+        );
     }
 
     #[test]
