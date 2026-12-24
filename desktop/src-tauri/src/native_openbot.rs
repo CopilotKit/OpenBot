@@ -190,17 +190,17 @@ impl OpenBot {
         // The engine's tokens, new for this start; the picked engine, when it runs in the guest,
         // gets them in its settings disk before the Computer starts.
         let engine = EngineSecrets::new(free_port()?);
+        // A Bot the person runs themselves is checked now, so a bad address stops the start
+        // with its name rather than leaving the Bot on the default engine.
+        byo_harness(root, &[learning.port, engine.port])?;
         let guest = guest_engine(
             root,
             &engine,
             &model_environment(&connection, root, learning.port),
             learning.port,
         )?;
-        let (guest_launch, guest_server) = match guest {
-            Some(guest) => (
-                Some(guest.launch),
-                Some((guest.name, guest.image, guest.run_path)),
-            ),
+        let (guest_launch, guest_server) = match guest.map(GuestEngine::split) {
+            Some((launch, server)) => (Some(launch), Some(server)),
             None => (None, None),
         };
         let computer = Computer::launch(
@@ -210,12 +210,10 @@ impl OpenBot {
             app_port.as_slice(),
             guest_launch,
         )?;
-        let picked = match (guest_server, &computer.engine_origin) {
-            (Some((_, image, run_path)), Some(origin)) => {
-                GuestEngine::server_environment(origin, &image, &run_path)
-            }
-            (Some((name, _, _)), None) => {
-                return Err(engine_problem(&name, "The Computer did not start it."))
+        let picked = match (&guest_server, &computer.engine_origin) {
+            (Some(server), Some(origin)) => server.environment(origin),
+            (Some(server), None) => {
+                return Err(engine_problem(&server.name, "The Computer did not start it."))
             }
             (None, _) => Vec::new(),
         };
@@ -396,6 +394,15 @@ impl OpenBot {
         }
         native_part_progress::step(Step::Checking);
         openbot.prove()?;
+        if let (Some(server), Some(origin)) = (&guest_server, &openbot.computer.engine_origin) {
+            confirm_engine(
+                &server.name,
+                origin,
+                server.health_path.as_deref(),
+                ENGINE_CONFIRM,
+                || openbot_desktop_lib::native_engine_image::sweep_engine_images(&server.pin),
+            )?;
+        }
         Ok(openbot)
     }
 
@@ -658,12 +665,83 @@ start and before the Bots are imported): its name and source only. Nothing when 
 or the file names no engine this release installs.
 */
 fn picked_harness_environment(root: &Path) -> Vec<(OsString, OsString)> {
+    if let Ok(Some(byo)) = byo_harness(root, &[]) {
+        return byo.environment();
+    }
     ai_connection::native_picked_harness(root)
         .map(|pick| pick.settings())
         .unwrap_or_default()
         .into_iter()
         .map(|(name, value)| pair(name, value))
         .collect()
+}
+
+/**
+A Bot the person runs themselves ("byo"), picked in Regular or here: its address, carried to the
+server as Regular's `env::harness_settings` carries it (name, source, address, AG-UI). The address
+is accepted as a pick accepts it (`harness::byo_remote_ag_ui_url`: http or https, with a host), and
+never when it is this machine's loopback on one of this start's own ports (`own_ports`: the server's,
+its engine's), which in Regular is the server's container and never Desktop's services.
+
+Nothing else goes with it: no guest engine, no settings disk, none of this start's engine tokens.
+The server alone dials it, with the person's own credential for it where they gave one (in its
+address), and the server sends it no deployment token (its `picked-harness-auth` tests).
+*/
+#[derive(Debug, PartialEq, Eq)]
+struct ByoHarness {
+    name: String,
+    url: String,
+}
+
+impl ByoHarness {
+    fn environment(&self) -> Vec<(OsString, OsString)> {
+        vec![
+            pair("PICKED_HARNESS_NAME", &self.name),
+            pair("PICKED_HARNESS_SOURCE", "byo"),
+            pair("PICKED_HARNESS_URL", &self.url),
+            pair("PICKED_HARNESS_KIND", "remote-ag-ui"),
+        ]
+    }
+}
+
+fn byo_harness(root: &Path, own_ports: &[u16]) -> Result<Option<ByoHarness>, Problem> {
+    let Ok(bytes) = fs::read(root.join(ai_connection::PICKED_HARNESS_FILE)) else {
+        return Ok(None);
+    };
+    let Ok(file) = serde_json::from_slice::<ai_connection::PickedHarnessFile>(&bytes) else {
+        return Ok(None);
+    };
+    if file.source != "byo" {
+        return Ok(None);
+    }
+    let name = if file.name.trim().is_empty() {
+        "the Bot you run yourself".to_string()
+    } else {
+        file.name.clone()
+    };
+    let url = openbot_desktop_lib::harness::byo_remote_ag_ui_url(&file.url)
+        .map_err(|detail| engine_problem(&name, detail))?;
+    let parsed = reqwest::Url::parse(&url).map_err(|error| engine_problem(&name, error))?;
+    let loopback = match parsed.host_str() {
+        Some(host) if host.eq_ignore_ascii_case("localhost") => true,
+        Some(host) => host
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|address| address.is_loopback() || address.is_unspecified()),
+        None => false,
+    };
+    if loopback
+        && parsed
+            .port_or_known_default()
+            .is_some_and(|port| own_ports.contains(&port))
+    {
+        return Err(engine_problem(
+            &name,
+            "Its address is one of OpenBot's own services on this computer.",
+        ));
+    }
+    Ok(Some(ByoHarness { name, url }))
 }
 
 /// The server process, started on `base`, the usage-data settings as they stand now (`usage`) and
@@ -1070,10 +1148,89 @@ Regular runs each in its own container. What the server is given for it, as Regu
 `picked_harness_environment`).
 */
 struct GuestEngine {
+    id: String,
     name: String,
     launch: EngineLaunch,
     image: String,
     run_path: String,
+    health_path: Option<String>,
+    pin: openbot_desktop_lib::deployment::Pin,
+}
+
+/// What the server is told about the engine besides where it is, kept out of the launch so the
+/// launch's tokens move into the Computer alone.
+struct GuestServer {
+    id: String,
+    name: String,
+    image: String,
+    run_path: String,
+    health_path: Option<String>,
+    pin: openbot_desktop_lib::deployment::Pin,
+}
+
+/// How long the engine gets to answer its health check once the Computer is up: the guest loads
+/// the image's tar into its own store first (a CrewAI tar is over 1 GB).
+const ENGINE_CONFIRM: Duration = Duration::from_secs(300);
+
+/**
+The engine counts as running only once it answers on its host forward: its health path with a 2xx,
+or, for an image with no health path, any HTTP answer at all. Only then are other engines' tars
+swept (`sweep`), so a failed start never costs the person the image it needs; a sweep that fails is
+logged and changes nothing about the start. An engine that never answers stops the start with its
+name.
+*/
+fn confirm_engine(
+    name: &str,
+    origin: &str,
+    health_path: Option<&str>,
+    within: Duration,
+    sweep: impl FnOnce() -> Result<(), Problem>,
+) -> Result<(), Problem> {
+    let address = origin
+        .strip_prefix("http://")
+        .ok_or_else(|| engine_problem(name, "Its address is not a local one."))?
+        .to_string();
+    let path = health_path.unwrap_or("/");
+    let deadline = Instant::now() + within;
+    let mut last;
+    loop {
+        match engine_status(&address, path) {
+            Ok(code) if health_path.is_none() || (200..300).contains(&code) => break,
+            Ok(code) => last = format!("Its health check answered {code}."),
+            Err(error) => last = format!("It did not answer: {error}."),
+        }
+        if Instant::now() >= deadline {
+            return Err(engine_problem(name, last));
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    if let Err(error) = sweep() {
+        log::warn!(
+            "native engine images: sweep after start failed: {}",
+            error.detail.as_deref().unwrap_or(&error.said)
+        );
+    }
+    Ok(())
+}
+
+/// One plain GET to `address` (`127.0.0.1:port`), and the status code that came back.
+fn engine_status(address: &str, path: &str) -> std::io::Result<u16> {
+    use std::io::{Error, ErrorKind};
+    let socket: std::net::SocketAddr = address
+        .parse()
+        .map_err(|_| Error::new(ErrorKind::InvalidInput, "not an address"))?;
+    let mut stream = std::net::TcpStream::connect_timeout(&socket, Duration::from_secs(2))?;
+    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    stream.write_all(
+        format!("GET {path} HTTP/1.1\r\nhost: {address}\r\nconnection: close\r\n\r\n").as_bytes(),
+    )?;
+    let mut head = [0u8; 12];
+    stream.read_exact(&mut head)?;
+    std::str::from_utf8(&head)
+        .ok()
+        .and_then(|line| line.strip_prefix("HTTP/1.1 ").or(line.strip_prefix("HTTP/1.0 ")))
+        .and_then(|code| code.get(..3)?.parse().ok())
+        .ok_or_else(|| Error::new(ErrorKind::InvalidData, "not an HTTP answer"))
 }
 
 /// The person is told which engine could not start, and why; the Bot is never moved to another.
@@ -1163,6 +1320,7 @@ fn guest_engine_from(
     )
     .map_err(|error| engine_problem(name, error.detail.clone().unwrap_or(error.said.clone())))?;
     Ok(Some(GuestEngine {
+        id: row.id,
         name: row.name,
         launch: EngineLaunch {
             tar: tar.path,
@@ -1172,17 +1330,52 @@ fn guest_engine_from(
         },
         image,
         run_path: row.run_path,
+        health_path: row.health_path,
+        pin: pin.clone(),
     }))
 }
 
 impl GuestEngine {
-    /// What the server is given once the engine answers at `origin` (its host forward).
-    fn server_environment(origin: &str, image: &str, run_path: &str) -> Vec<(OsString, OsString)> {
-        let path = if run_path.is_empty() { "/" } else { run_path };
-        vec![
-            pair("PICKED_HARNESS_URL", format!("{origin}{path}")),
-            pair("PICKED_HARNESS_IMAGE", image),
-        ]
+    fn split(self) -> (EngineLaunch, GuestServer) {
+        (
+            self.launch,
+            GuestServer {
+                id: self.id,
+                name: self.name,
+                image: self.image,
+                run_path: self.run_path,
+                health_path: self.health_path,
+                pin: self.pin,
+            },
+        )
+    }
+}
+
+impl GuestServer {
+    /// What the server is given for the engine at `origin` (its host forward), as Regular's
+    /// `env::harness_settings` gives it for an installed engine: its address with its run path, its
+    /// image, its kind (Mastra's own transport), and for Mastra the one agent our image serves. No
+    /// container address: the server runs on the host here and dials the forward.
+    fn environment(&self, origin: &str) -> Vec<(OsString, OsString)> {
+        let run_path = self.run_path.trim();
+        let run_path = if run_path.is_empty() || run_path.starts_with('/') {
+            run_path.to_string()
+        } else {
+            format!("/{run_path}")
+        };
+        let mastra = self.id == "mastra";
+        let mut environment = vec![
+            pair("PICKED_HARNESS_URL", format!("{origin}{run_path}")),
+            pair("PICKED_HARNESS_IMAGE", &self.image),
+            pair(
+                "PICKED_HARNESS_KIND",
+                if mastra { "remote-mastra" } else { "remote-ag-ui" },
+            ),
+        ];
+        if mastra {
+            environment.push(pair("PICKED_HARNESS_AGENT_ID", "openbot"));
+        }
+        environment
     }
 }
 
@@ -1803,16 +1996,176 @@ mod guest_engine_tests {
         assert!(!text.contains("the-persons-own"), "a provider key reached the guest: {text}");
         assert_eq!(settings["tar"]["sha256"], "b6".repeat(32));
         assert_eq!(settings["command"], serde_json::json!(["uvicorn", "server:app"]));
+        let (_, server) = engine.split();
         assert_eq!(
-            GuestEngine::server_environment("http://127.0.0.1:52011", &engine.image, &engine.run_path),
+            server.environment("http://127.0.0.1:52011"),
             vec![
-                pair("PICKED_HARNESS_URL", "http://127.0.0.1:52011/"),
+                pair("PICKED_HARNESS_URL", "http://127.0.0.1:52011"),
                 pair(
                     "PICKED_HARNESS_IMAGE",
                     "ghcr.io/copilotkit/openbot-agent-crewai@sha256:b643"
                 ),
+                pair("PICKED_HARNESS_KIND", "remote-ag-ui"),
             ]
         );
+    }
+
+    /// Mastra is dialled over its own transport, at the one agent our image serves, as in Regular.
+    #[test]
+    fn a_mastra_pick_is_dialled_as_mastra() {
+        let server = GuestServer {
+            id: "mastra".into(),
+            name: "Mastra".into(),
+            image: "ghcr.io/x/agent-mastra@sha256:1".into(),
+            run_path: String::new(),
+            health_path: Some("/health".into()),
+            pin: pin(),
+        };
+        let environment = server.environment("http://127.0.0.1:52011");
+        assert!(environment.contains(&pair("PICKED_HARNESS_KIND", "remote-mastra")));
+        assert!(environment.contains(&pair("PICKED_HARNESS_AGENT_ID", "openbot")));
+    }
+
+    /// A stand-in engine on loopback that answers every request with `code`.
+    fn engine_answering(code: u16) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let mut request = [0u8; 1024];
+                let _ = stream.read(&mut request);
+                let _ = stream.write_all(
+                    format!("HTTP/1.1 {code} X\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+                        .as_bytes(),
+                );
+            }
+        });
+        origin
+    }
+
+    /// An engine that fails its health check stops the start with its name, and no image is swept.
+    #[test]
+    fn an_engine_that_fails_its_health_check_stops_the_start_and_nothing_is_swept() {
+        let origin = engine_answering(503);
+        let swept = std::cell::Cell::new(false);
+        let refused = confirm_engine("CrewAI", &origin, Some("/health"), Duration::from_secs(2), || {
+            swept.set(true);
+            Ok(())
+        })
+        .err()
+        .unwrap();
+        assert_eq!(refused.said, "The Bot engine you picked, CrewAI, could not start.");
+        assert_eq!(refused.detail.as_deref(), Some("Its health check answered 503."));
+        assert!(!swept.get(), "images were swept for an engine that never answered");
+    }
+
+    /// Once the engine answers its health check, the other engines' images are swept.
+    #[test]
+    fn an_engine_that_answers_its_health_check_is_confirmed_and_then_swept() {
+        let origin = engine_answering(200);
+        let swept = std::cell::Cell::new(false);
+        confirm_engine("CrewAI", &origin, Some("/health"), Duration::from_secs(2), || {
+            swept.set(true);
+            Ok(())
+        })
+        .unwrap();
+        assert!(swept.get());
+    }
+
+    fn byo_root(url: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("ob-byo-{}", uuid::Uuid::new_v4().simple()));
+        fs::create_dir_all(root.join(".openbot")).unwrap();
+        fs::write(
+            root.join(ai_connection::PICKED_HARNESS_FILE),
+            serde_json::json!({
+                "image": "", "url": url, "containerUrl": "", "kind": "remote-ag-ui",
+                "name": "An agent you already run", "source": "byo"
+            })
+            .to_string(),
+        )
+        .unwrap();
+        root
+    }
+
+    /// Which byo addresses a Start takes: http or https with a host, as a pick takes them, and
+    /// never one of this start's own services on this computer's loopback.
+    #[test]
+    fn a_byo_bot_moves_with_its_address_and_a_bad_one_stops_the_start() {
+        for accepted in [
+            "https://agent.example/agui",
+            "http://192.168.1.20:8000",
+            "http://127.0.0.1:9000/agent",
+        ] {
+            let root = byo_root(accepted);
+            assert_eq!(
+                byo_harness(&root, &[47_001, 45_215]).unwrap(),
+                Some(ByoHarness {
+                    name: "An agent you already run".into(),
+                    url: accepted.into(),
+                }),
+                "{accepted}"
+            );
+            let environment = picked_harness_environment(&root);
+            assert!(environment.contains(&pair("PICKED_HARNESS_SOURCE", "byo")));
+            assert!(environment.contains(&pair("PICKED_HARNESS_URL", accepted)));
+            assert!(environment.contains(&pair("PICKED_HARNESS_KIND", "remote-ag-ui")));
+        }
+        for refused in [
+            "ftp://agent.example",
+            "file:///etc/passwd",
+            "agent.example",
+            "http://",
+            "http://127.0.0.1:47001/api",
+            "http://localhost:45215",
+            "http://[::1]:47001",
+            "http://0.0.0.0:47001",
+        ] {
+            let root = byo_root(refused);
+            let problem = byo_harness(&root, &[47_001, 45_215]).err().unwrap_or_else(|| {
+                panic!("{refused} was taken");
+            });
+            assert_eq!(
+                problem.said,
+                "The Bot engine you picked, An agent you already run, could not start."
+            );
+        }
+    }
+
+    /// The gateway token, and every token of this start, stays away from a byo Bot: no guest engine
+    /// is made for it, and nothing Desktop gives the server for it carries a token.
+    #[test]
+    fn no_token_of_this_start_goes_to_a_byo_address() {
+        let root = byo_root("https://agent.example/agui");
+        let secrets = EngineSecrets::new(45215);
+        assert!(guest_engine(&root, &secrets, &model(), 47_001).unwrap().is_none());
+        for (_, value) in picked_harness_environment(&root) {
+            let value = value.to_string_lossy().into_owned();
+            for token in [&secrets.gateway, &secrets.managed, &secrets.tools] {
+                assert!(!value.contains(token.as_str()), "a token went with the byo Bot");
+            }
+        }
+    }
+
+    /// The person's own credential for their Bot (in its address) goes to the server as that
+    /// address and nowhere else: not to a guest engine, not into the model settings.
+    #[test]
+    fn a_byo_credential_reaches_the_server_alone() {
+        let address = "https://person:their-own-secret@agent.example/agui";
+        let root = byo_root(address);
+        let environment = picked_harness_environment(&root);
+        let carrying: Vec<_> = environment
+            .iter()
+            .filter(|(_, value)| value.to_string_lossy().contains("their-own-secret"))
+            .map(|(name, _)| name.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(carrying, vec!["PICKED_HARNESS_URL".to_string()]);
+        let secrets = EngineSecrets::new(45215);
+        assert!(guest_engine(&root, &secrets, &model(), 47_001).unwrap().is_none());
+        let connection_settings = ai_connection::connection_settings(&root);
+        assert!(connection_settings
+            .values()
+            .all(|value| !value.contains("their-own-secret")));
     }
 
     /// Case (2): the engine's image can't be had. The start stops with the engine's name and the
