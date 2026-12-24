@@ -163,6 +163,8 @@ const REQUIRED: Record<string, string> = {
     "the approved native input the live proof's runtime is built from",
   ".github/workflows/native-part-publish.yml | sign | actions/download-artifact native-runtime-${{ inputs.host_target }}-${{ github.run_id }}-${{ github.run_attempt }}":
     "the signed, notarized runtime archive it signs a descriptor for",
+  ".github/workflows/native-part-publish.yml | sign | actions/download-artifact guest-image-${{ env.GUEST_ARCH }}":
+    "the pinned guest image it signs a descriptor for",
   ".github/workflows/native-part-publish.yml | publish | actions/download-artifact native-${{ inputs.part }}-${{ inputs.host_target }}-${{ inputs.channel }}-${{ inputs.sequence }}":
     "the signed part and descriptors it publishes",
   ".github/workflows/native-part-publish.yml | desktop-feed | Download the native signing run's updater archive":
