@@ -3713,10 +3713,16 @@ mod tests {
                 .join("v1.0")
                 .join("powershell.exe"),
         );
+        #[cfg(windows)]
+        assert_eq!(
+            powershell,
+            r"'C:\Windows\system32\WindowsPowerShell\v1.0\powershell.exe'"
+        );
         assert!(
             launcher.contains(&format!("$start.FileName = {powershell}\n")),
             "{launcher}"
         );
+        assert!(launcher.contains("-NoProfile"), "{launcher}");
         assert!(launcher.contains("$start.Verb = 'runas'"));
         assert!(launcher.contains("$start.WindowStyle = 'Hidden'"));
         assert!(launcher.contains("$process.WaitForExit()"));
@@ -3817,6 +3823,11 @@ mod tests {
         // A step's own exit code, and 1 for anything thrown, come back the same way.
         let script = format!(
             "{START_PROCESS_SAID_NO}{}",
+            elevated_launcher("exit 21", &system)
+        );
+        assert_eq!(powershell_exit_for_test(&script, &[]), Some(21));
+        let script = format!(
+            "{START_PROCESS_SAID_NO}{}",
             elevated_launcher("exit 41", &system)
         );
         assert_eq!(powershell_exit_for_test(&script, &[]), Some(41));
@@ -3827,9 +3838,11 @@ mod tests {
         assert_eq!(powershell_exit_for_test(&script, &[]), Some(1));
     }
 
-    /// The Hypervisor Platform fix, run as `run_fix` runs it, with a folder that is first on
-    /// `PATH` and is also the working directory, holding stand-ins named `dism.exe` and
-    /// `powershell.exe`: neither stand-in runs, only Windows' own programs do.
+    /// The WSL fix and the Hypervisor Platform fix, each run as `run_fix` runs it,
+    /// with a folder that is first on `PATH` and is also the working directory, holding stand-ins
+    /// named `dism.exe`, `wsl.exe` and `powershell.exe`: no stand-in runs, only Windows' own
+    /// programs do. A fix that fails leaves only the log this process writes, and the elevated
+    /// part leaves no file in either folder.
     #[test]
     #[cfg(windows)]
     fn a_fix_runs_windows_own_programs_not_ones_first_on_path() {
@@ -3844,7 +3857,7 @@ mod tests {
             .unwrap_or_else(|| crate::test_support::probe_cli("stand-in-program"));
         let folder = temp_root("stand-in-path");
         std::fs::create_dir_all(&folder).unwrap();
-        for name in ["dism.exe", "powershell.exe"] {
+        for name in ["dism.exe", "wsl.exe", "powershell.exe"] {
             std::fs::copy(&stand_in, folder.join(name)).unwrap();
         }
         let mut path = folder.clone().into_os_string();
@@ -3858,23 +3871,26 @@ mod tests {
         // Both ways `run_fix` runs a script: directly, and through the runas launcher, which
         // shows no prompt on a test machine (as `the_elevated_launcher_runs_the_fix...`).
         let mut ran = Vec::new();
-        for elevated in [false, true] {
-            let fixed = run_fix(Fix { elevated, ..fix }, &folder.join("scratch"));
-            for name in ["dism", "powershell"] {
-                let marker = folder.join(format!("{name}-outlived"));
-                if marker.exists() {
-                    ran.push(format!("{name} (elevated: {elevated})"));
-                    let _ = std::fs::remove_file(&marker);
+        for blocker in [Blocker::WslAbsent, Blocker::HypervisorPlatformDisabled] {
+            let fix = blocker.fix().unwrap();
+            for elevated in [false, true] {
+                let fixed = run_fix(Fix { elevated, ..fix }, &folder.join("scratch"));
+                for name in ["dism", "wsl", "powershell"] {
+                    let marker = folder.join(format!("{name}-outlived"));
+                    if marker.exists() {
+                        ran.push(format!("{name} ({blocker:?}, elevated: {elevated})"));
+                        let _ = std::fs::remove_file(&marker);
+                    }
                 }
+                println!("STAND_IN_FIRST {blocker:?} elevated={elevated} fix={fixed:?}");
             }
-            println!("STAND_IN_FIRST elevated={elevated} fix={fixed:?}");
         }
         println!("STAND_IN_RAN={ran:?}");
         // A fix that fails in its elevated part, with the stand-ins gone so that part does run:
         // what is left in the folders afterwards.
         let scratch = temp_root("stand-in-scratch");
         let _ = std::fs::remove_dir_all(folder.join("scratch"));
-        for name in ["dism.exe", "powershell.exe"] {
+        for name in ["dism.exe", "wsl.exe", "powershell.exe"] {
             std::fs::remove_file(folder.join(name)).unwrap();
         }
         let listing = |dir: &Path| -> Vec<String> {
