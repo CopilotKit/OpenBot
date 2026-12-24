@@ -983,6 +983,19 @@ After an import, OpenBot reminds you every 30 days to import a fresh export. To 
 **Remind me to import again** under **Reminder** on Settings → Import, or ask your Bot to stop
 reminding you.
 
+OpenBot Desktop can also keep Claude Code, Codex and Cursor in step with OpenBot, under Settings →
+Computer → Coding agents. The first time you turn one on, the app itself asks, in a window of its
+own that names the server. Choose **Send**, and that server gets your conversations of the last 30
+days from all the ones you turn on, with their instructions, memory, skills and app settings, and
+what is new every hour. Keys or passwords shown in those conversations go along, so say yes only
+for a server you trust with them. Closing the question is a no.
+
+Your yes counts for that server only. Connected to another one, or to the same one at another
+address, the app sends nothing until you say yes there too. After a no, OpenBot's page can't ask
+again: choose **Sync Coding Agents…** in the app's menu when you change your mind. To stop, turn
+the coding agent off in Settings, or choose **Stop Syncing Coding Agents** in the menu. What was
+already sent stays in OpenBot.
+
 In the team edition you can also bring over what another assistant knows about you. Open **Memory**
 and press **Bring memory from another assistant**: copy the prompt, paste it into a new chat in
 ChatGPT, Claude, Gemini or Grok, paste its whole answer back, and press **Add to memory**. Or ask
