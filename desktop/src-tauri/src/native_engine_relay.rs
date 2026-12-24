@@ -156,10 +156,19 @@ fn refused(status: StatusCode) -> Response<RelayBody> {
 /// The headers a request keeps: what the gateway and the tool endpoint read, never a hop's own
 /// or one that claims where the request came from.
 fn kept(headers: &HeaderMap) -> HeaderMap {
+    // A header the Connection header names is this hop's alone (RFC 9110, 7.6.1).
+    let named: Vec<String> = headers
+        .get_all(header::CONNECTION)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .map(|name| name.trim().to_ascii_lowercase())
+        .collect();
     let mut kept = HeaderMap::new();
     for (name, value) in headers {
         let name_text = name.as_str();
-        let hop = matches!(
+        let hop = named.iter().any(|hop| hop == name_text)
+            || matches!(
             name_text,
             "connection" | "keep-alive" | "proxy-connection" | "te" | "trailer" | "upgrade" | "host"
         );
@@ -186,6 +195,18 @@ async fn relay(request: Request<Incoming>, port: u16) -> Response<RelayBody> {
     }
 }
 
+/// Ends the relay's connection to the server when the engine's request or answer goes: the engine
+/// hanging up ends the server's side too, as it does on Regular's server:3001.
+struct EndsWith(tokio::task::AbortHandle);
+
+impl Drop for EndsWith {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// The server gets 10 s to accept the connection, and no limit of the relay's on its answer: a
+/// long think or a slow tool runs as long as it does on Regular's server:3001, never twice.
 async fn forward(downstream: Request<Incoming>, port: u16) -> io::Result<Response<RelayBody>> {
     let upstream = timeout(HEADERS, TcpStream::connect(("127.0.0.1", port)))
         .await
@@ -193,7 +214,7 @@ async fn forward(downstream: Request<Incoming>, port: u16) -> io::Result<Respons
     let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(upstream))
         .await
         .map_err(io::Error::other)?;
-    tokio::spawn(connection);
+    let ends = EndsWith(tokio::spawn(connection).abort_handle());
     let (parts, body) = downstream.into_parts();
     let path = parts
         .uri
@@ -212,11 +233,16 @@ async fn forward(downstream: Request<Incoming>, port: u16) -> io::Result<Respons
     }
     // Streamed both ways: a model's answer arrives as server-sent events.
     let request = request.body(body).map_err(io::Error::other)?;
-    let upstream = timeout(HEADERS, sender.send_request(request))
+    let upstream = sender
+        .send_request(request)
         .await
-        .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))?
         .map_err(io::Error::other)?;
     let (parts, body) = upstream.into_parts();
+    // The connection lives as long as the answer's body does.
+    let body = body.map_frame(move |frame| {
+        let _ = &ends;
+        frame
+    });
     let mut response = Response::from_parts(parts, body.boxed_unsync());
     for hop in ["connection", "keep-alive", "transfer-encoding", "upgrade"] {
         response.headers_mut().remove(hop);
@@ -237,6 +263,11 @@ mod tests {
 
     /// A stand-in server on loopback that answers every request `ok` and records its first line.
     fn server() -> (u16, Arc<Mutex<Vec<String>>>) {
+        server_after(Duration::ZERO)
+    }
+
+    /// As `server`, sending its answer only after `delay` (a long think, a slow tool).
+    fn server_after(delay: Duration) -> (u16, Arc<Mutex<Vec<String>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let seen = Arc::new(Mutex::new(Vec::new()));
@@ -248,6 +279,7 @@ mod tests {
                 let read = stream.read(&mut buffer).unwrap_or(0);
                 let text = String::from_utf8_lossy(&buffer[..read]).into_owned();
                 record.lock().unwrap().push(text);
+                thread::sleep(delay);
                 let _ = stream.write_all(
                     b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok",
                 );
@@ -267,8 +299,12 @@ mod tests {
     }
 
     fn ask(socket: &Path, request: &str) -> String {
+        ask_within(socket, request, Duration::from_secs(5))
+    }
+
+    fn ask_within(socket: &Path, request: &str, wait: Duration) -> String {
         let mut stream = UnixStream::connect(socket).unwrap();
-        stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        stream.set_read_timeout(Some(wait)).unwrap();
         stream.write_all(request.as_bytes()).unwrap();
         let mut answer = String::new();
         let _ = stream.read_to_string(&mut answer);
@@ -309,6 +345,60 @@ mod tests {
             assert!(!request.to_ascii_lowercase().contains("x-forwarded-for"), "{request}");
             assert!(request.to_ascii_lowercase().contains(&format!("host: 127.0.0.1:{port}")), "{request}");
         }
+    }
+
+    /// Security MUST: a tool call the server answers after 12 s (past the relay's 10 s connect
+    /// limit) reaches the engine as the server's 200, and the server ran it once, not twice.
+    #[test]
+    fn a_slow_answer_reaches_the_engine_and_the_server_runs_the_call_once() {
+        let (port, seen) = server_after(Duration::from_secs(12));
+        let (_relay, _, socket) = relay_for(port);
+        let answer = ask_within(
+            &socket,
+            "POST /api/agent-tools/call HTTP/1.1\r\nhost: 10.0.2.100:3001\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}",
+            Duration::from_secs(30),
+        );
+        assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    /// When the engine hangs up before the answer, the relay ends its connection to the server
+    /// too, as Regular's engine hanging up on server:3001 does.
+    #[test]
+    fn the_engine_hanging_up_ends_the_servers_connection() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (ended, ending) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buffer = [0u8; 4096];
+            let _ = stream.read(&mut buffer);
+            stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            // Never answers; reads until the relay closes its side.
+            let closed = matches!(stream.read(&mut buffer), Ok(0));
+            let _ = ended.send(closed);
+        });
+        let (_relay, _, socket) = relay_for(port);
+        {
+            let mut stream = UnixStream::connect(&socket).unwrap();
+            stream
+                .write_all(b"POST /api/agent-tools/call HTTP/1.1\r\nhost: x\r\ncontent-length: 2\r\n\r\n{}")
+                .unwrap();
+            thread::sleep(Duration::from_millis(500));
+        }
+        assert_eq!(ending.recv_timeout(Duration::from_secs(15)), Ok(true));
+    }
+
+    /// A header the request's own Connection header names is a hop's, and stays here.
+    #[test]
+    fn headers_the_connection_header_names_stay_here() {
+        let mut headers = HeaderMap::new();
+        headers.insert("connection", "x-hop, keep-alive".parse().unwrap());
+        headers.insert("x-hop", "1".parse().unwrap());
+        headers.insert("authorization", "Bearer t".parse().unwrap());
+        let kept = kept(&headers);
+        assert!(kept.get("x-hop").is_none());
+        assert!(kept.get("authorization").is_some());
     }
 
     #[test]
