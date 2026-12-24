@@ -2646,15 +2646,25 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_window_front_keeps_accepting_after_an_accept_fails() {
+        in_a_process_of_its_own(
+            "an_accept_fails_in_a_process_of_its_own",
+            ACCEPT_ERROR_CHILD,
+        );
+    }
+
+    /// Runs the test `name` of this module in a process of its own, with `gate` set, and fails
+    /// unless it passed there: what it does to the process's descriptor limit stays there.
+    #[cfg(unix)]
+    fn in_a_process_of_its_own(name: &str, gate: &str) {
         let module = module_path!().split_once("::").unwrap().1;
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                &format!("{module}::an_accept_fails_in_a_process_of_its_own"),
+                &format!("{module}::{name}"),
                 "--nocapture",
                 "--test-threads=1",
             ])
-            .env(ACCEPT_ERROR_CHILD, "1")
+            .env(gate, "1")
             .output()
             .unwrap();
         let said = format!(
@@ -2666,6 +2676,87 @@ mod tests {
         assert!(
             output.status.success() && said.contains("1 passed"),
             "{said}"
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    const ACCEPT_PROBE_CHILD: &str = "OPENBOT_NATIVE_TEST_ACCEPT_PROBE";
+
+    /// Run by the probe below, in a process of its own: a plain listener, no front. A connection
+    /// waits while accept fails for want of a descriptor (EMFILE); then a descriptor is free again.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_accept_probe_in_a_process_of_its_own() {
+        use std::io::Read;
+        if std::env::var(ACCEPT_PROBE_CHILD).is_err() {
+            return;
+        }
+        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        // The socket first: with no descriptor left, the connection is made, but not accepted.
+        let client = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP)).unwrap();
+        let mut saved = libc::rlimit {
+            rlim_cur: 0,
+            rlim_max: 0,
+        };
+        assert_eq!(
+            unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut saved) },
+            0
+        );
+        let none = libc::rlimit {
+            rlim_cur: 0,
+            rlim_max: saved.rlim_max,
+        };
+        let lowered = unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &none) };
+        let connected = client.connect(&address.into());
+        std::thread::sleep(Duration::from_millis(200));
+        let failed = listener
+            .accept()
+            .map(|_| ())
+            .map_err(|error| error.raw_os_error());
+        let restored = unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &saved) };
+        assert_eq!((lowered, restored), (0, 0));
+        connected.unwrap();
+        listener.set_nonblocking(true).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        let after = match listener.accept() {
+            Ok(_) => "accepted".to_owned(),
+            Err(error) => format!("{:?}", error.kind()),
+        };
+        let mut client = std::net::TcpStream::from(client);
+        let client_sees = match client.set_read_timeout(Some(Duration::from_secs(2))) {
+            Err(error) => format!("a refused socket option ({error})"),
+            Ok(()) => match client.read(&mut [0; 16]) {
+                Ok(0) => "closed".to_owned(),
+                Ok(read) => format!("{read} bytes"),
+                Err(error) => format!("{:?}", error.kind()),
+            },
+        };
+        println!(
+            "macOS accept probe: failed accept {failed:?}; accept once a descriptor is free: \
+             {after}; the client sees: {client_sees}"
+        );
+        assert_eq!(failed, Err(Some(libc::EMFILE)));
+        assert_eq!(
+            after, "WouldBlock",
+            "the waiting connection can still be accepted, so the front must answer it"
+        );
+        assert!(
+            client_sees == "closed"
+                || client_sees == "ConnectionReset"
+                || client_sees.starts_with("a refused socket option"),
+            "the waiting connection was not closed: {client_sees}"
+        );
+    }
+
+    /// What the front's test on macOS rests on: macOS closes a connection that waited while accept
+    /// failed with EMFILE, and drops it from the queue, so no server can accept or answer it.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_closes_a_connection_that_waited_through_a_failed_accept() {
+        in_a_process_of_its_own(
+            "macos_accept_probe_in_a_process_of_its_own",
+            ACCEPT_PROBE_CHILD,
         );
     }
 
