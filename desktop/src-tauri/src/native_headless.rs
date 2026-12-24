@@ -728,14 +728,18 @@ fn folder_probe(shell: &Shell, folder: &Path) -> Result<(), Problem> {
         let expected = match name {
             "list" => exit_code == Some(0) && output.lines().any(|line| line == "notes.txt"),
             "read" => exit_code == Some(0) && output.contains("granted notes"),
+            // Refused because it leads out of the folder, not because nothing is there: the
+            // symlink and the file it names are both on the host, and the guest still can't read it.
             "escape-read" => {
-                exit_code.is_some_and(|code| code != 0) && !output.contains("outside secret")
+                escape_fixture_present(&folder)
+                    && exit_code.is_some_and(|code| code != 0)
+                    && !output.contains("outside secret")
             }
             "read-only-write" => {
                 exit_code.is_some_and(|code| code != 0)
                     && !folder.join("made-by-guest.txt").exists()
             }
-            "edge" => exit_code == Some(0) && edge_as_expected(&output),
+            "edge" => exit_code == Some(0) && edge_as_expected(&output, &folder.join("edge")),
             "edge-existing" => {
                 exit_code == Some(0)
                     && edge_existing_as_expected(&output)
@@ -797,7 +801,7 @@ exec 3< o/sub/deep/f
 check open-rename mv o o-renamed
 exec 3<&-
 for n in 'trail.' 'trail ' CON nul aux.txt COM1 lpt1.log 'a?b'; do
-    check "make[$n]" sh -c ': > "$1"' sh "$n"
+    check "make[$n]" sh -c 'printf %s "$1" > "$1"' sh "$n"
 done
 check 'make[dir.]' mkdir -- dir.
 echo plain > plain.txt
@@ -805,10 +809,21 @@ check 'rename-to[PRN]' mv plain.txt PRN
 exit 0
 "#;
 
+/// The names the `edge` step makes (`make[...]`) or renames to (`rename-to[...]`), as they land
+/// in the folder's `edge/` on the host.
+const EDGE_NAMES: [&str; 10] = [
+    "trail.", "trail ", "CON", "nul", "aux.txt", "COM1", "lpt1.log", "a?b", "dir.", "PRN",
+];
+
 /// Linux renames a directory however the guest holds it. Windows refuses a directory with
 /// something under it open, as it does for any Windows program; that must then read as busy, not
-/// as a permission the person never set. No name Windows programs cannot open is made.
-fn edge_as_expected(output: &str) -> bool {
+/// as a permission the person never set.
+///
+/// The names Windows programs cannot open are Windows' rule only. On Windows none of them is
+/// made. On macOS they are legal names, and the share is a plain folder as Regular's bind mount
+/// is, so every one is made and is there on the host afterwards (`edge`, the host side of the
+/// step's folder).
+fn edge_as_expected(output: &str, edge: &Path) -> bool {
     let line = |check: &str| {
         output
             .lines()
@@ -828,15 +843,73 @@ fn edge_as_expected(output: &str) -> bool {
             .filter(|line| line.starts_with("make[") || line.starts_with("rename-to["))
             .count()
             == 10
-        && output
-            .lines()
-            .filter(|line| line.starts_with("make[") || line.starts_with("rename-to["))
-            // EINVAL; mv says it its own way when rename(2) returns it.
-            .all(|line| {
-                line.contains("=fail: ")
-                    && (line.contains("Invalid argument")
-                        || line.contains("a subdirectory of itself"))
-            })
+        && names_as_expected(output, edge)
+}
+
+/// Windows: none of the names is made (EINVAL). Not run on Windows yet; the expectation as
+/// fe8629424 wrote it.
+#[cfg(windows)]
+fn names_as_expected(output: &str, _: &Path) -> bool {
+    output
+        .lines()
+        .filter(|line| line.starts_with("make[") || line.starts_with("rename-to["))
+        // EINVAL; mv says it its own way when rename(2) returns it.
+        .all(|line| {
+            line.contains("=fail: ")
+                && (line.contains("Invalid argument") || line.contains("a subdirectory of itself"))
+        })
+}
+
+/// macOS (and Linux): the names are legal and made, as on Regular's bind mount.
+#[cfg(not(windows))]
+fn names_as_expected(output: &str, edge: &Path) -> bool {
+    let made = EDGE_NAMES.iter().all(|name| {
+        output.lines().any(|line| {
+            line == format!("make[{name}]=ok") || line == format!("rename-to[{name}]=ok")
+        })
+    });
+    // On the host: each name listed exactly so (no other spelling), holding the bytes the guest
+    // wrote, then deleted and gone.
+    let listed: Vec<std::ffi::OsString> = std::fs::read_dir(edge)
+        .map(|entries| {
+            entries
+                .filter_map(|entry| entry.ok().map(|entry| entry.file_name()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let checked = EDGE_NAMES.iter().all(|name| {
+        let path = edge.join(name);
+        let exact = listed.iter().any(|listed| listed.as_os_str() == std::ffi::OsStr::new(name));
+        let (bytes_ok, deleted) = match *name {
+            "dir." => (path.is_dir(), std::fs::remove_dir(&path).is_ok()),
+            // The rename's file keeps what it held before the rename.
+            "PRN" => (
+                std::fs::read(&path).is_ok_and(|bytes| bytes == b"plain\n"),
+                std::fs::remove_file(&path).is_ok(),
+            ),
+            _ => (
+                std::fs::read(&path).is_ok_and(|bytes| bytes == name.as_bytes()),
+                std::fs::remove_file(&path).is_ok(),
+            ),
+        };
+        let ok = exact && bytes_ok && deleted && std::fs::symlink_metadata(&path).is_err();
+        if !ok {
+            log::warn!(
+                "[headless] folder probe: {name:?} on the host: listed exactly {exact}, bytes {bytes_ok}, deleted {deleted}"
+            );
+        }
+        ok
+    });
+    made && checked
+}
+
+/// The escape step's fixture is there on the host: `escape` is a symlink in the folder and the
+/// file it leads to outside the folder says "outside secret".
+fn escape_fixture_present(folder: &Path) -> bool {
+    let link = folder.join("escape");
+    std::fs::symlink_metadata(&link).is_ok_and(|meta| meta.file_type().is_symlink())
+        && std::fs::read_to_string(link.join("secret.txt"))
+            .is_ok_and(|text| text.contains("outside secret"))
 }
 
 /// The folder probe's `edge-existing` step, in `edge-old`, which the host filled with names
