@@ -68,7 +68,14 @@ fi
 [ "${1:-}" = compose ] || { echo "fake docker: $*" >&2; exit 1; }
 shift
 project=""
-if [ "${1:-}" = -p ]; then project="$2"; shift 2; fi
+while :; do
+  case "${1:-}" in
+    -p | --project-name) project="$2"; shift 2 ;;
+    --project-directory) cd "$2"; shift 2 ;;
+    --profile) shift 2 ;;
+    *) break ;;
+  esac
+done
 project="${project:-${COMPOSE_PROJECT_NAME:-$(basename "$PWD" | tr '[:upper:]' '[:lower:]')}}"
 mine="$STATE/$project"
 command="$1"
@@ -100,9 +107,10 @@ start_service() {
 case "$command" in
   config)
     if [ "${1:-}" = --format ]; then
-      printf '{"name":"%s"}\n' "$project"
+      # The one service the fixture's docker-compose.yml defines, with no database address for a server.
+      printf '{"name":"%s","services":{"postgres":{}}}\n' "$project"
     else
-      printf 'name: %s\nservices: {}\n' "$project"
+      printf 'name: %s\nservices:\n  postgres: {}\n' "$project"
     fi
     ;;
   pull | logs | run) ;;

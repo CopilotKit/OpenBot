@@ -6398,7 +6398,7 @@ async fn start_stack_inner<R: tauri::Runtime>(
         // A Claude plan's sign-in, as the server reads it per model call, or nothing off the plan.
         openbot_desktop_lib::ai_connection::hand_over_claude_sign_in_at_start(&root, &credential)?;
         report_plain(&app, "env", true, "Your settings are saved.");
-        let secrets = compose_environment(&app, credentials, &settings, &ports, &host_token);
+        let mut secrets = compose_environment(&app, credentials, &settings, &ports, &host_token);
 
         // Compose's bind mount of the sign-in folder does not create it. Installation made it;
         // made again here in case it went since. See `stack::make_sign_in_folder`.
@@ -6437,6 +6437,8 @@ async fn start_stack_inner<R: tauri::Runtime>(
         // them go before Compose publishes them again.
         remember_own_ports(&ports);
         acquire::readied_for_backend(Some(&found), || ());
+        // Just before the server is made, so the two have the same password from here.
+        stack::database_password::settle(&found, &root, &mut secrets)?;
         let requested_services = stack::up(&found, &root, installed_harness, &secrets)?;
         // The server applies its migrations as it starts. In an installation whose Compose file is
         // an earlier release's, they ran with that `up`: `migrate` is the dependency Compose
@@ -11831,7 +11833,9 @@ fn restart_openbot_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(
     let (Some(root), Some(address)) = (root, address) else {
         return Err(Problem::plain("OpenBot is not running."));
     };
-    let secrets = saved_start_environment(app, &address, &root)?;
+    let mut secrets = saved_start_environment(app, &address, &root)?;
+    // The server is made again, so an installation just updated gets its own database password here.
+    stack::database_password::settle(&address, &root, &mut secrets)?;
     stack::recreate_openbot(&address, &root, &secrets)
         .map_err(|error| Problem::with("OpenBot could not restart.", error))
 }
@@ -15763,6 +15767,9 @@ fn chose(app: &tauri::AppHandle, item: &str) {
         // can. Chosen from a stale menu after the pause ended, it lifts nothing, and only rebuilds
         // the menus without the item.
         desktop_onepassword::RESUME_FILLS => resume_onepassword_fills(app),
+        desktop_agent_sync::SYNC_MENU_ID | desktop_agent_sync::STOP_MENU_ID => {
+            desktop_agent_sync::chose(app, item)
+        }
         // Exit rather than hide: quitting is a decision to stop, and the exit handler is what stops
         // the processes with it.
         "quit" => {
@@ -16177,7 +16184,8 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
         )
         .map(MenuEntry::Plain)
     };
-    // Allow 1Password Fills Again, from `desktop_onepassword::fill_menu_entry`.
+    // Allow 1Password Fills Again, from `desktop_onepassword::fill_menu_entry`, and the coding
+    // agents' item (`desktop_agent_sync::menu_entry`).
     let resume_fills = |(id, label): (&str, &str)| {
         MenuItem::with_id(app, id, label, true, None::<&str>).map(MenuEntry::Plain)
     };
@@ -16237,6 +16245,7 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
             // The app itself still updates.
             entries.extend(updates.then(check_for_updates).transpose()?);
             entries.extend(resume.map(resume_fills).transpose()?);
+            entries.push(resume_fills(desktop_agent_sync::menu_entry(app))?);
             entries.push(MenuEntry::Native(PredefinedMenuItem::separator(app)?));
             entries.push(MenuEntry::Icon(IconMenuItem::with_id(
                 app,
@@ -16293,6 +16302,7 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
             entries.push(check_for_updates()?);
         }
         entries.extend(resume.map(resume_fills).transpose()?);
+        entries.push(resume_fills(desktop_agent_sync::menu_entry(app))?);
         entries.push(MenuEntry::Native(PredefinedMenuItem::separator(app)?));
         entries.push(MenuEntry::Icon(IconMenuItem::with_id(
             app,
@@ -16342,6 +16352,7 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
                 .map(resume_fills)
                 .transpose()?,
         );
+        entries.push(resume_fills(desktop_agent_sync::menu_entry(app))?);
         if connected {
             entries.push(MenuEntry::Plain(MenuItem::with_id(
                 app,

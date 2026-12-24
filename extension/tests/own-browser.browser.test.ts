@@ -272,6 +272,7 @@ describe.skipIf(!asked)(
     let chromium: Awaited<ReturnType<typeof launchChromium>> | null = null;
     let browser: DevTools | null = null;
     let openbot: ReturnType<typeof fakeOpenBot> | null = null;
+    let another: ReturnType<typeof fakeOpenBot> | null = null;
     let site: ReturnType<typeof personalSite> | null = null;
 
     beforeAll(async () => {
@@ -289,6 +290,7 @@ describe.skipIf(!asked)(
       browser?.close();
       await chromium?.close();
       openbot?.server.stop(true);
+      another?.server.stop(true);
       site?.server.stop(true);
       if (dist) rmSync(dist, { recursive: true, force: true });
     }, BROWSER_TEARDOWN_MS);
@@ -427,9 +429,11 @@ describe.skipIf(!asked)(
         "the setup page",
       );
       await cdp.send("Target.closeTarget", { targetId: setup.targetId });
-      await inWorker(
-        `chrome.storage.local.set({ connection: { openbotUrl: ${JSON.stringify(openbot.url)}, token: ${JSON.stringify(TOKEN)}, connectionId: "c1", user: { id: "u1", name: "Sam Ortiz", email: "sam@example.com" }, via: "web", connectedAt: Date.now() } }).then(() => true)`,
-      );
+      const connectTo = (url: string) =>
+        inWorker(
+          `chrome.storage.local.set({ connection: { openbotUrl: ${JSON.stringify(url)}, token: ${JSON.stringify(TOKEN)}, connectionId: "c1", user: { id: "u1", name: "Sam Ortiz", email: "sam@example.com" }, via: "web", connectedAt: Date.now() } }).then(() => true)`,
+        );
+      await connectTo(openbot.url);
 
       // 1. The first time a Bot asks, the Recorder's own page asks the person. Don't allow answers declined.
       const declined = openbot.ask({
@@ -603,7 +607,32 @@ describe.skipIf(!asked)(
       });
       expect(after.outcome).toBe("stopped");
 
+      // 6. Connected to another OpenBot, the person is asked again, on a page that names it.
+      another = fakeOpenBot();
+      await connectTo(another.url);
+      const elsewhere = another.ask({
+        action: "open",
+        sessionId: "conversation-2",
+        site: "localhost",
+        url: `${site.url}/account`,
+      });
+      const anotherAsk = await until(async () => {
+        const target = (await targets()).find(
+          (each) => each.url === `${EXTENSION}/allow.html`,
+        );
+        if (!target) return undefined;
+        const text = await onTarget(cdp, target.targetId, (session) =>
+          evaluate<string>(cdp, session, "document.body.innerText"),
+        );
+        return text.includes(another?.url as string) ? target : undefined;
+      }, "the consent page naming the other OpenBot");
+      await shoot(anotherAsk.targetId, "consent-page-another");
+      await press(anotherAsk.targetId, "Don't allow");
+      expect(await elsewhere).toEqual({ outcome: "declined" });
+      expect(another.polls.some((poll) => poll.consented)).toBe(false);
+
       expect(openbot.problems).toEqual([]);
+      expect(another.problems).toEqual([]);
     }, 240_000);
   },
 );
