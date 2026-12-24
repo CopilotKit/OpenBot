@@ -62,6 +62,10 @@ def signature(bytes, offset, length)
         type == WIN_CERT_PKCS_SIGNED_DATA && size <= length
 
     der = entry.byteslice(8, size - 8)
+    # The entry is padded to 8 bytes: keep only the DER SEQUENCE itself.
+    first = der.getbyte(1)
+    header, body = first < 0x80 ? [2, first] : [2 + (first & 0x7f), der.byteslice(2, first & 0x7f).bytes.inject(0) { |sum, byte| sum * 256 + byte }]
+    der = der.byteslice(0, header + body)
     pkcs7 = OpenSSL::PKCS7.new(der)
     signer = pkcs7.signers.first
     certificate = pkcs7.certificates.to_a.find do |cert|
