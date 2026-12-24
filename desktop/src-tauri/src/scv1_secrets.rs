@@ -17,6 +17,7 @@ never a value.
 scv1's data is only read: what it holds stays as it was, so going back to it works.
 */
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -42,6 +43,7 @@ pub struct Keys {
     native: Zeroizing<Vec<u8>>,
     resealed: Mutex<usize>,
     unreadable: Mutex<Vec<String>>,
+    unopened: Mutex<HashMap<String, u64>>,
 }
 
 fn key_of(encoded: &str, whose: &str) -> Result<Zeroizing<Vec<u8>>, String> {
@@ -99,7 +101,17 @@ impl Keys {
             native: key_of(native, "OpenBot's")?,
             resealed: Mutex::new(0),
             unreadable: Mutex::new(Vec::new()),
+            unopened: Mutex::new(HashMap::new()),
         })
+    }
+
+    /// How many rows of each table were left out because a secret in them couldn't be read: the
+    /// ones `sign_in_again` names. Counts only.
+    pub fn unopened(&self) -> HashMap<String, u64> {
+        self.unopened
+            .lock()
+            .unwrap_or_else(|held| held.into_inner())
+            .clone()
     }
 
     /// How many values were sealed again, and how many couldn't be read. Counts only.
@@ -224,6 +236,12 @@ pub fn sealed_row_of(table: &str, line: &str, keys: &Keys) -> Result<Option<Valu
                 .lock()
                 .unwrap_or_else(|held| held.into_inner())
                 .push(name);
+            *keys
+                .unopened
+                .lock()
+                .unwrap_or_else(|held| held.into_inner())
+                .entry(table.to_owned())
+                .or_insert(0) += 1;
             return Ok(None);
         };
         sealed_again.push((*column, seal(&keys.native, &plain)?));
@@ -308,6 +326,10 @@ mod tests {
             vec!["your saved login for https://mail.example.test".to_owned()]
         );
         assert_eq!(keys.counts(), (0, 1));
+        assert_eq!(
+            keys.unopened(),
+            HashMap::from([("saved_logins".to_owned(), 1)])
+        );
     }
 
     #[test]

@@ -708,6 +708,8 @@ fn move_into_native(
     let triggers = triggers_to_connect_after_move(app, scv1)?;
     let sign_in = Arc::new(Mutex::new(Vec::new()));
     let signing_in = Arc::clone(&sign_in);
+    let unopened = Arc::new(Mutex::new(std::collections::HashMap::new()));
+    let opening = Arc::clone(&unopened);
     let profiles_of = scv1.to_path_buf();
     // The person the export names, kept for the check before scv1 is removed (`remove_scv1`).
     let person = Arc::new(Mutex::new(None::<String>));
@@ -723,7 +725,14 @@ fn move_into_native(
             if let Ok(mut exported) = exported.lock() {
                 *exported = Some(person.to_owned());
             }
-            regular_rows(&rows_from, &rows_of, &native_root, person, &signing_in)
+            regular_rows(
+                &rows_from,
+                &rows_of,
+                &native_root,
+                person,
+                &signing_in,
+                &opening,
+            )
         },
     ));
     let reading = local.reading();
@@ -734,6 +743,7 @@ fn move_into_native(
         footprint: moving::Footprint::default(),
         engine: database,
         held,
+        unopened,
         reading,
         stays: None,
         holders: Vec::new(),
@@ -845,6 +855,9 @@ struct Scv1Here {
     engine: openbot_desktop_lib::engine::Address,
     /// Every table of its database, with the rows a person made in it (`scv1_cant_move_yet`).
     held: std::collections::BTreeMap<String, u64>,
+    /// The rows of each table left out because a secret in them couldn't be read, named to sign
+    /// in to again (`regular_rows`).
+    unopened: Arc<Mutex<std::collections::HashMap<String, u64>>>,
     /// The export as it went (`scv1_computer_files::Tap`).
     reading: Arc<Mutex<scv1_computer_files::Reading>>,
     /// Why the check before removal didn't pass (`stays`), or None.
@@ -1075,7 +1088,8 @@ The rows of `person` in each table scv1's export doesn't write and the move read
 read only (`scv1_tables::rows_query`), as the bundle's `row` records, each secret in them sealed
 again with native's key (`scv1_secrets`), native's from under `native_root`. A row whose secret
 scv1's key doesn't open is left out, so the manifest doesn't count it, and its name is added to
-`sign_in_again`. Neither key is in any log line: only counts are.
+`sign_in_again`, and counted by table in `unopened`. Neither key is in any log line: only counts
+are.
 */
 fn regular_rows(
     engine: &openbot_desktop_lib::engine::Address,
@@ -1083,6 +1097,7 @@ fn regular_rows(
     native_root: &Path,
     person: &str,
     sign_in_again: &Mutex<Vec<String>>,
+    unopened: &Mutex<std::collections::HashMap<String, u64>>,
 ) -> Result<Vec<serde_json::Value>, String> {
     let keys = scv1_secrets::Keys::read(root, native_root)?;
     let mut records = Vec::new();
@@ -1104,6 +1119,9 @@ fn regular_rows(
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .extend(keys.sign_in_again());
+    *unopened
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = keys.unopened();
     Ok(records)
 }
 
@@ -1390,8 +1408,17 @@ impl moving::Here for Scv1Here {
         if let Err(detail) = &rows {
             log::warn!("[scv1 move] what the move carried couldn't be read: {detail}");
         }
-        let mut kinds = scv1_tables::keeps(&self.held, rows.as_ref().ok(), verification);
-        self.holders = scv1_tables::holders(&self.held, rows.as_ref().ok(), verification);
+        // A row left out for a secret that couldn't be read is named to sign in to again, not
+        // counted as one its question left out.
+        let held = scv1_tables::without_unopened(
+            &self.held,
+            &self
+                .unopened
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        let mut kinds = scv1_tables::keeps(&held, rows.as_ref().ok(), verification);
+        self.holders = scv1_tables::holders(&held, rows.as_ref().ok(), verification);
         let found = self.computer().map(drop);
         let mut computer: Vec<String> = computer_kinds(
             &self.engine,

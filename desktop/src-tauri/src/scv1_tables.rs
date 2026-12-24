@@ -94,7 +94,7 @@ pub fn tables() -> &'static BTreeMap<String, Entry> {
 /// SQL's words in a `person` condition, which aren't columns.
 const SQL_WORDS: &[&str] = &[
     "and", "or", "not", "is", "null", "distinct", "from", "like", "in", "coalesce", "true",
-    "false", "select", "where", "max", "group", "by",
+    "false", "select", "where", "max", "group", "by", "union",
 ];
 
 /**
@@ -110,6 +110,14 @@ fn counted(table: &str) -> Option<&str> {
              max(version) from chief_of_staff_instructions group by owner_user_id)",
         ),
         "artifact_grants" => Some("revoked_at is null"),
+        // The vault entries a connection, a linked chat account or a routine's trigger uses.
+        "credentials" => Some(
+            "revoked_at is null and id in (select additional_ai_connections.credential_id from \
+             additional_ai_connections union select identity_links.credential_id from \
+             identity_links union select responsibility_triggers.credential_id from \
+             responsibility_triggers union select responsibility_source_bindings.credential_id \
+             from responsibility_source_bindings)",
+        ),
         _ => tables().get(table)?.person.as_deref(),
     }
 }
@@ -372,15 +380,27 @@ pub fn others(answer: Result<&str, &str>, person: Option<&str>) -> Option<&'stat
 The `read-here` tables whose every row a person made must leave, not only arrive: the rows `held`
 counts (`counted`) against the rows that left. Each question reads only the person's rows; a row it
 leaves out for whose it is (a Bot of someone else's, a conversation they aren't in) is still in
-the earlier OpenBot, so it keeps it, named. A rule read for nobody is still a rule. All of them but
-the two holding secrets: a row there whose secret the key can't open is left out and named to sign
-in to again (`scv1_secrets`).
+the earlier OpenBot, so it keeps it, named. A rule read for nobody is still a rule. A row whose
+secret the key can't open is left out too, and named to sign in to again: `without_unopened` takes
+those from `held` first, so only what the question left out is counted here.
 */
 pub fn read_whole() -> Vec<&'static str> {
     read_here()
-        .into_iter()
-        .filter(|table| crate::scv1_secrets::secret_columns(table).is_empty())
-        .collect()
+}
+
+/// `held` less the rows of each table left out because a secret in them couldn't be read
+/// (`scv1_secrets::Keys::unopened`), which are named to sign in to again instead.
+pub fn without_unopened(
+    held: &BTreeMap<String, u64>,
+    unopened: &HashMap<String, u64>,
+) -> BTreeMap<String, u64> {
+    let mut held = held.clone();
+    for (table, rows) in unopened {
+        if let Some(there) = held.get_mut(table) {
+            *there = there.saturating_sub(*rows);
+        }
+    }
+    held
 }
 
 /// Of `read_whole`, each table more of whose rows `held` counts than left, by the window's words.
@@ -2439,7 +2459,29 @@ mod tests {
         let carried = carried_on(&url, "scv1t-d1-ada");
         let held_now = held(&ask(&url, &held_query(), true)).unwrap();
         let kept = keeps(&held_now, Some(&carried), &all_arrived(&carried));
+
+        // The person's own login whose password the key can't open: left out, named to sign in
+        // to again, and not counted as left out by the question.
+        ask(
+            &url,
+            "delete from identity_links where id = 'scv1t-d1-link'; delete from saved_logins \
+             where id = 'scv1t-d1-login'; insert into saved_logins (id, owner_user_id, origin, \
+             username, encrypted_password) values ('scv1t-d1-mine', 'scv1t-d1-ada', \
+             'https://mail.example.test', 'ada', 'sealed')",
+            false,
+        );
+        let mut mine = carried_on(&url, "scv1t-d1-ada");
+        let mine_held = held(&ask(&url, &held_query(), true)).unwrap();
+        assert_eq!(mine["saved_logins"], 1);
+        mine.insert("saved_logins".to_owned(), 0);
+        let unopened = HashMap::from([("saved_logins".to_owned(), 1)]);
+        let opened_kept = keeps(
+            &without_unopened(&mine_held, &unopened),
+            Some(&mine),
+            &all_arrived(&mine),
+        );
         ask(&url, D1_CLEAN, false);
+        assert_eq!(opened_kept, Vec::<String>::new());
         assert!(
             kept.contains(&"your saved site logins".to_owned()),
             "{kept:?}"
