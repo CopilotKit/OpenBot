@@ -2,7 +2,8 @@
 # publish-native-part.rb itself: a real tar.zst runtime and receipt, a real git repository with an
 # app/ folder, and a real Ed25519 key. A runtime ships only when its manifest names the app commit and
 # the digests of the app's and the kit's trees, each digest matches its files, and the app commit is
-# the release commit or no file under app/ differs between them. The same rules hold for every host
+# the release commit or nothing the app is built from differs between them (app/, the workspace
+# packages app/package.json depends on, the root package.json and lockfile). The same rules hold for every host
 # target. Needs git, zstd and tar.
 # Usage: ruby desktop/scripts/native-app-commit.test.rb
 require "digest"
@@ -26,24 +27,43 @@ def run!(*command, chdir: nil)
     output
 end
 
-# A repository with three commits: the release's app, a later docs-only change, and an app change.
+# A workspace repository like OpenBot's: app/ depends on the workspace package shared/ (and tokens/
+# is a workspace it does not use), with one root lockfile. Its commits: an older app, the release's
+# app, the release (a later docs-only change), then, after the release, one that changes only shared/
+# and one that changes only the lockfile.
 def make_repo(directory)
     git = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
+    commit = lambda do |message|
+        run!(*git, "add", "-A", chdir: directory)
+        run!(*git, "commit", "-q", "-m", message, chdir: directory)
+        run!("git", "rev-parse", "HEAD", chdir: directory).strip
+    end
+    write = lambda do |relative, text|
+        FileUtils.mkdir_p(File.dirname(File.join(directory, relative)))
+        File.write(File.join(directory, relative), text)
+    end
     run!("git", "init", "-q", directory)
-    FileUtils.mkdir_p(File.join(directory, "app/src"))
-    FileUtils.mkdir_p(File.join(directory, "docs"))
-    File.write(File.join(directory, "app/src/welcome.tsx"), "export const label = \"Continue\";\n")
-    File.write(File.join(directory, "docs/readme.md"), "one\n")
-    run!(*git, "add", "-A", chdir: directory)
-    run!(*git, "commit", "-q", "-m", "old app", chdir: directory)
-    old_app = run!("git", "rev-parse", "HEAD", chdir: directory).strip
-    File.write(File.join(directory, "app/src/welcome.tsx"), "export const label = \"Get started\";\n")
-    run!(*git, "commit", "-q", "-a", "-m", "release app", chdir: directory)
-    app = run!("git", "rev-parse", "HEAD", chdir: directory).strip
-    File.write(File.join(directory, "docs/readme.md"), "two\n")
-    run!(*git, "commit", "-q", "-a", "-m", "docs only", chdir: directory)
-    release = run!("git", "rev-parse", "HEAD", chdir: directory).strip
-    { old_app: old_app, app: app, release: release }
+    write.call("package.json", JSON.generate("name" => "openbot", "workspaces" => %w[app shared tokens]))
+    write.call("app/package.json", JSON.generate("name" => "app", "dependencies" => { "@openbot/shared" => "workspace:*" }))
+    write.call("shared/package.json", JSON.generate("name" => "@openbot/shared"))
+    write.call("shared/index.ts", "export const shared = 1;\n")
+    write.call("tokens/package.json", JSON.generate("name" => "@openbot/tokens"))
+    write.call("tokens/index.ts", "export const tokens = 1;\n")
+    write.call("bun.lock", "{ \"lockfileVersion\": 1 }\n")
+    write.call("app/src/welcome.tsx", "export const label = \"Continue\";\n")
+    write.call("docs/readme.md", "one\n")
+    old_app = commit.call("old app")
+    write.call("app/src/welcome.tsx", "export const label = \"Get started\";\n")
+    app = commit.call("release app")
+    write.call("docs/readme.md", "two\n")
+    write.call("tokens/index.ts", "export const tokens = 2;\n")
+    release = commit.call("docs and an unused workspace")
+    write.call("shared/index.ts", "export const shared = 2;\n")
+    shared = commit.call("shared only")
+    write.call("shared/index.ts", "export const shared = 1;\n")
+    write.call("bun.lock", "{ \"lockfileVersion\": 1, \"changed\": true }\n")
+    lockfile = commit.call("lockfile only")
+    { old_app: old_app, app: app, release: release, shared: shared, lockfile: lockfile }
 end
 
 def tree_sha256(files)
@@ -132,7 +152,12 @@ Dir.mktmpdir("native-app-commit-test-") do |work|
 
         accepts.call("an app built from the release commit", {})
         accepts.call("an app built from a commit whose app/ is the release's", { "app_commit" => commits.fetch(:app) })
-        refuses.call("an app built from a commit whose app/ differs", stale, %r{app/ differs})
+        refuses.call("an app built from a commit whose app/ differs", stale,
+            %r{differs between them \(app/src/welcome\.tsx\)})
+        refuses.call("an app built from a commit whose app/ is the release's but its workspace package is not",
+            { "app_commit" => commits.fetch(:shared) }, %r{differs between them \(shared/index\.ts\)})
+        refuses.call("an app built from a commit whose app/ is the release's but the lockfile is not",
+            { "app_commit" => commits.fetch(:lockfile) }, /differs between them \(bun\.lock\)/)
         refuses.call("a manifest with no app_commit", { "app_commit" => nil }, /no app_commit/)
         refuses.call("a manifest with a short app_commit", { "app_commit" => commits.fetch(:release)[0, 12] },
             /no app_commit/)
