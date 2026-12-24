@@ -71,6 +71,10 @@ old, or when the Computer is not the current OpenBot release. `pinned.json` pins
 image to ship. `native-part-publish.yml` publishes a guest only from a successful run of that workflow
 (`guest_run_id`). The image, its receipt and `pinned.json` must agree.
 
+With every release, raise `minimum_runtime_sequence` and `minimum_guest_sequence` in
+`desktop/src-tauri/native-parts-policy.stable.json` and `native-parts-policy.windows.stable.json` to
+the sequences that release publishes.
+
 ## Reproducibility
 
 Two builds from the same inputs install the same packages and give the same file manifest. Each
