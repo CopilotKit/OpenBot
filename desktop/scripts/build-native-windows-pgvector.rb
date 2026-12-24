@@ -14,8 +14,10 @@
 # postgres.exe and the C runtime the EDB server itself loads (checked below).
 #
 # Writes OUT/vector.dll, OUT/vector.control, OUT/sql/vector--*.sql and OUT/pgvector-build.json
-# (the pins, the compiler, and each file's SHA-256). build-native-windows-input.rb takes OUT with
-# --pgvector and checks it against the same pins.
+# (the pins, the compiler, the Build Tools bootstrapper's signer, and each file's SHA-256). The
+# record of the build that ships is committed as desktop/native-windows-pgvector-build.json;
+# build-native-windows-input.rb takes OUT with --pgvector and refuses it unless its record is that
+# file, byte for byte, and every file matches it.
 require "digest"
 require "fileutils"
 require "json"
