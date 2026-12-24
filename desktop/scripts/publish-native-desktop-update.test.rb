@@ -54,13 +54,20 @@ def write_archive(directory, sig_text)
     archive
 end
 
-def run_publish(directory, archive, version)
+# The Tauri updater public key: base64 of minisign's public key text, "Ed", the key id and the key.
+def tauri_public_key(key, key_id)
+    Base64.strict_encode64("untrusted comment: minisign public key\n" \
+        "#{Base64.strict_encode64('Ed'.b + key_id + key.raw_public_key)}\n")
+end
+
+def run_publish(directory, archive, version, public_key: PUBLIC_KEY)
     publish("--host-target", TARGET, "--archive", archive, "--version", version, "--origin", ORIGIN,
-        "--notes", "notes", "--output", File.join(directory, "layout"))
+        "--notes", "notes", "--output", File.join(directory, "layout"), *(public_key ? ["--public-key", public_key] : []))
 end
 
 key = OpenSSL::PKey.generate_key("ED25519")
 key_id = OpenSSL::Random.random_bytes(8)
+PUBLIC_KEY = tauri_public_key(key, key_id)
 data = "updater archive bytes\n"
 stamp = "timestamp:1700000000\tfile:OpenBot.app.tar.gz"
 
@@ -93,6 +100,23 @@ Dir.mktmpdir("publish-native-desktop-update-test-") do |directory|
     feed = JSON.parse(File.read(File.join(directory, "right", "layout", receipt.fetch("feed").fetch("path"))))
     assert(feed.dig("platforms", "darwin-aarch64", "signature") == right, "The feed does not carry the .sig as is")
     assert(feed.fetch("version") == "0.4.1", "The feed names #{feed.fetch('version')}")
+
+    # A signature that does not verify against the updater public key is refused before any feed
+    # is written: another key under the same key id, or the right key over other bytes.
+    other = OpenSSL::PKey.generate_key("ED25519")
+    foreign = minisign_sig(other, key_id, data, "#{stamp}\tversion:0.4.1")
+    expect_refusal(run_publish(File.join(directory, "foreign"), write_archive(File.join(directory, "foreign"), foreign), "0.4.1"),
+        /does not verify against the updater public key/, "A signature by another key")
+    assert(!File.exist?(File.join(directory, "foreign", "layout")), "A feed was written for a signature by another key")
+    changed_dir = File.join(directory, "changed")
+    changed = write_archive(changed_dir, right)
+    File.binwrite(changed, "other archive bytes\n")
+    expect_refusal(run_publish(changed_dir, changed, "0.4.1"),
+        /does not verify against the updater public key/, "A signature over other bytes")
+    # Without --public-key the committed updater key is the one checked, and a throwaway key's
+    # signature does not verify against it.
+    expect_refusal(run_publish(File.join(directory, "committed"), write_archive(File.join(directory, "committed"), right), "0.4.1",
+        public_key: nil), /does not verify against the updater public key/, "A signature checked against the committed key")
 
     # A signature with no signed version (timestamp and file only, as `tauri signer sign` writes it)
     # is refused. latest.json is not signed: with no version under the signature, whoever serves the

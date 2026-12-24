@@ -3941,6 +3941,15 @@ pub const SERVER_REFUSED_TO_START: i64 = 78;
 /// docker-compose.yml).
 pub const REFUSAL_FILE: &str = "refusal";
 
+/// The variable that names [`REFUSAL_FILE`] to the server (`start-refusal.ts` in the backend).
+pub const REFUSAL_VARIABLE: &str = "OPENBOT_REFUSAL_FILE";
+
+/// [`REFUSAL_FILE`] under the installation `root`: the path native's server, which runs on this
+/// machine, is given in [`REFUSAL_VARIABLE`].
+pub fn refusal_path(root: &Path) -> PathBuf {
+    root.join(".openbot").join(REFUSAL_FILE)
+}
+
 /// Take away the sentence an earlier start's server wrote, before Compose starts this one, so only a
 /// refusal from this start is read (`server_refusal`).
 ///
@@ -3957,7 +3966,7 @@ pub const REFUSAL_FILE: &str = "refusal";
 /// on Windows or macOS is a virtual machine with a clock of its own, and naming the container in the
 /// file would need every server image to write it.
 pub fn forget_refusal(engine: &Address, root: &Path) {
-    let file = root.join(".openbot").join(REFUSAL_FILE);
+    let file = refusal_path(root);
     // The file there at all is a server that refused, even caught half written: a server empties
     // it before it writes its sentence, every time the engine restarts it.
     if file.exists() || engine_reports_refusal(engine, root) {
@@ -3985,10 +3994,24 @@ pub fn forget_refusal(engine: &Address, root: &Path) {
 }
 
 /// The sentence the server wrote to [`REFUSAL_FILE`] when it refused to start, if it did.
-fn refusal_written(root: &Path) -> Option<String> {
-    let said = std::fs::read_to_string(root.join(".openbot").join(REFUSAL_FILE)).ok()?;
+pub fn refusal_written(root: &Path) -> Option<String> {
+    let said = std::fs::read_to_string(refusal_path(root)).ok()?;
     let said = said.trim();
     (!said.is_empty()).then(|| said.to_owned())
+}
+
+/// Why a server this app started on this machine (native Self-Contained, named [`refusal_path`] in
+/// [`REFUSAL_VARIABLE`]) did not start, given what its start failed with: the server's own
+/// sentence as the headline when it wrote one (as `startup_refusal` shows a refusal), with the
+/// failure in the details. Otherwise the failure as it was.
+pub fn refused_or(root: &Path, failed: crate::problem::Problem) -> crate::problem::Problem {
+    match refusal_written(root) {
+        Some(said) => {
+            let detail = failed.detail.clone().unwrap_or_else(|| failed.said.clone());
+            crate::problem::Problem::with(said, detail)
+        }
+        None => failed,
+    }
 }
 
 /// Why the server refused to start, or `None` while it has not.
@@ -14566,6 +14589,45 @@ fn main() {
 
     const REFUSAL: &str =
         "OpenBot can't start without a licence. Set OPENBOT_LICENSE and start it again.";
+
+    /// Native's server runs on this machine and is named a refusal file. A process given [`REFUSAL_VARIABLE`] at [`refusal_path`] writes its sentence where
+    /// the app reads it, as the backend's `refuseToStart` does (`writeFileSync(file, reason)`, then
+    /// exit 78), and the failed start says that sentence, the exit in its details.
+    #[cfg(unix)]
+    #[test]
+    fn a_server_named_the_refusal_file_is_read_back_as_its_reason() {
+        let root = crate::test_support::temp_root("refusal-file-native");
+        std::fs::create_dir_all(root.join(".openbot")).unwrap();
+        let failed = || {
+            crate::problem::Problem::with(
+                "OpenBot cannot start its native services.",
+                "Owned OpenBot: native sidecar exited",
+            )
+        };
+        assert_eq!(
+            refused_or(&root, failed()).said,
+            "OpenBot cannot start its native services.",
+            "nothing written, the failure as it was"
+        );
+        let status = Command::new("/bin/sh")
+            .args([
+                "-c",
+                "printf '%s' \"$REASON\" > \"$OPENBOT_REFUSAL_FILE\"; exit 78",
+            ])
+            .env_clear()
+            .env(REFUSAL_VARIABLE, refusal_path(&root))
+            .env("REASON", REFUSAL)
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(SERVER_REFUSED_TO_START as i32));
+        let shown = refused_or(&root, failed());
+        assert_eq!(shown.said, REFUSAL);
+        assert_eq!(
+            shown.detail.as_deref(),
+            Some("Owned OpenBot: native sidecar exited")
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     /// A server that exits 78 is recognised as refusing to start, whether Docker is restarting it
     /// or it has stopped, from the rows Compose really prints. A crash (exit 1) is not.

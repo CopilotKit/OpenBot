@@ -5,7 +5,7 @@
 #       --target aarch64-apple-darwin|x86_64-pc-windows-msvc \
 #       --export-tools DIR --app-dist DIR --artifacts-kit DIR --app-commit SHA \
 #       --sign adhoc|developer-id:IDENTITY|none|authenticode --out DIR [--label TEXT] \
-#       [--export-pe DIR [--export-signed-pe DIR]] [--presigned DIR] \
+#       [--export-pe DIR [--export-signed-pe DIR]] [--presigned DIR --expect-pe FILE] \
 #       [--test-build-without-shipping-markers]
 #
 # --app-dist is the web app (`bun run --cwd app build`'s app/dist) and --artifacts-kit the artifacts
@@ -23,14 +23,18 @@
 #   2. The signing job (windows-signing) checks each file in DIR2 is validly signed, timestamped and
 #      committed by its SHA-256 and signer (native-runtime-pe-publishers.json), then signs exactly the files in DIR and checks each the same way,
 #      with the Windows Desktop's own publisher.
-#   3. --sign authenticode --presigned DIR: build again, and put each signed file in place of its
-#      unsigned one before the manifest is written. The signed set must be exactly the unsigned PE
-#      files, each signed (its Certificate Table is not empty), and each the same program: with the
-#      signature, the padding before it and the checksum taken out, the bytes are the unsigned file's.
-#      So a signed file can never bring other code. The chain itself is checked by the signing job
-#      on Windows (Get-AuthenticodeSignature); this side checks the structure.
+#   3. --sign authenticode --presigned DIR --expect-pe FILE: build again, and put each signed file
+#      in place of its unsigned one before the manifest is written. FILE is stage 1's record of
+#      every file it handed out (unsigned/PATH and signed/PATH to SHA-256): this build's PE files,
+#      the ones the input carries signed included, must be exactly those bytes. The signed set must
+#      be exactly the unsigned PE files, each signed (its Certificate Table is not empty), and each
+#      the same program: with the signature, the padding before it and the checksum taken out, the
+#      bytes are the unsigned file's. So a signed file can never bring other code. The chain itself
+#      is checked by the signing job on Windows (Get-AuthenticodeSignature); this side checks the
+#      structure.
 # Every PE in the tree is either signed here or has its signature checked, so a helper added to the
-# Windows input later is handled with the rest, unchanged here.
+# Windows input later is handled with the rest, unchanged here. A PE whose layout this script cannot
+# read stops the build.
 #
 # Steps (spec section 7.1, steps 1-5):
 #   1. Verify the input: the pinned manifest, then every file's SHA-256 and mode. On Apple
@@ -88,7 +92,7 @@ def usage
     "Usage: ruby build-native-runtime.rb --input DIR --manifest-sha256 PIN " \
         "--target #{PROFILES.keys.join('|')} --export-tools DIR --app-dist DIR --artifacts-kit DIR --app-commit SHA " \
         "--sign adhoc|developer-id:IDENTITY|none|authenticode --out DIR [--label TEXT] " \
-        "[--export-pe DIR [--export-signed-pe DIR]] [--presigned DIR] [#{NativeRuntimeShipping::TEST_BUILD_FLAG}]"
+        "[--export-pe DIR [--export-signed-pe DIR]] [--presigned DIR --expect-pe FILE] [#{NativeRuntimeShipping::TEST_BUILD_FLAG}]"
 end
 
 # A PE image's layout, or nil when the bytes are not one: where its checksum and Certificate Table
@@ -115,9 +119,26 @@ def pe_layout(bytes)
     { checksum: optional + 64, entry: entry, offset: offset, length: length }
 end
 
+# An MZ header that points at a PE signature: Windows loads it as a program, whatever its layout.
+def pe_header?(bytes)
+    return false if bytes.bytesize < 0x40 || bytes.byteslice(0, 2) != "MZ"
+
+    header = bytes.unpack1("V", offset: 0x3c)
+    header + 4 <= bytes.bytesize && bytes.byteslice(header, 4) == "PE\0\0".b
+end
+
+# A PE file, signed or not. One whose layout this script cannot read (too few data directories for a
+# Certificate Table, an unknown optional header, a cut-off header) stops the build: it could be
+# neither signed nor checked, and would ship unlisted.
 def pe_file?(path)
-    File.open(path, "rb") { |file| (head = file.read(0x40)) && head.bytesize == 0x40 && head.start_with?("MZ") } &&
-        !pe_layout(File.binread(path)).nil?
+    return false unless File.open(path, "rb") { |file| (head = file.read(0x40)) && head.bytesize == 0x40 && head.start_with?("MZ") }
+
+    bytes = File.binread(path)
+    return false unless pe_header?(bytes)
+
+    abort "#{path} is a PE file with a layout this build cannot read, so it can be neither signed nor checked" unless
+        pe_layout(bytes)
+    true
 end
 
 def authenticode_signed?(layout)
@@ -250,6 +271,7 @@ parser = OptionParser.new do |opts|
     opts.on("--export-pe DIR") { |value| options[:export_pe] = value }
     opts.on("--presigned DIR") { |value| options[:presigned] = value }
     opts.on("--export-signed-pe DIR") { |value| options[:export_signed_pe] = value }
+    opts.on("--expect-pe FILE") { |value| options[:expect_pe] = value }
     opts.on(NativeRuntimeShipping::TEST_BUILD_FLAG) { options[:test_build] = true }
 end
 begin
@@ -299,6 +321,20 @@ if target == WINDOWS_TARGET && identity
 end
 abort "--presigned is only for --sign authenticode" if options[:presigned] && !authenticode
 abort "--sign authenticode needs --presigned DIR: the files the signing job signed" if authenticode && !options[:presigned]
+abort "--sign authenticode needs --expect-pe FILE: stage 1's record of the PE files it handed out" if
+    authenticode && !options[:expect_pe]
+abort "--expect-pe is only for --sign authenticode" if options[:expect_pe] && !authenticode
+expected_pe = if options[:expect_pe]
+    record = begin
+        JSON.parse(File.read(options[:expect_pe]))
+    rescue JSON::ParserError, SystemCallError => error
+        abort "--expect-pe is not stage 1's record: #{error.message}"
+    end
+    abort "--expect-pe must map each handed-out PE file (unsigned/PATH or signed/PATH) to its SHA-256" unless
+        record.is_a?(Hash) && !record.empty? &&
+        record.all? { |name, hash| %r{\A(unsigned|signed)/.+\z}.match?(name) && /\A[0-9A-Fa-f]{64}\z/.match?(hash.to_s) }
+    record.transform_values(&:downcase)
+end
 abort "--export-pe is only for --sign none" if options[:export_pe] && sign != "none"
 abort "--export-pe is only for a Windows runtime" if options[:export_pe] && target != WINDOWS_TARGET
 abort "--export-signed-pe goes with --export-pe" if options[:export_signed_pe] && !options[:export_pe]
@@ -456,6 +492,15 @@ Dir.mktmpdir(".build-native-runtime-", output) do |work|
         end
     end
     if presigned
+        # This build's PE files, before the signed ones go in, are exactly the ones stage 1 handed
+        # out and the signing job checked: the unsigned ones and the ones the input carries signed.
+        # So a vendor-signed file that differs here from stage 1's was never checked, and stops it.
+        built = unsigned_pe.to_h { |relative| ["unsigned/#{relative}", Digest::SHA256.file(File.join(tree, relative)).hexdigest] }
+            .merge(pe_files(tree, signed: true).to_h { |relative|
+                ["signed/#{relative}", Digest::SHA256.file(File.join(tree, relative)).hexdigest]
+            })
+        differ = (built.keys | expected_pe.keys).sort.reject { |name| built[name] == expected_pe[name] }
+        abort "This build's PE files are not the ones stage 1 handed out: #{differ.inspect}" unless differ.empty?
         given = files_in(presigned)
         abort "The signed PE files are not exactly the runtime's unsigned ones: missing " \
             "#{(unsigned_pe - given).inspect}, extra #{(given - unsigned_pe).inspect}" unless given == unsigned_pe

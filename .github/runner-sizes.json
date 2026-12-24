@@ -95,6 +95,11 @@
       "cores": 8,
       "why": "Depot's macOS 27 runner, its only size: the native app's live proof needs Apple silicon and its hypervisor for the managed guest. Run by hand or by label, rarely.",
       "runs": []
+    },
+    "guest-image.yml:build": {
+      "cores": 16,
+      "why": "Depot's 16-core Ubuntu runners, arm64 and x86: the native guest image is built from a frozen Ubuntu snapshot with mmdebstrap, packed into a qcow2 and checked. Run by hand from main only, behind the guest-image environment, rarely.",
+      "runs": []
     }
   }
 }

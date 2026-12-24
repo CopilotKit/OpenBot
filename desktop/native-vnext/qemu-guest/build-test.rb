@@ -1,0 +1,57 @@
+# Builds the split-data guest overlay with build.rb, as the seal takes it, and checks that every
+# engine file is in it, at its place and mode, listed in the manifest, and that the manifest asks the
+# seal to enable the engine's units. Needs the LLVM build.rb needs.
+#
+#     ruby desktop/native-vnext/qemu-guest/build-test.rb
+require "digest"
+require "fileutils"
+require "json"
+require "minitest/autorun"
+require "open3"
+require "rbconfig"
+require "tmpdir"
+
+class GuestOverlayEngineTest < Minitest::Test
+    HERE = __dir__
+    ASSETS = "usr/lib/openbot-vnext-qemu"
+    # source file => [path in the guest, mode]
+    ENGINE = {
+        "engine-prepare.py" => ["#{ASSETS}/engine-prepare.py", 0o755],
+        "engine.service" => ["etc/systemd/system/openbot-engine.service", 0o644],
+        "engine-rules.service" => ["etc/systemd/system/openbot-engine-rules.service", 0o644],
+        "engine-prepare.service" => ["etc/systemd/system/openbot-engine-prepare.service", 0o644],
+        "engine-settle.service" => ["etc/systemd/system/openbot-engine-settle.service", 0o644],
+        "engine.sysusers" => ["usr/lib/sysusers.d/openbot-engine.conf", 0o644],
+        "engine.tmpfiles" => ["usr/lib/tmpfiles.d/openbot-engine.conf", 0o644]
+    }.freeze
+    ENABLED = %w[openbot-engine-rules.service openbot-engine.service].freeze
+
+    # One build for every test.
+    def build
+        @@build ||= begin
+            parent = Dir.mktmpdir("openbot-guest-test-")
+            output = File.join(parent, "overlay")
+            log, status = Open3.capture2e(RbConfig.ruby, File.join(HERE, "build.rb"), output, "--split-data")
+            assert status.success?, "build.rb failed:\n#{log}"
+            Minitest.after_run { FileUtils.rm_rf(parent) }
+            [output, JSON.parse(File.read(File.join(output, ASSETS, "manifest.json")))]
+        end
+    end
+
+    def test_the_overlay_carries_every_engine_file
+        output, manifest = build
+        ENGINE.each do |source, (path, mode)|
+            installed = File.join(output, path)
+            assert File.file?(installed), "missing #{path}"
+            assert_equal File.binread(File.join(HERE, source)), File.binread(installed), "#{path} differs from #{source}"
+            assert_equal mode, File.stat(installed).mode & 0o777, "#{path} mode"
+            assert_equal Digest::SHA256.file(installed).hexdigest, manifest.fetch("files")[path], "#{path} not in the manifest"
+        end
+    end
+
+    def test_the_seal_enables_the_engine_units_and_applies_its_users_and_folders
+        _, manifest = build
+        ENABLED.each { |unit| assert_includes manifest.fetch("enableUnits", []), unit }
+        assert_includes manifest.fetch("tmpfiles", []), "/usr/lib/tmpfiles.d/openbot-engine.conf"
+    end
+end

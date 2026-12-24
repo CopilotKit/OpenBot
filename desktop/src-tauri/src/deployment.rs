@@ -126,6 +126,23 @@ pub fn release_of(manifest: &Images) -> Vec<(String, String)> {
     said
 }
 
+/// [`release_of`] for the release this build was pinned to ([`pinned`]): what native's server is
+/// told it runs as. It runs from the runtime part, not from the release's images, so no image list
+/// is laid down for it; the list compiled into the build names the same version and commit. The
+/// commit is the pin's where the list names none. An unpinned build says nothing.
+pub fn pinned_release(pin: Option<&Pin>) -> Vec<(String, String)> {
+    let Some(pin) = pin else {
+        return Vec::new();
+    };
+    let Ok(mut manifest) = serde_json::from_str::<Images>(pin.images) else {
+        return Vec::new();
+    };
+    if manifest.commit.is_none() {
+        manifest.commit = Some(pin.commit.clone());
+    }
+    release_of(&manifest)
+}
+
 /// The Compose variable each published image answers to.
 ///
 /// A published name on the left, a Compose variable on the right, because the two vocabularies are
@@ -1334,6 +1351,27 @@ mod tests {
         .unwrap();
         assert_eq!(release_variables(&root).len(), 1);
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A pinned build tells native's server the version and commit its compiled list names, so it
+    /// reports the release the app ships (telemetry, `/release`); the pin's commit where the list
+    /// names none.
+    #[test]
+    fn a_pinned_build_tells_the_native_server_its_release_and_commit() {
+        const COMMIT: &str = "f15f665db14355fe5126f048a3c16e1d60ec8462";
+        let said = |images: &'static str| pinned_release(Some(&pin_from(images, COMMIT).unwrap()));
+        let both = vec![
+            ("OPENBOT_BUILD_VERSION".to_string(), "v1.3.3".to_string()),
+            ("OPENBOT_BUILD_COMMIT".to_string(), COMMIT.to_string()),
+        ];
+        assert_eq!(said(r#"{ "version": "1.3.3", "images": {} }"#), both);
+        assert_eq!(
+            said(
+                r#"{ "version": "v1.3.3", "commit": "f15f665db14355fe5126f048a3c16e1d60ec8462", "images": {} }"#
+            ),
+            both
+        );
+        assert!(pinned_release(None).is_empty(), "unpinned, nothing said");
     }
 
     fn manifest(names: &[&str]) -> Images {

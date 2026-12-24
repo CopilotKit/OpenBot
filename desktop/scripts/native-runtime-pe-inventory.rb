@@ -4,9 +4,12 @@
 #
 #   ruby native-runtime-pe-inventory.rb --tree DIR [--source TEXT]
 #
-# It reads the signature's structure only: the signer certificate's common name, and an
-# Authenticode (1.2.840.113549.1.9.6) or RFC 3161 (1.3.6.1.4.1.311.3.3.1) timestamp among the
-# signer's unsigned attributes. Whether the chain is valid is the signing job's check, on Windows
+# It reads the signature's structure only: the signer certificate's common name and its issuer's,
+# whether that certificate is self-signed, and whether an Authenticode (1.2.840.113549.1.9.6) or
+# RFC 3161 (1.3.6.1.4.1.311.3.3.1) timestamp is among the signer's unsigned attributes. A common
+# name is only what the certificate says: anyone can make one that says "Python Software
+# Foundation". So a self-signed signer is never listed as a publisher, and whether the chain leads
+# to a trusted root, and the timestamp is valid, is the signing job's check, on Windows
 # (desktop/scripts/verify-runtime-pe.ps1). It prints JSON: one entry per PE file, by path.
 require "find"
 require "json"
@@ -45,11 +48,18 @@ def certificate_table(bytes)
     entry.unpack("VV")
 end
 
-# Every OID in a DER structure, depth first.
-def oids(node, found = [])
-    found << node.oid if node.is_a?(OpenSSL::ASN1::ObjectId)
-    node.value.each { |child| oids(child, found) } if node.respond_to?(:value) && node.value.is_a?(Array)
-    found
+# The attribute types among the unsigned attributes of each SignerInfo: ContentInfo [0] SignedData,
+# whose last field is the SET of SignerInfo, each with its unsigned attributes as [1].
+def unsigned_attribute_types(content_info)
+    signed_data = content_info.value[1].value[0]
+    signed_data.value.last.value.flat_map do |info|
+        info.value.select { |field| field.tag_class == :CONTEXT_SPECIFIC && field.tag == 1 }
+            .flat_map { |attributes| attributes.value.map { |attribute| attribute.value[0].oid } }
+    end
+end
+
+def common_name(name)
+    name.to_a.find { |key, _, _| key == "CN" }&.at(1)
 end
 
 def signature(bytes, offset, length)
@@ -71,11 +81,14 @@ def signature(bytes, offset, length)
     certificate = pkcs7.certificates.to_a.find do |cert|
         cert.serial == signer.serial && cert.issuer.to_s == signer.issuer.to_s
     end
-    name = certificate&.subject&.to_a&.find { |key, _, _| key == "CN" }&.at(1)
-    found = oids(OpenSSL::ASN1.decode(der))
+    return { "signed" => true, "problem" => "the signer's certificate is not in the signature" } unless certificate
+
+    found = unsigned_attribute_types(OpenSSL::ASN1.decode(der))
     {
         "signed" => true,
-        "publisher" => name,
+        "publisher" => common_name(certificate.subject),
+        "issuer" => common_name(certificate.issuer),
+        "self_signed" => certificate.subject.to_s == certificate.issuer.to_s && certificate.verify(certificate.public_key),
         "timestamped" => found.include?(COUNTER_SIGNATURE) || found.include?(RFC3161_TIMESTAMP),
     }
 rescue OpenSSL::PKCS7::PKCS7Error, OpenSSL::ASN1::ASN1Error, ArgumentError, NoMethodError => error
@@ -93,7 +106,8 @@ Find.find(tree) do |path|
     files << { "file" => path.delete_prefix("#{tree}/") }.merge(signature(bytes, *table))
 end
 files.sort_by! { |entry| entry["file"] }
-publishers = files.select { |entry| entry["timestamped"] }.map { |entry| entry["publisher"] }.compact.uniq.sort
+publishers = files.select { |entry| entry["timestamped"] && entry["self_signed"] == false }
+    .map { |entry| entry["publisher"] }.compact.uniq.sort
 puts JSON.pretty_generate({
     "source" => options[:source],
     "pe_files" => files.size,

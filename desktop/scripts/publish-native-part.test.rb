@@ -252,7 +252,7 @@ Dir.mktmpdir("publish-native-part-test-") do |work|
     republish = ["--part", "runtime", "--republish", live_two, "--republish-public-key", public_key,
         "--object", object_two, "--channel", "stable", "--sequence", "1", "--minimum-eligible-sequence", "1",
         "--origin", "https://downloads.example.test", "--key", new_key, "--expect-public-key", new_public_key,
-        "--root", rotated_root]
+        "--root", rotated_root, "--source-channel-descriptor", live_two]
     resigned = expect_success(publish(*republish), "Republishing runtime 2 under a new key, origin and channel")
     old_payload = payload_of(File.binread(live_two), public_key)
     new_payload = payload_of(File.binread(File.join(rotated_root,
@@ -292,6 +292,31 @@ Dir.mktmpdir("publish-native-part-test-") do |work|
     in_place[in_place.index("--minimum-eligible-sequence") + 1] = "2"
     expect_success(publish(*in_place), "A key rotation on the same channel")
     assert(payload_of(File.binread(live_two), new_public_key)["sequence"] == 3, "The channel is not at 3 under the new key")
+
+    # Runtime 1 was published at sequence 1; the channel's live floor is now 2. Signing it again under
+    # a new, higher sequence would hand Desktop a part below its floor: refused.
+    below = in_place.dup
+    below[below.index("--republish") + 1] = File.join(root, NativePartsFormat.numbered_descriptor_path("runtime", TARGET, "proof", 1))
+    below[below.index("--object") + 1] = one_object
+    below[below.index("--sequence") + 1] = "4"
+    expect_refusal(publish(*below), /published at sequence 1, below the channel's live floor 2/,
+        "Republishing an object below the live floor")
+    assert(payload_of(File.binread(live_two), new_public_key)["sequence"] == 3, "A refused republish moved the channel")
+
+    # The floor holds across channels too. Runtime 1 sits below proof's live floor 2: republished to another channel, it would
+    # come back there signed with the current key. Refused against proof's own floor, and refused
+    # outright when proof's live descriptor is not given.
+    across_root = FileUtils.mkdir_p(File.join(work, "across")).first
+    across = ["--part", "runtime", "--republish",
+        File.join(root, NativePartsFormat.numbered_descriptor_path("runtime", TARGET, "proof", 1)),
+        "--republish-public-key", public_key, "--object", one_object, "--channel", "beta", "--sequence", "1",
+        "--minimum-eligible-sequence", "1", "--origin", ORIGIN, "--key", new_key, "--expect-public-key", new_public_key,
+        "--root", across_root]
+    expect_refusal(publish(*across, "--source-channel-descriptor", live_two),
+        /published at sequence 1, below channel proof's live floor 2/, "Republishing below the source channel's floor to another channel")
+    expect_refusal(publish(*across), /needs that channel's live descriptor/,
+        "Republishing to another channel without the source channel's live descriptor")
+    assert(Dir.empty?(across_root), "A refused cross-channel republish wrote into the feed")
 end
 
 puts "publish-native-part tests passed"

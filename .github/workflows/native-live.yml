@@ -65,28 +65,36 @@ jobs:
         with:
           workspaces: desktop/src-tauri
           shared-key: native-live
-      # The approved input, artifact and stage spec pin the runtime publish takes
-      # (native-part-publish.yml, runtime-mac), with the same checks.
+      # The approved input the runtime publish takes (native-part-publish.yml, runtime-mac), read the
+      # same way: committed in desktop/native-runtime-inputs.json, never from a repository variable,
+      # its run checked for workflow, branch, conclusion and a commit on main. The step's run is the
+      # publish's own, word for word (scripts/native-part-publish.test.ts).
       - name: Prepare approved native runtime input
         id: native_input
         shell: ruby {0}
         env:
           GH_TOKEN: ${{ github.token }}
-          INPUT_RUN_ID: ${{ vars.OPENBOT_NATIVE_MAC_INPUT_RUN_ID }}
-          INPUT_ARTIFACT_ID: ${{ vars.OPENBOT_NATIVE_MAC_INPUT_ARTIFACT_ID }}
-          SPEC_PIN: ${{ vars.OPENBOT_NATIVE_MAC_STAGE_SPEC_SHA256 }}
+          TARGET: aarch64-apple-darwin
         run: |
           require "digest"
+          require "fileutils"
+          require "find"
           require "json"
           require "open3"
           require "tmpdir"
 
-          run_id, artifact_id, pin = ENV.values_at("INPUT_RUN_ID", "INPUT_ARTIFACT_ID", "SPEC_PIN")
-          abort "Approved native input artifact and spec pin are required" unless
-              [run_id, artifact_id].all? { |id| /\A[1-9][0-9]*\z/.match?(id.to_s) } &&
-              /\A[0-9a-f]{64}\z/.match?(pin.to_s)
+          target = ENV.fetch("TARGET")
+          pins_file = "desktop/native-runtime-inputs.json"
+          pins = JSON.parse(File.read(pins_file)).fetch("inputs")[target]
+          abort "No approved native input is committed for #{target} in #{pins_file}" unless pins.is_a?(Hash)
+          run_id, artifact_id, pin, workflow, branch =
+              pins.values_at("run_id", "artifact_id", "stage_spec_sha256", "workflow", "branch").map(&:to_s)
+          abort "#{pins_file} must name the input's run_id, artifact_id, stage_spec_sha256, workflow and branch for #{target}" unless
+              [run_id, artifact_id].all? { |id| /\A[1-9][0-9]*\z/.match?(id) } && /\A[0-9a-f]{64}\z/.match?(pin) &&
+              %r{\A\.github/workflows/[A-Za-z0-9._-]+\.ya?ml\z}.match?(workflow) && branch == "main"
+          repository = ENV.fetch("GITHUB_REPOSITORY")
           repo_id = Integer(ENV.fetch("GITHUB_REPOSITORY_ID"))
-          api = "repos/#{ENV.fetch("GITHUB_REPOSITORY")}/actions/artifacts/#{artifact_id}"
+          api = "repos/#{repository}/actions/artifacts/#{artifact_id}"
           output, status = Open3.capture2("bash", "scripts/gh.sh", "api", api)
           abort "Could not read native input artifact metadata" unless status.success?
           artifact = JSON.parse(output)
@@ -96,26 +104,68 @@ jobs:
               artifact["id"] == Integer(artifact_id) && artifact["expired"] == false &&
               run["id"] == Integer(run_id) && run["repository_id"] == repo_id &&
               run["head_repository_id"] == repo_id && /\Asha256:[0-9a-f]{64}\z/.match?(zip_pin)
-          root = Dir.mktmpdir("openbot-native-live-", File.realpath(ENV.fetch("RUNNER_TEMP")))
-          zip = File.join(root, "artifact.zip")
-          File.open(zip, "wb") { |file| system("bash", "scripts/gh.sh", "api", "#{api}/zip", out: file, exception: true) }
-          abort "Native input artifact digest changed" unless "sha256:#{Digest::SHA256.file(zip).hexdigest}" == zip_pin
-          clean_env = { "PATH" => "/usr/bin:/bin" }
-          system(clean_env, "/usr/bin/tar", "-xf", zip, "-C", root, "native-guest-inputs.tar",
-              unsetenv_others: true, exception: true)
-          input = File.join(root, "input")
-          Dir.mkdir(input, 0o700)
-          system(clean_env, "/usr/bin/tar", "-xpf", File.join(root, "native-guest-inputs.tar"), "-C", input,
-              "--no-same-owner", "--no-acls", "--no-xattrs", "--no-fflags", unsetenv_others: true, exception: true)
-          spec = File.join(input, "stage-spec.json")
-          abort "Native stage spec differs from its approved SHA-256" unless
-              File.lstat(spec).file? && Digest::SHA256.file(spec).hexdigest == pin
-          record = JSON.parse(File.binread(spec))
-          abort "Native stage spec is not for aarch64-apple-darwin" unless record["target"] == "aarch64-apple-darwin"
-          File.open(ENV.fetch("GITHUB_OUTPUT"), "a") do |file|
-              file.puts("input=#{File.join(input, record.fetch('bundled_resources'))}",
-                  "pin=#{record.fetch('bundled_manifest_sha256')}")
+          output, status = Open3.capture2("bash", "scripts/gh.sh", "api", "repos/#{repository}/actions/runs/#{Integer(run_id)}")
+          abort "Could not read the native input's run" unless status.success?
+          details = JSON.parse(output)
+          problems = []
+          problems << "is #{details["path"].inspect}, not #{workflow}" unless details["path"] == workflow
+          problems << "ran on #{details["head_branch"].inspect}, not #{branch}" unless details["head_branch"] == branch
+          problems << "came from #{details.dig("head_repository", "full_name").inspect}" unless
+              details.dig("head_repository", "full_name") == repository
+          problems << "ended #{details["status"]}/#{details["conclusion"]}" unless
+              details["status"] == "completed" && details["conclusion"] == "success"
+          # A pull request's run reports its head's branch and commit but runs the merge's code, so
+          # only a run started by hand, on main's own code, is an input.
+          problems << "was started by #{details["event"].inspect}, not workflow_dispatch" unless
+              details["event"] == "workflow_dispatch"
+          problems << "built #{details["head_sha"].inspect}, its artifact says #{run["head_sha"].inspect}" unless
+              /\A[0-9a-f]{40}\z/.match?(details["head_sha"].to_s) && details["head_sha"] == run["head_sha"]
+          abort "Run #{run_id} is not the committed native input's run: it #{problems.join(", ")}" unless problems.empty?
+          output, status = Open3.capture2("bash", "scripts/gh.sh", "api", "repos/#{repository}/compare/#{details["head_sha"]}...refs/heads/main")
+          abort "Could not compare the native input's commit with main" unless status.success?
+          compared = JSON.parse(output)
+          abort "The native input's commit #{details["head_sha"]} is not on main" unless
+              %w[ahead identical].include?(compared["status"]) && compared["behind_by"] == 0
+
+          File.umask(0o077)
+          root = Dir.mktmpdir("openbot-native-runtime-", File.realpath(ENV.fetch("RUNNER_TEMP")))
+          begin
+              zip = File.join(root, "artifact.zip")
+              File.open(zip, "wb") { |file| system("bash", "scripts/gh.sh", "api", "#{api}/zip", out: file, exception: true) }
+              abort "Native input artifact digest changed" unless "sha256:#{Digest::SHA256.file(zip).hexdigest}" == zip_pin
+              clean_env = { "PATH" => "/usr/bin:/bin" }
+              archive = File.join(root, "native-guest-inputs.tar")
+              system(clean_env, "/usr/bin/tar", "-xf", zip, "-C", root, "native-guest-inputs.tar",
+                  unsetenv_others: true, exception: true)
+              abort "Expected a regular native input archive" unless File.lstat(archive).file?
+              input = File.join(root, "input")
+              Dir.mkdir(input, 0o700)
+              system(clean_env, "/usr/bin/tar", "-xpf", archive, "-C", input, "--no-same-owner", "--no-acls",
+                  "--no-xattrs", "--no-fflags", unsetenv_others: true, exception: true)
+              Find.find(input) do |path|
+                  entry = File.lstat(path)
+                  abort "Native input contains unexpected file attributes" unless
+                      (entry.file? || entry.directory?) && (entry.mode & 0o7000).zero?
+              end
+              spec = File.join(input, "stage-spec.json")
+              abort "Native stage spec differs from its approved SHA-256" unless
+                  File.lstat(spec).file? && Digest::SHA256.file(spec).hexdigest == pin
+              record = JSON.parse(File.binread(spec))
+              abort "Native stage spec does not identify the artifact source revision" unless
+                  record["source_sha"] == run.fetch("head_sha")
+              abort "Native stage spec is not for #{target}" unless record["target"] == target
+              resources = record.fetch("bundled_resources")
+              manifest_pin = record.fetch("bundled_manifest_sha256")
+              abort "Native stage spec names no bundled resources and pin" unless
+                  /\A[a-z0-9-]+\z/.match?(resources) && /\A[0-9a-f]{64}\z/.match?(manifest_pin)
+              File.open(ENV.fetch("GITHUB_OUTPUT"), "a") do |file|
+                  file.puts("root=#{root}", "input=#{File.join(input, resources)}", "pin=#{manifest_pin}")
+              end
+          ensure
+              FileUtils.remove_entry_secure(root) if $!
           end
+      # The export's tools, from pinned, hashed downloads: Playwright's Chromium headless shell and
+      # playwright-core, and a relocatable CPython with the Office packages.
       - name: Write the test operator license
         env:
           LICENSE: ${{ secrets.OPENBOT_NATIVE_TEST_LICENSE }}

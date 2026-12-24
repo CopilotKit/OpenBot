@@ -19,7 +19,8 @@
 # installs wheels only (--only-binary, --require-hashes) for the target's platform, so the result does
 # not depend on the Python that runs pip: the staged CPython itself when it runs here, else
 # --pip-python, a CPython 3.12 with its own pip (an old pip, such as macOS's /usr/bin/python3's,
-# checks a wheel's Requires-Python against itself and refuses). The tree holds regular files only (the runtime manifest lists files, not links).
+# checks a wheel's Requires-Python against itself and refuses), else this machine's own pinned
+# CPython from the same release (the Windows tools staged on a Mac runner). The tree holds regular files only (the runtime manifest lists files, not links).
 # Writes OUT/export/, all or nothing. CACHE keeps the downloads between runs.
 require "digest"
 require "fileutils"
@@ -173,8 +174,12 @@ abort "The output must be an empty directory: #{output}" if File.exist?(output) 
 cache = File.expand_path(options[:cache])
 FileUtils.mkdir_p(cache)
 runs_here = profile.fetch(:host).call(RUBY_PLATFORM)
-abort "The #{options[:target]} CPython cannot run on this machine: give --pip-python, a CPython 3.12 with pip" unless
-    runs_here || options[:pip_python]
+# Staging for another platform (the Windows tools on a Mac runner): pip runs from this machine's own
+# pinned CPython 3.12, the same release and SHA-256 its own export tools use, unless --pip-python
+# names one.
+host_profile = TARGETS.values.find { |candidate| candidate.fetch(:host).call(RUBY_PLATFORM) }
+abort "The #{options[:target]} CPython cannot run on this machine, nor does a pinned one for it: give --pip-python, " \
+    "a CPython 3.12 with pip" unless runs_here || options[:pip_python] || host_profile
 
 File.umask(0o022)
 FileUtils.mkdir_p(output)
@@ -222,7 +227,14 @@ Dir.mktmpdir(".stage-native-export-tools-", output) do |work|
     executable << File.join("python", profile.fetch(:python_program))
 
     # 3. The export's libraries, as wheels for the target, each checked against Regular's hashes.
-    pip_python = runs_here ? File.join(unpacked, profile.fetch(:python_source)) : options[:pip_python]
+    pip_python = if runs_here
+        File.join(unpacked, profile.fetch(:python_source))
+    elsif options[:pip_python]
+        options[:pip_python]
+    else
+        host_python = unpack(fetch(cache, host_profile.fetch(:python)), File.join(work, "host-cpython"))
+        File.join(host_python, "python", host_profile.fetch(:python_source))
+    end
     site = File.join(python, profile.fetch(:site_packages))
     FileUtils.mkdir_p(site)
     platforms = profile.fetch(:pip_platforms).flat_map { |platform| ["--platform", platform] }

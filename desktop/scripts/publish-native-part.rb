@@ -47,6 +47,10 @@
 # (compatibility, manifest, provides, guest target) and takes the channel, sequence, floor, origin and
 # key given here. The source checks (receipt, archive manifest, qemu-img) were made when the object was
 # first published, and the old signature vouches for them.
+# An object published below its channel's live floor is a part Desktop must no longer run, and is
+# never signed again: on its own channel the live floor is the published descriptor's; to another
+# channel, --source-channel-descriptor is the source channel's live descriptor, and is required
+# (in --root mode without it, the one in the feed).
 #
 # --check-upload DESCRIPTOR runs right before a channel's descriptor.json is uploaded, and signs
 # nothing: it refuses unless DESCRIPTOR, signed by --expect-public-key, still moves the channel forward
@@ -101,7 +105,7 @@ parser = OptionParser.new do |opts|
               --launcher N --data-layout NAME (--runtime-receipt RECEIPT.json | --firmware ID --boot-policy ID)
               [--seal-receipt JSON] COMMON
           ruby publish-native-part.rb --part PART --republish DESCRIPTOR --republish-public-key BASE64
-              --object PATH COMMON
+              --object PATH [--source-channel-descriptor JSON] COMMON
           COMMON: --channel NAME --sequence N --minimum-eligible-sequence N --origin https://HOST[:PORT]
               (--signing-key PEM | --key PEM | --signing-key-env VAR) [--expect-public-key BASE64]
               (--root FEED_DIRECTORY [--receipt-out PATH]
@@ -140,6 +144,7 @@ parser = OptionParser.new do |opts|
     opts.on("--object PATH") { |value| options[:object] = value }
     opts.on("--release-commit SHA") { |value| options[:release_commit] = value }
     opts.on("--app-repo DIR") { |value| options[:app_repo] = value }
+    opts.on("--source-channel-descriptor PATH") { |value| options[:source_channel_descriptor] = value }
 end
 begin
     parser.parse!(ARGV)
@@ -673,6 +678,42 @@ if published_bytes
     if minimum < baseline.fetch("minimum_eligible_sequence")
         abort "The security floor #{minimum} is lower than the published #{baseline['minimum_eligible_sequence']}"
     end
+    # A republish on the same channel signs an old object again under a new sequence. One published
+    # below the channel's live floor is a part Desktop must no longer run: signing it again would
+    # bring it back.
+    if republishing && resign_channel == channel
+        floor = baseline.fetch("minimum_eligible_sequence")
+        if resigned.fetch("sequence") < floor
+            abort "The object to republish was published at sequence #{resigned['sequence']}, below the " \
+                "channel's live floor #{floor}"
+        end
+    end
+end
+# Across channels, the floor that counts is the source channel's own: an object below it must not
+# come back on another channel, signed with the current key.
+if republishing && resign_channel != channel
+    source_relative = NativePartsFormat.current_descriptor_path(part, host_target, resign_channel)
+    source_live = if options[:source_channel_descriptor]
+        File.binread(options[:source_channel_descriptor])
+    elsif options[:root]
+        File.join(root, source_relative).then { |file| File.exist?(file) ? File.binread(file) : nil }
+    end
+    unless source_live
+        abort "Republishing from channel #{resign_channel} to #{channel} needs that channel's live descriptor " \
+            "(--source-channel-descriptor), to hold the object to its floor"
+    end
+    source_key = signed_by?(source_live, public_key) ? public_key : options.fetch(:republish_public_key)
+    source_floor = verified_descriptor(source_live, source_key, "source channel's live descriptor", part, host_target,
+        resign_channel).fetch("minimum_eligible_sequence")
+    if resigned.fetch("sequence") < source_floor
+        abort "The object to republish was published at sequence #{resigned['sequence']}, below channel " \
+            "#{resign_channel}'s live floor #{source_floor}"
+    end
+end
+# Nor may a republish keep an object below the floor it is signed with.
+if republishing && resign_channel == channel && resigned.fetch("sequence") < minimum
+    abort "The object to republish was published at sequence #{resigned['sequence']}, below the floor #{minimum} " \
+        "it would be signed with"
 end
 
 # Check the source before anything is written. A republished object is checked by its digest below:

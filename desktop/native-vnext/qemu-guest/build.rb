@@ -18,6 +18,9 @@ SERVICE = "openbot-managed-computer.service"
 CGROUP = "/sys/fs/cgroup/openbotvnext.slice/#{SERVICE}"
 HOST_SHARE_SERVICE = "openbot-vnext-host-share.service"
 HOST_SHARE_FEATURE = "openbot-vnext.host-share"
+# The engine units with an [Install] section; engine-prepare and engine-settle start through them.
+ENGINE_UNITS = %w[openbot-engine-rules.service openbot-engine.service].freeze
+ENGINE_TMPFILES = "/usr/lib/tmpfiles.d/openbot-engine.conf"
 BPFT = "/usr/sbin/bpftool"
 PINS = '/sys/fs/bpf/openbot-vnext/${INVOCATION_ID}'
 HOOKS = {
@@ -177,6 +180,14 @@ Dir.mktmpdir(".openbot-guest-", File.dirname(output)) do |temporary|
         install(root, "/etc/systemd/system/#{HOST_SHARE_SERVICE}", File.binread(File.join(__dir__, "host-share.service")))
         install(root, "/usr/lib/sysusers.d/openbot-host-share.conf", File.binread(File.join(__dir__, "host-share.sysusers")))
         install(root, "/usr/lib/modules-load.d/openbot-host-share.conf", "9pnet_fd\n9p\n")
+        # The Bot's engine, run from its own image (engine-prepare.py). The seal applies the sysusers
+        # and tmpfiles entries and enables ENGINE_UNITS, as it does the host share's.
+        install(root, "#{ASSET_DIR}/engine-prepare.py", File.binread(File.join(__dir__, "engine-prepare.py")), mode: 0o755)
+        %w[engine engine-rules engine-prepare engine-settle].each do |name|
+            install(root, "/etc/systemd/system/openbot-#{name}.service", File.binread(File.join(__dir__, "#{name}.service")))
+        end
+        install(root, "/usr/lib/sysusers.d/openbot-engine.conf", File.binread(File.join(__dir__, "engine.sysusers")))
+        install(root, ENGINE_TMPFILES, File.binread(File.join(__dir__, "engine.tmpfiles")))
     end
     install(root, "/usr/lib/sysusers.d/openbot-computer.conf", File.binread(File.join(__dir__, "computer.sysusers")))
     install(root, "/etc/systemd/system/#{SERVICE}.d/20-vnext-guest-policy.conf", guest_policy_dropin(recorder_ports, split_data))
@@ -190,7 +201,8 @@ Dir.mktmpdir(".openbot-guest-", File.dirname(output)) do |temporary|
     if split_data
         manifest["guestDataLayout"] = 1
         manifest["features"] = [HOST_SHARE_FEATURE]
-        manifest["enableUnits"] = [HOST_SHARE_SERVICE]
+        manifest["enableUnits"] = [HOST_SHARE_SERVICE, *ENGINE_UNITS]
+        manifest["tmpfiles"] = [ENGINE_TMPFILES]
     end
     install(root, "#{ASSET_DIR}/manifest.json", JSON.pretty_generate(manifest) + "\n")
     File.rename(root, output)

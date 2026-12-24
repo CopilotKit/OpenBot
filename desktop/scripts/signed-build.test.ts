@@ -1084,7 +1084,7 @@ test("a native Windows release run leaves the artifact the native Desktop feed p
   // A native installer is signed by sign-update-archive.sh with minisign itself, the version in the
   // trusted comment (requireSignedVersion), and its .sig is base64 of the minisign signature
   // (prehashed Ed25519). Here minisign writes this one, signed with a throwaway key.
-  const { privateKey } = generateKeyPairSync("ed25519");
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
   const keyId = Buffer.from("0123456789abcdef", "hex");
   const signature = signBytes(
     null,
@@ -1172,6 +1172,8 @@ test("a native Windows release run leaves the artifact the native Desktop feed p
   const checkout = join(dir, "checkout");
   mkdirSync(join(checkout, "scripts"), { recursive: true });
   const repo = "CopilotKit/OpenBot";
+  // The commit the release tag names, which the signing run built, on main.
+  const tagged = "c".repeat(40);
   writeFileSync(
     join(dir, "artifact.json"),
     JSON.stringify({
@@ -1184,6 +1186,7 @@ test("a native Windows release run leaves the artifact the native Desktop feed p
         repository_id: 9,
         head_repository_id: 9,
         head_branch: `v${version}`,
+        head_sha: tagged,
       },
     }),
   );
@@ -1194,8 +1197,15 @@ test("a native Windows release run leaves the artifact the native Desktop feed p
       path: ".github/workflows/desktop-signing.yml",
       status: "completed",
       conclusion: "success",
+      event: "workflow_dispatch",
       head_branch: `v${version}`,
+      head_sha: tagged,
     }),
+  );
+  writeFileSync(join(dir, "tag.json"), JSON.stringify({ sha: tagged }));
+  writeFileSync(
+    join(dir, "compare.json"),
+    JSON.stringify({ status: "identical", behind_by: 0 }),
   );
   writeFileSync(
     join(checkout, "scripts/gh.sh"),
@@ -1205,6 +1215,8 @@ test("a native Windows release run leaves the artifact the native Desktop feed p
       `  "api repos/${repo}/actions/artifacts/77/zip") cat "${zip}" ;;`,
       `  "api repos/${repo}/actions/artifacts/77") cat "${join(dir, "artifact.json")}" ;;`,
       `  "api repos/${repo}/actions/runs/4242") cat "${join(dir, "run.json")}" ;;`,
+      `  "api repos/${repo}/commits/refs/tags/v${version}") cat "${join(dir, "tag.json")}" ;;`,
+      `  "api repos/${repo}/compare/${tagged}...refs/heads/main") cat "${join(dir, "compare.json")}" ;;`,
       `  *) echo "no answer for $*" >&2; exit 1 ;;`,
       "esac",
       "",
@@ -1235,8 +1247,35 @@ test("a native Windows release run leaves the artifact the native Desktop feed p
   expect(picked.stderr.toString()).toBe("");
   const archive = /^path=(.*)$/m.exec(readFileSync(feedOutput, "utf8"))?.[1];
   expect(archive?.endsWith(`/${installer}`)).toBe(true);
+  // The feed writer checks the .sig against the updater key the signing build commits: a checkout
+  // whose Windows signing config holds the throwaway key above.
+  const feedRoot = join(dir, "feed-root");
+  mkdirSync(join(feedRoot, "desktop/scripts"), { recursive: true });
+  mkdirSync(join(feedRoot, "desktop/src-tauri"), { recursive: true });
+  writeFileSync(
+    join(feedRoot, "CHANGELOG.md"),
+    readFileSync(join(repoRoot, "CHANGELOG.md")),
+  );
+  writeFileSync(
+    join(feedRoot, "desktop/scripts/publish-native-desktop-update.rb"),
+    readFileSync(
+      join(repoRoot, "desktop/scripts/publish-native-desktop-update.rb"),
+    ),
+  );
+  const rawPublicKey = publicKey
+    .export({ format: "der", type: "spki" })
+    .subarray(-32);
+  const publicKeyText = `untrusted comment: minisign public key\n${Buffer.concat([Buffer.from("Ed"), keyId, rawPublicKey]).toString("base64")}\n`;
+  writeFileSync(
+    join(feedRoot, "desktop/src-tauri/tauri.windows-signing.conf.json"),
+    JSON.stringify({
+      plugins: {
+        updater: { pubkey: Buffer.from(publicKeyText).toString("base64") },
+      },
+    }),
+  );
   const write = feed.find((step) => step.name === "Write the feed");
-  const written = bash(write?.run ?? "exit 1", repoRoot, {
+  const written = bash(write?.run ?? "exit 1", feedRoot, {
     ...feedEnv,
     ARCHIVE: archive ?? "",
     DOWNLOADS_ORIGIN: publishing.env?.DOWNLOADS_ORIGIN ?? "",

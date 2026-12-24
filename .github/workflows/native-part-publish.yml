@@ -19,8 +19,12 @@ name: Native part publish
 #            stock builds never read.
 #
 # mode `republish` (runtime and guest): sign an object that is already published again, with no new
-# bytes, under a new key, origin or channel (publish-native-part.rb --republish). `republish_from` is
-# the descriptor that names it now; `republish_public_key` is the key that signed it.
+# bytes, under the current key, on downloads.copilotkit.ai only, on its own channel or another
+# (publish-native-part.rb --republish). `republish_from` is our own descriptor that names it now;
+# `republish_public_key` is the retired key that signed it. Both the key and the object's SHA-256
+# must be committed in desktop/src-tauri/native-parts-republish-keys.json
+# (check-republish-source.rb), and an object published below its own channel's live floor is
+# refused.
 #
 # Started by hand only. Without "publish" a run only builds and signs, and keeps the layout as a
 # workflow artifact, so it can be checked first.
@@ -37,8 +41,8 @@ name: Native part publish
 # environment; the Developer ID and notary keys stay in macos-signing, on a job that never holds the
 # parts key.
 # The Windows Authenticode certificate stays in windows-signing, on a job that only signs files and
-# never holds the parts key; the Windows input is named by OPENBOT_NATIVE_WINDOWS_INPUT_RUN_ID,
-# OPENBOT_NATIVE_WINDOWS_INPUT_ARTIFACT_ID and OPENBOT_NATIVE_WINDOWS_STAGE_SPEC_SHA256.
+# never holds the parts key. Each target's approved input (run, artifact, stage spec pin, and the
+# workflow and branch that built it) is committed in desktop/native-runtime-inputs.json.
 on:
   workflow_dispatch:
     inputs:
@@ -130,8 +134,10 @@ on:
 
 permissions: {}
 
+# One run at a time per thing written: the Desktop feed is always `latest`, whatever free text the
+# channel input holds, so two feed runs never both read the live feed before either writes.
 concurrency:
-  group: native-part-publish-${{ inputs.part }}-${{ inputs.host_target }}-${{ inputs.channel }}
+  group: native-part-publish-${{ inputs.part }}-${{ inputs.host_target }}-${{ inputs.part == 'desktop' && 'latest' || inputs.channel }}
   cancel-in-progress: false
 
 defaults:
@@ -244,15 +250,17 @@ jobs:
           umask 077
           printf '%s' "$APPLE_API_KEY_P8" > "$key"
           echo "APPLE_API_KEY_PATH=$key" >> "$GITHUB_ENV"
-      # The same approved input, artifact and stage spec pin the signed Mac native build uses.
-      - name: Prepare approved native runtime input
+      # The approved input: the run, artifact and stage spec pin committed for this target in
+      # desktop/native-runtime-inputs.json, which only a reviewed change to main can set (a repository
+      # variable can be changed by anyone with write access). The run must be that file's workflow,
+      # finished green on its branch, at a commit on main.
+      - &native-input
+        name: Prepare approved native runtime input
         id: native_input
         shell: ruby {0}
         env:
           GH_TOKEN: ${{ github.token }}
-          INPUT_RUN_ID: ${{ vars.OPENBOT_NATIVE_MAC_INPUT_RUN_ID }}
-          INPUT_ARTIFACT_ID: ${{ vars.OPENBOT_NATIVE_MAC_INPUT_ARTIFACT_ID }}
-          SPEC_PIN: ${{ vars.OPENBOT_NATIVE_MAC_STAGE_SPEC_SHA256 }}
+          TARGET: ${{ inputs.host_target }}
         run: |
           require "digest"
           require "fileutils"
@@ -261,12 +269,18 @@ jobs:
           require "open3"
           require "tmpdir"
 
-          run_id, artifact_id, pin = ENV.values_at("INPUT_RUN_ID", "INPUT_ARTIFACT_ID", "SPEC_PIN")
-          abort "Approved native input artifact and spec pin are required" unless
-              [run_id, artifact_id].all? { |id| /\A[1-9][0-9]*\z/.match?(id.to_s) } &&
-              /\A[0-9a-f]{64}\z/.match?(pin.to_s)
+          target = ENV.fetch("TARGET")
+          pins_file = "desktop/native-runtime-inputs.json"
+          pins = JSON.parse(File.read(pins_file)).fetch("inputs")[target]
+          abort "No approved native input is committed for #{target} in #{pins_file}" unless pins.is_a?(Hash)
+          run_id, artifact_id, pin, workflow, branch =
+              pins.values_at("run_id", "artifact_id", "stage_spec_sha256", "workflow", "branch").map(&:to_s)
+          abort "#{pins_file} must name the input's run_id, artifact_id, stage_spec_sha256, workflow and branch for #{target}" unless
+              [run_id, artifact_id].all? { |id| /\A[1-9][0-9]*\z/.match?(id) } && /\A[0-9a-f]{64}\z/.match?(pin) &&
+              %r{\A\.github/workflows/[A-Za-z0-9._-]+\.ya?ml\z}.match?(workflow) && branch == "main"
+          repository = ENV.fetch("GITHUB_REPOSITORY")
           repo_id = Integer(ENV.fetch("GITHUB_REPOSITORY_ID"))
-          api = "repos/#{ENV.fetch("GITHUB_REPOSITORY")}/actions/artifacts/#{artifact_id}"
+          api = "repos/#{repository}/actions/artifacts/#{artifact_id}"
           output, status = Open3.capture2("bash", "scripts/gh.sh", "api", api)
           abort "Could not read native input artifact metadata" unless status.success?
           artifact = JSON.parse(output)
@@ -276,6 +290,28 @@ jobs:
               artifact["id"] == Integer(artifact_id) && artifact["expired"] == false &&
               run["id"] == Integer(run_id) && run["repository_id"] == repo_id &&
               run["head_repository_id"] == repo_id && /\Asha256:[0-9a-f]{64}\z/.match?(zip_pin)
+          output, status = Open3.capture2("bash", "scripts/gh.sh", "api", "repos/#{repository}/actions/runs/#{Integer(run_id)}")
+          abort "Could not read the native input's run" unless status.success?
+          details = JSON.parse(output)
+          problems = []
+          problems << "is #{details["path"].inspect}, not #{workflow}" unless details["path"] == workflow
+          problems << "ran on #{details["head_branch"].inspect}, not #{branch}" unless details["head_branch"] == branch
+          problems << "came from #{details.dig("head_repository", "full_name").inspect}" unless
+              details.dig("head_repository", "full_name") == repository
+          problems << "ended #{details["status"]}/#{details["conclusion"]}" unless
+              details["status"] == "completed" && details["conclusion"] == "success"
+          # A pull request's run reports its head's branch and commit but runs the merge's code, so
+          # only a run started by hand, on main's own code, is an input.
+          problems << "was started by #{details["event"].inspect}, not workflow_dispatch" unless
+              details["event"] == "workflow_dispatch"
+          problems << "built #{details["head_sha"].inspect}, its artifact says #{run["head_sha"].inspect}" unless
+              /\A[0-9a-f]{40}\z/.match?(details["head_sha"].to_s) && details["head_sha"] == run["head_sha"]
+          abort "Run #{run_id} is not the committed native input's run: it #{problems.join(", ")}" unless problems.empty?
+          output, status = Open3.capture2("bash", "scripts/gh.sh", "api", "repos/#{repository}/compare/#{details["head_sha"]}...refs/heads/main")
+          abort "Could not compare the native input's commit with main" unless status.success?
+          compared = JSON.parse(output)
+          abort "The native input's commit #{details["head_sha"]} is not on main" unless
+              %w[ahead identical].include?(compared["status"]) && compared["behind_by"] == 0
 
           File.umask(0o077)
           root = Dir.mktmpdir("openbot-native-runtime-", File.realpath(ENV.fetch("RUNNER_TEMP")))
@@ -303,7 +339,7 @@ jobs:
               record = JSON.parse(File.binread(spec))
               abort "Native stage spec does not identify the artifact source revision" unless
                   record["source_sha"] == run.fetch("head_sha")
-              abort "Native stage spec is not for aarch64-apple-darwin" unless record["target"] == "aarch64-apple-darwin"
+              abort "Native stage spec is not for #{target}" unless record["target"] == target
               resources = record.fetch("bundled_resources")
               manifest_pin = record.fetch("bundled_manifest_sha256")
               abort "Native stage spec names no bundled resources and pin" unless
@@ -412,76 +448,7 @@ jobs:
         with:
           persist-credentials: false
       # The approved Windows input, checked as runtime-mac checks the Mac one.
-      - &windows-native-input
-        name: Prepare approved native runtime input
-        id: native_input
-        shell: ruby {0}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          INPUT_RUN_ID: ${{ vars.OPENBOT_NATIVE_WINDOWS_INPUT_RUN_ID }}
-          INPUT_ARTIFACT_ID: ${{ vars.OPENBOT_NATIVE_WINDOWS_INPUT_ARTIFACT_ID }}
-          SPEC_PIN: ${{ vars.OPENBOT_NATIVE_WINDOWS_STAGE_SPEC_SHA256 }}
-        run: |
-          require "digest"
-          require "fileutils"
-          require "find"
-          require "json"
-          require "open3"
-          require "tmpdir"
-
-          run_id, artifact_id, pin = ENV.values_at("INPUT_RUN_ID", "INPUT_ARTIFACT_ID", "SPEC_PIN")
-          abort "Approved native input artifact and spec pin are required" unless
-              [run_id, artifact_id].all? { |id| /\A[1-9][0-9]*\z/.match?(id.to_s) } &&
-              /\A[0-9a-f]{64}\z/.match?(pin.to_s)
-          repo_id = Integer(ENV.fetch("GITHUB_REPOSITORY_ID"))
-          api = "repos/#{ENV.fetch("GITHUB_REPOSITORY")}/actions/artifacts/#{artifact_id}"
-          output, status = Open3.capture2("bash", "scripts/gh.sh", "api", api)
-          abort "Could not read native input artifact metadata" unless status.success?
-          artifact = JSON.parse(output)
-          run = artifact.fetch("workflow_run")
-          zip_pin = artifact.fetch("digest")
-          abort "Native input artifact does not belong to the approved same-repository run" unless
-              artifact["id"] == Integer(artifact_id) && artifact["expired"] == false &&
-              run["id"] == Integer(run_id) && run["repository_id"] == repo_id &&
-              run["head_repository_id"] == repo_id && /\Asha256:[0-9a-f]{64}\z/.match?(zip_pin)
-
-          File.umask(0o077)
-          root = Dir.mktmpdir("openbot-native-runtime-", File.realpath(ENV.fetch("RUNNER_TEMP")))
-          begin
-              zip = File.join(root, "artifact.zip")
-              File.open(zip, "wb") { |file| system("bash", "scripts/gh.sh", "api", "#{api}/zip", out: file, exception: true) }
-              abort "Native input artifact digest changed" unless "sha256:#{Digest::SHA256.file(zip).hexdigest}" == zip_pin
-              clean_env = { "PATH" => "/usr/bin:/bin" }
-              archive = File.join(root, "native-guest-inputs.tar")
-              system(clean_env, "/usr/bin/tar", "-xf", zip, "-C", root, "native-guest-inputs.tar",
-                  unsetenv_others: true, exception: true)
-              abort "Expected a regular native input archive" unless File.lstat(archive).file?
-              input = File.join(root, "input")
-              Dir.mkdir(input, 0o700)
-              system(clean_env, "/usr/bin/tar", "-xpf", archive, "-C", input, "--no-same-owner", "--no-acls",
-                  "--no-xattrs", "--no-fflags", unsetenv_others: true, exception: true)
-              Find.find(input) do |path|
-                  entry = File.lstat(path)
-                  abort "Native input contains unexpected file attributes" unless
-                      (entry.file? || entry.directory?) && (entry.mode & 0o7000).zero?
-              end
-              spec = File.join(input, "stage-spec.json")
-              abort "Native stage spec differs from its approved SHA-256" unless
-                  File.lstat(spec).file? && Digest::SHA256.file(spec).hexdigest == pin
-              record = JSON.parse(File.binread(spec))
-              abort "Native stage spec does not identify the artifact source revision" unless
-                  record["source_sha"] == run.fetch("head_sha")
-              abort "Native stage spec is not for x86_64-pc-windows-msvc" unless record["target"] == "x86_64-pc-windows-msvc"
-              resources = record.fetch("bundled_resources")
-              manifest_pin = record.fetch("bundled_manifest_sha256")
-              abort "Native stage spec names no bundled resources and pin" unless
-                  /\A[a-z0-9-]+\z/.match?(resources) && /\A[0-9a-f]{64}\z/.match?(manifest_pin)
-              File.open(ENV.fetch("GITHUB_OUTPUT"), "a") do |file|
-                  file.puts("root=#{root}", "input=#{File.join(input, resources)}", "pin=#{manifest_pin}")
-              end
-          ensure
-              FileUtils.remove_entry_secure(root) if $!
-          end
+      - *native-input
       - &windows-export-tools
         name: Stage the export tools
         run: |
@@ -567,7 +534,9 @@ jobs:
       PE_SHA256: ${{ needs.runtime-windows-stage.outputs.pe_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &reuse-checkout
           persist-credentials: false
           sparse-checkout: |
             desktop/scripts/sign-windows.ps1
@@ -575,6 +544,22 @@ jobs:
             desktop/native-runtime-pe-publishers.json
             scripts/check-runner-tools.sh
           sparse-checkout-cone-mode: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *reuse-checkout
       # Every tool this job runs that the runner image could lack (scripts/runner-tools.test.ts).
       - name: Check the runner image's tools
         shell: bash
@@ -657,12 +642,14 @@ jobs:
           retention-days: 1
 
   # Stage 3: the same input built again, the signed files put in place of their unsigned ones, then
-  # the manifest over the signed bytes and the archive. build-native-runtime.rb refuses a signed set
-  # that is not exactly the unsigned PE files, a file with no signature, and a signed file whose
-  # program is not the runtime's own. Its artifact is what `sign` signs a descriptor for.
+  # the manifest over the signed bytes and the archive. build-native-runtime.rb refuses a build whose
+  # PE files, the ones the input carries signed included, are not the ones stage 1 recorded and the
+  # signing job checked; a signed set that is not exactly the unsigned PE files; a file with no
+  # signature; and a signed file whose program is not the runtime's own. Its artifact is what `sign`
+  # signs a descriptor for.
   runtime-windows:
     name: Build the Windows runtime with its signed PE files
-    needs: [check, runtime-windows-sign]
+    needs: [check, runtime-windows-stage, runtime-windows-sign]
     if: inputs.part == 'runtime' && inputs.mode == 'publish' && inputs.host_target == 'x86_64-pc-windows-msvc'
     runs-on: depot-macos-15
     timeout-minutes: 60
@@ -673,7 +660,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - *windows-native-input
+      - *native-input
       - *windows-export-tools
       - *setup-bun
       - *build-app
@@ -685,12 +672,16 @@ jobs:
         env:
           INPUT: ${{ steps.native_input.outputs.input }}
           PIN: ${{ steps.native_input.outputs.pin }}
+          # Stage 1's record of every PE file it handed out, unsigned and already signed.
+          PE_SHA256: ${{ needs.runtime-windows-stage.outputs.pe_sha256 }}
         run: |
           command -v zstd >/dev/null || { echo "::error::zstd is not on the runner" >&2; exit 1; }
+          printf '%s' "$PE_SHA256" > "$RUNNER_TEMP/pe-sha256.json"
           ruby desktop/scripts/build-native-runtime.rb --input "$INPUT" --manifest-sha256 "$PIN" \
             --target x86_64-pc-windows-msvc --export-tools "$RUNNER_TEMP/export-tools" \
             --app-dist app/dist --artifacts-kit app/dist-artifacts-kit --app-commit "$GITHUB_SHA" \
-            --sign authenticode --presigned "$RUNNER_TEMP/signed-pe" --out "$RUNNER_TEMP/runtime-out"
+            --sign authenticode --presigned "$RUNNER_TEMP/signed-pe" --expect-pe "$RUNNER_TEMP/pe-sha256.json" \
+            --out "$RUNNER_TEMP/runtime-out"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-runtime-${{ inputs.host_target }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -702,9 +693,72 @@ jobs:
           compression-level: 0
       - *remove-native-input
 
+  # A first_on_channel run only: prove from the bucket, through the S3 API, that nothing is
+  # published on the channel. Its own job, so the OIDC token and the role's credentials never sit
+  # beside the parts signing key: this job holds no secret, and `sign` holds no id-token.
+  first-listing:
+    name: Prove the channel is empty, for a first publish
+    needs: check
+    if: >-
+      inputs.first_on_channel && inputs.part != 'desktop' && needs.check.result == 'success' &&
+      github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 10
+    # The role trusts this environment's OIDC subject; the job reads none of its secrets.
+    environment: native-part-publish
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      DOWNLOADS_BUCKET: copilotkit-openbot-downloads
+      PART: ${{ inputs.part }}
+      HOST_TARGET: ${{ inputs.host_target }}
+      CHANNEL: ${{ inputs.channel }}
+      SEQUENCE: ${{ inputs.sequence }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Ruby
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ruby
+      # The role's credentials, cut down by a session policy to listing the bucket, as step outputs
+      # for the one step that lists.
+      - name: List-only bucket session, for a first publish
+        id: first_listing
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::604598162673:role/openbot-native-publish
+          role-session-name: openbot-native-first-publish-check
+          aws-region: us-east-1
+          output-env-credentials: false
+          output-credentials: true
+          inline-session-policy: >-
+            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:ListBucket",
+            "Resource":"arn:aws:s3:::copilotkit-openbot-downloads","Condition":{"StringLike":{"s3:prefix":["native/*"]}}}]}
+      - name: List the channel in the bucket
+        env:
+          AWS_REGION: us-east-1
+          AWS_ACCESS_KEY_ID: ${{ steps.first_listing.outputs.aws-access-key-id }}
+          AWS_SECRET_ACCESS_KEY: ${{ steps.first_listing.outputs.aws-secret-access-key }}
+          AWS_SESSION_TOKEN: ${{ steps.first_listing.outputs.aws-session-token }}
+        run: |
+          # "Nothing is published" is never read from the public address (a 403 or 404 there does
+          # not say the key is absent): the committed first-publish record must not list the
+          # channel, and the bucket must hold nothing for it but this sequence's own numbered
+          # descriptor (a re-run). The publish job proves it again before it uploads.
+          first=(ruby desktop/scripts/check-first-publish.rb --part "$PART" --host-target "$HOST_TARGET" --channel "$CHANNEL")
+          "${first[@]}"
+          aws s3api list-objects-v2 --bucket "$DOWNLOADS_BUCKET" --prefix "native/$PART/$HOST_TARGET/$CHANNEL/" \
+            --query 'Contents[].Key' --output json > "$RUNNER_TEMP/published-keys.json"
+          "${first[@]}" --published-keys "$RUNNER_TEMP/published-keys.json" \
+            --allow "native/$PART/$HOST_TARGET/$CHANNEL/descriptors/$SEQUENCE.json"
+          echo "The bucket holds no $PART on $CHANNEL for $HOST_TARGET"
+
   sign:
     name: Sign the part and its descriptor
-    needs: [check, runtime-mac, runtime-windows]
+    needs: [check, runtime-mac, runtime-windows, first-listing]
     # Main's code only: this job holds the parts signing key Desktop trusts. A Windows runtime
     # publish needs its signed build: runtime-windows skipped there means a stage before it failed.
     if: >-
@@ -712,6 +766,7 @@ jobs:
       (needs.runtime-mac.result == 'success' || needs.runtime-mac.result == 'skipped') &&
       (needs.runtime-windows.result == 'success' || (needs.runtime-windows.result == 'skipped' &&
        !(inputs.part == 'runtime' && inputs.mode == 'publish' && inputs.host_target == 'x86_64-pc-windows-msvc'))) &&
+      (needs.first-listing.result == 'success' || (needs.first-listing.result == 'skipped' && !inputs.first_on_channel)) &&
       github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 60
@@ -721,6 +776,7 @@ jobs:
       # Read the Guest image run named by guest_run_id, and download its artifact.
       actions: read
     env:
+      DOWNLOADS_BUCKET: copilotkit-openbot-downloads
       PART: ${{ inputs.part }}
       MODE: ${{ inputs.mode }}
       HOST_TARGET: ${{ inputs.host_target }}
@@ -763,7 +819,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GUEST_RUN_ID" > "$RUNNER_TEMP/guest-run.json"
+          bash scripts/gh.sh api "repos/$GITHUB_REPOSITORY/actions/runs/$GUEST_RUN_ID" > "$RUNNER_TEMP/guest-run.json"
           ruby -rjson -e '
             run = JSON.parse(File.read(ARGV[0]))
             problems = []
@@ -825,8 +881,9 @@ jobs:
       - name: Download the object to republish
         if: inputs.mode == 'republish'
         run: |
-          # Only our own descriptor and object, published under a retired key committed in
-          # desktop/src-tauri/native-parts-republish-keys.json: never an address or key typed in alone.
+          # Only our own descriptor and object, published under a retired key, the object's SHA-256
+          # committed beside it in desktop/src-tauri/native-parts-republish-keys.json: never an
+          # address, key or object typed in alone.
           source_check=(ruby desktop/scripts/check-republish-source.rb --origin "$DOWNLOADS_ORIGIN" --part "$PART"
             --host-target "$HOST_TARGET" --public-key "$REPUBLISH_PUBLIC_KEY")
           "${source_check[@]}" --descriptor-url "$REPUBLISH_FROM"
@@ -839,13 +896,32 @@ jobs:
           curl --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 600 --connect-timeout 20 \
             --fail --silent --show-error --proto '=https' \
             --output "$RUNNER_TEMP/republish-object" "$asset"
+          # From another channel, the source channel's live descriptor too: the sign step holds the
+          # object to that channel's floor (publish-native-part.rb --source-channel-descriptor).
+          source_channel=$(ruby -rjson -rbase64 -e '
+            channel = JSON.parse(Base64.strict_decode64(JSON.parse(File.read(ARGV[0])).fetch("payload"))).fetch("channel")
+            abort "The descriptor to republish names channel #{channel.inspect}" unless /\A[a-z0-9-]{1,64}\z/.match?(channel.to_s)
+            print channel
+          ' "$RUNNER_TEMP/republish-from.json")
+          if [[ "$source_channel" != "$CHANNEL" ]]; then
+            # not cached: the source channel's live state, read fresh for this one run
+            curl --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 300 --connect-timeout 20 \
+              --fail --silent --show-error --proto '=https' \
+              --output "$RUNNER_TEMP/republish-source-channel.json" \
+              "$DOWNLOADS_ORIGIN/native/$PART/$HOST_TARGET/$source_channel/descriptor.json"
+          fi
       - name: Read the channel's published descriptor
         env:
           FIRST_ON_CHANNEL: ${{ inputs.first_on_channel }}
         run: |
           # The sign step refuses a sequence that is not higher, or a floor that is lower, than this.
-          # A key that is not there answers 403, not 404 (CloudFront has no ListBucket), so "nothing
-          # is published" is never inferred from an error: the dispatch says so with first_on_channel.
+          # A public 200 is always "published". "Nothing is published" is never read from the public
+          # address (a 403 or 404 there does not say the key is absent): only a first_on_channel
+          # dispatch says it, the committed first-publish record must not list the channel, and the
+          # bucket must hold nothing for it, which first-listing proved (this job runs only after it
+          # succeeded) without ever holding the key. The publish job proves it again before it uploads.
+          first=(ruby desktop/scripts/check-first-publish.rb --part "$PART" --host-target "$HOST_TARGET" --channel "$CHANNEL")
+          [[ "$FIRST_ON_CHANNEL" == true ]] && "${first[@]}"
           # not cached: the channel's live state, read fresh for this one run
           status=$(curl --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 300 --connect-timeout 20 \
             --silent --show-error --proto '=https' --write-out '%{http_code}' \
@@ -854,7 +930,9 @@ jobs:
           case "$status:$FIRST_ON_CHANNEL" in
             200:false) echo "Read the published $PART $HOST_TARGET $CHANNEL descriptor" ;;
             200:true) echo "A descriptor is already published on $CHANNEL for $PART $HOST_TARGET; dispatch without first_on_channel" >&2; exit 1 ;;
-            403:true | 404:true) rm -f "$RUNNER_TEMP/published-descriptor.json"; echo "First $PART on $CHANNEL for $HOST_TARGET" ;;
+            403:true | 404:true)
+              rm -f "$RUNNER_TEMP/published-descriptor.json"
+              echo "First $PART on $CHANNEL for $HOST_TARGET (first-listing found the bucket empty)" ;;
             *) echo "The published descriptor answered HTTP $status (first_on_channel: $FIRST_ON_CHANNEL); refusing to sign without it" >&2; exit 1 ;;
           esac
       - name: Sign
@@ -869,6 +947,8 @@ jobs:
           if [[ "$MODE" == republish ]]; then
             source=(--republish "$RUNNER_TEMP/republish-from.json" --republish-public-key "$REPUBLISH_PUBLIC_KEY"
               --object "$RUNNER_TEMP/republish-object")
+            [[ -f "$RUNNER_TEMP/republish-source-channel.json" ]] &&
+              source+=(--source-channel-descriptor "$RUNNER_TEMP/republish-source-channel.json")
           elif [[ "$PART" == runtime ]]; then
             # Only a runtime whose code is signed for its platform: Developer ID on a Mac, every PE
             # file Authenticode-signed on Windows, before its manifest was written.
@@ -950,6 +1030,16 @@ jobs:
           object=$(jq -r .asset.path receipt.json)
           numbered=$(jq -r .descriptor.immutable_path receipt.json)
           current=$(jq -r .descriptor.path receipt.json)
+
+          # A first publish, proved again before anything is uploaded: the committed record must not
+          # list the channel, and the bucket, listed through the S3 API, must hold nothing for it but
+          # this run's own numbered descriptor (a re-run). A listing error fails the run.
+          if [[ "$FIRST_ON_CHANNEL" == true ]]; then
+            aws s3api list-objects-v2 --bucket "$DOWNLOADS_BUCKET" --prefix "native/$PART/$HOST_TARGET/$CHANNEL/" \
+              --query 'Contents[].Key' --output json > "$RUNNER_TEMP/published-keys.json"
+            ruby "$GITHUB_WORKSPACE/desktop/scripts/check-first-publish.rb" --part "$PART" --host-target "$HOST_TARGET" \
+              --channel "$CHANNEL" --published-keys "$RUNNER_TEMP/published-keys.json" --allow "$numbered"
+          fi
           sha=$(jq -r .asset.sha256 receipt.json)
           format=$(jq -r .asset.format receipt.json)
 
@@ -999,6 +1089,7 @@ jobs:
             --output "$RUNNER_TEMP/live-descriptor.json" "$DOWNLOADS_ORIGIN/$current")
           case "$status:$FIRST_ON_CHANNEL" in
             200:*) channel_state=(--published-descriptor "$RUNNER_TEMP/live-descriptor.json") ;;
+            # Not read as "absent" from the status: the bucket listing above proved the channel empty.
             403:true | 404:true) channel_state=(--first-on-channel) ;;
             *) echo "The live descriptor answered HTTP $status (first_on_channel: $FIRST_ON_CHANNEL); refusing to publish" >&2; exit 1 ;;
           esac
@@ -1046,8 +1137,10 @@ jobs:
       #   with the CI parts policy (`ci_no_keys`), is openbot-native-<os>-qualified-... and never
       #   reaches a feed.
       # - The run is a signing workflow's, finished green, on a release's tag or release PR branch for
-      #   this version.
+      #   this version, and it built the very commit the v<version> tag names, a commit on main.
+      # - The run was started by hand (workflow_dispatch), never by a pull request.
       # - The build's build-version.json says the version this feed offers.
+      # The feed writer then verifies the .sig against the committed updater public key.
       - name: Download the native signing run's updater archive
         id: archive
         shell: ruby {0}
@@ -1086,8 +1179,51 @@ jobs:
           workflows = %w[desktop-macos-signing.yml desktop-signing.yml release-signing.yml].map { |name| ".github/workflows/#{name}" }
           abort "Run #{run_id} is not a signing workflow's run that passed" unless
               workflows.include?(details["path"]) && details["status"] == "completed" && details["conclusion"] == "success"
+          # A pull request's run reports its head's branch and commit but builds the merge's code:
+          # a release is signed only by a run started by hand.
+          abort "Run #{run_id} was started by #{details["event"].inspect}, not workflow_dispatch: only a release run started by hand is published" unless
+              details["event"] == "workflow_dispatch"
           abort "Run #{run_id} ran on #{details["head_branch"].inspect}, not v#{version}'s tag or release branch" unless
               details["head_branch"] == run["head_branch"] && ["v#{version}", "release/publish/v#{version}"].include?(details["head_branch"])
+          # A ref name alone proves nothing: a branch can be named v<version>, and a tag can sit on a
+          # commit no review saw. The run must have built the commit the release's tag names, and
+          # that commit must be on main, or on this version's own release line (release/<major>.<minor>,
+          # where 1.3-style releases are cut) while an active ruleset there requires a pull request.
+          # A release line no rule holds is a branch anyone with push rights writes to: refused.
+          tag = "v#{version}"
+          output, status = Open3.capture2("bash", "scripts/gh.sh", "api", "repos/#{ENV.fetch("GITHUB_REPOSITORY")}/commits/refs/tags/#{tag}")
+          abort "Could not read the commit of the #{tag} tag" unless status.success?
+          tagged = JSON.parse(output)["sha"]
+          abort "Run #{run_id} built #{details["head_sha"].inspect}, not #{tagged.inspect}, the commit the #{tag} tag names" unless
+              /\A[0-9a-f]{40}\z/.match?(tagged.to_s) && details["head_sha"] == tagged && run["head_sha"] == tagged
+          repository = ENV.fetch("GITHUB_REPOSITORY")
+          contains = lambda do |branch|
+              output, status = Open3.capture2("bash", "scripts/gh.sh", "api", "repos/#{repository}/compare/#{tagged}...refs/heads/#{branch}")
+              next nil unless status.success?
+              compared = JSON.parse(output)
+              %w[ahead identical].include?(compared["status"]) && compared["behind_by"] == 0
+          end
+          on_main = contains.call("main")
+          abort "Could not compare #{tag} with main" if on_main.nil?
+          unless on_main
+              major, minor = version.split(".", 3).first(2).map { |part| Integer(part, 10) }
+              line = "release/#{major}.#{minor}"
+              on_line = contains.call(line)
+              abort "#{tag} (#{tagged}) is not on main, and #{line} cannot be compared with it" if on_line.nil?
+              abort "#{tag} (#{tagged}) is not on main, nor on its release line #{line}" unless on_line
+              # The rules in force on the line now: rulesets only (GET rules/branches returns the active
+              # ones). It needs the token's metadata: read, which every GITHUB_TOKEN holds.
+              output, status = Open3.capture2("bash", "scripts/gh.sh", "api", "repos/#{repository}/rules/branches/#{line.sub("/", "%2F")}")
+              abort "#{tag} is on #{line}, but its rules cannot be read (the token needs metadata: read): refusing a release line nothing is known to hold" unless status.success?
+              rules = begin
+                  JSON.parse(output)
+              rescue JSON::ParserError
+                  nil
+              end
+              abort "#{tag} is on #{line}, but no active rule there requires a pull request: refusing a release line anyone can push to" unless
+                  rules.is_a?(Array) && rules.any? { |rule| rule.is_a?(Hash) && rule["type"] == "pull_request" }
+              puts "#{tag} (#{tagged}) is on #{line}, which an active rule holds to pull requests"
+          end
 
           File.umask(0o077)
           root = Dir.mktmpdir("openbot-native-desktop-", File.realpath(ENV.fetch("RUNNER_TEMP")))
@@ -1110,6 +1246,13 @@ jobs:
           FIRST_ON_CHANNEL: ${{ inputs.first_on_channel }}
         run: |
           # The feed writer refuses a version that is not higher than this.
+          # A public 200 is always "published", and a 403 or 404 never says the feed is absent. This
+          # job holds no bucket access, so a first_on_channel feed is written here only provisionally:
+          # publish-desktop lists the bucket through the S3 API, and refuses before it uploads
+          # anything unless it holds nothing for this target but this version's own archive.
+          if [[ "$FIRST_ON_CHANNEL" == true ]]; then
+            ruby desktop/scripts/check-first-publish.rb --part desktop --host-target "$HOST_TARGET" --channel latest
+          fi
           # not cached: the feed's live state, read fresh for this one run
           status=$(curl --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 300 --connect-timeout 20 \
             --silent --show-error --proto '=https' --write-out '%{http_code}' \
@@ -1118,7 +1261,7 @@ jobs:
           case "$status:$FIRST_ON_CHANNEL" in
             200:false) echo "Read the published $HOST_TARGET native feed" ;;
             200:true) echo "A native feed is already published for $HOST_TARGET; dispatch without first_on_channel" >&2; exit 1 ;;
-            403:true | 404:true) rm -f "$RUNNER_TEMP/published-feed.json"; echo "First native feed for $HOST_TARGET" ;;
+            403:true | 404:true) rm -f "$RUNNER_TEMP/published-feed.json"; echo "First native feed for $HOST_TARGET, if the bucket agrees (publish-desktop checks)" ;;
             *) echo "The published feed answered HTTP $status (first_on_channel: $FIRST_ON_CHANNEL); refusing without it" >&2; exit 1 ;;
           esac
       - name: Write the feed
@@ -1182,6 +1325,17 @@ jobs:
           feed=$(jq -r .feed.path receipt.json)
           [[ "$archive" == "native/desktop/$HOST_TARGET/$DESKTOP_VERSION/"* && "$feed" == "native/desktop/$HOST_TARGET/latest/latest.json" ]]
 
+          # A first feed, proved before anything is uploaded: the committed record must not list it,
+          # and the bucket, listed through the S3 API, must hold nothing for this target but this
+          # version's own archive (a re-run). A listing error fails the run.
+          if [[ "$FIRST_ON_CHANNEL" == true ]]; then
+            aws s3api list-objects-v2 --bucket "$DOWNLOADS_BUCKET" --prefix "native/desktop/$HOST_TARGET/" \
+              --query 'Contents[].Key' --output json > "$RUNNER_TEMP/published-keys.json"
+            ruby "$GITHUB_WORKSPACE/desktop/scripts/check-first-publish.rb" --part desktop --host-target "$HOST_TARGET" \
+              --channel latest --published-keys "$RUNNER_TEMP/published-keys.json" \
+              --allow-prefix "native/desktop/$HOST_TARGET/$DESKTOP_VERSION/"
+          fi
+
           served_sha() {
             curl --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 600 --connect-timeout 20 --fail --silent --show-error --proto '=https' "$DOWNLOADS_ORIGIN/$1" | sha256sum | cut -d' ' -f1
           }
@@ -1214,6 +1368,7 @@ jobs:
                 live, ours = ARGV.map { |path| JSON.parse(File.read(path)).fetch("version") }
                 abort "The feed serves #{live}; #{ours} is not higher" unless Gem::Version.new(ours) > Gem::Version.new(live)
               ' "$RUNNER_TEMP/live-feed.json" "$feed" ;;
+            # Not read as "absent" from the status: the bucket listing above proved the feed empty.
             403:true | 404:true) echo "First native feed for $HOST_TARGET" ;;
             *) echo "The live feed answered HTTP $status (first_on_channel: $FIRST_ON_CHANNEL); refusing to publish" >&2; exit 1 ;;
           esac

@@ -103,17 +103,26 @@ fn read<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Saved {
         .unwrap_or_default()
 }
 
+/// What `destination` names the OpenBot this app runs on this computer, which is also what its
+/// yes is kept under.
+const THIS_COMPUTER: &str = agent_sync::THIS_COMPUTER;
+
 /// The server a sync would go to now, without asking it or the engine anything.
 fn server<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
     if let Some(address) = desktop_connected::connected_address(app) {
         return agent_sync::server_of(&address);
     }
     let ports = crate::ports_for_shell(app).ok()?;
-    agent_sync::server_of(&format!("http://127.0.0.1:{}", ports.server))
+    agent_sync::this_computer(&format!("http://127.0.0.1:{}", ports.server))
 }
 
 /// The dialog's words for `server`.
 fn question(server: &str) -> (String, String) {
+    let server = if server == THIS_COMPUTER {
+        "OpenBot on this computer"
+    } else {
+        server
+    };
     (
         format!("Send your coding agent history to {server}?"),
         format!(
@@ -508,7 +517,7 @@ fn destination<R: tauri::Runtime>(
         return Ok(None);
     }
     match desktop_move::local_api(app) {
-        Ok(api) => Ok(Some((api, "this-computer".to_owned()))),
+        Ok(api) => Ok(Some((api, THIS_COMPUTER.to_owned()))),
         // Not running: the next turn tries again.
         Err(_) => Ok(None),
     }
@@ -582,7 +591,12 @@ pub(crate) fn run_due<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         }
     };
     // Where the requests really go, whatever the window shows by now.
-    let Some(server) = agent_sync::server_of(api.address()) else {
+    let server = if name == THIS_COMPUTER {
+        agent_sync::this_computer(api.address())
+    } else {
+        agent_sync::server_of(api.address())
+    };
+    let Some(server) = server else {
         return;
     };
     for source in due {

@@ -10,8 +10,8 @@
 #       --origin https://HOST --output EMPTY_DIRECTORY [--notes TEXT] [--published-feed latest.json]
 #
 # FILE.sig beside the archive is the updater signature Tauri made with the updater key (the stock
-# key: native and stock share it, only the feed differs). latest.json carries it as is; Desktop refuses
-# an archive whose signature does not verify against the key it was built with.
+# key: native and stock share it, only the feed differs). It must verify here against the public key
+# the signing builds commit (src-tauri/tauri.<os>-signing.conf.json); latest.json carries it as is.
 #
 # --published-feed is the feed served now: the new version must be higher, so a re-run of an older
 # run never moves every native Desktop's offer back. Without it, this is the host target's first feed.
@@ -23,13 +23,14 @@ require "base64"
 require "digest"
 require "fileutils"
 require "json"
+require "openssl"
 require "optparse"
 require "rubygems"
 require "time"
 
 PLATFORMS = {
-    "aarch64-apple-darwin" => { "key" => "darwin-aarch64", "suffix" => ".app.tar.gz" },
-    "x86_64-pc-windows-msvc" => { "key" => "windows-x86_64", "suffix" => "-setup.exe" },
+    "aarch64-apple-darwin" => { "key" => "darwin-aarch64", "suffix" => ".app.tar.gz", "signing_config" => "tauri.macos-signing.conf.json" },
+    "x86_64-pc-windows-msvc" => { "key" => "windows-x86_64", "suffix" => "-setup.exe", "signing_config" => "tauri.windows-signing.conf.json" },
 }.freeze
 VERSION = /\A(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?\z/
 ORIGIN = %r{\Ahttps://[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::[1-9][0-9]{0,4})?\z}
@@ -46,6 +47,8 @@ parser = OptionParser.new do |opts|
     opts.on("--output PATH") { |value| options[:output] = value }
     opts.on("--notes TEXT") { |value| options[:notes] = value }
     opts.on("--published-feed PATH") { |value| options[:published_feed] = value }
+    # Tests only: the workflow never passes it, so the committed key is the one checked.
+    opts.on("--public-key BASE64") { |value| options[:public_key] = value }
 end
 begin
     parser.parse!(ARGV)
@@ -93,6 +96,34 @@ rescue ArgumentError
 end
 trusted_comment = minisign_trusted_comment(signature)
 abort "#{name}.sig is not a Tauri updater signature (base64 of a minisign signature)" unless trusted_comment
+
+# The signature must verify, here, against the updater public key the signing builds commit
+# (plugins.updater.pubkey: base64 of minisign's public key text). Desktop would refuse anything else
+# at install, but by then the archive is served at a permanent address and the version is used up.
+def minisign_public_key(text)
+    lines = Base64.strict_decode64(text).split("\n")
+    raw = Base64.strict_decode64(lines.fetch(1).strip)
+    return nil unless raw.bytesize == 42 && raw.byteslice(0, 2) == "Ed"
+    [raw.byteslice(2, 8), OpenSSL::PKey.new_raw_public_key("ED25519", raw.byteslice(10, 32))]
+rescue ArgumentError, IndexError, KeyError, OpenSSL::PKey::PKeyError
+    nil
+end
+public_key_text = options[:public_key] || begin
+    config = File.expand_path("../src-tauri/#{platform.fetch('signing_config')}", __dir__)
+    JSON.parse(File.read(config)).dig("plugins", "updater", "pubkey")
+rescue SystemCallError, JSON::ParserError
+    nil
+end
+key_id, public_key = minisign_public_key(public_key_text.to_s)
+abort "No updater public key to check #{name}.sig against" unless public_key
+signature_lines = Base64.strict_decode64(signature).split("\n")
+signature_bytes = Base64.strict_decode64(signature_lines[1])
+global_bytes = Base64.strict_decode64(signature_lines[3])
+signed = signature_bytes.byteslice(0, 2) == "ED" ? OpenSSL::Digest.new("BLAKE2b512").digest(File.binread(archive)) : File.binread(archive)
+verified = signature_bytes.byteslice(2, 8) == key_id &&
+    public_key.verify(nil, signature_bytes.byteslice(10, 64), signed) &&
+    public_key.verify(nil, global_bytes, signature_bytes.byteslice(10, 64) + trusted_comment.b)
+abort "#{name}.sig does not verify against the updater public key for #{name}" unless verified
 # The trusted comment is tab-separated key:value fields (timestamp, file, version). The native Desktop
 # is built with requireSignedVersion: it refuses an update whose signature names no version, or
 # another one than the feed announces. latest.json itself is not signed, so the version under the

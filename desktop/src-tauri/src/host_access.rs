@@ -2600,7 +2600,34 @@ fn validate_grant_root_with_forbidden(
 }
 
 fn forbidden_paths(configured: &[PathBuf]) -> ForbiddenPaths {
-    forbidden_paths_with_home(configured, home_dir().as_deref())
+    let native_data = crate::native_dirs::current().map(|layout| layout.data.path());
+    with_native_data(
+        forbidden_paths_with_home(configured, home_dir().as_deref()),
+        native_data.as_deref(),
+    )
+}
+
+/// The native data folder (`native_dirs`), wherever this system keeps it, is never a folder a Bot
+/// can be given: it holds the installation, the parts store and the engine images a Computer runs.
+/// Protected before it exists too, as its nearest existing folder spells it.
+fn with_native_data(mut forbidden: ForbiddenPaths, data: Option<&Path>) -> ForbiddenPaths {
+    forbidden
+        .protected_subtrees
+        .extend(data.and_then(canonical_from_existing));
+    forbidden
+}
+
+/// `path` resolved from its nearest folder that exists, with the rest of it joined on as given.
+fn canonical_from_existing(path: &Path) -> Option<PathBuf> {
+    let mut rest = Vec::new();
+    let mut at = path;
+    loop {
+        if let Ok(found) = canonical(at) {
+            return Some(rest.iter().rev().fold(found, |path, name| path.join(name)));
+        }
+        rest.push(at.file_name()?.to_os_string());
+        at = at.parent()?;
+    }
 }
 
 fn forbidden_paths_with_home(configured: &[PathBuf], home: Option<&Path>) -> ForbiddenPaths {
@@ -2631,6 +2658,8 @@ fn forbidden_paths_with_home(configured: &[PathBuf], home: Option<&Path>) -> For
             "Library/Application Support/Firefox",
             "Library/Keychains",
             "AppData/Roaming/OpenBot",
+            // Native Self-Contained's data (`native_dirs`): installation, parts, engine images.
+            "AppData/Local/OpenBot",
             "AppData/Roaming/GitHub CLI",
             "AppData/Local/Google/Chrome",
             "AppData/Local/BraveSoftware",
@@ -3516,6 +3545,65 @@ mod tests {
             allowed_secrets.is_empty(),
             "credential folders allowed: {allowed_secrets:?}"
         );
+    }
+
+    #[test]
+    fn grant_root_rejects_native_data_on_windows_at_inside_and_above() {
+        let home = temp_root("host-access-native-windows");
+        let local = home.join("AppData/Local");
+        let data =
+            crate::native_dirs::layout(crate::native_dirs::System::Windows, &home, Some(&local))
+                .unwrap()
+                .data
+                .path();
+        let inside = data.join("engine-images");
+        let unrelated = local.join("Programs/project");
+        fs::create_dir_all(&inside).unwrap();
+        fs::create_dir_all(&unrelated).unwrap();
+        let forbidden = forbidden_paths_with_home(&[], Some(&home));
+        let allowed: Vec<_> = [&data, &inside, &data.parent().unwrap().to_path_buf()]
+            .into_iter()
+            .filter(|path| validate_grant_root_with_forbidden(path, &forbidden).is_ok())
+            .cloned()
+            .collect();
+        let unrelated_ok = validate_grant_root_with_forbidden(&unrelated, &forbidden).is_ok();
+        fs::remove_dir_all(home).unwrap();
+        assert!(
+            allowed.is_empty(),
+            "native data folders allowed: {allowed:?}"
+        );
+        assert!(unrelated_ok, "an unrelated folder was refused");
+    }
+
+    #[test]
+    fn grant_root_rejects_the_native_data_folder_wherever_it_is() {
+        let root = temp_root("host-access-native-data");
+        // macOS's own spelling, under a home the home list does not know, so only the native
+        // data folder protects it; and one not created yet, protected through its parent.
+        let data = crate::native_dirs::data_under_home(&root.join("someone"));
+        let inside = data.join("engine-images");
+        let unrelated = root.join("someone/projects/app");
+        fs::create_dir_all(&inside).unwrap();
+        fs::create_dir_all(&unrelated).unwrap();
+        let later = root.join("later/OpenBot/Self-Contained");
+        fs::create_dir_all(later.parent().unwrap()).unwrap();
+        let forbidden = with_native_data(forbidden_paths_with_home(&[], None), Some(&data));
+        let later_forbidden = with_native_data(forbidden_paths_with_home(&[], None), Some(&later));
+        let mut allowed: Vec<_> = [&data, &inside, &data.parent().unwrap().to_path_buf()]
+            .into_iter()
+            .filter(|path| validate_grant_root_with_forbidden(path, &forbidden).is_ok())
+            .cloned()
+            .collect();
+        if validate_grant_root_with_forbidden(later.parent().unwrap(), &later_forbidden).is_ok() {
+            allowed.push(later.parent().unwrap().to_path_buf());
+        }
+        let unrelated_ok = validate_grant_root_with_forbidden(&unrelated, &forbidden).is_ok();
+        fs::remove_dir_all(root).unwrap();
+        assert!(
+            allowed.is_empty(),
+            "native data folders allowed: {allowed:?}"
+        );
+        assert!(unrelated_ok, "an unrelated folder was refused");
     }
 
     #[test]

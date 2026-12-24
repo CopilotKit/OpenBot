@@ -5,10 +5,20 @@
  * pretend `gh` in publish-signed-mac.test.ts, publish-signed-windows.test.ts and
  * scripts/release-latest.test.ts; this checks the workflows call them with the decision.
  *
- * Plain file reads only, so it runs on the Windows signing runner as well as the Mac one.
+ * Plain file reads only, so it runs on the Windows signing runner as well as the Mac one (the one
+ * script it runs, install-minisign.sh, is left out on Windows).
  */
 import { expect, setDefaultTimeout, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 // It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
@@ -581,5 +591,66 @@ test("the windows-signing label signs any desktop pull request's build, source-o
       path,
       watched: true,
     });
+  }
+});
+
+/**
+ * Every job that hands minisign the updater key installs it with scripts/install-minisign.sh, the upstream
+ * release pinned by SHA-256, and that script refuses any other bytes (run here with a curl that
+ * serves them).
+ */
+test("a job that holds the updater key installs minisign only pinned and hash-checked", () => {
+  let holders = 0;
+  for (const file of readdirSync(join(root, ".github/workflows"))) {
+    if (!/\.ya?ml$/.test(file)) continue;
+    for (const [name, job] of Object.entries(
+      workflow(`.github/workflows/${file}`).jobs ?? {},
+    )) {
+      if (!JSON.stringify(job).includes("secrets.TAURI_SIGNING_PRIVATE_KEY }}"))
+        continue;
+      const runs = (job.steps ?? []).map((step) => step.run ?? "");
+      if (!runs.some((run) => run.includes("minisign"))) continue;
+      holders += 1;
+      for (const run of runs)
+        expect(run, `${file} ${name}`).not.toMatch(
+          /(brew|apt-get|apt) install[^\n]*minisign/,
+        );
+      expect(
+        runs.some((run) => run.includes("bash scripts/install-minisign.sh")),
+        `${file} ${name}`,
+      ).toBe(true);
+    }
+  }
+  // Desktop macOS signing's sign and Desktop Windows signing's sign-update.
+  expect(holders).toBeGreaterThanOrEqual(2);
+
+  // The script runs on the Linux and macOS signing runners; this file runs on Windows too.
+  if (process.platform === "win32") return;
+  const temp = mkdtempSync(join(tmpdir(), "install-minisign-"));
+  try {
+    const bin = join(temp, "bin");
+    mkdirSync(bin);
+    // curl: writes other bytes to its --output.
+    writeFileSync(
+      join(bin, "curl"),
+      '#!/bin/bash\nwhile [ $# -gt 0 ]; do [ "$1" = --output ] && printf "not minisign" > "$2"; shift; done\n',
+      { mode: 0o755 },
+    );
+    const proc = Bun.spawnSync(
+      ["bash", join(root, "scripts/install-minisign.sh"), join(temp, "out")],
+      {
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          GITHUB_PATH: join(temp, "path"),
+        },
+      },
+    );
+    expect(proc.exitCode).toBe(1);
+    expect(proc.stderr.toString()).toContain("not the pinned");
+    expect(existsSync(join(temp, "out/minisign"))).toBe(false);
+    expect(existsSync(join(temp, "path"))).toBe(false);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
   }
 });

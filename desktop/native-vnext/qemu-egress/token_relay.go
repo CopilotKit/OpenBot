@@ -21,9 +21,11 @@ import (
 //   the guest never holds it; Desktop's listener checks it and forwards nothing without it.
 // - Every listener on the loopback port must be the launching Desktop's own process: a port taken by
 //   anyone else is refused, and the token never leaves.
-// - The relays have their own pool, apart from the person's services, and each connection is its own
-//   flow, so a slow one holds only its own slot. The carrier's session limit (transport.go) keeps
-//   the same room for them, apart from the guest's other connections.
+// - Each relay has its own pool, apart from the other relay's, the person's services and the guest's
+//   shared TCP pool (transport.go), so a Bot's shell holding idle connections to the Recorder or the
+//   internet never takes the engine relay's slots. The carrier's session limit (transport.go) gives
+//   a relay connection no shared slot: it counts only against its own relay's pool. Each connection
+//   is its own flow, so a slow one holds only its own slot.
 //
 // Desktop names them on `expect` (`relays`); the carrier says RELAYS before LINKED once it took
 // them, so a Desktop that asked for them and never reads the line fails its Start.
@@ -37,18 +39,19 @@ type tokenRelayRoute struct {
 type tokenRelays struct {
 	owner  int
 	routes map[uint16]tokenRelayRoute
+	// Each guest port's own pool of open connections.
+	pools map[uint16]chan struct{}
 }
 
 var tokenRelaysOn atomic.Pointer[tokenRelays]
 
 const (
-	maxTokenRelays       = 4
-	tokenLength          = 64
+	maxTokenRelays = 4
+	tokenLength    = 64
+	// Open connections per relay, each relay apart.
 	maxRelayConnections  = 32
 	relayAcknowledgement = "RELAYS"
 )
-
-var relayConnections = make(chan struct{}, maxRelayConnections)
 
 // newTokenRelays checks what Desktop named: its own PID, one to four routes, each a distinct guest
 // port that is not refused outright, a loopback port, and a 64-digit lowercase hex token.
@@ -57,6 +60,7 @@ func newTokenRelays(owner int, routes []tokenRelayRoute) (*tokenRelays, error) {
 		return nil, fmt.Errorf("invalid guest relays")
 	}
 	named := map[uint16]tokenRelayRoute{}
+	pools := map[uint16]chan struct{}{}
 	for _, route := range routes {
 		if route.Port == 0 || route.Target == 0 || refusedHostPorts[route.Port] || !validToken(route.Token) {
 			return nil, fmt.Errorf("invalid guest relays")
@@ -65,8 +69,9 @@ func newTokenRelays(owner int, routes []tokenRelayRoute) (*tokenRelays, error) {
 			return nil, fmt.Errorf("invalid guest relays")
 		}
 		named[route.Port] = route
+		pools[route.Port] = make(chan struct{}, maxRelayConnections)
 	}
-	return &tokenRelays{owner: owner, routes: named}, nil
+	return &tokenRelays{owner: owner, routes: named, pools: pools}, nil
 }
 
 func validToken(token string) bool {
@@ -91,30 +96,32 @@ func tokenRelayRouteFor(port uint16) (*tokenRelays, tokenRelayRoute, bool) {
 	return relays, route, ok
 }
 
-// relayConnection gives its pool slot back when it closes, once.
+// relayConnection gives its slot back to its relay's pool when it closes, once.
 type relayConnection struct {
 	*net.TCPConn
+	pool    chan struct{}
 	release sync.Once
 }
 
 func (connection *relayConnection) Close() error {
 	err := connection.TCPConn.Close()
-	connection.release.Do(func() { <-relayConnections })
+	connection.release.Do(func() { <-connection.pool })
 	return err
 }
 
 func dialTokenRelay(ctx context.Context, relays *tokenRelays, route tokenRelayRoute) (net.Conn, error) {
+	pool := relays.pools[route.Port]
 	select {
-	case relayConnections <- struct{}{}:
+	case pool <- struct{}{}:
 	default:
 		return nil, fmt.Errorf("destination is unavailable to the guest: too many relay connections")
 	}
 	upstream, err := dialTokenRelayHolding(ctx, relays, route)
 	if err != nil {
-		<-relayConnections
+		<-pool
 		return nil, err
 	}
-	return &relayConnection{TCPConn: upstream}, nil
+	return &relayConnection{TCPConn: upstream, pool: pool}, nil
 }
 
 func dialTokenRelayHolding(ctx context.Context, relays *tokenRelays, route tokenRelayRoute) (*net.TCPConn, error) {

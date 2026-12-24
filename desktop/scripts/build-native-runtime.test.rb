@@ -126,13 +126,25 @@ end
 
 # A minimal PE32+ image (the layout Windows and signtool read): a DOS header pointing at the PE
 # signature, a COFF header, an optional header with 16 data directories, then `body`.
-def pe_image(body)
+def pe_image(body, directories: 16)
+    size = 112 + 8 * directories
     dos = "MZ".b + ("\0" * 58).b + [0x40].pack("V")
-    coff = [0x8664, 0, 0, 0, 0, 240, 0x22].pack("vvVVVvv")
-    optional = ("\0" * 240).b
+    coff = [0x8664, 0, 0, 0, 0, size, 0x22].pack("vvVVVvv")
+    optional = ("\0" * size).b
     optional[0, 2] = [0x20b].pack("v")
-    optional[108, 4] = [16].pack("V")
+    optional[108, 4] = [directories].pack("V")
     dos + "PE\0\0".b + coff + optional + body.b
+end
+
+# Stage 1's record of the PE files it handed out, as native-part-publish.yml's runtime-windows-stage
+# writes it: unsigned/PATH and signed/PATH to the upper-case SHA-256.
+def pe_record(path, unsigned, signed)
+    record = { "unsigned" => unsigned, "signed" => signed }.flat_map do |kind, dir|
+        files_under(dir).map { |name| ["#{kind}/#{name}", digest(File.join(dir, name)).upcase] }
+    end.sort.to_h
+    yield record if block_given?
+    File.write(path, JSON.generate(record))
+    path
 end
 
 # What Authenticode signing does to a PE, as signtool and AzureSignTool write it: pad the file to 8
@@ -189,10 +201,13 @@ def unpack(archive, destination)
     File.unlink(tar)
 end
 
-# The signing cases run codesign. NATIVE_RUNTIME_TEST_NO_CODESIGN=1 skips them on a Mac that must
-# not sign; every other case still runs.
+# OPENBOT_TEST_NO_CODESIGN=1 (or NATIVE_RUNTIME_TEST_NO_CODESIGN=1) leaves the Apple Silicon signing
+# cases out on a Mac where codesign must not run (one whose keychain is in use); every other case
+# still runs, and the Windows cases run anywhere.
 def mac?
-    RbConfig::CONFIG["host_os"].include?("darwin") && ENV["NATIVE_RUNTIME_TEST_NO_CODESIGN"] != "1"
+    RbConfig::CONFIG["host_os"].include?("darwin") &&
+        ENV["OPENBOT_TEST_NO_CODESIGN"] != "1" &&
+        ENV["NATIVE_RUNTIME_TEST_NO_CODESIGN"] != "1"
 end
 
 # A real Mach-O program that runs and exits 0, built to load on macOS `minimum`. The system's own
@@ -618,10 +633,11 @@ Dir.mktmpdir("openbot-native-runtime-test-") do |root|
     want.each do |name|
         fixture_file(signed_dir, name, authenticode_sign(File.binread(File.join(exported, name))), 0o644)
     end
+    handed_out = pe_record(File.join(root, "authenticode-pe-sha256.json"), exported, exported_signed)
     stage2 = File.join(root, "authenticode-stage2")
     tools2, = win_tools.call(stage2)
     _, stderr, status = build(win_source, win_pin, "x86_64-pc-windows-msvc", "authenticode", stage2, tools: tools2,
-        extra: ["--presigned", signed_dir])
+        extra: ["--presigned", signed_dir, "--expect-pe", handed_out])
     assert(status.success?, "Stage 2 of an Authenticode runtime failed: #{stderr}")
     receipt = recheck(stage2)
     assert(receipt.fetch("signing") == "authenticode" && receipt.fetch("signed_pe") == want.size &&
@@ -640,13 +656,14 @@ Dir.mktmpdir("openbot-native-runtime-test-") do |root|
     end
     puts "PASS stage 2 writes the manifest and archive over the Authenticode-signed files"
 
-    presigned_refused = lambda do |name, expected, sign: "authenticode", target: "x86_64-pc-windows-msvc", &tweak|
+    presigned_refused = lambda do |name, expected, sign: "authenticode", target: "x86_64-pc-windows-msvc", record: handed_out, &tweak|
         dir = File.join(root, "presigned-#{name.tr(' ', '-')}")
         FileUtils.cp_r(signed_dir, dir)
         tweak&.call(dir)
         out = File.join(root, "presigned-#{name.tr(' ', '-')}-out")
         tools, = win_tools.call(out)
-        _, stderr, status = build(win_source, win_pin, target, sign, out, tools: tools, extra: ["--presigned", dir])
+        expect = record ? ["--expect-pe", record] : []
+        _, stderr, status = build(win_source, win_pin, target, sign, out, tools: tools, extra: ["--presigned", dir, *expect])
         assert(!status.success? && stderr.include?(expected),
             "#{name}: expected #{expected.inspect}, got #{status.success? ? 'success' : stderr.strip.inspect}")
         assert(!File.exist?(out) || Dir.empty?(out), "#{name}: a refused build left a partial result")
@@ -667,14 +684,43 @@ Dir.mktmpdir("openbot-native-runtime-test-") do |root|
     presigned_refused.call("no PE at all", "is not a PE file") do |dir|
         File.binwrite(File.join(dir, pe_programs.first), "not a program\n")
     end
-    presigned_refused.call("no Authenticode signing", "--presigned is only for --sign authenticode", sign: "none")
+    presigned_refused.call("no Authenticode signing", "--presigned is only for --sign authenticode", sign: "none", record: nil)
+    # Stage 3 checks its own PE files against stage 1's record, the ones the input carries signed
+    # included: a vendor-signed file that is not the one the signing job checked stops it.
+    presigned_refused.call("no record of stage 1's files", "--sign authenticode needs --expect-pe", record: nil)
+    presigned_refused.call("a vendor-signed file other than stage 1's", "are not the ones stage 1 handed out",
+        record: pe_record(File.join(root, "record-other-vendor.json"), exported, exported_signed) { |record|
+            record["signed/#{vendor_signed}"] = "0" * 64
+        })
+    presigned_refused.call("a vendor-signed file stage 1 never handed out", "are not the ones stage 1 handed out",
+        record: pe_record(File.join(root, "record-no-vendor.json"), exported, exported_signed) { |record|
+            record.delete("signed/#{vendor_signed}")
+        })
+    presigned_refused.call("an unsigned file other than stage 1's", "are not the ones stage 1 handed out",
+        record: pe_record(File.join(root, "record-other-unsigned.json"), exported, exported_signed) { |record|
+            record["unsigned/#{pe_programs.first}"] = "0" * 64
+        })
+
+    # A PE whose layout the build cannot read (here 4 data directories: no Certificate Table entry)
+    # can be neither signed nor checked, so it stops stage 1 instead of shipping unlisted.
+    odd_source = File.join(root, "odd-pe-input")
+    odd_bytes = pe_bytes.merge("openbot/bin/esbuild.exe" => pe_image("few directories\n", directories: 4))
+    _, odd_pin = bundled_tree(odd_source, "x86_64-pc-windows-msvc", WINDOWS_EXECUTABLES, WINDOWS_DATA, programs: odd_bytes)
+    odd_out = File.join(root, "odd-pe-stage1")
+    _, stderr, status = build(odd_source, odd_pin, "x86_64-pc-windows-msvc", "none", odd_out,
+        tools: win_tools.call(odd_out).first,
+        extra: ["--export-pe", File.join(root, "odd-pe-unsigned"), "--export-signed-pe", File.join(root, "odd-pe-signed")])
+    assert(!status.success? && stderr.include?("openbot/bin/esbuild.exe is a PE file with a layout this build cannot read"),
+        "A PE with an unreadable layout was not refused: #{status.success? ? 'success' : stderr.strip.inspect}")
+    assert(!File.exist?(odd_out) || Dir.empty?(odd_out), "A refused build left a partial result")
+    puts "PASS a PE file whose layout the build cannot read stops stage 1"
     _, stderr, status = build(win_source, win_pin, "x86_64-pc-windows-msvc", "authenticode", File.join(root, "no-presigned"),
         tools: win_tools.call(File.join(root, "no-presigned")).first)
     assert(!status.success? && stderr.include?("--sign authenticode needs --presigned"),
         "Authenticode signing without the signed files was accepted: #{stderr}")
     puts "PASS --sign authenticode without --presigned is refused"
     _, stderr, status = build(win_source, win_pin, "x86_64-pc-windows-msvc", "authenticode", File.join(root, "export-signed"),
-        tools: win_tools.call(File.join(root, "export-signed")).first, extra: ["--presigned", signed_dir, "--export-pe", File.join(root, "x")])
+        tools: win_tools.call(File.join(root, "export-signed")).first, extra: ["--presigned", signed_dir, "--expect-pe", handed_out, "--export-pe", File.join(root, "x")])
     assert(!status.success? && stderr.include?("--export-pe is only for --sign none"),
         "--export-pe on a signed build was accepted: #{stderr}")
     puts "PASS --export-pe on a signed build is refused"

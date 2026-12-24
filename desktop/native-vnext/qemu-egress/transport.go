@@ -65,28 +65,30 @@ func serve(ctx context.Context, link net.Conn, admission <-chan struct{}, up ups
 		return err
 	}
 	open := sessions{ctx: ctx}
-	// Desktop's own relays (token_relay.go) have room of their own at this limit, so the guest's
-	// other connections can't fill it and cut the engine off from its relays.
+	// The guest's other connections share `general`. A connection to one of Desktop's relays
+	// (token_relay.go) takes no slot here and counts only against its own relay's pool, so neither
+	// the guest's other connections nor the other relay can cut the engine off from its relay.
 	general := make(chan struct{}, maxSessions)
-	relays := make(chan struct{}, maxRelayConnections)
-	forwarder := tcp.NewForwarder(network, 0, maxSessions+maxRelayConnections, func(request *tcp.ForwarderRequest) {
-		limits := general
-		if relaySession(request.ID()) {
-			limits = relays
-		}
-		select {
-		case limits <- struct{}{}:
-			defer func() { <-limits }()
-		default:
-			request.Complete(true)
-			return
+	// Handshakes in flight: the shared slots, and every relay connection beside them, so dials that
+	// hang in the shared slots can't hold up a relay's handshake. `general` still caps the shared ones.
+	inFlight := maxSessions + maxTokenRelays*maxRelayConnections
+	forwarder := tcp.NewForwarder(network, 0, inFlight, func(request *tcp.ForwarderRequest) {
+		relay := relaySession(request.ID())
+		if !relay {
+			select {
+			case general <- struct{}{}:
+				defer func() { <-general }()
+			default:
+				request.Complete(true)
+				return
+			}
 		}
 		if !open.start() {
 			request.Complete(true)
 			return
 		}
 		defer open.wg.Done()
-		forwardTCP(ctx, request, dial, resolve)
+		forwardTCP(ctx, request, dial, resolve, relay)
 	})
 	network.SetTransportProtocolHandler(tcp.ProtocolNumber, forwarder.HandlePacket)
 	datagrams := make(chan struct{}, maxSessions)
@@ -120,7 +122,8 @@ func serve(ctx context.Context, link net.Conn, admission <-chan struct{}, up ups
 	return errors.Join(linkError(readErr), linkError(writeErr))
 }
 
-// relaySession: a guest connection to the alias at a port Desktop named a relay for.
+// relaySession: a guest connection to the alias at a port Desktop named a relay for. It counts
+// against that relay's own pool (token_relay.go), not the guest's shared slots.
 func relaySession(tuple stack.TransportEndpointID) bool {
 	destination, ok := netip.AddrFromSlice(tuple.LocalAddress.AsSlice())
 	if !ok || destination != hostAliasV4 {
@@ -129,6 +132,10 @@ func relaySession(tuple stack.TransportEndpointID) bool {
 	_, _, named := tokenRelayRouteFor(tuple.LocalPort)
 	return named
 }
+
+// How long the guest may keep sending on a relay connection once Desktop has ended its side. Past it
+// the carrier closes both, so a guest that never ends its own side can't hold the relay's slot.
+const afterUpstreamEnds = 2 * time.Second
 
 func linkError(err error) error {
 	if errors.Is(err, net.ErrClosed) || errors.Is(err, io.EOF) {
@@ -171,7 +178,9 @@ func configureNetwork(network *stack.Stack, endpoint *channel.Endpoint) error {
 	return nil
 }
 
-func forwardTCP(ctx context.Context, request *tcp.ForwarderRequest, dial dialDestination, resolve dnsResolver) {
+// `relay`: a connection to one of Desktop's relays, closed soon after Desktop ends its side. Every
+// other connection keeps carrying the guest's data after the upstream half-closes.
+func forwardTCP(ctx context.Context, request *tcp.ForwarderRequest, dial dialDestination, resolve dnsResolver, relay bool) {
 	tuple := request.ID()
 	destination, destOK := netip.AddrFromSlice(tuple.LocalAddress.AsSlice())
 	source, sourceOK := netip.AddrFromSlice(tuple.RemoteAddress.AsSlice())
@@ -224,7 +233,16 @@ func forwardTCP(ctx context.Context, request *tcp.ForwarderRequest, dial dialDes
 	} else {
 		_ = guest.CloseWrite()
 	}
-	<-finished
+	if !relay {
+		<-finished
+		return
+	}
+	select {
+	case <-finished:
+	case <-time.After(afterUpstreamEnds):
+		cancel()
+		<-finished
+	}
 }
 
 func acceptTCP(ctx context.Context, request *tcp.ForwarderRequest) *gonet.TCPConn {

@@ -547,7 +547,8 @@ jobs:
         working-directory: desktop
       - if: steps.updater.outputs.signed == 'true'
         name: Install minisign
-        run: sudo apt-get install -y --no-install-recommends minisign
+        # The updater key goes to it: the pinned, hash-checked upstream release, not apt's.
+        run: bash scripts/install-minisign.sh
       - if: steps.updater.outputs.signed == 'true'
         name: Sign and verify against the app's public key
         env:

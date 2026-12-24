@@ -34,4 +34,20 @@ The `--split-data` overlay also installs the host folder share agent: `host-shar
 
 The person's network policy applies to programs that use the Computer's proxy settings (`HTTP_PROXY` and the like): they go through the stock filter. A program that doesn't use them, such as `sudo openbot-apt` or a `curl --noproxy`, connects directly through the private uplink, by TCP, UDP or ping, also under `deny_all` or `allowlist_only`. The guest policy above keeps a Bot's shell off the carrier's own network and Desktop's relay ports, and the carrier's address floor, outside the guest, applies to all guest traffic. The guest image itself is built from scratch by `../guest-image/` (see its README).
 
+The `--split-data` overlay also installs the Bot engine's guest files: `engine-prepare.py`, the units `openbot-engine.service`, `openbot-engine-rules.service`, `openbot-engine-prepare.service` and `openbot-engine-settle.service`, the sysusers entry for the `openbot-engine` user and its tmpfiles entry. The manifest lists the engine's two installable units in `enableUnits` and its tmpfiles file in `tmpfiles`. `ruby build-test.rb` fails if any of them is missing.
+
+## Seal
+
+`ruby seal.rb BASE.qcow2 OVERLAY NEW_OUTPUT.qcow2` seals an arm64 guest on this Mac, with no cloud machine: one HVF boot of Homebrew's QEMU (KVM on a Linux arm64 host) on a copy of an existing sealed guest. cloud-init writes every overlay file, checked against the manifest, and checks the stock Computer pin. It runs `systemd-sysusers` and `systemd-tmpfiles --create` for each manifest `tmpfiles` file, and enables the manifest's `enableUnits`. Then it cleans cloud-init and powers off. The script commits the boot's changes into a copy of the base, compresses it as the published guests are, and writes `NEW_OUTPUT.qcow2.json` with its SHA-256. The base never changes.
+
+A dev build never reads a loose image. It boots a guest from its parts store, `parts/guest` under `$HOME/Library/Application Support/OpenBot/Self-Contained/`, which it fills only from a signed guest descriptor that the compiled-in parts policy trusts. To boot a locally sealed guest, do what `desktop/scripts/native-live-proof.rb` does:
+
+1. Make a throwaway Ed25519 parts key and a parts policy that names a local HTTPS origin (127.0.0.1) and its `proof_root_ca`.
+2. Sign the runtime and the sealed guest into a feed root: `publish-native-part.rb --part guest --image NEW_OUTPUT.qcow2 --data-layout split-data-v1 ...`.
+3. Serve that root on `https://127.0.0.1:PORT`.
+4. Build Desktop with `OPENBOT_NATIVE_PARTS_POLICY=<policy>`, `OPENBOT_NATIVE_PARTS_POLICY_SHA256=<its sha256>` and `OPENBOT_NATIVE_PROOF_BUILD=1`.
+5. Run Desktop with `HOME` set to a scratch folder, so Prepare and Start fill a parts store of their own.
+
+The runtime part never carries `computer-vm/base.qcow2`, because `build-native-runtime.rb` takes it out. So the parts store is the only way a guest reaches a dev build.
+
 One-time adoption attaches an already verified, stopped old overlay as a second virtio disk with serial `openbot-import-v1` and QEMU read-only mode. Use a freshly allocated data disk as its destination. The importer expects ext4 on partition 1 of the approved old disk. It mounts that partition read-only without journal replay, execution, devices, or set-user-ID support. It copies only the managed stock workspace and profile roots, supports directories and single-linked regular files, preserves ownership and permissions, and compares the resulting trees before recording the new layout. A failed import leaves the old disk available for recovery. The host retains responsibility for approving the exact old package and backing chain, discarding failed staged copies, and committing the new selection after readiness.

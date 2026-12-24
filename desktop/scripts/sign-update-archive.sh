@@ -48,7 +48,7 @@ if ! minisign -V -q -p "$work/updater.pub" -m "$archive" -x "$work/archive.minis
 fi
 trusted="$(sed -n 's/^trusted comment: //p' "$work/archive.minisig")"
 fields="$(printf '%s\n' "$trusted" | tr '\t' '\n')"
-if [ "$(printf '%s\n' "$fields" | grep -c '^version:')" != 1 ] || ! printf '%s\n' "$fields" | grep -qxF "version:$version"; then
+if [ "$(printf '%s\n' "$fields" | grep -c '^version:')" != 1 ] || ! printf '%s\n' "$fields" | grep -xF "version:$version" >/dev/null; then
   echo "::error::The updater signature of $(basename "$archive") does not carry version $version."
   exit 1
 fi

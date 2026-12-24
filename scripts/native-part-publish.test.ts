@@ -48,12 +48,15 @@ type Step = {
   name?: string;
   run?: string;
   env?: Record<string, string>;
+  if?: string;
+  with?: Record<string, unknown>;
   "continue-on-error"?: unknown;
 };
 type Job = {
   if?: string;
   needs?: string | string[];
   environment?: string;
+  permissions?: Record<string, string>;
   steps?: Step[];
 };
 type Workflow = {
@@ -91,6 +94,7 @@ describe("the parts signing key never runs a branch's code", () => {
   test("every job that holds a key runs on refs/heads/main only", () => {
     for (const name of [
       "check",
+      "first-listing",
       "sign",
       "publish",
       "desktop-feed",
@@ -110,6 +114,7 @@ describe("the parts signing key never runs a branch's code", () => {
     ]);
     expect(jobs["runtime-windows"]?.needs).toEqual([
       "check",
+      "runtime-windows-stage",
       "runtime-windows-sign",
     ]);
     const signing = jobs["runtime-windows-sign"];
@@ -122,6 +127,40 @@ describe("the parts signing key never runs a branch's code", () => {
       expect(JSON.stringify(jobs[name]), name).not.toContain("secrets.");
     }
   });
+});
+
+// The Desktop feed is always `latest`, so every feed run shares one concurrency group, whatever
+// channel text it carries. Evaluated as GitHub does.
+test("two Desktop feed runs share one concurrency group, whatever channel text they carry", () => {
+  const group = String(
+    (
+      Bun.YAML.parse(
+        readFileSync(
+          join(root, ".github/workflows/native-part-publish.yml"),
+          "utf8",
+        ),
+      ) as { concurrency?: { group?: string } }
+    ).concurrency?.group ?? "",
+  );
+  const evaluate = (inputs: Record<string, string>) =>
+    group.replace(/\$\{\{([\s\S]*?)\}\}/g, (_, body: string) =>
+      new Evaluator(
+        new Parser(new Lexer(body.trim()).lex().tokens, ["inputs"], []).parse(),
+        JSON.parse(JSON.stringify({ inputs }), data.reviver) as data.Dictionary,
+        new Map(),
+      )
+        .evaluate()
+        .coerceString(),
+    );
+  const feed = (channel: string) =>
+    evaluate({ part: "desktop", host_target: "aarch64-apple-darwin", channel });
+  expect(feed("a")).toBe(feed("b"));
+  expect(feed("a")).toBe(
+    "native-part-publish-desktop-aarch64-apple-darwin-latest",
+  );
+  const part = (channel: string) =>
+    evaluate({ part: "runtime", host_target: "aarch64-apple-darwin", channel });
+  expect(part("stable")).not.toBe(part("beta"));
 });
 
 // Republish signs, with the parts key, an object somebody else's key signed before. It takes only
@@ -142,7 +181,12 @@ describe("republish signs again only our own objects, under a committed retired 
     for (const at of temps) rmSync(at, { recursive: true, force: true });
   });
 
-  const republish = (from: string, key: string, asset = objectUrl) => {
+  const republish = (
+    from: string,
+    key: string,
+    asset = objectUrl,
+    channel = "stable",
+  ) => {
     const at = mkdtempSync(join(tmpdir(), "republish-"));
     temps.push(at);
     mkdirSync(join(at, "desktop/scripts"), { recursive: true });
@@ -154,10 +198,10 @@ describe("republish signs again only our own objects, under a committed retired 
       );
     writeFileSync(
       join(at, "desktop/src-tauri/native-parts-republish-keys.json"),
-      JSON.stringify({ keys: [retired] }),
+      JSON.stringify({ keys: [retired], objects: ["a".repeat(64)] }),
     );
     const payload = Buffer.from(
-      JSON.stringify({ asset: { uri: asset } }),
+      JSON.stringify({ asset: { uri: asset }, channel: "stable" }),
     ).toString("base64");
     writeFileSync(join(at, "descriptor.json"), JSON.stringify({ payload }));
     const bin = join(at, "bin");
@@ -181,6 +225,7 @@ describe("republish signs again only our own objects, under a committed retired 
           HOST_TARGET: target,
           REPUBLISH_FROM: from,
           REPUBLISH_PUBLIC_KEY: key,
+          CHANNEL: channel,
           RUNNER_TEMP: at,
         },
       },
@@ -196,6 +241,24 @@ describe("republish signs again only our own objects, under a committed retired 
     expect(result.err).toBe("");
     expect(result.ok).toBe(true);
     expect(result.fetched).toEqual([descriptorUrl, objectUrl]);
+  });
+
+  // To another channel, the source channel's live descriptor is read too, for its floor
+  // (publish-native-part.rb --source-channel-descriptor, which the sign step passes).
+  test("to another channel, the source channel's live descriptor is read for its floor", () => {
+    const result = republish(descriptorUrl, retired, objectUrl, "beta");
+    expect(result.err).toBe("");
+    expect(result.ok).toBe(true);
+    expect(result.fetched).toEqual([
+      descriptorUrl,
+      objectUrl,
+      `${origin}/native/runtime/${target}/stable/descriptor.json`,
+    ]);
+    expect(
+      jobs.sign?.steps?.find((entry) => entry.name === "Sign")?.run,
+    ).toContain(
+      '--source-channel-descriptor "$RUNNER_TEMP/republish-source-channel.json"',
+    );
   });
 
   test("another host, or another part's path, is refused before anything is fetched", () => {
@@ -237,20 +300,588 @@ describe("republish signs again only our own objects, under a committed retired 
     );
   });
 
-  test("the repository commits no retired key yet, so republish refuses every key today", () => {
+  // Only an object committed by its SHA-256 is signed again, never any other the origin served.
+  test("an object nobody committed is refused before it is fetched, under a committed key", () => {
+    const result = republish(
+      descriptorUrl,
+      retired,
+      `${origin}/native/runtime/${target}/objects/${"b".repeat(64)}.tar.zst`,
+    );
+    expect(result.ok).toBe(false);
+    expect(result.fetched).toEqual([descriptorUrl]);
+    expect(result.err).toContain(
+      `object ${"b".repeat(64)} is not an object committed`,
+    );
+  });
+
+  test("the repository commits no retired key or object yet, so republish refuses every key today", () => {
     const committed = JSON.parse(
       readFileSync(
         join(root, "desktop/src-tauri/native-parts-republish-keys.json"),
         "utf8",
       ),
-    ) as { keys: unknown };
+    ) as { keys: unknown; objects: unknown };
     expect(committed.keys).toEqual([]);
+    expect(committed.objects).toEqual([]);
   });
 });
+
+// first_on_channel is the only way to publish with nothing to keep to, so it must never reset a
+// part's floor or the feed's version. A public 200 is always "published"; a 403 or 404 from the
+// public address never says "absent". Only the committed first-publish record and the bucket,
+// listed through the S3 API, decide it: in the sign path before signing, and again before any
+// upload.
+describe("first_on_channel never resets what Desktop keeps to", () => {
+  const target = "aarch64-apple-darwin";
+  const channelPrefix = `native/runtime/${target}/stable/`;
+  const temps: string[] = [];
+  afterAll(() => {
+    for (const at of temps) rmSync(at, { recursive: true, force: true });
+  });
+  // A tree with the check script and a first-publish record, and stubs on PATH: curl prints
+  // `status` (and logs that it ran); aws prints `listed` (JSON, as --output json prints the keys)
+  // for list-objects-v2, and fails anything else with STUB-REACHED, which marks that the
+  // first-publish checks let an upload start.
+  const tree = (
+    recorded: object[],
+    status: string,
+    listed: string[] | null,
+  ) => {
+    const at = mkdtempSync(join(tmpdir(), "first-publish-"));
+    temps.push(at);
+    mkdirSync(join(at, "desktop/scripts"), { recursive: true });
+    mkdirSync(join(at, "desktop/src-tauri"), { recursive: true });
+    mkdirSync(join(at, "layout"));
+    for (const file of ["check-first-publish.rb", "native_parts_format.rb"])
+      copyFileSync(
+        join(root, "desktop/scripts", file),
+        join(at, "desktop/scripts", file),
+      );
+    writeFileSync(
+      join(at, "desktop/src-tauri/native-parts-first-published.json"),
+      JSON.stringify({ published: recorded }),
+    );
+    writeFileSync(
+      join(at, "layout/receipt.json"),
+      JSON.stringify({
+        asset: {
+          path: `native/runtime/${target}/objects/${"a".repeat(64)}.tar.zst`,
+          sha256: "a".repeat(64),
+          format: "tar.zst",
+        },
+        descriptor: {
+          immutable_path: `${channelPrefix}descriptors/3.json`,
+          path: `${channelPrefix}descriptor.json`,
+        },
+        archive: {
+          path: `native/desktop/${target}/1.2.3/OpenBot.app.tar.gz`,
+          sha256: "b".repeat(64),
+        },
+        feed: { path: `native/desktop/${target}/latest/latest.json` },
+      }),
+    );
+    writeFileSync(join(at, "listing.json"), JSON.stringify(listed));
+    const bin = join(at, "bin");
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "curl"),
+      `#!/bin/bash\necho ran >> "${join(at, "curl-ran")}"\nprintf '%s' '${status}'\n`,
+      { mode: 0o755 },
+    );
+    writeFileSync(
+      join(bin, "aws"),
+      `#!/bin/bash\nif [ "$2" = list-objects-v2 ]; then echo "$*" >> "${join(at, "listed")}"; cat "${join(at, "listing.json")}"; exit 0; fi\necho STUB-REACHED >&2\nexit 7\n`,
+      { mode: 0o755 },
+    );
+    return at;
+  };
+  const run = (
+    job: string,
+    name: string,
+    at: string,
+    cwd: string,
+    first = "true",
+  ) => {
+    const step = jobs[job]?.steps?.find((entry) => entry.name === name);
+    const proc = Bun.spawnSync(
+      ["bash", "-eo", "pipefail", "-c", step?.run ?? "exit 9"],
+      {
+        cwd,
+        env: {
+          ...process.env,
+          PATH: `${join(at, "bin")}:${process.env.PATH}`,
+          DOWNLOADS_ORIGIN: "https://downloads.copilotkit.ai",
+          DOWNLOADS_BUCKET: "bucket",
+          PART: "runtime",
+          HOST_TARGET: target,
+          CHANNEL: "stable",
+          SEQUENCE: "3",
+          DESKTOP_VERSION: "1.2.3",
+          FIRST_ON_CHANNEL: first,
+          RUNNER_TEMP: at,
+          GITHUB_WORKSPACE: at,
+        },
+      },
+    );
+    return {
+      ok: proc.exitCode === 0,
+      out: proc.stdout.toString() + proc.stderr.toString(),
+      curled: existsSync(join(at, "curl-ran")),
+      listed: existsSync(join(at, "listed"))
+        ? readFileSync(join(at, "listed"), "utf8")
+        : "",
+    };
+  };
+  const sign = (at: string) =>
+    run("sign", "Read the channel's published descriptor", at, at);
+  const listing = (at: string) =>
+    run("first-listing", "List the channel in the bucket", at, at);
+  const publish = (at: string) =>
+    run(
+      "publish",
+      "Publish the object, then the descriptors",
+      at,
+      join(at, "layout"),
+    );
+  const feed = (at: string) =>
+    run("desktop-feed", "Read the published feed", at, at);
+  const publishFeed = (at: string) =>
+    run(
+      "publish-desktop",
+      "Publish the archive, then the feed",
+      at,
+      join(at, "layout"),
+    );
+  const runtimeEntry = {
+    part: "runtime",
+    host_target: target,
+    channel: "stable",
+  };
+  const feedEntry = { part: "desktop", host_target: target, channel: "latest" };
+
+  test("1. a channel in the committed first-publish record is refused, before anything is read or signed", () => {
+    for (const result of [
+      sign(tree([runtimeEntry], "404", null)),
+      publish(tree([runtimeEntry], "404", null)),
+    ]) {
+      expect(result.ok).toBe(false);
+      expect(result.out).toContain("is in the committed first-publish record");
+      expect(result.out).not.toContain("STUB-REACHED");
+    }
+    expect(sign(tree([runtimeEntry], "404", null)).curled).toBe(false);
+    // Another channel in the record does not stop this one.
+    expect(
+      sign(tree([{ ...runtimeEntry, channel: "beta" }], "404", null)).ok,
+    ).toBe(true);
+  });
+
+  test("2. a public 200 is published; a 403 or 404 alone is never first: the bucket decides, in its own job", () => {
+    const published = sign(tree([], "200", null));
+    expect(published.ok).toBe(false);
+    expect(published.out).toContain("already published");
+    for (const status of ["403", "404"]) {
+      // The public address says nothing is there, but the bucket holds the channel's descriptors.
+      for (const held of [
+        [`${channelPrefix}descriptors/1.json`],
+        [`${channelPrefix}descriptor.json`],
+      ]) {
+        const result = listing(tree([], status, held));
+        expect(result.ok).toBe(false);
+        expect(result.out).toContain(
+          `already has objects in the bucket (${held[0]})`,
+        );
+      }
+      // The bucket holds nothing, or only this sequence's own numbered descriptor: the first.
+      const empty = listing(tree([], status, null));
+      expect(empty.ok).toBe(true);
+      expect(empty.listed).toContain(`--prefix ${channelPrefix}`);
+      expect(
+        listing(tree([], status, [`${channelPrefix}descriptors/3.json`])).ok,
+      ).toBe(true);
+      // The sign job, run only once that listing succeeded, never lists the bucket itself.
+      const signed = sign(
+        tree([], status, [`${channelPrefix}descriptors/1.json`]),
+      );
+      expect(signed.out).toContain("First runtime on stable");
+      expect(signed.listed).toBe("");
+    }
+    // Any other answer refuses.
+    expect(sign(tree([], "500", null)).ok).toBe(false);
+    // A channel in the committed record is refused by the listing too.
+    expect(listing(tree([runtimeEntry], "404", null)).out).toContain(
+      "is in the committed first-publish record",
+    );
+  });
+
+  // `sign` holds the parts key and no id-token; the list-only bucket session runs in a job that
+  // holds no key.
+  test("2. the bucket session can only list, in a job that holds no key; sign has no route to AWS", () => {
+    const lister = jobs["first-listing"];
+    const steps = lister?.steps ?? [];
+    expect(String(lister?.if ?? "")).toContain("inputs.first_on_channel");
+    expect(lister?.needs).toBe("check");
+    expect(JSON.stringify(lister)).not.toContain("secrets.");
+    const session = steps.find(
+      (step) => step.name === "List-only bucket session, for a first publish",
+    );
+    expect(session?.with?.["output-env-credentials"]).toBe(false);
+    expect(
+      JSON.parse(String(session?.with?.["inline-session-policy"])),
+    ).toEqual({
+      Version: "2012-10-17",
+      Statement: [
+        {
+          Effect: "Allow",
+          Action: "s3:ListBucket",
+          Resource: "arn:aws:s3:::copilotkit-openbot-downloads",
+          Condition: { StringLike: { "s3:prefix": ["native/*"] } },
+        },
+      ],
+    });
+    const signer = jobs.sign;
+    expect(signer?.permissions?.["id-token"]).toBeUndefined();
+    expect(JSON.stringify(signer)).not.toContain("configure-aws-credentials");
+    expect(JSON.stringify(signer)).not.toContain("list-objects-v2");
+    expect(signer?.needs).toContain("first-listing");
+    expect(String(signer?.if ?? "")).toContain(
+      "(needs.first-listing.result == 'success' || (needs.first-listing.result == 'skipped' && !inputs.first_on_channel))",
+    );
+  });
+
+  test("3. the publish job proves it again from the bucket, before any upload", () => {
+    const other = publish(
+      tree([], "404", [`${channelPrefix}descriptors/1.json`]),
+    );
+    expect(other.ok).toBe(false);
+    expect(other.out).toContain(
+      `already has objects in the bucket (${channelPrefix}descriptors/1.json)`,
+    );
+    expect(other.out).not.toContain("STUB-REACHED");
+    // An empty channel, or one holding only this run's own numbered descriptor (a re-run): the
+    // checks pass and the upload starts.
+    expect(publish(tree([], "404", null)).out).toContain("STUB-REACHED");
+    expect(
+      publish(tree([], "403", [`${channelPrefix}descriptors/3.json`])).out,
+    ).toContain("STUB-REACHED");
+  });
+
+  test("4. the Desktop feed: a public 200 is published, and its publish proves first from the bucket", () => {
+    const recorded = feed(tree([feedEntry], "404", null));
+    expect(recorded.ok).toBe(false);
+    expect(recorded.out).toContain("is in the committed first-publish record");
+    expect(recorded.curled).toBe(false);
+    expect(feed(tree([], "200", null)).ok).toBe(false);
+    // The feed's publish: another version's archive, or a feed, in the bucket: refused before any upload.
+    for (const held of [
+      `native/desktop/${target}/1.2.2/OpenBot.app.tar.gz`,
+      `native/desktop/${target}/latest/latest.json`,
+    ]) {
+      const result = publishFeed(tree([], "403", [held]));
+      expect(result.ok).toBe(false);
+      expect(result.out).toContain(
+        `already has objects in the bucket (${held})`,
+      );
+      expect(result.out).not.toContain("STUB-REACHED");
+    }
+    const listedFeed = publishFeed(tree([feedEntry], "404", null));
+    expect(listedFeed.out).toContain(
+      "is in the committed first-publish record",
+    );
+    expect(listedFeed.out).not.toContain("STUB-REACHED");
+    // Nothing for this target but this version's own archive (a re-run): the upload starts.
+    expect(publishFeed(tree([], "404", null)).out).toContain("STUB-REACHED");
+    expect(
+      publishFeed(
+        tree([], "404", [`native/desktop/${target}/1.2.3/OpenBot.app.tar.gz`]),
+      ).out,
+    ).toContain("STUB-REACHED");
+  });
+
+  test("the committed record lists nothing yet: nothing is published", () => {
+    const committed = JSON.parse(
+      readFileSync(
+        join(root, "desktop/src-tauri/native-parts-first-published.json"),
+        "utf8",
+      ),
+    ) as { published: unknown };
+    expect(committed.published).toEqual([]);
+  });
+});
+
+const names = (steps: { name?: string }[]) => steps.map((step) => step.name);
 
 // A Windows runtime's manifest, and so the descriptor's pin, names its Authenticode-signed bytes:
 // signed between two builds of the same input (build-native-runtime.rb; its own refusals are in
 // build-native-runtime.test.rb), never after the manifest is written.
+/**
+ * The runtime's input (run, artifact and stage spec hash) is the one committed in desktop/native-runtime-inputs.json, its run must be that file's workflow, green, on
+ * main, and its commit must be on main. Run through the step itself, on both runtime jobs.
+ */
+describe("a runtime's input is the one committed, built green by its workflow on main", () => {
+  const step = jobs["runtime-mac"]?.steps?.find(
+    (entry) => entry.name === "Prepare approved native runtime input",
+  );
+  const repo = "CopilotKit/OpenBot";
+  const sha = "c".repeat(40);
+  const temps: string[] = [];
+  afterAll(() => {
+    for (const at of temps) rmSync(at, { recursive: true, force: true });
+  });
+  // The step's own unpacking needs BSD tar, as on the macOS runners it runs on.
+  const bsdtar = Bun.spawnSync(["/usr/bin/tar", "--version"])
+    .stdout.toString()
+    .includes("bsdtar");
+
+  const prepare = (shape: {
+    committed?: Record<string, unknown> | null;
+    path?: string;
+    branch?: string;
+    conclusion?: string;
+    event?: string;
+    onMain?: { status: string; behind_by: number };
+    vars?: Record<string, string>;
+  }) => {
+    const at = mkdtempSync(join(tmpdir(), "native-input-"));
+    temps.push(at);
+    const checkout = join(at, "checkout");
+    const temp = join(at, "runner-temp");
+    for (const folder of [
+      join(checkout, "scripts"),
+      join(checkout, "desktop"),
+      temp,
+      join(at, "input/res"),
+    ])
+      mkdirSync(folder, { recursive: true });
+    const manifest = "d".repeat(64);
+    writeFileSync(
+      join(at, "input/stage-spec.json"),
+      JSON.stringify({
+        source_sha: sha,
+        target: "aarch64-apple-darwin",
+        bundled_resources: "res",
+        bundled_manifest_sha256: manifest,
+      }),
+    );
+    writeFileSync(join(at, "input/res/file"), "resource");
+    const specPin = new Bun.CryptoHasher("sha256")
+      .update(readFileSync(join(at, "input/stage-spec.json")))
+      .digest("hex");
+    expect(
+      Bun.spawnSync([
+        "tar",
+        "-cf",
+        join(at, "native-guest-inputs.tar"),
+        "-C",
+        join(at, "input"),
+        ".",
+      ]).exitCode,
+    ).toBe(0);
+    const zip = join(at, "artifact.zip");
+    expect(
+      Bun.spawnSync([
+        "zip",
+        "-q",
+        "-j",
+        "-X",
+        zip,
+        join(at, "native-guest-inputs.tar"),
+      ]).exitCode,
+    ).toBe(0);
+    const digest = new Bun.CryptoHasher("sha256")
+      .update(readFileSync(zip))
+      .digest("hex");
+    const {
+      committed = {
+        run_id: 55,
+        artifact_id: 77,
+        stage_spec_sha256: specPin,
+        workflow: ".github/workflows/native-input.yml",
+        branch: "main",
+      },
+      path = ".github/workflows/native-input.yml",
+      branch = "main",
+      conclusion = "success",
+      event = "workflow_dispatch",
+      onMain = { status: "ahead", behind_by: 0 },
+      vars = {},
+    } = shape;
+    writeFileSync(
+      join(checkout, "desktop/native-runtime-inputs.json"),
+      JSON.stringify({
+        inputs: {
+          "aarch64-apple-darwin": committed,
+          "x86_64-pc-windows-msvc": null,
+        },
+      }),
+    );
+    writeFileSync(
+      join(at, "artifact.json"),
+      JSON.stringify({
+        id: 77,
+        expired: false,
+        digest: `sha256:${digest}`,
+        workflow_run: {
+          id: 55,
+          repository_id: 9,
+          head_repository_id: 9,
+          head_sha: sha,
+        },
+      }),
+    );
+    writeFileSync(
+      join(at, "run.json"),
+      JSON.stringify({
+        id: 55,
+        path,
+        head_branch: branch,
+        head_sha: sha,
+        event,
+        status: "completed",
+        conclusion,
+        head_repository: { full_name: repo },
+      }),
+    );
+    writeFileSync(join(at, "compare.json"), JSON.stringify(onMain));
+    // GitHub's API, and nothing else, answers from the files above; each call is logged.
+    writeFileSync(
+      join(checkout, "scripts/gh.sh"),
+      [
+        "set -euo pipefail",
+        `echo "$2" >> "${join(at, "asked")}"`,
+        `case "$1 $2" in`,
+        `  "api repos/${repo}/actions/artifacts/77/zip") cat "${zip}" ;;`,
+        `  "api repos/${repo}/actions/artifacts/77") cat "${join(at, "artifact.json")}" ;;`,
+        `  "api repos/${repo}/actions/runs/55") cat "${join(at, "run.json")}" ;;`,
+        `  "api repos/${repo}/compare/${sha}...refs/heads/main") cat "${join(at, "compare.json")}" ;;`,
+        `  *) echo "no answer for $*" >&2; exit 1 ;;`,
+        "esac",
+        "",
+      ].join("\n"),
+    );
+    writeFileSync(join(at, "step.rb"), step?.run ?? "");
+    const output = join(at, "github-output");
+    writeFileSync(output, "");
+    const proc = Bun.spawnSync(["ruby", join(at, "step.rb")], {
+      cwd: checkout,
+      env: {
+        ...process.env,
+        ...vars,
+        GITHUB_REPOSITORY: repo,
+        GITHUB_REPOSITORY_ID: "9",
+        GITHUB_OUTPUT: output,
+        RUNNER_TEMP: temp,
+        TARGET: "aarch64-apple-darwin",
+      },
+    });
+    const asked = existsSync(join(at, "asked"))
+      ? readFileSync(join(at, "asked"), "utf8").trim().split("\n")
+      : [];
+    return {
+      ok: proc.exitCode === 0,
+      stderr: proc.stderr.toString(),
+      output: readFileSync(output, "utf8"),
+      downloaded: asked.some((call) => call.endsWith("/zip")),
+      manifest,
+    };
+  };
+
+  test("both runtime jobs read the input this way, and from no repository variable", () => {
+    for (const job of [
+      "runtime-mac",
+      "runtime-windows-stage",
+      "runtime-windows",
+    ]) {
+      const named = jobs[job]?.steps?.find(
+        (entry) => entry.name === "Prepare approved native runtime input",
+      );
+      expect(named?.run, job).toBe(step?.run);
+      expect(JSON.stringify(named?.env ?? {}), job).not.toContain("vars.");
+    }
+    // The live native test takes the same input, by the same checks, and no workflow reads the
+    // repository variables that once named it.
+    const live = Bun.YAML.parse(
+      readFileSync(join(root, ".github/workflows/native-live.yml"), "utf8"),
+    ) as {
+      jobs: Record<
+        string,
+        {
+          steps?: {
+            name?: string;
+            run?: string;
+            env?: Record<string, string>;
+          }[];
+        }
+      >;
+    };
+    const liveSteps = Object.values(live.jobs).flatMap(
+      (job) => job.steps ?? [],
+    );
+    const liveInput = liveSteps.find(
+      (entry) => entry.name === "Prepare approved native runtime input",
+    );
+    expect(liveInput?.run).toBe(step?.run);
+    expect(liveInput?.env?.TARGET).toBe("aarch64-apple-darwin");
+    expect(JSON.stringify(liveInput?.env ?? {})).not.toContain("vars.");
+    for (const file of readdirSync(join(root, ".github/workflows")))
+      expect(
+        readFileSync(join(root, ".github/workflows", file), "utf8"),
+        file,
+      ).not.toMatch(
+        /vars\.OPENBOT_NATIVE_(MAC|WINDOWS)_(INPUT_RUN_ID|INPUT_ARTIFACT_ID|STAGE_SPEC_SHA256)/,
+      );
+  });
+
+  test("with nothing committed for the target, a variable naming an input is not enough", () => {
+    const result = prepare({
+      committed: null,
+      vars: {
+        INPUT_RUN_ID: "55",
+        INPUT_ARTIFACT_ID: "77",
+        SPEC_PIN: "e".repeat(64),
+      },
+    });
+    expect(result.ok).toBe(false);
+    expect(result.stderr).toContain(
+      "No approved native input is committed for aarch64-apple-darwin",
+    );
+    expect(result.downloaded).toBe(false);
+  });
+
+  test("a run of another workflow, off main, red, or at a commit not on main is refused before its artifact is fetched", () => {
+    for (const [shape, words] of [
+      [
+        { path: ".github/workflows/ci.yml" },
+        "not .github/workflows/native-input.yml",
+      ],
+      [{ branch: "v0.3.0" }, 'ran on "v0.3.0", not main'],
+      [{ conclusion: "failure" }, "ended completed/failure"],
+      [
+        { event: "pull_request" },
+        'was started by "pull_request", not workflow_dispatch',
+      ],
+      [{ onMain: { status: "diverged", behind_by: 3 } }, "is not on main"],
+    ] as const) {
+      const result = prepare(shape);
+      expect(result.ok, words).toBe(false);
+      expect(result.stderr, words).toContain(words);
+      expect(result.downloaded, words).toBe(false);
+    }
+  });
+
+  test("the committed input's green run on main goes on", () => {
+    if (!bsdtar) {
+      console.log(
+        "SKIP the step unpacks with BSD tar, as on its macOS runners",
+      );
+      return;
+    }
+    const result = prepare({});
+    expect(result.stderr).toBe("");
+    expect(result.ok).toBe(true);
+    expect(result.output).toContain(`pin=${result.manifest}`);
+  });
+});
+
 describe("a Windows runtime is signed before its manifest is written", () => {
   const runOf = (job: string, name: string) =>
     jobs[job]?.steps?.find((step) => step.name === name)?.run ?? "";
@@ -264,6 +895,15 @@ describe("a Windows runtime is signed before its manifest is written", () => {
     const final = runOf("runtime-windows", "Build the runtime");
     expect(final).toContain("--sign authenticode --presigned");
     expect(final).toContain("--target x86_64-pc-windows-msvc");
+    // Stage 3 checks every PE file it builds, the vendor-signed ones too, against stage 1's record.
+    expect(final).toContain('--expect-pe "$RUNNER_TEMP/pe-sha256.json"');
+    expect(
+      jobs["runtime-windows"]?.steps?.find(
+        (step) => step.name === "Build the runtime",
+      )?.env?.PE_SHA256,
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: the workflow's own expression, unexpanded.
+    ).toBe("${{ needs.runtime-windows-stage.outputs.pe_sha256 }}");
+    expect(jobs["runtime-windows"]?.needs).toContain("runtime-windows-stage");
   });
 
   test("the signing job signs each file with the Windows Desktop's certificate and checks it is Valid", () => {
@@ -1582,6 +2222,11 @@ put = lambda do |source, key|
     FileUtils.cp(source, File.join(bucket, key))
 end
 case ARGV[0, 2]
+when ["s3api", "list-objects-v2"]
+    prefix = ARGV[ARGV.index("--prefix") + 1]
+    keys = Dir.glob("**/*", base: bucket).select { |key| File.file?(File.join(bucket, key)) && key.start_with?(prefix) }.sort
+    puts(keys.empty? ? "null" : keys.inspect)
+    exit 0
 when ["s3api", "put-object"]
     key = ARGV[ARGV.index("--key") + 1]
     if File.exist?(File.join(bucket, key))
@@ -1649,6 +2294,8 @@ puts "{}"
           PATH: `${bin}:${process.env.PATH}`,
           HOME: work,
           RUNNER_TEMP: runnerTemp,
+          // The committed first-publish record and its check, as the job checks them out.
+          GITHUB_WORKSPACE: root,
           DOWNLOADS_ORIGIN: `https://127.0.0.1:${origin.port}`,
           DOWNLOADS_BUCKET: "copilotkit-openbot-downloads",
           DOWNLOADS_DISTRIBUTION_ID: "EXAMPLE",
@@ -1754,9 +2401,18 @@ describe("the desktop feed takes only a release build of the version it offers",
     branch?: string;
     path?: string;
     conclusion?: string;
+    event?: string;
     // The feed's host_target, and a folder whose files are the artifact (a signing job's own).
     hostTarget?: string;
     files?: string;
+    // The commit the run built, the commit the v0.3.0 tag names, and how main compares with it.
+    built_sha?: string;
+    tagged?: string;
+    onMain?: { status: string; behind_by: number };
+    // How release/0.3 compares with the tag (none: the branch does not answer), and the rules
+    // GitHub returns for it (none: the endpoint fails).
+    onLine?: { status: string; behind_by: number } | null;
+    rules?: unknown;
   }) => {
     const {
       name = `openbot-native-macos-release-${target}-55-1`,
@@ -1764,8 +2420,14 @@ describe("the desktop feed takes only a release build of the version it offers",
       branch = "v0.3.0",
       path = ".github/workflows/desktop-macos-signing.yml",
       conclusion = "success",
+      event = "workflow_dispatch",
       hostTarget = target,
       files,
+      built_sha = "a".repeat(40),
+      tagged = "a".repeat(40),
+      onMain = { status: "ahead", behind_by: 0 },
+      onLine = null,
+      rules = null,
     } = shape;
     const at = join(dir, String(runs++));
     const signed = files ?? join(at, "signed");
@@ -1801,6 +2463,7 @@ describe("the desktop feed takes only a release build of the version it offers",
           repository_id: 9,
           head_repository_id: 9,
           head_branch: branch,
+          head_sha: built_sha,
         },
       }),
     );
@@ -1809,11 +2472,17 @@ describe("the desktop feed takes only a release build of the version it offers",
       JSON.stringify({
         id: 55,
         path,
+        event,
         status: "completed",
         conclusion,
         head_branch: branch,
+        head_sha: built_sha,
       }),
     );
+    writeFileSync(join(at, "tag.json"), JSON.stringify({ sha: tagged }));
+    writeFileSync(join(at, "compare.json"), JSON.stringify(onMain));
+    writeFileSync(join(at, "line.json"), JSON.stringify(onLine));
+    writeFileSync(join(at, "rules.json"), JSON.stringify(rules));
     // GitHub's API, and nothing else, answers from the files above.
     writeFileSync(
       join(checkout, "scripts/gh.sh"),
@@ -1823,6 +2492,18 @@ describe("the desktop feed takes only a release build of the version it offers",
         `  "api repos/${repo}/actions/artifacts/77/zip") cat "${zip}" ;;`,
         `  "api repos/${repo}/actions/artifacts/77") cat "${join(at, "artifact.json")}" ;;`,
         `  "api repos/${repo}/actions/runs/55") cat "${join(at, "run.json")}" ;;`,
+        `  "api repos/${repo}/commits/refs/tags/v0.3.0") cat "${join(at, "tag.json")}" ;;`,
+        `  "api repos/${repo}/compare/${tagged}...refs/heads/main") cat "${join(at, "compare.json")}" ;;`,
+        ...(onLine
+          ? [
+              `  "api repos/${repo}/compare/${tagged}...refs/heads/release/0.3") cat "${join(at, "line.json")}" ;;`,
+            ]
+          : []),
+        ...(rules !== null
+          ? [
+              `  "api repos/${repo}/rules/branches/release%2F0.3") cat "${join(at, "rules.json")}" ;;`,
+            ]
+          : []),
         `  *) echo "no answer for $*" >&2; exit 1 ;;`,
         "esac",
         "",
@@ -1895,6 +2576,97 @@ describe("the desktop feed takes only a release build of the version it offers",
       { name: "openbot-native-windows-release-x86_64-pc-windows-msvc-55-1" },
     ])
       expect(download(shape).ok).toBe(false);
+  });
+
+  // The run must have built the commit the v0.3.0 tag names, on main: a ref's name alone, a
+  // branch named v0.3.0 or a tag off main, is refused.
+  test("a run that built another commit than the v0.3.0 tag's, or a tag off main, is refused", () => {
+    const branchNamedLikeTheTag = download({ built_sha: "b".repeat(40) });
+    expect(branchNamedLikeTheTag.ok).toBe(false);
+    expect(branchNamedLikeTheTag.stderr).toContain(
+      "the commit the v0.3.0 tag names",
+    );
+    for (const onMain of [
+      { status: "diverged", behind_by: 2 },
+      { status: "behind", behind_by: 1 },
+    ]) {
+      const offMain = download({ onMain });
+      expect(offMain.ok).toBe(false);
+      expect(offMain.stderr).toContain("is not on main");
+    }
+    expect(download({ onMain: { status: "identical", behind_by: 0 } }).ok).toBe(
+      true,
+    );
+  });
+
+  // 1.3-style releases are tagged on release/<major>.<minor>, not on main. The release line counts only while an
+  // active ruleset holds it to pull requests: release/1.0-1.3 carry no protection today.
+  describe("a tag on its own release line", () => {
+    const diverged = { status: "diverged", behind_by: 4 };
+    const onLine = { status: "identical", behind_by: 0 };
+    const held = [
+      {
+        type: "pull_request",
+        parameters: { required_approving_review_count: 1 },
+      },
+    ];
+
+    test("passes while an active rule there requires a pull request", () => {
+      const result = download({ onMain: diverged, onLine, rules: held });
+      expect(result.stderr).toBe("");
+      expect(result.ok).toBe(true);
+      expect(result.archive).toMatch(
+        /^path=.*\/OpenBot-aarch64-apple-darwin\.app\.tar\.gz$/m,
+      );
+    });
+
+    test("is refused when no rule there requires a pull request, or the rules cannot be read", () => {
+      for (const rules of [[], [{ type: "deletion" }], "not a list", null]) {
+        const result = download({ onMain: diverged, onLine, rules });
+        expect(result.ok, JSON.stringify(rules)).toBe(false);
+        expect(result.archive, JSON.stringify(rules)).toBe("");
+        expect(result.stderr, JSON.stringify(rules)).toMatch(
+          rules === null
+            ? /its rules cannot be read/
+            : /no active rule there requires a pull request/,
+        );
+      }
+    });
+
+    test("is refused when the tag sits on another release line, not this version's", () => {
+      // v0.3.0's commit is on release/0.2: release/0.3 does not contain it.
+      const result = download({
+        onMain: diverged,
+        onLine: diverged,
+        rules: held,
+      });
+      expect(result.ok).toBe(false);
+      expect(result.stderr).toContain(
+        "is not on main, nor on its release line release/0.3",
+      );
+    });
+
+    test("is refused when the tag is on neither main nor any release line", () => {
+      const result = download({ onMain: diverged, rules: held });
+      expect(result.ok).toBe(false);
+      expect(result.stderr).toContain(
+        "is not on main, and release/0.3 cannot be compared with it",
+      );
+    });
+  });
+
+  // A pull request from a branch named v0.3.0, at the tagged commit, runs the merge's workflow but
+  // reports the head's branch and commit. Only a run
+  // started by hand is a release run.
+  test("a pull request's run, even at the tagged commit on a branch named like the tag, is refused", () => {
+    for (const event of ["pull_request", "push"]) {
+      const result = download({ event });
+      expect(result.ok, event).toBe(false);
+      expect(result.stderr, event).toContain(
+        `was started by "${event}", not workflow_dispatch`,
+      );
+      expect(result.archive, event).toBe("");
+    }
   });
 
   /**

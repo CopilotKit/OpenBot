@@ -527,6 +527,13 @@ jobs:
       # everything the app of the published launcherApi gives it. See scripts/check-launcher-inputs.ts.
       - name: Every recorded Desktop launch still starts this release's server
         run: bun scripts/check-launcher-inputs.ts
+      # The release scripts' own Ruby tests (*.test.rb: the native parts gate, the part and feed
+      # publishers, the runtime builder, the PE lister), which no other job runs.
+      - name: The release scripts' Ruby tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ruby ruby-webrick zstd qemu-utils
+          ruby scripts/run-ruby-tests.rb
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:

@@ -1,7 +1,9 @@
 # What Native part publish's republish mode may sign again: a descriptor and its object that were
 # published from our own origin, under a retired key committed in
-# desktop/src-tauri/native-parts-republish-keys.json. Anything else (another host, another part's or
-# target's path, a key nobody committed) is refused before anything is downloaded or signed.
+# desktop/src-tauri/native-parts-republish-keys.json, for an object whose SHA-256 is committed there
+# too. Anything else (another host, another part's or target's path, a key or an object nobody
+# committed) is refused before anything is downloaded or signed. publish-native-part.rb then refuses
+# an object published at a sequence below the channel's live floor.
 #
 #   ruby desktop/scripts/check-republish-source.rb --origin ORIGIN --part PART --host-target TARGET \
 #       --public-key KEY (--descriptor-url URL | --descriptor FILE)
@@ -49,10 +51,15 @@ abort "--origin must be an HTTPS origin, not #{origin.inspect}" unless %r{\Ahttp
 abort "Unknown part #{part.inspect}" unless NativePartsFormat::PARTS.include?(part)
 abort "Unknown host target #{host_target.inspect}" unless NativePartsFormat::HOST_TARGETS.include?(host_target)
 
-committed = begin
-    JSON.parse(File.read(keys_file)).fetch("keys")
+committed, committed_objects = begin
+    JSON.parse(File.read(keys_file)).values_at("keys", "objects").tap do |keys, objects|
+        raise KeyError, "keys and objects must both be lists" unless keys.is_a?(Array) && objects.is_a?(Array)
+    end
 rescue SystemCallError, JSON::ParserError, KeyError => error
     abort "The committed republish keys cannot be read: #{error.message.lines.first.strip}"
+end
+unless committed_objects.all? { |sha| sha.is_a?(String) && /\A[0-9a-f]{64}\z/.match?(sha) }
+    abort "#{File.basename(keys_file)} holds an object that is not a lowercase SHA-256"
 end
 unless committed.include?(options[:public_key])
     abort "republish_public_key is not a retired key committed in #{File.basename(KEYS_FILE)}: " \
@@ -82,4 +89,11 @@ end
 object = %r{\A#{Regexp.escape(prefix)}objects/[0-9a-f]{64}\.#{Regexp.escape(NativePartsFormat::ASSET_FORMATS.fetch(part))}\z}
 abort "The descriptor's asset #{asset.inspect} is not a #{part} #{host_target} object on #{origin}" unless
     asset.is_a?(String) && object.match?(asset)
+# Objects are named by their SHA-256 (publish-native-part.rb checks the bytes against it): only an
+# object a reviewed change listed is signed again.
+sha = File.basename(asset).split(".").first
+unless committed_objects.include?(sha)
+    abort "The descriptor's object #{sha} is not an object committed in #{File.basename(KEYS_FILE)}: " \
+        "only listed objects are signed again"
+end
 puts asset

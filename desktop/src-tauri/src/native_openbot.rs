@@ -11,14 +11,14 @@ use crate::{
 };
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use openbot_desktop_lib::{
-    ai_connection,
+    ai_connection, deployment,
     env::{model_settings, ModelCredential, CHATGPT_STORE_FILE},
     native_log,
     native_owned_front::NativeOwnedFront,
     native_part_progress::{self, Step},
     native_vnext_process::{Launch, OwnedChild},
     problem::Problem,
-    quiet,
+    quiet, stack,
 };
 use std::{
     collections::BTreeMap,
@@ -352,6 +352,8 @@ impl OpenBot {
             pair("CPK_INTELLIGENCE_API_KEY", project),
             pair("OTEL_SDK_DISABLED", "true"),
         ]);
+        // The folder the server writes its refusal in (`server_environment`).
+        create_private(&root.join(".openbot"), true)?;
         environment.extend(engine.server_environment());
         environment.extend(picked);
         export_tools(profile, &mut environment)?;
@@ -652,7 +654,17 @@ fn server_environment(
         // navigation-only switch: the server itself dials only the addresses it needs. Refused
         // only under NODE_ENV=production, which this environment never sets.
         pair("AGENT_COMPUTER_ALLOW_PRIVATE_NAVIGATION", "true"),
+        // Where the server writes the sentence it refuses to start with (OPENBOT_REFUSAL_FILE,
+        // `.openbot/refusal` under the installation), so a refused start says why (`launch_server`).
+        pair(stack::REFUSAL_VARIABLE, spelled(&stack::refusal_path(root))),
     ]);
+    // The release it runs as and the commit it is from, from the image list this build was pinned
+    // to (`deployment::release_variables`). An unpinned build says nothing.
+    environment.extend(
+        deployment::pinned_release(deployment::pinned().as_ref())
+            .into_iter()
+            .map(|(name, value)| pair(name, value)),
+    );
     environment.extend(model_environment(connection, root, port));
     environment.extend(broker_environment(root));
     environment.extend(picked_harness_environment(root));
@@ -795,6 +807,14 @@ fn launch_server(
     with_usage.extend(usage().into_iter().map(|(name, value)| pair(name, value)));
     let environment = launch_environment(&with_usage, connection, root, port)?;
     let log = native_log::Log::open(root, native_log::Part::OpenBot).map_err(openbot_problem)?;
+    // Only a refusal from this start is read: an earlier one's sentence is taken away first.
+    if let Err(error) = fs::remove_file(stack::refusal_path(root)) {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            return Err(openbot_problem(format!(
+                "Could not clear the server's last refusal: {error}"
+            )));
+        }
+    }
     OwnedChild::launch(Launch {
         executable: &spelled(program),
         directory: &spelled(root),
@@ -805,7 +825,8 @@ fn launch_server(
         timeout: Duration::from_secs(60),
         log: Some(&log),
     })
-    .map_err(|error| openbot_problem(format!("Owned OpenBot: {error}")))
+    // A server that refused to start wrote why: that sentence is what the person reads.
+    .map_err(|error| stack::refused_or(root, openbot_problem(format!("Owned OpenBot: {error}"))))
 }
 
 /**
@@ -1690,6 +1711,38 @@ mod model_parity_tests {
     }
 
     /**
+    A sign-in Learning can't think with (a provider's OAuth, an OpenAI-compatible address) is named
+    to the server as unavailable (`env.rs`, `learning_model::UNAVAILABLE`), so Learn now says to sign in with a key or a plan
+    instead of "The backend has no Learning model yet". A sign-in it can use names nothing.
+    */
+    #[test]
+    fn a_sign_in_learning_cannot_use_is_named_to_the_server_as_regular_names_it() {
+        let root = crate::test_support::temp_root("native-learning-unavailable");
+        fs::create_dir_all(&root).unwrap();
+        let compatible = ModelCredential::Compatible {
+            base_url: "http://127.0.0.1:11434/v1".into(),
+            container_base_url: None,
+            api_key: String::new(),
+            model: "llama3".into(),
+        };
+        let env = started(&Connection::chosen(compatible), &root);
+        assert_eq!(
+            env.get(openbot_desktop_lib::learning_model::UNAVAILABLE)
+                .map(String::as_str),
+            Some("unsupported")
+        );
+        let key = ModelCredential::OpenAi {
+            api_key: "sk-test".into(),
+        };
+        let env = started(&Connection::chosen(key), &root);
+        assert_eq!(
+            env.get(openbot_desktop_lib::learning_model::UNAVAILABLE),
+            None
+        );
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /**
     THE SETUP HAND-OFF, every connection: the person chooses it in the setup window's AI step
     (which records when: `record_ai_connection_chosen`), Start persists it as Regular's Start does
     and starts the native server with it, and the server takes it over the connection it already
@@ -1968,6 +2021,22 @@ mod model_parity_tests {
         );
         assert_eq!(env.get("AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS"), None);
         assert_eq!(env.get("NODE_ENV"), None);
+        // The refusal file is named where `launch_server` reads it, so a refused start says why.
+        assert_eq!(
+            env.get(stack::REFUSAL_VARIABLE).map(PathBuf::from),
+            Some(spelled(&stack::refusal_path(&root)))
+        );
+        // The release, from this build's pin; nothing unpinned.
+        let release = deployment::pinned_release(deployment::pinned().as_ref());
+        for name in ["OPENBOT_BUILD_VERSION", "OPENBOT_BUILD_COMMIT"] {
+            assert_eq!(
+                env.get(name),
+                release
+                    .iter()
+                    .find(|(said, _)| said == name)
+                    .map(|(_, value)| value)
+            );
+        }
         fs::remove_dir_all(&root).unwrap();
     }
 

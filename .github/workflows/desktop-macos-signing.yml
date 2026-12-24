@@ -683,9 +683,10 @@ jobs:
           fi
       # A native app is built with requireSignedVersion: its updater archive is signed again, with
       # the version under the signature, which `tauri build` does not put there.
+      # The updater key goes to it: the pinned, hash-checked upstream release, not Homebrew's.
       - name: Install minisign
         if: steps.native.outputs.policy != '' && steps.build.outputs.updater == 'true'
-        run: bash scripts/retry.sh brew install minisign
+        run: bash scripts/install-minisign.sh
       - name: Sign the native updater archive with its version
         if: steps.native.outputs.policy != '' && steps.build.outputs.updater == 'true'
         env:
