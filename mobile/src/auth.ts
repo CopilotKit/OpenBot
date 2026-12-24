@@ -95,6 +95,8 @@ let live: { access: string; expires: number } | undefined;
 let refreshToken: string | null | undefined;
 let refreshing: Promise<string | null> | undefined;
 let lastRefusalRefresh = 0;
+/** Whether the sign-in held was made since the app started, rather than kept from before. */
+let signedInSinceStart = false;
 
 let metadata: Promise<Metadata> | undefined;
 function loadMetadata(): Promise<Metadata> {
@@ -173,6 +175,7 @@ async function keep(grant: Grant): Promise<string> {
 }
 
 async function forget(): Promise<void> {
+  signedInSinceStart = false;
   live = undefined;
   refreshToken = null;
   await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY).catch(() => undefined);
@@ -364,6 +367,7 @@ export async function signIn(
   // Without a refresh token the person would be asked again within the hour.
   if (!answer.grant.refreshToken) throw new SignInError(SERVER_TOO_OLD);
   await keep(answer.grant);
+  signedInSinceStart = true;
   if (replaced && replaced !== answer.grant.refreshToken)
     void revoke(found.revocationEndpoint, [[replaced, "refresh_token"]]);
   publish({ ...state, isPending: true });
@@ -445,6 +449,16 @@ export const authClient = {
   getAccessToken,
   refreshAfterRefusal,
   signOut,
+  /** Whether the person signed in since the app started. */
+  signedInSinceStart: () => signedInSinceStart,
+  /**
+   * Ask OpenBot again who is signed in on this phone, as the app comes back to the front (./away.ts). True once it has
+   * answered: a sign-in ended elsewhere is over here by then. False when it couldn't be reached.
+   */
+  async askWhoIsSignedIn(): Promise<boolean> {
+    await readSession();
+    return state.error === null;
+  },
   /**
    * Forget this phone's sign-in without telling OpenBot, which has already ended it: what follows a request to
    * delete the account, which signs the person out everywhere.
