@@ -61,6 +61,15 @@ use zeroize::Zeroizing;
 const READY: &str = "/health/working";
 #[cfg(unix)]
 const QMP_SOCKET: &str = "monitor.sock";
+/// Windows: the run directory's AF_UNIX sockets QEMU listens on. Short names, because the whole
+/// path must fit `sun_path`: QMP, the folder-share agent's control port, and `p<n>.sock` for each
+/// hot-plugged share port.
+const WINDOWS_QMP_SOCKET: &str = "qmp.sock";
+const WINDOWS_SHARE_SOCKET: &str = "share.sock";
+/// The longest hot-plugged share socket name the length check allows for (`p` and a u32).
+const WINDOWS_PLUG_SOCKET_MAX: &str = "p4294967295.sock";
+/// Windows `sun_path`, its terminating NUL included (`native_vnext_process::UNIX_PATH_BYTES`).
+const WINDOWS_UNIX_PATH_BYTES: usize = 108;
 const GUEST_POLICY_MARKER: &str = "computer-vm/guest-policy-runtime";
 const GUEST_POLICY_VERSION: &[u8] = b"stock-qemu-egress-v1\n";
 // Sparse: the data disk only holds what the stock workspace and browser profiles write.
@@ -375,9 +384,14 @@ impl ManagedComputer {
         }
         #[cfg(unix)]
         let scratch = Scratch::new()?;
-        // The per-run directory lives inside the private state, not in a shared temporary folder.
+        // Windows: the VM's control sockets live in the per-run directory, so it is created fresh,
+        // with a protected owner-only DACL read back before use, beside the installation's own
+        // folders (never a shared temporary folder) under a short name that leaves room for them.
         #[cfg(windows)]
-        let scratch = Scratch::new_in(&state)?;
+        let scratch = {
+            windows_host::require_unix_sockets()?;
+            Scratch::for_sockets(root)?
+        };
         let pending_egress = carrier_executable
             .as_deref()
             .map(|executable| {
@@ -465,7 +479,8 @@ impl ManagedComputer {
             .into_iter()
             .map(OsString::from),
         );
-        // Windows: the private Job Object ends QEMU with Desktop, and QMP is an owned loopback port.
+        // Windows: the private Job Object ends QEMU with Desktop, and QMP is an AF_UNIX socket in the
+        // private run directory, as on the Mac.
         #[cfg(unix)]
         args.extend(
             [
@@ -478,13 +493,10 @@ impl ManagedComputer {
             .map(OsString::from),
         );
         #[cfg(windows)]
-        let qmp_port = free_port()?;
+        let [qmp_flag, qmp, share_flag, share] =
+            windows_control_args(&plain(&scratch.0).to_string_lossy()).map_err(problem)?;
         #[cfg(windows)]
-        args.extend([
-            "-no-user-config".into(),
-            "-qmp".into(),
-            format!("tcp:127.0.0.1:{qmp_port},server=on,wait=off").into(),
-        ]);
+        args.extend(["-no-user-config".into(), qmp_flag.into(), qmp.into()]);
         args.extend(
             [
                 "-device",
@@ -569,18 +581,16 @@ impl ManagedComputer {
         // The folder-share agent's control port (`native_host_access`): QEMU listens, Desktop
         // connects. A guest without the agent never opens it.
         #[cfg(unix)]
-        let host_share_chardev = format!(
-            "socket,id=hostshare,path={},server=on,wait=off",
-            native_host_access::CONTROL_SOCKET
+        let (share_flag, share) = (
+            "-chardev",
+            format!(
+                "socket,id=hostshare,path={},server=on,wait=off",
+                native_host_access::CONTROL_SOCKET
+            ),
         );
-        #[cfg(windows)]
-        let host_share_port = free_port()?;
-        #[cfg(windows)]
-        let host_share_chardev =
-            format!("socket,id=hostshare,host=127.0.0.1,port={host_share_port},server=on,wait=off");
         args.extend([
-            "-chardev".into(),
-            host_share_chardev.into(),
+            share_flag.into(),
+            share.into(),
             "-device".into(),
             format!(
                 "virtserialport,bus=guest-policy-bus.0,chardev=hostshare,name={}",
@@ -659,14 +669,6 @@ impl ManagedComputer {
                 .map_err(|error| problem(format!("Guest health: {error}")))?;
             (child, None)
         };
-        #[cfg(windows)]
-        let child = {
-            let mut child = child;
-            child
-                .register_secondary_listener(qmp_port, Instant::now() + Duration::from_secs(10))
-                .map_err(|error| problem(format!("Verify the owned guest monitor: {error}")))?;
-            child
-        };
         let child = Arc::new(Mutex::new(child));
         let ports = Arc::new(ComputerPorts {
             child: Arc::clone(&child),
@@ -674,7 +676,7 @@ impl ManagedComputer {
             monitor: Mutex::new(()),
             agent: Mutex::new(None),
             #[cfg(windows)]
-            control_port: host_share_port,
+            plugged: AtomicU64::new(0),
         });
         let mut managed = Self {
             child,
@@ -1531,6 +1533,22 @@ impl Scratch {
         Ok(Self(path))
     }
 
+    /// Windows: the run's directory for QEMU's control sockets, `vm-<12 hex>` beside the
+    /// installation `root` (in its parent, the app's own data folder). Created only if the name
+    /// is new (never an existing folder, junction or link), with a protected DACL for the current
+    /// user alone, read back here and again by the launch before QEMU starts.
+    #[cfg(windows)]
+    fn for_sockets(root: &Path) -> Result<Self, Problem> {
+        let parent = root.parent().unwrap_or(root);
+        let name = Uuid::new_v4().simple().to_string();
+        let path = parent.join(format!("vm-{}", &name[..12]));
+        create_private(&path, false)?;
+        let scratch = Self(path);
+        openbot_desktop_lib::native_vnext_process::require_private_directory(&scratch.0)
+            .map_err(|error| problem(format!("The Computer's private run folder: {error}")))?;
+        Ok(scratch)
+    }
+
     fn seed(
         &self,
         token: &str,
@@ -1774,16 +1792,58 @@ type MonitorStream = UnixStream;
 #[cfg(windows)]
 type MonitorStream = std::net::TcpStream;
 
-/// The owned QEMU's monitor: its private socket on the Mac, its owned loopback listener on Windows.
+/// The owned QEMU's monitor: its private socket in the run directory.
 #[cfg(unix)]
 fn open_monitor(scratch: &Path, _child: &mut OwnedChild) -> io::Result<Qmp> {
     Qmp::connect(&scratch.join(QMP_SOCKET))
 }
 
 #[cfg(windows)]
-fn open_monitor(_scratch: &Path, child: &mut OwnedChild) -> io::Result<Qmp> {
-    let socket = child.open_owned_secondary_connection(Instant::now() + Duration::from_secs(5))?;
-    Qmp::with(socket)
+fn open_monitor(scratch: &Path, _child: &mut OwnedChild) -> io::Result<Qmp> {
+    Qmp::with(windows_host::connect_unix(
+        &scratch.join(WINDOWS_QMP_SOCKET),
+    )?)
+}
+
+/// Windows QEMU's control channels: QMP and the folder-share agent's control chardev, each an
+/// AF_UNIX socket QEMU listens on in the run's private `directory` (a plain path). Its owner-only
+/// DACL is what keeps other users out: these channels take commands with no login, so neither may
+/// ever be a TCP port. A path that does not fit `sun_path` is refused, never moved to TCP.
+#[cfg_attr(unix, allow(dead_code))]
+fn windows_control_args(directory: &str) -> Result<[String; 4], String> {
+    windows_socket_path(directory, WINDOWS_PLUG_SOCKET_MAX)?;
+    let qmp = windows_socket_path(directory, WINDOWS_QMP_SOCKET)?;
+    let share = windows_socket_path(directory, WINDOWS_SHARE_SOCKET)?;
+    // QEMU's option syntax: a comma in a value is written twice.
+    let value = |path: &str| path.replace(',', ",,");
+    Ok([
+        "-qmp".into(),
+        format!("unix:{},server=on,wait=off", value(&qmp)),
+        "-chardev".into(),
+        format!(
+            "socket,id=hostshare,path={},server=on,wait=off",
+            value(&share)
+        ),
+    ])
+}
+
+/// The path of the AF_UNIX socket `name` in the run's `directory`, if it fits `sun_path`.
+#[cfg_attr(unix, allow(dead_code))]
+fn windows_socket_path(directory: &str, name: &str) -> Result<String, String> {
+    if directory.starts_with(r"\\?\") || !directory.contains(":\\") {
+        return Err(format!(
+            "The Computer's run folder is not a plain local path: {directory}"
+        ));
+    }
+    let path = format!("{}\\{name}", directory.trim_end_matches('\\'));
+    if path.len() >= WINDOWS_UNIX_PATH_BYTES {
+        return Err(format!(
+            "The Computer's run folder path is too long for its private control socket ({} of at most {} bytes): {directory}",
+            path.len(),
+            WINDOWS_UNIX_PATH_BYTES - 1
+        ));
+    }
+    Ok(path)
 }
 
 struct Qmp(BufReader<MonitorStream>);
@@ -1855,8 +1915,9 @@ struct ComputerPorts {
     monitor: Mutex<()>,
     /// The folder-share agent's control connection: QEMU's chardev serves one client.
     agent: Mutex<Option<Arc<native_host_access::Control>>>,
+    /// Windows: numbers the hot-plugged share sockets (`p<n>.sock`).
     #[cfg(windows)]
-    control_port: u16,
+    plugged: AtomicU64,
 }
 
 impl ComputerPorts {
@@ -1874,13 +1935,10 @@ impl ComputerPorts {
         PortStream::connect(self.scratch.join(socket))
     }
 
-    /// On Windows, the loopback port, verified to belong to the owned QEMU before use.
+    /// On Windows, its AF_UNIX socket in the private run directory.
     #[cfg(windows)]
-    fn connect(&self, port: u16) -> io::Result<PortStream> {
-        self.child
-            .lock()
-            .map_err(|_| io::Error::other("Computer ownership was interrupted."))?
-            .open_owned_connection_to(port, Instant::now() + Duration::from_secs(5))
+    fn connect(&self, socket: &str) -> io::Result<PortStream> {
+        windows_host::connect_unix(&self.scratch.join(socket))
     }
 }
 
@@ -1906,9 +1964,12 @@ impl GuestPorts for ComputerPorts {
         }
         #[cfg(windows)]
         {
-            let port = free_port().map_err(|error| io::Error::other(error.said))?;
-            self.qmp("chardev-add", native_host_access::tcp_chardev(id, port))?;
-            self.connect(port)
+            let number = self.plugged.fetch_add(1, Ordering::Relaxed);
+            let socket = format!("p{}.sock", u32::try_from(number).map_err(io::Error::other)?);
+            let path = windows_socket_path(&plain(&self.scratch).to_string_lossy(), &socket)
+                .map_err(io::Error::other)?;
+            self.qmp("chardev-add", native_host_access::socket_chardev(id, &path))?;
+            self.connect(&socket)
         }
     }
 
@@ -1923,7 +1984,7 @@ impl GuestPorts for ComputerPorts {
         }
         #[cfg(windows)]
         {
-            self.connect(self.control_port)
+            self.connect(WINDOWS_SHARE_SOCKET)
         }
     }
 }
@@ -2229,6 +2290,65 @@ fn the_settings_disk_counts_as_held_only_read_only_and_by_its_own_file() {
     assert!(!holds_read_only(&other, "enginecfg", file));
     let ejected = json!([{"device": "enginecfg"}]);
     assert!(!holds_read_only(&ejected, "enginecfg", file));
+}
+
+/// Every Windows control channel is an AF_UNIX socket in the run's private directory, and no
+/// control argument names a TCP endpoint.
+#[test]
+fn windows_control_channels_are_private_sockets_never_tcp() {
+    let run = r"C:\Users\pat\AppData\Local\OpenBot\Self-Contained\vm-0123456789ab";
+    let args = windows_control_args(run).unwrap();
+    assert_eq!(
+        args,
+        [
+            "-qmp".to_owned(),
+            format!(r"unix:{run}\qmp.sock,server=on,wait=off"),
+            "-chardev".to_owned(),
+            format!(r"socket,id=hostshare,path={run}\share.sock,server=on,wait=off"),
+        ]
+    );
+    for arg in &args {
+        assert!(!arg.contains("tcp:") && !arg.contains("host=") && !arg.contains("port="));
+    }
+    // A hot-plugged share port's socket is in the same directory.
+    assert_eq!(
+        windows_socket_path(run, "p7.sock").unwrap(),
+        format!(r"{run}\p7.sock")
+    );
+    assert_eq!(
+        native_host_access::socket_chardev("hs7", &windows_socket_path(run, "p7.sock").unwrap())
+            ["backend"]["data"]["addr"]["type"],
+        "unix"
+    );
+}
+
+/// A comma in the run directory's path is doubled, as QEMU's option syntax requires, so it can
+/// never end the path and start an option.
+#[test]
+fn windows_control_args_escape_commas_in_the_path() {
+    let run = r"C:\Users\a,server=off\Self-Contained\vm-0123456789ab";
+    let [_, qmp, _, share] = windows_control_args(run).unwrap();
+    assert_eq!(
+        qmp,
+        r"unix:C:\Users\a,,server=off\Self-Contained\vm-0123456789ab\qmp.sock,server=on,wait=off"
+    );
+    assert!(share.starts_with(r"socket,id=hostshare,path=C:\Users\a,,server=off\"));
+}
+
+/// A run directory whose socket paths do not fit Windows `sun_path` is refused (no TCP fallback),
+/// as is a `\\?\` path, which AF_UNIX does not take.
+#[test]
+fn windows_control_args_refuse_paths_that_do_not_fit() {
+    let fits = format!(
+        r"C:\{}",
+        "a".repeat(107 - 3 - 1 - WINDOWS_PLUG_SOCKET_MAX.len())
+    );
+    assert!(windows_control_args(&fits).is_ok());
+    let long = format!(r"{fits}b");
+    let error = windows_control_args(&long).unwrap_err();
+    assert!(error.contains("too long"), "{error}");
+    assert!(windows_control_args(r"\\?\C:\Users\pat\vm-0123456789ab").is_err());
+    assert!(windows_control_args("vm-0123456789ab").is_err());
 }
 
 /// The egress NIC is pinned to a PCI slot whose predictable name is not the one the guest's
@@ -2902,6 +3022,22 @@ mod windows_host {
     };
     use zeroize::Zeroizing;
 
+    /// A clear refusal on a Windows without AF_UNIX: the VM's control channels have no TCP
+    /// fallback.
+    pub(crate) fn require_unix_sockets() -> Result<(), Problem> {
+        openbot_desktop_lib::native_vnext_process::require_unix_sockets().map_err(|error| {
+            Problem::with(
+                "OpenBot could not start its owned managed Computer: this version of Windows is too old.",
+                format!("The Computer's private control channel needs AF_UNIX sockets: {error}"),
+            )
+        })
+    }
+
+    /// A connection to the AF_UNIX socket at `path` in the private run directory.
+    pub(crate) fn connect_unix(path: &Path) -> std::io::Result<std::net::TcpStream> {
+        openbot_desktop_lib::native_vnext_process::connect_unix(&super::plain(path))
+    }
+
     pub(crate) fn free_port() -> Result<u16, Problem> {
         TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
             .and_then(|listener| listener.local_addr())
@@ -2948,6 +3084,117 @@ mod windows_tests {
 
     fn env_path(name: &str) -> PathBuf {
         PathBuf::from(std::env::var_os(name).unwrap_or_else(|| panic!("set {name}")))
+    }
+
+    /// The VM's control channels as Start builds them on Windows, against a real QEMU: the owner
+    /// drives QMP, adds a share chardev and reaches every socket; another local user, run by the
+    /// harness while this waits, must be refused (it writes `probe.done` beside `endpoints.txt`).
+    #[test]
+    #[ignore = "requires QEMU (OPENBOT_TEST_QEMU) and a second local user run by the harness"]
+    fn windows_control_channels_serve_only_the_owner() {
+        let qemu = env_path("OPENBOT_TEST_QEMU");
+        let shared = env_path("OPENBOT_TEST_SHARED");
+        let root = env_path("OPENBOT_TEST_NATIVE_ROOT");
+        create_private(&root, true).unwrap();
+        let scratch = Scratch::for_sockets(&root).unwrap();
+        let directory = plain(&scratch.0);
+        let [qmp_flag, qmp, share_flag, share] =
+            windows_control_args(&directory.to_string_lossy()).unwrap();
+        println!("WIN_RUN_FOLDER={}", directory.display());
+        let mut command = Command::new(&qemu);
+        command
+            .args([
+                "-machine",
+                "q35,accel=tcg",
+                "-cpu",
+                "Nehalem-v1",
+                "-smp",
+                "2",
+                "-m",
+                "512",
+                "-display",
+                "none",
+                "-monitor",
+                "none",
+                "-serial",
+                "null",
+                "-nodefaults",
+                "-no-user-config",
+            ])
+            .args([&qmp_flag, &qmp])
+            .args(["-device", VIRTIO_SERIAL_BUS])
+            .args([&share_flag, &share])
+            .args([
+                "-device",
+                &format!(
+                    "virtserialport,bus=guest-policy-bus.0,chardev=hostshare,name={}",
+                    native_host_access::GUEST_AGENT_PORT
+                ),
+            ])
+            .current_dir(&directory);
+        println!("WIN_QEMU_ARGS={:?}", command.get_args().collect::<Vec<_>>());
+        let mut child = command.spawn().unwrap();
+        let socket = |name: &str| directory.join(name);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let mut monitor = loop {
+            match windows_host::connect_unix(&socket(WINDOWS_QMP_SOCKET)) {
+                Ok(stream) => break Qmp::with(stream).unwrap(),
+                Err(_) if Instant::now() < deadline => thread::sleep(Duration::from_millis(100)),
+                Err(error) => panic!("QMP: {error}"),
+            }
+        };
+        println!(
+            "WIN_OWNER_QUERY_STATUS={}",
+            monitor.command("query-status", json!({})).unwrap()
+        );
+        let plug = windows_socket_path(&directory.to_string_lossy(), "p0.sock").unwrap();
+        monitor
+            .command(
+                "chardev-add",
+                native_host_access::socket_chardev("hs0", &plug),
+            )
+            .unwrap();
+        drop(monitor);
+        let endpoints = [
+            format!("qmp=unix:{}", socket(WINDOWS_QMP_SOCKET).display()),
+            format!("share=unix:{}", socket(WINDOWS_SHARE_SOCKET).display()),
+            format!("op=unix:{plug}"),
+        ];
+        fs::write(shared.join("endpoints.txt"), endpoints.join("\r\n")).unwrap();
+        let probed = shared.join("probe.done");
+        let deadline = Instant::now() + Duration::from_secs(240);
+        while !probed.exists() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(200));
+        }
+        println!("WIN_PROBE_DONE={}", probed.exists());
+        // The owner still reaches every channel, and a share stream clones as the folder share's
+        // server needs.
+        let control = windows_host::connect_unix(&socket(WINDOWS_SHARE_SOCKET)).unwrap();
+        control.try_clone().unwrap();
+        let share = windows_host::connect_unix(Path::new(&plug)).unwrap();
+        share.try_clone().unwrap();
+        share
+            .set_read_timeout(Some(Duration::from_millis(200)))
+            .unwrap();
+        println!("WIN_OWNER_SHARE_AND_PLUG=connected, cloned");
+        let mut monitor =
+            Qmp::with(windows_host::connect_unix(&socket(WINDOWS_QMP_SOCKET)).unwrap()).unwrap();
+        println!(
+            "WIN_OWNER_QUERY_CHARDEV={}",
+            monitor.command("query-chardev", json!({})).unwrap()
+        );
+        let _ = monitor.command("quit", json!({}));
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            assert!(Instant::now() < deadline, "QEMU did not quit");
+            thread::sleep(Duration::from_millis(100));
+        };
+        println!("WIN_OWNER_STOP=QEMU exited {status}");
+        assert!(status.success());
+        assert!(probed.exists());
     }
 
     #[test]

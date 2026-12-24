@@ -105,20 +105,11 @@ pub(crate) trait GuestPorts: Send + Sync + 'static {
     fn agent_slot(&self) -> &Mutex<Option<Arc<Control>>>;
 }
 
-/// `chardev-add`'s arguments for a Unix socket chardev QEMU listens on at `path`.
-#[cfg_attr(windows, allow(dead_code))]
+/// `chardev-add`'s arguments for a Unix socket chardev QEMU listens on at `path`, in the private
+/// run directory (on Windows too: a share port never listens on TCP).
 pub(crate) fn socket_chardev(id: &str, path: &str) -> Value {
     json!({"id": id, "backend": {"type": "socket", "data": {
         "addr": {"type": "unix", "data": {"path": path}}, "server": true, "wait": false
-    }}})
-}
-
-/// `chardev-add`'s arguments for a loopback TCP chardev QEMU listens on (Windows).
-#[cfg_attr(unix, allow(dead_code))]
-pub(crate) fn tcp_chardev(id: &str, port: u16) -> Value {
-    json!({"id": id, "backend": {"type": "socket", "data": {
-        "addr": {"type": "inet", "data": {"host": "127.0.0.1", "port": port.to_string()}},
-        "server": true, "wait": false
     }}})
 }
 

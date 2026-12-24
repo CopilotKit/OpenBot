@@ -7,7 +7,7 @@ use std::mem::{offset_of, size_of, size_of_val};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::OpenOptionsExt;
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, FromRawSocket, OwnedHandle};
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -21,7 +21,11 @@ use windows::Win32::NetworkManagement::IpHelper::{
     GetExtendedTcpTable, MIB_TCPROW_OWNER_PID, MIB_TCPTABLE_OWNER_PID, MIB_TCP_STATE_ESTAB,
     MIB_TCP_STATE_LISTEN, TCP_TABLE_OWNER_PID_ALL,
 };
-use windows::Win32::Networking::WinSock::AF_INET;
+use windows::Win32::Networking::WinSock::{
+    closesocket, connect, WSAGetLastError, WSASocketW, WSAStartup, ADDRESS_FAMILY, AF_INET,
+    AF_UNIX, SOCKADDR, SOCKADDR_UN, SOCKET, SOCK_STREAM, WSADATA, WSAEAFNOSUPPORT,
+    WSA_FLAG_NO_HANDLE_INHERIT, WSA_FLAG_OVERLAPPED,
+};
 use windows::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo,
     SDDL_REVISION_1, SE_FILE_OBJECT,
@@ -331,6 +335,85 @@ pub fn verify_peer_process(pid: u32, peer: SocketAddr, local: SocketAddr) -> io:
         ));
     }
     Ok(())
+}
+
+/// Windows `sun_path`: a socket path takes at most this many bytes, its terminating NUL included.
+pub const UNIX_PATH_BYTES: usize = 108;
+
+/// A new AF_UNIX stream socket. Windows offers AF_UNIX from Windows 10 version 1803; on an older
+/// Windows this fails with `Unsupported`, and nothing falls back to a TCP port.
+fn unix_socket() -> io::Result<SOCKET> {
+    static WINSOCK: std::sync::Once = std::sync::Once::new();
+    // std starts Winsock on its first socket; a raw socket may come first. Never cleaned up, as std.
+    WINSOCK.call_once(|| {
+        let mut data = WSADATA::default();
+        let _ = unsafe { WSAStartup(0x0202, &mut data) };
+    });
+    unsafe {
+        WSASocketW(
+            i32::from(AF_UNIX),
+            SOCK_STREAM.0,
+            0,
+            None,
+            0,
+            WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT,
+        )
+    }
+    .map_err(|error| {
+        if error.code() == windows::core::HRESULT::from_win32(WSAEAFNOSUPPORT.0 as u32) {
+            io::Error::new(
+                io::ErrorKind::Unsupported,
+                "this Windows has no AF_UNIX sockets (Windows 10 version 1803 or later is required)",
+            )
+        } else {
+            io::Error::other(error)
+        }
+    })
+}
+
+/// Fails unless this Windows offers AF_UNIX sockets (`unix_socket`).
+pub fn require_unix_sockets() -> io::Result<()> {
+    let socket = unix_socket()?;
+    let _ = unsafe { closesocket(socket) };
+    Ok(())
+}
+
+/// Connect to the AF_UNIX stream socket at `path`, a plain local path (never `\\?\`). std has no
+/// Windows Unix-socket type; the connected socket is returned as a `TcpStream`, whose reads,
+/// writes, timeouts and shutdown work on any connected stream socket.
+pub fn connect_unix(path: &Path) -> io::Result<TcpStream> {
+    let bytes = path
+        .to_str()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "socket path is not UTF-8"))?
+        .as_bytes();
+    let mut address = SOCKADDR_UN {
+        sun_family: ADDRESS_FAMILY(AF_UNIX),
+        ..Default::default()
+    };
+    if bytes.len() >= UNIX_PATH_BYTES || bytes.contains(&0) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "socket path does not fit an AF_UNIX address",
+        ));
+    }
+    for (slot, byte) in address.sun_path.iter_mut().zip(bytes) {
+        *slot = *byte as i8;
+    }
+    let socket = unix_socket()?;
+    // The stream owns the socket from here, so every return below closes it.
+    let stream = unsafe { TcpStream::from_raw_socket(socket.0 as u64) };
+    let length = (offset_of!(SOCKADDR_UN, sun_path) + bytes.len() + 1) as i32;
+    if unsafe {
+        connect(
+            socket,
+            (&address as *const SOCKADDR_UN).cast::<SOCKADDR>(),
+            length,
+        )
+    } != 0
+    {
+        return Err(io::Error::from_raw_os_error(unsafe { WSAGetLastError() }.0));
+    }
+    Ok(stream)
 }
 
 /// Create a directory whose protected DACL grants only the current user, inherited by
