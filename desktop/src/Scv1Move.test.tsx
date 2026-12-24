@@ -104,6 +104,27 @@ test("the move's screen says what to connect again after the move, and keeps mov
   );
 });
 
+test("the move's screen says what stays behind before anything is removed", async () => {
+  const moving = deferred<unknown>();
+  invokeHandler = async (command) =>
+    command === "scv1_move_run" ? moving.promise : null;
+  const view = render(
+    <Scv1MoveRun
+      root="/Users/someone/OpenBot"
+      starting={[]}
+      onDone={() => {}}
+    />,
+  );
+  // Said from the first moment of the move, while nothing has been removed.
+  await view.findByText(
+    "Your earlier OpenBot's activity log, usage history and recorded Bot actions stay behind, and Bots ask again for anything you had allowed for one conversation only.",
+  );
+  expect(invokeCalls).toEqual(["scv1_move_run"]);
+  await act(async () =>
+    moving.resolve({ notes: [], leftBehind: [], removedBytes: null }),
+  );
+});
+
 test("the move's result says what to sign in to and set again before Start, and retries a failed restart", async () => {
   const signIn =
     "Sign in to these again: your saved login for https://mail.example.test.";

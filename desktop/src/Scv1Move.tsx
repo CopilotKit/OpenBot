@@ -60,6 +60,14 @@ export const SCV1_MOVE_STAGES = [
 ] as const;
 
 /**
+ * What the move doesn't carry, said from its start, before anything is removed: the `history`
+ * tables of `scv1_tables.json` a person would miss (the audit trail, usage counts, action records,
+ * "Allow for this conversation" answers).
+ */
+export const SCV1_STAYS_BEHIND =
+  "Your earlier OpenBot's activity log, usage history and recorded Bot actions stay behind, and Bots ask again for anything you had allowed for one conversation only.";
+
+/**
  * Fresh rows for the move. Its source is opened without a sign-in, so that hidden stage is done:
  * a failure before the first progress event then marks the first row shown, not a hidden one.
  */
@@ -246,6 +254,7 @@ export function Scv1MoveRun({
     );
   return (
     <SetupPage heading="Moving your earlier OpenBot here">
+      <StatusLine working={false}>{SCV1_STAYS_BEHIND}</StatusLine>
       {reconnect && <StatusLine working={false}>{reconnect}</StatusLine>}
       <SetupProgress
         steps={[...starting, ...stageRows(stages, SCV1_MOVE_STAGES)]}

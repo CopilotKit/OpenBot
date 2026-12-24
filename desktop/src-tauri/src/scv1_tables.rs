@@ -1763,6 +1763,65 @@ mod tests {
         }
     }
 
+    /// The tables of a list whose class the move doesn't handle on purpose: no class, or a class it
+    /// doesn't know.
+    fn unhandled(list: &str) -> Vec<String> {
+        let list: Value = serde_json::from_str(list).unwrap();
+        let mut wrong = Vec::new();
+        for (table, entry) in list["tables"].as_object().unwrap() {
+            let Some(class) = entry.get("class") else {
+                wrong.push(format!("{table}: no class"));
+                continue;
+            };
+            let Ok(class) = serde_json::from_value::<Class>(class.clone()) else {
+                wrong.push(format!("{table}: class {class} is not one the move knows"));
+                continue;
+            };
+            // No wildcard: a new class fails to build here until it is handled.
+            match class {
+                // Carried: by the export, or read here and added to it.
+                Class::Exported | Class::ReadHere => {}
+                // Carried another way: as a kind the check counts, or by Desktop before the move.
+                Class::Kind | Class::Desktop => {}
+                // Named: on the list to connect again (`to_reconnect`), or as what keeps the
+                // earlier OpenBot (`blocking`).
+                Class::Reconnect | Class::Blocks => {}
+                // Covered by the sentence the move's screen says before removal
+                // (`SCV1_STAYS_BEHIND` in Scv1Move.tsx), or nothing a person made.
+                Class::History => {}
+            }
+        }
+        wrong
+    }
+
+    /// Every table is one the move handles on purpose; a table with no class, or a class it
+    /// doesn't know, fails here.
+    #[test]
+    fn every_class_is_handled_on_purpose() {
+        assert_eq!(unhandled(LIST), Vec::<String>::new());
+        let list = LIST.replacen(
+            "\"tables\": {",
+            "\"tables\": {\"zz_mystery\": {\"class\": \"mystery\"}, \"zz_none\": {\"why\": \"x\"},",
+            1,
+        );
+        assert_eq!(
+            unhandled(&list),
+            [
+                "zz_mystery: class \"mystery\" is not one the move knows",
+                "zz_none: no class",
+            ]
+        );
+        // What the screen says stays behind before removal is what the list leaves as history.
+        for table in [
+            "audit_events",
+            "model_usage",
+            "action_records",
+            "approval_conversation_grants",
+        ] {
+            assert_eq!(tables()[table].class, Class::History, "{table}");
+        }
+    }
+
     #[test]
     fn rows_are_read_by_their_fixed_columns_for_the_person_only() {
         assert!(rows_query("approval_rules", "ada'; drop table x; --").is_err());
