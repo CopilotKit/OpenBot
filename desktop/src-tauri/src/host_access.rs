@@ -748,7 +748,10 @@ asked less and less often, up to every `slowest_poll`. So are failures. Stop end
 (`next_operation`).
 */
 fn broker_loop(inner: Arc<Inner>) {
+    // Every client here talks only to this computer's server, and the host token is only for that
+    // server, so none uses a proxy from `HTTP_PROXY` or `ALL_PROXY`.
     let client = match Client::builder()
+        .no_proxy()
         .timeout(Duration::from_secs(15))
         .default_headers(crate::client_version::headers())
         .build()
@@ -766,6 +769,7 @@ fn broker_loop(inner: Arc<Inner>) {
         .map_err(|error| error.to_string())
         .and_then(|runtime| {
             reqwest::Client::builder()
+                .no_proxy()
                 .default_headers(crate::client_version::headers())
                 .build()
                 .map(|client| (runtime, client))
@@ -1605,7 +1609,9 @@ impl Inner {
         let deadline = thread::Builder::new()
             .name("openbot-host-shown".into())
             .spawn(move || {
+                // No proxy, as in `broker_loop`: the request is only for this computer's server.
                 let sent = Client::builder()
+                    .no_proxy()
                     .timeout(Duration::from_secs(5))
                     .default_headers(crate::client_version::headers())
                     .build()
@@ -5308,6 +5314,108 @@ mod tests {
         );
         configure(&mut config);
         HostAccess::start_with_approval(config, Arc::new(DenyAllApprovalUi)).unwrap()
+    }
+
+    /// Set in the copy of this test binary that `requests_to_this_computers_server_use_no_proxy` starts.
+    const PROXIED_CHILD: &str = "OPENBOT_HOST_ACCESS_PROXIED_CHILD";
+
+    /*
+     * Requests to this computer's server go to it directly, even with `HTTP_PROXY` (or
+     * `ALL_PROXY`) set and no `NO_PROXY` for 127.0.0.1: the host token is only for that server.
+     *
+     * The proxy settings are made for a copy of this test binary, never for this process: tests run
+     * side by side, and others make requests too. The copy asks, answers and reports a shown dialog
+     * through all three of the broker's clients; the proxy here must see nothing.
+     */
+    #[test]
+    fn requests_to_this_computers_server_use_no_proxy() {
+        if std::env::var_os(PROXIED_CHILD).is_some() {
+            // The long poll and the result: an operation asked for and answered.
+            let server = LongPollServer::start(true);
+            let host = broker_against(&server, |_| {});
+            server.queue(A_CANCEL);
+            wait_until("the operation was answered past the proxy", || {
+                !server.results().is_empty()
+            });
+            drop(host);
+            // The report that a dialog went up.
+            let later = u64::try_from(now_millis()).unwrap() + 60_000;
+            let shown = ShownServer::start(200, format!(r#"{{"expiresAt":{later}}}"#));
+            let inner = shown_inner(&shown.base_url, Arc::new(DenyAllApprovalUi));
+            let operation = shown_command("op-proxied", later);
+            inner.keep_shown_deadline(inner.report_prompt_shown(&operation));
+            assert!(
+                shown
+                    .seen
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|(path, _)| path.ends_with("/desktop/shown")),
+                "the shown dialog was never reported past the proxy"
+            );
+            return;
+        }
+
+        let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+        proxy.set_nonblocking(true).unwrap();
+        let proxy_url = format!("http://{}", proxy.local_addr().unwrap());
+        let reached = Arc::new(Mutex::new(Vec::<String>::new()));
+        let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (worker_reached, worker_done) = (reached.clone(), done.clone());
+        let watcher = thread::spawn(move || loop {
+            match proxy.accept() {
+                Ok((stream, _)) => {
+                    stream.set_nonblocking(false).unwrap();
+                    stream
+                        .set_read_timeout(Some(Duration::from_millis(500)))
+                        .unwrap();
+                    let mut request = String::new();
+                    let _ = BufReader::new(stream).read_line(&mut request);
+                    worker_reached
+                        .lock()
+                        .unwrap()
+                        .push(request.trim_end().to_string());
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    if worker_done.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    thread::sleep(Duration::from_millis(5));
+                }
+                Err(_) => return,
+            }
+        });
+
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "host_access::tests::requests_to_this_computers_server_use_no_proxy",
+                "--exact",
+                "--test-threads=1",
+            ])
+            .env(PROXIED_CHILD, "1")
+            .env("HTTP_PROXY", &proxy_url)
+            .env("http_proxy", &proxy_url)
+            .env("ALL_PROXY", &proxy_url)
+            .env("all_proxy", &proxy_url)
+            .env_remove("NO_PROXY")
+            .env_remove("no_proxy")
+            .output()
+            .unwrap();
+        done.store(true, Ordering::SeqCst);
+        watcher.join().unwrap();
+
+        let reached = reached.lock().unwrap().clone();
+        assert!(
+            reached.is_empty(),
+            "the proxy was sent {} request(s) for this computer's server: {reached:?}",
+            reached.len()
+        );
+        let stdout = String::from_utf8_lossy(&child.stdout);
+        assert!(
+            child.status.success() && stdout.contains("1 passed"),
+            "the proxied copy failed:\n{stdout}\n{}",
+            String::from_utf8_lossy(&child.stderr)
+        );
     }
 
     /*
