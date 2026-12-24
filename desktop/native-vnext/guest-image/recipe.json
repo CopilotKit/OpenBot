@@ -51,18 +51,18 @@
   },
   "stockComputer": {
     "image": "ghcr.io/copilotkit/openbot",
-    "release": "v1.3.3",
-    "commit": "f15f665db14355fe5126f048a3c16e1d60ec8462",
-    "indexDigest": "sha256:26e3d2452897f36d027d2ba24e775be2286c4efd2e5d56031297a68c66edd4a0",
+    "release": "v1.3.4",
+    "commit": "d0de0c24b6b58b3e27d02ca79d596a4b9a0dc151",
+    "indexDigest": "sha256:d81503a7a847159a3a6b63e3ac3bdedf098d87e93dc4c62f0866806d15070094",
     "cosignKey": "docs/cosign.pub",
     "platforms": {
       "arm64": {
-        "digest": "sha256:15caac0d7cfa9e122a18e9cbe2a38093a11e2bd8a2f1cee900d6322bf47aa6fd",
-        "computerSha256": "8437f8520b5a1e269b4313a98169367e4364772d9f70f2ac47cdde1b59821bbd"
+        "digest": "sha256:950c450d4a61dcede5f58b29d8c67b07476d4bec865da044762a069810455d7d",
+        "computerSha256": "02121361b768e338501417bf433a00ef7f387a02d4489f68d934b6c554f2bf04"
       },
       "amd64": {
-        "digest": "sha256:1b766acb8de2c9236bb96f4feb8109c3db11abada9ec90a54b2c9e2cb00ab36c",
-        "computerSha256": "2b83a9f041426d5e0e1217aa91ef52e46b3062432e5c38329e8b2d007762b808"
+        "digest": "sha256:fc794dcda3c1d7f9288fbdc4399417c97b597e7742abd7910d92d090d37f6a68",
+        "computerSha256": "eea15729e93f1719fa37986b9c058696902d4aef2d866a40becd1630855a48a8"
       }
     }
   },

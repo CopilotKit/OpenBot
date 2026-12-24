@@ -8,8 +8,8 @@ require "tmpdir"
 
 # Stock Computer executable and static guest target for each Linux guest architecture.
 ARCHITECTURES = {
-    "arm64" => { stock: "8437f8520b5a1e269b4313a98169367e4364772d9f70f2ac47cdde1b59821bbd", target: "aarch64-linux-gnu" },
-    "amd64" => { stock: "2b83a9f041426d5e0e1217aa91ef52e46b3062432e5c38329e8b2d007762b808", target: "x86_64-linux-gnu" }
+    "arm64" => { stock: "02121361b768e338501417bf433a00ef7f387a02d4489f68d934b6c554f2bf04", target: "aarch64-linux-gnu" },
+    "amd64" => { stock: "eea15729e93f1719fa37986b9c058696902d4aef2d866a40becd1630855a48a8", target: "x86_64-linux-gnu" }
 }.freeze
 LLVM_VERSION = "23.1.7"
 GUEST_ROOT = "/opt/openbot-managed-stock"
