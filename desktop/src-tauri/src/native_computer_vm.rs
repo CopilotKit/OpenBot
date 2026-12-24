@@ -203,6 +203,8 @@ impl ManagedComputer {
         if !safe_directory(&state).map_err(problem)? {
             return Err(problem("Unsafe managed Computer state directory."));
         }
+        // An engine's settings a crashed start left behind go before anything else starts.
+        crate::native_engine_config::EngineConfig::sweep(&state)?;
         let base = prepare_base(&state, &source, &base_digest)?;
         // A delivered guest gets its own root overlay per verified image, and keeps the stock
         // workspace and browser profiles on a separate data disk that outlives the image.

@@ -29,6 +29,9 @@ mod local_openbot;
 // Windows: the Computer launcher only, until its Intelligence and OpenBot sidecars exist there.
 #[cfg_attr(target_os = "windows", allow(dead_code))]
 mod native_computer_vm;
+// Only its crash sweep runs until the engine's start attaches the config disk.
+#[allow(dead_code)]
+mod native_engine_config;
 #[cfg(all(
     openbot_native_proof,
     any(
