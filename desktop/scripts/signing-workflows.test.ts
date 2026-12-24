@@ -298,6 +298,37 @@ test("Mac signing installs Go 1.26 for the 1Password helper before it builds, pi
   expect(String(step.with?.cache)).toBe("false");
 });
 
+// The Developer ID certificate goes into a keychain and the notary key onto disk only after every
+// step that runs package code (bun install, a package script, the export tools' pip), so none of
+// that code runs while they are there.
+test("the Mac signing jobs install packages and build first, then import the Developer ID certificate and notary key", () => {
+  const jobs: [string, string][] = [
+    [".github/workflows/desktop-macos-signing.yml", "sign"],
+    [".github/workflows/native-part-publish.yml", "runtime-mac"],
+  ];
+  for (const [path, id] of jobs) {
+    const steps = workflow(path).jobs[id]?.steps ?? [];
+    const credentials = steps.flatMap((step, index) =>
+      step.name ===
+        "Import the Developer ID certificate into a temporary keychain" ||
+      step.name === "Write the App Store Connect key"
+        ? [index]
+        : [],
+    );
+    const packages = steps.flatMap((step, index) =>
+      /\bbun (install|run)\b|stage-native-export-tools\.rb/.test(step.run ?? "")
+        ? [index]
+        : [],
+    );
+    expect(credentials.length, `${path} ${id}`).toBe(2);
+    expect(packages.length, `${path} ${id}`).toBeGreaterThan(0);
+    expect(
+      Math.min(...credentials),
+      `${path} ${id}: the certificate and key come after the last package step`,
+    ).toBeGreaterThan(Math.max(...packages));
+  }
+});
+
 // Signed Windows builds build the 1Password helper too (signed-build.ts), so the job installs Go
 // beside Bun and Rust, the same way as on the Mac: pinned to a commit, a 1.26 release, no cache.
 // The Windows helper is built with CGO_ENABLED=0, so no C compiler is installed.
