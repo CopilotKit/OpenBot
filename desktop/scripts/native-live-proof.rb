@@ -57,6 +57,8 @@ OptionParser.new do |parser|
     parser.on("--pick-refused") { options[:pick_refused] = true }
     # A cap on cargo's parallel jobs, for a Mac shared with other work.
     parser.on("--jobs N") { |value| options[:jobs] = value }
+    # Build the runtime, the feed and the test binary, then stop before any VM starts.
+    parser.on("--build-only") { options[:build_only] = true }
 end.parse!
 abort "--engine-pick needs --pinned-deployment" if options[:pick] && !options[:pinned]
 abort "usage: --input DIR --manifest-sha256 PIN --license FILE --work DIR [--export-tools DIR]" unless
@@ -176,6 +178,11 @@ binary = built.lines.filter_map { |line| JSON.parse(line) rescue nil }
     .find { |message| message["reason"] == "compiler-artifact" && message.dig("target", "name") == "openbot-desktop" &&
         message.dig("profile", "test") }&.fetch("executable")
 abort "cargo built no openbot-desktop test binary" unless binary
+if options[:build_only]
+    say("built #{binary}; --build-only stops before any VM")
+    feed.shutdown
+    exit 0
+end
 
 # 6. aimock, then the live test, in a home of its own.
 aimock_port = TCPServer.open("127.0.0.1", 0) { |socket| socket.addr[1] }
