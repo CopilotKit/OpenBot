@@ -31,7 +31,10 @@ export function importedAppsQueryOptions() {
           const page = await listAssistantImports(
             organizationId(),
             { limit: 100, ...(cursor ? { cursor } : {}) },
-            { signal, fallback: "Couldn't load the apps from your imports." },
+            {
+              signal,
+              fallback: "Couldn't load the connectors from your imports.",
+            },
           );
           return { items: page.items, nextCursor: page.nextCursor ?? null };
         });

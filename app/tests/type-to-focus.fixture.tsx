@@ -28,9 +28,16 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { Toaster, toast } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { useDesktopLinkNotOpened } from "@/lib/desktop/link-not-opened";
 import { AppHotkeys } from "@/lib/hotkeys/app-hotkeys";
 import { KEYBOARD_SHORTCUTS_SECTION } from "@/lib/hotkeys/hotkeys";
 import { setCurrentOrganization } from "@/lib/organizations/current";
@@ -40,8 +47,9 @@ import { queryClient } from "@/query-client";
  * A conversation, for type-to-focus.test.tsx to bundle and load in a browser: a transcript with
  * what a conversation has in it (words, a button, a menu, a dialog it opens), and under it the real
  * message box, as `conversation-view.tsx` draws it (`takesPageTyping`). Around it, what `_authed`
- * mounts for the whole signed-in app: the app-wide shortcuts and the command palette (⌘K). Settings'
- * real list of keyboard shortcuts is at /settings.
+ * mounts for the whole signed-in app: the app-wide shortcuts and the command palette (⌘K), and the
+ * app's toasts, with OpenBot Desktop's word on a link it couldn't open. Settings' real list of
+ * keyboard shortcuts is at /settings.
  */
 setCurrentOrganization("default");
 
@@ -111,6 +119,34 @@ function Conversation() {
               <Input aria-label="Name" />
             </DialogContent>
           </Dialog>
+          <Popover>
+            <PopoverTrigger render={<Button size="sm" variant="outline" />}>
+              Details
+            </PopoverTrigger>
+            <PopoverContent>
+              <p>Compared with last week</p>
+            </PopoverContent>
+          </Popover>
+          <Button
+            onClick={() => toast.add({ type: "success", title: "Saved" })}
+            size="sm"
+            variant="outline"
+          >
+            Save
+          </Button>
+          <Button
+            onClick={() =>
+              toast.add({
+                type: "error",
+                priority: "high",
+                title: "Your sign-in needs renewing before you can do that.",
+              })
+            }
+            size="sm"
+            variant="outline"
+          >
+            Renew
+          </Button>
         </div>
       </section>
       <div className="mx-auto w-full max-w-[calc(var(--container-3xl)+2rem)] shrink-0 px-4 pb-4">
@@ -125,15 +161,19 @@ function Conversation() {
   );
 }
 
-const rootRoute = createRootRoute({
-  component: () => (
+function Root() {
+  useDesktopLinkNotOpened();
+  return (
     <>
       <AppHotkeys />
       <CommandMenu />
       <Outlet />
+      <Toaster />
     </>
-  ),
-});
+  );
+}
+
+const rootRoute = createRootRoute({ component: Root });
 
 const router = createRouter({
   history: createBrowserHistory(),

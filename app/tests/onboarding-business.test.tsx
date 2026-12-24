@@ -93,7 +93,7 @@ test("the Business offer keeps the workspace with the prism behind it", async ()
   const workspace = view.container.querySelector("[data-workspace-preview]");
   if (!workspace) throw new Error("no workspace preview");
   expect(workspace.closest("[inert]")).not.toBeNull();
-  expect(workspace.textContent).toContain("Your first app");
+  expect(workspace.textContent).toContain("First connector");
   expect(workspace.textContent).toContain("Activity");
   expect(workspace.textContent).not.toContain("Your OpenBot, so far");
   expect(workspace.textContent).not.toContain("OpenBot for Business");

@@ -1366,7 +1366,9 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       "name in your answer anything you still did not read",
     );
     // The decisions, approvals and the answer stay with the Bot.
-    expect(said).toContain("hands it back to you");
+    expect(said).toContain(
+      "if a subagent hands an action needing approval back to you",
+    );
     expect(said).toContain("do it yourself in this conversation");
     // Said once, in the tool's description, never again here.
     for (const there of [

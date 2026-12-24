@@ -335,7 +335,9 @@ test("memory reads as the Memory page, and a change shows the fact, its old word
     within(card),
   );
   expect(
-    list?.getByText("41 memories, 1 waiting for your review, 1 app source."),
+    list?.getByText(
+      "41 memories, 1 waiting for your review, 1 connector source.",
+    ),
   ).toBeTruthy();
   expect(list?.getByText("Needs review")).toBeTruthy();
   expect(list?.getByText("And 38 more on the Memory page.")).toBeTruthy();

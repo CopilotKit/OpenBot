@@ -29,11 +29,11 @@
     },
     "_authed/_app/bot-admin.$botId.connectors.tsx": {
       "partOf": "bot_admin_bot",
-      "why": "The Connectors tab of a Bot in Bot admin: its apps and when it asks first."
+      "why": "The Connectors tab of a Bot in Bot admin: its connectors and when it asks first."
     },
     "_authed/_app/bot-admin.$botId.connectors_.new.tsx": {
       "partOf": "bot_admin_bot",
-      "why": "Add connector, opened from a Bot's Connectors tab in Bot admin: one app put on the Bot."
+      "why": "Add connector, opened from a Bot's Connectors tab in Bot admin: one connector put on the Bot."
     },
     "_authed/_app/bot-admin.$botId.index.tsx": {
       "screen": "bot_admin_bot"
@@ -86,7 +86,7 @@
     },
     "_authed/_app/bots.$agentId.connectors_.new.tsx": {
       "partOf": "bot_connectors",
-      "why": "Add connector, opened from a Bot's Connectors: one app put on the Bot."
+      "why": "Add connector, opened from a Bot's Connectors: one connector put on the Bot."
     },
     "_authed/_app/bots.$agentId.index.tsx": {
       "screen": "bot_page"
@@ -238,6 +238,10 @@
     "_authed/_app/invitations.index.tsx": {
       "screen": "invitations"
     },
+    "_authed/_app/items.$itemId.tsx": {
+      "partOf": "conversation",
+      "why": "Something a Bot found, read as a conversation with it until the first reply starts one."
+    },
     "_authed/_app/memory.tsx": {
       "screen": "memory"
     },
@@ -252,7 +256,7 @@
     },
     "_authed/_app/reconnect_.$appId.tsx": {
       "partOf": "apps_reconnect_after_move",
-      "why": "One app on Reconnect your apps."
+      "why": "One connector on Reconnect your connectors."
     },
     "_authed/_app/report-a-bug.tsx": {
       "screen": "report_a_bug"
@@ -375,6 +379,9 @@
     "_authed/admin/learning.tsx": {
       "screen": "admin_learning"
     },
+    "_authed/admin/license.tsx": {
+      "screen": "admin_license"
+    },
     "_authed/admin/management.tsx": {
       "screen": "admin_managed_updates"
     },
@@ -398,7 +405,7 @@
     },
     "_authed/admin/plugins/$key_.host-token.tsx": {
       "partOf": "admin_app",
-      "why": "Reaching an app's server as the person asking, opened from the app's page."
+      "why": "Reaching a connector's server as the person asking, opened from the connector's page."
     },
     "_authed/admin/plugins/$key_.tools.$tool.tsx": {
       "screen": "admin_app_tool"
@@ -612,10 +619,10 @@
       "notAScreen": "Where an invitation email's button lands, before sign-in."
     },
     "connecting.tsx": {
-      "notAScreen": "The step an app's sign-in passes through, in the tab it opened."
+      "notAScreen": "The step a connector's sign-in passes through, in the tab it opened."
     },
     "desktop-return.tsx": {
-      "notAScreen": "Where an app sign-in started in OpenBot Desktop comes back to in the browser."
+      "notAScreen": "Where a connector sign-in started in OpenBot Desktop comes back to in the browser."
     },
     "desktop.signed-in.tsx": {
       "notAScreen": "Where OpenBot Desktop's window takes its sign-in from the browser."

@@ -53,7 +53,7 @@ const TABS: { id: FuseTab; label: string; icon: FuseIcon }[] = [
   { id: "activity", label: "Activity", icon: IconTable },
   { id: "ideas", label: "Ideas", icon: IconBulb },
   { id: "goals", label: "Routines", icon: IconSquareCheck },
-  { id: "apps", label: "Apps", icon: IconTriangleSquareCircle },
+  { id: "apps", label: "Connectors", icon: IconTriangleSquareCircle },
 ];
 
 /**

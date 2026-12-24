@@ -14,7 +14,7 @@
  */
 
 export const ALWAYS_ASKS =
-  "Bots ask for your approval before deleting, sending, sharing, posting, or paying in your apps or on websites. You can allow each one once, for a conversation, or always.";
+  "Bots ask for your approval before deleting, sending, sharing, posting, or paying through your connectors or on websites. You can allow each one once, for a conversation, or always.";
 
 /**
  * What asks with the switch off, said once on onboarding's Welcome, where the switch is offered: the
@@ -23,7 +23,7 @@ export const ALWAYS_ASKS =
  * own workspace does not ask.
  */
 export const ALWAYS_ASKS_SHORT =
-  "Bots ask before they delete, send, share, post, or pay in your apps or on websites.";
+  "Bots ask before they delete, send, share, post, or pay through your connectors or on websites.";
 
 export const HANDED_TO_YOU =
   "Bots leave changing a password on a website for you to do yourself.";
@@ -38,6 +38,9 @@ export {
   ASK_BEFORE_TITLE,
   MODE_LABELS,
   MODE_TITLE,
+  SKIP_APPROVALS_MEANS,
+  SKIP_APPROVALS_STILL_ASKS,
+  SKIP_APPROVALS_TITLE,
 } from "@openbot/shared/approval-settings-words";
 
 /*
@@ -49,7 +52,17 @@ export {
  * unless an automated check flags the action", https://claude.com/docs/cowork/safety.md).
  */
 export const ASK_BEFORE_DESCRIPTION =
-  "Choose which changes need a go-ahead. Risky changes means deleting, sending, sharing, posting, and paying. Every change adds routine edits to your apps, websites, and files. Your approval mode decides who answers: you in Manual, OpenBot's safety check in Auto.";
+  "Choose which changes need a go-ahead. Risky changes means deleting, sending, sharing, posting, and paying. Every change also asks about routine edits through connectors and on websites or files. Your approval mode decides who answers: you in Manual, OpenBot's safety check in Auto.";
+
+/*
+ * Onboarding's preferences offer Ask before as one switch, on for Every change: a setup step is no
+ * place for the whole row's four sentences and a choice beside them (Guido, 22 Dec 2026). It keeps
+ * the setting's own name, so it never comes back as a second name for it. It says "ask", not
+ * "approve": with Auto on, the safety check answers (above).
+ */
+export const ASK_EVERY_CHANGE_TITLE = "Ask before every change";
+export const ASK_EVERY_CHANGE_DESCRIPTION =
+  "Bots ask before deleting, sending, sharing, posting and paying. Turn this on to have them ask before routine edits through connectors and on websites or files too.";
 
 /*
  * Approval mode, as Claude Cowork and Claude Code name theirs: Manual asks on a card, Auto has a
@@ -62,3 +75,10 @@ export const MODE_DESCRIPTION =
   "In Manual, Bots ask you. In Auto, OpenBot's safety check answers instead, for sending, posting, and routine edits. Deleting, sharing, paying, sign-in details, rules that ask, and tools set to Always ask still come to you.";
 
 export const MODE_OFF = "An admin has turned off Auto, so your Bots ask you.";
+
+/** Where to find it, on the screen where a person looks for a way to be asked less. */
+export const SKIP_APPROVALS_WHERE =
+  "To run without asking, choose Skip approvals in a conversation's message box, or on a Bot's Approvals page.";
+
+export const SKIP_APPROVALS_OFF =
+  "Your organization has Skip approvals turned off, so your Bots ask you. An admin can turn it on.";

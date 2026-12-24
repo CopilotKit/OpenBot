@@ -10,8 +10,10 @@
 // approve each site before it queues a task; the Recorder holds every task to that site, to tabs it opened for that
 // conversation, and to the person's own switch, "Let your Bots use this browser". That switch is off until the person
 // allows it on the Recorder's own consent page (allow.html), which only a click of theirs in this browser answers: no web
-// page and no server can script an extension page. The popup and the options page show the switch and Stop, and every
-// page a Bot uses carries a mark with Stop (content/bot-mark.ts).
+// page and no server can script an extension page. It is on for one person on one OpenBot: another OpenBot, or another
+// person there, asks for itself. A connection that ends takes its running task and its open question with it. The popup
+// and the options page show the switch and Stop, and every page a Bot uses carries a mark with Stop
+// (content/bot-mark.ts).
 //
 // Staying awake. Chrome stops an extension's service worker after 30 s with nothing to do, and stops it when a fetch
 // takes more than 30 s to answer; extension API calls reset that timer (Chrome 110+), and an alarm wakes a stopped
@@ -33,6 +35,7 @@ import {
   type ConnectionRecord,
   readLocal,
   readSession,
+  removeLocal,
   removeSession,
   writeLocal,
   writeSession,
@@ -104,6 +107,26 @@ export type BotBrowserControls = {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Names one connection, from what this copy stored of it: the address, the person, and when it was made. Never an
+ * OpenBot's own id for it, which another OpenBot could answer too. */
+const connectionKey = (connection: ConnectionRecord): string =>
+  JSON.stringify([
+    connection.openbotUrl,
+    connection.user.id,
+    connection.connectedAt,
+  ]);
+
+/** The connection `key` names, while it is still the one there is. */
+async function stillConnected(key: string): Promise<ConnectionRecord | null> {
+  const connection = await currentConnection();
+  return connection && connectionKey(connection) === key ? connection : null;
+}
+
+const isCurrent = async (connection: ConnectionRecord): Promise<boolean> =>
+  (await stillConnected(connectionKey(connection))) !== null;
+
+const CONNECTION_ENDED = "This browser is no longer connected to that OpenBot.";
+
 export function installBotBrowser(deps: BotBrowserDeps): BotBrowserControls {
   /** The running loop's token: a loop runs while it is still the current one. */
   let loop: object | null = null;
@@ -112,7 +135,43 @@ export function installBotBrowser(deps: BotBrowserDeps): BotBrowserControls {
   const waiting = new Map<string, (allowed: boolean) => void>();
   let consentTab: number | undefined;
 
-  const allowed = async () => (await readLocal("botBrowser")) === "on";
+  /** Whether this connection's person let its OpenBot use this browser. A consent that can't be read is none. */
+  async function allowed(connection: ConnectionRecord): Promise<boolean> {
+    try {
+      return ((await readLocal("botBrowser")) ?? []).some(
+        (consent) =>
+          consent.openbotUrl === connection.openbotUrl &&
+          consent.userId === connection.user.id,
+      );
+    } catch (error) {
+      console.error("Recorder: reading who may use this browser failed", error);
+      return false;
+    }
+  }
+
+  /** Turns the switch on or off for this connection's person on its OpenBot, and for nobody else. */
+  async function setAllowed(
+    connection: ConnectionRecord,
+    on: boolean,
+  ): Promise<void> {
+    const { openbotUrl } = connection;
+    const userId = connection.user.id;
+    const others = ((await readLocal("botBrowser")) ?? []).filter(
+      (consent) =>
+        consent.openbotUrl !== openbotUrl || consent.userId !== userId,
+    );
+    await writeLocal(
+      "botBrowser",
+      on ? [...others, { openbotUrl, userId }] : others,
+    );
+  }
+
+  /** What an older version stored named no OpenBot, so it counts for none. */
+  async function removeOldConsent(): Promise<void> {
+    const { botBrowser } = await chrome.storage.local.get("botBrowser");
+    if (botBrowser !== undefined && !Array.isArray(botBrowser))
+      await removeLocal("botBrowser");
+  }
 
   function start(): void {
     if (loop) return;
@@ -158,7 +217,7 @@ export function installBotBrowser(deps: BotBrowserDeps): BotBrowserControls {
         task =
           (await takeRecorderBrowserTask(
             organizationOf(connection),
-            { wait: WAIT_SECONDS, consented: await allowed() },
+            { wait: WAIT_SECONDS, consented: await allowed(connection) },
             { target: connection, signal: abort.signal },
           )) ?? undefined;
         failures = 0;
@@ -193,6 +252,7 @@ export function installBotBrowser(deps: BotBrowserDeps): BotBrowserControls {
         continue;
       }
       quick = 0;
+      if (loop !== token) return;
       await handle(task, connection);
     }
   }
@@ -218,12 +278,14 @@ export function installBotBrowser(deps: BotBrowserDeps): BotBrowserControls {
     start();
   }
 
+  /** Answers a task, unless its connection ended meanwhile: then its OpenBot gets nothing more. */
   async function finish(
     connection: ConnectionRecord,
     task: RecorderBrowserTask,
     result: RecorderBrowserTaskResult,
   ): Promise<void> {
     for (let attempt = 0; attempt < 3; attempt++) {
+      if (!(await isCurrent(connection))) return;
       try {
         await finishRecorderBrowserTask(
           organizationOf(connection),
@@ -266,13 +328,15 @@ export function installBotBrowser(deps: BotBrowserDeps): BotBrowserControls {
     });
     if (sessionStopped(session))
       return finish(connection, task, { outcome: "stopped" });
-    if (!(await allowed())) {
+    if (!(await allowed(connection))) {
       const declinedLately =
         session.declinedAt !== undefined &&
         Date.now() - session.declinedAt < DECLINED_FOR_MS;
       const yes = declinedLately ? false : await askConsent(task, connection);
+      // The question ended with its connection: nobody declined it.
+      if (!(await isCurrent(connection))) return;
       if (!yes) {
-        await changeSession(session.sessionId, (stored) => {
+        await changeSession(session, (stored) => {
           stored.declinedAt = Date.now();
         });
         return finish(connection, task, { outcome: "declined" });
@@ -302,6 +366,10 @@ export function installBotBrowser(deps: BotBrowserDeps): BotBrowserControls {
     session: BotSession,
     connection: ConnectionRecord,
   ) {
+    const checkConnected = async () => {
+      if (!(await isCurrent(connection)))
+        throw new TaskRefused(CONNECTION_ENDED);
+    };
     const checkSite = (url: string | undefined) => {
       if (isOpenBotItself(url, connection.openbotUrl))
         throw new TaskRefused(REFUSED.openbot);
@@ -311,7 +379,9 @@ export function installBotBrowser(deps: BotBrowserDeps): BotBrowserControls {
       }
     };
     if (task.action === "open") {
+      await checkConnected();
       const tabId = await openTab(task.url as string, session);
+      await checkConnected();
       const tab = await chrome.tabs.get(tabId);
       // A page that moved to another site (a sign-in page, say) is not read: that site was not approved.
       checkSite(tab.url);
@@ -321,6 +391,7 @@ export function installBotBrowser(deps: BotBrowserDeps): BotBrowserControls {
     const tab = await sessionTab(task, session);
     const tabId = tab.id as number;
     checkSite(tab.url);
+    await checkConnected();
     await markTab(tabId, session.botName);
     if (task.action === "click") {
       if (!task.ref) throw new TaskRefused(REFUSED.missing);
@@ -335,6 +406,7 @@ export function installBotBrowser(deps: BotBrowserDeps): BotBrowserControls {
         ...(task.submit ? { submit: true } : {}),
       });
     }
+    await checkConnected();
     const after = await chrome.tabs.get(tabId);
     checkSite(after.url);
     await markTab(tabId, session.botName);
@@ -342,7 +414,8 @@ export function installBotBrowser(deps: BotBrowserDeps): BotBrowserControls {
   }
 
   /** Opens the Recorder's own consent page and waits for the person: Allow, Don't allow, closing it, or the task's
-   * time running out. The switch turned on anywhere (the popup, the options page) counts as Allow. */
+   * time running out, or its connection ending. The switch turned on anywhere (the popup, the options page) counts as
+   * Allow. */
   async function askConsent(
     task: RecorderBrowserTask,
     connection: ConnectionRecord,
@@ -351,6 +424,7 @@ export function installBotBrowser(deps: BotBrowserDeps): BotBrowserControls {
       taskId: task.id,
       botName: task.botName || "A Bot",
       openbotUrl: connection.openbotUrl,
+      connection: connectionKey(connection),
       site: task.site,
       askedAt: Date.now(),
     };
@@ -369,6 +443,8 @@ export function installBotBrowser(deps: BotBrowserDeps): BotBrowserControls {
     } catch {
       return false;
     }
+    // Ended while its page opened: nobody is asked for it any more.
+    if (!(await isCurrent(connection))) return false;
     const wait = Math.max(5_000, task.expiresAt - Date.now() - 2_000);
     const answer = await new Promise<boolean>((resolve) => {
       const timer = setTimeout(() => resolve(false), wait);
@@ -378,7 +454,8 @@ export function installBotBrowser(deps: BotBrowserDeps): BotBrowserControls {
       });
     });
     waiting.delete(task.id);
-    if ((await readSession("botConsent"))?.taskId === task.id)
+    const stored = await readSession("botConsent");
+    if (stored?.taskId === task.id && stored.connection === ask.connection)
       await removeSession("botConsent");
     return answer;
   }
@@ -395,15 +472,19 @@ export function installBotBrowser(deps: BotBrowserDeps): BotBrowserControls {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "local" && "connection" in changes) {
       halt();
+      // Its question ends unanswered, and the page that shows it closes.
+      if (waiting.size > 0 && consentTab !== undefined)
+        void chrome.tabs.remove(consentTab).catch(() => undefined);
+      for (const [, resolve] of waiting) resolve(false);
+      void removeSession("botConsent");
       void clearSessions().then(unmark);
       void removeSession("botPollAfter").then(schedule);
     }
-    if (
-      area === "local" &&
-      "botBrowser" in changes &&
-      changes.botBrowser?.newValue === "on"
-    )
-      for (const [, resolve] of waiting) resolve(true);
+    if (area === "local" && "botBrowser" in changes)
+      void currentConnection().then(async (connection) => {
+        if (connection && (await allowed(connection)))
+          for (const [, resolve] of waiting) resolve(true);
+      });
   });
   chrome.tabs.onRemoved.addListener((tabId) => {
     if (tabId === consentTab) {
@@ -426,6 +507,9 @@ export function installBotBrowser(deps: BotBrowserDeps): BotBrowserControls {
       nameGroups(Object.values(all ?? {})),
     );
   });
+  void removeOldConsent().catch((error) =>
+    console.error("Recorder: removing an old consent failed", error),
+  );
   void schedule();
 
   async function stop(sessionId?: string): Promise<void> {
@@ -440,18 +524,25 @@ export function installBotBrowser(deps: BotBrowserDeps): BotBrowserControls {
     },
     async page(message) {
       switch (message.type) {
-        case "page.browser":
+        case "page.browser": {
+          const connection = await currentConnection();
           return {
             ok: true,
             browser: {
-              allowed: await allowed(),
+              connection: connection && connectionKey(connection),
+              openbot: connection?.openbotUrl ?? null,
+              allowed: connection !== null && (await allowed(connection)),
               sessions: await activeSessions(),
             },
           };
-        case "page.browser.allow":
-          await writeLocal("botBrowser", message.on ? "on" : "off");
+        }
+        case "page.browser.allow": {
+          const connection = await stillConnected(message.connection);
+          if (!connection) return { ok: false, error: CONNECTION_ENDED };
+          await setAllowed(connection, message.on);
           if (!message.on) await stop();
           return { ok: true };
+        }
         case "page.browser.stop":
           await stop(message.sessionId);
           return { ok: true };
@@ -459,18 +550,22 @@ export function installBotBrowser(deps: BotBrowserDeps): BotBrowserControls {
           const ask = await readSession("botConsent");
           return {
             ok: true,
-            consent: ask
-              ? {
-                  taskId: ask.taskId,
-                  botName: ask.botName,
-                  openbot: new URL(ask.openbotUrl).host,
-                  site: ask.site,
-                }
-              : null,
+            consent:
+              ask && (await stillConnected(ask.connection))
+                ? {
+                    taskId: ask.taskId,
+                    connection: ask.connection,
+                    botName: ask.botName,
+                    openbot: ask.openbotUrl,
+                    site: ask.site,
+                  }
+                : null,
           };
         }
         case "page.browser.consent": {
-          if (message.allow) await writeLocal("botBrowser", "on");
+          const connection = await stillConnected(message.connection);
+          if (!connection) return { ok: false, error: CONNECTION_ENDED };
+          if (message.allow) await setAllowed(connection, true);
           waiting.get(message.taskId)?.(message.allow);
           return { ok: true };
         }

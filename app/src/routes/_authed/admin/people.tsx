@@ -514,15 +514,15 @@ function RemovePersonDialog({
           {organization ? (
             <DialogDescription>
               They lose access to {organization}'s Bots and conversations, and
-              the apps they connected here are disconnected. They keep their
+              the accounts they connected here are disconnected. They keep their
               account and any other organization they're in. Restore puts them
               back with their role and teams.
             </DialogDescription>
           ) : (
             <DialogDescription>
               They're signed out everywhere and can't sign in again. Their API
-              keys, app sign-ins and connected credentials stop working. They
-              keep their record and history, and Restore lets them sign in
+              keys, connector sign-ins and connected credentials stop working.
+              They keep their record and history, and Restore lets them sign in
               again.
             </DialogDescription>
           )}

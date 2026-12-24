@@ -6,6 +6,7 @@ import {
   IconChevronRight,
   IconListCheck,
   IconLock,
+  IconSearch,
   IconUsersGroup,
 } from "@/components/icons";
 import {
@@ -136,6 +137,7 @@ export function LearningSharing({
   heldAbove = false,
   action,
   afterSkills = null,
+  search = "",
 }: {
   /**
    * The page above has already said OpenBot is holding off (a move, or the database out of reach):
@@ -153,6 +155,8 @@ export function LearningSharing({
    * the sharing choice, so every list is read before the setting about them.
    */
   afterSkills?: React.ReactNode;
+  /** The normalized Plugins search. */
+  search?: string;
 } = {}) {
   // Where the organization has no Learning, nothing of it is asked for or drawn: no learned skills, no sharing.
   const learning = useLearningOffered();
@@ -190,6 +194,11 @@ export function LearningSharing({
   // Which edition decides the layout, so nothing draws until it is known. A failed read counts as the team edition.
   if (capabilities.isPending) return afterSkills;
   const personal = capabilities.data?.edition === "personal";
+  const noMatches = search ? (
+    <PageEmpty icon={IconSearch} title="No matches">
+      Try another search to find your skills.
+    </PageEmpty>
+  ) : null;
   /*
    * No Learning in this organization: Your skills is the skills the person wrote, as if Learning had
    * never been, and nothing follows about who else's Bots use them.
@@ -210,7 +219,7 @@ export function LearningSharing({
           }
         >
           {written.length === 0 ? (
-            <PageEmpty>No skills yet.</PageEmpty>
+            (noMatches ?? <PageEmpty>No skills yet.</PageEmpty>)
           ) : (
             <PageRows>{writtenRows}</PageRows>
           )}
@@ -249,10 +258,14 @@ export function LearningSharing({
   const readingTitle = readingSkill
     ? skillTitle(readingSkill.name, readingSkill.description)
     : undefined;
+  const learned = (data.skills ?? []).filter((skill) =>
+    `${skillTitle(skill.name, skill.description)} ${skill.name} ${skill.description ?? ""}`
+      .toLocaleLowerCase()
+      .includes(search),
+  );
 
   if (personal) {
     // One person, one computer: nobody to share with, so every row simply opens its Skill.
-    const learned = data.skills ?? [];
     const none = learned.length === 0 && written.length === 0;
     return (
       <>
@@ -264,7 +277,7 @@ export function LearningSharing({
         >
           {none ? (
             writtenKnown ? (
-              <PageEmpty>{emptySentence(data)}</PageEmpty>
+              (noMatches ?? <PageEmpty>{emptySentence(data)}</PageEmpty>)
             ) : null
           ) : (
             <PageRows>
@@ -355,7 +368,6 @@ export function LearningSharing({
       </PageRows>
     </PageSection>
   );
-  const learned = data.skills ?? [];
   return (
     <>
       <PageSection
@@ -371,7 +383,7 @@ export function LearningSharing({
       >
         {learned.length === 0 && written.length === 0 ? (
           writtenKnown ? (
-            <PageEmpty>{emptySentence(data)}</PageEmpty>
+            (noMatches ?? <PageEmpty>{emptySentence(data)}</PageEmpty>)
           ) : null
         ) : (
           <PageRows>
@@ -508,7 +520,7 @@ export function LearningSharing({
         />
       </PageSection>
       {afterSkills}
-      {choiceSection}
+      {!search && choiceSection}
       {failure ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {failureSaid(failure)}

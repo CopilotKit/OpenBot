@@ -9,7 +9,13 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { hostedSignInAddress } from "@/lib/auth/hosted";
+import {
+  hostedSignInAddress,
+  keptClickDeps,
+  keptSignUpClick,
+  keptSignUpClickUntil,
+  withoutSignUpAttribution,
+} from "@/lib/auth/hosted";
 import {
   inDesktopCookieMode,
   signInWithBrowser,
@@ -104,6 +110,38 @@ export function CloudSignIn({
   // Why the sign-in in the person's browser didn't go through, as OpenBot Desktop said it.
   const [failed, setFailed] = useState<Failure | null>(null);
   const [goingElsewhere, setGoingElsewhere] = useState(false);
+  // The ad click a visitor landed with goes to the hosted sign-in on its own, and they land back
+  // without it (`withoutSignUpAttribution`).
+  const fromAddress = withoutSignUpAttribution(resumeUrl);
+  const { returnTo } = fromAddress;
+  // A landing too long to carry left its click in this tab for this return address instead (`keptSignUpClick`).
+  const kept = fromAddress.attribution
+    ? undefined
+    : keptSignUpClickUntil(resumeUrl);
+  const signInAddress = () =>
+    hostedSignInAddress(
+      returnTo,
+      undefined,
+      fromAddress.attribution ?? keptSignUpClick(resumeUrl),
+    );
+  // A kept click ends with its hour even on a screen left open: drawn again then, without it.
+  const [, drawnAgain] = useState(0);
+  const until = kept?.until;
+  useEffect(() => {
+    if (until === undefined) return;
+    const timer = setTimeout(
+      () => drawnAgain((times) => times + 1),
+      Math.max(0, until - keptClickDeps.now()) + 1,
+    );
+    return () => clearTimeout(timer);
+  }, [until]);
+  /*
+   * As the link is used (a click, a middle-click, a right-click to copy it), its address is the one
+   * that holds then: a click kept past its hour no longer goes.
+   */
+  const current = (event: { currentTarget: HTMLAnchorElement }) => {
+    event.currentTarget.href = signInAddress();
+  };
   return (
     <div className="flex w-full flex-col">
       {/*
@@ -119,8 +157,15 @@ export function CloudSignIn({
           "h-10 w-full tracking-tight",
           opening && "pointer-events-none opacity-50",
         )}
-        href={hostedSignInAddress(resumeUrl)}
+        href={hostedSignInAddress(
+          returnTo,
+          undefined,
+          fromAddress.attribution ?? kept?.attribution,
+        )}
+        onAuxClick={current}
+        onContextMenu={current}
         onClick={(event) => {
+          current(event);
           setOpening(true);
           /*
            * Inside OpenBot Desktop's window on this OpenBot's own address, the person signs in in
@@ -131,7 +176,7 @@ export function CloudSignIn({
           event.preventDefault();
           setFailed(null);
           const address = event.currentTarget.href;
-          signInWithBrowser(windowReturnPath(resumeUrl)).then(
+          signInWithBrowser(windowReturnPath(returnTo)).then(
             (way) =>
               way === "here"
                 ? cloudSignInDeps.open(address)

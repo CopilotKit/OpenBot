@@ -2162,7 +2162,7 @@ test("readiness or a licence that is not exactly ready and valid never starts", 
     [report(), "OpenBot started, and hasn't said yet whether it's ready."],
     [
       report({ readiness: "ready", licence: "invalid" }),
-      "The evaluation licence is not valid.",
+      "The evaluation license is not valid.",
     ],
     [
       report({ readiness: "degraded", licence: "valid" }),

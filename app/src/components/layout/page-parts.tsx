@@ -47,6 +47,7 @@ export function PageColumn({
   children,
   className,
   page,
+  stableGutter,
 }: {
   bar: boolean;
   children: React.ReactNode;
@@ -59,6 +60,8 @@ export function PageColumn({
    * the person had never seen. A change of search alone (a sheet opening over the page) keeps it.
    */
   page?: string;
+  /** Keep the column centred when its content starts or stops overflowing. */
+  stableGutter?: boolean;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -80,7 +83,13 @@ export function PageColumn({
        * Separate from the centred column below so the scrollbar rides the pane's edge instead of
        * appearing inside the measure with content either side of it.
        */}
-      <div className="min-h-0 flex-1 overflow-y-auto" ref={scroller}>
+      <div
+        className={cn(
+          "min-h-0 flex-1 overflow-y-auto",
+          stableGutter && "[scrollbar-gutter:stable_both-edges]",
+        )}
+        ref={scroller}
+      >
         <div
           className={cn(
             /*
@@ -159,11 +168,13 @@ export function PageHeader({
 }) {
   /*
    * A title is often a name somebody chose (a Bot's, a team's, an app's). It wraps, and a name with
-   * nowhere to break (one 80-character word) breaks where it reaches the edge, never past it.
+   * nowhere to break (one 80-character word) breaks where it reaches the edge, never past it. Its
+   * longest word is the least it takes beside the action (`basis-[min-content]`): where that doesn't
+   * fit, on a phone, the action goes under the title, and no word is split to make room for it.
    */
   const heading = (
     <h1
-      className="min-w-0 text-balance font-semibold text-2xl tracking-tight [overflow-wrap:anywhere]"
+      className="min-w-0 grow basis-[min-content] text-balance font-semibold text-2xl tracking-tight wrap-break-word"
       data-slot="page-title"
     >
       {title}
@@ -171,11 +182,11 @@ export function PageHeader({
   );
   return (
     <header className="flex flex-col gap-2" data-slot="page-header">
-      <div className="flex flex-row items-center justify-between gap-4">
+      <div className="flex flex-row flex-wrap items-center justify-between gap-x-4 gap-y-3">
         {/* A title with no spaces in it, a site's address on Sign in to…, wraps where it must
             instead of pushing the page sideways on a phone. */}
         {media ? (
-          <div className="flex min-w-0 items-center gap-3">
+          <div className="flex min-w-0 grow basis-[min-content] items-center gap-3">
             {media}
             {heading}
           </div>

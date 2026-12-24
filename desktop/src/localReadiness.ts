@@ -495,10 +495,10 @@ const licenceRows: Record<
     "Your OpenBot license has ended. Retry to renew it.",
     "retry",
   ),
-  missing: blocked("OpenBot has no evaluation licence on this computer."),
-  invalid: blocked("The evaluation licence is not valid."),
+  missing: blocked("OpenBot has no evaluation license on this computer."),
+  invalid: blocked("The evaluation license is not valid."),
   "organization-mismatch": blocked(
-    "The licence belongs to a different organization.",
+    "The license belongs to a different organization.",
   ),
 };
 

@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { type MouseEvent, useEffect, useRef } from "react";
 import { IconChevronRight, IconCircleCheck, IconX } from "@/components/icons";
+import { ItemDialog } from "@/components/items/item-page";
+import { isNewTabPress } from "@/components/tasks-list/place-link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,7 +22,7 @@ import {
 } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/use-mobile";
 import type { TaskListEntry } from "@/lib/api/generated/model";
-import { isNewTabPress } from "@/components/tasks-list/place-link";
+import { closeItemBesideSheet } from "@/lib/item-dialog";
 import { failureSaid } from "@/lib/load-failure";
 import { setNeedsYouOpen, useNeedsYouOpen } from "@/lib/needs-you-panel";
 import { groupTasksList } from "@/lib/tasks-list/groups";
@@ -49,6 +51,10 @@ export function NeedsYouPanel() {
   });
   // Going to another page closes it: it lies over the page, and would cover the one just opened.
   const lastPath = useRef(pathname);
+  // Closed by any way at all: an item open beside it closes with it.
+  useEffect(() => {
+    if (!open) closeItemBesideSheet();
+  }, [open]);
   useEffect(() => {
     if (lastPath.current === pathname) return;
     lastPath.current = pathname;
@@ -72,6 +78,8 @@ export function NeedsYouPanel() {
           What needs you, from all your Bots
         </SheetDescription>
         <PanelBody />
+        {/* Nested in the sheet, so a press in it is not a press outside the sheet. */}
+        <ItemDialog besideSheet />
       </SheetContent>
     </Sheet>
   );
@@ -90,6 +98,8 @@ function closeOnGoing(event: MouseEvent<HTMLElement>) {
   const link =
     event.target instanceof Element ? event.target.closest("a[href]") : null;
   if (!link || link.getAttribute("target") === "_blank") return;
+  // Something a Bot found opens beside the sheet, which stays open (`ItemDialog`).
+  if (link.hasAttribute("data-opens-item")) return;
   setNeedsYouOpen(false);
 }
 

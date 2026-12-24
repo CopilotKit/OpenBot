@@ -416,7 +416,7 @@ export function WhenItLooksSection({
                     )
                   : wakeUps.data
                     ? wakeUpWords(wakeUps.data)
-                    : "The app events that wake it between looks."
+                    : "These events wake it between checks."
               }
               link={
                 <Link
@@ -439,9 +439,9 @@ export function WhenItLooksSection({
  * none connected, says so.
  */
 export function appsLine(apps: readonly ReadApp[]): string {
-  if (apps.length === 0) return "No apps connected yet.";
+  if (apps.length === 0) return "No connectors yet.";
   const read = apps.filter((app) => app.enabled).map((app) => app.name);
-  if (read.length === 0) return "It reads none of your apps.";
+  if (read.length === 0) return "It reads through none of your connectors.";
   const shown = read.slice(0, 3).join(", ");
   return read.length > 3 ? `${shown} and ${read.length - 3} more` : shown;
 }
@@ -460,15 +460,15 @@ function WhatItWatchesSection({ chief }: { chief: Configured }) {
             apps.error
               ? loadFailure(
                   apps.error,
-                  "Couldn't load your apps. Try again in a moment.",
+                  "Couldn't load your connectors. Try again in a moment.",
                 )
               : apps.data
                 ? appsLine(apps.data)
-                : `${chief.apps} ${chief.apps === 1 ? "app" : "apps"}`
+                : `${chief.apps} ${chief.apps === 1 ? "connector" : "connectors"}`
           }
           link={<Link to="/chief-of-staff/settings/apps" />}
           slot="your-apps"
-          title="Your apps"
+          title="Your connectors"
         />
       </PageRows>
     </PageSection>

@@ -8,13 +8,14 @@ import { ListImportsResponse } from "@/lib/api/generated/moving-to-openbot-cloud
 import { GetPreferencesResponse } from "@/lib/api/generated/people/people.zod";
 import { personBody } from "./accounts-api";
 import { type AppsFixture, answerAppsApi } from "./apps-api";
+import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { conversationPage } from "./conversations-api";
+import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { windowButtonsSpacing } from "./window-buttons-spacing";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * In OpenBot Desktop on macOS the window's close, minimise and zoom buttons sit over the sidebar's
@@ -288,6 +289,7 @@ async function bundle(): Promise<string> {
   const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "sidebar-window-buttons.fixture.tsx")],
     target: "browser",
+    plugins: [marksPlugin],
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
   });
   if (!built.success) throw new AggregateError(built.logs, "bundle failed");
@@ -453,7 +455,7 @@ async function open(
   await page.goto(`${ORIGIN}/?${search}`);
   await page.locator("[data-page]").waitFor();
   if (shown.banners) {
-    await page.locator('aside[aria-label="Apps to reconnect"]').waitFor();
+    await page.locator('aside[aria-label="Connectors to reconnect"]').waitFor();
     await page.locator('aside[aria-label="Self-host OpenBot"]').waitFor();
   }
   await shown.prepare?.(page);
@@ -829,7 +831,7 @@ async function topStrip(page: Page, controls: string[] = []) {
   );
 }
 
-/** Where the corner's pieces start, rounded to the pixel: the orb, the panel's heading, Back to app. */
+/** Where the corner's pieces start, rounded to the pixel: the orb and the panel's heading. */
 async function corner(page: Page) {
   return page.evaluate(() => {
     const at = (selector: string) => {
@@ -843,7 +845,6 @@ async function corner(page: Page) {
       orb: at('[data-slot="strip"] .agent-orb'),
       firstSection: at('[data-slot="strip"] nav > *'),
       heading: at('[data-slot="section-panel"]:not([hidden]) h2'),
-      back: at('[data-slot="sidebar-header"] a'),
     };
   });
 }
@@ -978,12 +979,12 @@ describe.skipIf(!asked)("the sidebar and the window's buttons", () => {
         });
         // Reconnect leads to the list, where the bar no longer shows.
         await page
-          .locator('aside[aria-label="Apps to reconnect"] a', {
+          .locator('aside[aria-label="Connectors to reconnect"] a', {
             hasText: "Reconnect",
           })
           .click();
         await page
-          .locator('aside[aria-label="Apps to reconnect"]')
+          .locator('aside[aria-label="Connectors to reconnect"]')
           .waitFor({ state: "detached" });
       } finally {
         await page.close();
@@ -1014,20 +1015,15 @@ describe.skipIf(!asked)("the sidebar and the window's buttons", () => {
   }, 120_000);
 
   test("the web and Windows frames line up without the macOS titlebar inset", async () => {
-    // The main app now reaches the window edge. Admin keeps its own inset.
+    const appCorner = {
+      orb: { x: 15, y: 15 },
+      firstSection: { x: 0, y: 56 },
+      heading: { x: 72, y: 13 },
+    };
     const expected: Record<string, Awaited<ReturnType<typeof corner>>> = {
-      "app-conversations": {
-        orb: { x: 15, y: 15 },
-        firstSection: { x: 0, y: 56 },
-        heading: { x: 72, y: 13 },
-        back: null,
-      },
-      admin: {
-        orb: null,
-        firstSection: null,
-        heading: null,
-        back: { x: 17, y: 17 },
-      },
+      "app-conversations": appCorner,
+      admin: appCorner,
+      settings: appCorner,
     };
     for (const [engine, browser] of engines) {
       const seen: Record<string, Awaited<ReturnType<typeof corner>>> = {};

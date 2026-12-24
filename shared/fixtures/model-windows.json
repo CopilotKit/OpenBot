@@ -38,6 +38,42 @@
       "trigger": "most"
     },
     {
+      "name": "the OpenBot Cloud case: GPT-4 Turbo under a person's own prefix, in capitals, at an OpenAI-compatible address",
+      "model": "nika/GPT-4-turbo",
+      "window": 128000,
+      "trigger": 95000
+    },
+    {
+      "name": "GPT-4o behind a router",
+      "model": "openai/gpt-4o",
+      "window": 128000,
+      "trigger": 95000
+    },
+    {
+      "name": "a GPT-4o mini snapshot",
+      "model": "gpt-4o-mini-2024-07-18",
+      "window": 128000,
+      "trigger": 95000
+    },
+    {
+      "name": "GPT-4.1 mini, which the GPT-4.1 entry once missed",
+      "model": "gpt-4.1-mini",
+      "window": 1047576,
+      "trigger": "most"
+    },
+    {
+      "name": "the original GPT-4, an 8,192 window",
+      "model": "gpt-4-0613",
+      "window": 8192,
+      "trigger": 4096
+    },
+    {
+      "name": "GPT-3.5 Turbo behind a gateway's provider prefix",
+      "model": "openai:gpt-3.5-turbo",
+      "window": 16385,
+      "trigger": 8192
+    },
+    {
       "name": "o3, a shut-down o-series model",
       "model": "o3",
       "window": 200000,
@@ -116,8 +152,14 @@
       "trigger": "most"
     },
     {
-      "name": "Gemini 3.6 Flash, not read on Google's own page",
+      "name": "Gemini 3.6 Flash behind a router",
       "model": "google/gemini-3.6-flash",
+      "window": 1048576,
+      "trigger": "most"
+    },
+    {
+      "name": "Gemini 3.7 Flash, not read on Google's own page",
+      "model": "google/gemini-3.7-flash",
       "window": null,
       "trigger": 100000
     },

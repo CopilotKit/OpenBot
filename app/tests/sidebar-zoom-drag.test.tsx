@@ -3,13 +3,14 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
-import { personBody } from "./accounts-api";
-import { launchBrowserEngines } from "./browser-engines";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
 import { steadyBox } from "../../tests/support/steady-box";
+import { personBody } from "./accounts-api";
 import { browserBuild } from "./browser-bundle";
+import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { marksPlugin } from "./marks-plugin";
+import { test } from "./renderer-crash";
 
 /**
  * The sidebar's edge narrows the sidebar well past where it used to stop, and the sidebar never
@@ -31,7 +32,7 @@ import { browserBuild } from "./browser-bundle";
  * Rendered in a real browser, because the width is the browser's to resolve (a CSS `clamp` against
  * the window's width) and the drag is real pointer events on the edge. The sidebars are the shells'
  * own (`SidebarShell`, `Sidebar`, `SidebarRail`), with the app's stylesheet: the app's, a strip of
- * sections beside a panel, and Admin's and Settings', one panel. A zoomed-in window is a viewport of
+ * sections beside a panel, and Admin's and Settings', with the same rail. A zoomed-in window is a viewport of
  * as many CSS pixels as a 1440pt window zoomed to 175% has.
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/sidebar-zoom-drag.test.tsx
@@ -58,7 +59,7 @@ const ZOOMED_MOST = Math.floor(ZOOMED.width * 0.4);
  */
 const SHAPES = [
   { name: "app", strip: true, floor: 180 + 56, was: 220 + 56 },
-  { name: "admin-settings", strip: false, floor: 180, was: 220 },
+  { name: "sidebar-without-rail", strip: false, floor: 180, was: 220 },
 ] as const;
 type Shape = (typeof SHAPES)[number];
 
@@ -72,16 +73,17 @@ const SCREENS = [
   { screen: "bots", shape: SHAPES[0], names: ["Bots"] },
   {
     screen: "settings",
-    shape: SHAPES[1],
-    names: ["You", "Every Bot", "OpenBot"],
+    shape: SHAPES[0],
+    names: ["Settings", "You", "Every Bot", "OpenBot"],
   },
   {
     screen: "admin",
-    shape: SHAPES[1],
+    shape: SHAPES[0],
     names: [
+      "Admin settings",
       "Routines",
       "Skills",
-      "Apps",
+      "Connectors",
       "Computer",
       "Approvals",
       "Activity",
@@ -194,6 +196,7 @@ async function bundle(): Promise<string> {
   const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "sidebar-zoom-drag.fixture.tsx")],
     target: "browser",
+    plugins: [marksPlugin],
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
   });
   if (!built.success) throw new AggregateError(built.logs, "bundle failed");

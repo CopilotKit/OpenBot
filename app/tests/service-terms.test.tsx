@@ -1137,7 +1137,7 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
           window,
         );
         try {
-          await heading(page, "Connect your apps");
+          await heading(page, "Connect your accounts");
           await expectSettled(() =>
             page.locator("[data-app]").allTextContents(),
           ).toEqual(popularCloudApps.map(({ name }) => name));
@@ -1146,7 +1146,9 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
           await page.getByRole("button", { name: "Continue" }).click();
           await heading(page, "Your preferences");
           await expectSettled(() =>
-            page.getByRole("combobox", { name: "Ask before" }).isEnabled(),
+            page
+              .getByRole("switch", { name: "Ask before every change" })
+              .isEnabled(),
           ).toBe(true);
           expect((await measured(page)).sideways).toBe(false);
           await shoot(page, "preferences", engine, "light", window);
