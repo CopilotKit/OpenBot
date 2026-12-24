@@ -1,7 +1,9 @@
 # Tests for check-native-parts-release.rb, through the script itself, against a real HTTPS feed: a
 # throwaway CA and 127.0.0.1 certificate, WEBrick serving a feed directory, and a runtime and guest
-# published into it by publish-native-part.rb with a throwaway Ed25519 key under a release-shaped
-# origin (https://downloads.example.test, sent to the local server with the test-only --connect-to).
+# published into it by publish-native-part.rb with a throwaway Ed25519 key under the release origin
+# (https://downloads.copilotkit.ai, sent to a local server with the test-only --connect-to). Each
+# feed is its own server: the release's stable channel, one whose guest does not match its runtime,
+# one whose descriptors raise the floor, an empty one, and one on a foreign bucket's host.
 # Needs zstd, tar, qemu-img (QEMU_IMG or on PATH) and the webrick gem.
 # Usage: ruby desktop/scripts/check-native-parts-release.test.rb
 require "base64"
@@ -19,12 +21,13 @@ require "webrick/https"
 GATE = File.join(__dir__, "check-native-parts-release.rb")
 PUBLISHER = File.join(__dir__, "publish-native-part.rb")
 TARGET = "aarch64-apple-darwin"
-ORIGIN = "https://downloads.example.test"
-# The committed stable policies, and the origin they name.
+# The committed stable policies, and the origin they name: the only one a release is served from.
 SRC_TAURI = File.expand_path("../src-tauri", __dir__)
 MAC_STABLE = File.join(SRC_TAURI, "native-parts-policy.stable.json")
 WINDOWS_STABLE = File.join(SRC_TAURI, "native-parts-policy.windows.stable.json")
-RELEASE_ORIGIN = "https://downloads.copilotkit.ai"
+ORIGIN = "https://downloads.copilotkit.ai"
+# A bucket's own host name, in another account: a public host name, but not the release's.
+FOREIGN = "https://openbot-parts.s3.amazonaws.com"
 QEMU_IMG = ENV.fetch("QEMU_IMG", "qemu-img")
 
 def assert(condition, message)
@@ -89,13 +92,13 @@ def make_runtime(directory)
     File.join(directory, "receipt.json")
 end
 
-def policy(overrides = {})
+def policy(overrides = {}, origin: ORIGIN)
     {
         "kind" => "openbot-native-parts-policy", "version" => 1, "provider" => "embedded-postgres",
-        "host_target" => TARGET, "channel" => "stable", "keys" => [], "origins" => [ORIGIN],
+        "host_target" => TARGET, "channel" => "stable", "keys" => [], "origins" => [origin],
         "descriptors" => {
-            "runtime" => "#{ORIGIN}/native/runtime/#{TARGET}/stable/descriptor.json",
-            "guest" => "#{ORIGIN}/native/guest/#{TARGET}/stable/descriptor.json",
+            "runtime" => "#{origin}/native/runtime/#{TARGET}/stable/descriptor.json",
+            "guest" => "#{origin}/native/guest/#{TARGET}/stable/descriptor.json",
         },
         "capabilities" => { "launcher" => 1, "database_layout" => "pg18-v1", "guest_data_layout" => "split-data-v1" },
         "minimum_runtime_sequence" => 1, "minimum_guest_sequence" => 1,
@@ -117,33 +120,31 @@ Dir.mktmpdir("check-native-parts-release-test-") do |work|
     ca_file = File.join(work, "ca.pem")
     File.write(ca_file, ca.to_pem)
 
-    feed = FileUtils.mkdir_p(File.join(work, "feed")).first
     key = File.join(work, "parts.pem")
     public_key = make_key(key)
     other_public_key = make_key(File.join(work, "other.pem"))
     receipt = make_runtime(FileUtils.mkdir_p(File.join(work, "runtime-out")).first)
     image = File.join(work, "guest.qcow2")
     run!(QEMU_IMG, "create", "-q", "-f", "qcow2", image, "1M")
-    common = ->(channel) { ["--channel", channel, "--sequence", "1", "--minimum-eligible-sequence", "1",
-        "--origin", ORIGIN, "--launcher", "1", "--key", key, "--root", feed] }
-    # stable: a runtime, then a guest made for it. mismatch: a guest whose firmware is not the runtime's.
-    %w[stable mismatch].each do |channel|
+    # A feed with the stable channel's runtime and a guest, each at `sequence` with floor `floor`.
+    # guest: [] gives a guest made for the runtime; firmware: a guest whose firmware is not its.
+    publish_feed = lambda do |name, origin: ORIGIN, sequence: 1, floor: 1, firmware: nil|
+        root = FileUtils.mkdir_p(File.join(work, name)).first
+        common = ["--channel", "stable", "--sequence", sequence.to_s, "--minimum-eligible-sequence", floor.to_s,
+            "--origin", origin, "--launcher", "1", "--key", key, "--root", root]
         run!(RbConfig.ruby, PUBLISHER, "--part", "runtime", "--receipt", receipt, "--database-layout", "pg18-v1",
-            *common.call(channel))
+            *common)
+        made_for = firmware ? ["--firmware", firmware, "--boot-policy", "stock-qemu-egress-v1"] :
+            ["--runtime-receipt", receipt]
+        run!(RbConfig.ruby, PUBLISHER, "--part", "guest", "--image", image, "--host-target", TARGET, "--qemu-img",
+            QEMU_IMG, *made_for, "--data-layout", "split-data-v1", *common)
+        root
     end
-    run!(RbConfig.ruby, PUBLISHER, "--part", "guest", "--image", image, "--host-target", TARGET, "--qemu-img", QEMU_IMG,
-        "--runtime-receipt", receipt, "--data-layout", "split-data-v1", *common.call("stable"))
-    run!(RbConfig.ruby, PUBLISHER, "--part", "guest", "--image", image, "--host-target", TARGET, "--qemu-img", QEMU_IMG,
-        "--firmware", "c" * 64, "--boot-policy", "stock-qemu-egress-v1", "--data-layout", "split-data-v1",
-        *common.call("mismatch"))
-    # The release origin's stable channel, in a feed of its own, for the committed stable policy.
-    release_feed = FileUtils.mkdir_p(File.join(work, "release-feed")).first
-    release_common = ["--channel", "stable", "--sequence", "1", "--minimum-eligible-sequence", "1",
-        "--origin", RELEASE_ORIGIN, "--launcher", "1", "--key", key, "--root", release_feed]
-    run!(RbConfig.ruby, PUBLISHER, "--part", "runtime", "--receipt", receipt, "--database-layout", "pg18-v1",
-        *release_common)
-    run!(RbConfig.ruby, PUBLISHER, "--part", "guest", "--image", image, "--host-target", TARGET, "--qemu-img", QEMU_IMG,
-        "--runtime-receipt", receipt, "--data-layout", "split-data-v1", *release_common)
+    feed = publish_feed.call("feed")
+    mismatch_feed = publish_feed.call("mismatch-feed", firmware: "c" * 64)
+    floor_feed = publish_feed.call("floor-feed", sequence: 2, floor: 2)
+    foreign_feed = publish_feed.call("foreign-feed", origin: FOREIGN)
+    empty_feed = FileUtils.mkdir_p(File.join(work, "empty-feed")).first
 
     serve = lambda do |root|
         port = TCPServer.open("127.0.0.1", 0) { |probe| probe.addr[1] }
@@ -152,11 +153,15 @@ Dir.mktmpdir("check-native-parts-release-test-") do |work|
             Logger: WEBrick::Log.new(File::NULL), AccessLog: [])
         [port, server, Thread.new { server.start }]
     end
-    port, server, thread = serve.call(feed)
-    release_port, release_server, release_thread = serve.call(release_feed)
+    served = { feed => ORIGIN, mismatch_feed => ORIGIN, floor_feed => ORIGIN, empty_feed => ORIGIN,
+               foreign_feed => FOREIGN }.map { |root, origin| [root, origin, *serve.call(root)] }
+    port = served.first[2]
+    to = ->(root) do
+        _, origin, at = served.find { |entry| entry.first == root }
+        ["--connect-to", "#{origin}=https://127.0.0.1:#{at}", "--ca-file", ca_file]
+    end
     begin
-        local = ["--connect-to", "#{ORIGIN}=https://127.0.0.1:#{port}", "--ca-file", ca_file]
-        release_local = ["--connect-to", "#{RELEASE_ORIGIN}=https://127.0.0.1:#{release_port}", "--ca-file", ca_file]
+        local = to.call(feed)
         committed = FileUtils.mkdir_p(File.join(work, "committed")).first
         # Each policy is run as the committed stable policy of its target unless `committed:` says
         # otherwise (the bytes to commit, or nil for none), and against the release key unless `key:`
@@ -199,9 +204,16 @@ Dir.mktmpdir("check-native-parts-release-test-") do |work|
         refused.call(gate.call(keyed.call("proof_root_ca" => ca.to_pem), *local), /proof_root_ca/, "proof_root_ca alone")
         refused.call(gate.call(for_channel("proof", "keys" => [public_key]), *local), /channel is "proof"/, "The proof channel")
         { "https://localhost:8443" => /is loopback/, "https://10.0.0.5" => /private/, "https://203.0.113.9" => /IP address/,
-          "http://downloads.example.test" => /not an exact HTTPS origin/ }.each do |origin, pattern|
+          "http://downloads.copilotkit.ai" => /not an exact HTTPS origin/ }.each do |origin, pattern|
             refused.call(gate.call(keyed.call("origins" => [origin]), *local), pattern, "The origin #{origin}")
         end
+        # A foreign bucket's host: a public host name, serving a feed signed by the release key, whose
+        # descriptors and assets are all on it. Only the release origin serves a release.
+        foreign = policy({ "keys" => [public_key] }, origin: FOREIGN)
+        refused.call(gate.call(foreign, *to.call(foreign_feed)), /not the release origin https:\/\/downloads\.copilotkit\.ai/,
+            "A policy whose origin is a foreign bucket")
+        refused.call(gate.call(keyed.call("origins" => [ORIGIN, FOREIGN]), *local), /#{Regexp.escape(FOREIGN)} is not the release origin/,
+            "A policy with a foreign bucket beside the release origin")
 
         # A CI policy, or no keys: nothing could verify.
         refused.call(gate.call(keyed.call("ci_no_keys" => true, "keys" => []), *local), /ci_no_keys/, "A CI policy")
@@ -209,8 +221,12 @@ Dir.mktmpdir("check-native-parts-release-test-") do |work|
         refused.call(gate.call(keyed.call("extra" => 1), *local), /unknown field "extra"/, "An unknown field")
         refused.call(gate.call('{"kind":"openbot-native-parts-policy","kind":"x"}', *local), /duplicate key/, "A repeated key")
 
-        # A channel with no descriptor: a Desktop with it would find nothing to download.
-        refused.call(gate.call(for_channel("beta", "keys" => [public_key]), *local), /HTTP 404: no descriptor is published on beta/,
+        # A release is on stable: any other channel is refused before anything is downloaded.
+        text, ok = gate.call(for_channel("beta", "keys" => [public_key]), *local)
+        refused.call([text, ok], /a release is on channel stable, not "beta"/, "A release on another channel")
+        assert(text.include?("nothing was downloaded"), "The beta policy was downloaded for:\n#{text}")
+        # A stable channel with no descriptor: a Desktop with it would find nothing to download.
+        refused.call(gate.call(keyed.call, *to.call(empty_feed)), /HTTP 404: no descriptor is published on stable/,
             "A channel with nothing published")
         # Signed by a key the policy does not list.
         refused.call(gate.call(keyed.call("keys" => [other_public_key]), *local, key: other_public_key),
@@ -222,8 +238,18 @@ Dir.mktmpdir("check-native-parts-release-test-") do |work|
             "Another database layout")
         refused.call(gate.call(keyed.call("minimum_runtime_sequence" => 2), *local), /below the policy's minimum 2/,
             "A runtime below the minimum")
-        refused.call(gate.call(for_channel("mismatch", "keys" => [public_key]), *local), /guest: it needs firmware c{64}/,
+        refused.call(gate.call(keyed.call, *to.call(mismatch_feed)), /guest: it needs firmware c{64}/,
             "A guest that does not match the runtime")
+        # The published floor. A new install has no floor of its own: it takes anything at or above the
+        # policy's minimum. A minimum below the floor the channel's descriptors name would let a new
+        # install take an older part the channel has retired, so it is refused, part by part.
+        text, ok = gate.call(keyed.call, *to.call(floor_feed))
+        refused.call([text, ok], /runtime: the policy's minimum_runtime_sequence 1 is below the published floor 2/,
+            "A policy minimum below the published floor")
+        assert(text.include?("guest: the policy's minimum_guest_sequence 1 is below the published floor 2"),
+            "The guest's floor was not checked:\n#{text}")
+        text, ok = gate.call(keyed.call("minimum_runtime_sequence" => 2, "minimum_guest_sequence" => 2), *to.call(floor_feed))
+        assert(ok, "A policy minimum at the published floor was refused:\n#{text}")
 
         # The test-only flags are refused under CI, so a workflow step can never use them.
         refused.call(gate.call(keyed.call, *local, env: { "CI" => "true" }), /refused when CI is set/, "--connect-to under CI")
@@ -258,12 +284,12 @@ Dir.mktmpdir("check-native-parts-release-test-") do |work|
         # The committed Mac stable policy with the release key in place of the placeholder, and nothing
         # else changed, passes against the release origin's stable channel.
         released = File.read(MAC_STABLE).sub("REPLACE_WITH_OPENBOT_NATIVE_PARTS_PUBLIC_KEY", public_key)
-        text, ok = gate.call(released, *release_local)
+        text, ok = gate.call(released, *local)
         assert(ok && text.include?("Release gate: PASSED (aarch64-apple-darwin, channel stable)"),
             "The committed stable policy with its release key was refused:\n#{text}")
     ensure
-        [server, release_server].each(&:shutdown)
-        [thread, release_thread].each(&:join)
+        served.each { |_, _, _, server| server.shutdown }
+        served.each { |_, _, _, _, thread| thread.join }
     end
 end
 
