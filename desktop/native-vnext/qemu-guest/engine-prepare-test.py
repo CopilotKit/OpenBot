@@ -170,6 +170,12 @@ class Config(unittest.TestCase):
         with self.assertRaises(engine.Refused):
             self.config(env={"BOT_MODEL": "gpt\nMANAGED_AGENT_TOKEN=planted"})
 
+    def test_a_value_with_a_quote_or_a_backslash_is_refused(self):
+        # A trailing backslash would join EnvironmentFile='s next line to this value.
+        for value in ("gpt\\", "gpt'", 'gpt"', "a\\b"):
+            with self.assertRaises(engine.Refused, msg=value):
+                self.config(env={"BOT_MODEL": value})
+
     def test_a_command_word_with_a_space_is_refused(self):
         with self.assertRaises(engine.Refused):
             self.config(command=["sh", "-c", "echo $MANAGED_AGENT_TOKEN"])
