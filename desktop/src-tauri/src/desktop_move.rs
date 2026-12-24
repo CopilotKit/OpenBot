@@ -1208,7 +1208,7 @@ fn remove_regular_if_alone(
     uninstall: impl FnOnce() -> Vec<String>,
 ) -> Result<Vec<String>, crate::desktop_scv1_move::KeptFor> {
     use crate::desktop_scv1_move::{remove_if_alone, Removal};
-    match remove_if_alone(people, None, || Ok(()), uninstall) {
+    match remove_if_alone(people, None, || Ok(None), || Ok(()), uninstall) {
         Removal::Removed(left) => Ok(left),
         Removal::Kept { why, .. } => Err(why),
     }

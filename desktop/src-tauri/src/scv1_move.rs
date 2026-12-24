@@ -105,6 +105,10 @@ pub struct Journal {
     /// partly gone, so only the removal runs again, through the same check.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub removal_begun: bool,
+    /// scv1's database clock as the export started, in seconds, recorded with Moved: a removal
+    /// resumed at a later launch asks what scv1 ran since then before it begins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub export_started: Option<String>,
     /// The journal on disk couldn't be read: why, in plain words. Then nothing is known of the move,
     /// so nothing moves, nothing is removed, and this journal is never written over it
     /// (`Journal::read`, `next`, `write`). Never on disk itself.

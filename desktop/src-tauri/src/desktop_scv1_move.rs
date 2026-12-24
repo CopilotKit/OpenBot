@@ -293,13 +293,33 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
         });
     }
     // Moved, and the removal was cut short: remove what is left, through the same check as the
-    // move's own removal (`remove_scv1`), asked again now.
-    let people = scv1_people_now(&app, &scv1).await;
+    // move's own removal (`remove_scv1`), asked again now. Once the removal had begun, its database
+    // may be gone with it, and the checks it passed aren't asked again.
+    let (people, new_work) = if journal.removal_begun {
+        (
+            Err("not asked: the removal had begun".to_owned()),
+            Err("not asked: the removal had begun".to_owned()),
+        )
+    } else {
+        let since = journal.export_started.clone();
+        (
+            scv1_asked_now(&app, &scv1, scv1_people).await,
+            scv1_asked_now(&app, &scv1, move |engine, root| {
+                scv1_ran_since(engine, root, since.as_deref())
+            })
+            .await,
+        )
+    };
     tauri::async_runtime::spawn_blocking(move || {
         let done = finish_removal(&folder, &scv1, || {
-            remove_scv1(&scv1, Some((&native, &folder)), move || people, None, || {
-                uninstall_scv1(&scv1)
-            })
+            remove_scv1(
+                &scv1,
+                Some((&native, &folder)),
+                move || people,
+                move || new_work,
+                None,
+                || uninstall_scv1(&scv1),
+            )
         });
         // Not removed: stopped, and nothing of it deleted.
         if done.is_err() {
@@ -1322,18 +1342,7 @@ impl moving::Here for Scv1Here {
     }
 
     fn ran_since(&mut self) -> Result<Option<String>, String> {
-        let since = self
-            .export_started
-            .as_deref()
-            .ok_or("the export's start wasn't marked")?;
-        let answer = stack::database_answer(
-            &self.engine,
-            &self.root,
-            &runs_query(RUNS, since),
-            DATABASE_WITHIN,
-        )?;
-        let ran = with_rows(&answer)?;
-        Ok((!ran.is_empty()).then(|| format!("runs since the export started: {}", ran.join(", "))))
+        scv1_ran_since(&self.engine, &self.root, self.export_started.as_deref())
     }
 
     /// Each workspace file the export left out for its size, copied from scv1's shared computer
@@ -1478,13 +1487,21 @@ impl moving::Here for Scv1Here {
     /// it removes what is left. A check that didn't pass (`stays`) runs the move again instead.
     fn moved(&mut self) -> Result<(), String> {
         let (_, folder) = native_places(&self.app).map_err(|problem| problem.said)?;
-        moved_on_record(&folder, &self.root, self.stays.as_deref(), &self.holders)
-            .map_err(|error| error.to_string())
+        moved_on_record(
+            &folder,
+            &self.root,
+            self.stays.as_deref(),
+            &self.holders,
+            self.export_started.as_deref(),
+        )
+        .map_err(|error| error.to_string())
     }
 
     fn remove(&mut self) -> Vec<String> {
         let engine = self.engine.clone();
         let root = self.root.clone();
+        let asking = (self.engine.clone(), self.root.clone());
+        let since = self.export_started.clone();
         let person = self.person();
         let places = native_places(&self.app).ok();
         match remove_scv1(
@@ -1493,6 +1510,7 @@ impl moving::Here for Scv1Here {
                 .as_ref()
                 .map(|(native, folder)| (native.as_path(), folder.as_path())),
             move || scv1_people(&engine, &root),
+            move || scv1_ran_since(&asking.0, &asking.1, since.as_deref()),
             person.as_deref(),
             || uninstall_scv1(&self.root),
         ) {
@@ -1535,21 +1553,27 @@ pub(crate) enum Removal {
 pub(crate) enum KeptFor {
     /// Someone else uses it.
     Others,
-    /// Who uses it couldn't be read, or the removal couldn't be put on record.
+    /// Who uses it couldn't be read, it ran something since the export started, or the removal
+    /// couldn't be put on record.
     Unread,
 }
 
 /**
 The move from scv1 on record in the journal in `folder` (`Scv1Here::moved`): Moved, with why the
-check before removal didn't pass (`stays`) and what stopped it (`holders`), or with nothing.
+check before removal didn't pass (`stays`) and what stopped it (`holders`), or with nothing, and
+when its export started (`export_started`), for a removal resumed at a later launch.
 */
 fn moved_on_record(
     folder: &Path,
     root: &Path,
     stays: Option<&str>,
     holders: &[String],
+    export_started: Option<&str>,
 ) -> std::io::Result<()> {
     let mut journal = Journal::for_source(folder, root);
+    if let Some(started) = export_started {
+        journal.export_started = Some(started.to_owned());
+    }
     journal.kept = stays.map(str::to_owned);
     journal.kept_for = match stays {
         Some(_) => holders.to_vec(),
@@ -1570,6 +1594,15 @@ fn begin_removal(folder: &Path, scv1: &Path) -> Result<(), String> {
     journal.write(folder).map_err(|error| error.to_string())
 }
 
+/// The removal of this move from `scv1` on record as begun in the journal in `folder`, read whole.
+fn removal_on_record(folder: &Path, scv1: &Path) -> bool {
+    let journal = Journal::read(folder);
+    journal.unreadable.is_none()
+        && journal.source.as_deref() == Some(scv1)
+        && journal.has(Step::Moved)
+        && journal.removal_begun
+}
+
 /// Who uses scv1, asked of its running database, read only (`scv1_tables::people_query`).
 pub(crate) fn scv1_people(
     engine: &openbot_desktop_lib::engine::Address,
@@ -1578,28 +1611,53 @@ pub(crate) fn scv1_people(
     stack::database_people(engine, root, DATABASE_WITHIN)
 }
 
-/// `scv1_people`, for a removal resumed at a later launch: on scv1's engine, as it is now.
-async fn scv1_people_now(app: &tauri::AppHandle, root: &Path) -> Result<String, String> {
+/// What scv1 ran since its export started (`since`, its database's clock then), asked of its
+/// database now (`scv1_export::runs_query`), or None.
+fn scv1_ran_since(
+    engine: &openbot_desktop_lib::engine::Address,
+    root: &Path,
+    since: Option<&str>,
+) -> Result<Option<String>, String> {
+    let since = since.ok_or("the export's start wasn't marked")?;
+    let answer = stack::database_answer(engine, root, &runs_query(RUNS, since), DATABASE_WITHIN)?;
+    let ran = with_rows(&answer)?;
+    Ok((!ran.is_empty()).then(|| format!("runs since the export started: {}", ran.join(", "))))
+}
+
+/// `ask` of scv1's database, for a removal resumed at a later launch: on scv1's engine, as it is now.
+async fn scv1_asked_now<T: Send + 'static>(
+    app: &tauri::AppHandle,
+    root: &Path,
+    ask: impl FnOnce(&openbot_desktop_lib::engine::Address, &Path) -> Result<T, String>
+        + Send
+        + 'static,
+) -> Result<T, String> {
     let address = crate::engine_ready(app, preparation::saved_engine(root))
         .await
         .map_err(|problem| problem.detail.unwrap_or(problem.said))?
         .pin()?;
     let root = root.to_path_buf();
-    tauri::async_runtime::spawn_blocking(move || scv1_people(&address, &root))
+    tauri::async_runtime::spawn_blocking(move || ask(&address, &root))
         .await
         .map_err(|error| error.to_string())?
 }
 
+/// Said for what scv1 ran since its export started, or when that can't be read.
+const RAN_SINCE: &str = "what your earlier OpenBot did after the move began";
+
 /**
 THE GATE before scv1 is removed: who uses it, asked again now (`people`), against the person the
-move moved (`person`; None for a removal resumed at a later launch). Anyone else in it, or an
+move moved (`person`; None for a removal resumed at a later launch), and what it ran since its
+export started, asked again now (`new_work`). Anyone else in it, anything it ran since, or an
 answer that can't be read, keeps it as it is, whatever the check said: `uninstall` never runs.
-Passed, the removal is put on record as begun (`begin`) before `uninstall` deletes anything.
-The move to OpenBot Cloud removes Regular through here too (`desktop_move::remove_regular_if_alone`).
+Passed, the removal is put on record as begun (`begin`) right after, before `uninstall` deletes
+anything. The move to OpenBot Cloud removes Regular through here too
+(`desktop_move::remove_regular_if_alone`).
 */
 pub(crate) fn remove_if_alone(
     people: impl FnOnce() -> Result<String, String>,
     person: Option<&str>,
+    new_work: impl FnOnce() -> Result<Option<String>, String>,
     begin: impl FnOnce() -> Result<(), String>,
     uninstall: impl FnOnce() -> Vec<String>,
 ) -> Removal {
@@ -1607,8 +1665,8 @@ pub(crate) fn remove_if_alone(
     if let Err(detail) = &answer {
         log::warn!("[scv1 move] who uses the earlier OpenBot couldn't be read: {detail}");
     }
-    match scv1_tables::others(answer.as_deref().map_err(String::as_str), person) {
-        Some(holder) => Removal::Kept {
+    if let Some(holder) = scv1_tables::others(answer.as_deref().map_err(String::as_str), person) {
+        return Removal::Kept {
             said: stays_said(&[holder]).unwrap_or_default(),
             holder,
             why: if holder == scv1_tables::PEOPLE_UNREAD {
@@ -1616,19 +1674,33 @@ pub(crate) fn remove_if_alone(
             } else {
                 KeptFor::Others
             },
-        },
-        // Nothing is deleted unless the removal is on record as begun first.
-        None => match begin() {
-            Ok(()) => Removal::Removed(uninstall()),
-            Err(detail) => {
-                log::warn!("[scv1 move] the removal couldn't be put on record: {detail}");
-                Removal::Kept {
-                    said: stays_said(&[scv1_tables::OTHER]).unwrap_or_default(),
-                    holder: scv1_tables::OTHER,
-                    why: KeptFor::Unread,
-                }
+        };
+    }
+    // Anything it ran since the export started isn't in what moved.
+    let ran = match new_work() {
+        Ok(None) => None,
+        Ok(Some(ran)) => Some(ran),
+        Err(detail) => Some(format!("what it ran since couldn't be read: {detail}")),
+    };
+    if let Some(ran) = ran {
+        log::info!("[scv1 move] the check before removal didn't pass, so nothing was deleted: {ran}");
+        return Removal::Kept {
+            said: stays_said(&[RAN_SINCE]).unwrap_or_default(),
+            holder: RAN_SINCE,
+            why: KeptFor::Unread,
+        };
+    }
+    // Nothing is deleted unless the removal is on record as begun first.
+    match begin() {
+        Ok(()) => Removal::Removed(uninstall()),
+        Err(detail) => {
+            log::warn!("[scv1 move] the removal couldn't be put on record: {detail}");
+            Removal::Kept {
+                said: stays_said(&[scv1_tables::OTHER]).unwrap_or_default(),
+                holder: scv1_tables::OTHER,
+                why: KeptFor::Unread,
             }
-        },
+        }
     }
 }
 
@@ -1641,23 +1713,40 @@ downloads. Then Podman itself, only when OpenBot installed it and nothing else u
 
 Only once nobody but the moved person uses it (`remove_if_alone`, asked of `people` now): every
 removal of scv1 goes through here, and is on record as begun in the move's journal in `folder`
-before anything goes (`begin_removal`). Without a journal to record it in, nothing is removed.
+before anything goes (`begin_removal`). Without a journal to record it in, or with one that can't be
+read, nothing is removed. Once a removal of this move is on record as begun, part of scv1 may be
+gone, its database with it: the checks passed before it began, so it finishes without asking them
+again (`removal_on_record`).
 */
 fn remove_scv1(
     root: &Path,
     places: Option<(&Path, &Path)>,
     people: impl FnOnce() -> Result<String, String>,
+    new_work: impl FnOnce() -> Result<Option<String>, String>,
     person: Option<&str>,
     uninstall: impl FnOnce() -> Vec<String>,
 ) -> Removal {
     let folder = places.map(|(_, folder)| folder);
+    if let Some(detail) = folder.and_then(|folder| Journal::read(folder).unreadable) {
+        log::warn!("[scv1 move] the move's journal can't be read; nothing is removed: {detail}");
+        return Removal::Kept {
+            said: scv1_move::JOURNAL_UNREADABLE.to_owned(),
+            holder: scv1_tables::OTHER,
+            why: KeptFor::Unread,
+        };
+    }
     let carried = places.is_some_and(|(native, folder)| {
         ai_carried(folder, root, || scv1_move::carry_credentials(root, native))
     });
     remove_if_carried(carried, || {
+        if folder.is_some_and(|folder| removal_on_record(folder, root)) {
+            log::info!("[scv1 move] the removal had begun; finishing it");
+            return Removal::Removed(uninstall());
+        }
         remove_if_alone(
             people,
             person,
+            new_work,
             || match folder {
                 Some(folder) => begin_removal(folder, root),
                 None => Err("the move's journal has no folder".to_owned()),
@@ -2464,6 +2553,7 @@ mod tests {
         let removal = remove_if_alone(
             move || people,
             person,
+            || Ok(None),
             || Ok(()),
             || {
                 ran.set(true);
@@ -2544,6 +2634,7 @@ mod tests {
                 remove_if_alone(
                     move || Ok(people.to_owned()),
                     None,
+                    || Ok(None),
                     || Ok(()),
                     || {
                         ran.set(true);
@@ -2599,6 +2690,7 @@ mod tests {
             remove_if_alone(
                 move || people,
                 None,
+                || Ok(None),
                 || begin_removal(folder, scv1),
                 || {
                     begun_first.set(Journal::for_source(folder, scv1).removal_begun);
@@ -2666,14 +2758,25 @@ mod tests {
         regular: &Regular,
     ) -> Resumed {
         let people = regular.people.map(str::to_owned).map_err(str::to_owned);
+        let ran = regular
+            .ran
+            .map(|ran| ran.map(str::to_owned))
+            .map_err(str::to_owned);
         let uninstalled = std::cell::Cell::new(false);
         let begun_first = std::cell::Cell::new(false);
         let done = finish_removal(folder, scv1, || {
-            remove_scv1(scv1, Some((native, folder)), move || people, None, || {
-                begun_first.set(Journal::for_source(folder, scv1).removal_begun);
-                uninstalled.set(true);
-                Vec::new()
-            })
+            remove_scv1(
+                scv1,
+                Some((native, folder)),
+                move || people,
+                move || ran,
+                None,
+                || {
+                    begun_first.set(Journal::for_source(folder, scv1).removal_begun);
+                    uninstalled.set(true);
+                    Vec::new()
+                },
+            )
         });
         let (notes, said) = match done {
             Ok(done) => (Some(done.notes), None),
@@ -2868,7 +2971,7 @@ mod tests {
         ] {
             let (base, scv1, folder) = moved_journal(false);
             let kinds: Vec<String> = kinds.into_iter().map(str::to_owned).collect();
-            moved_on_record(&folder, &scv1, stays_said(&kinds).as_deref(), &kinds).unwrap();
+            moved_on_record(&folder, &scv1, stays_said(&kinds).as_deref(), &kinds, None).unwrap();
             let journal = Journal::for_source(&folder, &scv1);
             println!("{kinds:?}: next {:?}, journal {journal:?}", journal.next());
             let _ = std::fs::remove_dir_all(&base);
