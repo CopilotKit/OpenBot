@@ -453,6 +453,20 @@ pub fn require_private_directory(path: &Path) -> io::Result<()> {
     verify_owner_only(handle(handles.last().unwrap()), true)
 }
 
+/// An open handle on a private directory, without delete sharing: while it is held, nobody can
+/// rename or remove the directory, so its path names this directory for as long as it is held.
+pub struct HeldDirectory {
+    _handle: OwnedHandle,
+}
+
+/// Checks `path` as `require_private_directory` does, and keeps the directory's handle open.
+pub fn hold_private_directory(path: &Path) -> io::Result<HeldDirectory> {
+    let mut handles = open_local_path(path, true)?;
+    let directory = handles.pop().unwrap();
+    verify_owner_only(handle(&directory), true)?;
+    Ok(HeldDirectory { _handle: directory })
+}
+
 /// Open a regular, single-link, user-owned file whose DACL grants only the current user,
 /// SYSTEM or Administrators. A created file inherits its private directory's DACL.
 pub fn open_private_file(path: &Path, create: bool) -> io::Result<fs::File> {

@@ -1519,7 +1519,14 @@ fn private_owner(metadata: &fs::Metadata) -> bool {
     metadata.uid() == unsafe { libc::geteuid() } && metadata.mode() & 0o077 == 0
 }
 
-struct Scratch(PathBuf);
+/// The run's own folder. On Windows, the run folder for the control sockets is also held open
+/// (`for_sockets`), so it cannot be renamed or removed while the run lasts.
+struct Scratch(PathBuf, Held);
+
+#[cfg(windows)]
+type Held = Option<openbot_desktop_lib::native_vnext_process::HeldDirectory>;
+#[cfg(unix)]
+type Held = ();
 
 impl Scratch {
     #[cfg(unix)]
@@ -1530,7 +1537,7 @@ impl Scratch {
     fn new_in(parent: &Path) -> Result<Self, Problem> {
         let path = parent.join(format!("ob-vm-{}", Uuid::new_v4().simple()));
         create_private(&path, false)?;
-        Ok(Self(path))
+        Ok(Self(path, Held::default()))
     }
 
     /// Windows: the run's directory for QEMU's control sockets, `ob-vm-<uuid>` in the machine's
@@ -1539,14 +1546,17 @@ impl Scratch {
     /// over 28 bytes left no room). Every user may create a folder there, none may remove or rename
     /// another's. Created only if the name is new (never an existing folder, junction or link), with
     /// a protected DACL for the current user alone, read back here and again by the launch before
-    /// QEMU starts.
+    /// QEMU starts. Held open without delete sharing for the whole run, so it cannot be renamed or
+    /// removed, whatever the program data folder's own permissions allow.
     #[cfg(windows)]
     fn for_sockets(_root: &Path) -> Result<Self, Problem> {
         let parent = openbot_desktop_lib::native_vnext_process::program_data()
             .map_err(|error| problem(format!("The Computer's private run folder: {error}")))?;
-        let scratch = Self::new_in(&parent)?;
-        openbot_desktop_lib::native_vnext_process::require_private_directory(&scratch.0)
-            .map_err(|error| problem(format!("The Computer's private run folder: {error}")))?;
+        let mut scratch = Self::new_in(&parent)?;
+        scratch.1 = Some(
+            openbot_desktop_lib::native_vnext_process::hold_private_directory(&scratch.0)
+                .map_err(|error| problem(format!("The Computer's private run folder: {error}")))?,
+        );
         Ok(scratch)
     }
 
@@ -1769,6 +1779,8 @@ impl Scratch {
 
 impl Drop for Scratch {
     fn drop(&mut self) {
+        // Let go of the run folder first: held, it cannot be removed.
+        self.1 = Held::default();
         if keep_scratch() {
             return;
         }
@@ -2350,6 +2362,27 @@ fn windows_control_args_refuse_paths_that_do_not_fit() {
     assert!(error.contains("too long"), "{error}");
     assert!(windows_control_args(r"\\?\C:\Users\pat\vm-0123456789ab").is_err());
     assert!(windows_control_args("vm-0123456789ab").is_err());
+}
+
+/// A non-Latin profile name: `sun_path` holds the path's UTF-8 bytes and its terminator, so a path
+/// is measured in bytes, not characters. One that fits in characters but not in bytes is refused
+/// with a readable message (no TCP fallback); one of exactly 107 bytes fits.
+#[test]
+fn windows_control_args_count_utf8_bytes_and_the_terminator() {
+    // "用" is three bytes in UTF-8.
+    let room = 107 - r"C:\".len() - 1 - WINDOWS_PLUG_SOCKET_MAX.len();
+    let fits = format!(r"C:\{}{}", "用".repeat(room / 3), "a".repeat(room % 3));
+    assert_eq!(
+        windows_socket_path(&fits, WINDOWS_PLUG_SOCKET_MAX)
+            .unwrap()
+            .len(),
+        107
+    );
+    assert!(windows_control_args(&fits).is_ok());
+    let over = format!(r"C:\{}", "用".repeat(room / 3 + 1));
+    assert!(over.chars().count() + 1 + WINDOWS_PLUG_SOCKET_MAX.len() < 107);
+    let error = windows_control_args(&over).unwrap_err();
+    assert!(error.contains("too long"), "{error}");
 }
 
 /// The egress NIC is pinned to a PCI slot whose predictable name is not the one the guest's
@@ -3182,6 +3215,32 @@ mod windows_tests {
         }
         drop(scratch);
         let _ = fs::remove_dir_all(&top);
+    }
+
+    /// The run folder in the machine's program data folder keeps its name while the run holds it:
+    /// renaming or removing it fails, so no folder can be put in its place while QEMU runs. Once
+    /// the run ends, the folder is removed.
+    #[test]
+    fn windows_run_folder_cannot_be_renamed_or_removed_during_the_run() {
+        let root = std::env::temp_dir().join(format!("ob-{}", Uuid::new_v4().simple()));
+        fs::create_dir_all(&root).unwrap();
+        let scratch = Scratch::for_sockets(&root).unwrap();
+        let folder = scratch.0.clone();
+        let aside = folder.with_file_name(format!("ob-aside-{}", Uuid::new_v4().simple()));
+        let renamed = fs::rename(&folder, &aside);
+        let _ = fs::rename(&aside, &folder);
+        assert!(
+            renamed.is_err(),
+            "the run folder was renamed during the run"
+        );
+        assert!(
+            fs::remove_dir(&folder).is_err(),
+            "the run folder was removed during the run"
+        );
+        assert!(folder.is_dir());
+        drop(scratch);
+        assert!(!folder.exists(), "the run folder outlived the run");
+        let _ = fs::remove_dir_all(&root);
     }
 
     /// The VM's control channels as Start builds them on Windows, against a real QEMU: the owner
