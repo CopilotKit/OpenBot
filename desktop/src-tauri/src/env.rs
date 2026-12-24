@@ -2100,6 +2100,29 @@ pub fn write(
     // copy would sit in the file forever, since `write` otherwise keeps every line it does not own.
     purge: &BTreeMap<String, String>,
 ) -> std::io::Result<()> {
+    let existing = match std::fs::read_to_string(path) {
+        Ok(existing) => existing,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => {
+            return Err(std::io::Error::new(
+                error.kind(),
+                format!("{}: {error}", path.display()),
+            ))
+        }
+    };
+    let out = merged(&existing, owned, purge)?;
+    // Publish only after the replacement is private and durable. Tightening permissions after
+    // writing exposes new bytes through the old mode (and through any links to the old inode).
+    write_private_file(path, out.as_bytes())
+}
+
+/// The text `write` puts in a file that holds `existing`: its lines, less the ones `owned` or
+/// `purge` names, then `owned` under the banner.
+pub(crate) fn merged(
+    existing: &str,
+    owned: &BTreeMap<String, String>,
+    purge: &BTreeMap<String, String>,
+) -> std::io::Result<String> {
     // Each unquoted row is one setting. A line break in a model name must not become another
     // setting, and a refused update must leave the previous file untouched.
     if owned
@@ -2111,17 +2134,7 @@ pub fn write(
             "OpenBot setting names and values must not contain line breaks.",
         ));
     }
-    let existing = match std::fs::read_to_string(path) {
-        Ok(existing) => existing,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => {
-            return Err(std::io::Error::new(
-                error.kind(),
-                format!("{}: {error}", path.display()),
-            ))
-        }
-    };
-    let carried = carried(&existing);
+    let carried = carried(existing);
     let mut out = String::new();
 
     for line in existing.lines() {
@@ -2154,10 +2167,7 @@ pub fn write(
         let value = carried.get(key).unwrap_or(value);
         out.push_str(&format!("{key}={value}\n"));
     }
-
-    // Publish only after the replacement is private and durable. Tightening permissions after
-    // writing exposes new bytes through the old mode (and through any links to the old inode).
-    write_private_file(path, out.as_bytes())
+    Ok(out)
 }
 
 #[cfg(test)]
