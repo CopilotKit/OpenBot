@@ -1,7 +1,8 @@
 //! The picked engine's one way out of the guest: `10.0.2.100:3001`, relayed to the server.
 //!
 //! QEMU's guestfwd hands each guest connection to `nc -U` on a private Unix socket in the run's
-//! scratch folder (as the Recorder's relay does), and this answers it. It passes exactly what
+//! scratch folder (as the Recorder's relay does), or on Windows to the Recorder's own guest bridge
+//! on a token-checked loopback port (`start_bridged`), and this answers it. It passes exactly what
 //! Regular's engine reaches on `server:3001`: the model gateway (`/api/model-provider/...`) and the
 //! tool endpoint (`/api/agent-tools/call`). Everything else is refused here, before the server sees
 //! it. The request reaches the server from 127.0.0.1 with the engine's own tokens, which the server
@@ -43,23 +44,41 @@ fn runtime() -> io::Result<tokio::runtime::Runtime> {
 }
 
 impl EngineRelay {
-    /// Listen on a new port on 127.0.0.1 and relay to the server on `127.0.0.1:server_port`, for
-    /// a QEMU that can't run a forwarding helper per connection (Windows). Returns the relay and
-    /// its port.
-    pub(crate) fn start_loopback(server_port: u16) -> io::Result<(Self, u16)> {
+    /**
+    Windows, as the Recorder's relay there (`native_recorder::GuestRecorderRelay::start`): QEMU runs
+    this Desktop executable as the guest bridge for each guest connection; the bridge dials this
+    relay's loopback port and opens with the per-run token, read from `token_file` (a private file
+    in the run's own directory, never on a command line). A connection without the token is closed
+    unanswered. Returns the relay and the guestfwd.
+    */
+    pub(crate) fn start_bridged(
+        executable: &std::path::Path,
+        token_file: &std::path::Path,
+        server_port: u16,
+    ) -> io::Result<(Self, String)> {
+        use crate::native_intelligence::recorder as bridge;
         if server_port == 0 {
             return Err(io::ErrorKind::InvalidInput.into());
         }
+        let token = bridge::bridge_token();
+        crate::native_lifecycle::private_record(token_file)
+            .map_err(|problem| io::Error::other(problem.said))
+            .and_then(|mut file| {
+                use std::io::Write as _;
+                file.write_all(token.as_bytes())?;
+                file.sync_all()
+            })?;
         let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
         let port = listener.local_addr()?.port();
+        let forward = bridge::bridge_forward_to(GUEST_PORT, executable, port, token_file)?;
         listener.set_nonblocking(true)?;
         let runtime = runtime()?;
         let listener = {
             let _runtime = runtime.enter();
             tokio::net::TcpListener::from_std(listener)?
         };
-        runtime.spawn(serve_tcp(listener, server_port));
-        Ok((Self { _runtime: runtime }, port))
+        runtime.spawn(serve_bridged(listener, server_port, token));
+        Ok((Self { _runtime: runtime }, forward))
     }
 
     /// Listen on `path` and relay to the server on `127.0.0.1:server_port`. Returns the relay and
@@ -113,14 +132,30 @@ async fn serve(listener: tokio::net::UnixListener, port: u16) {
     }
 }
 
-async fn serve_tcp(listener: tokio::net::TcpListener, port: u16) {
+async fn serve_bridged(
+    listener: tokio::net::TcpListener,
+    port: u16,
+    token: zeroize::Zeroizing<String>,
+) {
+    let token = Arc::new(token);
     let slots = Arc::new(Semaphore::new(CONNECTIONS));
-    while let Ok((stream, _)) = listener.accept().await {
-        answer(stream, &slots, port);
+    while let Ok((mut stream, _)) = listener.accept().await {
+        // The slot is taken before the token is read: an unadmitted caller holds one too.
+        let Ok(slot) = Arc::clone(&slots).try_acquire_owned() else {
+            continue;
+        };
+        let token = Arc::clone(&token);
+        tokio::spawn(async move {
+            if crate::native_intelligence::recorder::bridge_admitted(&mut stream, &token).await {
+                serve_one(stream, port).await;
+            }
+            drop(slot);
+        });
     }
 }
 
 /// One guest connection, while a slot is free (a guest can't hold the host's threads).
+#[cfg(unix)]
 fn answer<S>(stream: S, slots: &Arc<Semaphore>, port: u16)
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
@@ -130,17 +165,26 @@ where
     };
     tokio::spawn(async move {
         let _slot = slot;
-        let _ = hyper::server::conn::http1::Builder::new()
-            .timer(TokioTimer::new())
-            .header_read_timeout(HEADERS)
-            .serve_connection(
-                TokioIo::new(stream),
-                hyper::service::service_fn(move |request| async move {
-                    Ok::<_, Infallible>(relay(request, port).await)
-                }),
-            )
-            .await;
+        serve_one(stream, port).await;
     });
+}
+
+async fn serve_one<S>(stream: S, port: u16)
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+{
+    let _ = hyper::server::conn::http1::Builder::new()
+        .timer(TokioTimer::new())
+        .header_read_timeout(HEADERS)
+        // No half-close: `nc` and the bridge end their sending side only when the engine has hung
+        // up, and then the server's side ends too.
+        .serve_connection(
+            TokioIo::new(stream),
+            hyper::service::service_fn(move |request| async move {
+                Ok::<_, Infallible>(relay(request, port).await)
+            }),
+        )
+        .await;
 }
 
 fn refused(status: StatusCode) -> Response<RelayBody> {
@@ -250,7 +294,7 @@ async fn forward(downstream: Request<Incoming>, port: u16) -> io::Result<Respons
     Ok(response)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::{
@@ -387,6 +431,90 @@ mod tests {
             thread::sleep(Duration::from_millis(500));
         }
         assert_eq!(ending.recv_timeout(Duration::from_secs(15)), Ok(true));
+    }
+
+    /// Windows' path, run here: QEMU's command is this executable as the Recorder's guest bridge.
+    /// The bridge, given the guest's request, reaches the server through the relay; a caller on the
+    /// relay's loopback port without the run's token gets nothing and the server sees nothing.
+    #[test]
+    fn on_windows_the_guest_bridge_reaches_the_server_and_nothing_else_reaches_the_relay() {
+        let (port, seen) = server();
+        let folder =
+            std::env::temp_dir().join(format!("ob-bridge-{}", uuid::Uuid::new_v4().simple()));
+        fs::create_dir(&folder).unwrap();
+        let token_file = folder.join("engine-bridge-token");
+        let executable = Path::new("/Applications/OpenBot.app/Contents/MacOS/OpenBot");
+        let (_relay, forward) = EngineRelay::start_bridged(executable, &token_file, port).unwrap();
+        {
+            let mode = fs::metadata(&token_file).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        let prefix = format!(
+            "guestfwd=tcp:10.0.2.100:3001-cmd:\"{}\" --openbot-recorder-guest-bridge ",
+            executable.display()
+        );
+        assert!(forward.starts_with(&prefix), "{forward}");
+        assert!(
+            forward.ends_with(&format!(" \"{}\"", token_file.display())),
+            "{forward}"
+        );
+        let relay_port: u16 = forward[prefix.len()..]
+            .split(' ')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        // No token: closed unanswered.
+        let mut stranger = std::net::TcpStream::connect(("127.0.0.1", relay_port)).unwrap();
+        stranger
+            .set_read_timeout(Some(Duration::from_secs(15)))
+            .unwrap();
+        let _ = stranger.write_all(
+            b"POST /api/agent-tools/call HTTP/1.1\r\nhost: x\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}",
+        );
+        let mut answer = String::new();
+        let _ = stranger.read_to_string(&mut answer);
+        assert_eq!(answer, "", "a caller without the token was answered");
+        // The bridge, as QEMU runs it for one guest connection.
+        let request: &[u8] = b"POST /api/model-provider/v1/chat/completions HTTP/1.1\r\nhost: 10.0.2.100:3001\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}";
+        // The guest's connection: its request, then open until the answer is in (as a client).
+        struct Guest(Option<&'static [u8]>);
+        impl Read for Guest {
+            fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+                match self.0.take() {
+                    Some(request) => {
+                        buffer[..request.len()].copy_from_slice(request);
+                        Ok(request.len())
+                    }
+                    None => {
+                        thread::sleep(Duration::from_secs(2));
+                        Ok(0)
+                    }
+                }
+            }
+        }
+        let request = Guest(Some(request));
+        let output = Arc::new(Mutex::new(Vec::new()));
+        struct Sink(Arc<Mutex<Vec<u8>>>);
+        impl Write for Sink {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        crate::native_intelligence::recorder::bridge(
+            relay_port,
+            &token_file,
+            request,
+            Sink(Arc::clone(&output)),
+        )
+        .unwrap();
+        let answer = String::from_utf8(output.lock().unwrap().clone()).unwrap();
+        assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+        assert_eq!(seen.lock().unwrap().len(), 1, "the server saw the stranger");
     }
 
     /// A header the request's own Connection header names is a hop's, and stays here.

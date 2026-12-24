@@ -164,8 +164,7 @@ const BRIDGE_TOKEN_FILE: &str = "recorder-bridge-token";
 /// A token is 64 lowercase hex digits, sent as the first line of each bridged connection.
 const BRIDGE_TOKEN_LENGTH: usize = 64;
 
-#[cfg_attr(not(windows), allow(dead_code))]
-fn bridge_token() -> zeroize::Zeroizing<String> {
+pub(crate) fn bridge_token() -> zeroize::Zeroizing<String> {
     zeroize::Zeroizing::new(
         rand::random::<[u8; 32]>()
             .iter()
@@ -181,6 +180,17 @@ is quoted; a path with a quote, or with a comma (which ends a QEMU option), is r
 */
 #[cfg_attr(not(windows), allow(dead_code))]
 fn bridge_forward(executable: &Path, port: u16, token_file: &Path) -> io::Result<String> {
+    bridge_forward_to(GUEST_PORT, executable, port, token_file)
+}
+
+/// As `bridge_forward`, for the guest's `10.0.2.100:<guest_port>`: one bridge for every relay
+/// (the Recorder's, the picked engine's).
+pub(crate) fn bridge_forward_to(
+    guest_port: u16,
+    executable: &Path,
+    port: u16,
+    token_file: &Path,
+) -> io::Result<String> {
     let quoted = |path: &Path| {
         let path = path.to_str().ok_or(io::ErrorKind::InvalidInput)?;
         if path.is_empty() || path.contains(['"', ',']) || path.chars().any(char::is_control) {
@@ -189,14 +199,14 @@ fn bridge_forward(executable: &Path, port: u16, token_file: &Path) -> io::Result
         Ok(format!("\"{path}\""))
     };
     Ok(format!(
-        "guestfwd=tcp:{GUEST_ADDRESS}:{GUEST_PORT}-cmd:{} {BRIDGE_FLAG} {port} {}",
+        "guestfwd=tcp:{GUEST_ADDRESS}:{guest_port}-cmd:{} {BRIDGE_FLAG} {port} {}",
         quoted(executable)?,
         quoted(token_file)?
     ))
 }
 
 /// Whether a bridged connection opens with `token` and a newline, read within the handshake's time.
-async fn bridge_admitted(stream: &mut (impl AsyncRead + Unpin), token: &str) -> bool {
+pub(crate) async fn bridge_admitted(stream: &mut (impl AsyncRead + Unpin), token: &str) -> bool {
     let mut line = [0u8; BRIDGE_TOKEN_LENGTH + 1];
     if !matches!(
         timeout(HANDSHAKE, stream.read_exact(&mut line)).await,
@@ -271,7 +281,7 @@ pub(crate) fn guest_bridge(args: &[OsString]) -> i32 {
     }
 }
 
-fn bridge(
+pub(crate) fn bridge(
     port: u16,
     token_file: &Path,
     mut input: impl io::Read,

@@ -137,16 +137,41 @@ pub(super) struct EngineLaunch {
 struct EngineAttached {
     host_port: u16,
     config: crate::native_engine_config::EngineConfig,
-    #[cfg(unix)]
     _relay: crate::native_engine_relay::EngineRelay,
 }
 
+/// How this host's guest reaches the engine's relay: a Unix socket in the run's scratch folder on
+/// the Mac; on Windows the Recorder's guest bridge, to a token-checked loopback port.
+type RelayStart =
+    fn(&Path, u16) -> io::Result<(crate::native_engine_relay::EngineRelay, String)>;
+
+#[cfg(unix)]
+const ENGINE_RELAY: RelayStart = |scratch, server_port| {
+    crate::native_engine_relay::EngineRelay::start(&scratch.join("engine-relay"), server_port)
+};
+
+#[cfg_attr(unix, allow(dead_code))]
+fn bridged_engine_relay(
+    scratch: &Path,
+    server_port: u16,
+) -> io::Result<(crate::native_engine_relay::EngineRelay, String)> {
+    crate::native_engine_relay::EngineRelay::start_bridged(
+        &plain(&std::env::current_exe()?),
+        &plain(&scratch.join("engine-bridge-token")),
+        server_port,
+    )
+}
+
+#[cfg(windows)]
+const ENGINE_RELAY: RelayStart = bridged_engine_relay;
+
 /// The engine's QEMU arguments and its two forwards on the primary network: the host's forward to
-/// the engine's port (on 127.0.0.1 only) and the guest's one way out, to the relay.
+/// the engine's port (on 127.0.0.1 only) and the guest's one way out, to the relay (`relay`).
 fn attach_engine(
     state: &Path,
     scratch: &Path,
     engine: EngineLaunch,
+    relay: RelayStart,
 ) -> Result<(EngineAttached, Vec<String>, Vec<OsString>), Problem> {
     if !(4200..=4299).contains(&engine.guest_port) {
         return Err(problem("The engine's port is outside 4200-4299."));
@@ -158,43 +183,30 @@ fn attach_engine(
     {
         return Err(problem("The engine's image is not a file."));
     }
-    #[cfg(windows)]
-    {
-        let _ = (state, scratch);
-        return Err(problem(
-            "This engine does not run in the Windows Computer yet.",
-        ));
-    }
-    #[cfg(unix)]
-    {
-        let config = crate::native_engine_config::EngineConfig::write(state, &engine.document)?;
-        let host_port = free_port()?;
-        let (relay, relay_forward) = crate::native_engine_relay::EngineRelay::start(
-            &scratch.join("engine-relay"),
-            engine.server_port,
-        )
+    let config = crate::native_engine_config::EngineConfig::write(state, &engine.document)?;
+    let host_port = free_port()?;
+    let (relay, relay_forward) = relay(scratch, engine.server_port)
         .map_err(|error| problem(format!("Start the engine's relay: {error}")))?;
-        let mut args = vec![
-            "-drive".into(),
-            drive("if=none,id=engine,format=raw,readonly=on", &engine.tar)?,
-            "-device".into(),
-            "virtio-blk-pci,drive=engine,serial=openbot-engine-v1".into(),
-        ];
-        args.extend(config.drive_args()?);
-        let forwards = vec![
-            format!("hostfwd=tcp:127.0.0.1:{host_port}-:{}", engine.guest_port),
-            relay_forward,
-        ];
-        Ok((
-            EngineAttached {
-                host_port,
-                config,
-                _relay: relay,
-            },
-            forwards,
-            args,
-        ))
-    }
+    let mut args = vec![
+        "-drive".into(),
+        drive("if=none,id=engine,format=raw,readonly=on", &engine.tar)?,
+        "-device".into(),
+        "virtio-blk-pci,drive=engine,serial=openbot-engine-v1".into(),
+    ];
+    args.extend(config.drive_args()?);
+    let forwards = vec![
+        format!("hostfwd=tcp:127.0.0.1:{host_port}-:{}", engine.guest_port),
+        relay_forward,
+    ];
+    Ok((
+        EngineAttached {
+            host_port,
+            config,
+            _relay: relay,
+        },
+        forwards,
+        args,
+    ))
 }
 
 impl ManagedComputer {
@@ -398,7 +410,7 @@ impl ManagedComputer {
         // The engine's settings disk, its relay to the server and its host forward. Declared before
         // the QEMU child, so a failed start ends QEMU before the settings file goes.
         let engine = engine
-            .map(|engine| attach_engine(&state, &scratch.0, engine))
+            .map(|engine| attach_engine(&state, &scratch.0, engine, ENGINE_RELAY))
             .transpose()?;
         let port = free_port()?;
         let mut extras: Vec<&str> = Vec::new();
@@ -1889,7 +1901,8 @@ fn an_engine_attaches_read_only_and_forwards_on_loopback_and_to_its_relay_only()
         document: zeroize::Zeroizing::new(br#"{"version":1}"#.to_vec()),
         server_port: 3999,
     };
-    let (attached, forwards, args) = attach_engine(&state, &scratch, launch()).unwrap();
+    let (attached, forwards, args) =
+        attach_engine(&state, &scratch, launch(), ENGINE_RELAY).unwrap();
     let args: Vec<String> = args.iter().map(|arg| arg.to_string_lossy().into_owned()).collect();
     let config = attached.config.path().to_str().unwrap().to_owned();
     assert_eq!(
@@ -1931,10 +1944,10 @@ fn an_engine_attaches_read_only_and_forwards_on_loopback_and_to_its_relay_only()
     // Outside the engines' range, or no image: nothing is attached, and no settings file is left.
     let mut outside = launch();
     outside.guest_port = 4100;
-    assert!(attach_engine(&state, &scratch, outside).is_err());
+    assert!(attach_engine(&state, &scratch, outside, ENGINE_RELAY).is_err());
     let mut missing = launch();
     missing.tar = state.join("absent.tar");
-    assert!(attach_engine(&state, &scratch, missing).is_err());
+    assert!(attach_engine(&state, &scratch, missing, ENGINE_RELAY).is_err());
     drop(attached);
     assert_eq!(fs::read_dir(state.join("engine-config")).unwrap().count(), 0);
 }

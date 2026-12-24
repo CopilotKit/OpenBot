@@ -32,7 +32,6 @@ mod native_computer_vm;
 // Used once a Start picks an engine other than LangGraph's (`native_openbot`).
 #[allow(dead_code)]
 mod native_engine_config;
-#[cfg(unix)]
 #[allow(dead_code)]
 mod native_engine_relay;
 #[cfg(all(
