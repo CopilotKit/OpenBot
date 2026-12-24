@@ -5,14 +5,15 @@ table inet openbot_vnext_uplink {
     }
 
     # A Bot's UDP and ICMP (ping), as its shell has them in Regular's computer container. The
-    # guest policy marks only the stock Computer's own TCP at connect; these are marked here, from
+    # guest policy marks the Computer unit's TCP at connect; these are marked here, from
     # the Computer's slice alone, and routed again through the private uplink (table 121). Loopback,
-    # link-local, multicast and the user-mode network stay where they were.
+    # link-local, multicast and the user-mode network stay where they were. The connection is
+    # marked here too, so guest_input takes the replies: a datagram routed again still shows the
+    # user-mode device as its output interface in this hook, so guest_output never sees it.
     chain guest_datagrams {
         type route hook output priority mangle; policy accept;
-        meta l4proto { udp, icmp } ip daddr != { 127.0.0.0/8, 10.0.2.0/24, 169.254.0.0/16, 224.0.0.0/4, 255.255.255.255 } socket cgroupv2 level 1 "openbotvnext.slice" meta mark set 0x4f42
-        meta l4proto udp ip6 daddr != { ::1, fe80::/10, ff00::/8 } socket cgroupv2 level 1 "openbotvnext.slice" meta mark set 0x4f42
-        icmpv6 type { echo-request } ip6 daddr != { ::1, fe80::/10, ff00::/8 } socket cgroupv2 level 1 "openbotvnext.slice" meta mark set 0x4f42
+        meta l4proto { udp, icmp } ip daddr != { 127.0.0.0/8, 10.0.2.0/24, 169.254.0.0/16, 224.0.0.0/4, 255.255.255.255 } socket cgroupv2 level 1 "openbotvnext.slice" meta mark set 0x4f42 ct mark set 0x4f42
+        # No IPv6 datagrams: Regular's computer has no IPv6.
     }
 
     # A datagram routed again keeps the user-mode network's source; the carrier takes only the

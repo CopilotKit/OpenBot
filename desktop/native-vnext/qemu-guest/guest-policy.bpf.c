@@ -1,6 +1,7 @@
 /* OpenBot Desktop's native Self-Contained Computer uses a private guest uplink.
  * The stock executable keeps its network policy and DNS pinning. This program
- * confines its children to live loopback listeners in the stock workload.
+ * confines its children to live loopback listeners in the stock workload, and
+ * sends the unit's TCP to the internet through the private uplink.
  */
 #define SEC(name) __attribute__((section(name), used))
 #define INLINE __attribute__((always_inline)) inline
@@ -263,7 +264,7 @@ static INLINE int owned_workload_socket(struct sock *socket)
 /* Use the kernel's actual listener lookup. Its IPv4 lookup rejects IPv6-only
  * sockets, and each reuse-port peer retains its own socket storage.
  */
-static INLINE int workload_loopback4(struct sock_addr *address)
+static INLINE int workload_loopback4(struct sock_addr *address, u32 ip, u32 port)
 {
     const struct {
         u32 source_ip;
@@ -272,8 +273,8 @@ static INLINE int workload_loopback4(struct sock_addr *address)
         unsigned short destination_port;
     } tuple = {
         .source_ip = loopback_ip,
-        .destination_ip = address->user_ip4,
-        .destination_port = address->user_port,
+        .destination_ip = ip,
+        .destination_port = (unsigned short)port,
     };
 
     return owned_workload_socket(lookup_tcp(address, &tuple, sizeof(tuple), (u64)-1, 0));
@@ -309,18 +310,70 @@ static INLINE int owned_loopback_listener(u32 network_port, u32 family)
     return 0;
 }
 
+static INLINE int route_connection(struct sock_addr *address, u32 mark)
+{
+    const int socket_level = 1;
+    const int socket_mark = 36;
+
+    return socket_set_option(address, socket_level, socket_mark, &mark, sizeof(mark)) == 0;
+}
+
 static INLINE int route_owned_connection(struct sock_addr *address, u32 mark)
 {
     const struct process candidate = current_process();
 
-    const int socket_level = 1;
-    const int socket_mark = 36;
-
-    return active_owner(&candidate) &&
-        socket_set_option(address, socket_level, socket_mark, &mark, sizeof(mark)) == 0;
+    return active_owner(&candidate) && route_connection(address, mark);
 }
 
-/* A Bot's UDP and ICMP, as its shell has them in Regular's computer container. They leave
+static INLINE int owner_connecting(void)
+{
+    const struct process candidate = current_process();
+
+    return active_owner(&candidate);
+}
+
+/* QEMU's user-mode network, 10.0.2.0/24: its 10.0.2.2 is the host's loopback and 10.0.2.100
+ * the Recorder's relay. No Bot's shell ever opens it, by any protocol (QEMU's restrict=on also
+ * drops what the guest starts there, raw sockets included). `ip` is in network order.
+ */
+static INLINE int user_mode4(u32 ip)
+{
+    return (__builtin_bswap32(ip) & 0xffffff00U) == 0x0a000200U;
+}
+
+/* What a Bot's shell may not reach, over TCP or UDP, beyond the user-mode network: the carrier's own
+ * network (192.0.2.0/24) apart from its DNS at 192.0.2.1:53, and ports 3001 (the engine's relay)
+ * and 17648 (the Recorder's, which the stock Computer relays there on Windows, and the carrier
+ * adds its token to) at the carrier's host relay (198.51.100.254, host.docker.internal). Its other
+ * ports there reach the person's own services on this machine; the carrier refuses whatever of
+ * OpenBot's listens there.
+ */
+static INLINE int shell_refused4(u32 network_ip, u32 network_port)
+{
+    const u32 ip = __builtin_bswap32(network_ip);
+    const u32 port = __builtin_bswap16((unsigned short)network_port);
+
+    if (user_mode4(network_ip) || (ip == 0xc63364feU && (port == 3001 || port == 17648)))
+        return 1;
+    return (ip & 0xffffff00U) == 0xc0000200U && !(ip == 0xc0000201U && port == 53);
+}
+
+/* An IPv4-mapped IPv6 address (::ffff:a.b.c.d), as a dual-stack socket (Java, Go, Node) gives
+ * IPv4: it gets exactly the IPv4 rules.
+ */
+static INLINE int ipv4_mapped(const u32 address[4])
+{
+    return address[0] == 0 && address[1] == 0 && address[2] == __builtin_bswap32(0xffff);
+}
+
+/* A Bot's shell gets no IPv6, apart from loopback.
+ */
+static INLINE int shell_refused6(struct sock_addr *address)
+{
+    return !is_loopback6(address->user_ip6) && !owner_connecting();
+}
+
+/* A Bot's UDP and ICMP. They leave
  * through the private uplink, which the firewall's route chain chooses and the carrier
  * holds to the same address floor as TCP; on loopback they stay in the guest.
  */
@@ -329,50 +382,82 @@ static INLINE int datagram(u32 protocol)
     return protocol == 17 || protocol == 1 || protocol == 58;
 }
 
+static INLINE int datagram4(u32 ip, u32 port)
+{
+    return !(!owner_connecting() && shell_refused4(ip, port));
+}
+
+/* An IPv4 TCP connection, from connect4 or a dual-stack socket's connect6. */
+static INLINE int connection4(struct sock_addr *address, u32 ip, u32 port)
+{
+    /* Linux connects 0.0.0.0 (and ::ffff:0.0.0.0) to this machine, as 127.0.0.1. */
+    if (ip == 0)
+        ip = loopback_ip;
+    if (ipv4_loopback(ip))
+        return (ip == loopback_ip && owned_loopback_listener(port, 0)) ||
+            workload_loopback4(address, ip, port);
+    /* The explicit Recorder relay is forwarded on the restricted first NIC. */
+    if (ip == recorder_ip && port == recorder_network_port)
+        return is_recorder_port(port) && route_owned_connection(address, 0);
+    /* Any other TCP from the Computer's unit, the stock Computer's or a Bot's shell's (`sudo
+     * openbot-apt`, a `curl --noproxy`), leaves through the private uplink. The firewall takes only
+     * the Computer's slice onto the uplink, and the carrier holds it to its address floor. A Bot's
+     * shell is kept off the addresses in shell_refused4.
+     */
+    if (!owner_connecting() && shell_refused4(ip, port))
+        return 0;
+    return route_connection(address, uplink_mark);
+}
+
 SEC("cgroup/connect4")
 int connect4(struct sock_addr *address)
 {
     if (datagram(address->protocol))
-        return 1;
+        return datagram4(address->user_ip4, address->user_port);
     if (address->protocol != 6)
         return 0;
-    if (ipv4_loopback(address->user_ip4))
-        return (address->user_ip4 == loopback_ip && owned_loopback_listener(address->user_port, 0)) ||
-            workload_loopback4(address);
-    /* The explicit Recorder relay is forwarded on the restricted first NIC. */
-    if (address->user_ip4 == recorder_ip && address->user_port == recorder_network_port)
-        return is_recorder_port(address->user_port) && route_owned_connection(address, 0);
-    return route_owned_connection(address, uplink_mark);
+    return connection4(address, address->user_ip4, address->user_port);
 }
 
 SEC("cgroup/connect6")
 int connect6(struct sock_addr *address)
 {
+    if (ipv4_mapped(address->user_ip6)) {
+        const u32 ip = address->user_ip6[3];
+
+        if (datagram(address->protocol))
+            return datagram4(ip, address->user_port);
+        if (address->protocol != 6)
+            return 0;
+        return connection4(address, ip, address->user_port);
+    }
     if (datagram(address->protocol))
-        return 1;
+        return !shell_refused6(address);
     if (address->protocol != 6)
         return 0;
     if (is_loopback6(address->user_ip6))
         return owned_loopback_listener(address->user_port, ipv6_endpoint) ||
             workload_loopback6(address);
-    /* Native callers use the corresponding address-family hook. */
-    if (address->user_ip6[0] == 0 && address->user_ip6[1] == 0 &&
-        address->user_ip6[2] == __builtin_bswap32(0xffff))
+    if (shell_refused6(address))
         return 0;
-    return route_owned_connection(address, uplink_mark);
+    return route_connection(address, uplink_mark);
 }
 
-/* The chroot resolver still uses TCP to the private DNS service; a Bot's own UDP is sent. */
+/* The chroot resolver still uses TCP to the private DNS service; a Bot's own UDP is sent, but
+ * never where its TCP may not go (shell_refused4), and over IPv6 only on loopback (IPv4-mapped as IPv4).
+ */
 SEC("cgroup/sendmsg4")
 int sendmsg4(struct sock_addr *address)
 {
-    return 1;
+    return datagram4(address->user_ip4, address->user_port);
 }
 
 SEC("cgroup/sendmsg6")
 int sendmsg6(struct sock_addr *address)
 {
-    return 1;
+    if (ipv4_mapped(address->user_ip6))
+        return datagram4(address->user_ip6[3], address->user_port);
+    return !shell_refused6(address);
 }
 
 char proof_license[] SEC("license") = "GPL";

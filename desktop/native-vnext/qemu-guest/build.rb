@@ -8,8 +8,8 @@ require "tmpdir"
 
 # Stock Computer executable and static guest target for each Linux guest architecture.
 ARCHITECTURES = {
-    "arm64" => { stock: "0193eb0b2157038373d36314b7f40bc5ee1dd4c7a74dcc351a06d1d3310b3e76", target: "aarch64-linux-gnu" },
-    "amd64" => { stock: "5ea422bba1f9ee932ec3ab700977462e2711c230961d2427c6263cd2791e3d37", target: "x86_64-linux-gnu" }
+    "arm64" => { stock: "8437f8520b5a1e269b4313a98169367e4364772d9f70f2ac47cdde1b59821bbd", target: "aarch64-linux-gnu" },
+    "amd64" => { stock: "2b83a9f041426d5e0e1217aa91ef52e46b3062432e5c38329e8b2d007762b808", target: "x86_64-linux-gnu" }
 }.freeze
 LLVM_VERSION = "23.1.7"
 GUEST_ROOT = "/opt/openbot-managed-stock"
@@ -70,6 +70,10 @@ def guest_policy_dropin(recorder_ports, split_data)
         "RootDirectoryStartOnly=yes",
         "Slice=openbotvnext.slice",
         "BindReadOnlyPaths=#{ASSET_DIR}/resolv.conf:/etc/resolv.conf",
+        # The stock root's own /etc/hosts is empty, so every `sudo` in a Bot's shell said "unable to
+        # resolve host openbot-computer" (the guest's hostname, from the seed). Regular's container
+        # gets these lines from its engine.
+        "BindReadOnlyPaths=#{ASSET_DIR}/hosts:/etc/hosts",
         "BindReadOnlyPaths=#{GUEST_ROOT}/app/bin/openbot-computer:/app/bin/openbot-computer",
         # As in Regular, whose s6 `computer` service starts it with `s6-setuidgid pwuser env -i ...`:
         # the Computer, and so every Bot's shell, runs as pwuser (uid 1001 in the stock root), never
@@ -156,6 +160,7 @@ Dir.mktmpdir(".openbot-guest-", File.dirname(output)) do |temporary|
     install(root, "#{ASSET_DIR}/stock-computer.sha256", "#{stock_sha256}  #{GUEST_ROOT}/app/bin/openbot-computer\n")
     # The Computer's own resolver keeps TCP; a Bot's `dig` or `nslookup` asks the same server over UDP.
     install(root, "#{ASSET_DIR}/resolv.conf", "nameserver 192.0.2.1\noptions use-vc timeout:2 attempts:1\n")
+    install(root, "#{ASSET_DIR}/hosts", "127.0.0.1 localhost\n127.0.1.1 openbot-computer\n::1 localhost ip6-localhost ip6-loopback\n")
     install(root, "#{ASSET_DIR}/uplink.nft", File.binread(File.join(__dir__, "uplink.nft")))
     install(root, "/etc/systemd/network/10-openbot-egress.link", File.binread(File.join(__dir__, "uplink.link")))
     install(root, "/etc/systemd/system/openbotvnext.slice",
