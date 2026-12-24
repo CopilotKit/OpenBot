@@ -2290,7 +2290,9 @@ mod tests {
         verified(&kinds)
     }
 
-    const D1_CLEAN: &str = "delete from group_messages where id like 'scv1t-d1-%'; delete from \
+    const D1_CLEAN: &str = "delete from identity_links where id like 'scv1t-d1-%'; delete from \
+                            credentials where id = '00000000-0000-4000-8000-0000000d1c01'; \
+                            delete from group_messages where id like 'scv1t-d1-%'; delete from \
                             channel_memberships where channel_id like 'scv1t-d1-%'; delete from \
                             bot_switch_offs where agent_id like 'scv1t-d1-%'; delete from \
                             bot_browser_sign_ins where bot_id like 'scv1t-d1-%'; delete from \
@@ -2407,6 +2409,47 @@ mod tests {
         assert!(
             holding.contains(&"group_messages".to_owned()),
             "{holding:?}"
+        );
+    }
+
+    /**
+    On a real PostgreSQL (`SCV1_TABLES_DATABASE_URL`), a saved login and a sign-in of another
+    person, which the person's questions don't read, keep the earlier OpenBot, named, as in every
+    other table. Skipped without a database.
+    */
+    #[test]
+    fn a_row_with_a_secret_not_read_for_the_person_keeps_the_earlier_openbot() {
+        let Ok(url) = std::env::var("SCV1_TABLES_DATABASE_URL") else {
+            return;
+        };
+        ask(&url, D1_CLEAN, false);
+        ask(
+            &url,
+            "insert into users (id, email) values ('scv1t-d1-ada', 'ada-d1@example.test'), \
+             ('scv1t-d1-bob', 'bob-d1@example.test'); insert into saved_logins (id, \
+             owner_user_id, origin, username, encrypted_password) values ('scv1t-d1-login', \
+             'scv1t-d1-bob', 'https://mail.example.test', 'bob', 'sealed'); insert into \
+             credentials (id, kind, provider, encrypted_value, key_id, metadata) values \
+             ('00000000-0000-4000-8000-0000000d1c01', 'connector', 'slack', 'sealed', 'k', '{}'); \
+             insert into identity_links (id, provider, realm, subject, user_id, verified_by, \
+             credential_id) values ('scv1t-d1-link', 'slack', 'r', 's', 'scv1t-d1-bob', 'oauth', \
+             '00000000-0000-4000-8000-0000000d1c01')",
+            false,
+        );
+        let carried = carried_on(&url, "scv1t-d1-ada");
+        let held_now = held(&ask(&url, &held_query(), true)).unwrap();
+        let kept = keeps(&held_now, Some(&carried), &all_arrived(&carried));
+        ask(&url, D1_CLEAN, false);
+        assert!(
+            kept.contains(&"your saved site logins".to_owned()),
+            "{kept:?}"
+        );
+        assert!(
+            kept.contains(
+                &"the keys and sign-ins your AI connections and linked chat accounts use"
+                    .to_owned()
+            ),
+            "{kept:?}"
         );
     }
 
