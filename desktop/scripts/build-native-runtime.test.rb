@@ -440,12 +440,27 @@ Dir.mktmpdir("openbot-native-runtime-test-") do |root|
     end
     stage1 = File.join(root, "authenticode-stage1")
     exported = File.join(root, "authenticode-unsigned-pe")
+    exported_signed = File.join(root, "authenticode-signed-input-pe")
     tools1, = win_tools.call(stage1)
     _, stderr, status = build(win_source, win_pin, "x86_64-pc-windows-msvc", "none", stage1, tools: tools1,
-        extra: ["--export-pe", exported])
+        extra: ["--export-pe", exported, "--export-signed-pe", exported_signed])
     assert(status.success?, "Stage 1 of an Authenticode runtime failed: #{stderr}")
     want = (pe_programs + ["export/python/python.exe"]).sort
     assert(files_under(exported) == want, "Stage 1 exported #{files_under(exported)}, not the unsigned PE files #{want}")
+    # A PE file that already carries a signature is handed out too, as it is: the signing job checks
+    # its signature is valid, timestamped and from a publisher on the committed list. A certificate
+    # table alone ("vendor signature" here) is not a signature anyone checked.
+    assert(files_under(exported_signed) == [vendor_signed],
+        "Stage 1 handed out #{files_under(exported_signed)} for checking, not the signed PE files [#{vendor_signed}]")
+    assert(File.binread(File.join(exported_signed, vendor_signed)) == pe_bytes[vendor_signed],
+        "The signed PE file handed out for checking is not the input's")
+    puts "PASS stage 1 hands out the PE files that already carry a signature, for the signing job to check"
+    _, stderr, status = build(win_source, win_pin, "x86_64-pc-windows-msvc", "none", File.join(root, "signed-pe-alone"),
+        tools: win_tools.call(File.join(root, "signed-pe-alone")).first,
+        extra: ["--export-signed-pe", File.join(root, "signed-pe-alone-out")])
+    assert(!status.success? && stderr.include?("--export-signed-pe goes with --export-pe"),
+        "--export-signed-pe without --export-pe was accepted: #{stderr}")
+    puts "PASS --export-signed-pe without --export-pe is refused"
     assert(JSON.parse(File.binread(File.join(stage1, "receipt.json"))).fetch("signing") == "none",
         "Stage 1's unsigned runtime does not say it is unsigned")
     puts "PASS stage 1 exports exactly the PE files that carry no signature"
