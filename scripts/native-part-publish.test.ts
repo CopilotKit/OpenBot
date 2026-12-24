@@ -46,7 +46,12 @@ type Step = {
   env?: Record<string, string>;
   "continue-on-error"?: unknown;
 };
-type Job = { if?: string; needs?: string | string[]; steps?: Step[] };
+type Job = {
+  if?: string;
+  needs?: string | string[];
+  environment?: string;
+  steps?: Step[];
+};
 type Workflow = {
   defaults?: { run?: { shell?: string } };
   jobs?: Record<string, Job>;
@@ -92,6 +97,64 @@ describe("the parts signing key never runs a branch's code", () => {
       );
     // The runtime build holds the Developer ID; it runs only after `check`, which is main-only.
     expect(jobs["runtime-mac"]?.needs).toBe("check");
+    // The Windows runtime: each stage after `check`; the one that holds the Authenticode
+    // certificate is main-only itself, in windows-signing, and the stages around it hold no secret.
+    expect(jobs["runtime-windows-stage"]?.needs).toBe("check");
+    expect(jobs["runtime-windows-sign"]?.needs).toEqual([
+      "check",
+      "runtime-windows-stage",
+    ]);
+    expect(jobs["runtime-windows"]?.needs).toEqual([
+      "check",
+      "runtime-windows-sign",
+    ]);
+    const signing = jobs["runtime-windows-sign"];
+    expect(signing?.environment).toBe("windows-signing");
+    expect(String(signing?.if ?? "")).toContain(
+      "github.ref == 'refs/heads/main'",
+    );
+    for (const name of ["runtime-windows-stage", "runtime-windows"]) {
+      expect(jobs[name]?.environment, name).toBeUndefined();
+      expect(JSON.stringify(jobs[name]), name).not.toContain("secrets.");
+    }
+  });
+});
+
+// A Windows runtime's manifest, and so the descriptor's pin, names its Authenticode-signed bytes:
+// signed between two builds of the same input (build-native-runtime.rb; its own refusals are in
+// build-native-runtime.test.rb), never after the manifest is written.
+describe("a Windows runtime is signed before its manifest is written", () => {
+  const runOf = (job: string, name: string) =>
+    jobs[job]?.steps?.find((step) => step.name === name)?.run ?? "";
+
+  test("stage 1 builds unsigned and exports the PE files; stage 3 builds again with them signed", () => {
+    const stage = runOf(
+      "runtime-windows-stage",
+      "Build the runtime unsigned, and export its unsigned PE files",
+    );
+    expect(stage).toContain("--sign none --export-pe");
+    const final = runOf("runtime-windows", "Build the runtime");
+    expect(final).toContain("--sign authenticode --presigned");
+    expect(final).toContain("--target x86_64-pc-windows-msvc");
+  });
+
+  test("the signing job signs each file with the Windows Desktop's certificate and checks it is Valid", () => {
+    const sign = runOf("runtime-windows-sign", "Sign and verify each PE file");
+    expect(sign).toContain("desktop/scripts/sign-windows.ps1");
+    expect(sign).toContain("Get-AuthenticodeSignature");
+    expect(sign).toContain("-ne 'Valid'");
+  });
+
+  test("the descriptor is signed only for a runtime signed for its platform", () => {
+    const signStep = runOf("sign", "Sign");
+    expect(signStep).toContain('"x86_64-pc-windows-msvc" => "authenticode"');
+    expect(signStep).toContain('"aarch64-apple-darwin" => "developer-id"');
+  });
+
+  test("a Windows runtime is no longer refused at the check", () => {
+    expect(runOf("check", "The inputs this part and mode need are given")).not.toContain(
+      "cannot be published yet",
+    );
   });
 });
 
@@ -979,6 +1042,68 @@ describe("a publish dispatch reaches the publish job for every part and mode", (
     expect(
       plan(dispatch("guest", "publish"), { sign: "cancelled" }, true).publish,
     ).toBe("skipped");
+  });
+
+  const windows = (part: string, mode: string): Dispatch => ({
+    ...dispatch(part, mode),
+    host_target: "x86_64-pc-windows-msvc",
+  });
+  const windowsJobs = (results: Record<string, string>) => [
+    results["runtime-mac"],
+    results["runtime-windows-stage"],
+    results["runtime-windows-sign"],
+    results["runtime-windows"],
+    results.sign,
+    results.publish,
+  ];
+
+  test("a Windows runtime publish runs its three stages, then sign and publish, and no Mac build", () => {
+    expect(windowsJobs(plan(windows("runtime", "publish")))).toEqual([
+      "skipped",
+      "success",
+      "success",
+      "success",
+      "success",
+      "success",
+    ]);
+    // A Mac runtime runs none of the Windows stages.
+    const mac = plan(dispatch("runtime", "publish"));
+    expect([
+      mac["runtime-windows-stage"],
+      mac["runtime-windows-sign"],
+      mac["runtime-windows"],
+    ]).toEqual(["skipped", "skipped", "skipped"]);
+  });
+
+  test("a Windows runtime whose any stage fails is never signed into a descriptor", () => {
+    for (const failed of [
+      "runtime-windows-stage",
+      "runtime-windows-sign",
+      "runtime-windows",
+    ]) {
+      const results = plan(windows("runtime", "publish"), {
+        [failed]: "failure",
+      });
+      expect([failed, results.sign, results.publish]).toEqual([
+        failed,
+        "skipped",
+        "skipped",
+      ]);
+    }
+    // A Windows guest or republish needs no Windows runtime build.
+    for (const [part, mode] of [
+      ["guest", "publish"],
+      ["runtime", "republish"],
+    ] as const) {
+      expect(windowsJobs(plan(windows(part, mode)))).toEqual([
+        "skipped",
+        "skipped",
+        "skipped",
+        "skipped",
+        "success",
+        "success",
+      ]);
+    }
   });
 
   test("a desktop publish runs desktop-feed and publish-desktop, and no part job", () => {
