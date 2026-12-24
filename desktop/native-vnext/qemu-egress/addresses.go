@@ -181,13 +181,13 @@ func dialThisMac(ctx context.Context, port uint16) (net.Conn, error) {
 }
 
 func dialThisMacHolding(ctx context.Context, relay *hostRelay, port uint16) (*net.TCPConn, error) {
-	check := func() error {
+	check := func(connected bool) error {
 		if relay.ports[port] {
 			return nil
 		}
-		return refuseOpenBotListener(ctx, relay.owner, relay.folders, port)
+		return refuseOpenBotListener(ctx, relay.owner, relay.folders, port, connected)
 	}
-	if err := check(); err != nil {
+	if err := check(false); err != nil {
 		return nil, err
 	}
 	timeout := net.Dialer{Timeout: 2 * time.Second}
@@ -196,8 +196,8 @@ func dialThisMacHolding(ctx context.Context, relay *hostRelay, port uint16) (*ne
 		return nil, err
 	}
 	upstream := dialed.(*net.TCPConn)
-	// The listener may have changed between the check and the connection.
-	if err := check(); err != nil {
+	// The listener may have changed between the check and the connection, and now one must be seen.
+	if err := check(true); err != nil {
 		_ = upstream.Close()
 		return nil, err
 	}

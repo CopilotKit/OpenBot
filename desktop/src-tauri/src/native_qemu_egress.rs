@@ -80,15 +80,37 @@ fn openbot_folders() -> Vec<String> {
     };
     let mut folders = Vec::new();
     for folder in [app, data] {
-        // Windows names a running program by its plain path, never a `\\?\` one.
-        #[cfg(unix)]
-        let folder = folder.canonicalize().unwrap_or(folder);
-        match folder.to_str() {
-            Some(folder) => folders.push(folder.to_owned()),
+        match resolved_folder(&folder) {
+            Some(folder) => folders.push(folder),
             None => return Vec::new(),
         }
     }
     folders
+}
+
+/// `folder` as the system names a program running from it: every link, junction and short name
+/// resolved. None when it can't be resolved, or on Windows names a network share, and the relay
+/// then stays off.
+fn resolved_folder(folder: &Path) -> Option<String> {
+    let resolved = folder.canonicalize().ok()?;
+    plain_folder(resolved.to_str()?)
+}
+
+/// Windows names a running program by its plain path, never a `\\?\` one; a share (`\\?\UNC\`)
+/// is never OpenBot's folder.
+fn plain_folder(resolved: &str) -> Option<String> {
+    if cfg!(windows) {
+        if resolved.starts_with(r"\\?\UNC\") {
+            return None;
+        }
+        return Some(
+            resolved
+                .strip_prefix(r"\\?\")
+                .unwrap_or(resolved)
+                .to_owned(),
+        );
+    }
+    Some(resolved.to_owned())
 }
 
 impl EgressCarrier {
@@ -521,5 +543,41 @@ fn wait_for_exit(child: &mut Child, timeout: Duration) -> io::Result<bool> {
         }
         // exact-wait: waits for this installation's owned QEMU carrier.
         thread::sleep(remaining.min(INTERVAL));
+    }
+}
+
+#[cfg(test)]
+mod folder_tests {
+    use super::*;
+
+    /// The data folder behind a link is named by where it really is, as the program running from
+    /// it is; a folder that can't be resolved turns the relay off.
+    #[test]
+    fn openbots_folders_are_named_as_the_programs_in_them_are() {
+        let base = std::env::temp_dir().join(format!("openbot-folder-test-{}", std::process::id()));
+        let real = base.join("real");
+        std::fs::create_dir_all(&real).unwrap();
+        let linked = base.join("linked");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&real, &linked).unwrap();
+        #[cfg(windows)]
+        let linked = if std::os::windows::fs::symlink_dir(&real, &linked).is_ok() {
+            linked
+        } else {
+            // Creating a link needs Developer Mode or elevation; the resolution still applies.
+            real.clone()
+        };
+        let expected = plain_folder(real.canonicalize().unwrap().to_str().unwrap()).unwrap();
+        assert_eq!(resolved_folder(&linked).as_deref(), Some(expected.as_str()));
+        assert!(!expected.starts_with(r"\\?\"));
+        assert_eq!(resolved_folder(&base.join("missing")), None);
+        if cfg!(windows) {
+            assert_eq!(plain_folder(r"\\?\UNC\server\share\OpenBot"), None);
+            assert_eq!(
+                plain_folder(r"\\?\C:\Users\Person\AppData\Local\OpenBot").as_deref(),
+                Some(r"C:\Users\Person\AppData\Local\OpenBot")
+            );
+        }
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

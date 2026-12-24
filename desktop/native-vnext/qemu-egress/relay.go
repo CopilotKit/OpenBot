@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"runtime"
 	"strings"
 )
 
@@ -14,12 +13,19 @@ import (
 // program it can't read. Every address family and bind address counts: a wildcard listener
 // also takes 127.0.0.1. Each system supplies portListeners, processTree and programPaths
 // (relay_darwin.go, relay_windows.go).
-func refuseOpenBotListener(ctx context.Context, owner int, folders []string, port uint16) error {
+//
+// `connected`: asked after a connection to the port succeeded. Somebody listens then, so finding
+// no listener means one this user can't see (another account's, or the system's), which is
+// refused. Before the connection, no listener just means the connection will fail.
+func refuseOpenBotListener(ctx context.Context, owner int, folders []string, port uint16, connected bool) error {
 	listeners, err := portListeners(ctx, port)
 	if err != nil {
 		return fmt.Errorf("destination is unavailable to the guest: %w", err)
 	}
 	if len(listeners) == 0 {
+		if connected {
+			return fmt.Errorf("destination is unavailable to the guest: its listener can't be read")
+		}
 		return nil
 	}
 	tree, err := processTree(ctx, owner)
@@ -47,16 +53,12 @@ func refuseOpenBotListener(ctx context.Context, owner int, folders []string, por
 	return nil
 }
 
-// insideFolders: `program` is one of `folders` or lies under one. Windows paths compare without
-// case, as Windows opens them.
+// insideFolders: `program` is one of `folders` or lies under one. Paths compare without case, as
+// Windows and a Mac's usual volume open them.
 func insideFolders(program string, folders []string) bool {
-	if runtime.GOOS == "windows" {
-		program = strings.ToLower(program)
-	}
+	program = strings.ToLower(program)
 	for _, folder := range folders {
-		if runtime.GOOS == "windows" {
-			folder = strings.ToLower(folder)
-		}
+		folder = strings.ToLower(folder)
 		relative, err := filepath.Rel(folder, program)
 		if err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) &&
 			!filepath.IsAbs(relative) {

@@ -174,6 +174,37 @@ func TestTheRelayHoldsAtMostEightConnectionsAndThePersonKeepsTheApp(t *testing.T
 	open[0] = upstream
 }
 
+// After a connection succeeded somebody listens, so a listener this user can't see (another
+// account's, root's) is refused rather than taken for the person's own. The port here has no
+// listener this user can see.
+func TestAListenerThatCantBeSeenIsRefusedOnceConnected(t *testing.T) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	unseen := uint16(listener.Addr().(*net.TCPAddr).Port)
+	_ = listener.Close()
+	folder := openBotFolder(t)
+	if err := refuseOpenBotListener(context.Background(), os.Getpid(), []string{folder}, unseen, false); err != nil {
+		t.Fatalf("before a connection, no listener refused: %v", err)
+	}
+	if err := refuseOpenBotListener(context.Background(), os.Getpid(), []string{folder}, unseen, true); err == nil {
+		t.Fatal("a connected port with no listener in sight passed")
+	}
+}
+
+// Folders and programs compare without case: a Mac's usual volume and Windows open either.
+func TestOpenBotsFoldersMatchWhateverTheCase(t *testing.T) {
+	folder := filepath.Join(string(filepath.Separator), "Users", "Person", "OpenBot")
+	program := filepath.Join(string(filepath.Separator), "USERS", "PERSON", "OPENBOT", "runtime", "postgres")
+	if !insideFolders(program, []string{folder}) {
+		t.Fatal("a program in OpenBot's folder, spelled in another case, was taken for the person's own")
+	}
+	if insideFolders(filepath.Join(string(filepath.Separator), "Users", "Person", "OpenBotty", "x"), []string{folder}) {
+		t.Fatal("a sibling folder matched")
+	}
+}
+
 func TestTheRelayIsOffUntilDesktopNamesItsFoldersAndPorts(t *testing.T) {
 	port := listenHere(t, "on this Mac")
 	desktop := otherProcess(t)
