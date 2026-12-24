@@ -44,8 +44,9 @@ use windows::Win32::Storage::FileSystem::{
     CreateDirectoryW, CreateFileW, FileAttributeTagInfo, GetFileInformationByHandle,
     GetFileInformationByHandleEx, GetVolumeInformationByHandleW, BY_HANDLE_FILE_INFORMATION,
     FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO,
-    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
-    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_ALWAYS, OPEN_EXISTING, READ_CONTROL,
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_LIST_DIRECTORY,
+    FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TRAVERSE,
+    OPEN_ALWAYS, OPEN_EXISTING, READ_CONTROL, SYNCHRONIZE,
 };
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::JobObjects::{
@@ -461,8 +462,15 @@ pub struct HeldDirectory {
 
 /// Checks `path` as `require_private_directory` does, and keeps the directory's handle open.
 pub fn hold_private_directory(path: &Path) -> io::Result<HeldDirectory> {
-    let mut handles = open_local_path(path, true)?;
-    let directory = handles.pop().unwrap();
+    // Every folder above it is held, without links, while the directory itself is opened again
+    // with data access: an attribute-only open, as `open_local_path` makes, blocks no rename.
+    let handles = open_local_path(path, true)?;
+    let directory = open_no_links_for(
+        path,
+        true,
+        FILE_LIST_DIRECTORY.0 | FILE_TRAVERSE.0 | SYNCHRONIZE.0,
+    )?;
+    drop(handles);
     verify_owner_only(handle(&directory), true)?;
     Ok(HeldDirectory { _handle: directory })
 }
@@ -1272,6 +1280,13 @@ fn open_local_path(path: &Path, directory: bool) -> io::Result<Vec<OwnedHandle>>
 }
 
 fn open_no_links(path: &Path, is_directory: bool) -> io::Result<OwnedHandle> {
+    open_no_links_for(path, is_directory, 0)
+}
+
+/// `open_no_links`, with `access` asked for as well. Windows applies share modes only to an open
+/// that asks for data access, so a handle that must keep its directory from being renamed asks
+/// for some (`hold_private_directory`).
+fn open_no_links_for(path: &Path, is_directory: bool, access: u32) -> io::Result<OwnedHandle> {
     let wide = wide_z(path.as_os_str())?;
     // Omitting delete sharing keeps the checked path entries in place through process creation.
     let sharing = if is_directory {
@@ -1282,7 +1297,7 @@ fn open_no_links(path: &Path, is_directory: bool) -> io::Result<OwnedHandle> {
     let file = own(unsafe {
         CreateFileW(
             PCWSTR(wide.as_ptr()),
-            READ_CONTROL.0 | FILE_READ_ATTRIBUTES.0,
+            READ_CONTROL.0 | FILE_READ_ATTRIBUTES.0 | access,
             sharing,
             None,
             OPEN_EXISTING,
