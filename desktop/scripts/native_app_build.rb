@@ -2,31 +2,49 @@ require "digest"
 require "find"
 require "open3"
 
-# The web app a native runtime serves, and the commit it was built from. build-native-runtime.rb
-# writes both into the runtime manifest; publish-native-part.rb refuses a runtime whose app is not the
-# release's. Shared so both compute the tree digest the same way.
+# The web app a native runtime serves and the artifacts kit its server hands to page builds, both
+# built from app/ at one commit. build-native-runtime.rb writes the commit and each tree's digest into
+# the runtime manifest; publish-native-part.rb refuses a runtime whose app is not the release's.
+# Shared so both compute the tree digests the same way.
 module NativeAppBuild
-    # The built web app's place in the runtime tree (native_openbot.rs serves index.html from it).
-    DIST = "openbot/app/dist".freeze
     COMMIT = /\A[0-9a-f]{40}\z/
     TREE_SHA256 = /\A[0-9a-f]{64}\z/
-    FIELDS = %w[app_commit app_dist_tree_sha256].freeze
+    # Each tree: its place in the runtime, its digest field, and the file it must hold (Desktop reads
+    # it: native_openbot.rs verified_resource for openbot/app/dist/index.html and
+    # openbot/artifacts-kit/kit.json).
+    Tree = Struct.new(:name, :path, :field, :required, keyword_init: true)
+    TREES = [
+        Tree.new(name: "app", path: "openbot/app/dist", field: "app_dist_tree_sha256", required: "index.html"),
+        Tree.new(name: "artifacts kit", path: "openbot/artifacts-kit", field: "artifacts_kit_tree_sha256",
+            required: "kit.json"),
+    ].freeze
+    APP = TREES.first
+    KIT = TREES.last
+    # Kept from the bundled releases: the app's own path, as before.
+    DIST = APP.path
+    FIELDS = (["app_commit"] + TREES.map(&:field)).freeze
+    # The kit ships without source maps or type declarations (`bun run artifacts:kit` writes both;
+    # the backend part removes them the same way).
+    KIT_DROPPED = /\.(map|d\.ts|d\.mts|d\.cts)\z/
 
     module_function
 
-    # The app's files under `directory`, as { relative path => SHA-256 }. Every entry must be a
-    # regular file or a directory, and index.html must be there.
-    def files(directory)
+    # The tree's files under `directory`, as { relative path => SHA-256 }. Every entry must be a
+    # regular file or a directory, and the tree's required file must be there. `skip` leaves out
+    # matching paths.
+    def files(directory, tree = APP, skip: nil)
         found = {}
         Find.find(directory) do |path|
             info = File.lstat(path)
             next if info.directory?
 
             relative = path.delete_prefix("#{directory}/")
-            return [nil, "The app holds something that is not a regular file: #{relative}"] unless info.file?
+            return [nil, "The #{tree.name} holds something that is not a regular file: #{relative}"] unless info.file?
+            next if skip&.match?(relative)
+
             found[relative] = Digest::SHA256.file(path).hexdigest
         end
-        return [nil, "The app has no index.html"] unless found.key?("index.html")
+        return [nil, "The #{tree.name} has no #{tree.required}"] unless found.key?(tree.required)
         [found, nil]
     end
 
@@ -35,10 +53,10 @@ module NativeAppBuild
         Digest::SHA256.hexdigest(files.keys.sort.map { |relative| "#{files.fetch(relative)}  #{relative}\n" }.join)
     end
 
-    # The records of a runtime manifest's `files` that are the app's, by their path under DIST.
-    def from_records(records)
-        records.each_with_object({}) do |(path, record), app|
-            app[path.delete_prefix("#{DIST}/")] = record.fetch("sha256") if path.start_with?("#{DIST}/")
+    # The records of a runtime manifest's `files` under the tree's path, by their path under it.
+    def from_records(records, tree = APP)
+        records.each_with_object({}) do |(path, record), found|
+            found[path.delete_prefix("#{tree.path}/")] = record.fetch("sha256") if path.start_with?("#{tree.path}/")
         end
     end
 

@@ -68,15 +68,19 @@ end
 def make_runtime(directory)
     tree = File.join(directory, "runtime")
     FileUtils.mkdir_p(File.join(tree, "openbot/app/dist"))
+    FileUtils.mkdir_p(File.join(tree, "openbot/artifacts-kit"))
     File.write(File.join(tree, "openbot/label.txt"), "gate\n")
     File.write(File.join(tree, "openbot/app/dist/index.html"), "<p>gate</p>\n")
-    files = %w[openbot/label.txt openbot/app/dist/index.html].to_h do |name|
+    File.write(File.join(tree, "openbot/artifacts-kit/kit.json"), "{}\n")
+    files = %w[openbot/label.txt openbot/app/dist/index.html openbot/artifacts-kit/kit.json].to_h do |name|
         [name, { "sha256" => Digest::SHA256.file(File.join(tree, name)).hexdigest, "executable" => false }]
     end
-    app_tree = Digest::SHA256.hexdigest("#{files.fetch('openbot/app/dist/index.html').fetch('sha256')}  index.html\n")
+    tree_of = ->(path, name) { Digest::SHA256.hexdigest("#{files.fetch(path).fetch('sha256')}  #{name}\n") }
     manifest = JSON.pretty_generate({
         "version" => 1, "target" => TARGET, "provider" => "embedded-postgres", "intelligence_commit" => "b" * 40,
-        "app_commit" => RELEASE_COMMIT, "app_dist_tree_sha256" => app_tree, "files" => files.sort.to_h,
+        "app_commit" => RELEASE_COMMIT, "app_dist_tree_sha256" => tree_of.call("openbot/app/dist/index.html", "index.html"),
+        "artifacts_kit_tree_sha256" => tree_of.call("openbot/artifacts-kit/kit.json", "kit.json"),
+        "files" => files.sort.to_h,
     }) + "\n"
     File.write(File.join(tree, "manifest.json"), manifest)
     run!("tar", "-c", "-f", File.join(directory, "runtime.tar"), "-C", tree, "manifest.json", "openbot")

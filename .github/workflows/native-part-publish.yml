@@ -323,19 +323,20 @@ jobs:
         run: |
           ruby desktop/scripts/stage-native-export-tools.rb --target aarch64-apple-darwin \
             --cache "$RUNNER_TEMP/export-tools-cache" --out "$RUNNER_TEMP/export-tools"
-      # The web app the runtime serves, built here from the release commit this run checked out:
-      # never the input's prebuilt app/dist. The sign job refuses a runtime whose app_commit is not
-      # this commit (or one with the same app/).
+      # The web app the runtime serves and the artifacts kit its server uses, built here from the
+      # release commit this run checked out: never the input's prebuilt ones. The sign job refuses a
+      # runtime whose app_commit is not this commit (or one with the same app/).
       - uses: $/.github/actions/setup-bun
         with:
           cache: false
-      - name: Build the web app from the release commit
+      - name: Build the web app and artifacts kit from the release commit
         run: |
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || { echo "::error::The checkout is not $GITHUB_SHA" >&2; exit 1; }
           [[ -z "$(git status --porcelain -- app)" ]] || { echo "::error::app/ differs from $GITHUB_SHA" >&2; exit 1; }
           bun install --frozen-lockfile
-          rm -rf app/dist
+          rm -rf app/dist app/dist-artifacts-kit
           bun run --cwd app build
+          bun run artifacts:kit
       # Every Mach-O signed with Developer ID, the hardened runtime and a timestamp; the manifest is
       # written over the signed bytes and names the app's commit and tree; the archive is tar.zst
       # (spec §7.1 steps 1-5).
@@ -348,7 +349,7 @@ jobs:
           command -v zstd >/dev/null || { echo "::error::zstd is not on the runner" >&2; exit 1; }
           ruby desktop/scripts/build-native-runtime.rb --input "$INPUT" --manifest-sha256 "$PIN" \
             --target aarch64-apple-darwin --export-tools "$RUNNER_TEMP/export-tools" \
-            --app-dist app/dist --app-commit "$GITHUB_SHA" \
+            --app-dist app/dist --artifacts-kit app/dist-artifacts-kit --app-commit "$GITHUB_SHA" \
             --sign "developer-id:$APPLE_SIGNING_IDENTITY" --out "$RUNNER_TEMP/runtime-out"
       # Loose binaries cannot be stapled; Apple's ticket is checked online (spec §7.1 step 6).
       - name: Notarize the runtime's contents

@@ -56,9 +56,10 @@ def read_pinned(path, pin, label)
 end
 
 MANIFEST_KEYS = %w[files intelligence_commit provider target version].freeze
-# A built runtime's manifest also names the web app: the commit it was built from and its tree digest
-# (native_app_build.rb). An input's may name them or not; build-native-runtime.rb writes them anew.
-APP_KEYS = %w[app_commit app_dist_tree_sha256].freeze
+# A built runtime's manifest also names the web app and the artifacts kit: the commit they were built
+# from and each tree's digest (native_app_build.rb). An input's may name them or not;
+# build-native-runtime.rb writes them anew.
+APP_KEYS = %w[app_commit app_dist_tree_sha256 artifacts_kit_tree_sha256].freeze
 
 def verify_manifest(bytes)
     manifest = JSON.parse(bytes)
@@ -73,8 +74,9 @@ def verify_manifest(bytes)
     if keys.include?("app_commit")
         abort "The manifest's app_commit must be a full 40-digit commit" unless
             /\A[0-9a-f]{40}\z/.match?(manifest["app_commit"].to_s)
-        abort "The manifest's app_dist_tree_sha256 must be a SHA-256" unless
-            SHA256.match?(manifest["app_dist_tree_sha256"].to_s)
+        APP_KEYS.drop(1).each do |field|
+            abort "The manifest's #{field} must be a SHA-256" unless SHA256.match?(manifest[field].to_s)
+        end
     end
 
     files = manifest.fetch("files")

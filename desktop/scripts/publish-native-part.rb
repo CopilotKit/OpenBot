@@ -25,9 +25,10 @@
 #   it (or --archive). Its length and SHA-256 must match the receipt, and the SHA-256 of the
 #   archive's own manifest.json must be the receipt's manifest_sha256. The descriptor's `provides` are
 #   the receipt's: firmware is the SHA-256 of the runtime's EDK2 code image, boot_policy is the text of
-#   computer-vm/guest-policy-runtime. The web app at openbot/app/dist must be the release's: the
-#   manifest's app_commit is --release-commit, or no file under app/ differs between the two in
-#   --app-repo (this checkout by default), and its app_dist_tree_sha256 matches the archive's app files.
+#   computer-vm/guest-policy-runtime. The web app at openbot/app/dist and the artifacts kit at
+#   openbot/artifacts-kit must be the release's: the manifest's app_commit is --release-commit, or no
+#   file under app/ differs between the two in --app-repo (this checkout by default), and its
+#   app_dist_tree_sha256 and artifacts_kit_tree_sha256 match the archive's files there.
 # guest: --image is a sealed, standalone QCOW2, checked with --qemu-img. Its firmware and boot_policy
 #   come from --runtime-receipt (the runtime it boots with) or from --firmware and --boot-policy.
 #   Desktop accepts a guest only when both equal what the selected runtime provides.
@@ -656,26 +657,33 @@ elsif part == "runtime"
     unless manifest["target"] == host_target && manifest["provider"] == receipt["provider"]
         abort "The archive's manifest is for #{manifest['target']} #{manifest['provider']}, not the receipt's"
     end
-    # The web app it serves must be the release's: the manifest names the commit it was built from and
-    # the digest of its files, the digest matches the archive's app files and the manifest's records of
-    # them, and the commit is the release commit or one whose app/ is the same.
-    app_commit, app_tree = manifest.values_at(*NativeAppBuild::FIELDS)
+    # The web app it serves and the artifacts kit its server uses must be the release's: the manifest
+    # names the commit they were built from and each tree's digest, each digest matches the archive's
+    # files there and the manifest's records of them, and the commit is the release commit or one
+    # whose app/ is the same.
+    app_commit = manifest["app_commit"]
     abort "The runtime manifest has no app_commit" unless NativeAppBuild::COMMIT.match?(app_commit.to_s)
-    abort "The runtime manifest has no app_dist_tree_sha256" unless NativeAppBuild::TREE_SHA256.match?(app_tree.to_s)
+    NativeAppBuild::TREES.each do |tree|
+        abort "The runtime manifest has no #{tree.field}" unless NativeAppBuild::TREE_SHA256.match?(manifest[tree.field].to_s)
+    end
     Dir.mktmpdir("publish-native-part-app-") do |unpacked|
         Open3.pipeline_r(["zstd", "-q", "-d", "-c", source],
-            ["tar", "-x", "-f", "-", "-C", unpacked, NativeAppBuild::DIST]) do |out, threads|
+            ["tar", "-x", "-f", "-", "-C", unpacked, *NativeAppBuild::TREES.map(&:path)]) do |out, threads|
             out.read
-            abort "The archive holds no #{NativeAppBuild::DIST}" unless threads.all? { |thread| thread.value.success? }
+            abort "The archive does not hold #{NativeAppBuild::TREES.map(&:path).join(' and ')}" unless
+                threads.all? { |thread| thread.value.success? }
         end
-        app_files, problem = NativeAppBuild.files(File.join(unpacked, NativeAppBuild::DIST))
-        abort "The archive's #{NativeAppBuild::DIST}: #{problem}" if problem
-        actual = NativeAppBuild.tree_sha256(app_files)
-        unless actual == app_tree
-            abort "The runtime manifest's app_dist_tree_sha256 #{app_tree} does not match the app's files (#{actual})"
-        end
-        unless NativeAppBuild.from_records(manifest.fetch("files")) == app_files
-            abort "The runtime manifest's records of #{NativeAppBuild::DIST} are not the archive's app files"
+        NativeAppBuild::TREES.each do |tree|
+            files, problem = NativeAppBuild.files(File.join(unpacked, tree.path), tree)
+            abort "The archive's #{tree.path}: #{problem}" if problem
+            actual = NativeAppBuild.tree_sha256(files)
+            unless actual == manifest[tree.field]
+                abort "The runtime manifest's #{tree.field} #{manifest[tree.field]} does not match the " \
+                    "#{tree.name}'s files (#{actual})"
+            end
+            unless NativeAppBuild.from_records(manifest.fetch("files"), tree) == files
+                abort "The runtime manifest's records of #{tree.path} are not the archive's #{tree.name} files"
+            end
         end
     end
     app_repo = File.expand_path(options[:app_repo] || File.join(__dir__, "../.."))

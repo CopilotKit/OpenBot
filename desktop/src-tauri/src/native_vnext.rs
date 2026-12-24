@@ -96,6 +96,8 @@ struct Manifest {
     app_commit: String,
     /// SHA-256 over the app's files ("SHA256  PATH\n" per file, sorted by path; native_app_build.rb).
     app_dist_tree_sha256: String,
+    /// The same digest over the artifacts kit under `openbot/artifacts-kit`, built from `app_commit`.
+    artifacts_kit_tree_sha256: String,
     files: BTreeMap<String, Resource>,
 }
 
@@ -380,6 +382,7 @@ impl Runtime {
             || !is_hex(&manifest.intelligence_commit, 40)
             || !is_hex(&manifest.app_commit, 40)
             || !is_hex(&manifest.app_dist_tree_sha256, 64)
+            || !is_hex(&manifest.artifacts_kit_tree_sha256, 64)
         {
             return Err(invalid_package(
                 "Unsupported manifest format, target, backend commit or app build.",
