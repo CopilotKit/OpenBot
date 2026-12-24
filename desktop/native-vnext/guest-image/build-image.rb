@@ -31,6 +31,7 @@ require "stringio"
 require "time"
 require "zlib"
 require_relative "unit_programs"
+require_relative "share_agent_version"
 
 HERE = __dir__
 REPO = File.expand_path("../../..", HERE)
@@ -230,6 +231,8 @@ pinned = File.read(File.join(ROOT, asset_dir, "stock-computer.sha256")).split.fi
 abort "The overlay's stock pin does not match the installed Computer." unless sha256(computer) == pinned
 run("python3", "-I", "-c", "import sys; compile(open(sys.argv[1], 'rb').read(), sys.argv[1], 'exec')",
     File.join(ROOT, asset_dir, "host-share-agent.py"))
+agent_problem = share_agent_version_problem(File.join(ROOT, asset_dir, "host-share-agent.py"))
+abort agent_problem if agent_problem
 %w[kernel/fs/9p/9p kernel/net/9p/9pnet kernel/net/9p/9pnet_fd].each do |mod|
     abort "The kernel has no #{File.basename(mod)} module." if Dir.glob(File.join(ROOT, "usr/lib/modules", KVER, "#{mod}.ko*")).empty?
 end

@@ -10,6 +10,7 @@
 #   the network limits and the in-guest seal: every overlay file as its manifest pins it, the managed
 #   Computer's policy drop-in, the units enabled, and the stock Computer the overlay pins
 #   the stock root's openbot-apt, byte for byte the wrapper of the release the Computer is pinned to
+#   the folder-share agent's VERSION at least Desktop's LOWEST_AGENT_VERSION (native_host_access.rs)
 #
 # usage: sudo ruby check-image.rb IMAGE.qcow2 [--allow FILE]
 require "digest"
@@ -17,6 +18,7 @@ require "fileutils"
 require "find"
 require "json"
 require "open3"
+require_relative "share_agent_version"
 
 HERE = __dir__
 image = ARGV.shift or abort "usage: check-image.rb IMAGE.qcow2 [--allow FILE]"
@@ -151,6 +153,11 @@ begin
         seal << "no overlay manifest"
     end
     check.("network limits and in-guest seal present", seal)
+
+    # The folder-share agent must be one Desktop accepts (LOWEST_AGENT_VERSION, native_host_access.rs).
+    agent = File.join(mount, "usr/lib/openbot-vnext-qemu/host-share-agent.py")
+    agent_problem = File.file?(agent) ? share_agent_version_problem(agent) : "no /usr/lib/openbot-vnext-qemu/host-share-agent.py"
+    check.("the folder-share agent is a version Desktop accepts", [agent_problem].compact)
 
     # The Computer, and so every Bot's shell, runs as an unprivileged user with a short bounding set,
     # as in Regular. Read from the unit and its drop-ins, last setting wins (systemd's order).
