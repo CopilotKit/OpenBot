@@ -13,6 +13,64 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 import appConfig from "../../app.config";
 
+/*
+ * The clock and the random draw the phone waits by, in place before its code loads. They are the real ones until a test
+ * stops the clock (`stopClock`): then no time passes for the phone but what the test moves on (`passes`), and a wait of
+ * the phone's ends when the test reaches it, however slow the machine is.
+ */
+const realNow = Date.now;
+const realRandom = Math.random;
+const realSetTimeout = globalThis.setTimeout;
+const realClearTimeout = globalThis.clearTimeout;
+/** The time the clock is stopped at; undefined while it runs. */
+let stoppedAt: number | undefined;
+/** How far a stopped clock was moved past the real one. Kept, so the phone's time never goes back. */
+let ahead = 0;
+/** What the phone draws; undefined for a real draw. */
+let draw: number | undefined;
+/** The waits the phone started while the clock was stopped. */
+const waits = new Map<object, { due: number; over: () => void }>();
+Date.now = () => stoppedAt ?? realNow() + ahead;
+Math.random = () => draw ?? realRandom();
+globalThis.setTimeout = ((over: () => void, ms = 0) => {
+  if (stoppedAt === undefined) return realSetTimeout(over, ms);
+  const wait = {};
+  waits.set(wait, { due: stoppedAt + ms, over });
+  return wait;
+}) as typeof setTimeout;
+globalThis.clearTimeout = ((wait: Timer | undefined) => {
+  if (!wait || !waits.delete(wait)) realClearTimeout(wait);
+}) as typeof clearTimeout;
+
+function stopClock() {
+  stoppedAt = Date.now();
+}
+function startClock() {
+  if (stoppedAt !== undefined) ahead = stoppedAt - realNow();
+  stoppedAt = undefined;
+  draw = undefined;
+  waits.clear();
+}
+/** Real time for whatever the phone sent to reach the server, with the phone's clock stopped. */
+const sent = () => new Promise((resolve) => realSetTimeout(resolve, 50));
+/** Moves the stopped clock on, ending each wait of the phone's that is due by then, in turn. */
+async function passes(ms: number) {
+  if (stoppedAt === undefined) throw new Error("The clock is running.");
+  const until = stoppedAt + ms;
+  for (;;) {
+    const [next] = [...waits]
+      .filter(([, wait]) => wait.due <= until)
+      .sort(([, one], [, other]) => one.due - other.due);
+    if (!next) break;
+    waits.delete(next[0]);
+    stoppedAt = Math.max(stoppedAt, next[1].due);
+    next[1].over();
+    await sent();
+  }
+  stoppedAt = until;
+  await sent();
+}
+
 /** Each device registration that reached the server: `organization device token`. */
 const registered: string[] = [];
 /** Every registration the phone sent, answered or refused. */
@@ -109,7 +167,7 @@ async function getDevicePushTokenAsync(): Promise<DevicePushToken> {
   const data = deviceToken;
   // Told to every listener as well as answered, every time, whether the token changed or not: a native event, so it
   // comes on a later turn of the event loop.
-  setTimeout(() => tellListeners(data), 0);
+  realSetTimeout(() => tellListeners(data), 0);
   return { type: "android", data };
 }
 
@@ -214,6 +272,7 @@ beforeEach(async () => {
 afterEach(() => {
   running?.();
   running = undefined;
+  startClock();
 });
 afterAll(() => {
   server.stop(true);
@@ -303,11 +362,18 @@ test("one registration runs at a time: whatever comes during it makes one more, 
   ]);
 });
 
+/** Waits, in real time, until this many registrations were sent, answered or refused. */
+async function untilAttempts(count: number) {
+  while (attempts < count) await sent();
+}
+
 test("refused as too many, the phone waits out Retry-After before it registers again", async () => {
   rateLimited = 1;
   retryAfter = "1";
+  stopClock();
   keep();
-  await settle(200);
+  await untilAttempts(1);
+  await passes(200);
   // Refused once, and the other organizations aren't tried: the limit is on the phone, not on the organization.
   expect(attempts).toBe(1);
   expect(registered).toEqual([]);
@@ -315,10 +381,12 @@ test("refused as too many, the phone waits out Retry-After before it registers a
   // A new token while it waits is kept for later, not sent now.
   deviceToken = "second";
   tellListeners("second");
-  await settle(500);
+  await passes(799);
   expect(attempts).toBe(1);
 
-  await settle(700);
+  await passes(1);
+  await untilAttempts(3);
+  await sent();
   expect(registered.sort()).toEqual([
     "org_home phone_1 ExponentPushToken[second]",
     "org_work phone_1 ExponentPushToken[second]",
@@ -326,18 +394,39 @@ test("refused as too many, the phone waits out Retry-After before it registers a
   expect(attempts).toBe(3);
 });
 
-test("refused as too many with no Retry-After, the phone still waits before it registers again", async () => {
-  rateLimited = 100;
-  keep();
-  await settle(200);
-  tellListeners("second");
-  // While the phone waits out the refusal, even the pick of another organization isn't sent (src/api/hold.ts).
-  await expect(chooseOrganization("org_home")).rejects.toMatchObject({
-    status: 429,
-  });
-  await settle(800);
-  expect(attempts).toBe(1);
-});
+/*
+ * With no Retry-After two waits are drawn at random, and the phone registers again after the longer: every request's,
+ * half a second to a second (src/api/hold.ts), and push's own, nothing to 30 seconds (src/notifications.ts). Read on the
+ * real clock a second after the refusal, this failed whenever push drew under a second, about one run in thirty.
+ */
+test.each([
+  { drawn: "shortest", at: 0, held: 500, registersAfter: 500 },
+  { drawn: "longest", at: 1 - 1e-9, held: 1_000, registersAfter: 30_000 },
+])(
+  "refused as too many with no Retry-After, the phone still waits before it registers again: the $drawn wait",
+  async ({ at, held, registersAfter }) => {
+    draw = at;
+    rateLimited = 1;
+    stopClock();
+    keep();
+    await untilAttempts(1);
+    await sent();
+    tellListeners("second");
+    await passes(held - 1);
+    // While the phone waits out the refusal, even the pick of another organization isn't sent (src/api/hold.ts).
+    await expect(chooseOrganization("org_home")).rejects.toMatchObject({
+      status: 429,
+    });
+    await passes(registersAfter - held);
+    expect(attempts).toBe(1);
+    expect(registered).toEqual([]);
+
+    // The wait over, it registers by itself.
+    await passes(1);
+    await untilAttempts(3);
+    expect(attempts).toBe(3);
+  },
+);
 
 test("a phone the person didn't turn notifications on for is left alone, and never asked", async () => {
   permission = "undetermined";

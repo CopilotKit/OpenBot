@@ -9,8 +9,13 @@ import {
   useState,
 } from "react";
 import {
+  ConversationApprovals,
+  SkipApprovalsLine,
+} from "@/components/approvals/skip-approvals";
+import {
   ANSWER_PROMPT,
   QuestionNotice,
+  questionUsesComposer,
   type WaitingQuestion,
 } from "@/components/approvals/question-notice";
 import { ReadOnlyComposerLine } from "@/components/bot-admin/sharing/read-only";
@@ -18,6 +23,7 @@ import { SharedWaits } from "@/components/channels/shared-waits";
 import { IconLock } from "@/components/icons";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import {
   MessageContent,
   MessageHeader,
@@ -78,7 +84,7 @@ import { AccessLost } from "./access-lost";
 import { ChannelAvatar } from "./avatar";
 import { ConnectAppCard } from "./connect-app-card";
 import { RestoringTranscript } from "./chat-transcript";
-import { Composer, toAgentOptions } from "./composer";
+import { Composer, type ComposerDraft, toAgentOptions } from "./composer";
 import { ComposerColumn, transcriptColumn } from "./conversation-columns";
 import { PictureFileCard } from "./generated-image-card";
 import { firstUnreadLine, openOnRow, rowIn } from "./opening-place";
@@ -112,9 +118,12 @@ const LINE_INSET_PX = 24;
 
 export function GroupChat({
   channelId,
+  threadId,
   shared = false,
 }: {
   channelId: string;
+  /** The person's own thread in it, which their approvals name. Undefined while it is read. */
+  threadId?: string;
   /** A shared conversation offered to this person: its Bots work for it, its turns stream live. */
   shared?: boolean;
 }) {
@@ -489,6 +498,20 @@ export function GroupChat({
       </div>
     );
 
+  const inlineQuestion = question && questionUsesComposer(question);
+  const acceptsAnswer = (draft: ComposerDraft) =>
+    answersQuestion(shared, { asker: askerId }, draft);
+  const questionNotice =
+    question && !readOnly ? (
+      <QuestionNotice
+        key={question.id}
+        avatarSeed={asker?.avatarSeed || (askerId ?? question.id)}
+        botName={(askerId && names.get(askerId)) || asker?.name || "A Bot"}
+        onAnswered={(text) => answerTo(text, question)}
+        question={question}
+      />
+    ) : undefined;
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/*
@@ -687,21 +710,12 @@ export function GroupChat({
             />
           </div>
         ) : null}
+        {threadId && !shared ? <SkipApprovalsLine threadId={threadId} /> : null}
         {/* The same drawer a conversation with one Bot draws its question in. */}
-        {question && !readOnly ? (
-          <div
-            className="mx-5 -mb-4 rounded-t-2xl border border-border border-b-0 bg-muted pb-4"
-            data-slot="composer-drawer"
-          >
-            <QuestionNotice
-              avatarSeed={asker?.avatarSeed || (askerId ?? question.id)}
-              botName={
-                (askerId && names.get(askerId)) || asker?.name || "A Bot"
-              }
-              onAnswered={(text) => answerTo(text, question)}
-              question={question}
-            />
-          </div>
+        {questionNotice && !inlineQuestion ? (
+          <Card className="mb-2 rounded-xl" data-slot="composer-drawer">
+            {questionNotice}
+          </Card>
         ) : null}
         {shared && typing ? (
           <p
@@ -717,6 +731,11 @@ export function GroupChat({
         ) : (
           <Composer
             agents={mentionable}
+            answerPrompt={
+              inlineQuestion && questionNotice
+                ? { content: questionNotice, acceptsDraft: acceptsAnswer }
+                : undefined
+            }
             className="relative mt-auto w-full"
             commands={[]}
             compact
@@ -732,16 +751,19 @@ export function GroupChat({
             // Typing anywhere in the conversation writes here, as ChatGPT's does.
             takesPageTyping
             draftKey={`conversation:${channelId}`}
+            // A shared conversation's Bots work for everybody in it, so there they always ask.
+            modelPicker={
+              threadId && !shared ? (
+                <ConversationApprovals threadId={threadId} />
+              ) : undefined
+            }
             // While it waits, what is sent next answers it (below), and the box says so.
             {...(question ? ANSWER_PROMPT : {})}
             severalAgents={shared}
             {...(shared ? { onTyping: sayTyping } : {})}
             onSubmit={async (draft) => {
               if (!draft.text) return;
-              if (
-                question &&
-                answersQuestion(shared, { asker: askerId }, draft)
-              ) {
+              if (question && acceptsAnswer(draft)) {
                 await answerTo(draft.text, question);
                 return;
               }
@@ -1138,7 +1160,7 @@ function SharedBotLine({
 function appsSaid(apps: readonly string[] | undefined, whose: string) {
   const named = apps?.filter(Boolean) ?? [];
   return named.length === 0
-    ? `${whose} own apps`
+    ? `${whose} own connectors`
     : `${whose} own ${named.length === 1 ? named[0] : `${named.slice(0, -1).join(", ")} and ${named.at(-1)}`}`;
 }
 

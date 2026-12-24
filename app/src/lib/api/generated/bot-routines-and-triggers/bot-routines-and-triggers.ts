@@ -39,11 +39,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -107,10 +141,21 @@ export const getListBotRoutinesAndTriggersQueryKey = (
   botId: string,
   params?: ListBotRoutinesAndTriggersParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/routines-and-triggers`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listBotRoutinesAndTriggers>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotRoutinesForbiddenResponse
+    | BotRoutinesBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListBotRoutinesAndTriggersQueryOptions = <
@@ -165,7 +210,13 @@ export const getListBotRoutinesAndTriggersQueryOptions = <
     Awaited<ReturnType<typeof listBotRoutinesAndTriggers>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotRoutinesAndTriggers>>,
+      TError
+    >;
+  };
 };
 
 export type ListBotRoutinesAndTriggersQueryResult = NonNullable<
@@ -180,6 +231,10 @@ export type ListBotRoutinesAndTriggersQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Bot Admin. Return one page of everything that starts this Bot on its own, whoever set it up: its routines, goals, check-ins, goal triggers and event wake-ups, each with whether it is on, what it does in words, its newest run and when it runs next. Only the Bot's owner, a Bot admin of it, or an administrator of the organization may read it, and only where Bot Admin is on for the organization (BOT_ADMIN_OFF otherwise). Nothing anybody said in a conversation is here: a conversation is named only for the person who set the item up.
+ * @summary List a Bot's routines and triggers
+ */
 export function useListBotRoutinesAndTriggers<
   TData = Awaited<ReturnType<typeof listBotRoutinesAndTriggers>>,
   TError =
@@ -214,8 +269,16 @@ export function useListBotRoutinesAndTriggers<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotRoutinesAndTriggers>>,
+    TError
+  >;
 };
+/**
+ * Bot Admin. Return one page of everything that starts this Bot on its own, whoever set it up: its routines, goals, check-ins, goal triggers and event wake-ups, each with whether it is on, what it does in words, its newest run and when it runs next. Only the Bot's owner, a Bot admin of it, or an administrator of the organization may read it, and only where Bot Admin is on for the organization (BOT_ADMIN_OFF otherwise). Nothing anybody said in a conversation is here: a conversation is named only for the person who set the item up.
+ * @summary List a Bot's routines and triggers
+ */
 export function useListBotRoutinesAndTriggers<
   TData = Awaited<ReturnType<typeof listBotRoutinesAndTriggers>>,
   TError =
@@ -250,40 +313,16 @@ export function useListBotRoutinesAndTriggers<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListBotRoutinesAndTriggers<
-  TData = Awaited<ReturnType<typeof listBotRoutinesAndTriggers>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotRoutinesForbiddenResponse
-    | BotRoutinesBotNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  params?: ListBotRoutinesAndTriggersParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listBotRoutinesAndTriggers>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotRoutinesAndTriggers>>,
+    TError
+  >;
 };
 /**
+ * Bot Admin. Return one page of everything that starts this Bot on its own, whoever set it up: its routines, goals, check-ins, goal triggers and event wake-ups, each with whether it is on, what it does in words, its newest run and when it runs next. Only the Bot's owner, a Bot admin of it, or an administrator of the organization may read it, and only where Bot Admin is on for the organization (BOT_ADMIN_OFF otherwise). Nothing anybody said in a conversation is here: a conversation is named only for the person who set the item up.
  * @summary List a Bot's routines and triggers
  */
-
 export function useListBotRoutinesAndTriggers<
   TData = Awaited<ReturnType<typeof listBotRoutinesAndTriggers>>,
   TError =
@@ -310,7 +349,47 @@ export function useListBotRoutinesAndTriggers<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotRoutinesAndTriggers>>,
+    TError
+  >;
+};
+/**
+ * Bot Admin. Return one page of everything that starts this Bot on its own, whoever set it up: its routines, goals, check-ins, goal triggers and event wake-ups, each with whether it is on, what it does in words, its newest run and when it runs next. Only the Bot's owner, a Bot admin of it, or an administrator of the organization may read it, and only where Bot Admin is on for the organization (BOT_ADMIN_OFF otherwise). Nothing anybody said in a conversation is here: a conversation is named only for the person who set the item up.
+ * @summary List a Bot's routines and triggers
+ */
+export function useListBotRoutinesAndTriggers<
+  TData = Awaited<ReturnType<typeof listBotRoutinesAndTriggers>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotRoutinesForbiddenResponse
+    | BotRoutinesBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotRoutinesAndTriggersParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotRoutinesAndTriggers>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotRoutinesAndTriggers>>,
+    TError
+  >;
 } {
   const queryOptions = getListBotRoutinesAndTriggersQueryOptions(
     organizationId,
@@ -322,7 +401,13 @@ export function useListBotRoutinesAndTriggers<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotRoutinesAndTriggers>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -348,33 +433,12 @@ export const pauseBotRoutineOrTrigger = async (
   headers: PauseBotRoutineOrTriggerHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotRoutineOrTriggerResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotRoutineOrTriggerResponse>(
     getPauseBotRoutineOrTriggerUrl(organizationId, botId, itemKind, itemId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -457,6 +521,7 @@ export type PauseBotRoutineOrTriggerMutationVariables = {
 };
 
 /**
+ * Bot Admin. Pause one routine, goal, check-in, goal trigger or event wake-up of this Bot, whoever set it up. A paused one keeps its settings and starts nothing until it is resumed; a trigger that is off acknowledges deliveries and starts nothing. Pausing one that is already paused answers the same. Recorded on the audit trail with who paused it. The same people as listBotRoutinesAndTriggers may ask.
  * @summary Pause one of a Bot's routines or triggers
  */
 export const usePauseBotRoutineOrTrigger = <
@@ -513,33 +578,12 @@ export const resumeBotRoutineOrTrigger = async (
   headers: ResumeBotRoutineOrTriggerHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotRoutineOrTriggerResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotRoutineOrTriggerResponse>(
     getResumeBotRoutineOrTriggerUrl(organizationId, botId, itemKind, itemId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -622,6 +666,7 @@ export type ResumeBotRoutineOrTriggerMutationVariables = {
 };
 
 /**
+ * Bot Admin. Switch a paused routine, goal, check-in, goal trigger or event wake-up of this Bot back on, whoever set it up, under the same rules as when its owner does it: a completed goal can't be resumed, and a routine counts against its owner's 20 switched on. Resuming one that is on answers the same. Recorded on the audit trail with who resumed it. The same people as listBotRoutinesAndTriggers may ask.
  * @summary Resume one of a Bot's routines or triggers
  */
 export const useResumeBotRoutineOrTrigger = <
@@ -713,10 +758,21 @@ export const getListBotRoutineOrTriggerRunsQueryKey = (
   itemId: string,
   params?: ListBotRoutineOrTriggerRunsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/routines-and-triggers/${itemKind}/${itemId}/runs`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listBotRoutineOrTriggerRuns>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotRoutinesForbiddenResponse
+    | BotRoutineItemNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListBotRoutineOrTriggerRunsQueryOptions = <
@@ -787,7 +843,13 @@ export const getListBotRoutineOrTriggerRunsQueryOptions = <
     Awaited<ReturnType<typeof listBotRoutineOrTriggerRuns>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotRoutineOrTriggerRuns>>,
+      TError
+    >;
+  };
 };
 
 export type ListBotRoutineOrTriggerRunsQueryResult = NonNullable<
@@ -802,6 +864,10 @@ export type ListBotRoutineOrTriggerRunsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Bot Admin. Return one page of one item's run history, newest first: when each run started and ended, how it ended (finished, failed, skipped, waiting for an approval or an answer, stopped, or still running), why in one sentence where it didn't finish, and what started it. For an event wake-up, each event that reached it and whether it woke the Bot; for a goal trigger, the runs of its goal. What a run said is never here: it is in its conversation, which only the person who set the item up reads. The same people as listBotRoutinesAndTriggers may ask.
+ * @summary List the runs of one of a Bot's routines or triggers
+ */
 export function useListBotRoutineOrTriggerRuns<
   TData = Awaited<ReturnType<typeof listBotRoutineOrTriggerRuns>>,
   TError =
@@ -838,8 +904,16 @@ export function useListBotRoutineOrTriggerRuns<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotRoutineOrTriggerRuns>>,
+    TError
+  >;
 };
+/**
+ * Bot Admin. Return one page of one item's run history, newest first: when each run started and ended, how it ended (finished, failed, skipped, waiting for an approval or an answer, stopped, or still running), why in one sentence where it didn't finish, and what started it. For an event wake-up, each event that reached it and whether it woke the Bot; for a goal trigger, the runs of its goal. What a run said is never here: it is in its conversation, which only the person who set the item up reads. The same people as listBotRoutinesAndTriggers may ask.
+ * @summary List the runs of one of a Bot's routines or triggers
+ */
 export function useListBotRoutineOrTriggerRuns<
   TData = Awaited<ReturnType<typeof listBotRoutineOrTriggerRuns>>,
   TError =
@@ -876,42 +950,16 @@ export function useListBotRoutineOrTriggerRuns<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListBotRoutineOrTriggerRuns<
-  TData = Awaited<ReturnType<typeof listBotRoutineOrTriggerRuns>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotRoutinesForbiddenResponse
-    | BotRoutineItemNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  itemKind: "routine" | "goal" | "check_in" | "trigger" | "event_wake_up",
-  itemId: string,
-  params?: ListBotRoutineOrTriggerRunsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listBotRoutineOrTriggerRuns>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotRoutineOrTriggerRuns>>,
+    TError
+  >;
 };
 /**
+ * Bot Admin. Return one page of one item's run history, newest first: when each run started and ended, how it ended (finished, failed, skipped, waiting for an approval or an answer, stopped, or still running), why in one sentence where it didn't finish, and what started it. For an event wake-up, each event that reached it and whether it woke the Bot; for a goal trigger, the runs of its goal. What a run said is never here: it is in its conversation, which only the person who set the item up reads. The same people as listBotRoutinesAndTriggers may ask.
  * @summary List the runs of one of a Bot's routines or triggers
  */
-
 export function useListBotRoutineOrTriggerRuns<
   TData = Awaited<ReturnType<typeof listBotRoutineOrTriggerRuns>>,
   TError =
@@ -940,7 +988,49 @@ export function useListBotRoutineOrTriggerRuns<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotRoutineOrTriggerRuns>>,
+    TError
+  >;
+};
+/**
+ * Bot Admin. Return one page of one item's run history, newest first: when each run started and ended, how it ended (finished, failed, skipped, waiting for an approval or an answer, stopped, or still running), why in one sentence where it didn't finish, and what started it. For an event wake-up, each event that reached it and whether it woke the Bot; for a goal trigger, the runs of its goal. What a run said is never here: it is in its conversation, which only the person who set the item up reads. The same people as listBotRoutinesAndTriggers may ask.
+ * @summary List the runs of one of a Bot's routines or triggers
+ */
+export function useListBotRoutineOrTriggerRuns<
+  TData = Awaited<ReturnType<typeof listBotRoutineOrTriggerRuns>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotRoutinesForbiddenResponse
+    | BotRoutineItemNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  itemKind: "routine" | "goal" | "check_in" | "trigger" | "event_wake_up",
+  itemId: string,
+  params?: ListBotRoutineOrTriggerRunsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotRoutineOrTriggerRuns>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotRoutineOrTriggerRuns>>,
+    TError
+  >;
 } {
   const queryOptions = getListBotRoutineOrTriggerRunsQueryOptions(
     organizationId,
@@ -954,7 +1044,13 @@ export function useListBotRoutineOrTriggerRuns<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotRoutineOrTriggerRuns>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

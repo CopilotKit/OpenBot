@@ -23,6 +23,7 @@ import {
   dismissQuestion,
   getApprovalMode,
   getApprovalPreferences,
+  getBotApprovalMode,
   listApprovals,
   listConversationApprovals,
   listConversationGrants,
@@ -31,11 +32,15 @@ import {
   listToolPermissions,
   respondToQuestion,
   setToolPermission,
+  updateApprovalMode,
   updateApprovalPreferences,
+  updateBotApprovalMode,
   updatePersonApprovalRule,
 } from "@/lib/api/generated/approvals/approvals";
 import type {
   ApprovalModeChoice,
+  BotApprovalMode,
+  ConversationSkipApprovals,
   OrganizationToolPermission,
   OrganizationToolPermissionLevel,
   ToolPermission,
@@ -47,6 +52,11 @@ import { inBackground } from "@/lib/in-background";
 import { hinted } from "@/lib/live/hinted";
 import { optimistically } from "@/lib/optimistic";
 import { taskKeys } from "@/lib/tasks/queries";
+import type {
+  ApprovalRuleChange,
+  UpdateApprovalPreferencesRequest,
+  UpdateApprovalSettingsRequest,
+} from "@/lib/api/generated/model";
 
 /** The person asking: every approval, question, preference and rule here is their own. */
 const ME = "me";
@@ -148,6 +158,12 @@ export type ApprovalQueueData = {
      * missing from a server from before it said so).
      */
     left?: { done: boolean; message: string; answer: string; kind?: string };
+    /**
+     * The answers the server takes on it, in the order a card offers them: what every card offers
+     * (`offeredChoices` in shared/standing-rule.ts), which leaves off one this app doesn't know.
+     * Missing from a server from before it said.
+     */
+    allowedDecisions?: string[];
     action: {
       botId: string;
       toolRef: string;
@@ -220,6 +236,10 @@ export type ApprovalSettingsData = {
     defaultModeSet?: boolean;
     /** Whether members may work in auto. False holds everybody to manual. */
     autoModeAvailable?: boolean;
+    /** Whether members may skip approvals. Undefined from a server without Skip approvals. */
+    skipApprovalsAvailable?: boolean;
+    /** Whether an admin chose it; false is OpenBot's own default for the plan. */
+    skipApprovalsAvailableSet?: boolean;
   };
   /** The member's command policy after the team cap. */
   hostCommands?: HostCommandPolicy;
@@ -248,6 +268,11 @@ export const approvalKeys = {
   /** One conversation's answers, under `grants`, so what refreshes them refreshes these. */
   conversationGrants: (threadId: string) =>
     ["approvals", "grants", threadId] as const,
+  /** Whether one conversation skips approvals, by its thread. */
+  conversationSkip: (threadId: string) =>
+    ["approvals", "skip", threadId] as const,
+  /** Whether one Bot skips approvals in the person's own conversations with it. */
+  botSkip: (botId: string) => ["approvals", "bot-skip", botId] as const,
   conversations: ["approvals", "conversation"] as const,
   conversation: (threadId: string) =>
     ["approvals", "conversation", threadId] as const,
@@ -720,6 +745,100 @@ export const threadAsksEveryStepQueryOptions = (threadId: string) =>
       ).asksEveryStep,
     staleTime: Number.POSITIVE_INFINITY,
   });
+
+/**
+ * SKIP APPROVALS in one conversation: whether the person's Bots run there without asking, who said so
+ * (the conversation, or the Bot's own setting), and whether it may be on at all. Null from a server
+ * without it, which offers no choice.
+ *
+ * Read again on the server's `approvals` hint, so a page says at once what a Bot's settings tool,
+ * another tab, a phone or an admin changed.
+ */
+export const conversationSkipQueryOptions = (threadId: string) =>
+  queryOptions({
+    queryKey: approvalKeys.conversationSkip(threadId),
+    queryFn: async ({ signal }): Promise<ConversationSkipApprovals | null> =>
+      (
+        await getApprovalMode(organizationId(), ME, threadId, {
+          signal,
+          fallback: "This conversation's approvals could not be checked.",
+        })
+      ).skipApprovals ?? null,
+    ...hinted("approvals"),
+  });
+
+/** True runs without asking here, false asks whatever the Bot's setting says, null follows the Bot. */
+export const setConversationSkip = async (
+  threadId: string,
+  skipApprovals: boolean | null,
+) =>
+  (
+    await updateApprovalMode(
+      organizationId(),
+      ME,
+      threadId,
+      { skipApprovals },
+      once(),
+      { fallback: "Couldn't change Skip approvals. Try again." },
+    )
+  ).skipApprovals ?? null;
+
+/**
+ * The choice for one conversation. Drawn from the server's answer and never before it: a page must not
+ * say approvals are back while the server still lets a Bot act. While it goes, the control shows the
+ * choice made and waits.
+ */
+export const conversationSkipMutationOptions = (
+  queryClient: QueryClient,
+  threadId: string,
+) =>
+  mutationOptions({
+    mutationFn: (skip: boolean | null) => setConversationSkip(threadId, skip),
+    onSuccess: async (answer) => {
+      // A read sent before the change must not land after it.
+      await queryClient.cancelQueries({
+        queryKey: approvalKeys.conversationSkip(threadId),
+      });
+      queryClient.setQueryData(approvalKeys.conversationSkip(threadId), answer);
+      // Turning it on closes the cards it covers.
+      inBackground(queryClient.invalidateQueries({ queryKey: approvalsKey }));
+    },
+  });
+
+/** Skip approvals for one Bot, in the person's own conversations with it. */
+export const botSkipQueryOptions = (botId: string) =>
+  queryOptions({
+    queryKey: approvalKeys.botSkip(botId),
+    queryFn: ({ signal }): Promise<BotApprovalMode> =>
+      getBotApprovalMode(organizationId(), ME, botId, {
+        signal,
+        fallback: "This Bot's approvals could not be loaded.",
+      }),
+    ...hinted("approvals"),
+  });
+
+export const botSkipMutationOptions = (
+  queryClient: QueryClient,
+  botId: string,
+) =>
+  mutationOptions({
+    mutationFn: (skipApprovals: boolean) =>
+      updateBotApprovalMode(
+        organizationId(),
+        ME,
+        botId,
+        { skipApprovals },
+        once(),
+        { fallback: "Couldn't change Skip approvals. Try again." },
+      ),
+    onSuccess: async (answer) => {
+      await queryClient.cancelQueries({
+        queryKey: approvalKeys.botSkip(botId),
+      });
+      queryClient.setQueryData(approvalKeys.botSkip(botId), answer);
+      inBackground(queryClient.invalidateQueries({ queryKey: approvalsKey }));
+    },
+  });
 export const decideApproval = (id: string, decision: ApprovalDecision) =>
   decideApprovalRequest(organizationId(), ME, id, { decision }, once(), {
     fallback: "Your decision could not be saved.",
@@ -741,9 +860,15 @@ export const setApprovalPreferences = (input: {
   /** The mode to work in, or null to follow the organization's default. */
   mode?: ApprovalMode | null;
 }) =>
-  updateApprovalPreferences(organizationId(), ME, input, once(), {
-    fallback: "Your approval preference could not be saved.",
-  });
+  updateApprovalPreferences(
+    organizationId(),
+    ME,
+    input as UpdateApprovalPreferencesRequest,
+    once(),
+    {
+      fallback: "Your approval preference could not be saved.",
+    },
+  );
 export const createApprovalRule = (input: ApprovalRuleInput) =>
   createPersonApprovalRule(organizationId(), ME, input, once(), {
     fallback: "The rule could not be saved.",
@@ -756,10 +881,16 @@ export const setTeamApprovalSettings = (input: {
   /** Members' mode until they choose one, or null for OpenBot's own default. */
   defaultMode?: ApprovalMode | null;
   autoModeAvailable?: boolean;
+  skipApprovalsAvailable?: boolean;
 }) =>
-  updateApprovalSettings(organizationId(), input, once(), {
-    fallback: "The organization setting could not be saved.",
-  });
+  updateApprovalSettings(
+    organizationId(),
+    input as UpdateApprovalSettingsRequest,
+    once(),
+    {
+      fallback: "The organization setting could not be saved.",
+    },
+  );
 export const createTeamApprovalRule = (input: ApprovalRuleInput) =>
   createOrganizationRule(organizationId(), input, once(), {
     fallback: "The organization rule could not be saved.",
@@ -796,16 +927,29 @@ export const updateApprovalRule = (
   id: string,
   input: Partial<ApprovalRuleInput>,
 ) =>
-  updatePersonApprovalRule(organizationId(), ME, id, input, once(), {
-    fallback: "The rule could not be changed.",
-  });
+  updatePersonApprovalRule(
+    organizationId(),
+    ME,
+    id,
+    input as ApprovalRuleChange,
+    once(),
+    {
+      fallback: "The rule could not be changed.",
+    },
+  );
 export const updateTeamApprovalRule = (
   id: string,
   input: Partial<ApprovalRuleInput>,
 ) =>
-  updateOrganizationRule(organizationId(), id, input, once(), {
-    fallback: "The organization rule could not be changed.",
-  });
+  updateOrganizationRule(
+    organizationId(),
+    id,
+    input as ApprovalRuleChange,
+    once(),
+    {
+      fallback: "The organization rule could not be changed.",
+    },
+  );
 
 /** The inbox's key, which every approval write invalidates: requests, rules and settings alike. */
 export const approvalsKey = approvalKeys.all;
@@ -995,6 +1139,9 @@ export const teamApprovalSettingsMutationOptions = (queryClient: QueryClient) =>
                   ...data.team.actionKinds,
                   ...input.actionKinds,
                 },
+                ...(input.skipApprovalsAvailable === undefined
+                  ? {}
+                  : { skipApprovalsAvailableSet: true }),
                 // Null goes back to OpenBot's own default, which the next read names.
                 ...(defaultMode === undefined
                   ? {}
@@ -1269,7 +1416,7 @@ export const teamToolPermissionsQueryOptions = () =>
             {
               signal,
               fallback:
-                "What your admin set for app actions could not be loaded.",
+                "What your admin set for connector actions could not be loaded.",
             },
           );
           return {

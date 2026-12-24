@@ -1,2 +1,2 @@
-# release-policy.json compatibility.database (to 0319_support_access_goes_with_organization); written by bun scripts/database-guard.ts write
-4cabebb2a2614dc01386cca8913dd5136b79bcdd8bac85b857d47306ac84cef0
+# release-policy.json compatibility.database (to 0333_licence_renewals); written by bun scripts/database-guard.ts write
+40abab8205df0e9ef39f0d1170b2a54a368b4725e1f481270c5d09e5687b66d7

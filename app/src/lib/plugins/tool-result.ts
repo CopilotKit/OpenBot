@@ -270,6 +270,14 @@ export function withoutOutcomeLine(text: unknown): string {
 }
 
 /**
+ * Whether the server's outcome line says the call ran: the app answered, whatever the answer says.
+ * A call that failed or was refused never gets this line.
+ */
+export function saysItRan(text: unknown): boolean {
+  return OUTCOME_LINE.test(textOf(text));
+}
+
+/**
  * A tool result, as something worth looking at.
  *
  * MCP says a text part, and vendors fill it with anything from plain markdown to a JSON envelope
@@ -319,7 +327,10 @@ const NOTE_AT_END =
   /\n[ \t]*\n?[ \t]*\[(?:OpenBot|truncated|cut here): [^\n]*\]\s*$/;
 
 /** `text` and the notes after it, in the order they came. At most three are set apart. */
-function withNotesApart(text: string): { body: string; notes: string[] } {
+export function withNotesApart(text: string): {
+  body: string;
+  notes: string[];
+} {
   let body = text;
   const notes: string[] = [];
   for (let found = 0; found < 3; found++) {

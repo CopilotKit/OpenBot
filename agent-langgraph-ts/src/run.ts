@@ -111,6 +111,7 @@ import {
   modelBaseUrl,
   providerName,
   type RunModel,
+  runHarnessProfile,
   runModel,
   runRoute,
 } from "./models.ts";
@@ -393,6 +394,8 @@ async function streamStep(
           ),
       )
     : undefined;
+  /** The answer broke for a passing reason after it had finished a call: it ends at its calls. */
+  let brokeAfterCalls = false;
   try {
     const stream = await model.stream(messages, {
       signal: run.signal,
@@ -414,13 +417,27 @@ async function streamStep(
       .filter((slot) => slot.ended && slot.id)
       .map((slot) => slot.id as string);
     // OpenBot's model gateway saying the model declined: a refusal, never a failure to ask again.
-    throw declinedByGateway(error) ?? error;
+    const failure = declinedByGateway(error) ?? error;
+    if (!endsAtFinishedCalls(run, carry, failure, whole)) throw failure;
+    brokeAfterCalls = true;
+    // The error's name and code only: its message can carry an address, its body a request.
+    const link = failure as { name?: unknown; code?: unknown };
+    run.log.warn(
+      JSON.stringify({
+        type: "model-call-ended-at-its-calls",
+        kind: passingFailure(failure)?.kind,
+        calls: carry.finished.length,
+        cut: carry.unfinished.length,
+        error: typeof link?.name === "string" ? link.name : typeof failure,
+        ...(typeof link?.code === "string" ? { code: link.code } : {}),
+      }),
+    );
   }
   answering();
   updates?.end();
-  if (whole) counted(run, whole);
+  if (whole && !brokeAfterCalls) counted(run, whole);
   // An answer stopped at its output limit leaves its words open, for a carry-on (output-limit.ts).
-  const capped = !!whole && cappedAnswer(whole);
+  const capped = !!whole && !brokeAfterCalls && cappedAnswer(whole);
   if (carry.textOpen && capped) carry.textHeld = true;
   else if (carry.textOpen) {
     carry.textHeld = false;
@@ -505,8 +522,9 @@ async function streamStep(
 
     const ordered = [...slots.values()].sort((a, b) => a.index - b.index);
     const parsed = whole.tool_calls ?? [];
-    // A call the output limit cut off part way is never run: left out, and taken back out of the
-    // caller's thread by the run's closing snapshot (output-limit.ts).
+    // A call the output limit cut off part way, or one a broken answer never finished
+    // (`endsAtFinishedCalls`), is never run: left out, and taken back out of the caller's thread by
+    // the run's closing snapshot (output-limit.ts).
     const cut = new Set<string>();
     /*
      * A CALL WITH NO NAME IS NO CALL. FOUND LIVE ON OPENBOT CLOUD, 1 December 2026: a call this engine
@@ -524,7 +542,10 @@ async function streamStep(
         nameless.add(slot.id);
         return [];
       }
-      if (capped && !slot.ended && !wholeArguments(slot.args)) {
+      if (
+        (brokeAfterCalls && !slot.ended) ||
+        (capped && !slot.ended && !wholeArguments(slot.args))
+      ) {
         cut.add(slot.id);
         // Closed on the stream, as a broken try's call is (`reconnect`), and taken out by the snapshot.
         if (slot.started) {
@@ -576,7 +597,7 @@ async function streamStep(
       );
 
     // What the run's thread keeps of the step, the provider's own content with it (step-history.ts).
-    if (cut.size > 0)
+    if (cut.size > 0 && capped)
       run.log.warn(
         JSON.stringify({ type: "output-limit-call-left-out", count: cut.size }),
       );
@@ -601,6 +622,38 @@ async function streamStep(
       } as BaseEvent);
     return step;
   }
+}
+
+/**
+ * Whether an answer that broke ends here at the calls it finished, rather than being asked again or
+ * failing the run.
+ *
+ * A CALL IT FINISHED MAY BE RUNNING ALREADY (each starts as soon as it is written, `streamStep`), so
+ * the step is never asked again: a new try could write it, and run it, a second time. Claude Code's
+ * rule for a server error, a dropped connection or a stall after the model completed a tool call:
+ * "Claude Code doesn't re-run the request, because that could execute the same tool calls twice. It
+ * keeps what Claude completed, runs any tool calls Claude finished, and continues the turn from their
+ * results" (code.claude.com/docs/en/errors, "Automatic retries", read 18 Dec 2026). Codex the same:
+ * each finished item enters the history as it completes, its call runs, and the half-written ones
+ * drop out (openai/codex codex-rs/core, read 18 Dec 2026). So the step ends with its words and the
+ * calls it finished; the one it was still writing is closed and left out, never run; and the turn
+ * goes on from their results with no error and nothing for the person to press.
+ *
+ * Only for a passing failure, on a run that retries its own calls (`run.retries`). Anything else ends
+ * the run as before. Before this, the run ended on the failure for the server to carry the turn on,
+ * and the server, reading this engine as one that retries its own calls, did not while a person
+ * watched (`run-carry-on.ts`, `WHERE_NOBODY_RETRIED`): each side left the retry to the other, and the
+ * turn stopped until the person pressed Continue.
+ */
+function endsAtFinishedCalls(
+  run: RunContext,
+  carry: Carry,
+  failure: unknown,
+  whole: AIMessageChunk | undefined,
+): boolean {
+  if (!whole || (carry.finished?.length ?? 0) === 0) return false;
+  if (!run.retries || run.signal?.aborted) return false;
+  return passingFailure(failure) !== undefined;
 }
 
 /** The model a chat model was built for, by its provider's name, where it has one. */
@@ -700,24 +753,32 @@ async function answer(state: StateType, config: RunnableConfig) {
       return { messages: [message] };
     } catch (error) {
       if (run.signal?.aborted) throw error;
-      // A passing failure (a dropped connection, a server error, an overload, a passing 429): the
-      // step is asked again after a wait, and the person sees "Reconnecting…" meanwhile.
       /*
-       * Not a try that broke while it was writing a call. Claude Code doesn't re-run a request once a
-       * tool call has started; it keeps what was completed and continues the turn
-       * (code.claude.com/docs/en/errors, "Automatic retries"), and so does the built-in Bot
-       * (server `model-retry.ts`). The run ends here and the server carries it on from where it was,
-       * once, with the call left out (`run-carry-on.ts`). Asked again here instead, a call that broke
-       * the same way every time took ten tries and two and a half minutes before that carry-on: found
-       * in the live provider-errors journey, 2026-12-10.
+       * A passing failure (a dropped connection, a server error, an overload, a passing 429): the
+       * step is asked again after a wait, and the person sees "Reconnecting…" meanwhile. Before its
+       * answer began, or part way through it: its words so far stay and are carried on (`CONTINUE`),
+       * and a call it was still writing is closed and left out, never run (`reconnect`), so the next
+       * try writes it whole. Nothing of the broken try has run, so nothing runs twice.
+       *
+       * THIS ENGINE OWNS THE RETRY OF ITS MODEL CALLS, mid-answer included. OpenBot's model gateway
+       * passes a caller that says so (`x-openbot-retries: own`) every answer as it came, and never
+       * asks a provider again once a byte of its answer went on (server model-gateway/retry.ts); the
+       * server's carry-on runs the whole turn again only for a run that ends saying how many tries it
+       * made (`retryCount`, retry-details.ts). SEEN 18 Dec 2026: OpenAI's 5xx part way through an
+       * answer that had begun a call. This engine ended the run for the server to carry on,
+       * the server left it to this engine's own retries because somebody watched, and the turn stopped.
+       * Claude Code re-issues a request that broke before any of it completed "even if some text had
+       * already started streaming", up to ten times (code.claude.com/docs/en/errors, "Automatic
+       * retries", read 18 Dec 2026); Codex sends a broken turn again up to five times, the half-written
+       * items dropped (openai/codex codex-rs/core); Anthropic: "Tool use and thinking blocks cannot be
+       * partially recovered" (platform.claude.com/docs/en/build-with-claude/streaming).
+       *
+       * One that broke after it finished a call never gets here: it ended at that call
+       * (`endsAtFinishedCalls`), since the caller may be running it already.
        */
-      // Or one that finished a call before it broke: the caller may be running that call already.
-      const writingCall =
-        carry.unfinished.length > 0 || (carry.finished?.length ?? 0) > 0;
-      // Nothing after it asks the step again either: the run ends, and is carried on from its calls.
+      // A try that finished a call and failed for a reason that doesn't pass: never asked again.
       if ((carry.finished?.length ?? 0) > 0) throw error;
-      const passing =
-        run.retries && !writingCall ? passingFailure(error) : undefined;
+      const passing = run.retries ? passingFailure(error) : undefined;
       const next = passing ? tries.next(passing) : undefined;
       if (passing && next) {
         await reconnect(run, carry, passing.kind, next, error);
@@ -885,6 +946,15 @@ function failureContext(env: Env, run: RunModel) {
   }
 }
 
+/** The deployment's own model, for a run the server named none for; "" where none is configured. */
+function deploymentModel(env: Env): string {
+  try {
+    return botSettings(env).model;
+  } catch {
+    return "";
+  }
+}
+
 /**
  * Answer one run, emitting its AG-UI events in order. Never throws: a failure is the run's
  * RUN_ERROR, and the error itself goes to the log.
@@ -901,8 +971,11 @@ export async function runAgent(
       : {}
   ) as Record<string, unknown>;
   // The route and its token stay in this run's model: neither is logged or sent anywhere else.
+  const chosen = runModel(props);
   const choice: RunModel = {
-    ...runModel(props),
+    ...chosen,
+    // The built-in Bot's harness profile: the server's word, else this run's model's (models.ts).
+    profile: runHarnessProfile(props, chosen.model || deploymentModel(env)),
     sendOnce: props.openbotSendOnce === true,
     botId: botIdOf(input.messages ?? []),
     route: runRoute(props),

@@ -16,6 +16,9 @@ import {
   HELD_MANIFEST_HEADER,
   type Heartbeat,
   HeartbeatReplyWire,
+  OTLP_METRICS_PATH,
+  REPORTS_USAGE_HEADER,
+  REPORTS_USAGE_VERSION,
 } from "../../shared/management-contract";
 import type { Credentials } from "./config";
 
@@ -57,8 +60,11 @@ async function boundedText(response: Response, limit: number) {
 }
 
 export class ManagementClient {
+  /** On a trial (trial.ts): CopilotKit's own address, in place of the configured one. */
+  private held: string | null = null;
+
   constructor(
-    private readonly baseUrl: string,
+    readonly baseUrl: string,
     private credentials: Credentials,
     private readonly timeoutMs = 20_000,
   ) {}
@@ -68,20 +74,41 @@ export class ManagementClient {
     this.credentials = credentials;
   }
 
-  private async post(
+  /** Every call from now on goes to `url`, checked against the public authorities, whatever address
+   * and private CA the agent was given; null puts those back. Says whether that is a change. */
+  holdTo(url: string | null) {
+    const changed = url !== this.held;
+    this.held = url;
+    return changed;
+  }
+
+  private post(
     path: string,
     body: unknown,
     headers: Record<string, string> = {},
   ) {
-    const response = await fetch(new URL(path, this.baseUrl), {
+    return this.send(path, JSON.stringify(body), {
+      "content-type": "application/json",
+      ...headers,
+    });
+  }
+
+  private async send(
+    path: string,
+    body: string | Uint8Array<ArrayBuffer>,
+    headers: Record<string, string>,
+  ) {
+    const response = await fetch(new URL(path, this.held ?? this.baseUrl), {
       method: "POST",
-      headers: { "content-type": "application/json", ...headers },
-      body: JSON.stringify(body),
+      headers,
+      body,
       signal: AbortSignal.timeout(this.timeoutMs),
       tls: {
         cert: this.credentials.cert,
         key: this.credentials.key,
-        ...(this.credentials.ca ? { ca: this.credentials.ca } : {}),
+        ...(this.credentials.ca && !this.held
+          ? { ca: this.credentials.ca }
+          : {}),
       },
     });
     if (!response.ok)
@@ -106,6 +133,8 @@ export class ManagementClient {
       [BOUND_COMMANDS_HEADER]: BOUND_COMMANDS_VERSION,
       // This agent trusts command keys by id, and stages and revokes them as the service says.
       [COMMAND_KEYS_HEADER]: COMMAND_KEYS_VERSION,
+      // This agent can report usage. Whether it does is the license's to say, not this header's.
+      [REPORTS_USAGE_HEADER]: REPORTS_USAGE_VERSION,
       ...(held ? { [HELD_MANIFEST_HEADER]: held } : {}),
       ...(agentChart ? { [AGENT_CHART_HEADER]: agentChart } : {}),
     });
@@ -124,5 +153,14 @@ export class ManagementClient {
 
   async result(result: CommandResult) {
     await this.post(commandResultPath(result.commandId), result);
+  }
+
+  /** An OTLP/HTTP metrics request the server made (usage.ts), sent as it is, compressed. */
+  async metrics(request: Uint8Array<ArrayBuffer>) {
+    const response = await this.send(OTLP_METRICS_PATH, Bun.gzipSync(request), {
+      "content-type": "application/x-protobuf",
+      "content-encoding": "gzip",
+    });
+    await response.body?.cancel();
   }
 }

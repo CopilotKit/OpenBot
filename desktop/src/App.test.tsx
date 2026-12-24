@@ -4176,10 +4176,10 @@ test("a failed install brings the window to the front with its failure", async (
 });
 
 const APPS_UNAVAILABLE = {
-  said: "OpenBot couldn't connect your apps. Check your connection, then choose Connect apps. If it keeps happening, ask an admin.",
+  said: "OpenBot couldn't set up your connectors. Check your connection, then choose Set up connectors. If it keeps happening, ask an admin.",
 };
 
-test("apps that could not be connected at sign-in say so, and Connect apps tries again", async () => {
+test("apps that could not be connected at sign-in say so, and Set up connectors tries again", async () => {
   setupRootConfiguration("/tmp/local-eval-apps-retry", async () =>
     emptyConfiguration(),
   );
@@ -4198,7 +4198,9 @@ test("apps that could not be connected at sign-in say so, and Connect apps tries
   await installLocal(view);
   await view.findByText(APPS_UNAVAILABLE.said);
   expect(stepLabel(view)).toBe("Account");
-  expect(view.getByRole("heading", { name: "Connect your apps" })).toBeTruthy();
+  expect(
+    view.getByRole("heading", { name: "Set up your connectors" }),
+  ).toBeTruthy();
   expect(
     view.getByText(
       "You can continue without them. OpenBot tries again each time it starts.",
@@ -4206,7 +4208,9 @@ test("apps that could not be connected at sign-in say so, and Connect apps tries
   ).toBeTruthy();
   // Intelligence waits for the account step, and nothing of the key reaches the window.
   expect(localSequence()).toEqual([]);
-  await userEvent.click(view.getByRole("button", { name: "Connect apps" }));
+  await userEvent.click(
+    view.getByRole("button", { name: "Set up connectors" }),
+  );
   await view.findByRole("heading", { name: "Connect your AI" });
   expect(attempts).toBe(2);
   await waitFor(() => expect(localSequence()).toContain("set_up_local_eval"));
@@ -6853,7 +6857,7 @@ test("relaunch never starts a local stack that is not exactly ready and valid", 
       "unknown",
       "OpenBot started, and hasn't said yet whether it's ready.",
     ],
-    ["ready", "invalid", "The evaluation licence is not valid."],
+    ["ready", "invalid", "The evaluation license is not valid."],
     [
       "degraded",
       "valid",

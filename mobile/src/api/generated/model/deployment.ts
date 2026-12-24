@@ -4,6 +4,7 @@
 import type { AttachmentLimits } from "./attachmentLimits";
 import type { DeploymentAuthProvidersItem } from "./deploymentAuthProvidersItem";
 import type { DeploymentEdition } from "./deploymentEdition";
+import type { FeaturesNotSetUp } from "./featuresNotSetUp";
 import type { MinimumClients } from "./minimumClients";
 
 /**
@@ -48,6 +49,8 @@ export interface Deployment {
   midTurnMessages?: boolean;
   /** Whether an event from an app can wake a Bot's check-in (createEventWakeUp and the rest of the Event wake-ups tag). Absent from a server older than it, where a check-in only looks on its schedule and an app offers no event wake-ups. */
   eventWakeUps?: boolean;
+  /** Whether workOnCheckInItem takes reply, so an app opens something a Bot found on a page of its own and the person's first reply there starts its conversation. Absent from a server older than it, and false where Work on it makes tasks: an app then opens items as it did before. */
+  itemConversations?: boolean;
   /** Whether listAuditEvents and exportAuditEvents take search, so text typed to search the audit trail is matched over the whole trail and the export holds the same events as the list. Absent from a server older than it, which ignores search: an app there searches only the events it has loaded, and its export is not searched. */
   auditSearch?: boolean;
   /** Whether listAuditEvents and exportAuditEvents take outcome, startedBy and noBot, so the audit trail can be narrowed by how an event came out, what started it, and events about no Bot, over the whole trail, with the export holding the same events as the list. Absent from a server older than them, which ignores them: an app there narrows only the events it has loaded by these, and its export is not narrowed by them. */
@@ -150,6 +153,9 @@ export interface Deployment {
   dataChanged?: string[];
   /** Whether this OpenBot looks for newer releases of itself and tells its administrators when one is out (getOpenBotUpdate). Only an OpenBot a company runs itself does: never OpenBot Cloud, which is kept up to date for its people, nor the OpenBot that OpenBot Desktop runs, which updates with the app. False where whoever runs it turned the check off (OPENBOT_UPDATE_CHECK=off), as an installation with no way out to the internet does. Absent from a server older than it: a client then asks nothing and shows nothing. */
   openbotUpdates?: boolean;
+  /** Whether this OpenBot runs on a licence of its company's own, a trial or a paid one, whose kind and end its administrators can read (getLicence). False on OpenBot Cloud, on the personal edition, on a project key and on an evaluation licence. Absent from a server older than it: a client then asks nothing and shows nothing. */
+  licenceStatus?: boolean;
   /** Whether an app counts its loads with OpenBot by CopilotKit's usage pixel (Scarf): one image request per load of the app, carrying no person, organization or conversation, and only where the person's consent, region and usage-data choice allow it. True only on OpenBot Cloud and on the personal edition that OpenBot Desktop starts on the person's own computer. False on every OpenBot a company runs itself, and on the personal edition run from source or from a container, where an app loads nothing and sends nothing to Scarf. No setting turns it on. Absent from a server older than it: false. */
   usagePixel?: boolean;
+  notSetUp?: FeaturesNotSetUp;
 }

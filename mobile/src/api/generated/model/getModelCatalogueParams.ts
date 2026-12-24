@@ -6,9 +6,7 @@ import type { ModelCatalogueConversationParameter } from "./modelCatalogueConver
 import type { ModelCatalogueViewParameter } from "./modelCatalogueViewParameter";
 
 export type GetModelCatalogueParams = {
-  /**
-   * offered, the default: the models people may pick, narrowed to the ones an administrator allowed. all: every model the provider or gateway lists, before that narrowing, for an administrator choosing which to allow. Only an administrator may ask for all.
-   */
+  /** offered, the default: the models people may pick, narrowed to the ones an administrator allowed. all: every model the provider or gateway lists, before that narrowing, for an administrator choosing which to allow. Only an administrator may ask for all. */
   view?: ModelCatalogueViewParameter;
   /**
    * One of the caller's conversations, by its id, for the models its picker offers. Where Bot Admin is offered and the conversation's Bot allows only some models (getBotModels), the models, and each connection's, are narrowed to the ones it allows, and its default is always kept. In a conversation of several Bots, to the ones every Bot in it allows (a Bot that allows every model narrows nothing); where they share none, models is empty and choosable false. Anywhere else, or for a conversation that isn't the caller's, the catalogue is answered as without it.

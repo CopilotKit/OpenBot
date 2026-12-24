@@ -1,11 +1,11 @@
 # Proactivity and the Chief of Staff
 
-A proactive Bot looks at the apps it can read on its own, and tells you when something needs you.
+A proactive Bot looks at the connectors it can read on its own, and tells you when something needs you.
 It only reads. It never acts for you without asking. Everything about one Bot's proactivity is on
 its page, on the **Proactivity** tab. Proactivity is what tells you; Routines is what does work, so
 Routines lists your routines and goals, with a row for each proactive Bot that opens its tab.
 
-A Chief of Staff is one Bot of yours that hears from all your other Bots, reads your apps and keeps
+A Chief of Staff is one Bot of yours that hears from all your other Bots, reads your connectors and keeps
 an eye on what is in flight in OpenBot, and brings you what needs you in one place: a morning brief
 at 8:00 your time on weekdays, then every 4 hours, or on the schedule you choose. Its row is at the
 top of Conversations, under **Needs you**, which carries the count of what needs you.
@@ -41,11 +41,11 @@ has:
 - **Reports to**: **Your Chief of Staff**, which decides what to bring you, or **Reaches you
   directly**. Press it to change.
 - **What it watches**: its focuses, each opening its own page (on or off, **Run now**, how often,
-  remove), **Add focus**, and the apps it reads. A Bot connected at an AG-UI address looks with its
-  own agent, even with no app OpenBot can see.
+  remove), **Add focus**, and the connectors it reads. A Bot connected at an AG-UI address looks with its
+  own agent, even with no connector OpenBot can see.
 - **When it looks**: its **Schedule** (its own, or **On your Chief of Staff's schedule** for a Bot
-  that reports to it), and the app events that wake it between looks, such as "A new email arrives in
-  Gmail · only if it's a customer complaint". **Add event** picks the app and the event, takes a
+  that reports to it), and the connector events that wake it between looks, such as "A new email arrives in
+  Gmail · only if it's a customer complaint". **Add event** picks the connector and the event, takes a
   condition in your words, and **Test** tries it on the last few real events of that kind, saying
   which would have woken it and why, before you save it. When none has reached OpenBot yet, Test
   reads a few recent items from your own account (your latest mail, Slack messages, calendar events,
@@ -58,7 +58,7 @@ has:
   line, on a screen of its own. It reads this every time it looks. Change anything that's wrong, or
   write your own ("Only raise invoices over $1,000"), and press **Save**.
 - **Recent looks**: its last few looks, newest first: what woke each, what it read and how it ended,
-  with app events it checked and didn't wake for.
+  with connector events it checked and didn't wake for.
 - **Proactivity is paused**, when nothing it raised got an answer for a while and it stopped looking.
   Press **Turn back on** to start it again.
 
@@ -82,7 +82,7 @@ make the same change, and it leaves the same card in its conversation.
 - **Only when.** Give a condition in your own words ("only customer complaints"). Each event is
   checked against your words first, by a small, quick model call that sees only that event and your
   words. An event that doesn't match costs nothing and doesn't wake the Bot.
-- **Your own accounts.** Events from an app come from the account you connected under Apps. Gmail,
+- **Your own accounts.** Events from a connector come from the account you connected under Connectors. Gmail,
   Slack, Google Calendar, Notion and Outlook send them as they happen; Google Drive and Sheets are
   checked every few minutes.
 - **One look for a burst.** Events that arrive close together wake the Bot once, and it reads all of
@@ -105,7 +105,7 @@ a routine, a goal or another Bot, because it lets the Bot look and raise things 
 ## Your Chief of Staff
 
 If you're allowed proactivity, you have a Chief of Staff. There is nothing to set up: open **Chief of
-Staff** at the top of Conversations and it is there, covering every Bot you use, reading every app you
+Staff** at the top of Conversations and it is there, covering every Bot you use, reading every connector you
 connected, with a morning brief at 8:00 your time on weekdays, then every 4 hours. The first time
 you open it, its first look runs in its conversation while you watch. You can pause it whenever you
 like, but not remove it. While proactivity is off it doesn't look, and the page says who turned it
@@ -117,7 +117,11 @@ it in the last 30 days.
 Two rows sit at the top of Conversations. **Needs you**, with the number of things that need you,
 opens a sheet over the right side of the page: everything any of your Bots needs from you, each
 saying which Bot and taking its answer there (**Review**, **Answer**, **Work on it**, dismiss).
-**Esc**, **✕**, a click outside it or going to another page closes it. A conversation waiting on you also says so in
+Something a Bot found opens on its own page, where your reply starts its conversation (see [Your
+Tasks list](#your-tasks-list)).
+**Esc**, **✕**, a click outside it, or anything in it that takes you somewhere closes it, even when
+that is the conversation you already have open. **Review** takes you to the approval's card in its
+conversation and outlines it, wherever it is in the conversation. A conversation waiting on you also says so in
 the list, under its title ("Answer: …"), with an amber dot. **Chief of Staff** opens its
 conversation: talk to it like any other Bot. Beside its name are links to two lists and its settings:
 
@@ -125,7 +129,9 @@ conversation: talk to it like any other Bot. Beside its name are links to two li
   count as its row in Conversations: questions to answer, actions to allow, tasks to read and what your Bots
   found. What can't wait is marked **Now** and is the only thing pushed to you; the rest waits for
   your morning brief. Anything a Bot found has **Work on it**, **Useful**, **Not useful** and dismiss.
-  Press **Useful** and its thumb fills in, and stays filled whenever you come back; if it couldn't be
+  **Work on it** opens a new conversation with the Bot, for that one thing alone, and the Bot starts
+  on it there. Each thing gets its own, so two never share a conversation. Once started, its card
+  says so, and **Open** takes you back to that same conversation. Press **Useful** and its thumb fills in, and stays filled whenever you come back; if it couldn't be
   saved, the row says so and the thumb stays empty. **Not useful** takes the item off the list. A
   task its Bot says looks finished has **Mark done** and **Not yet**. Then what your Bots are
   working on, with what each is waiting on, then what on the list was done today, folded under
@@ -137,7 +143,11 @@ Neither list shows routine runs. A routine's runs are on its page: open **Routin
 and choose the routine (see [See how a routine went](routines.md#see-how-a-routine-went)). Made and
 Done each link there.
 
-**Look now**, in its conversation's header, has it look at once. Its **Settings** say when it last
+**Look now**, in its conversation's header and at the top of **All tasks**, has it look across your
+Bots and connectors at once, instead of waiting for its next scheduled look. The button reads
+**Looking…** until the look ends, wherever you go meanwhile. Then a note says what it found, with
+**Open** to see it on **All tasks**, or that nothing from it needs you, or why it couldn't look. If it
+looked a few minutes ago, or is looking already, it says so instead. Its **Settings** say when it last
 looked and when it looks next.
 
 Or ask any of your Bots in a conversation: "set up my Chief of Staff, but leave Finance out". It
@@ -155,7 +165,7 @@ Any of your Bots can read and change your Chief of Staff for you, built in or co
   Bots it covers.
 - "Tell my Chief of Staff to keep back newsletters" saves new instructions as a new version, and
   "put back version 2" or "reset its instructions" brings an older one back.
-- "Stop my Chief of Staff reading Slack" switches an app off for it, or back on.
+- "Stop my Chief of Staff reading Slack" switches a connector off for it, or back on.
 - "Make Sales my Chief of Staff" gives the job to one of your own Bots, and "go back to OpenBot's
   own" gives it back.
 - "Pause my Chief of Staff" stops it looking, and "start my Chief of Staff again" starts it.
@@ -180,19 +190,19 @@ in its place, with **Change**, which opens the Chief of Staff's schedule. Changi
 schedule changes it for all of them at once. A Bot that reaches you directly, a Bot it doesn't
 cover, and every Bot while you have no Chief of Staff keep their own schedule.
 
-It also reads your own apps, the ones you connected with your own account, so it can catch what no
-single Bot owns. It only reads them, never changes anything in them, and you can switch each app off
+It also reads your own connectors, the ones you connected with your own account, so it can catch what no
+single Bot owns. It only reads them, never changes anything in them, and you can switch each connector off
 for it. That gives it no access you hadn't already given OpenBot.
 
 It watches what is in flight in OpenBot itself: open tasks, approvals waiting on you, hand-offs
-between Bots that stalled, routines and checks that failed, and apps whose connection broke. A task
+between Bots that stalled, routines and checks that failed, and connectors whose connection broke. A task
 that finishes or stalls, and the rest of these, wake it between looks (no more than one extra look
 in an hour), and it decides what reaches you.
 
 It never acts for you. Anything it suggests asks you first. It is an ordinary Bot, private to you,
 and you can talk to it in its conversation like any other. By default it is the Bot OpenBot makes for
 the job, but any of your own Bots can be your Chief of Staff, including a Bot you connected yourself.
-Its schedule, the Bots it covers, its apps and its instructions carry over to the Bot you choose.
+Its schedule, the Bots it covers, its connectors and its instructions carry over to the Bot you choose.
 
 ## Change your Chief of Staff
 
@@ -205,8 +215,8 @@ your Bots is on this one screen:
   isn't whether the Bot looks on its own: press a Bot to open its own Proactivity tab, where
   **Proactive** turns that on or off and **Reports to** changes where it reports.
 - **Activity**: how many looks it ran today and this week. Press it for every look, newest first,
-  for every Bot or one: what woke it (its schedule, the morning brief, an app event, a Bot or Look
-  now), what it read in each app, what it cost and what came of it. An app event checked and not
+  for every Bot or one: what woke it (its schedule, the morning brief, a connector event, a Bot or Look
+  now), what it read in each connector, what it cost and what came of it. A connector event checked and not
   woken says why, at no cost. **Held back** lists what it weighed and kept from you, each with
   **Raise anyway**. What it raised is on **All tasks**.
 - **What it closed**: what your Bots reported in the last 30 days, each **Raised** to you or **Held
@@ -216,19 +226,19 @@ your Bots is on this one screen:
   Bots that report to it then look on their own schedules). **Morning brief**, on or off, and the
   time it comes each weekday morning. **Schedule** opens **How often it looks**: **Every 4 hours**
   (the default), **Every hour**, **Twice a day** or **Once a day**, saved as soon as you pick it,
-  with its **Last look** and **Next look**. **Wakes when** lists the app events that wake it sooner,
+  with its **Last look** and **Next look**. **Wakes when** lists the connector events that wake it sooner,
   and opens its own Proactivity page to add or change one.
-- **What it watches**: **Your apps** names the apps it reads and opens a screen with each app you
-  connected, with a switch. Each change saves at once. An app whose connection was cut off says so;
-  reconnect it in Apps for it to be read again. The Bots it hears from are under **Bots**.
+- **What it watches**: **Your connectors** names the connectors it reads and opens a screen with each connector you
+  connected, with a switch. Each change saves at once. A connector whose connection was cut off says so;
+  reconnect it in Connectors for it to be read again. The Bots it hears from are under **Bots**.
 - **Reaching you**: **Where pings go** opens Settings → Notifications.
 - **How it works**: **Which Bot is your Chief of Staff**, **OpenBot's own** or one of your own Bots,
-  a Bot you connected included; its schedule, Bots, apps and instructions carry over. **Instructions**,
+  a Bot you connected included; its schedule, Bots, connectors and instructions carry over. **Instructions**,
   how it decides what needs you and how it tells you. Change them and press **Save**. Every save is
   kept under **History**, where **Use this** puts an older version back in the box. **Reset to
   default** puts back OpenBot's own instructions, as a new version. **What it has learned** opens
   its own Proactivity page.
-- **Usage**: this week's looks by Bot and by what woke them, and how many app events were checked
+- **Usage**: this week's looks by Bot and by what woke them, and how many connector events were checked
   without waking it, against its allowance of looks a day.
 
 A Chief of Staff set up before every 4 hours was the default, and still on every hour, moves to every
@@ -237,9 +247,9 @@ A Chief of Staff set up before every 4 hours was the default, and still on every
 ## What your Bots looked at, and how many looks a day
 
 Every time a Bot looks is kept for 30 days: when, which Bot, what woke it (its schedule, **Run now**,
-something one of your Bots raised, or a change in an app), what it read, what it found, and what it
+something one of your Bots raised, or a change in a connector), what it read, what it found, and what it
 cost against the day's looks. A look your Chief of Staff led names the Bots that looked with it, and
-lists what it held back. A change in an app that was checked and wasn't worth waking a Bot for is
+lists what it held back. A change in a connector that was checked and wasn't worth waking a Bot for is
 listed too, as checked, not woken.
 
 Ask any of your Bots, in a conversation, built in or connected:
@@ -259,7 +269,7 @@ on the schedule:
 - A round your Chief of Staff leads counts once, on the Chief of Staff, with every Bot that looks in
   it. The Bots that report to it don't each spend their own.
 - A Bot on its own schedule counts its own looks.
-- A look that was skipped costs nothing. A look woken by a change in an app is held to the event
+- A look that was skipped costs nothing. A look woken by a change in a connector is held to the event
   limits instead.
 
 Past the limit, a look is skipped and says so, and the next one runs once the oldest look is a day
@@ -271,9 +281,47 @@ Everything your Bots bring you is on one list, **All tasks**, opened from **Need
 Chief of Staff's name: what they raised,
 the approvals and questions waiting on you, and your tasks. Each says which Bots it came from.
 
-- **Needs you**: what waits on you, ranked, **Now** first.
+- **Needs you**: what waits on you, **Now** first, then newest first by when each thing last
+  changed, the time each row shows.
 - **Being handled**: what a Bot is working on, and what it is waiting on.
 - **Done**: what was finished today.
+
+**Click an item to open it**, here, in the **Needs you** panel and in your morning brief alike. It
+opens where you answer it or work on it: its conversation, or the page in the service it came from (an
+email opens in Gmail, in a new tab).
+
+**Something a Bot found opens on a page of its own.** It reads as a conversation with the Bot: its
+message says what it found, the line under the title says which Bot raised it, what found it (the
+thing its check-in watches, or your Chief of Staff's look), when, and **Open in** the service it came
+from. Under the message are the replies the Bot suggests, such as "Draft a reply saying yes", and a
+box to write your own. Opening it changes nothing. Your first reply, a suggestion pressed or words
+typed, starts a conversation with that Bot for this one thing, and it leaves **Needs you**: the Bot
+answers your reply with the item in front of it, and the conversation opens with the item and your
+reply at its top. **Dismiss** on the page hides it, as everywhere. For something your Chief of Staff
+brought from one other Bot, you reply to that Bot, which does the work. **Work on it** still starts
+the Bot on it at once, without a reply. A server that runs work as tasks, or one from before this,
+opens a found item where it came from, as before.
+
+A run paused at its limit with no conversation opens on its row
+here, with **Keep going** and **Stop here**. An approval your Chief of Staff asked during one of its
+looks waits in your Chief of Staff's conversation, above the message box, with **Allow once** and
+**Deny**.
+
+**Something waiting on you always has an answer on its row**, even when a Bot asked it in a run
+with no conversation of yours to open: work another Bot handed it, its own part of a group
+conversation, or a look nobody watched. Here and in the **Needs you** panel:
+
+- an approval's **Review** opens, under the row, what it would do and where, with **Allow**,
+  **Deny** and the rest of its answers;
+- a question's **Answer** opens a box to answer in, and **✕** puts it down;
+- a hand-off that ran out of tries has **Open**, to its Bot's **Activity**, where you pick it up.
+
+In your morning brief, each of these links to its row here. An item with nowhere to open, that
+waits on nothing from you, is plain text.
+
+**Deleting a conversation clears what it was waiting on you for.** Its questions, approvals and the
+work its Bot handed to another Bot stop waiting on you, and leave **Needs you** and this list. Every
+way a conversation is deleted does this: by you, by a Bot you ask, or when a Bot is reset.
 
 **Needs you** at the top of Conversations is the only count in the sidebar. Its panel lists what
 needs you from every Bot, with **All tasks** for what is being handled and done. On the Bots page,
@@ -298,8 +346,9 @@ On weekdays, within half an hour after 8:00 your time, your Chief of Staff takes
 the day. It starts at the same minute every day, a minute of your own, so not every brief starts at
 once. It rebuilds your Tasks list and posts one brief in its conversation, with a notification: its
 read of the day, what needs you with Now first, and what your Bots are working on. Where it can, it drafts a
-first step for you to review, such as a reply. Nothing is sent until you say so. Open the
-conversation later and the brief shows what has been done since.
+first step for you to review, such as a reply. Nothing is sent until you say so. Click an item, or
+its **Open**, to go where you answer it, as on **All tasks**. Open the conversation later and the
+brief shows what has been done since.
 
 **On OpenBot Desktop, when your computer was asleep or the app was closed.** OpenBot Desktop works
 only while your computer is awake and the app is open. If your brief's time passed while it wasn't,
@@ -314,7 +363,7 @@ time zone, your brief still comes, at its best guess of your morning: the zone o
 routine, else the zone your own activity over the last 2 weeks puts the start of your working day
 in, else the zone most people in your organization use, else UTC. The **Morning brief** row shows
 the zone it's using. A guess from your activity, your organization or UTC is never kept as yours:
-the moment one of your apps names your time zone, your brief moves to it, and a day you were
+the moment one of your connectors names your time zone, your brief moves to it, and a day you were
 already briefed isn't briefed again. A device on another time zone later never moves a zone that is
 yours; the **Morning brief** row offers the move instead.
 

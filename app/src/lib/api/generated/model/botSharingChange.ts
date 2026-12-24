@@ -8,11 +8,17 @@ import type { BotSharingChangeDefaultLearning } from "./botSharingChangeDefaultL
 /**
  * What changes. At least one field.
  */
-export interface BotSharingChange {
+export type BotSharingChange = {
   shareConversations?: boolean;
   shareLearning?: boolean;
   conversationAudience?: BotSharingChangeConversationAudience;
   defaultConversationLevel?: BotSharingChangeDefaultConversationLevel;
   /** Who teaches the Bot and who gets what it learned, Bot-wide. True is everyone with access; false is only the people and teams set to it one by one. */
   defaultLearning?: BotSharingChangeDefaultLearning;
-}
+} & (
+  | { shareConversations: boolean }
+  | { shareLearning: boolean }
+  | { conversationAudience: BotSharingChangeConversationAudience }
+  | { defaultConversationLevel: BotSharingChangeDefaultConversationLevel }
+  | { defaultLearning: BotSharingChangeDefaultLearning }
+);

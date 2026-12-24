@@ -1,6 +1,6 @@
 # Public-web research
 
-OpenBot ships three public-web research providers in the plugin catalogue: **Parallel**, **Exa** and **Firecrawl**. Each one gives a Bot a search tool, which finds sources for a query, and a fetch tool, which reads pages by URL. A Bot holding both tools from one provider is told how to research with them. None of this uses the Bot's browser. Every edition turns on the three free entries (Parallel Search, Exa Search and Firecrawl) once, the first time it starts in an organization, and every Bot gets their tools, Bots made later included. An organization whose admin locked its apps down gets none of them (see [Personal edition](personal-edition.md#web-search-is-on-from-the-start)).
+OpenBot ships three public-web research providers in the plugin catalogue: **Parallel**, **Exa** and **Firecrawl**. Each one gives a Bot a search tool, which finds sources for a query, and a fetch tool, which reads pages by URL. A Bot holding both tools from one provider is told how to research with them. None of this uses the Bot's browser. Every edition turns on the three free entries (Parallel Search, Exa Search and Firecrawl) once, the first time it starts in an organization, and every Bot gets their tools, Bots made later included. An organization whose admin locked its connectors down gets none of them (see [Personal edition](personal-edition.md#web-search-is-on-from-the-start)).
 
 | Catalogue entry           | Search tool        | Fetch tool         | Credential                                           |
 | ------------------------- | ------------------ | ------------------ | ---------------------------------------------------- |
@@ -13,7 +13,7 @@ OpenBot ships three public-web research providers in the plugin catalogue: **Par
 
 ## Reading a page by its address
 
-Every Bot, built-in or connected, can also read a web page by its address without any research app and without its browser. Give it an address ("read https://example.com/pricing", "what does this page say?") and it reads the page's text, so the answer comes back in seconds. In the conversation the step reads "Read a web page" and opens to the page it read.
+Every Bot, built-in or connected, can also read a web page by its address without any research connector and without its browser. Give it an address ("read https://example.com/pricing", "what does this page say?") and it reads the page's text, so the answer comes back in seconds. In the conversation the step reads "Read a web page" and opens to the page it read.
 
 - **Long pages** are read in parts. The Bot reads on when it needs more.
 - **A page that fails** (it doesn't exist, the site refuses readers, or it's busy) tells the Bot why and what to try next, so it moves on rather than trying the same address again.
@@ -23,11 +23,11 @@ Every Bot, built-in or connected, can also read a web page by its address withou
 
 ## Enable research
 
-1. Nothing to add: the free entries are on from the first start. In the team edition an administrator sees each one in Admin → Apps and can turn it off there; one turned off stays off.
+1. Nothing to add: the free entries are on from the first start. In the team edition an administrator sees each one in Admin → Connectors and can turn it off there; one turned off stays off.
 2. Every Bot holds their search and fetch tools. The fintech package's **Research Desk** is written for research; it ships in `examples/fintech/catalog/` and is loaded only once its file is copied into `examples/fintech/agents/`.
 3. Ask the Bot to research a topic. It searches, reads selected sources and cites their URLs. Run `/research-public-web` to select the example skill explicitly if your deployment has many tools.
 
-For production or higher limits, set `PARALLEL_API_KEY` in the server's environment (Helm fills it from the Secret key `parallel-api-key`). The free Parallel entry is then reached with that key, sent as a Bearer token, in every organization, and every Bot is told to use Parallel first. The key is never stored or shown. The keyed entries are no longer offered in Apps: one already added stays listed and keeps using its own key, and if a Bot holds a vendor's free and keyed entries, it is told about the keyed one.
+For production or higher limits, set `PARALLEL_API_KEY` in the server's environment (Helm fills it from the Secret key `parallel-api-key`). The free Parallel entry is then reached with that key, sent as a Bearer token, in every organization, and every Bot is told to use Parallel first. The key is never stored or shown. The keyed entries are no longer offered in Connectors: one already added stays listed and keeps using its own key, and if a Bot holds a vendor's free and keyed entries, it is told about the keyed one.
 
 ## Skills declare roles, not providers
 
@@ -45,6 +45,6 @@ The provider receives model-selected objectives, search queries, requested publi
 
 ## Adding a provider
 
-A provider is an entry in the server's plugin catalogue, plus its two tools in `RESEARCH_TOOLS` in `shared/research.ts` (`{ search, fetch, notes? }`, keyed by the entry's key). The table is shared because the app labels these tools too. A free entry's title also goes in `RESEARCH_APP_NAMES` there, the apps a Bot holding no search may offer the person. Add `readTools` to the entry when its write tools cannot be listed exhaustively. A vendor that reads its key from its own header names it in `auth: { kind: "deployment-bearer", header }`. The Bot guidance, the skill roles and the transcript labels pick the new entry up with no other change.
+A provider is an entry in the server's plugin catalogue, plus its two tools in `RESEARCH_TOOLS` in `shared/research.ts` (`{ search, fetch, notes? }`, keyed by the entry's key). The table is shared because the app labels these tools too. A free entry's title also goes in `RESEARCH_APP_NAMES` there, the connectors a Bot holding no search may offer the person. Add `readTools` to the entry when its write tools cannot be listed exhaustively. A vendor that reads its key from its own header names it in `auth: { kind: "deployment-bearer", header }`. The Bot guidance, the skill roles and the transcript labels pick the new entry up with no other change.
 
 Provider documentation: [Parallel](https://docs.parallel.ai/integrations/mcp/search-mcp), [Exa](https://exa.ai/docs/reference/exa-mcp), [Firecrawl](https://docs.firecrawl.dev/mcp-server).

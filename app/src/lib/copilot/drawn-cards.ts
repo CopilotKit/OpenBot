@@ -22,8 +22,15 @@ import {
 } from "@openbot/shared/orchestration";
 import { SEND_FILE_CONTENTS_TOOL } from "@openbot/shared/send-file";
 import type { QueryClient } from "@tanstack/react-query";
-import { drawnSettingsToolRefs } from "@/components/settings-tools/settings-tool-card";
-import { botAdminQueryOptions } from "@/lib/deployment/queries";
+import {
+  drawnSettingsToolRefs,
+  SETTINGS_REF_PREFIX,
+} from "@/components/settings-tools/settings-tool-card";
+import { licenceSettingsToolCards } from "@/components/settings-tools/settings-tool-cards-licence";
+import {
+  botAdminQueryOptions,
+  deploymentCapabilitiesQueryOptions,
+} from "@/lib/deployment/queries";
 import { embedConfig } from "@/lib/embed/config";
 import { LOOK_CARD_TOOL } from "./look-card-tool";
 import { MEMORY_TOOLS } from "./memory-tool";
@@ -79,25 +86,63 @@ export const DRAWN_TOOL_CARDS: readonly string[] = [
 export type OfferedHere = {
   /** Bot Admin is offered (`useBotAdmin`): its tools' cards are declared, and only then. */
   botAdmin: boolean;
+  /** The company has a license of its own here (`licenceStatus`): likewise its tools' cards. */
+  licence: boolean;
 };
+
+/**
+ * THE CARDS OF TOOLS THE SERVER OFFERS ONLY IN SOME PLACES, each group with its cards and where it is
+ * offered, as this page last read it: no while the answer is on its way. A group whose tools the
+ * server doesn't offer everywhere goes here, and `OfferedHere` then makes every place that declares
+ * cards say whether it is offered.
+ */
+const ONLY_WHERE_OFFERED: {
+  [group in keyof OfferedHere]: {
+    holds: (ref: string) => boolean;
+    offered: (queryClient: QueryClient) => boolean;
+  };
+} = {
+  botAdmin: {
+    holds: isBotAdminSettingsRef,
+    offered: (queryClient) =>
+      queryClient.getQueryData(botAdminQueryOptions().queryKey) === true,
+  },
+  licence: {
+    holds: (ref) =>
+      ref.startsWith(SETTINGS_REF_PREFIX) &&
+      Object.hasOwn(
+        licenceSettingsToolCards,
+        ref.slice(SETTINGS_REF_PREFIX.length),
+      ),
+    // Read before any signed-in screen is drawn (routes/_authed.tsx), so a first message knows it.
+    offered: (queryClient) =>
+      queryClient.getQueryData(deploymentCapabilitiesQueryOptions().queryKey)
+        ?.licenceStatus === true,
+  },
+};
+
+const GROUPS = Object.keys(ONLY_WHERE_OFFERED) as (keyof OfferedHere)[];
 
 /**
  * What every run this app starts declares: the cards above, and the app-access card.
  *
- * A BOT ADMIN CARD ONLY WHERE BOT ADMIN IS. The declaration goes to the Bot in every run's
+ * A CARD ONLY WHERE ITS TOOL IS OFFERED. The declaration goes to the Bot in every run's
  * `forwardedProps`, so a card for a tool the server never offers here changes what every Bot is sent
- * for nothing. FOUND IN THE END-TO-END TEST (17 Dec 2026): Bot Admin's 20 cards went with every run in
- * every organization, 788 bytes more to a stock AG-UI agent on each message where Bot Admin is off.
- * Everywhere it is off, the declaration is today's, byte for byte (`tests/drawn-cards.test.ts` holds
- * it to the one recorded from main). An MCP client likewise declares only the capabilities it has
- * (modelcontextprotocol.io, lifecycle, 2026-07-28: a request carries its client's capabilities).
+ * for nothing. FOUND IN THE END-TO-END TEST, TWICE: Bot Admin's 20 cards (17 Dec 2026), 788 bytes
+ * more to a stock AG-UI agent on each message where Bot Admin is off, and the license's two (22 Dec
+ * 2026), 68 bytes more where OpenBot has no license of its own. Where neither is offered, the
+ * declaration is today's, byte for byte (`tests/drawn-cards.test.ts` holds it to the one recorded from
+ * main). An MCP client likewise declares only the capabilities it has, on every request
+ * (modelcontextprotocol.io/seps/2575-stateless-mcp, revision 2026-07-28).
  */
 export function drawnCards(offered: OfferedHere): {
   tools: string[];
   appAccess: true;
 } {
-  const settings = drawnSettingsToolRefs().filter(
-    (ref) => offered.botAdmin || !isBotAdminSettingsRef(ref),
+  const settings = drawnSettingsToolRefs().filter((ref) =>
+    GROUPS.every(
+      (group) => offered[group] || !ONLY_WHERE_OFFERED[group].holds(ref),
+    ),
   );
   return {
     tools: [...new Set([...DRAWN_TOOL_CARDS, ...settings])],
@@ -106,18 +151,10 @@ export function drawnCards(offered: OfferedHere): {
 }
 
 /**
- * Whether Bot Admin is offered here, as this page last read it (`botAdminQueryOptions`): no while the
- * answer is on its way, as `useBotAdmin` says.
- */
-export function botAdminOfferedHere(queryClient: QueryClient): boolean {
-  return queryClient.getQueryData(botAdminQueryOptions().queryKey) === true;
-}
-
-/**
  * The same declaration, for a request that asks the server to start a turn: a group conversation's
  * message (sendConversationMessage) and Continue (carryOnConversation). The server starts those
  * turns, so without it they were told no card is shown, though this app draws every one of them.
- * Bot Admin's cards only where it is offered, as on a run.
+ * A group's cards only where it is offered, as on a run.
  *
  * Not when embedded: the page then talks to an OpenBot on another origin, which may be older and
  * would refuse a header its CORS doesn't list, as `OpenBot-Time-Zone` isn't sent there either. Its
@@ -129,7 +166,10 @@ export function drawnCardsHeaders(
   if (embedConfig()) return {};
   return {
     [DRAWN_CARDS_HEADER]: drawnCardsValue(
-      drawnCards({ botAdmin: botAdminOfferedHere(queryClient) }),
+      drawnCards({
+        botAdmin: ONLY_WHERE_OFFERED.botAdmin.offered(queryClient),
+        licence: ONLY_WHERE_OFFERED.licence.offered(queryClient),
+      }),
     ),
   };
 }

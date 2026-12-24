@@ -48,11 +48,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -101,9 +135,20 @@ export const getGetBotDeterminedQueryKey = (
   organizationId: string,
   botId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/determined`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBotDetermined>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotFilesRefusedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetBotDeterminedQueryOptions = <
@@ -154,7 +199,13 @@ export const getGetBotDeterminedQueryOptions = <
     Awaited<ReturnType<typeof getBotDetermined>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotDetermined>>,
+      TError
+    >;
+  };
 };
 
 export type GetBotDeterminedQueryResult = NonNullable<
@@ -169,6 +220,10 @@ export type GetBotDeterminedQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return what a Bot's determined/ folder holds: INSTRUCTIONS.md, with what it says, and each skill the Bot offers, with its files (SKILL.md first). Anybody who can change the Bot can read it: its owner, its Bot admins and the organization's admins (BOT_ACCESS_FORBIDDEN for anybody else who can use it). A Bot the caller can't see answers 404, exactly as one that doesn't exist.
+ * @summary Read a Bot's instructions and skills
+ */
 export function useGetBotDetermined<
   TData = Awaited<ReturnType<typeof getBotDetermined>>,
   TError =
@@ -202,8 +257,16 @@ export function useGetBotDetermined<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotDetermined>>,
+    TError
+  >;
 };
+/**
+ * Return what a Bot's determined/ folder holds: INSTRUCTIONS.md, with what it says, and each skill the Bot offers, with its files (SKILL.md first). Anybody who can change the Bot can read it: its owner, its Bot admins and the organization's admins (BOT_ACCESS_FORBIDDEN for anybody else who can use it). A Bot the caller can't see answers 404, exactly as one that doesn't exist.
+ * @summary Read a Bot's instructions and skills
+ */
 export function useGetBotDetermined<
   TData = Awaited<ReturnType<typeof getBotDetermined>>,
   TError =
@@ -237,39 +300,16 @@ export function useGetBotDetermined<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetBotDetermined<
-  TData = Awaited<ReturnType<typeof getBotDetermined>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotFilesRefusedResponse
-    | BotNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getBotDetermined>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotDetermined>>,
+    TError
+  >;
 };
 /**
+ * Return what a Bot's determined/ folder holds: INSTRUCTIONS.md, with what it says, and each skill the Bot offers, with its files (SKILL.md first). Anybody who can change the Bot can read it: its owner, its Bot admins and the organization's admins (BOT_ACCESS_FORBIDDEN for anybody else who can use it). A Bot the caller can't see answers 404, exactly as one that doesn't exist.
  * @summary Read a Bot's instructions and skills
  */
-
 export function useGetBotDetermined<
   TData = Awaited<ReturnType<typeof getBotDetermined>>,
   TError =
@@ -295,7 +335,46 @@ export function useGetBotDetermined<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotDetermined>>,
+    TError
+  >;
+};
+/**
+ * Return what a Bot's determined/ folder holds: INSTRUCTIONS.md, with what it says, and each skill the Bot offers, with its files (SKILL.md first). Anybody who can change the Bot can read it: its owner, its Bot admins and the organization's admins (BOT_ACCESS_FORBIDDEN for anybody else who can use it). A Bot the caller can't see answers 404, exactly as one that doesn't exist.
+ * @summary Read a Bot's instructions and skills
+ */
+export function useGetBotDetermined<
+  TData = Awaited<ReturnType<typeof getBotDetermined>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotFilesRefusedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotDetermined>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotDetermined>>,
+    TError
+  >;
 } {
   const queryOptions = getGetBotDeterminedQueryOptions(
     organizationId,
@@ -306,7 +385,13 @@ export function useGetBotDetermined<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotDetermined>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -329,37 +414,16 @@ export const replaceBotInstructions = async (
   headers: ReplaceBotInstructionsHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotInstructionsFile> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotInstructionsFile>(
     getReplaceBotInstructionsUrl(organizationId, botId),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(botInstructionsInput),
     },
   );
@@ -441,6 +505,7 @@ export type ReplaceBotInstructionsMutationVariables = {
 };
 
 /**
+ * Replace what a Bot's INSTRUCTIONS.md says. From the first edit on, the Bot follows INSTRUCTIONS.md, and changing its description no longer changes its instructions. The change reaches the Bot's next conversation; a conversation already running keeps the instructions it started with until it is compacted. Its owner, its Bot admins and the organization's admins can. A Bot that keeps its instructions elsewhere, such as the Chief of Staff, refuses (409 BOT_INSTRUCTIONS_UNSUPPORTED). Recorded on the audit trail. Returns INSTRUCTIONS.md as it now is.
  * @summary Change a Bot's INSTRUCTIONS.md
  */
 export const useReplaceBotInstructions = <
@@ -491,37 +556,16 @@ export const createBotSkill = async (
   headers: CreateBotSkillHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotDeterminedSkill> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotDeterminedSkill>(
     getCreateBotSkillUrl(organizationId, botId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(botSkillInput),
     },
   );
@@ -598,6 +642,7 @@ export type CreateBotSkillMutationVariables = {
 };
 
 /**
+ * Make a new skill that only this Bot offers, from its files: a SKILL.md (required, its front matter's name and description become the skill's title and summary) and any reference files beside it. Its slug is made from name, and changed where another skill already has it. Nobody else sees it in the skills library and no other Bot can be given it. Its owner, its Bot admins and the organization's admins can. Recorded on the audit trail. Returns the new skill folder.
  * @summary Add a new skill to a Bot's determined/ folder
  */
 export const useCreateBotSkill = <
@@ -678,10 +723,21 @@ export const getDownloadBotSkillFileQueryKey = (
   skillId: string,
   params?: DownloadBotSkillFileParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/determined/skills/${skillId}/file`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof downloadBotSkillFile>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotFilesRefusedResponse
+    | BotSkillFileNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getDownloadBotSkillFileQueryOptions = <
@@ -739,7 +795,13 @@ export const getDownloadBotSkillFileQueryOptions = <
     Awaited<ReturnType<typeof downloadBotSkillFile>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof downloadBotSkillFile>>,
+      TError
+    >;
+  };
 };
 
 export type DownloadBotSkillFileQueryResult = NonNullable<
@@ -754,6 +816,10 @@ export type DownloadBotSkillFileQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the bytes of one file in a skill the Bot offers, with its type (text/markdown for SKILL.md, application/pdf for a PDF, and so on). A skill written in OpenBot, with no files of its own, answers a SKILL.md made from its title, summary and instructions. Anybody who can change the Bot can read it.
+ * @summary Read one file of a Bot's skill
+ */
 export function useDownloadBotSkillFile<
   TData = Awaited<ReturnType<typeof downloadBotSkillFile>>,
   TError =
@@ -789,8 +855,16 @@ export function useDownloadBotSkillFile<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof downloadBotSkillFile>>,
+    TError
+  >;
 };
+/**
+ * Return the bytes of one file in a skill the Bot offers, with its type (text/markdown for SKILL.md, application/pdf for a PDF, and so on). A skill written in OpenBot, with no files of its own, answers a SKILL.md made from its title, summary and instructions. Anybody who can change the Bot can read it.
+ * @summary Read one file of a Bot's skill
+ */
 export function useDownloadBotSkillFile<
   TData = Awaited<ReturnType<typeof downloadBotSkillFile>>,
   TError =
@@ -826,41 +900,16 @@ export function useDownloadBotSkillFile<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useDownloadBotSkillFile<
-  TData = Awaited<ReturnType<typeof downloadBotSkillFile>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotFilesRefusedResponse
-    | BotSkillFileNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  skillId: string,
-  params: DownloadBotSkillFileParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof downloadBotSkillFile>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof downloadBotSkillFile>>,
+    TError
+  >;
 };
 /**
+ * Return the bytes of one file in a skill the Bot offers, with its type (text/markdown for SKILL.md, application/pdf for a PDF, and so on). A skill written in OpenBot, with no files of its own, answers a SKILL.md made from its title, summary and instructions. Anybody who can change the Bot can read it.
  * @summary Read one file of a Bot's skill
  */
-
 export function useDownloadBotSkillFile<
   TData = Awaited<ReturnType<typeof downloadBotSkillFile>>,
   TError =
@@ -888,7 +937,48 @@ export function useDownloadBotSkillFile<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof downloadBotSkillFile>>,
+    TError
+  >;
+};
+/**
+ * Return the bytes of one file in a skill the Bot offers, with its type (text/markdown for SKILL.md, application/pdf for a PDF, and so on). A skill written in OpenBot, with no files of its own, answers a SKILL.md made from its title, summary and instructions. Anybody who can change the Bot can read it.
+ * @summary Read one file of a Bot's skill
+ */
+export function useDownloadBotSkillFile<
+  TData = Awaited<ReturnType<typeof downloadBotSkillFile>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotFilesRefusedResponse
+    | BotSkillFileNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  skillId: string,
+  params: DownloadBotSkillFileParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof downloadBotSkillFile>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof downloadBotSkillFile>>,
+    TError
+  >;
 } {
   const queryOptions = getDownloadBotSkillFileQueryOptions(
     organizationId,
@@ -901,7 +991,13 @@ export function useDownloadBotSkillFile<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof downloadBotSkillFile>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -940,37 +1036,16 @@ export const replaceBotSkillFile = async (
   headers: ReplaceBotSkillFileHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotDeterminedSkill> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotDeterminedSkill>(
     getReplaceBotSkillFileUrl(organizationId, botId, skillId, params),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(botSkillFileInput),
     },
   );
@@ -1059,6 +1134,7 @@ export type ReplaceBotSkillFileMutationVariables = {
 };
 
 /**
+ * Write one text file in a skill the Bot offers, making it when it isn't there. Writing SKILL.md also changes the skill's title, summary and instructions, from its front matter's name and description and its body. When another Bot also offers the skill, or it is a person's or the organization's own, this Bot gets its own copy first, with a slug of its own, and only the copy changes: no other Bot is touched. The answer says the skill's slug as it now is. A file the Bot already has open in a conversation is read again the next time it loads the skill. Its owner, its Bot admins and the organization's admins can. Recorded on the audit trail.
  * @summary Write one text file of a Bot's skill
  */
 export const useReplaceBotSkillFile = <
@@ -1128,33 +1204,12 @@ export const deleteBotSkillFile = async (
   headers: DeleteBotSkillFileHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotDeterminedSkill> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotDeterminedSkill>(
     getDeleteBotSkillFileUrl(organizationId, botId, skillId, params),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1237,6 +1292,7 @@ export type DeleteBotSkillFileMutationVariables = {
 };
 
 /**
+ * Remove one reference file from a skill the Bot offers. SKILL.md can't be removed (409 BOT_SKILL_FILE_REQUIRED); take the skill off the Bot instead. As with a write, a skill another Bot also offers is copied for this Bot first. Its owner, its Bot admins and the organization's admins can. Recorded on the audit trail. Returns the skill folder as it now is.
  * @summary Remove one file from a Bot's skill
  */
 export const useDeleteBotSkillFile = <
@@ -1295,9 +1351,20 @@ export const getGetBotModelsQueryKey = (
   organizationId: string,
   botId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/models`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBotModels>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotFilesRefusedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetBotModelsQueryOptions = <
@@ -1342,7 +1409,13 @@ export const getGetBotModelsQueryOptions = <
     Awaited<ReturnType<typeof getBotModels>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotModels>>,
+      TError
+    >;
+  };
 };
 
 export type GetBotModelsQueryResult = NonNullable<
@@ -1357,6 +1430,10 @@ export type GetBotModelsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the Bot's default model and which models people may switch to in its conversations: all the models the organization and their teams allow, or only some of them. The default is always among them. Anybody who can change the Bot can read it.
+ * @summary Read the models people may use with a Bot
+ */
 export function useGetBotModels<
   TData = Awaited<ReturnType<typeof getBotModels>>,
   TError =
@@ -1386,8 +1463,12 @@ export function useGetBotModels<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBotModels>>, TError>;
 };
+/**
+ * Return the Bot's default model and which models people may switch to in its conversations: all the models the organization and their teams allow, or only some of them. The default is always among them. Anybody who can change the Bot can read it.
+ * @summary Read the models people may use with a Bot
+ */
 export function useGetBotModels<
   TData = Awaited<ReturnType<typeof getBotModels>>,
   TError =
@@ -1417,35 +1498,12 @@ export function useGetBotModels<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetBotModels<
-  TData = Awaited<ReturnType<typeof getBotModels>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotFilesRefusedResponse
-    | BotNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getBotModels>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBotModels>>, TError>;
 };
 /**
+ * Return the Bot's default model and which models people may switch to in its conversations: all the models the organization and their teams allow, or only some of them. The default is always among them. Anybody who can change the Bot can read it.
  * @summary Read the models people may use with a Bot
  */
-
 export function useGetBotModels<
   TData = Awaited<ReturnType<typeof getBotModels>>,
   TError =
@@ -1467,7 +1525,34 @@ export function useGetBotModels<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBotModels>>, TError>;
+};
+/**
+ * Return the Bot's default model and which models people may switch to in its conversations: all the models the organization and their teams allow, or only some of them. The default is always among them. Anybody who can change the Bot can read it.
+ * @summary Read the models people may use with a Bot
+ */
+export function useGetBotModels<
+  TData = Awaited<ReturnType<typeof getBotModels>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotFilesRefusedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBotModels>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBotModels>>, TError>;
 } {
   const queryOptions = getGetBotModelsQueryOptions(
     organizationId,
@@ -1478,7 +1563,13 @@ export function useGetBotModels<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotModels>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1501,35 +1592,14 @@ export const replaceBotModels = async (
   headers: ReplaceBotModelsHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotModels> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotModels>(getReplaceBotModelsUrl(organizationId, botId), {
     ...options,
     method: "PUT",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(botModelsInput),
   });
 };
@@ -1608,6 +1678,7 @@ export type ReplaceBotModelsMutationVariables = {
 };
 
 /**
+ * Set which models people may switch to in the Bot's conversations: all that the organization and their teams allow, or only the ones listed. The Bot's default model is always allowed, so it is added when left out. The organization's and teams' rules still apply on top: a model listed here that they don't allow is still refused. It holds on every run of the Bot, routines, check-ins and triggers included. A conversation on a model taken off the list carries on with the Bot's default from its next message. Its owner, its Bot admins and the organization's admins can. Recorded on the audit trail. Returns the Bot's models as they now are.
  * @summary Choose the models people may use with a Bot
  */
 export const useReplaceBotModels = <

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { LinkOptions } from "@tanstack/react-router";
 import type * as React from "react";
 import {
+  IconBolt,
   IconBrain,
   IconBuildingBank,
   IconBulb,
@@ -10,6 +11,7 @@ import {
   IconCode,
   IconFileText,
   IconHistory,
+  IconKey,
   IconLayoutGrid,
   IconLifebuoy,
   IconLockAccess,
@@ -21,6 +23,7 @@ import {
   IconZoomQuestion,
 } from "@/components/icons";
 import { AI_PROVIDERS_TITLE } from "@/lib/ai-connection/paths";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import {
@@ -28,6 +31,12 @@ import {
   HISTORY_SYNC_TITLE,
 } from "@/lib/import-sync/format";
 import { useLearningOffered } from "@/lib/learning/queries";
+import { asksForLicence } from "@/lib/licence/queries";
+import {
+  LICENSE_PATH,
+  LICENSE_SENTENCE,
+  LICENSE_TITLE,
+} from "@/lib/licence/words";
 import { managePaths } from "@/lib/manage-paths";
 import { MANAGEMENT_SENTENCE } from "@/lib/management/format";
 import {
@@ -261,6 +270,18 @@ export const MANAGEMENT_ENTRY: AdminEntry = {
 };
 
 /**
+ * License: when the license of an OpenBot a company runs itself ends. Not in {@link ADMIN_SECTIONS},
+ * because only an OpenBot with one to read has it (`licenceStatus` on the deployment);
+ * {@link adminSections} puts it at the end of the organization's there, before Managed updates.
+ */
+export const LICENSE_ENTRY: AdminEntry = {
+  title: LICENSE_TITLE,
+  description: LICENSE_SENTENCE,
+  icon: IconKey,
+  linkOptions: { to: LICENSE_PATH },
+};
+
+/**
  * Usage: how many tokens the organization's model calls used. Not in {@link ADMIN_SECTIONS},
  * because only an OpenBot that keeps the counts answers it (`tokenUsage` on the deployment);
  * {@link adminSections} adds it to Activity there, after the trail: both are the record of what
@@ -298,7 +319,7 @@ export const ORGANIZATION_INSTRUCTIONS_ENTRY: AdminEntry = {
  * Usage under Activity where the server keeps token counts. Without Automatic learning where the
  * organization has no Learning (`learning`), as if Admin had never had it: a group it leaves empty
  * goes too, so no heading stands over nothing. And with Instructions for every Bot after Permissions
- * where the server keeps them.
+ * where the server keeps them, and License before Managed updates where there is one to read.
  */
 export function adminSections(
   management: boolean,
@@ -306,13 +327,15 @@ export function adminSections(
   tokenUsage = false,
   learning = true,
   organizationInstructions = false,
+  license = false,
 ): readonly AdminSection[] {
   if (
     !management &&
     !hosted &&
     !tokenUsage &&
     learning &&
-    !organizationInstructions
+    !organizationInstructions &&
+    !license
   )
     return ADMIN_SECTIONS;
   return ADMIN_SECTIONS.map((section): AdminSection => {
@@ -339,7 +362,11 @@ export function adminSections(
       : shown;
     return {
       ...kept,
-      items: management ? [...items, MANAGEMENT_ENTRY] : items,
+      items: [
+        ...items,
+        ...(license ? [LICENSE_ENTRY] : []),
+        ...(management ? [MANAGEMENT_ENTRY] : []),
+      ],
     };
   }).filter((section) => section.items.length > 0);
 }
@@ -369,6 +396,30 @@ export function withSupportAccess(
   );
 }
 
+const BOTS_ENTRY: AdminEntry = {
+  title: "Bots",
+  description: "Manage the Bots in this organization.",
+  icon: IconBolt,
+  linkOptions: { to: "/bot-admin" },
+};
+
+export function withBotAdministration(
+  sections: readonly AdminSection[],
+  offered: boolean,
+): readonly AdminSection[] {
+  if (!offered) return sections;
+  return sections.map((section) =>
+    section.title === "Organization"
+      ? {
+          ...section,
+          items: section.items.flatMap((item) =>
+            pathOf(item) === "/admin/teams" ? [item, BOTS_ENTRY] : [item],
+          ),
+        }
+      : section,
+  );
+}
+
 /**
  * The sections the rail and the overview draw. Management is left out while its answer is loading
  * or failed, and wherever the server answers that it doesn't apply. Identity providers is left out
@@ -383,14 +434,14 @@ export function useAdminSections(): readonly AdminSection[] {
   const management = useQuery({ ...managementQueryOptions(), enabled: asks });
   const learning = useLearningOffered();
   const botAdmin = useBotAdmin();
-  return withSupportAccess(
-    adminSections(
-      asks && management.data?.applies === true,
-      capabilities.data?.hostedSignIn === true,
-      capabilities.data?.tokenUsage === true,
-      learning,
-      capabilities.data?.organizationInstructions === true,
-    ),
-    botAdmin,
+  const role = useQuery(currentUserQueryOptions()).data?.role;
+  const sections = adminSections(
+    asks && management.data?.applies === true,
+    capabilities.data?.hostedSignIn === true,
+    capabilities.data?.tokenUsage === true,
+    learning,
+    capabilities.data?.organizationInstructions === true,
+    asksForLicence(capabilities.data, role),
   );
+  return withBotAdministration(withSupportAccess(sections, botAdmin), botAdmin);
 }

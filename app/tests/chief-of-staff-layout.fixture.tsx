@@ -62,6 +62,8 @@ import { answerScheduleLists, pathOf } from "./schedules-api";
  * - `new-routine-follows`, `new-routine-own`: New routine's Only tell you, for Sales, which reports
  *   to the Chief of Staff (no how often, Change), and for Recruiting, which reaches the person
  *   directly (its own how often).
+ * - `look-recent`, `look-running`, `look-queued`: All tasks, where Look now answers that it looked
+ *   minutes ago, that it is looking already, or queues a look that `window.endLook()` ends.
  *
  * Every answer is the server's own shape, from a stand-in for the API.
  */
@@ -260,7 +262,12 @@ const ITEMS = {
     "Reply to the three tickets about the login outage",
     "Action: Three customers wrote in after this morning's outage. Each wants to know it's fixed.",
     "started",
-    { originBots: [{ id: "support", name: "Support" }], sourceApp: "Zendesk" },
+    {
+      originBots: [{ id: "support", name: "Support" }],
+      sourceApp: "Zendesk",
+      // Started in a conversation of its own, which its card's Open goes back to.
+      conversationId: "conv_item_started",
+    },
   ),
   dismissed: item(
     "item_hidden",
@@ -882,6 +889,25 @@ const MADE = [
   madeAt: new Date(Date.now() - Number(minutesAgo) * 60_000).toISOString(),
 }));
 
+/**
+ * `look-queued`: the look Look now queued, once the test ends it (`window.endLook`): it ran and raised
+ * three things. Until then the newest run is the scheduled one from two hours ago, as on the server
+ * while the queued look waits its turn. Ending it reads the Chief of Staff again, as the server's
+ * `activity` hint has the app do.
+ */
+let queuedLookEnded: (typeof SET_UP)["lastRun"] | null = null;
+(window as unknown as { endLook: () => void }).endLook = () => {
+  const now = new Date().toISOString();
+  queuedLookEnded = {
+    ...SET_UP.lastRun,
+    trigger: "run_now",
+    itemsRaised: 3,
+    startedAt: now,
+    finishedAt: now,
+  };
+  void queryClient.invalidateQueries({ queryKey: ["chief-of-staff"] });
+};
+
 window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const path = pathOf(input);
   const state = {
@@ -898,7 +924,9 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
               pausedRunId: "d4".padEnd(32, "0"),
             },
           }
-        : SET_UP,
+        : queuedLookEnded
+          ? { ...SET_UP, lastRun: queuedLookEnded }
+          : SET_UP,
     off: view === "settings-off" ? "admin" : null,
   };
   const bots = answerBotsList(input, init, { visible: BOTS });
@@ -941,7 +969,10 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (path.endsWith("/people/me/proactivity/usage"))
     return Response.json(USAGE);
   if (path.endsWith("/people/me/morning-brief")) return Response.json(BRIEF);
-  // Look now: one already running (`look-running`), or one that ran minutes ago (`look-recent`).
+  // Look now: queued (`look-queued`), one already running (`look-running`), or one that ran minutes
+  // ago (`look-recent`).
+  if (path.endsWith("/check-ins/chk_cos/run") && view === "look-queued")
+    return Response.json({ queued: true });
   if (path.endsWith("/check-ins/chk_cos/run"))
     return Response.json({
       queued: false,
@@ -1195,6 +1226,7 @@ const START: Record<string, string> = {
   "tasks-lost-bot": "/chief-of-staff/tasks",
   "look-recent": "/chief-of-staff/tasks",
   "look-running": "/chief-of-staff/tasks",
+  "look-queued": "/chief-of-staff/tasks",
   made: "/chief-of-staff/made",
   "made-empty": "/chief-of-staff/made",
   settings: "/chief-of-staff/settings",

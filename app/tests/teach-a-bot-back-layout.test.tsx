@@ -42,7 +42,7 @@ function stateFor(shape: Shape): BrowserApiState {
   if (shape === "none")
     return {
       available: false,
-      note: "OpenBot isn't set up to run a browser for you. Ask an admin.",
+      note: "A browser for you isn't available on this OpenBot yet.",
     } as BrowserApiState;
   if (shape === "native")
     return {
@@ -250,7 +250,7 @@ describe.skipIf(!asked)("Teach a Bot's Back to Skills", () => {
             expect(backBox.y).toBeGreaterThanOrEqual(0);
             expect(backBox.y + backBox.height).toBeLessThanOrEqual(titleBox.y);
             await back.click();
-            await page.getByRole("heading", { name: "Skills" }).waitFor();
+            await page.getByRole("heading", { name: "Plugins" }).waitFor();
             expect(new URL(page.url()).pathname).toBe("/skills");
           } finally {
             await page.close();

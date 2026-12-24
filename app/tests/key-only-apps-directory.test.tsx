@@ -195,7 +195,9 @@ test("two to a page, the first page is drawn on its own, counted as the whole di
     "directory-hubspot",
     "directory-more",
   ]);
-  expect(view.getByText("6 apps. Search by name to narrow them.")).toBeTruthy();
+  expect(
+    view.getByText("6 connectors. Search by name to narrow them."),
+  ).toBeTruthy();
 });
 
 /**

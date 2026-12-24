@@ -71,7 +71,7 @@ export const IMPORT_SOURCES: readonly ImportSourceEntry[] = [
     id: "grok-bot",
     name: "Grok Bot",
     description:
-      "Bring your Bots with their skills, memory, apps and routines from Grok Bot.",
+      "Bring your Bots with their skills, memory, connectors and routines from Grok Bot.",
     // Named alone: SpaceXSI gives no Grok mark for this use (shared/ai-provider-brands.ts).
     mark: null,
     Steps: GrokBotSourceSteps,

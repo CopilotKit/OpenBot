@@ -1,3 +1,4 @@
+import { notAvailableText } from "@openbot/shared/feature-gates";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -234,7 +235,7 @@ export function appAccessSentence(
     case "reconnect":
       return owners
         ? `This Bot uses its owner's ${name} account, which needs reconnecting. Only the Bot's owner can reconnect it.`
-        : `Your ${name} connection needs reconnecting.`;
+        : `Your ${name} account needs reconnecting.`;
     case "shared_not_connected":
       return withAdmins(
         `Your organization's ${name} account isn't connected yet. Only an admin can connect it.`,
@@ -337,12 +338,12 @@ function restrictedSentence(
       return notYoursToGive(access, bot);
     case "owner_apps_off":
       return withAdmins(
-        `This Bot hasn't been given ${name}. An admin turned off giving apps to your own Bots, so only an admin can give it.`,
+        `This Bot hasn't been given ${name}. An admin turned off giving your own Bots access to connectors, so only an admin can give it.`,
         admins,
       );
     case "app_not_approved":
       return withAdmins(
-        `Your organization uses only apps an admin approved, and ${name} isn't one yet. Only an admin can add it.`,
+        `Your organization uses only connectors an admin approved, and ${name} isn't one yet. Only an admin can add it.`,
         admins,
       );
     case "app_admins_only":
@@ -434,10 +435,8 @@ function disabledSentence(
       : `${name} isn't fully set up yet. Set it up to finish.`;
   switch (access.unavailable) {
     case "directory_unavailable":
-      return withAdmins(
-        `${name} isn't set up yet. An admin has to turn it on.`,
-        admins,
-      );
+      // Not set up where OpenBot runs, which no admin's switch turns on (shared/feature-gates.ts).
+      return notAvailableText("appDirectory", `Connecting ${name}`);
     case "scheme_unreadable":
     case "oauth_client_missing":
     case "token_missing":
@@ -1310,7 +1309,9 @@ function AddAndConnectAction({
         candidate.title.toLocaleLowerCase() === name.toLocaleLowerCase(),
     );
     if (!entry)
-      throw new Error(`Couldn't find ${name} to add. Find it in Apps.`);
+      throw new Error(
+        `Couldn't find ${name} to add. Find it under Connectors in the sidebar.`,
+      );
     return entry.id;
   };
   const turnOn = adding

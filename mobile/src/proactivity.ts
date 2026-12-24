@@ -189,6 +189,19 @@ export function itemOutcome(
   return { text: "This no longer needs you.", done: false };
 }
 
+/**
+ * The conversation Open takes a started item back to: the one the server made for this item alone (`conversationId`),
+ * never another item's. None while it isn't started, from a server from before that names none, or when the person is
+ * already in it (`here`).
+ */
+export function itemConversationToOpen(
+  item: Pick<CheckInItem, "status" | "conversationId">,
+  here?: string,
+): string | null {
+  if (item.status !== "started" || !item.conversationId) return null;
+  return item.conversationId === here ? null : item.conversationId;
+}
+
 /** Where a covered Bot's items go: the two a person can pick. A route the server names that this app doesn't know is "other". */
 export type Route = "reports" | "direct";
 export const ROUTES: readonly { value: Route; label: string }[] = [
@@ -539,7 +552,7 @@ export function wakeUpLine(
   >,
 ): { title: string; description: string } {
   return {
-    title: wakeUp.eventName.trim() || "An app event",
+    title: wakeUp.eventName.trim() || "A connector event",
     description: [
       wakeUp.condition?.trim() || "Every time",
       wakeUp.enabled ? null : "Off",

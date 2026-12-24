@@ -60,9 +60,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - id: legs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -98,9 +96,7 @@ jobs:
       - uses: $/.github/actions/stop-on-failure
         with:
           at: start
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - id: draft
         env:
           GH_TOKEN: ${{ github.token }}
@@ -146,9 +142,7 @@ jobs:
         with:
           at: start
       # Every leg: finding the previous release, and reading the images it upgrades to.
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       # On a pull request, the newest published release at or below this tree's version; none when
       # nothing has been published below it, and then there is nothing to upgrade from.
       - id: from

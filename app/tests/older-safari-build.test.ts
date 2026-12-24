@@ -20,6 +20,7 @@ import {
 } from "@/lib/api/generated/artifacts/artifacts.msw";
 import { pickAggregators } from "../workbench/api/handlers";
 import { DEFAULT_SESSION, sessionApi } from "../workbench/session";
+import { appVite } from "./app-vite";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
@@ -474,19 +475,9 @@ beforeAll(async () => {
   if (!dist) {
     made = mkdtempSync(join(tmpdir(), "openbot-older-safari-"));
     dist = made;
-    const build = Bun.spawn(
-      [
-        "bun",
-        "--bun",
-        "node_modules/vite/bin/vite.js",
-        "build",
-        "--outDir",
-        dist,
-        "--emptyOutDir",
-        "--logLevel",
-        "error",
-      ],
-      { cwd: APP, stdout: "inherit", stderr: "inherit" },
+    const build = appVite(
+      ["build", "--outDir", dist, "--emptyOutDir", "--logLevel", "error"],
+      { stdout: "inherit", stderr: "inherit" },
     );
     if ((await build.exited) !== 0) throw new Error("vite build failed");
   }
@@ -589,7 +580,7 @@ describe.concurrent.skipIf(!asked)("the built app in Safari 16.0", () => {
     test(`an app page draws with Safari 16.0's regular expressions, ${engine}`, async () => {
       const opened = await open(engine, "/connections");
       try {
-        await drawn(opened, "Apps", "connections", engine);
+        await drawn(opened, "Connectors", "connections", engine);
       } finally {
         await opened.page.context().close();
       }
@@ -610,7 +601,9 @@ describe.concurrent.skipIf(!asked)("the built app in Safari 16.0", () => {
       try {
         await page.getByLabel("Name").fill("Figma");
         await page.getByLabel("Server address").fill("mcp.figma.com/mcp");
-        await page.getByRole("button", { name: "Add custom MCP" }).click();
+        await page
+          .getByRole("button", { name: "Add custom MCP connector" })
+          .click();
         await drawn(
           opened,
           "Enter the full address, starting with https://.",
@@ -618,7 +611,9 @@ describe.concurrent.skipIf(!asked)("the built app in Safari 16.0", () => {
           engine,
         );
         await page.getByLabel("Server address").fill("ftp://mcp.figma.com/mcp");
-        await page.getByRole("button", { name: "Add custom MCP" }).click();
+        await page
+          .getByRole("button", { name: "Add custom MCP connector" })
+          .click();
         await page
           .getByText("Enter a web address that starts with https://.")
           .waitFor({ timeout: 30_000 });

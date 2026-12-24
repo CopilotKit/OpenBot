@@ -18,6 +18,7 @@ import {
 } from "@/components/channels/transcript-messages";
 import { newConversationBot } from "@/lib/agents/default-agent";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { setConversationSkip } from "@/lib/approvals";
 import { factsFor } from "@/lib/copilot/bot-offer";
 import { buildFirstRun, holdFirstRunAnswer } from "@/lib/copilot/first-run";
 import {
@@ -38,10 +39,13 @@ import {
 import { saveConversationModel } from "@/lib/models/mutations";
 import type { ConversationModelInput } from "@/lib/models/queries";
 import { newId } from "@/lib/new-id";
+import type { FirstTaskRun } from "@/lib/onboarding/first-task";
+import { sharesOnboardingData } from "@/lib/onboarding/telemetry";
 import {
   createChannelMutationOptions,
   deleteChannelMutationOptions,
 } from "./mutations";
+import { addressedByName, severalNamedSaid } from "./addressed-by-name";
 import {
   pendingStartPath,
   settlePendingStart,
@@ -103,11 +107,19 @@ export const NO_BOT_HAS_THE_SKILLS =
  * recipient: ChatGPT, Teams and Slack take an explicit `@`, and a plain message goes to the default.
  * So an untagged message goes to the default Bot, and `@` chooses another.
  *
+ * A message that speaks to a Bot by its name ("Chief of Staff, plan my week", "ask Writer to …")
+ * goes to that Bot (`addressedByName`): the names as written, matched here, still with no request
+ * and no model. The server's route matched names this way before it asked its model, and taking the
+ * call away took the name match with it (Onboarding Email 1, 18 Dec 2026). Two Bots named refuses,
+ * so the person picks one with `@`.
+ *
  * One rule stays: a message that runs `/` skills goes only to a Bot whose runs have them. The
  * default Bot when it does, else the first Bot that does in the same order (`botsFor` is what the
  * `/` menu itself was built from). None at all refuses, and the composer keeps the message.
  */
 export function pickBotFor(input: {
+  /** The message's words, for a Bot it speaks to by name. */
+  text?: string;
   /** The `/` skills the message runs. */
   skills: readonly string[];
   roster: readonly AgentProfile[] | undefined;
@@ -117,10 +129,19 @@ export function pickBotFor(input: {
   const fallback = fallbackBot(input.roster);
   if (!fallback)
     throw new Error("There's no Bot to send this to. Try again in a moment.");
-  if (input.skills.length === 0) return fallback.id;
   const holds = (agentId: string) =>
     input.skills.every((slug) => input.botsFor?.(slug).includes(agentId));
   const roster = input.roster ?? [];
+  if (input.text) {
+    // Only a Bot that can take the message's skills can be the one it names, as the server had it.
+    const named = addressedByName(
+      input.text,
+      input.skills.length ? roster.filter((agent) => holds(agent.id)) : roster,
+    );
+    if (named.kind === "one") return named.bot.id;
+    if (named.kind === "several") throw new Error(severalNamedSaid(named));
+  }
+  if (input.skills.length === 0) return fallback.id;
   const holder = [
     fallback,
     ...roster.filter((agent) => agent.id !== fallback.id),
@@ -143,12 +164,15 @@ export async function startGroupWith(input: {
   agentIds: string[];
   text: string;
   create: (agentIds: string[]) => Promise<{ id: string }>;
+  /** Saves what was picked for the conversation before its first message, when something was. */
+  prepare?: (() => Promise<unknown>) | undefined;
   send: (channelId: string, text: string) => Promise<void>;
   discard: (channelId: string) => Promise<void>;
   open: (channelId: string) => Promise<void>;
 }): Promise<void> {
   const group = await input.create(input.agentIds);
   try {
+    await input.prepare?.();
     await input.send(group.id, input.text);
   } catch (error) {
     await input.discard(group.id).catch(() => undefined);
@@ -210,6 +234,11 @@ export async function startWithModel(input: {
   pick: ConversationModelInput | null;
   create: () => Promise<{ id: string }>;
   save: (channelId: string, pick: ConversationModelInput) => Promise<unknown>;
+  /**
+   * Saves how the conversation asks, when the person picked that before it existed. First, and before
+   * it opens: its first message must not run asking less, or more, than they chose.
+   */
+  prepare?: (() => Promise<unknown>) | undefined;
   /** Sends the files held for the first message to the new channel. Absent when there are none. */
   upload?: (channelId: string) => Promise<void>;
   discard: (channelId: string) => Promise<void>;
@@ -218,6 +247,7 @@ export async function startWithModel(input: {
   const channel = await input.create();
   const { pick } = input;
   try {
+    await input.prepare?.();
     if (pick && (pick.model !== null || pick.effort !== null)) {
       await input.save(channel.id, pick);
     }
@@ -263,6 +293,11 @@ export function useStartChannel(
    * the message while the conversation is being made, and lets it go once the conversation has it.
    */
   sentFrom?: string,
+  /**
+   * Skip approvals as picked in that box: true or false for this conversation, null or nothing to
+   * follow the Bot's own setting.
+   */
+  skipApprovals: boolean | null = null,
 ) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -280,13 +315,33 @@ export function useStartChannel(
     from: () => FirstRunSource,
     botId: string,
     message: Message,
+    firstTaskRun?: FirstTaskRun,
   ) => {
-    const run = await buildFirstRun({
+    const built = await buildFirstRun({
       ...from(),
       queries: queryClient,
       botId,
       message,
     });
+    /*
+     * Onboarding's first task goes as the screen's own run marks it (`deliver`): its id, and, where
+     * the person shares onboarding data, the marker the server joins the run to the onboarding
+     * attempt by. Without them the run the server starts here is never joined.
+     */
+    const run = firstTaskRun
+      ? {
+          ...built,
+          runId: firstTaskRun.runId,
+          ...((await sharesOnboardingData())
+            ? {
+                forwardedProps: {
+                  ...built.forwardedProps,
+                  openbotOnboarding: firstTaskRun,
+                },
+              }
+            : {}),
+        }
+      : built;
     const { body, carried } = await firstRunBody(run, queryClient);
     // The server sets the thread: the conversation's, made in the same request.
     const { threadId: _setByTheServer, ...sendable } = body;
@@ -302,13 +357,15 @@ export function useStartChannel(
     pendingId?: string,
     /** Files a held composer kept for the first message (`holdsFilesUntilSent`), not yet uploaded. */
     files: readonly Attachment[] = [],
+    firstTaskRun?: FirstTaskRun,
   ) => {
     let attachments: readonly Attachment[] = [];
     /*
      * THE FIRST RUN GOES WITH THE REQUEST THAT MAKES THE CONVERSATION, where the server takes it
      * (`lib/copilot/first-run.ts`): built here, started by the server as it makes the conversation,
-     * and answered to the screen's own first run. Not with a model pick to save or files to upload
-     * first, which the run must not leave without: those start as before.
+     * and answered to the screen's own first run. Not with a model pick or a choice about
+     * approvals to save, or files to upload, first, which the run must not leave without: those start
+     * as before.
      */
     const withRun =
       source !== null &&
@@ -316,9 +373,11 @@ export function useStartChannel(
         deploymentKeys.capabilities(),
       )?.firstRunInCreate === true &&
       files.length === 0 &&
+      skipApprovals === null &&
       !(pick && (pick.model !== null || pick.effort !== null));
     /** The first message's id, once its run started with the conversation. */
     let firstId: string | undefined;
+    let threadId = "";
     /*
      * What the first run is offered is read about its Bot while the conversation is made, not after:
      * the run waits for whatever of it was never read, and on a new conversation that was a round trip
@@ -332,9 +391,12 @@ export function useStartChannel(
         // A run that can't be built goes as before: the screen sends its own.
         const first =
           withRun && source
-            ? await firstRunFor(source, agentId, seedMessage(text, id)).catch(
-                () => undefined,
-              )
+            ? await firstRunFor(
+                source,
+                agentId,
+                seedMessage(text, id),
+                firstTaskRun,
+              ).catch(() => undefined)
             : undefined;
         const { firstRun, ...channel } = await createChannel.mutateAsync(
           first ? { agentIds: [agentId], run: first.body } : [agentId],
@@ -348,8 +410,13 @@ export function useStartChannel(
           firstId = id;
         }
         queryClient.setQueryData(channelKeys.detail(channel.id), channel);
+        threadId = channel.threadId;
         return channel;
       },
+      prepare:
+        skipApprovals === null
+          ? undefined
+          : () => setConversationSkip(threadId, skipApprovals),
       save: saveConversationModel,
       ...(files.length > 0
         ? {
@@ -364,7 +431,7 @@ export function useStartChannel(
       open: async (channelId) => {
         // Kept with its conversation from here until the server has it (`kept-first-message.ts`),
         // so the box it was typed in lets it go.
-        stashFirstMessage(channelId, text, attachments, firstId);
+        stashFirstMessage(channelId, text, attachments, firstId, firstTaskRun);
         // Its row in the lists says these words until the server's own line for it arrives.
         noteStartedOpening(channelId, text);
         if (sentFrom) forgetSavedDraft(sentFrom);
@@ -389,15 +456,21 @@ export function useStartChannel(
     text: string,
     /** The one Bot the first message is addressed to with `@`, or null for every Bot in turn. */
     agentId: string | null = null,
-  ) =>
-    startGroupWith({
+  ) => {
+    let threadId = "";
+    return startGroupWith({
       agentIds,
       text,
       create: async (ids) => {
         const channel = await createGroup.mutateAsync(ids);
         queryClient.setQueryData(channelKeys.detail(channel.id), channel);
+        threadId = channel.threadId;
         return channel;
       },
+      prepare:
+        skipApprovals === null
+          ? undefined
+          : () => setConversationSkip(threadId, skipApprovals),
       // The group's id only exists once it is made, so the send's factory is bound here, per
       // group, and run through an observer rather than a hook created ahead of time.
       send: (channelId, message) =>
@@ -425,6 +498,7 @@ export function useStartChannel(
         });
       },
     });
+  };
 
   /** Bots and people: a shared conversation, whose first message names the Bots named in it. */
   const startShared = (
@@ -485,12 +559,14 @@ export function useStartChannel(
       pick?: ConversationModelInput | null,
       pendingId?: string,
       files?: readonly Attachment[],
+      firstTaskRun?: FirstTaskRun,
     ) =>
       startWithChosen({
         agentId,
         text,
         record: routeMessage,
-        start: (id, message) => start(id, message, pick, pendingId, files),
+        start: (id, message) =>
+          start(id, message, pick, pendingId, files, firstTaskRun),
       }),
     /**
      * The Bot a message nobody was named for goes to, as `startPicked` picks it (the default Bot, no
@@ -498,6 +574,8 @@ export function useStartChannel(
      * chosen.
      */
     pickBot: (input: {
+      /** The message's words, for a Bot it speaks to by name. */
+      text?: string;
       skills: readonly string[];
       roster: readonly AgentProfile[] | undefined;
       /** The ids of the Bots whose runs have a skill, for a message that runs `/` skills. */
@@ -525,6 +603,7 @@ export function useStartChannel(
       onPicked?: (agentId: string) => void;
     }) => {
       const agentId = pickBotFor({
+        text: input.text,
         skills: input.skills,
         roster: input.roster,
         ...(input.botsFor ? { botsFor: input.botsFor } : {}),

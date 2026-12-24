@@ -17,6 +17,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { BROWSER_TEST_TIMEOUT_MS } from "./browser-test-timeout";
 import { isBunTest, unusualPath } from "./ci-changes";
+import { fetchRefs, gitIn } from "./git-file";
 import {
   judge,
   parseBunOutput,
@@ -200,21 +201,13 @@ async function runChanged(
 ): Promise<{ ran: Set<string>; passed: boolean }> {
   if (!/^[0-9a-f]{40}$/.test(base))
     throw new Error(`CHANGED_BASE ${base} is not a commit`);
-  const present = Bun.spawnSync(["git", "cat-file", "-e", `${base}^{commit}`]);
-  if (present.exitCode !== 0) {
-    const fetched = Bun.spawnSync([
-      "git",
-      "fetch",
-      "--no-tags",
-      "--depth=1",
-      "origin",
-      base,
-    ]);
-    if (fetched.exitCode !== 0) {
-      throw new Error(
-        `Could not fetch ${base} for bun test --changed: ${fetched.stderr.toString().trim()}`,
-      );
-    }
+  // A base the checkout lacks comes in one retried fetch (scripts/git-file.ts), not one try.
+  try {
+    fetchRefs([base], gitIn(process.cwd()));
+  } catch (error) {
+    throw new Error(
+      `Could not fetch ${base} for bun test --changed: ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
   const report = join(
     mkdtempSync(join(tmpdir(), "openbot-changed-")),

@@ -146,7 +146,7 @@ export const Channel = memo(function Channel({
             type="button"
             className={cn(
               // `group/row`: with a mouse, the row's age shows while the pointer or the keyboard is on it.
-              "group/row flex flex-row px-2.5 gap-2 items-center w-full hover:bg-sidebar-accent hover:text-sidebar-accent-foreground rounded-lg [content-visibility:auto]",
+              "group/row flex flex-row px-2.5 gap-2 items-center w-full rounded-lg transition-colors not-data-[status=active]:hover:bg-foreground/5 [content-visibility:auto]",
               view === "compact"
                 ? detail || waiting
                   ? "py-1.5 [contain-intrinsic-size:auto_3.75rem]"

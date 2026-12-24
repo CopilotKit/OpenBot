@@ -204,7 +204,7 @@ describe("Disconnect on the page of an app OpenBot signs you in to", () => {
     const { view, user } = draw();
     await pressDisconnect(view, user);
     await waitFor(() => expect(writes).toEqual(["disconnect stream"]));
-    await view.findByRole("button", { name: /^Connect/ });
+    await view.findByRole("button", { name: /^Connect(?: |$)/ });
     expect(view.queryByRole("button", { name: /Connected/ })).toBeNull();
     expect(
       view.getByText(
@@ -221,7 +221,7 @@ describe("Disconnect on the page of an app OpenBot signs you in to", () => {
     const { view, user } = draw();
     await pressDisconnect(view, user);
     await view.findByText(disconnectedHere("Stream", "api.sandbar.com"));
-    expect(view.getByRole("button", { name: /^Connect/ })).toBeTruthy();
+    expect(view.getByRole("button", { name: /^Connect(?: |$)/ })).toBeTruthy();
   });
 
   test("a disconnect the server refused says so, and the app stays connected", async () => {

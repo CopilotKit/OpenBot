@@ -5,6 +5,8 @@
 
 import { SHOW_APP_ACCESS_TOOL } from "../connect-prompt";
 import { asParagraphs } from "./format";
+import { DEFAULT_PROMPT_FORM } from "./forms/default";
+import type { PromptForm } from "./prompt-form";
 
 /**
  * Look at what is there before changing it.
@@ -28,15 +30,10 @@ const LOOK_BEFORE_ACTING_LINES = [
   "it.",
 ];
 
-/**
- * Anthropic's sentence, for Claude only: GPT gathers broadly unprompted, and a push to explore makes
- * it overuse tools (OpenAI's GPT-5 prompting guide; see `gathersOnce`, context-gathering.ts).
+/*
+ * Then, in the default form, Anthropic's sentence to explore broadly before acting; GPT is told none
+ * (`PromptForm.exploreBroadly`, forms/default.ts and forms/gpt.ts).
  */
-const EXPLORE_BROADLY_LINES = [
-  "On a job that spans several apps, explore broadly with tool calls before taking any action:",
-  "list and open the emails, documents, spreadsheet tabs and records across your apps that could be",
-  "relevant, including ones the request does not mention, and use what you find.",
-];
 
 /**
  * Finish with the routes the Bot has before handing anything back.
@@ -228,7 +225,7 @@ const READ_IT_ALL_LINES = [
   "gathered, say in a few words what it covers, such as 'all 32 recordings from Nov 27 to Dec 4'.",
 ];
 
-function howToWorkLines(gpt: boolean): string[] {
+function howToWorkLines(form: PromptForm): string[] {
   return [
     "Use what you already have first: this conversation and earlier results in this run, then your",
     "apps, then the web, and the person last. Before calling tools, note what you need and what you",
@@ -245,7 +242,7 @@ function howToWorkLines(gpt: boolean): string[] {
     "words, before you say something does not exist.",
     "",
     ...LOOK_BEFORE_ACTING_LINES,
-    ...(gpt ? [] : EXPLORE_BROADLY_LINES),
+    ...form.exploreBroadly,
     "",
     ...READ_IT_ALL_LINES,
     "",
@@ -340,26 +337,12 @@ function howToWorkLines(gpt: boolean): string[] {
  * adds no step: it says which claims need which check, and leaving the claim out, or calling it
  * unconfirmed, is always the other way to keep it, on every model and every Bot.
  */
-function claimsLines(gpt: boolean): string[] {
+function claimsLines(form: PromptForm): string[] {
   return [
     "Say something is done, sent, saved or correct only when a tool result in this conversation",
     "showed it. A claim about how your work behaves ('it never errors', 'every link works') needs a try of that",
-    ...(gpt
-      ? /*
-         * GPT: the claim still needs a check that could have shown it false, said as that, not as
-         * a read of every place (`gathersOnce`, context-gathering.ts).
-         */
-        [
-          "case in this run. A claim that nothing else is there needs a search or read that could have",
-          "found it, such as the later messages after a question, not just its thread: a search you",
-          "narrowed shows only what you narrowed it to. Report what you did, scoped to what you checked,",
-          "and call anything you could not check",
-        ]
-      : [
-          "case in this run. A claim that nothing else is there needs a read of every place that could hold",
-          "it, such as the later messages after a question, not just its thread, and never only a search you",
-          "narrowed. Report what you did, scoped to what you checked, and call anything you could not check",
-        ]),
+    // What a claim that nothing else is there needs, in the form's words (`PromptForm`).
+    ...form.nothingElseClaim,
     "unconfirmed; an inference, however likely, is still unconfirmed. Deliver what was asked even when",
     "part of it is missing, and end with what you could not confirm, if anything.",
   ];
@@ -389,10 +372,10 @@ function claimsLines(gpt: boolean): string[] {
  * the change is not read again. The claims rule (round 3, R12) still says which claims need which
  * try; the half-filled row moved here, where it is a check of every sheet rather than of one claim.
  */
-export function howToWorkGuidance(options: { gpt?: boolean } = {}): string {
-  const gpt = options.gpt === true;
-  return asParagraphs([...howToWorkLines(gpt), "", ...claimsLines(gpt)]);
+export function howToWorkGuidance(options: { form?: PromptForm } = {}): string {
+  const form = options.form ?? DEFAULT_PROMPT_FORM;
+  return asParagraphs([...howToWorkLines(form), "", ...claimsLines(form)]);
 }
 
-/** The rules as every model but GPT is told them (`howToWorkGuidance`). */
+/** The rules in the default form (`howToWorkGuidance`). */
 export const HOW_TO_WORK_GUIDANCE = howToWorkGuidance();

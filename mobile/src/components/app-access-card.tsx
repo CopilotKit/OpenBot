@@ -684,7 +684,9 @@ function AddAndConnect({
               entry.title.toLocaleLowerCase() === name.toLocaleLowerCase(),
           )?.id;
     if (!entryId)
-      throw new Error(`Couldn't find ${name} to add. Find it in Apps.`);
+      throw new Error(
+        `Couldn't find ${name} to add. Find it under Connectors in Account.`,
+      );
     await createApp(ORGANIZATION_ID, {
       from: "directory",
       directoryEntryId: entryId,

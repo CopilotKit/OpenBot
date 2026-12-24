@@ -464,7 +464,7 @@ export function settingsAsk(
           : undefined;
       const app = typeof key === "string" && key.trim() ? appName(key) : "";
       if (tool === "add_bot_connector")
-        return `add ${app || "an app"} to ${bot || "a Bot"}`;
+        return `add ${app || "a connector"} to ${bot || "a Bot"}`;
       const what = `change what ${bot || "a Bot"} can do`;
       return app ? `${what} in ${app}` : what;
     }
@@ -484,7 +484,7 @@ export function settingsAsk(
           : undefined;
       const app = typeof key === "string" && key.trim() ? appName(key) : "";
       const verb = tool === "approve_bot_app_request" ? "approve" : "decline";
-      return `${verb} the request for ${app || "an app"} on ${bot || "a Bot"}`;
+      return `${verb} the request for ${app || "a connector"} on ${bot || "a Bot"}`;
     }
     case "add_custom_mcp": {
       // The app by the name its preview gives (`change.app`): "add Sandbar as an app".
@@ -494,7 +494,9 @@ export function settingsAsk(
           : undefined;
       const app =
         typeof change?.app?.name === "string" ? change.app.name.trim() : "";
-      return app ? `add ${app} as an app` : "add an MCP server as an app";
+      return app
+        ? `add ${app} as a connector`
+        : "add an MCP server as a connector";
     }
     case "create_bot":
       return createBotAsk(args, target);
@@ -510,6 +512,8 @@ export function settingsAsk(
       return manageAgentsAsk(asked, args, target);
     case "report_a_bug":
       return "send a bug report to OpenBot by CopilotKit";
+    case "ask_for_more_time":
+      return "ask OpenBot by CopilotKit for more time on your license";
     case "edit_bot_determined_file":
       return determinedFileAsk(asked, args, target);
     case "set_bot_models":
@@ -630,7 +634,7 @@ export function settingsAsk(
           update: "change a memory",
           turn_off: "turn off a memory",
           turn_on: "turn on a memory",
-          add_source: `let ${bot || "a Bot"} learn from an app`,
+          add_source: `let ${bot || "a Bot"} learn from a connector`,
           sync_source: "read a memory source now",
           remove_source: "remove a memory source",
           bring_over: "bring your memory over from another assistant",
@@ -642,8 +646,18 @@ export function settingsAsk(
         args && typeof args === "object"
           ? (args as { scope?: unknown }).scope === "organization"
           : false;
+      const skip =
+        args && typeof args === "object"
+          ? (args as { skip?: { on?: unknown } | null }).skip
+          : undefined;
       return (
         {
+          skip_approvals:
+            skip?.on === true
+              ? "turn on Skip approvals"
+              : skip?.on === false
+                ? "turn off Skip approvals"
+                : "change Skip approvals",
           add: organization
             ? "add organization approval rules"
             : "add an approval rule",
@@ -692,7 +706,7 @@ export function settingsAsk(
       }
       return (
         {
-          disconnect_app: "disconnect one of your apps",
+          disconnect_app: "disconnect one of your connectors",
           disconnect_account: "disconnect one of your accounts",
           default_account: "change which account your Bots use",
           remove_ai: "remove your own AI",
@@ -704,7 +718,7 @@ export function settingsAsk(
           revoke_folder: "take a folder back from a Bot",
           stop_folders: "stop every Bot reading your folders",
           clear_my_browser: "clear your OpenBot browser",
-          check_key: "check that an app's key still works",
+          check_key: "check that a connector's key still works",
         }[String(asked)] ?? "change what you've connected"
       );
     }
@@ -782,7 +796,7 @@ export function settingsAsk(
       return (
         {
           draft: `draft a routine for ${bot}`,
-          from_event: `draft a trigger for ${bot} from an app event`,
+          from_event: `draft a trigger for ${bot} from a connector event`,
           change: `change a routine on ${bot}`,
           test: `test a routine on ${bot}`,
         }[String(asked)] ?? `change ${bot}'s routines`
@@ -827,18 +841,18 @@ export function settingsAsk(
     case "manage_app_for_org":
       return (
         {
-          approve_request: "approve a request for an app",
-          dismiss_request: "dismiss a request for an app",
-          withdraw_request: "withdraw your request for an app",
-          owner_grants: "change who can give an app to a Bot",
-          every_bot: "change whether every Bot gets an app",
-          account_mode: "change whose account an app uses",
-          turn_off: "turn an app off for everyone",
+          approve_request: "approve a request for a connector",
+          dismiss_request: "dismiss a request for a connector",
+          withdraw_request: "withdraw your request for a connector",
+          owner_grants: "change who can give a connector to a Bot",
+          every_bot: "change whether every Bot gets a connector",
+          account_mode: "change whose account a connector uses",
+          turn_off: "turn a connector off for everyone",
           component_bots: "change which Bots can display a component",
           save_component: "save a draft of a component",
           publish_component: "publish or unpublish a component",
-          team_grants: "change which teams get an app",
-        }[String(asked)] ?? "change your organization's apps"
+          team_grants: "change which teams get a connector",
+        }[String(asked)] ?? "change your organization's connectors"
       );
     case "manage_organization":
       return (
@@ -1244,12 +1258,20 @@ function approvalParts(
     // One card for a hand-off that also shares: "hand this to Pipeline Bot".
     if (typeof handOff === "string" && handOff.trim())
       return { action: "hand this to", place: handOff.trim(), joiner: "" };
+    const label = typeof audience === "string" ? audience.trim() : "";
+    // Work given to another person's Bot, by whose Bot it is (`anotherPersonsBot`).
+    const bot = anotherPersonsBot(action.scope, label);
+    if (bot)
+      return {
+        action: "share your private information with",
+        place: bot.said,
+        joiner: "",
+      };
     /*
      * An app's send names its app and where it goes: "composio-slack: C0CPQKJ2HTN". It read "other
      * people", so the card hid where the text was going (PX-36 in the parity runs). Now it is the
      * place, on the app: "share private information with C0CPQKJ2HTN on Slack".
      */
-    const label = typeof audience === "string" ? audience.trim() : "";
     const sent = /^([^\s:]+):\s+(.+)$/.exec(label);
     if (sent?.[1] && sent[2])
       return {
@@ -1426,6 +1448,76 @@ const MESSAGE_TIME: Intl.DateTimeFormatOptions = {
 export const PRIVATE_SHARE_TOOL_REF = "openbot/share_private_information";
 /** How OpenBot asks before a Bot hands work to another Bot. */
 const HANDOFF_TOOL_REF = "bot/message_bot";
+
+/**
+ * Another person's Bot that a share gives work to (`handoff:<its owner>`), by whose Bot it is:
+ * "Sam Rivera's Bot “Pipeline”", as the server names it, with Sam Rivera as who reads it. A request
+ * from a server that named only the Bot ("LangGraph (TypeScript)", a colleague's Bot named after the
+ * framework it ran on) reads "someone else's Bot “LangGraph (TypeScript)”", never as if the name were
+ * an engine of OpenBot's. Undefined for any other audience.
+ */
+function anotherPersonsBot(
+  scope: string,
+  label: string,
+): { said: string; owner: string | undefined } | undefined {
+  if (!scope.startsWith("handoff:") || !label) return undefined;
+  const named = /^(.+)'s Bot “.+”$/.exec(label);
+  if (named?.[1]) return { said: label, owner: named[1] };
+  return { said: `someone else's Bot “${label}”`, owner: undefined };
+}
+
+/**
+ * What a request to share something private says under its title, on every card that shows one (the
+ * web app's conversation card, Needs you and the Bot's page, OpenBot Mobile's Notifications, chat and
+ * shared-conversation cards): what is shared, who reads it and why, in a sentence or two, and the text
+ * itself. Undefined for any other request.
+ *
+ * Work given to another person's Bot is instructions written for that Bot, so it is `forBot`: the
+ * card says in words what it is, and shows the instructions only when asked. A post to a channel or a
+ * group is what those people will read, so it is shown as it is.
+ *
+ * Its own fields (`audience`, `recipients`, `contentDigest`, `preview`) are the server's. FOUND IN
+ * DOGFOODING (18 Dec 2026): OpenBot Mobile listed them as they came, "Audience: LangGraph
+ * (TypeScript)", "Recipients: 1" and "Preview:" over a Chief of Staff's whole instructions to a
+ * colleague's Bot (times in Unix seconds, "Already known and not to repeat: …"), under a title that
+ * named the audience by its key, "share private information on handoff:1Mt7…". The person couldn't
+ * tell what was shared, with whom, or why. One rule for every card, so no surface reads them out again.
+ */
+export function shareWords(action: {
+  toolRef: string;
+  scope?: string;
+  target?: unknown;
+  args?: unknown;
+}):
+  | { caption: string | undefined; text: string | undefined; forBot: boolean }
+  | undefined {
+  if (action.toolRef !== PRIVATE_SHARE_TOOL_REF) return undefined;
+  const share = (action.args ?? {}) as {
+    preview?: unknown;
+    audience?: unknown;
+    handOff?: unknown;
+  };
+  const text =
+    typeof share.preview === "string" && share.preview.trim()
+      ? share.preview
+      : undefined;
+  const kind = (action.target as { kind?: unknown } | undefined)?.kind;
+  const scope =
+    action.scope ??
+    (kind === "handoff"
+      ? `handoff:${String((action.target as { id?: unknown }).id ?? "")}`
+      : "");
+  const label = typeof share.audience === "string" ? share.audience.trim() : "";
+  const bot = anotherPersonsBot(scope, label);
+  if (!bot) return { caption: undefined, text, forBot: false };
+  const reader = bot.owner ?? "That Bot's owner";
+  const read = `${reader} can read the instructions it gets, which may include things from your private conversations.`;
+  const caption =
+    typeof share.handOff === "string" && share.handOff.trim()
+      ? `This hands the work to ${bot.said}. ${read}`
+      : `This asks that Bot to do part of the work for you. ${read}`;
+  return { caption, text, forBot: true };
+}
 
 /**
  * What an approval would send, as labelled lines for its card: "Text: hello", "To: sam@example.test".
@@ -2159,8 +2251,8 @@ function goalTools(names: {
  */
 const OWN_TOOLS: Record<string, OwnTool> = {
   [SHOW_APP_ACCESS_TOOL]: {
-    running: "Checking app access",
-    done: "Checked app access",
+    running: "Checking connector access",
+    done: "Checked connector access",
     answersTheModel: true,
   },
   // The time now, which a Bot reads before judging what is due or new on a long run.
@@ -2198,8 +2290,8 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   },
   // OpenBot's search where the provider's own finds the tools a Bot holds: it finds what could be added.
   openbot_find_tools_to_add: {
-    running: "Looking for an app to add",
-    done: "Looked for an app to add",
+    running: "Looking for a connector to add",
+    done: "Looked for a connector to add",
     answersTheModel: true,
   },
   /*

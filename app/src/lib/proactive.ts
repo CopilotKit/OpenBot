@@ -266,8 +266,9 @@ export const removeProactiveSetting = (id: string) =>
  * Where Work on it took an item: the API's `CheckInItemWork`. The server decides by whether it runs
  * task threads. With them on, the item became a task in a conversation of its own (`task`), which
  * arrives on the lists through the tasks query. With them off, no task was made: `conversation` is
- * the person's own conversation with the item's Bot and the message to send there, so the Bot works
- * on it in that conversation like any other request.
+ * a conversation of the person's own with the item's Bot, made for this item alone, and the message
+ * to send there, so the Bot works on it there like any other request. A server from before answered
+ * the person's one conversation with the Bot, shared by every item.
  */
 export type ItemWork = CheckInItemWork;
 
@@ -296,6 +297,45 @@ export const resolveSuggestion = async (
   });
   return null;
 };
+
+/**
+ * The person's first reply on an item's own page (docs/proactivity.md, "Your Tasks list"): the
+ * server starts the Bot on it in the item's own conversation, the reply on the turn's origin line,
+ * and the item leaves Needs you. Sent only where the server offers it (`useItemConversations`).
+ */
+export const replyToItem = (id: string, reply: string): Promise<ItemWork> =>
+  workOnCheckInItem(
+    organizationId(),
+    id,
+    once(),
+    { startInConversation: true, reply },
+    { fallback: "Couldn't start the conversation. Try again." },
+  );
+
+/**
+ * Reply on an item's page. Once the server has answered, every list that holds the item reads again:
+ * it has left Needs you for its conversation.
+ */
+export const replyToItemMutationOptions = (queryClient: QueryClient) =>
+  mutationOptions({
+    mutationFn: ({ id, reply }: { id: string; reply: string }) =>
+      replyToItem(id, reply),
+    onSuccess: (_work, { id }) => {
+      queryClient.setQueryData<ProactiveSuggestion[]>(
+        proactiveKeys.suggestions,
+        (items) => items?.filter((item) => item.id !== id),
+      );
+      inBackground(
+        settleProactive(queryClient)(),
+        queryClient.invalidateQueries({ queryKey: checkInItemKeys.all }),
+        queryClient.invalidateQueries({ queryKey: taskKeys.all }),
+        queryClient.invalidateQueries({ queryKey: tasksListKeys.all }),
+        queryClient.invalidateQueries({
+          queryKey: botLifecycleKeys.attention,
+        }),
+      );
+    },
+  });
 
 /** A setting's check-ins produce items, so a change to either refreshes both. */
 const settleProactive = (queryClient: QueryClient) => () =>
@@ -368,6 +408,8 @@ export const feedbackMutationOptions = (queryClient: QueryClient) =>
         fallback: "Couldn't send that. Try again.",
       }),
     onSuccess: ({ checkInItem }, { id, botId }) => {
+      // The item as the server now has it: its own page reads it, and Not useful hid it.
+      queryClient.setQueryData(checkInItemKeys.detail(id), checkInItem);
       queryClient.setQueryData<ProactiveSuggestion[]>(
         proactiveKeys.suggestions,
         (items) =>

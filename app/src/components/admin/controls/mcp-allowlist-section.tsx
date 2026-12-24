@@ -63,7 +63,7 @@ export function McpAllowlistSection() {
   return (
     <ControlsSection
       description="While this is on, Bots can only use the connectors approved here, and a connector can only be added by its address once it's approved. Turning it on approves every connector already added, and each one an admin adds after that."
-      title="Connectors"
+      title="Approved connectors"
     >
       {({ data, setSetting, savingSetting }) => {
         const { mcpAllowlist } = data.settings;
@@ -261,7 +261,7 @@ export function McpAllowlistSection() {
                 <ItemContent>
                   <ItemTitle>Approve a connector by its address</ItemTitle>
                   <ItemDescription>
-                    So people can add it from Apps.
+                    People can then add it from Connectors in the sidebar.
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>

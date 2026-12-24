@@ -74,7 +74,7 @@ export type SourceChoice = MemorySourceTool & { app: string; label: string };
 export type SourceGroup = { value: string; items: SourceChoice[] };
 
 /** The heading for sources whose app can't be told from what the server sent. */
-export const OTHER_APPS = "Other apps";
+export const OTHER_APPS = "Other connectors";
 
 /**
  * A source's app and its own name. A server from before `app` and `label` sends only `title`,
@@ -230,7 +230,7 @@ export const availableMemorySourcesQueryOptions = (botId: string) =>
           organizationId(),
           botId,
           params,
-          { signal, fallback: "Could not load connected app actions" },
+          { signal, fallback: "Could not load connector actions" },
         );
         return { items: page.tools, nextCursor: page.nextCursor };
       }),
@@ -255,7 +255,7 @@ export const updateMemory = (id: string, input: MemoryChange) =>
     organizationId(),
     ME,
     id,
-    input,
+    input as UpdateMemoryRequest,
     { "Idempotency-Key": idempotencyKey() },
     { fallback: "Could not update memory" },
   );

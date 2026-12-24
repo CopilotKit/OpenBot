@@ -51,6 +51,32 @@ const FONT_HOSTS = [...PAGE_FONT_STYLESHEETS, ...PAGE_FONT_FILES]
  * WHY IN SHARED. The browser hands it to the SDK as the design skill, and a run that is also offered
  * the native catalog reads it on request instead, as `read_guide('html')` (`bot-guides.ts`).
  */
+
+/**
+ * The one thing a Bot's page can't show however it is written: a picture, video or recording from
+ * another website. The frame's policy refuses it (`img-src` and `media-src` are this OpenBot,
+ * `data:` and `blob:`; `app/src/lib/copilot/sandboxed-frame.tsx`), so what the Bot meant as a photo
+ * draws as an empty box with its description in a corner.
+ *
+ * WHY IT IS ITS OWN LINE (20 Dec 2026). A run offered the native catalog is not sent this guide, only
+ * a line that says to read it (`HTML_GUIDE_POINTER`). A Bot that drew a page without reading it never
+ * learned the frame refuses photos from the web, and drew a card of places whose every picture was an
+ * empty grey box (OpenBot Cloud, 20 Dec, Claude Opus 5.5). Claude's artifacts run under the same
+ * policy, and Claude is the one that knows it: it "embeds images as data URIs" because an image from
+ * another server fails (code.claude.com/docs/en/artifacts, "Page constraints", read 20 Dec 2026).
+ * So the limit travels in the pointer too, word for word, and both read it from here.
+ *
+ * THE LIMIT ALONE (20 Dec 2026). The pointer goes on every run, inside the prefix budget, so it
+ * carries the one sentence a Bot can't draw around; how to draw around it (SVG, CSS, a data: URI)
+ * stays in the guide, read when the Bot draws (`HTML_PICTURES_INSTEAD`).
+ */
+export const HTML_PICTURES_RULE =
+  "Pictures, video and audio from other websites don't load.";
+
+/** What a page does instead, said in the guide only, after the rule. */
+const HTML_PICTURES_INSTEAD =
+  "Draw with SVG or CSS, or embed a picture as a data: URI.";
+
 export const HTML_DESIGN_GUIDE = `You are generating a self-contained interface that renders inside a sandboxed iframe in OpenBot's chat transcript. It must look like it belongs to OpenBot, not like a widget from somewhere else.
 
 PALETTE. OpenBot is neutral by design. Use greys for structure and reserve colour for meaning.
@@ -74,7 +100,7 @@ HONESTY ABOUT DATA. You have no access to this deployment's data. Every number y
 MECHANICS.
 - Keep it self-contained: inline the CSS and the JS. <script> and <link rel="stylesheet"> tags load only from these CDNs: ${LIBRARY_HOSTS}. Chart.js, D3 and similar are available from them when a chart genuinely needs one; prefer plain SVG or CSS for anything simple. Fonts load from Google Fonts (${FONT_HOSTS}). Anything from another host is refused.
 - No network calls. fetch, XMLHttpRequest, WebSocket, EventSource and sendBeacon fail for every address, this deployment included, so put the data in the page.
-- Pictures, video and audio from other websites don't load. Draw with SVG or CSS, or embed a picture as a data: URI.
+- ${HTML_PICTURES_RULE} ${HTML_PICTURES_INSTEAD}
 - Guard every read of browser storage in try/catch. It throws outright in some contexts.
 - Interactive controls need a visible focus ring, real button elements, and hit targets of at least 32px.
 - Prefer one clear interface over a dashboard of panels. A single legible chart beats four cramped ones.`;

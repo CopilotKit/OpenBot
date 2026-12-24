@@ -75,6 +75,9 @@ const POLLS: Record<string, number> = {
   "lib/import-sync/queries.ts": 2,
   "lib/imports/queries.ts": 2,
   "lib/learning/queries.ts": 1,
+  // The license, for an admin where there is one to read: once an hour, as often as the server asks
+  // CopilotKit for a renewed one, so the bar at the top drops the old end while the app stays open.
+  "lib/licence/queries.ts": 1,
   "lib/management/queries.ts": 1,
   // The sign-in's own tab, back from the provider: its connection until it is listed or has failed.
   "lib/plugins/confirm-returned.ts": 1,

@@ -528,7 +528,19 @@ async function main() {
           "user.email",
           "41898282+github-actions[bot]@users.noreply.github.com",
         ]);
-        git(["fetch", "--quiet", "--depth=100", "origin", "main"]);
+        // Through scripts/retry.sh: one stalled connection to github.com must not cost the revert.
+        const fetched = run([
+          "bash",
+          `${import.meta.dir}/retry.sh`,
+          "git",
+          "fetch",
+          "--quiet",
+          "--depth=100",
+          "origin",
+          "main",
+        ]);
+        if (!fetched.ok)
+          throw new Error(`Could not fetch origin/main: ${fetched.out}`);
         git(["checkout", "--quiet", "-B", branch, "origin/main"]);
         git([
           "revert",

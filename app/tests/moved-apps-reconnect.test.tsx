@@ -34,8 +34,11 @@ import {
   GetPreferencesResponse,
   UpdatePreferencesBody,
 } from "@/lib/api/generated/people/people.zod";
+import { expectSettled } from "../../tests/support/settled-read";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { type AppsFixture, answerAppsApi, appBody } from "./apps-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { connectionBody } from "./connections-api";
 import {
@@ -44,11 +47,8 @@ import {
   organizationMember,
 } from "./organizations-api";
 import { still } from "./page-still";
-import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
-import { endWaitsAfterAll } from "../../tests/support/wait-until";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
+import { test } from "./renderer-crash";
 
 /**
  * After a move to OpenBot Cloud, the apps the move listed to connect again (their sign-ins stay on
@@ -1012,16 +1012,16 @@ const row = (page: Page, appId: string) =>
 const path = (page: Page) => new URL(page.url()).pathname;
 
 /** Onboarding's Your AI step, by its heading. */
-const YOUR_AI = "Bring your own AI, we won't restrict your usage.";
+const YOUR_AI = "Choose your AI";
 
 /** Connect your AI with a key, and its button. */
 async function connectAi(page: Page) {
-  const chooser = page.locator("[data-ai-chooser]");
-  await chooser.getByRole("button", { name: /^Anthropic/ }).click();
+  const chooser = page.locator("[data-ai-scope]");
+  await chooser.getByRole("button", { name: "Claude", exact: true }).click();
   await chooser.getByRole("button", { name: "Use an API key" }).click();
   await chooser.getByLabel("Anthropic API key").fill(GOOD_KEY);
   await chooser.getByRole("button", { name: "Connect" }).click();
-  await chooser.getByRole("status").waitFor();
+  await heading(page, "Your AI is connected");
   await page
     .locator('[data-onboarding-step="ai"]')
     .getByRole("button", { name: "Continue" })
@@ -1065,15 +1065,15 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
       try {
         // Home says there is something to do, and leads to the list.
         const bar = page.getByRole("complementary", {
-          name: "Apps to reconnect",
+          name: "Connectors to reconnect",
         });
         await bar.waitFor();
         await expectSettled(() => bar.textContent()).toContain(
-          "2 apps from your move still need reconnecting.",
+          "2 connectors from your move still need reconnecting.",
         );
         await shoot(page, "home-bar", engine, "light", WIDE);
         await bar.getByRole("button", { name: "Reconnect" }).click();
-        await heading(page, "Reconnect your apps");
+        await heading(page, "Connectors to reconnect");
         expect(path(page)).toBe("/reconnect");
         await row(page, "googlecalendar").waitFor();
         await expectSettled(() => row(page, "gmail").textContent()).toContain(
@@ -1097,7 +1097,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         // Behind the step, which hides the page from the accessibility tree while it is up.
         await page
           .getByRole("button", {
-            name: "Your apps to reconnect",
+            name: "Connectors to reconnect",
             includeHidden: true,
           })
           .waitFor();
@@ -1144,7 +1144,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         await page.waitForTimeout(500);
         await expectSettled(() =>
           page
-            .getByRole("complementary", { name: "Apps to reconnect" })
+            .getByRole("complementary", { name: "Connectors to reconnect" })
             .count(),
         ).toBe(0);
         // The list, opened again, shows both connected and the way on.
@@ -1174,7 +1174,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         await heading(page, YOUR_AI);
         expect(new URL(page.url()).searchParams.get("next")).toBe("/reconnect");
         await connectAi(page);
-        await heading(page, "Reconnect your apps");
+        await heading(page, "Connectors to reconnect");
         expect(path(page)).toBe("/reconnect");
 
         await reconnectThrough(page, server, "gmail", "composio-gmail");
@@ -1271,7 +1271,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         const notice = page.locator("[data-moved-apps-notice]");
         await notice.waitFor();
         await expectSettled(() => notice.textContent()).toContain(
-          "2 apps from your move still need reconnecting",
+          "2 connectors from your move still need reconnecting",
         );
         // A sign-in that failed: nothing connected, so the person stays where the failure is said.
         await page.goto(`${ORIGIN}/reconnect/gmail`);
@@ -1331,7 +1331,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         await expectSettled(() =>
           page
             .getByText(
-              "These apps were connected in OpenBot on your computer. Connect each one again here.",
+              "These connectors were connected in OpenBot on your computer. Connect each one again here.",
             )
             .count(),
         ).toBe(1);
@@ -1489,11 +1489,11 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
             .waitFor();
         await page.goto(`${ORIGIN}/`);
         const bar = page.getByRole("complementary", {
-          name: "Apps to reconnect",
+          name: "Connectors to reconnect",
         });
         await bar.waitFor();
         await expectSettled(() => bar.textContent()).toContain(
-          "2 apps from your move still need reconnecting.",
+          "2 connectors from your move still need reconnecting.",
         );
       } finally {
         await page.close();
@@ -1528,7 +1528,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         await page.keyboard.press("Escape");
         await step.waitFor({ state: "detached" });
         await page
-          .getByRole("button", { name: "Your apps to reconnect" })
+          .getByRole("button", { name: "Connectors to reconnect" })
           .click();
         await page.waitForURL(`${ORIGIN}/reconnect`);
         await row(page, "slack")
@@ -1765,7 +1765,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         await row(second, "fireflies")
           .getByRole("button", { name: "Connecting…" })
           .waitFor();
-        await heading(second, "Reconnect your apps");
+        await heading(second, "Connectors to reconnect");
         await row(second, "gmail")
           .getByRole("button", { name: "Reconnect" })
           .waitFor();
@@ -1824,7 +1824,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         await page.waitForTimeout(500);
         await expectSettled(() =>
           page
-            .getByRole("complementary", { name: "Apps to reconnect" })
+            .getByRole("complementary", { name: "Connectors to reconnect" })
             .count(),
         ).toBe(0);
         await expectSettled(() => page.getByRole("alert").count()).toBe(0);
@@ -1859,7 +1859,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         ).toEqual([]);
         await expectSettled(() =>
           page
-            .getByRole("complementary", { name: "Apps to reconnect" })
+            .getByRole("complementary", { name: "Connectors to reconnect" })
             .count(),
         ).toBe(0);
         await expectSettled(() =>
@@ -1888,17 +1888,17 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
       const page = await open("/", server, engine);
       try {
         const bar = page.getByRole("complementary", {
-          name: "Apps to reconnect",
+          name: "Connectors to reconnect",
         });
         await bar.waitFor();
         await expectSettled(() => bar.textContent()).toContain(
-          "3 apps still need reconnecting.",
+          "3 connectors still need reconnecting.",
         );
         await bar.getByRole("button", { name: "Reconnect" }).click();
-        await heading(page, "Reconnect your apps");
+        await heading(page, "Connectors to reconnect");
         await page
           .getByText(
-            "These apps were connected in ChatGPT. Connect each one again here.",
+            "These connectors were connected in ChatGPT. Connect each one again here.",
           )
           .waitFor();
         for (const app of ["composio-gmail", "composio-notion"]) {
@@ -1946,7 +1946,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         const notice = page.locator("[data-moved-apps-notice]");
         await notice.waitFor();
         await expectSettled(() => notice.textContent()).toContain(
-          "2 apps still need reconnecting",
+          "2 connectors still need reconnecting",
         );
         await expectSettled(() => notice.textContent()).toContain(
           "They were connected in ChatGPT.",

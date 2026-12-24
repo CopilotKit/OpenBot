@@ -90,9 +90,26 @@ function sameRun(run: Record<string, unknown>) {
   };
 }
 
+/** The license's cards a run declares (`drawn-cards.ts`): both where OpenBot has its own, else none. */
+function licenceCards(run: Record<string, unknown>) {
+  const { openbotCards } = run.forwardedProps as {
+    openbotCards: { tools: string[] };
+  };
+  return openbotCards.tools.filter((tool) =>
+    ["get_license", "ask_for_more_time"].some((name) => tool.endsWith(name)),
+  );
+}
+
+/** Onboarding's first task as its step hands it to Home: the fixture's `FIRST_TASK_RUN`. */
+const FIRST_TASK_RUN = {
+  runId: "4c50498e-fa83-4d97-8573-2979ec41318d",
+  onboardingAttemptId: "8ed526aa-3c6e-4932-929f-82ebdd655072",
+  onboardingVersion: "split_v1",
+};
+
 /** Home, a question sent, and the Bot's answer on the conversation it opened. */
-async function startFromHome(page: Page) {
-  await page.goto(`${server.origin}/home`);
+async function startFromHome(page: Page, path = "/home") {
+  await page.goto(`${server.origin}${path}`);
   await box(page).waitFor({ timeout: 15_000 });
   await box(page).click();
   await page.keyboard.type(QUESTION);
@@ -119,7 +136,9 @@ describe.skipIf(!asked)("a new conversation's first run", () => {
       };
 
       // A server from before this: the conversation is made alone, and its screen posts the run.
+      // It has a license of its own, so the very first run says this app draws its cards.
       server.reset();
+      server.ownLicence(true);
       server.firstRunInCreate(false);
       const before = await open();
       try {
@@ -157,6 +176,51 @@ describe.skipIf(!asked)("a new conversation's first run", () => {
       // Every tool, the context, the generative UI envelope and the person's props, as the screen sent them.
       expect(sameRun(sent)).toEqual(sameRun(posted));
       expect((sent.tools as unknown[]).length).toBeGreaterThan(0);
+      expect(licenceCards(sent)).toEqual([
+        "openbot-settings/get_license",
+        "openbot-settings/ask_for_more_time",
+      ]);
+      expect(said.filter((line) => line.includes("[first-run]"))).toEqual([]);
+    }, 90_000);
+
+  /*
+   * Onboarding's first task is joined to its onboarding attempt by its run: the run's id, and the
+   * marker the server reads only on the run with that id (`openbotOnboarding`). The screen's run
+   * carries both; the run that goes with the conversation must carry the same, or the server starts
+   * a run it never joins, and the screen's run, answered in its place, differs from it.
+   * FAILED BEFORE: the run sent with the conversation had an id of its own and no marker.
+   */
+  for (const engine of engines)
+    test(`onboarding's first task goes with the conversation under its own run id and marker, in ${engine}`, async () => {
+      const browser = browsers.get(engine);
+      if (!browser) throw new Error(`no ${engine}`);
+      const said: string[] = [];
+      server.reset();
+      server.ownLicence(false);
+      server.firstRunInCreate(true);
+      const context = await browser.newContext({
+        viewport: { width: 1280, height: 800 },
+        reducedMotion: "reduce",
+      });
+      try {
+        const page = await context.newPage();
+        page.on("pageerror", (error) => console.error(error));
+        page.on("console", (message) => said.push(message.text()));
+        await startFromHome(page, "/home?onboarding");
+      } finally {
+        await context.close();
+      }
+      const now = server.scene();
+      expect(now.created).toHaveLength(1);
+      expect(now.posted).toHaveLength(0);
+      expect(now.runs).toEqual([QUESTION]);
+      const sent = now.created[0]?.run as Record<string, unknown>;
+      expect(sent.runId).toBe(FIRST_TASK_RUN.runId);
+      expect(sent.forwardedProps).toMatchObject({
+        openbotOnboarding: FIRST_TASK_RUN,
+      });
+      // No license of its own here, so its cards are not declared.
+      expect(licenceCards(sent)).toEqual([]);
       expect(said.filter((line) => line.includes("[first-run]"))).toEqual([]);
     }, 90_000);
 });

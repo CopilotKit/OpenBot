@@ -53,11 +53,11 @@ const FIELDS: {
 }[] = [
   {
     key: "toolRef",
-    label: "Tool or app",
+    label: "Tool or connector",
     placeholder: "composio-gmail/*, computer_click, host/*",
   },
   { key: "effect", label: "Kind of action", placeholder: "*, write, read" },
-  { key: "scope", label: "Target", placeholder: "*, an app, a site" },
+  { key: "scope", label: "Target", placeholder: "*, a connector, a site" },
 ];
 
 /** The one choice for a rule's Bot that isn't a Bot. */
@@ -300,7 +300,7 @@ export function mediaOf(toolRef: string): ReplayRow["media"] {
     return { icon: <IconUsers />, label: "Work handed to another Bot" };
   if (toolRef.startsWith("openbot/"))
     return { icon: <IconLock />, label: "Private information" };
-  return { icon: <IconPlug />, label: "App call" };
+  return { icon: <IconPlug />, label: "Connector call" };
 }
 
 function replayRowOf(change: BacktestChange): ReplayRow {
