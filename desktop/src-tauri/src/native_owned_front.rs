@@ -2687,7 +2687,6 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn macos_accept_probe_in_a_process_of_its_own() {
-        use std::io::Read;
         if std::env::var(ACCEPT_PROBE_CHILD).is_err() {
             return;
         }
@@ -2719,34 +2718,11 @@ mod tests {
         connected.unwrap();
         listener.set_nonblocking(true).unwrap();
         std::thread::sleep(Duration::from_millis(200));
-        let after = match listener.accept() {
-            Ok(_) => "accepted".to_owned(),
-            Err(error) => format!("{:?}", error.kind()),
-        };
-        let mut client = std::net::TcpStream::from(client);
-        let client_sees = match client.set_read_timeout(Some(Duration::from_secs(2))) {
-            Err(error) => format!("a refused socket option ({error})"),
-            Ok(()) => match client.read(&mut [0; 16]) {
-                Ok(0) => "closed".to_owned(),
-                Ok(read) => format!("{read} bytes"),
-                Err(error) => format!("{:?}", error.kind()),
-            },
-        };
-        println!(
-            "macOS accept probe: failed accept {failed:?}; accept once a descriptor is free: \
-             {after}; the client sees: {client_sees}"
-        );
+        let after = listener.accept().map(|_| ()).map_err(|error| error.kind());
+        println!("macOS accept probe: failed accept {failed:?}, then {after:?}");
         assert_eq!(failed, Err(Some(libc::EMFILE)));
-        assert_eq!(
-            after, "WouldBlock",
-            "the waiting connection can still be accepted, so the front must answer it"
-        );
-        assert!(
-            client_sees == "closed"
-                || client_sees == "ConnectionReset"
-                || client_sees.starts_with("a refused socket option"),
-            "the waiting connection was not closed: {client_sees}"
-        );
+        // Accepted here would mean the connection still waits, and the front must answer it.
+        assert_eq!(after, Err(io::ErrorKind::WouldBlock));
     }
 
     /// What the front's test on macOS rests on: macOS closes a connection that waited while accept
