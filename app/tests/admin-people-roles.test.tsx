@@ -56,6 +56,8 @@ const sam = {
   role: "member" as const,
 };
 const roles: Record<string, "owner" | "admin" | "member"> = {};
+/** The identity providers each person has signed in through, as getPerson's `providers` lists them. */
+let signedInThrough: Record<string, string[]> = {};
 /** The organization Dana works in, as the list of her organizations says; null lists none. */
 let working: { id: string; personal: boolean } | null = null;
 const sent: unknown[] = [];
@@ -65,6 +67,7 @@ beforeEach(() => {
   roles.sam = "member";
   sent.length = 0;
   working = null;
+  signedInThrough = {};
   queryClient.clear();
   queryClient.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
@@ -97,9 +100,10 @@ beforeEach(() => {
       /^\/api\/v2\/organizations\/[^/]+\/people$/.test(path)
     )
       return Response.json({
-        people: [dana, sam].map((one) =>
-          personBody({ ...one, role: roles[one.id] }),
-        ),
+        people: [dana, sam].map((one) => ({
+          ...personBody({ ...one, role: roles[one.id] }),
+          providers: signedInThrough[one.id] ?? [],
+        })),
         nextCursor: null,
       });
     if (path === `${PEOPLE_PATH}/sam` && method === "PATCH") {
@@ -148,6 +152,25 @@ test("the admin switch gives a member admin and back, by the member role names",
   await waitFor(async () =>
     expect((await switchFor()).getAttribute("aria-checked")).toBe("false"),
   );
+});
+
+/*
+ * Each person's row says how they signed in, by the name people call the provider: somebody who
+ * signs in with Apple reads "Apple", never the provider's id.
+ */
+test("a person's row names the providers they signed in through, Apple among them", async () => {
+  signedInThrough = { sam: ["apple"], dana: ["google", "microsoft", "okta"] };
+  const view = await draw();
+  await view.findByRole("switch", { name: "Admin: sam@acme.test" });
+  expect(
+    await view.findByText("sam@acme.test · Apple · never signed in"),
+  ).toBeTruthy();
+  expect(
+    await view.findByText(
+      "dana@acme.test · Google, Microsoft, Okta · never signed in",
+    ),
+  ).toBeTruthy();
+  expect(view.queryByText(/\bapple\b/)).toBeNull();
 });
 
 /*

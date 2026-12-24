@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { PREFERENCES_PATH, personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   CONVERSATIONS_PATH,
   ORGANIZATION_PATH,
@@ -13,13 +14,15 @@ import {
 } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A first message shows the Bot working from the moment Send is pressed until its first words.
  *
  * Reported from dogfooding: "after submitting new message, the primary window doesn't show any
  * indication of activity for a few seconds, which makes it look broken". A new conversation with
- * nobody in To: sends its message to the Bot OpenBot picks, and picking is a model call: for those
+ * nobody in To: sent its message to the Bot OpenBot picked, and picking was a model call: for those
  * seconds the message sat alone under an empty box, with the "Thinking" line a conversation draws
  * under it nowhere. From home, the placeholder that shows the message and that line is a file of its
  * own, fetched on the first Send: until it came, home stood with its box emptied and nothing else.
@@ -87,8 +90,10 @@ const BOT = {
   hidden: false,
   visibility: "public" as const,
   runsOnOpenBotModel: false,
-  // One of the Bots OpenBot starts with, whose composer offers the starter tasks.
+  // One of the Bots OpenBot starts with, whose composer offers the starter tasks. Its instructions
+  // mark it as the personal edition's everyday Bot, where a message nobody was named for goes.
   packageBotId: "personal-assistant",
+  instructions: "",
 };
 
 /** A second Bot, picked into To: beside the first to make a group. */
@@ -136,6 +141,13 @@ let pace: Pace = PACE;
 const CHUNK_MS = 800;
 /** How often the page asked for it, and how often it got it. */
 const chunks = { asked: 0, sent: 0 };
+/** Who is waiting for every one of them the page asked for to have been sent. */
+const allSent: (() => void)[] = [];
+/** Once every placeholder file the page asked for has been sent: when the last one is, not on a poll. */
+const chunksArrived = () =>
+  chunks.sent >= chunks.asked
+    ? Promise.resolve()
+    : new Promise<void>((done) => allSent.push(done));
 /** Steps held until the test lets them go (a `null` in the pace), by name. */
 const held = new Map<keyof Pace, () => void>();
 let made = 0;
@@ -382,7 +394,7 @@ function conversationBody(id: string) {
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "first-message-thinking.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -497,6 +509,8 @@ async function reply(request: Request): Promise<Response> {
     chunks.asked += 1;
     await new Promise((done) => setTimeout(done, CHUNK_MS));
     chunks.sent += 1;
+    if (chunks.sent >= chunks.asked)
+      for (const done of allSent.splice(0)) done();
     return new Response("export {};", {
       headers: { "content-type": "text/javascript" },
     });
@@ -539,7 +553,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Theme = "light" | "dark";
 
@@ -563,7 +577,11 @@ async function open(
   return page;
 }
 
-/** One frame as the page drew it: when, and what it showed. */
+/**
+ * One frame as the page drew it: when, and what it showed. `at` is the moment the page read it,
+ * just before drawing it, not the frame's own timestamp: that is when the browser began the frame,
+ * which can be before Send though the frame is drawn after it.
+ */
 type Frame = { at: number; path: string; thinking: boolean; words: boolean };
 
 /** How a first message is sent: written and sent with Enter, or a starter task clicked. */
@@ -573,6 +591,24 @@ type By = "typing" | "starter";
  * Start reading every frame. Each frame is read in `requestAnimationFrame`, just before it is
  * drawn: whether the "Thinking" line is on screen, and whether the Bot's words are. `sent` is when
  * the page took the Enter, or the click.
+ *
+ * The page also says when its own work for the line was done, so the bound is on that and not on
+ * when the browser next got round to a frame. `laidOut` is when the line was first in the page with
+ * a box (read by a `MutationObserver`, which runs once the code that changed the page has); `free`
+ * is when the page next took up a task after that, so whatever the page did straight after putting
+ * the line in, before it could be drawn, counts too. What is left between `free` and the frame that
+ * draws the line is the browser's wait for its next frame, which is what stretches on a loaded
+ * runner (eight files at once, Chromium and WebKit each).
+ *
+ * The next task is not always the page's next moment, though: after a click or a key, the browser
+ * draws first, and the task waits behind that frame, a starved frame's length on a loaded runner. A
+ * frame begins only once the page's task is over, so the first frame read once the line was in
+ * marks the page free just as well, and `read` takes whichever came first.
+ *
+ * The bound used to be read off the frames' own timestamps, and Chromium stamps a frame with when
+ * it began it: a frame begun just before Send and drawn after the line was in was left out as too
+ * early, and the next frame, a starved frame's length later, counted instead, so the more starved
+ * the frames, the later the line seemed.
  */
 async function watchFrames(page: Page, by: By) {
   await page.evaluate(
@@ -581,10 +617,39 @@ async function watchFrames(page: Page, by: By) {
         frames: Frame[];
         sent: number | null;
         watching: boolean;
+        laidOut: number | null;
+        free: number | null;
+        observer: MutationObserver | null;
       };
       watch.frames = [];
       watch.sent = null;
       watch.watching = true;
+      watch.laidOut = null;
+      watch.free = null;
+      watch.observer?.disconnect();
+      watch.observer = new MutationObserver(() => {
+        if (watch.sent === null || watch.laidOut !== null) return;
+        const thinking = [...document.querySelectorAll('[role="status"]')].some(
+          (line) =>
+            line.textContent?.trim() === "Thinking" &&
+            line.getClientRects().length > 0,
+        );
+        if (!thinking) return;
+        watch.laidOut = performance.now();
+        watch.observer?.disconnect();
+        const next = new MessageChannel();
+        next.port1.onmessage = () => {
+          watch.free = performance.now();
+          next.port1.close();
+        };
+        next.port2.postMessage(null);
+      });
+      watch.observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+        attributes: true,
+      });
       document.addEventListener(
         by === "typing" ? "keydown" : "click",
         (event) => {
@@ -596,17 +661,18 @@ async function watchFrames(page: Page, by: By) {
         },
         { capture: true },
       );
-      const frame = (at: number) => {
+      const frame = () => {
         if (!watch.watching) return;
+        const at = performance.now();
         const thinking = [...document.querySelectorAll('[role="status"]')].some(
           (line) =>
             line.textContent?.trim() === "Thinking" &&
             line.getClientRects().length > 0,
         );
-        // A conversation with one Bot writes its words into its log; a group, into the Bot's line.
-        const words = [
-          ...document.querySelectorAll('[role="log"], [data-speaker]'),
-        ].some((log) => log.textContent?.includes(firstWord));
+        // A conversation with one Bot and a group both write their words into the scroller's log.
+        const words = [...document.querySelectorAll('[role="log"]')].some(
+          (log) => log.textContent?.includes(firstWord),
+        );
         watch.frames.push({ at, path: location.pathname, thinking, words });
         requestAnimationFrame(frame);
       };
@@ -614,6 +680,37 @@ async function watchFrames(page: Page, by: By) {
     },
     { firstWord: FIRST_WORD, by },
   );
+}
+
+/** How long the page keeps itself busy once "Thinking" is in, for the test that it is caught. */
+const BUSY_MS = 400;
+
+/**
+ * Make the page keep itself busy for `ms` the moment the "Thinking" line is in, before the browser
+ * can draw it: the work an app does straight after putting the line in, in the same turn.
+ */
+async function busyOnceThinking(page: Page, ms: number) {
+  await page.evaluate((ms) => {
+    const observer = new MutationObserver(() => {
+      const thinking = [...document.querySelectorAll('[role="status"]')].some(
+        (line) => line.textContent?.trim() === "Thinking",
+      );
+      if (!thinking) return;
+      observer.disconnect();
+      queueMicrotask(() => {
+        const until = performance.now() + ms;
+        // Clock-bound on purpose: the page kept busy for a set time is the input under test.
+        while (performance.now() < until) {
+          // Busy on purpose.
+        }
+      });
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+  }, ms);
 }
 
 /** Send a first message, written and sent with Enter or a starter task clicked, watching every frame. */
@@ -632,11 +729,12 @@ async function sendWatched(page: Page, by: By) {
   await page.keyboard.press("Enter");
 }
 
-/** The Bot's words, once drawn: in a conversation's log, or in a group's line for that Bot. */
+/**
+ * The Bot's words, once drawn, in the conversation's log: a conversation with one Bot and a group
+ * are both drawn in the message scroller, whose lines are one `log`.
+ */
 function answerShown(page: Page) {
-  return page
-    .locator('[role="log"], [data-speaker]')
-    .filter({ hasText: ANSWER });
+  return page.getByRole("log").filter({ hasText: ANSWER });
 }
 
 /** Pick a second Bot into To: beside the first, which makes the conversation a group. */
@@ -683,29 +781,66 @@ async function framesToWords(page: Page) {
       frames: Frame[];
       sent: number;
       watching: boolean;
+      laidOut: number | null;
+      free: number | null;
     };
     watch.watching = false;
-    return { frames: watch.frames, sent: watch.sent };
+    return {
+      frames: watch.frames,
+      sent: watch.sent,
+      laidOut: watch.laidOut,
+      free: watch.free,
+    };
   });
 }
 
 /**
- * What the frames say: how long after Send "Thinking" first showed, the frames between then and
- * the Bot's first words that did not show it (with where the page was), and whether it went once
- * the words were there.
+ * What the page and its frames say: how long after Send the page had put "Thinking" in and was free
+ * to draw it, and how long until a frame drew it; the frames between then and the Bot's first words
+ * that did not show it (with where the page was), and whether it went once the words were there.
  */
-function read({ frames, sent }: { frames: Frame[]; sent: number }) {
+function read({
+  frames,
+  sent,
+  laidOut,
+  free,
+}: {
+  frames: Frame[];
+  sent: number;
+  laidOut: number | null;
+  free: number | null;
+}) {
   const after = frames.filter((frame) => frame.at >= sent);
   const first = after.find((frame) => frame.thinking);
   const words = after.findIndex((frame) => frame.words);
   const before = words === -1 ? after : after.slice(0, words);
-  const from = first ? before.indexOf(first) : before.length;
+  // From the first frame read once the line was in, or the first that showed it if that is sooner.
+  const fromIn =
+    laidOut === null ? -1 : before.findIndex((frame) => frame.at >= laidOut);
+  const fromFirst = first ? before.indexOf(first) : before.length;
+  const from = fromIn === -1 ? fromFirst : Math.min(fromIn, fromFirst);
   const wordsAt = words === -1 ? Number.POSITIVE_INFINITY : after[words].at;
   const handOver = new Set(
     words === -1 ? [] : before.slice(-REVEAL_HANDOFF_FRAMES),
   );
+  const since = (at: number | null) =>
+    at === null ? null : Math.round(at - sent);
+  // Free once the page took up its next task, or began its next frame if it drew first: either way
+  // the work it did once the line was in is over (see `watchFrames`).
+  const drawing =
+    laidOut === null
+      ? undefined
+      : frames.find((frame) => frame.at >= laidOut)?.at;
+  const freed =
+    free === null
+      ? (drawing ?? null)
+      : drawing === undefined
+        ? free
+        : Math.min(free, drawing);
   return {
-    shownAfterMs: first ? Math.round(first.at - sent) : null,
+    laidOutAfterMs: since(laidOut),
+    freeAfterMs: since(freed),
+    shownAfterMs: since(first?.at ?? null),
     framesWithout: before
       .slice(Math.max(from, 0))
       .filter(
@@ -718,6 +853,15 @@ function read({ frames, sent }: { frames: Frame[]; sent: number }) {
     wordsDrawn: words !== -1,
     goneWithWords: words !== -1 && !after.at(-1)?.thinking,
   };
+}
+
+/**
+ * The page's own part of showing "Thinking": from Send until the line was in and the page was free
+ * to draw it. The bound is on this. The wait after it for the browser's next frame is not the
+ * page's to shorten, and it is what grows when a loaded runner starves frames.
+ */
+function ownWork(seen: ReturnType<typeof read>) {
+  return seen.freeAfterMs ?? Number.POSITIVE_INFINITY;
 }
 
 /**
@@ -771,22 +915,45 @@ describe.skipIf(!asked)(
             if (sent.adds) await addBot(page, sent.adds);
             // Whatever the page fetched while it was open has arrived, as it has by the time
             // somebody has written a message. What it did not ask for, Send has to fetch.
-            while (chunks.sent < chunks.asked)
-              await new Promise((done) => setTimeout(done, 50));
+            await chunksArrived();
             await sendWatched(page, sent.by);
             const seen = read(await framesToWords(page));
             expect(new URL(page.url()).pathname).toMatch(OPENS(sent.adds));
             expect(seen.wordsDrawn).toBe(true);
             expect(seen.shownAfterMs).not.toBeNull();
-            expect(
-              seen.shownAfterMs ?? Number.POSITIVE_INFINITY,
-            ).toBeLessThanOrEqual(SHOWN_WITHIN_MS);
+            // The page's own part, strictly: in, and free to be drawn, within the bound. Every
+            // frame from then on shows it (`framesWithout`), however late the browser draws one.
+            if (ownWork(seen) > SHOWN_WITHIN_MS)
+              console.error(
+                `"Thinking" after Send: in at ${seen.laidOutAfterMs} ms, page free at ${seen.freeAfterMs} ms, first drawn at ${seen.shownAfterMs} ms`,
+              );
+            expect(ownWork(seen)).toBeLessThanOrEqual(SHOWN_WITHIN_MS);
             expect(seen.framesWithout).toEqual([]);
             expect(seen.goneWithWords).toBe(true);
           } finally {
             await page.close();
           }
         }, 60_000);
+
+    /*
+     * The bound is on the page's own work, all of it: a page that puts the line in at once and then
+     * keeps itself busy before it can draw it still misses the bound, though the line is in.
+     */
+    for (const engine of engines)
+      test(`a page busy after "Thinking" is in, before it can draw it, misses the ${SHOWN_WITHIN_MS} ms, in ${engine}`, async () => {
+        pace = PACE;
+        const page = await open(engine, `/channel/new?agent=${BOT.id}`);
+        try {
+          await still(page);
+          await busyOnceThinking(page, BUSY_MS);
+          await sendWatched(page, "typing");
+          const seen = read(await framesToWords(page));
+          expect(seen.wordsDrawn).toBe(true);
+          expect(ownWork(seen)).toBeGreaterThan(SHOWN_WITHIN_MS);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
 
     /*
      * A starter task from home that cannot start goes back home, as a written message does, with
@@ -808,8 +975,8 @@ describe.skipIf(!asked)(
             .getByRole("alert")
             .filter({ hasText: "Conversations can't be made right now." })
             .waitFor();
-          expect(
-            await page.getByRole("textbox", { name: "Message" }).innerText(),
+          await expectSettled(() =>
+            page.getByRole("textbox", { name: "Message" }).innerText(),
           ).toBe(DRAFT);
           await page.getByRole("button", { name: STARTER }).waitFor();
           await shoot(

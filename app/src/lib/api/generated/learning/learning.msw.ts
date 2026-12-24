@@ -5,6 +5,9 @@ import { HttpResponse, http } from "msw";
 import type { HttpResponseResolver, RequestHandlerOptions } from "msw";
 
 import type {
+  BotLearned,
+  BotLearnedSkill,
+  EditBotLearnedSkillRequest,
   LearnedSkill,
   LearnedSkillOpen,
   LearningAutomaticResult,
@@ -23,6 +26,7 @@ import type {
   PublishedSkillPage,
   RecordingSkillPage,
   RecordingTitles,
+  RecordingTitlesRequest,
   SkillDelivery,
   SkillSharingDecision,
   SkillSharingOutcome,
@@ -201,6 +205,15 @@ export const getListPersonLearningProposalsResponseMock =
   (): RecordingSkillPage => ({ skills: [], nextCursor: null });
 
 export const getGetRecordingTitlesResponseMock = (): RecordingTitles => ({
+  recordings: [
+    {
+      id: "4b6f0a3e-2c1d-4e5f-8a9b-0c1d2e3f4a5b",
+      title: "File an expense report",
+    },
+  ],
+});
+
+export const getReadRecordingTitlesResponseMock = (): RecordingTitles => ({
   recordings: [
     {
       id: "4b6f0a3e-2c1d-4e5f-8a9b-0c1d2e3f4a5b",
@@ -389,6 +402,92 @@ export const getStartPersonLearningRunResponseMock = (): LearningRun => ({
   createdAt: "2026-11-14T09:10:00.000Z",
   startedAt: null,
   completedAt: null,
+});
+
+export const getGetBotLearnedResponseMock = (): BotLearned => ({
+  globalReadable: true,
+  global: [
+    {
+      name: "Score deal risk",
+      description:
+        "Use before a pipeline review, or when someone asks which deals are at risk.",
+      scope: "global",
+      files: [
+        { path: "SKILL.md", binary: false },
+        { path: "score_deal_risk.ts", binary: false },
+      ],
+      source: {
+        revision: "17",
+        approvedAt: "2026-12-09T10:00:00.000Z",
+        approvedBy: { id: "user_maya", name: "Maya Chen" },
+        editedAt: null,
+        editedBy: null,
+      },
+    },
+  ],
+  personal: [
+    {
+      name: "Preferences",
+      description: "How Maya likes her answers.",
+      scope: "personal",
+      files: [{ path: "SKILL.md", binary: false }],
+      source: {
+        revision: "4",
+        approvedAt: null,
+        approvedBy: null,
+        editedAt: null,
+        editedBy: null,
+      },
+    },
+  ],
+});
+
+export const getGetBotLearnedSkillResponseMock = (): BotLearnedSkill => ({
+  name: "Score deal risk",
+  description:
+    "Use before a pipeline review, or when someone asks which deals are at risk.",
+  scope: "global",
+  files: [
+    {
+      path: "SKILL.md",
+      text: "Use before a pipeline review, or when someone asks which deals are at risk.\n\nRun score_deal_risk on each open deal.",
+    },
+    {
+      path: "score_deal_risk.ts",
+      text: "export function scoreDealRisk(deal: Deal): number {\n  return 0;\n}",
+    },
+  ],
+  source: {
+    revision: "17",
+    approvedAt: "2026-12-09T10:00:00.000Z",
+    approvedBy: { id: "user_maya", name: "Maya Chen" },
+    editedAt: null,
+    editedBy: null,
+  },
+});
+
+export const getEditBotLearnedSkillResponseMock = (): BotLearnedSkill => ({
+  name: "Score deal risk",
+  description:
+    "Use before a pipeline review, or when someone asks which deals are at risk.",
+  scope: "global",
+  files: [
+    {
+      path: "SKILL.md",
+      text: "Use before a pipeline review, or when someone asks which deals are at risk.\n\nRun score_deal_risk on each open deal.",
+    },
+    {
+      path: "score_deal_risk.ts",
+      text: "export function scoreDealRisk(deal: Deal): number {\n  return 0;\n}",
+    },
+  ],
+  source: {
+    revision: "17",
+    approvedAt: "2026-12-09T10:00:00.000Z",
+    approvedBy: { id: "user_maya", name: "Maya Chen" },
+    editedAt: null,
+    editedBy: null,
+  },
 });
 
 export const getGetLearningSettingsMockHandler = (
@@ -873,6 +972,45 @@ export const getGetRecordingTitlesMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getGetRecordingTitlesResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReadRecordingTitlesMockHandler = (
+  overrideResponse?:
+    | RecordingTitles
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; personId: string },
+            RecordingTitlesRequest
+          >
+        >[0],
+      ) => Promise<RecordingTitles> | RecordingTitles),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<
+    { organizationId: string; personId: string },
+    RecordingTitlesRequest
+  >(
+    "*/api/v2/organizations/:organizationId/people/:personId/recording-titles/read",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; personId: string },
+          RecordingTitlesRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReadRecordingTitlesResponseMock(),
         { status: 200 },
       );
     },
@@ -1398,6 +1536,216 @@ export const getStartPersonLearningRunMockHandler = (
     options,
   );
 };
+
+export const getGetBotLearnedMockHandler = (
+  overrideResponse?:
+    | BotLearned
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; botId: string }>
+        >[0],
+      ) => Promise<BotLearned> | BotLearned),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; botId: string }>(
+    "*/api/v2/organizations/:organizationId/bots/:botId/learned",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; botId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetBotLearnedResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGetBotLearnedSkillMockHandler = (
+  overrideResponse?:
+    | BotLearnedSkill
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            botId: string;
+            learnedScope: string;
+            skillName: string;
+          }>
+        >[0],
+      ) => Promise<BotLearnedSkill> | BotLearnedSkill),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{
+    organizationId: string;
+    botId: string;
+    learnedScope: string;
+    skillName: string;
+  }>(
+    "*/api/v2/organizations/:organizationId/bots/:botId/learned/:learnedScope/:skillName",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{
+          organizationId: string;
+          botId: string;
+          learnedScope: string;
+          skillName: string;
+        }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetBotLearnedSkillResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getEditBotLearnedSkillMockHandler = (
+  overrideResponse?:
+    | BotLearnedSkill
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            {
+              organizationId: string;
+              botId: string;
+              learnedScope: string;
+              skillName: string;
+            },
+            EditBotLearnedSkillRequest
+          >
+        >[0],
+      ) => Promise<BotLearnedSkill> | BotLearnedSkill),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    {
+      organizationId: string;
+      botId: string;
+      learnedScope: string;
+      skillName: string;
+    },
+    EditBotLearnedSkillRequest
+  >(
+    "*/api/v2/organizations/:organizationId/bots/:botId/learned/:learnedScope/:skillName",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          {
+            organizationId: string;
+            botId: string;
+            learnedScope: string;
+            skillName: string;
+          },
+          EditBotLearnedSkillRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getEditBotLearnedSkillResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getForgetBotLearnedSkillMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            botId: string;
+            learnedScope: string;
+            skillName: string;
+          }>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{
+    organizationId: string;
+    botId: string;
+    learnedScope: string;
+    skillName: string;
+  }>(
+    "*/api/v2/organizations/:organizationId/bots/:botId/learned/:learnedScope/:skillName",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{
+          organizationId: string;
+          botId: string;
+          learnedScope: string;
+          skillName: string;
+        }>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === "function") {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getMoveBotLearnedSkillMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            botId: string;
+            skillName: string;
+          }>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{
+    organizationId: string;
+    botId: string;
+    skillName: string;
+  }>(
+    "*/api/v2/organizations/:organizationId/bots/:botId/learned/global/:skillName/move-to-determined",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{
+          organizationId: string;
+          botId: string;
+          skillName: string;
+        }>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === "function") {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
 export const getLearningMock = () => [
   getGetLearningSettingsMockHandler(),
   getUpdateLearningSettingsMockHandler(),
@@ -1415,6 +1763,7 @@ export const getLearningMock = () => [
   getGetPersonLearningReviewMockHandler(),
   getListPersonLearningProposalsMockHandler(),
   getGetRecordingTitlesMockHandler(),
+  getReadRecordingTitlesMockHandler(),
   getGetLearnedSkillMockHandler(),
   getUpdateLearnedSkillMockHandler(),
   getRequestSkillSharingMockHandler(),
@@ -1430,4 +1779,9 @@ export const getLearningMock = () => [
   getRejectPersonLearningProposalMockHandler(),
   getGetPersonLearningEvidenceMockHandler(),
   getStartPersonLearningRunMockHandler(),
+  getGetBotLearnedMockHandler(),
+  getGetBotLearnedSkillMockHandler(),
+  getEditBotLearnedSkillMockHandler(),
+  getForgetBotLearnedSkillMockHandler(),
+  getMoveBotLearnedSkillMockHandler(),
 ];

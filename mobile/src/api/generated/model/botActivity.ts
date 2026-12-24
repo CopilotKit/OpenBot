@@ -13,4 +13,9 @@ export interface BotActivity {
    * @maxItems 25
    */
   completed: BotActivityItem[];
+  /**
+   * The cursor for listBotCompletedActivity that reads the finished work after the last item of completed. Null when completed holds all of it. Absent from a server older than it, which offers no more than completed.
+   * @nullable
+   */
+  completedNextCursor?: string | null;
 }

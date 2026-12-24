@@ -167,3 +167,45 @@ WHERE event IN ('oss.runtime.openbot.nudge_shown',
            AND coalesce(properties.openbot_version,'unknown')!='unknown'))
   AND properties.event_id IS NOT NULL
 GROUP BY nudge, place, moment;
+
+-- G. OpenBot Desktop installations linked to OpenBot Cloud people
+-- (desktop_installation_linked; docs/TELEMETRY.md). Each event_id is one
+-- person and installation, so distinct event_ids are links, however often
+-- and by whichever sign-in (the window's page, Move to Cloud) they were
+-- reported. Desktop's own events carry the installation id as their deployment_id;
+-- the person's OpenBot Cloud events carry the link's deployment_id and user_id.
+-- A join, not a merge: no PostHog person is aliased.
+-- One row per link: the keys to the person's OpenBot Cloud events
+-- (cloud_deployment_id, cloud_user_id) and the installation's Desktop events
+-- as delivered, before and after the link. Join the Cloud events on those keys
+-- for what the person did in OpenBot Cloud. No link exists before the server
+-- change is deployed: set the links' start to that date, and the Desktop
+-- events' start as far back as the question needs.
+WITH links AS (
+  SELECT properties.event_id AS link_id,
+         any(properties.installation_id) AS installation_id,
+         any(properties.deployment_id) AS cloud_deployment_id,
+         any(properties.user_id) AS cloud_user_id,
+         min(timestamp) AS linked_at
+  FROM events
+  WHERE event='oss.runtime.openbot.desktop_installation_linked'
+    AND timestamp >= toDateTime('2026-12-04 00:00:00', 'UTC')
+    AND properties.app_id='openbot'
+    AND properties.environment='production'
+    AND properties.event_id IS NOT NULL
+  GROUP BY link_id
+),
+desktop AS (
+  SELECT properties.deployment_id AS installation_id,
+         min(timestamp) AS first_desktop_event,
+         count() AS desktop_events
+  FROM events
+  WHERE event LIKE 'oss.desktop.%'
+    AND timestamp >= toDateTime('2026-11-01 00:00:00', 'UTC')
+    AND properties.deployment_id IN (SELECT installation_id FROM links)
+  GROUP BY installation_id
+)
+SELECT l.installation_id, l.cloud_deployment_id, l.cloud_user_id, l.linked_at,
+       d.first_desktop_event, d.desktop_events
+FROM links l
+LEFT JOIN desktop d ON d.installation_id=l.installation_id;

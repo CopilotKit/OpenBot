@@ -3,16 +3,28 @@
  */
 import type { BoundariesLabels } from "./boundariesLabels";
 import type { BoundaryMode } from "./boundaryMode";
+import type { BoundaryRule } from "./boundaryRule";
 
 /**
- * What every Bot may do. Deny rules are read first: an action any of them is true for is refused, whatever an allow rule says. Then an action any allow rule is true for is permitted, and one that none is true for is refused.
+ * What every Bot may do. Forbid rules are read first: an action any of them matches is refused, whatever a permit rule says. Then an action any permit rule matches is allowed, and one that none matches is refused.
  */
 export interface Boundaries {
   mode: BoundaryMode;
-  /** The deny rules, each a CEL expression. */
+  /** Every rule, forbid and permit, in the administrator's order. */
+  rules?: BoundaryRule[];
+  /**
+   * Deprecated. Read `rules` instead. The forbid rules that have a CEL form, each a CEL expression.
+   * @deprecated
+   */
   deny: string[];
-  /** The allow rules, each a CEL expression. */
+  /**
+   * Deprecated. Read `rules` instead. The permit rules that have a CEL form, each a CEL expression.
+   * @deprecated
+   */
   allow: string[];
-  /** Each rule's name and description, keyed by the rule's own text. */
+  /**
+   * Deprecated. Read `rules` instead. Each CEL rule's name and description, keyed by the rule's own text.
+   * @deprecated
+   */
   labels: BoundariesLabels;
 }

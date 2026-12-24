@@ -1,4 +1,3 @@
-import { IconSettings } from "@tabler/icons-react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -9,6 +8,7 @@ import {
 import { createRoot } from "react-dom/client";
 import { AdminSidebar } from "@/components/admin/admin-sidebar";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
+import { IconSettings } from "@/components/icons";
 import { PageShell } from "@/components/layout/page-shell";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
@@ -48,7 +48,7 @@ function AppFrame() {
   const { section, show } = useOpenSection();
   return (
     <SidebarShell
-      className="h-svh overflow-hidden"
+      className="app-frame h-svh overflow-hidden"
       panel={{
         available: sectionHasPanel(section),
         reveal: () => show(CONVERSATIONS),
@@ -82,7 +82,7 @@ function AppFrame() {
 /** Admin's or Settings' shell, around a page drawn as theirs are. */
 function OnePanel({ admin }: { admin: boolean }) {
   return (
-    <SidebarShell className="h-svh overflow-hidden">
+    <SidebarShell besideStrip className="app-frame h-svh overflow-hidden">
       {admin ? <AdminSidebar /> : <SettingsSidebar />}
       <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
         <PageShell

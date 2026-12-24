@@ -110,6 +110,62 @@ test("a routine's and a task's refused turn read as their own kind of turn, afte
   expect(refusals.get("refused-turn:task")).toBe(REFUSED);
 });
 
+/*
+ * FOUND ON STAGING IN THE KEY LOOP, 14 Dec 2026: the message before the refused one never reached
+ * the thread (its own run failed before it started), so `afterMessageId` named nothing the thread
+ * holds and the refused turn was drawn below the later turn that worked.
+ */
+test("a turn whose last message never reached the thread goes after the newest message the thread holds, not at the end", () => {
+  const later: Message[] = [
+    ...thread,
+    { id: "restored", role: "user", content: "Reply with the word restored." },
+    { id: "restored-answer", role: "assistant", content: "Restored" },
+  ];
+  const { messages, refusals } = withRefusedTurns(later, [
+    turn("t1", {
+      afterMessageId: "never-sent",
+      afterMessageIds: ["never-sent", "answered", "asked"],
+      message: { id: "again", text: "Reply with the word again." },
+      createdAt: "2026-12-14T13:10:00.000Z",
+    }),
+  ]);
+  expect(messages.map((message) => message.id)).toEqual([
+    "asked",
+    "answered",
+    "again",
+    "restored",
+    "restored-answer",
+  ]);
+  expect(refusals.get("again")).toBe(REFUSED);
+});
+
+test("a reply the thread keeps under another id: the turn goes at the end of the turn before it", () => {
+  const stored: Message[] = [
+    { id: "asked", role: "user", content: "Name one primary colour." },
+    { id: "stored-step", role: "assistant", content: "" },
+    { id: "stored-answer", role: "assistant", content: "Red" },
+    { id: "next", role: "user", content: "And a secondary one?" },
+    { id: "next-answer", role: "assistant", content: "Green" },
+  ];
+  const { messages } = withRefusedTurns(stored, [
+    turn("t1", {
+      // As the browser held the thread: the reply under the id it streamed with.
+      afterMessageId: "streamed-answer",
+      afterMessageIds: ["streamed-answer", "asked"],
+      message: { id: "refused", text: "Say goodbye in one word." },
+      createdAt: "2026-12-14T13:10:00.000Z",
+    }),
+  ]);
+  expect(messages.map((message) => message.id)).toEqual([
+    "asked",
+    "stored-step",
+    "stored-answer",
+    "refused",
+    "next",
+    "next-answer",
+  ]);
+});
+
 test("a turn with no message says its refusal under the message it came after", () => {
   const { messages, refusals } = withRefusedTurns(thread, [
     turn("silent", { createdAt: "2026-11-24T01:00:00.000Z" }),

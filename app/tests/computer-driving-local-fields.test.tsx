@@ -5,7 +5,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { BotRecordPanel } from "@/components/computer/bot-browser";
+import { BotBrowserBar } from "@/components/computer/bot-browser";
 import { LiveScreen } from "@/components/computer/live-screen";
 import { queryClient } from "@/query-client";
 import {
@@ -224,7 +224,9 @@ test("a key with nothing focused, or a button focused, stays on this page", asyn
 
 test("naming a task and pressing Record starts a recording", async () => {
   const { socket, view, user } = await driving(
-    <BotRecordPanel botId="fields-test" state={held} />,
+    <BotBrowserBar botId="fields-test" state={held}>
+      <div />
+    </BotBrowserBar>,
   );
 
   await waitFor(() =>
@@ -232,9 +234,11 @@ test("naming a task and pressing Record starts a recording", async () => {
       true,
     ),
   );
-  await user.click(view.getByLabelText("Task name"));
-  await user.keyboard("Find an invoice");
+  // Record, at the end of the browser's toolbar, opens a small popover to name the task in.
   await user.click(view.getByRole("button", { name: "Record" }));
+  await user.click(await view.findByLabelText("Task name"));
+  await user.keyboard("Find an invoice");
+  await user.click(view.getByRole("button", { name: "Start recording" }));
 
   await waitFor(() =>
     expect(

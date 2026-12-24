@@ -15,9 +15,10 @@
 # no updater, so only its .dmg files are attached: it has no updater archive and no latest.json,
 # and it never becomes Latest.
 #
-# A stable release is published not Latest. It becomes Latest once both signing runs have
-# attached their installers, here or in Desktop Windows signing, whichever finishes second
-# (scripts/release-make-latest.sh). So `releases/latest` never serves an ad-hoc build that macOS
+# A stable release is created as a draft. It is published and becomes Latest, in one edit, once
+# both signing runs have attached their installers, here or in Desktop Windows signing, whichever
+# finishes second (scripts/release-make-latest.sh). Its installers and their signatures go up
+# first, latest.json last (scripts/release-update-feed.sh refuses to name a file not yet there). So `releases/latest` never serves an ad-hoc build that macOS
 # refuses, an unsigned Windows installer, or a release with no Intel installer. Only when
 # publish-release.yml said it should, and only when no newer release has become Latest since.
 #
@@ -39,7 +40,7 @@ if [ "$version" != "${RELEASE_TAG#v}" ]; then
   exit 1
 fi
 pinned="$(jq -r '.pinned // empty' "$artifacts/build-version.json")"
-gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" > /dev/null
+bash "$root/scripts/gh.sh" release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" > /dev/null
 
 images=()
 while IFS= read -r image; do
@@ -67,17 +68,17 @@ if [ -n "$pinned" ]; then
     echo "::error::The signed build is pinned to $pinned, not to $RELEASE_TAG."
     exit 1
   fi
-  gh release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" "${uploads[@]}" --clobber
+  bash "$root/scripts/gh.sh" release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" "${uploads[@]}" --clobber
   echo "Attached the signed installers of $RELEASE_TAG, pinned to its own images. A pinned build has no update feed and never becomes Latest."
   exit 0
 fi
 
-gh release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" \
+bash "$root/scripts/gh.sh" release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" \
   "$artifacts/OpenBot-darwin-aarch64.app.tar.gz" \
   "$artifacts/OpenBot-darwin-aarch64.app.tar.gz.sig" \
   "$artifacts/OpenBot-darwin-x86_64.app.tar.gz" \
   "$artifacts/OpenBot-darwin-x86_64.app.tar.gz.sig" --clobber
-gh release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" "${uploads[@]}" --clobber
+bash "$root/scripts/gh.sh" release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" "${uploads[@]}" --clobber
 
 # Both architectures' archives into latest.json, written from their real `.sig` files, beside the
 # Windows installer that Desktop Windows signing lists there whether it ran first or runs next.

@@ -11,6 +11,9 @@
  */
 
 /** The refusal's code when a run is refused for want of a plan: the API's `PlanRequired`. */
+
+import { localStore } from "@openbot/shared/browser-storage";
+
 export const PLAN_REQUIRED = "PLAN_REQUIRED";
 
 let shown = false;
@@ -102,7 +105,7 @@ export function trialUsedUpAnnounced(
   const key = announcedKey(personId, organizationId);
   if (announcedHere.has(key)) return true;
   try {
-    return window.localStorage.getItem(key) !== null;
+    return localStore().getItem(key) !== null;
   } catch {
     return false;
   }
@@ -116,7 +119,7 @@ export function rememberTrialUsedUpAnnounced(
   const key = announcedKey(personId, organizationId);
   announcedHere.add(key);
   try {
-    window.localStorage.setItem(key, new Date().toISOString());
+    localStore().setItem(key, new Date().toISOString());
   } catch {
     // Remembered for this page only.
   }
@@ -132,9 +135,8 @@ export function forgetTrialUsedUpAnnounced(
   announcedHere.clear();
   if (what === "page") return;
   try {
-    for (const key of Object.keys(window.localStorage))
-      if (key.startsWith(`${ANNOUNCED_KEY}:`))
-        window.localStorage.removeItem(key);
+    for (const key of Object.keys(localStore()))
+      if (key.startsWith(`${ANNOUNCED_KEY}:`)) localStore().removeItem(key);
   } catch {
     // Nothing kept to forget.
   }

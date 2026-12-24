@@ -9,7 +9,7 @@ import {
 /**
  * How the app names a person who deleted their account, on the rows the server keeps of them: a
  * message with no sender, or a record naming them by the pseudonym the server writes
- * (`deleted-user:` and 32 hex digits of a keyed hash, openbot-backend people/deleted-person.ts).
+ * (`deleted-user:` and 32 hex digits of a keyed hash, as the server writes it).
  */
 const GHOST = "deleted-user:8f14e45fceea167a5a36dedd4bea2543";
 

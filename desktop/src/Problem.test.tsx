@@ -6,11 +6,14 @@ let invokeCalls: Array<{ command: string; args?: unknown }> = [];
 let invokeFailure: string | null = null;
 /** What the shell answers a command, where a test needs more than nothing. */
 let answers: Record<string, unknown> = {};
+/** What the shell refuses a command with, as a problem, where a test needs one. */
+let refusals: Record<string, unknown> = {};
 
 mock.module("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: unknown) => {
     invokeCalls.push({ command, args });
     if (invokeFailure) return Promise.reject(invokeFailure);
+    if (command in refusals) return Promise.reject(refusals[command]);
     return Promise.resolve(answers[command] ?? null);
   },
 }));
@@ -30,6 +33,7 @@ afterEach(() => {
   invokeCalls = [];
   invokeFailure = null;
   answers = {};
+  refusals = {};
   if (previousSupportUrl === undefined)
     delete process.env.VITE_OPENBOT_SUPPORT_URL;
   else process.env.VITE_OPENBOT_SUPPORT_URL = previousSupportUrl;
@@ -183,6 +187,84 @@ test("an update with no room is said with its figures", () => {
   expect(view.getByRole("alert").textContent).toContain(
     "This Mac has 7.5 GB of free space, and OpenBot needs about 13 GB to update. Free up some space, then Retry.",
   );
+});
+
+/** What the shell says when an update holds back over a database that keeps crashing. */
+const DATABASE_CRASHING = {
+  said: "OpenBot's database keeps crashing, so OpenBot didn't update and nothing was changed.",
+  detail:
+    "database health: crashed (4 crash restarts in the window, last signal 11, 0 container restarts)",
+  repair_database: true,
+};
+
+/*
+ * 63 installations' own databases kept crashing, and their updates moved over them all the same.
+ * Now the update holds back and the card offers Repair: pressing it runs the native repair, says
+ * how it went, and once repaired runs Retry, which starts OpenBot and the update again.
+ */
+test("a database that keeps crashing offers Repair, which repairs and then retries", async () => {
+  answers = {
+    repair_database:
+      "OpenBot's database is repaired. Your backup is in your OpenBot folder.",
+  };
+  let retried = 0;
+  const view = render(
+    <Failure
+      problem={DATABASE_CRASHING}
+      onRetry={() => {
+        retried += 1;
+      }}
+      retryLabel="Retry"
+    />,
+  );
+  const card = view.getByRole("alert");
+  expect(view.getByRole("button", { name: "Retry" })).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: "Repair database" }));
+  const said = await view.findByRole("status");
+  expect(said.textContent).toBe(
+    "OpenBot's database is repaired. Your backup is in your OpenBot folder.",
+  );
+  expect(invokeCalls).toEqual([
+    { command: "repair_database", args: undefined },
+  ]);
+  expect(retried).toBe(1);
+  // Repaired once: no second Repair on the same card.
+  expect(view.queryByRole("button", { name: "Repair database" })).toBeNull();
+  expect(card.contains(said)).toBe(true);
+});
+
+test("a repair that couldn't back up says so and can be tried again", async () => {
+  refusals = {
+    repair_database: {
+      said: "OpenBot couldn't back up your data, so nothing was changed. Try Repair again.",
+      detail: "pg_dump failed: server closed the connection unexpectedly",
+    },
+  };
+  let retried = 0;
+  const view = render(
+    <Failure problem={DATABASE_CRASHING} onRetry={() => (retried += 1)} />,
+  );
+  fireEvent.click(view.getByRole("button", { name: "Repair database" }));
+  await waitFor(() =>
+    expect(view.getAllByRole("alert").length).toBeGreaterThan(1),
+  );
+  const said = view.getAllByRole("alert")[1];
+  expect(said.textContent).toContain("couldn't back up your data");
+  expect(retried).toBe(0);
+  expect(
+    (view.getByRole("button", { name: "Repair database" }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(false);
+});
+
+test("Repair is offered only for a database that keeps crashing", () => {
+  const view = render(
+    <Failure
+      problem={{ said: "OpenBot couldn't start." }}
+      onRetry={() => {}}
+    />,
+  );
+  expect(view.queryByRole("button", { name: "Repair database" })).toBeNull();
 });
 
 test("problem_ui_has_no_credential_restore_action", () => {

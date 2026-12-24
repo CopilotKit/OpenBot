@@ -14,8 +14,10 @@ from pathlib import Path
 # The spec file every language in the box reads: one level above this Bot in the repository, and
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
-from model_providers import bot_settings
-from run_model_key import RunModelKey
+from model_call_policy import route_for
+from model_providers import bot_settings, responses_by_route, stateless_fields
+from output_limit import operator_output_cap, starting_output_cap
+from run_model_key import RunModelKey, run_prompt_cache_key
 
 from ag_ui_langgraph import add_langgraph_fastapi_endpoint
 from fastapi import FastAPI, Request
@@ -24,7 +26,14 @@ from langchain.chat_models import init_chat_model
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import START, MessagesState, StateGraph
 
-from . import chatgpt_models
+from . import (
+    chatgpt_images,
+    chatgpt_models,
+    model_retries,
+    progress_updates,
+    prompt_cache,
+    reasoning,
+)
 from .thought_signatures import SignedChatOpenAI, is_gemini, signed
 from .tool_runtime import (
     ToolAwareAgent,
@@ -147,19 +156,44 @@ def _provider_kwargs(provider: str, model: str, effort: str):
     are not supported for gpt-5.6-terra in /v1/chat/completions." The built-in Bots decide the
     same way (`chooseOpenAIApi` on the server). An operator who set `COPILOTKIT_OPENAI_API=chat`
     has decided, as there.
-    - Anthropic: `output_config.effort`, through langchain-anthropic's `effort`.
+    - Anthropic: `output_config.effort`, through langchain-anthropic's `effort`. And on a model that
+      writes progress updates, `thinking: {"type": "adaptive", "display": "updates"}` with its beta
+      header (progress_updates.py).
     - Google: `thinkingConfig.thinkingLevel`, through langchain-google-genai's `thinking_level`.
     """
     if provider == "openai":
         chat_only = (os.environ.get("COPILOTKIT_OPENAI_API") or "").strip() == "chat"
-        if requires_responses_api(model) and not chat_only:
+        # A provider whose own row in shared/model-call-policy.json moved to the Responses API, at
+        # the address that row names (xAI): stateless as the row says, its reasoning asked back so
+        # the next step can give it back (`openAIApiOn` in shared/openai-api.ts, the same rule).
+        route = route_for(
+            base_url=(os.environ.get("OPENAI_BASE_URL") or "").strip() or None,
+            provider="openai",
+            model=model,
+        )
+        if responses_by_route(route) and not requires_responses_api(model) and not chat_only:
             return {
                 "use_responses_api": True,
+                **stateless_fields(route),
+                **({"reasoning": {"effort": effort}} if effort else {}),
+            }
+        if requires_responses_api(model) and not chat_only:
+            # Stateless, each step's reasoning items given back with their encrypted content, where
+            # the route carries reasoning so (reasoning.py): the next step and the next run send
+            # them back, as Codex does.
+            return {
+                "use_responses_api": True,
+                **reasoning.responses_kwargs(reasoning.openai_route(model)),
                 **({"reasoning": {"effort": effort}} if effort else {}),
             }
         return {"reasoning_effort": effort} if effort else {}
-    if provider == "anthropic" and effort in ANTHROPIC_EFFORTS:
-        return {"effort": effort}
+    if provider == "anthropic":
+        # A model that writes progress updates is asked for them (progress_updates.py), beside the
+        # run's effort.
+        return {
+            **({"effort": effort} if effort in ANTHROPIC_EFFORTS else {}),
+            **progress_updates.anthropic_kwargs(model),
+        }
     if provider == "google_genai" and effort in GOOGLE_EFFORTS:
         return {"thinking_level": effort}
     return {}
@@ -180,16 +214,39 @@ def _chatgpt_auth_file(store: str) -> Path:
     return path
 
 
-def _retries(run) -> dict:
-    """The model client's own retries, switched off for a run the server retries itself.
+# The header a caller that retries its own model calls sends OpenBot's model gateway.
+OWN_RETRIES_HEADER = "x-openbot-retries"
 
-    Each provider's integration retries a failed call on its own (`max_retries`, two by default for
-    OpenAI and Anthropic). A delegated task's turn is retried by the server, which sorts the failure
-    first and waits as long as the provider asked. Left on under that, one rate limit is asked
-    again several times over, without the wait. So a run that carries `openbotSendOnce` asks once
-    and hands the failure back. Every other run keeps the integration's own retries.
+
+def _retries(provider: str, *, headers: bool = True) -> dict:
+    """The model client's own retries, switched off: this engine asks again itself.
+
+    Each provider's integration retries a failed call on its own (`max_retries`: two for OpenAI and
+    Anthropic, five more for Gemini), and cannot tell a passing 429 from an account out of credit,
+    so out of credit was asked again before the person was told. A step is asked again in
+    `model_retries` instead, by the same rules as every other engine, and nowhere else; a run the
+    server retries itself (`openbotSendOnce`) is asked once there.
+
+    `langchain-google-genai` reads its zero as "Google's default" and 1 as one attempt.
+
+    AND EVERY CALL SAYS SO (`x-openbot-retries: own`), so OpenBot's model gateway, wherever a base
+    URL points at it, passes the provider's answer through rather than asking it again as well: the
+    gateway retries by the same shared policy for a caller that doesn't say this. As the TypeScript
+    engine does (`ownRetriesFetch` in agent-langgraph-ts/src/models.ts). A provider reached directly
+    ignores the header. Not on the ChatGPT plan's client (`headers=False`), whose backend is
+    chatgpt.com and never the gateway, nor on a provider the gateway never serves (Bedrock, Cohere).
     """
-    return {"max_retries": 0} if getattr(run, "send_once", False) is True else {}
+    # retry-policy: no client retries at all; Google's client reads one as a single attempt
+    kwargs = {"max_retries": 1 if provider == "google_genai" else 0}
+    # Only the integrations that can reach the gateway, each by its own keyword for extra headers.
+    name = {
+        "openai": "default_headers",
+        "anthropic": "default_headers",
+        "google_genai": "additional_headers",
+    }.get(provider)
+    if headers and name:
+        kwargs[name] = {OWN_RETRIES_HEADER: "own"}
+    return kwargs
 
 
 def _model(plan_models=None):
@@ -237,13 +294,40 @@ def _model(plan_models=None):
         # renewed; the store holds the refresh token, and this provider renews from it. A Bot given
         # only the access token works until lunchtime and then reports an auth error nobody can
         # explain.
+        #
+        # ONE SESSION PER CONVERSATION, OR NOTHING IS CACHED. The plan's backend reads a call back
+        # from its prompt cache only when the call shares a `session-id` header with the one that
+        # wrote it ("ChatGPT derives cache affinity from the Responses session-id header",
+        # openai/codex `codex-rs/core/src/client.rs`). The integration sends one since
+        # langchain-openai 1.8.3 (langchain-ai/langchain#41949), a random one per instance unless
+        # told otherwise, and this engine makes an instance per step, so every step would be a
+        # session of its own. So each call carries its thread's key as its session, the key every
+        # OpenAI call of the run already carries (`run_model_key.prompt_cache_key`): the same on
+        # every step and run of a conversation, another for another conversation, and never the
+        # thread's id itself. And as its `prompt_cache_key` too, since Codex sends the two equal.
+        # Measured on Cloud on 9 Dec 2026 through OpenBot's model gateway, which sent no session
+        # and the instructions at the top level, as this engine did before 1.8.3: a plan's calls
+        # read 9.4% of their input from the cache, and 89% of them read nothing.
+        session = run_prompt_cache_key()
         return _ChatOpenAICodex(
             model=model,
             token_provider=ChatGptTokenStore(path=store_path),
+            **(
+                {"session_id": session, "model_kwargs": {"prompt_cache_key": session}}
+                if session
+                else {}
+            ),
             # The Codex backend is the Responses API, so `reasoning.effort`; `_ChatOpenAICodex`
             # inherits `ChatOpenAI.reasoning` and sends it as it is.
             **({"reasoning": {"effort": run.effort}} if run.effort else {}),
-            **_retries(run),
+            # Stateless already (the backend refuses `store`); each reasoning item's encrypted
+            # content asked for, so the next step and run hand it back (reasoning.py), as Codex does.
+            **(
+                {"include": include}
+                if (include := reasoning.responses_include(reasoning.route_policy("chatgpt-plan")))
+                else {}
+            ),
+            **_retries("openai", headers=False),
         )
 
     _normalize_openai_base_url()
@@ -264,8 +348,27 @@ def _model(plan_models=None):
         provider,
         **_google_genai_kwargs(provider),
         **_provider_kwargs(provider, model, run.effort),
-        **_retries(run),
+        **_retries(provider),
+        **_output_cap(provider, model),
     )
+
+
+def _output_cap(provider: str, model: str) -> dict:
+    """The largest answer a step asks for (shared/output_limit.py, the rule every engine shares).
+
+    Claude is asked for the model's own largest answer, as Claude Code asks: 128,000 tokens on a
+    fifth-generation Claude, and 32,000 for a model the table doesn't list (one the integration has
+    no profile for got its fallback of a few thousand). OpenAI and Gemini are sent no cap, so the
+    provider gives the model's largest. An operator's `BOT_MAX_OUTPUT_TOKENS` caps every provider,
+    as Claude Code's CLAUDE_CODE_MAX_OUTPUT_TOKENS does, and is never sent larger.
+    """
+    field = {"openai": "max_tokens", "anthropic": "max_tokens", "google_genai": "max_output_tokens"}
+    operator = operator_output_cap(os.environ)
+    if operator is not None and provider in field:
+        return {field[provider]: operator}
+    if provider == "anthropic":
+        return {"max_tokens": starting_output_cap(model)}
+    return {}
 
 
 def _chat_model(model: str, provider: str, **kwargs):
@@ -338,13 +441,39 @@ async def answer(state: MessagesState):
 
     try:
         model = await _plan_model()
+        if progress_updates.asks_for_updates(model):
+            current_tools().progress.asked = True
+        # Whose reasoning this step's model writes and reads back (reasoning.py).
+        reasoning.for_model(current_tools().reasoning, model)
         messages = model_messages(state["messages"])
+        # Each earlier step the thread brought, with the reasoning its model wrote, when that is
+        # this model's provider's: never another provider's (reasoning.py).
+        messages = reasoning.with_reasoning(messages, current_tools().reasoning)
         if is_gemini(model):
             # Only Gemini can read one: no other provider is sent a call's sealed value.
             messages = signed(messages, current_tools().signatures)
         if _wants_system_turns_first(model):
             messages = _system_turns_first(messages)
-        return {"messages": [await bind_tools(model).ainvoke(messages)]}
+        # retry-policy: asked again only with a changed request (a cache mark the proxy refuses, switched off for good); failures that pass are model_retries.ask's
+        for _ in range(2):
+            # On Claude, the tools, the instructions and the conversation so far are marked for
+            # Anthropic's prompt cache, so each step reads what the step before it wrote.
+            cache = prompt_cache.caches_prompt(model)
+            asked = prompt_cache.with_cached_instructions(messages) if cache else messages
+            try:
+                # A passing failure (a dropped connection, a server error, an overload, a passing
+                # 429) is asked again there, and the person sees "Reconnecting…" meanwhile.
+                answered = await model_retries.ask(
+                    bind_tools(model, cache), asked, retries=not current_tools().send_once
+                )
+                return {"messages": [answered]}
+            except Exception as error:
+                # A proxy that takes no cache mark: asked again unmarked, for good.
+                if cache and prompt_cache.refuses_prompt_cache(error):
+                    prompt_cache.stop_prompt_cache(model)
+                    continue
+                raise
+        raise RuntimeError("The model refused every way this Bot knows to ask it.")
     except (AuthenticationError, PermissionDeniedError, _ChatGPTOAuthRefreshError) as error:
         # Typed provider boundary only. A callback or harness 401 is a different credential. A
         # 403 for an account out of credit (xAI answers so) is not a sign-in problem at all.
@@ -370,6 +499,11 @@ builder.add_edge("tools", "answer")
 # lives, and two stores remembering the same thread is how they come to disagree. So this one is
 # never used across runs either: `WholeThreadAgent` gives every run its own, empty.
 graph = builder.compile(checkpointer=MemorySaver())
+
+# On a Claude model with preserved thinking, a thinking block sent back whose prefix changed is
+# dropped, never the request refused (reasoning.py, shared/reasoning_carry.py). At import, so it
+# sits under anything a test later puts in front of the HTTP client.
+reasoning.install(current_tools)
 
 app = FastAPI()
 # Each run's model calls carry its own gateway token, in its organization. See run_model_key.py.
@@ -418,6 +552,73 @@ async def plan_models():
             {"error": "The ChatGPT plan's model list could not be read."}, status_code=502
         )
     return {"object": "list", "data": [model.as_entry() for model in models]}
+
+
+def _plan_token_provider():
+    """The signed-in plan's token store and None, or None and a JSONResponse saying why not."""
+    store = (os.environ.get("CHATGPT_AUTH_FILE") or "").strip()
+    if not store:
+        return None, JSONResponse(
+            {"error": "This Bot is not signed in to a ChatGPT plan."}, status_code=404
+        )
+    from .chatgpt_store import ChatGptTokenStore
+
+    try:
+        return ChatGptTokenStore(path=_chatgpt_auth_file(store)), None
+    except OSError:
+        return None, JSONResponse(
+            {"error": "This Bot's ChatGPT sign-in could not be read."}, status_code=502
+        )
+
+
+@app.get("/images")
+async def plan_images():
+    """The image model the signed-in ChatGPT plan makes pictures with, for the server's catalog.
+
+    `{"object": "list", "data": [{"id", "label", "vendor", "edits"}]}`, or an empty `data` with
+    `unavailable: {reason, planType?}` when the plan makes none: `not_included` for a plan that
+    never has pictures (Free), `refused` once the backend said this plan doesn't include them. The
+    plan's token never leaves this engine. See `chatgpt_images`.
+    """
+    from langchain_openai.chatgpt_oauth import _ChatGPTOAuthRefreshError
+
+    provider, refusal = _plan_token_provider()
+    if refusal:
+        return refusal
+    try:
+        return await chatgpt_images.availability(provider)
+    except _ChatGPTOAuthRefreshError:
+        return JSONResponse(
+            {"error": "This Bot's ChatGPT sign-in has to be done again."}, status_code=502
+        )
+
+
+@app.post("/images")
+async def plan_image(request: Request):
+    """One picture made on the signed-in ChatGPT plan.
+
+    Takes `{prompt, aspect?: square|portrait|landscape, inputImages?: [{data, mimeType}]}`, where
+    `data` is base64 and any input image makes it an edit. Answers 200 with
+    `{image: {data, mimeType, width?, height?}, model: {id, label, vendor, edits}, generationId?}`,
+    400 for a body it can't send on, and 502 with `{error: {reason, message?, resetsAt?, fixUrl?,
+    status?}}` when the plan made no picture (the reasons are `chatgpt_images.ImageFailure`'s).
+    """
+    provider, refusal = _plan_token_provider()
+    if refusal:
+        return refusal
+    try:
+        body = await request.json()
+    except ValueError:
+        return JSONResponse({"error": "The body must be JSON."}, status_code=400)
+    try:
+        image_request = chatgpt_images.parse_request(body)
+    except chatgpt_images.ImageRequestError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+    try:
+        made = await chatgpt_images.make_image(provider, image_request)
+    except chatgpt_images.ImageFailure as failure:
+        return JSONResponse(failure.as_entry(), status_code=502)
+    return made.as_entry()
 
 
 # No count ends a run. A call the caller owns ends the run on its own, so there a run is one model

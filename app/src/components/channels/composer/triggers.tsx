@@ -1,8 +1,14 @@
 import type { TriggerConfig, TriggerSuggestion } from "prompt-area/helpers";
 import { commandTrigger, mentionTrigger } from "prompt-area/helpers";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { PersonAvatar } from "@/components/organizations/person-avatar";
 import { shownSubtitle } from "@/lib/agents/subtitle";
-import { AGENT_TRIGGER, COMMAND_TRIGGER, type CommandOption } from "./draft";
+import {
+  AGENT_TRIGGER,
+  COMMAND_TRIGGER,
+  type CommandOption,
+  PERSON_MENTION,
+} from "./draft";
 
 /**
  * The composer's trigger registry.
@@ -16,6 +22,11 @@ export type AgentOption = {
   name: string;
   description?: string;
   avatarSeed: string;
+  /**
+   * A person, in a shared conversation's one `@` list of Bots and people: drawn with their picture,
+   * and chipped as `person:<id>` (`PERSON_MENTION`), so it never addresses a Bot.
+   */
+  person?: { email: string; image?: string | null };
 };
 
 /**
@@ -50,6 +61,18 @@ export function toAgentOptions(
     }));
 }
 
+/**
+ * A list, or a function that reads the current one when the dropdown searches.
+ *
+ * The composer passes functions so its triggers can stay the same objects while the roster and the
+ * skills change: see `triggers` in composer.tsx for why that matters.
+ */
+export type OptionSource<T> = readonly T[] | (() => readonly T[]);
+
+function current<T>(source: OptionSource<T>): readonly T[] {
+  return typeof source === "function" ? source() : source;
+}
+
 function matches(query: string, ...fields: (string | undefined)[]): boolean {
   if (!query) {
     return true;
@@ -63,30 +86,52 @@ function matches(query: string, ...fields: (string | undefined)[]): boolean {
  *
  * `reopenOnChipClick` keeps an inserted mention editable without deleting and retyping.
  */
-export function agentTrigger(agents: readonly AgentOption[]): TriggerConfig {
+export function agentTrigger(agents: OptionSource<AgentOption>): TriggerConfig {
   return mentionTrigger({
     char: AGENT_TRIGGER,
     accessibilityLabel: "Bot",
     reopenOnChipClick: true,
     emptyMessage: "No Bots in this conversation",
     onSearch: (query): TriggerSuggestion[] =>
-      agents
-        .filter((agent) => matches(query, agent.name, agent.description))
-        .map((agent) => ({
-          value: agent.id,
-          label: agent.name,
-          description: agent.description,
-          // Hidden: the option is already announced by the Bot's name.
-          icon: (
-            <span aria-hidden="true" className="contents">
-              <AbstractAvatar
-                name={agent.name}
-                seed={agent.avatarSeed}
-                size={28}
-              />
-            </span>
-          ),
-        })),
+      current(agents)
+        .filter((agent) =>
+          matches(query, agent.name, agent.description, agent.person?.email),
+        )
+        .map((agent) =>
+          agent.person
+            ? {
+                value: `${PERSON_MENTION}${agent.id}`,
+                label: agent.name,
+                description: agent.description,
+                icon: (
+                  <span aria-hidden="true" className="contents">
+                    <PersonAvatar
+                      className="size-7"
+                      person={{
+                        name: agent.name,
+                        email: agent.person.email,
+                        image: agent.person.image ?? null,
+                      }}
+                    />
+                  </span>
+                ),
+              }
+            : {
+                value: agent.id,
+                label: agent.name,
+                description: agent.description,
+                // Hidden: the option is already announced by the Bot's name.
+                icon: (
+                  <span aria-hidden="true" className="contents">
+                    <AbstractAvatar
+                      name={agent.name}
+                      seed={agent.avatarSeed}
+                      size={28}
+                    />
+                  </span>
+                ),
+              },
+        ),
     onSelect: (suggestion) => suggestion.label,
   });
 }
@@ -101,7 +146,7 @@ export function agentTrigger(agents: readonly AgentOption[]): TriggerConfig {
  * the skill's key, not something a person needs to read.
  */
 export function slashCommandTrigger(
-  commands: readonly CommandOption[],
+  commands: OptionSource<CommandOption>,
 ): TriggerConfig {
   return commandTrigger({
     char: COMMAND_TRIGGER,
@@ -109,7 +154,7 @@ export function slashCommandTrigger(
     accessibilityLabel: "skill",
     emptyMessage: "No matching skills",
     onSearch: (query): TriggerSuggestion[] =>
-      commands
+      current(commands)
         .filter((command) =>
           matches(query, command.name, command.id, command.description),
         )
@@ -126,8 +171,8 @@ export function buildTriggers({
   agents,
   commands,
 }: {
-  agents: readonly AgentOption[];
-  commands: readonly CommandOption[];
+  agents: OptionSource<AgentOption>;
+  commands: OptionSource<CommandOption>;
 }): TriggerConfig[] {
   return [agentTrigger(agents), slashCommandTrigger(commands)];
 }

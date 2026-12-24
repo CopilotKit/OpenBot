@@ -5,15 +5,17 @@ import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A Bot's instructions at the most they take, 5000 characters, in a real browser, in light and
- * dark, wide and on a phone: its Setup page, the What it does dialog holding all 5000, the same
- * dialog refusing a 5001st, and the New Bot sheet's Instructions holding 5000.
+ * dark, wide and on a phone: its Setup page, What it does's own screen holding all 5000, the same
+ * screen refusing a 5001st, and the New Bot sheet's Instructions holding 5000.
  *
  * Drawn from bot-long-instructions-layout.fixture.tsx, styled by the app's stylesheet: the page never
- * scrolls sideways, the dialog stays inside the window with Save in view, and the refusal is shown
- * where it can be read.
+ * scrolls sideways, the form fits the window with Save in view, and the refusal is shown where it
+ * can be read.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/bot-long-instructions-layout.test.tsx
  *
@@ -39,7 +41,7 @@ const WINDOWS = [
 ];
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "bot-long-instructions-layout.fixture.tsx"),
     ],
@@ -189,7 +191,7 @@ async function shoot(page: Page, file: string) {
   await page.screenshot({ path: join(shots, file) });
 }
 
-/** Whether the page scrolls sideways, and the dialog's place, Save's and the refusal's. */
+/** Whether the page scrolls sideways, and the field's form's place, Save's and the refusal's. */
 function measure(page: Page) {
   return page.evaluate(() => {
     const inside = (element: Element | null | undefined) => {
@@ -203,27 +205,21 @@ function measure(page: Page) {
         box.bottom <= innerHeight
       );
     };
-    const dialog = document.querySelector("[role=dialog]");
-    const save = [...(dialog?.querySelectorAll("button") ?? [])].find(
+    const form = document.querySelector("form");
+    const save = [...(form?.querySelectorAll("button") ?? [])].find(
       (button) => button.textContent === "Save",
     );
-    const alert = dialog?.querySelector("[role=alert]");
-    // Seen in the body's scrolled view, not under the footer or above the header.
-    const body = dialog?.querySelector("[data-slot=dialog-body]");
-    const bodyBox = body?.getBoundingClientRect();
-    const alertBox = alert?.getBoundingClientRect();
+    const alert = form?.querySelector("[role=alert]");
+    // The form fits the window's width; Save and the refusal are where they can be read.
+    const formBox = form?.getBoundingClientRect();
     return {
       sideways:
         document.documentElement.scrollWidth > innerWidth ||
         document.body.scrollWidth > innerWidth,
-      dialogInside: inside(dialog),
+      formInside: !!formBox && formBox.left >= 0 && formBox.right <= innerWidth,
       saveInside: inside(save),
       alert: alert?.textContent ?? null,
-      alertSeen:
-        !!alertBox &&
-        !!bodyBox &&
-        alertBox.top >= bodyBox.top - 1 &&
-        alertBox.bottom <= bodyBox.bottom + 1,
+      alertSeen: inside(alert),
     };
   });
 }
@@ -236,40 +232,47 @@ describe.skipIf(!asked)("a Bot's instructions at 5000 characters", () => {
 
         test(`Setup holds them, and What it does saves all 5000 and refuses a 5001st, in ${engine}, ${theme}, ${window.width}px`, async () => {
           const page = await open(engine, theme, window, "setup");
-          const row = page.getByRole("button", { name: /^What it does/ });
-          await row.waitFor();
+          // What it does is a field on Setup itself, saved with the form's one Save.
+          const field = page.getByRole("textbox", { name: "What it does" });
+          const save = page.getByRole("button", { name: "Save" });
+          await field.waitFor();
           await styled(page);
           expect((await measure(page)).sideways).toBe(false);
           await shoot(page, `setup-${at}.png`);
 
-          await row.click();
-          const field = page.getByRole("textbox", { name: "What it does" });
-          await field.waitFor();
-          await styled(page);
-          expect(await field.inputValue()).toHaveLength(5000);
+          const original = await field.inputValue();
+          expect(original).toHaveLength(5000);
+          await save.scrollIntoViewIfNeeded();
           const editing = await measure(page);
           expect(editing.sideways).toBe(false);
-          expect(editing.dialogInside).toBe(true);
+          expect(editing.formInside).toBe(true);
           expect(editing.saveInside).toBe(true);
           await shoot(page, `what-it-does-5000-${at}.png`);
 
           await field.press("ControlOrMeta+End");
           await field.pressSequentially("!");
-          await page.getByRole("button", { name: "Save" }).click();
-          await page.getByRole("alert").waitFor();
+          await save.click();
+          const alert = page.getByRole("alert");
+          await alert.waitFor();
+          await alert.scrollIntoViewIfNeeded();
           await styled(page);
           const refused = await measure(page);
           expect(refused.alert).toBe(
             "What it does must be 5000 characters or fewer.",
           );
           expect(refused.alertSeen).toBe(true);
-          expect(refused.saveInside).toBe(true);
           expect(refused.sideways).toBe(false);
           await shoot(page, `what-it-does-5001-${at}.png`);
 
-          await field.press("Backspace");
-          await page.getByRole("button", { name: "Save" }).click();
-          await page.getByRole("dialog").waitFor({ state: "hidden" });
+          // Back to 5000 characters, with the last one changed: Save sends only a change.
+          await field.fill(`${original.slice(0, -1)}?`);
+          await expectSettled(() => field.inputValue()).toHaveLength(5000);
+          await save.click();
+          // Saved, in place.
+          await page
+            .getByRole("status")
+            .filter({ hasText: "Saved." })
+            .waitFor();
           expect((await measure(page)).sideways).toBe(false);
           await page.close();
         }, 90_000);
@@ -299,7 +302,7 @@ describe.skipIf(!asked)("a Bot's instructions at 5000 characters", () => {
           await styled(page);
           await shoot(page, `new-bot-address-${at}.png`);
           const hint = page.getByText(/your agent has to trust OpenBot/);
-          await hint.waitFor({ timeout: 5_000 });
+          await hint.waitFor();
           const placed = await hint.evaluate((element) => {
             const box = element.getBoundingClientRect();
             return {
@@ -310,8 +313,8 @@ describe.skipIf(!asked)("a Bot's instructions at 5000 characters", () => {
             };
           });
           expect(placed).toEqual({ inside: true, sideways: false });
-          expect(
-            await page.getByRole("link", { name: "LangGraph" }).isVisible(),
+          await expectSettled(() =>
+            page.getByRole("link", { name: "LangGraph" }).isVisible(),
           ).toBe(true);
           await page.close();
         }, 90_000);
@@ -324,7 +327,7 @@ describe.skipIf(!asked)("a Bot's instructions at 5000 characters", () => {
           const most = "Check each receipt against the policy. ".repeat(130);
           await field.fill(`${most.slice(0, 5000)}more`);
           await styled(page);
-          expect(await field.inputValue()).toHaveLength(5000);
+          await expectSettled(() => field.inputValue()).toHaveLength(5000);
           expect((await measure(page)).sideways).toBe(false);
           await shoot(page, `new-bot-5000-${at}.png`);
           await page.close();

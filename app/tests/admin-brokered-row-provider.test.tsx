@@ -194,9 +194,9 @@ function everythingRendered(view: ReturnType<typeof render>): string {
 const WAIT_FOR_ROW = /^Set [A-Z]+_API_KEY on this deployment\./;
 
 const COMPOSIO_KEY_MISSING =
-  "Set COMPOSIO_API_KEY on this deployment. Until then, this account can't be connected or disconnected here. The app stays turned on, and its tool grants still stand.";
+  "Set COMPOSIO_API_KEY on this deployment. Until then, this account can't be connected or disconnected here. The connector stays turned on, and its tool grants still stand.";
 const ARCADE_KEY_MISSING =
-  "Set ARCADE_API_KEY on this deployment. Until then, this account can't be connected or disconnected here. The app stays turned on, and its tool grants still stand.";
+  "Set ARCADE_API_KEY on this deployment. Until then, this account can't be connected or disconnected here. The connector stays turned on, and its tool grants still stand.";
 
 for (const shared of [false, true]) {
   const row = shared ? "team row" : "personal row";
@@ -239,7 +239,7 @@ test("an app that can only hold a shared account offers no personal Connect, onl
   });
   const view = renderScreen();
   await view.findByText(/connects only as one shared account/);
-  expect(view.queryByRole("button", { name: /^Connect/ })).toBeNull();
+  expect(view.queryByRole("button", { name: /^Connect(?: |$)/ })).toBeNull();
   expect(view.getByRole("button", { name: "Make shared" })).toBeTruthy();
 });
 

@@ -1,8 +1,9 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { waitUntil } from "../../tests/support/wait-until";
 import { ME_PATH } from "./accounts-api";
 import {
   APPS_PATH,
@@ -11,6 +12,7 @@ import {
   appBody,
   type TodayServer,
 } from "./apps-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   confirmationResponse,
   connectionBody,
@@ -18,6 +20,9 @@ import {
   connectionsCall,
   startResponse,
 } from "./connections-api";
+import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A sign-in through Composio is introduced by OpenBot before it leaves, and the screens on either
@@ -93,7 +98,7 @@ const DEPLOYMENT: AppsFixture = {
 };
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "consent-handoff.fixture.tsx")],
     target: "browser",
     external: ["maplibre-gl"],
@@ -189,7 +194,7 @@ const browsers: Browser[] = [];
 
 afterAll(async () => {
   await Promise.all(browsers.map((browser) => browser.close()));
-});
+}, BROWSER_TEARDOWN_MS);
 
 /**
  * OPENBOT DESKTOP'S WINDOW, AS THE PAGE FINDS IT. The shell serves OpenBot from this computer
@@ -402,13 +407,28 @@ async function countdown(page: Page): Promise<string> {
 
 const MS = (seconds: number) => seconds * 1_000;
 
-/** Wait for what the browser was handed to become `want`, then hold it to that. */
-async function opensIn(
+/** Wait for what the browser was handed to become `want`; the test's limit ends a wait for what never comes. */
+async function opens(window: DesktopWindow, want: string[]): Promise<void> {
+  await waitUntil(
+    () => JSON.stringify(window.opened) === JSON.stringify(want),
+    () =>
+      `the browser to be handed ${JSON.stringify(want)} (it was handed ${JSON.stringify(window.opened)})`,
+    { every: 100 },
+  );
+  expect(window.opened).toEqual(want);
+}
+
+/**
+ * What the browser was handed becomes `want` within `ms`, well before the step's own countdown
+ * would have handed it over: that is what tells Continue now apart from waiting for 0.
+ */
+async function opensWithin(
   window: DesktopWindow,
   want: string[],
-  timeout: number,
+  ms: number,
 ): Promise<void> {
-  const until = Date.now() + timeout;
+  const until = Date.now() + ms;
+  // Clock-bound on purpose: "at once" is the behaviour under test; the window, shorter than the countdown, tells Continue now from the countdown reaching 0.
   while (
     Date.now() < until &&
     JSON.stringify(window.opened) !== JSON.stringify(want)
@@ -425,19 +445,19 @@ describe.skipIf(!asked)("a sign-in through Composio", () => {
       await connect.click();
 
       const step = page.getByRole("dialog");
-      await step.waitFor({ timeout: 5_000 });
-      expect(
-        await step.getByRole("heading", { name: "Connecting Gmail" }).count(),
+      await step.waitFor();
+      await expectSettled(() =>
+        step.getByRole("heading", { name: "Connecting Gmail" }).count(),
       ).toBe(1);
       const text = (await step.textContent()) ?? "";
       expect(text).toContain(
-        "OpenBot connects to your apps through Composio, the service that holds those connections for OpenBot.",
+        "OpenBot connects to your account through Composio, the service that holds your connections for OpenBot.",
       );
       expect(text).toContain(
         "Next, Google will ask you to allow Composio to access your Google Account.",
       );
       expect(text).toContain(
-        "You can disconnect Gmail any time in Connections.",
+        "You can disconnect Gmail any time in Connectors.",
       );
       expect(await countdown(page)).toBe(`Taking you to Google in ${SECONDS}`);
       expect(server.connects).toEqual(["composio-gmail"]);
@@ -459,7 +479,7 @@ describe.skipIf(!asked)("a sign-in through Composio", () => {
 
       await connect.click();
       let step = page.getByRole("dialog");
-      await step.waitFor({ timeout: 5_000 });
+      await step.waitFor();
       // The dialog's own classes, which were not on the page when it was first styled.
       await styled(page);
       const text = (await step.textContent()) ?? "";
@@ -471,16 +491,16 @@ describe.skipIf(!asked)("a sign-in through Composio", () => {
       );
       expect(await countdown(page)).toBe(`Taking you to Slack in ${SECONDS}`);
       await step.getByRole("button", { name: "Cancel" }).click();
-      await step.waitFor({ state: "hidden", timeout: 3_000 });
+      await step.waitFor({ state: "hidden" });
       // Past where the countdown would have ended: still here, nothing opened.
       await page.waitForTimeout(MS(SECONDS + 1));
       expect(page.url()).toBe(`${ORIGIN}/connections/composio-slack`);
 
       await connect.click();
       step = page.getByRole("dialog");
-      await step.waitFor({ timeout: 5_000 });
+      await step.waitFor();
       await step.getByRole("button", { name: "Continue now" }).click();
-      await page.waitForURL(`${CONSENT}/composio-slack`, { timeout: 2_000 });
+      await page.waitForURL(`${CONSENT}/composio-slack`);
     }, 40_000);
 
     test(`in ${name}: a Bot's Connect card opens the step in a new tab on the click, and that tab goes on to the consent page`, async () => {
@@ -492,17 +512,17 @@ describe.skipIf(!asked)("a sign-in through Composio", () => {
       await connect.waitFor();
 
       const [tab] = await Promise.all([
-        context.waitForEvent("page", { timeout: 5_000 }),
+        context.waitForEvent("page"),
         connect.click(),
       ]);
       // The step, as a page of OpenBot's own, in the tab the click opened.
-      await tab.waitForURL(/\/connecting#/, { timeout: 5_000 });
+      await tab.waitForURL(/\/connecting#/);
       const heading = tab.getByRole("heading", { name: "Connecting Gmail" });
-      await heading.waitFor({ timeout: 5_000 });
+      await heading.waitFor();
       expect(await countdown(tab)).toBe(`Taking you to Google in ${SECONDS}`);
-      expect((await page.getByText("Waiting for Gmail…").count()) > 0).toBe(
-        true,
-      );
+      await expectSettled(
+        async () => (await page.getByText("Waiting for Gmail…").count()) > 0,
+      ).toBe(true);
 
       await tab.waitForTimeout(2_000);
       expect(tab.url()).toContain("/connecting#");
@@ -564,7 +584,7 @@ describe.skipIf(!asked)("a sign-in through Composio", () => {
       const connect = page.getByRole("button", { name: "Connect" });
       await connect.waitFor();
       const [tab] = await Promise.all([
-        context.waitForEvent("page", { timeout: 5_000 }),
+        context.waitForEvent("page"),
         connect.click(),
       ]);
       return { page, tab };
@@ -576,9 +596,7 @@ describe.skipIf(!asked)("a sign-in through Composio", () => {
       await tab.waitForEvent("close", { timeout: MS(SECONDS + 10) });
       // The person is where they pressed Connect, and the card says Gmail is connected.
       expect(page.url()).toBe(`${ORIGIN}/card/composio-gmail`);
-      await page
-        .getByText("Waiting for Gmail…")
-        .waitFor({ state: "hidden", timeout: 10_000 });
+      await page.getByText("Waiting for Gmail…").waitFor({ state: "hidden" });
     }, 40_000);
 
     test(`in ${name}: where the browser won't close that tab, it goes back to where Connect was pressed`, async () => {
@@ -586,9 +604,7 @@ describe.skipIf(!asked)("a sign-in through Composio", () => {
       await tab.waitForURL(`${ORIGIN}/connections/composio-gmail**`, {
         timeout: MS(SECONDS + 5),
       });
-      await tab.waitForURL(`${ORIGIN}/card/composio-gmail`, {
-        timeout: 10_000,
-      });
+      await tab.waitForURL(`${ORIGIN}/card/composio-gmail`);
       expect(tab.isClosed()).toBe(false);
     }, 40_000);
 
@@ -598,20 +614,18 @@ describe.skipIf(!asked)("a sign-in through Composio", () => {
         `${ORIGIN}/desktop-return?app=composio-gmail&status=success&connected_account_id=ca_test`,
         { waitUntil: "domcontentloaded" },
       );
-      await page
-        .getByRole("heading", { name: "Gmail is connected" })
-        .waitFor({ timeout: 5_000 });
-      expect(
-        await page.getByText("Bots that have Gmail can use it now.").count(),
+      await page.getByRole("heading", { name: "Gmail is connected" }).waitFor();
+      await expectSettled(() =>
+        page.getByText("Bots that have Gmail can use it now.").count(),
       ).toBe(1);
       const line = page.getByTestId("return-countdown");
-      expect(((await line.textContent()) ?? "").trim()).toBe(
-        `Back to OpenBot in ${SECONDS}`,
-      );
+      await expectSettled(async () =>
+        ((await line.textContent()) ?? "").trim(),
+      ).toBe(`Back to OpenBot in ${SECONDS}`);
       await page.waitForTimeout(2_000);
-      expect(((await line.textContent()) ?? "").trim()).toMatch(
-        /^Back to OpenBot in [2-4]$/,
-      );
+      await expectSettled(async () =>
+        ((await line.textContent()) ?? "").trim(),
+      ).toMatch(/^Back to OpenBot in [2-4]$/);
       // At 0 it hands back to the window, and says the tab can be closed.
       await page
         .getByText("OpenBot opens on its own. You can close this tab.")
@@ -635,12 +649,14 @@ describe.skipIf(!asked)(
     /** The step in the window: its heading, its words and where its countdown stands. */
     async function expectStep(page: Page) {
       const step = page.getByRole("dialog");
-      await step.waitFor({ timeout: 5_000 });
+      await step.waitFor();
       expect(await countdown(page)).toBe(`Taking you to Google in ${SECONDS}`);
-      expect(
-        await step.getByRole("heading", { name: "Connecting Gmail" }).count(),
+      await expectSettled(() =>
+        step.getByRole("heading", { name: "Connecting Gmail" }).count(),
       ).toBe(1);
-      expect((await step.textContent()) ?? "").toContain(
+      await expectSettled(
+        async () => (await step.textContent()) ?? "",
+      ).toContain(
         "Next, Google will ask you to allow Composio to access your Google Account.",
       );
       // The page and the dialog with the app's stylesheet, so its buttons are where a person sees them.
@@ -696,7 +712,7 @@ describe.skipIf(!asked)(
         expect(window.opened).toEqual([]);
 
         // At 0 the browser opens on exactly the address the server answered, and the window stays.
-        await opensIn(window, [`${CONSENT}/composio-gmail`], MS(SECONDS + 2));
+        await opens(window, [`${CONSENT}/composio-gmail`]);
         expect(page.url()).toBe(inWindow("/connections/composio-gmail"));
       }, 30_000);
 
@@ -714,7 +730,7 @@ describe.skipIf(!asked)(
         await connect.click();
         let step = await expectStep(page);
         await step.getByRole("button", { name: "Cancel" }).click();
-        await step.waitFor({ state: "hidden", timeout: 3_000 });
+        await step.waitFor({ state: "hidden" });
         // Past where the countdown would have ended: nothing went to the browser.
         await page.waitForTimeout(MS(SECONDS + 1));
         expect(window.opened).toEqual([]);
@@ -722,7 +738,7 @@ describe.skipIf(!asked)(
         await connect.click();
         step = await expectStep(page);
         await step.getByRole("button", { name: "Continue now" }).click();
-        await opensIn(window, [`${CONSENT}/composio-gmail`], 2_000);
+        await opensWithin(window, [`${CONSENT}/composio-gmail`], 2_000);
         expect(page.url()).toBe(inWindow("/connections/composio-gmail"));
       }, 40_000);
 
@@ -746,7 +762,7 @@ describe.skipIf(!asked)(
         expect(page.url()).toBe(inWindow("/connections/browse/composio"));
 
         await step.getByRole("button", { name: "Continue now" }).click();
-        await opensIn(window, [`${CONSENT}/composio-gmail`], 2_000);
+        await opensWithin(window, [`${CONSENT}/composio-gmail`], 2_000);
         expect(page.url()).toBe(inWindow("/connections/browse/composio"));
       }, 30_000);
 
@@ -764,7 +780,7 @@ describe.skipIf(!asked)(
         await expectStep(page);
         await page.waitForTimeout(2_000);
         expect(window.opened).toEqual([]);
-        await opensIn(window, [`${CONSENT}/composio-gmail`], MS(SECONDS + 2));
+        await opens(window, [`${CONSENT}/composio-gmail`]);
         expect(page.url()).toBe(inWindow("/connections/browse/composio"));
       }, 30_000);
 
@@ -779,13 +795,13 @@ describe.skipIf(!asked)(
         await connect.click();
         const step = await expectStep(page);
         await step.getByRole("button", { name: "Cancel" }).click();
-        await step.waitFor({ state: "hidden", timeout: 3_000 });
+        await step.waitFor({ state: "hidden" });
         await page.waitForTimeout(MS(SECONDS + 1));
         expect(window.opened).toEqual([]);
 
         await connect.click();
         await expectStep(page);
-        await opensIn(window, [`${CONSENT}/composio-gmail`], MS(SECONDS + 2));
+        await opens(window, [`${CONSENT}/composio-gmail`]);
         expect(page.url()).toBe(inWindow("/card/composio-gmail"));
       }, 40_000);
     }

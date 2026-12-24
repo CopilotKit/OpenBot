@@ -1,0 +1,86 @@
+name: The tests set aside
+description: >-
+  Reads the tests set aside (the open flaky-test issues the flaky tests watch marked) once for the
+  whole run, with one request (scripts/flaky-tests.ts quarantine), and hands them on as the `list`
+  output, for each test job's flaky-tests-quarantine step: the test jobs hold no token for them. A
+  read that fails, a rate limit included, sets aside what the last good read did (kept in the
+  Actions cache, which spends none of the token's API requests), or nothing when there is none, with
+  a warning, and never fails the job. The job needs `issues: read`.
+
+# Kept once, here, for every repository that runs this CI process (.github/shared-ci.json): used as
+# `<owner>/<repo>/.github/actions/flaky-tests-list@<sha>` it runs the script beside it, from its own
+# commit, so a workflow's first job needs no checkout of the script.
+
+inputs:
+  token:
+    description: The token that reads the repository's issues.
+    required: false
+    default: ${{ github.token }}
+  artifact:
+    description: >-
+      The run's artifact to upload the list to, for each test job's flaky-tests-quarantine step
+      (its `artifact` input): a file, since the list grows with the open issues and an input or an
+      environment variable is capped at 128 KB. None by default, for a caller on the `list` output.
+    required: false
+    default: ""
+
+outputs:
+  list:
+    description: The tests set aside, as JSON.
+    value: ${{ steps.read.outputs.list }}
+
+runs:
+  using: composite
+  steps:
+    # Bun, as .github/actions/setup-bun puts it on every job: the pinned zip from the Actions cache,
+    # downloaded only on a miss (setup-bun/bun.sh, through cached-tool's tool.sh). Spelled out here,
+    # since an action another repository runs can't use this repository's actions by path.
+    - id: bun-cache
+      shell: bash
+      env:
+        BUN_SH: ${{ github.action_path }}/../setup-bun/bun.sh
+      run: bash "$BUN_SH" where
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.bun-cache.outputs.cache_dir }}
+        key: ${{ steps.bun-cache.outputs.key }}
+    - id: bun
+      shell: bash
+      env:
+        BUN_SH: ${{ github.action_path }}/../setup-bun/bun.sh
+      run: bash "$BUN_SH" install
+    - if: steps.bun.outputs.downloaded == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.bun-cache.outputs.cache_dir }}
+        key: ${{ steps.bun-cache.outputs.key }}
+    # The last good read, for a run whose own read fails: a spent API quota must not make every known
+    # flaky test fail the run. A new key each run, so each good read is saved; the newest restores
+    # (a pull request's run also reads its base branch's).
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/flaky-tests-quarantine-last.json
+        key: flaky-tests-quarantine-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: flaky-tests-quarantine-
+    - id: read
+      name: The tests set aside
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        # This action's own copy of the repository, whose root is three folders above it.
+        SCRIPT: ${{ github.action_path }}/../../../scripts/flaky-tests.ts
+      run: |
+        list="$RUNNER_TEMP/flaky-tests-quarantine.json"
+        bun "$SCRIPT" quarantine "$list" --last "$RUNNER_TEMP/flaky-tests-quarantine-last.json" \
+          || echo '{"tests":{},"error":"the read did not finish"}' > "$list"
+        echo "list=$(cat "$list")" >> "$GITHUB_OUTPUT"
+    - name: Hand the list to the test jobs
+      if: inputs.artifact != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.artifact }}
+        path: ${{ runner.temp }}/flaky-tests-quarantine.json
+        if-no-files-found: error
+        # A re-run of the first job uploads it again under the same name.
+        overwrite: true
+        retention-days: 1

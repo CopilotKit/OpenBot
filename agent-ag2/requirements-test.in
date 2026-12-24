@@ -1,0 +1,6 @@
+# What the Bot's tests add, compiled into requirements-test.txt against the Bot's own lock, so the
+# tests run on exactly what the image ships: scripts/python-locks.sh agent-ag2
+-c requirements.txt
+# The version in the Bot's own lock when it has one, so the tests run on the httpx the image ships.
+httpx
+pytest==9.0.2

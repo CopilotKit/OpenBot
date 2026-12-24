@@ -4,10 +4,12 @@
 import type {
   CreateMemoryRequest,
   CreateMemorySourceRequest,
+  ImportMemoriesRequest,
   ListMemoriesParams,
   ListMemorySourceToolsParams,
   ListMemorySourcesParams,
   Memory,
+  MemoryImport,
   MemoryPage,
   MemorySource,
   MemorySourcePage,
@@ -18,6 +20,54 @@ import type {
 } from "../model";
 
 import { apiRequest } from "../../request";
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
+
+const jsonRequestOptions = <Method extends string>(
+  method: Method,
+  body: unknown,
+  headers: globalThis.Parameters<typeof getHeaders>[number],
+) => ({
+  method,
+  headers: getHeaders({ "Content-Type": "application/json" }, headers),
+  body: JSON.stringify(body),
+});
 
 export const getListMemoriesUrl = (
   organizationId: string,
@@ -40,7 +90,7 @@ export const getListMemoriesUrl = (
 };
 
 /**
- * Return one page of what a person's Bots remember about them in this organization, and in no other they belong to, most recently changed first: the ones they wrote, the ones their Bots formed and are waiting for their review, the ones read in from their sources, and the ones the backend holds for them that OpenBot formed no record of, after OpenBot's own. Paused memories are included; forgotten ones are not. Only the person themselves may list them: an administrator can't either. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of what a person's Bots remember about them in this organization, and in no other they belong to, most recently changed first: the ones they wrote, the ones their Bots formed and are waiting for their review, the ones read in from their sources, and the ones the backend holds for them that OpenBot formed no record of, after OpenBot's own. Paused memories are included; forgotten ones are not. Only the person themselves may list them: an administrator can't either. A missing cursor starts at the first page and nextCursor null ends the list. Every memory is listed, however many there are: follow nextCursor to the end. A page can hold fewer memories than limit, even none, and still have a nextCursor; only nextCursor null ends the list.
  * @summary List a person's memories
  */
 export const listMemories = async (
@@ -75,35 +125,9 @@ export const createMemory = async (
   createMemoryRequest: CreateMemoryRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Memory> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<Memory>(getCreateMemoryUrl(organizationId, personId), {
     ...options,
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...getHeaders(options?.headers),
-    },
-    body: JSON.stringify(createMemoryRequest),
+    ...jsonRequestOptions("POST", createMemoryRequest, options?.headers),
   });
 };
 
@@ -126,37 +150,11 @@ export const updateMemory = async (
   updateMemoryRequest: UpdateMemoryRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Memory> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<Memory>(
     getUpdateMemoryUrl(organizationId, personId, memoryId),
     {
       ...options,
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(updateMemoryRequest),
+      ...jsonRequestOptions("PATCH", updateMemoryRequest, options?.headers),
     },
   );
 };
@@ -244,37 +242,15 @@ export const createMemorySource = async (
   createMemorySourceRequest: CreateMemorySourceRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<MemorySourceSync> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<MemorySourceSync>(
     getCreateMemorySourceUrl(organizationId, personId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(createMemorySourceRequest),
+      ...jsonRequestOptions(
+        "POST",
+        createMemorySourceRequest,
+        options?.headers,
+      ),
     },
   );
 };
@@ -298,37 +274,15 @@ export const updateMemorySource = async (
   updateMemorySourceRequest: UpdateMemorySourceRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<MemorySource> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<MemorySource>(
     getUpdateMemorySourceUrl(organizationId, personId, memorySourceId),
     {
       ...options,
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(updateMemorySourceRequest),
+      ...jsonRequestOptions(
+        "PATCH",
+        updateMemorySourceRequest,
+        options?.headers,
+      ),
     },
   );
 };
@@ -387,6 +341,32 @@ export const syncMemorySource = async (
   );
 };
 
+export const getImportMemoriesUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/memory-imports`;
+};
+
+/**
+ * Read what another assistant (ChatGPT, Claude, Gemini, Grok) answered to OpenBot's memory prompt, pasted in whole, and keep it: each fact about the person as a memory of theirs, and the instructions they gave it added to their standing instructions, under what they already wrote. The answer is read by the model the person's Bots answer on, and split by its lines where there is none or it fails. Imported memories are the person's own and reviewed, so every Bot of theirs recalls them at once. Sending the same answer again adds nothing: a memory already kept, in any case or spacing, or already forgotten, is left alone, and so are instructions already there. Instructions that would take standing instructions past 4,000 characters are kept as memories instead. Where OpenBot keeps no memory (a single-person OpenBot), the facts are added to standing instructions as a list instead, as far as they fit, and keptIn says so. Only the person themselves may import into their memory.
+ * @summary Bring in memories from another assistant
+ */
+export const importMemories = async (
+  organizationId: string,
+  personId: string,
+  importMemoriesRequest: ImportMemoriesRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<MemoryImport> => {
+  return apiRequest<MemoryImport>(
+    getImportMemoriesUrl(organizationId, personId),
+    {
+      ...options,
+      ...jsonRequestOptions("POST", importMemoriesRequest, options?.headers),
+    },
+  );
+};
+
 export const getListMemorySourceToolsUrl = (
   organizationId: string,
   botId: string,
@@ -408,7 +388,7 @@ export const getListMemorySourceToolsUrl = (
 };
 
 /**
- * Return one page of the read actions a Bot holds that can be a memory source for the caller: actions that only read and change nothing. The caller must be able to use the Bot. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the read actions a Bot holds that can be a memory source for the caller: actions that only read and change nothing, and that list or search the person's own records (mail, messages, issues, pages, files, events), sorted by app, then by label. The caller must be able to use the Bot. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List what a Bot could read facts in from
  */
 export const listMemorySourceTools = async (

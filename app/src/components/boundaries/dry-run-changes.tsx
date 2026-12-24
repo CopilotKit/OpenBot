@@ -1,4 +1,4 @@
-import { IconDeviceDesktop, IconPlug } from "@tabler/icons-react";
+import { IconDeviceDesktop, IconPlug } from "@/components/icons";
 import type { ReactNode } from "react";
 import {
   type AuditEvent,
@@ -72,7 +72,7 @@ export function DryRunChanges({
         event: auditRowOf(change),
         media:
           change.kind === "app"
-            ? { icon: <IconPlug />, label: "App call" }
+            ? { icon: <IconPlug />, label: "Connector call" }
             : { icon: <IconDeviceDesktop />, label: "Computer action" },
         verdict,
       }))}

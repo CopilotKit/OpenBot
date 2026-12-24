@@ -4,7 +4,7 @@
  *
  * One shape for both ends. The server reads an admin's question into a {@link WhatIfAction} with the
  * deployment's model, checks it against what this OpenBot has, and runs the real deciders on it in the
- * order the product applies them (`server/src/what-if-check.ts`). The Admin page draws the action as
+ * order the product applies them (the server). The Admin page draws the action as
  * chips the admin can change, and the answer as one row per control.
  */
 
@@ -346,12 +346,13 @@ export function missingFrom(
     return "Choose what starts the run.";
   if (action.surface === "app") {
     const app = vocabulary.apps.find((entry) => entry.id === action.app);
-    if (!app) return "Choose an app.";
+    if (!app) return "Choose a connector.";
     if (!app.tools.some((tool) => tool.name === action.tool))
-      return "Choose one of the app's tools.";
+      return "Choose one of the connector's tools.";
     return null;
   }
-  if (action.surface !== "computer") return "Choose an app or the computer.";
+  if (action.surface !== "computer")
+    return "Choose a connector or the computer.";
   if (!(WHAT_IF_INTENTS as readonly string[]).includes(action.intent))
     return "Choose what the Bot does on its computer.";
   if (action.host && !hostIn(action.host))

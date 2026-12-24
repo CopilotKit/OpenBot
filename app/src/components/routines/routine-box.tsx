@@ -11,10 +11,6 @@ import { BoxLineView } from "@/components/routines/box-line";
 import { Unfold } from "@/components/routines/unfold";
 import { Button } from "@/components/ui/button";
 import type { AgentProfile } from "@/lib/agents/queries";
-import {
-  CoworkerRoutingRefusedError,
-  routeMessage,
-} from "@/lib/channels/route";
 import { fallbackBot, pickBotFor } from "@/lib/channels/start";
 import {
   proactiveAllowedQueryOptions,
@@ -25,7 +21,6 @@ import {
   lineForMade,
   lineForReadError,
   lineForReading,
-  lineForRoutingRefusal,
   lineForUndo,
   lineForWriteError,
 } from "@/lib/routines/box";
@@ -49,6 +44,16 @@ class KeepSentence extends Error {}
 const UNNAMED_BOT = "A Bot";
 
 /**
+ * The empty box's example: a sentence that names, with `@`, the Bot a new conversation would go to,
+ * one the person has. With no Bot read yet, the same sentence names nobody.
+ */
+function exampleSentence(botName: string | undefined): string {
+  return botName
+    ? `@${botName} check my email every day at 9AM`
+    : "Check my email every day at 9AM";
+}
+
+/**
  * The sentence without the `@` chip that named its Bot. The Composer flattens a chip to
  * `@<name>`; the read is given the words around it, joined by one space.
  */
@@ -63,7 +68,7 @@ function withoutMention(text: string, name: string): string {
 
 /**
  * The Routines box: Home's message box with only its `@` menu. A sentence that names a Bot with `@`
- * is for that Bot; one that names nobody goes to the Bot OpenBot picks, as Home's does. The sentence
+ * is for that Bot; one that names nobody goes to the default Bot, as Home's does. The sentence
  * is read by the server and written as a routine when it says everything one needs. Anything else is
  * said in the line under the box, in the Bot's words, with at most one way on. Pressing an example
  * only fills the box in.
@@ -109,19 +114,12 @@ export function RoutineBox({
       botId = draft.agentId;
       sentence = withoutMention(draft.text, nameOf(botId));
     } else {
+      // The Bot the sentence speaks to by name, else the default Bot, as on Home: no request and no
+      // model call before the read.
       try {
-        botId = await pickBotFor({
-          text: draft.text,
-          skills: [],
-          roster: bots,
-          route: (text, skills) => routeMessage(text, undefined, skills),
-        });
+        botId = pickBotFor({ text: draft.text, skills: [], roster: bots });
       } catch (error) {
-        setLine(
-          error instanceof CoworkerRoutingRefusedError
-            ? lineForRoutingRefusal(error.message, fallbackBot(bots)?.id ?? "")
-            : lineForReadError(error, ""),
-        );
+        setLine(lineForReadError(error, ""));
         return false;
       }
       sentence = draft.text;
@@ -196,8 +194,8 @@ export function RoutineBox({
 
   if (bots && bots.length === 0) return <NoBotsYet />;
 
-  // A line whose Bot the list can't show still has an orb: the routed Bot's own, or, when no Bot
-  // was picked, the one OpenBot would have picked.
+  // A line whose Bot the list can't show still has an orb: its Bot's own, or, when no Bot was
+  // picked, the default Bot's.
   const lineBot = line
     ? (shownBot(line.botId) ??
       (line.botId
@@ -217,7 +215,7 @@ export function RoutineBox({
         // One line, with Send beside the words, growing as they wrap.
         oneLine
         onSubmit={send}
-        placeholder="@Assistant check my email every day at 9AM"
+        placeholder={exampleSentence(fallbackBot(bots)?.name)}
         spinsWhileSending
         // Sending waits for the check-ins read, which the rules for a check-in need.
         pending={busy || checkIns.isPending}

@@ -1,0 +1,6 @@
+data: {"choices":[{"delta":{"content":"OK","role":"assistant"},"index":0}],"created":1796972911,"id":"baEba7u6F_jR2OMPl667sAk","model":"gemini-3.8-flash","object":"chat.completion.chunk","usage":{"completion_tokens":1,"prompt_tokens":79,"total_tokens":97}}
+
+data: {"choices":[{"delta":{"extra_content":{"google":{"thought_signature":"Ev0BCvoBAVjVB3v4RFjw8GKb0icXlLHqMwWiLK9MF2nM/LryqVHMcvmcqKLC8qyFLV+OflWDa1zKY0VRIt8KZ6eAdS1W3L+nPYHFdLdvBLa/7abrKyulW9hSRGuMIgaHQ2LoXvEqC/b0qzDbCYyZp3tB2aEqDAZXD5TUj2+hs2kxVnxxbe2jIkPRWpWp6f5zWvJdxzJKAgbfCo7kwc9nq4Ttcgv08YtLfe8rf4JC7tw7NiuFE/sPXX8/VGvyfFsGbGartDvnPm8gFY2NtQjCAJRfnTkis5EaJdxCptw470OhKM1F1siAgPQCUsZxbY2Otsmcvxw6OGpJADeVNLVhMQ=="}},"role":"assistant"},"finish_reason":"stop","index":0}],"created":1796972911,"id":"baEba7u6F_jR2OMPl667sAk","model":"gemini-3.8-flash","object":"chat.completion.chunk","usage":{"completion_tokens":1,"prompt_tokens":79,"total_tokens":97}}
+
+data: [DONE]
+

@@ -29,6 +29,7 @@ import type {
   BatchUpdateBotGrantsHeaders,
   BotApp,
   BotAppActionsInput,
+  BotAppActionsRead,
   BotAppConflictResponse,
   BotAppGiven,
   BotAppPage,
@@ -45,6 +46,8 @@ import type {
   BotGrantPage,
   BotGrantReplay,
   BotGrantTranslation,
+  BotGrantsRead,
+  BotGrantsReadResult,
   BotNotFoundResponse,
   BotOrAppNotFoundResponse,
   DeleteBotGrantHeaders,
@@ -61,23 +64,62 @@ import type {
   ModelNotConfiguredResponse,
   OrganizationNotFoundResponse,
   OwnOnlyResponse,
+  ReadBotAppHeaders,
+  ReadBotGrantsHeaders,
   ReplaceAppTeamGrantsHeaders,
   ReplaceBotGrantHeaders,
   ReplayBotGrantsHeaders,
   ServerErrorResponse,
   TakeBackBotAppHeaders,
+  TeamGrantsChange,
+  TooManyRequestsResponse,
   TranslateBotGrantsHeaders,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
+  UpdateAppTeamGrantsHeaders,
 } from "../model";
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -141,10 +183,20 @@ export const getListBotGrantsQueryKey = (
   botId: string,
   params?: ListBotGrantsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/grants`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listBotGrants>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListBotGrantsQueryOptions = <
@@ -153,6 +205,7 @@ export const getListBotGrantsQueryOptions = <
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -190,7 +243,13 @@ export const getListBotGrantsQueryOptions = <
     Awaited<ReturnType<typeof listBotGrants>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotGrants>>,
+      TError
+    >;
+  };
 };
 
 export type ListBotGrantsQueryResult = NonNullable<
@@ -200,15 +259,21 @@ export type ListBotGrantsQueryError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | BotNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of everything a Bot was given: each action of an app, each skill, and each other Bot it may hand work to. An action carries what it does while its app offers it. One the app no longer lists is kept but not offered, and its action is null. Reading the list also gives the Bot what OpenBot gives every Bot, such as Routines. Anybody who can use the Bot may list them. Grants come in order of their id. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what a Bot may use
+ */
 export function useListBotGrants<
   TData = Awaited<ReturnType<typeof listBotGrants>>,
   TError =
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -231,14 +296,23 @@ export function useListBotGrants<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotGrants>>,
+    TError
+  >;
 };
+/**
+ * Return one page of everything a Bot was given: each action of an app, each skill, and each other Bot it may hand work to. An action carries what it does while its app offers it. One the app no longer lists is kept but not offered, and its action is null. Reading the list also gives the Bot what OpenBot gives every Bot, such as Routines. Anybody who can use the Bot may list them. Grants come in order of their id. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what a Bot may use
+ */
 export function useListBotGrants<
   TData = Awaited<ReturnType<typeof listBotGrants>>,
   TError =
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -261,40 +335,23 @@ export function useListBotGrants<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListBotGrants<
-  TData = Awaited<ReturnType<typeof listBotGrants>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  params?: ListBotGrantsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listBotGrants>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotGrants>>,
+    TError
+  >;
 };
 /**
+ * Return one page of everything a Bot was given: each action of an app, each skill, and each other Bot it may hand work to. An action carries what it does while its app offers it. One the app no longer lists is kept but not offered, and its action is null. Reading the list also gives the Bot what OpenBot gives every Bot, such as Routines. Anybody who can use the Bot may list them. Grants come in order of their id. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List what a Bot may use
  */
-
 export function useListBotGrants<
   TData = Awaited<ReturnType<typeof listBotGrants>>,
   TError =
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -309,7 +366,42 @@ export function useListBotGrants<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotGrants>>,
+    TError
+  >;
+};
+/**
+ * Return one page of everything a Bot was given: each action of an app, each skill, and each other Bot it may hand work to. An action carries what it does while its app offers it. One the app no longer lists is kept but not offered, and its action is null. Reading the list also gives the Bot what OpenBot gives every Bot, such as Routines. Anybody who can use the Bot may list them. Grants come in order of their id. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what a Bot may use
+ */
+export function useListBotGrants<
+  TData = Awaited<ReturnType<typeof listBotGrants>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotGrantsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listBotGrants>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotGrants>>,
+    TError
+  >;
 } {
   const queryOptions = getListBotGrantsQueryOptions(
     organizationId,
@@ -321,11 +413,141 @@ export function useListBotGrants<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotGrants>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getReadBotGrantsUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bot-grants/read`;
+};
+
+/**
+ * Return the first page of what each Bot named in the body was given, in one request, for a screen that shows many Bots at once: each Bot's page is the one listBotGrants answers with no cursor, with the same kind and limit. A Bot whose list goes on past it carries a nextCursor that listBotGrants takes for that Bot. Unlike listBotGrants it gives a Bot nothing: it reads what each holds now. A Bot the caller can't use, or that doesn't exist, is left out rather than refused, and the Bots are in no particular order. The ids ride in the body because a hundred of them would make an address longer than proxies carry. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the grants again.
+ * @summary Read what several Bots may use
+ */
+export const readBotGrants = async (
+  organizationId: string,
+  botGrantsRead: BotGrantsRead,
+  headers: ReadBotGrantsHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotGrantsReadResult> => {
+  return apiRequest<BotGrantsReadResult>(getReadBotGrantsUrl(organizationId), {
+    ...options,
+    method: "POST",
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
+    body: JSON.stringify(botGrantsRead),
+  });
+};
+
+export const getReadBotGrantsMutationKey = () => ["readBotGrants"] as const;
+
+export const getReadBotGrantsMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof readBotGrants>>,
+    TError,
+    ReadBotGrantsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof readBotGrants>>,
+  TError,
+  ReadBotGrantsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getReadBotGrantsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof readBotGrants>>,
+    ReadBotGrantsMutationVariables
+  > = (props) => {
+    const { organizationId, data, headers } = props ?? {};
+
+    return readBotGrants(organizationId, data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReadBotGrantsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof readBotGrants>>
+>;
+export type ReadBotGrantsMutationBody = BotGrantsRead;
+export type ReadBotGrantsMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | OrganizationNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type ReadBotGrantsMutationVariables = {
+  organizationId: string;
+  data: BotGrantsRead;
+  headers: ReadBotGrantsHeaders;
+};
+
+/**
+ * Return the first page of what each Bot named in the body was given, in one request, for a screen that shows many Bots at once: each Bot's page is the one listBotGrants answers with no cursor, with the same kind and limit. A Bot whose list goes on past it carries a nextCursor that listBotGrants takes for that Bot. Unlike listBotGrants it gives a Bot nothing: it reads what each holds now. A Bot the caller can't use, or that doesn't exist, is left out rather than refused, and the Bots are in no particular order. The ids ride in the body because a hundred of them would make an address longer than proxies carry. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the grants again.
+ * @summary Read what several Bots may use
+ */
+export const useReadBotGrants = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof readBotGrants>>,
+      TError,
+      ReadBotGrantsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof readBotGrants>>,
+  TError,
+  ReadBotGrantsMutationVariables,
+  TContext
+> => {
+  return useMutation(getReadBotGrantsMutationOptions(options), queryClient);
+};
 export const getBatchUpdateBotGrantsUrl = (
   organizationId: string,
   botId: string,
@@ -344,37 +566,16 @@ export const batchUpdateBotGrants = async (
   headers: BatchUpdateBotGrantsHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotGrantChangesSaved> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotGrantChangesSaved>(
     getBatchUpdateBotGrantsUrl(organizationId, botId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(botGrantChanges),
     },
   );
@@ -390,6 +591,7 @@ export const getBatchUpdateBotGrantsMutationOptions = <
     | BotGrantForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -444,6 +646,7 @@ export type BatchUpdateBotGrantsMutationError =
   | BotGrantForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type BatchUpdateBotGrantsMutationVariables = {
@@ -454,6 +657,7 @@ export type BatchUpdateBotGrantsMutationVariables = {
 };
 
 /**
+ * Turn several of one app's actions on and off for a Bot as one change, or none of them: one that can't be made refuses them all, and problems says which. Each action is checked as replaceBotGrant and deleteBotGrant check it, and an action turned on must be one the app offers now. The audit trail records the change once, with the sentence it was chosen from when it was described in English (translateBotGrants). An administrator may turn actions on and off. A Bot's owner may only turn on actions of their own app.
  * @summary Change a Bot's actions in one app at once
  */
 export const useBatchUpdateBotGrants = <
@@ -463,6 +667,7 @@ export const useBatchUpdateBotGrants = <
     | BotGrantForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -506,37 +711,16 @@ export const translateBotGrants = async (
   headers: TranslateBotGrantsHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotGrantTranslation> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotGrantTranslation>(
     getTranslateBotGrantsUrl(organizationId, botId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(botGrantDescription),
     },
   );
@@ -552,6 +736,7 @@ export const getTranslateBotGrantsMutationOptions = <
     | AdminOnlyResponse
     | BotOrAppNotFoundResponse
     | BotGrantConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -608,6 +793,7 @@ export type TranslateBotGrantsMutationError =
   | AdminOnlyResponse
   | BotOrAppNotFoundResponse
   | BotGrantConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ModelFailedResponse
   | ModelNotConfiguredResponse
@@ -620,6 +806,7 @@ export type TranslateBotGrantsMutationVariables = {
 };
 
 /**
+ * Turn a description in English of what a Bot may do in one app into an exact set of that app's actions. OpenBot's model chooses them, they are checked against what the app offers now, and a second call that never sees the description says what the set lets the Bot do. Nothing is saved: batchUpdateBotGrants saves the set. The audit trail records the description and what it became. Only an administrator may ask.
  * @summary Choose a Bot's actions in one app from a description
  */
 export const useTranslateBotGrants = <
@@ -629,6 +816,7 @@ export const useTranslateBotGrants = <
     | AdminOnlyResponse
     | BotOrAppNotFoundResponse
     | BotGrantConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -674,37 +862,16 @@ export const replayBotGrants = async (
   headers: ReplayBotGrantsHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotGrantReplay> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotGrantReplay>(
     getReplayBotGrantsUrl(organizationId, botId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(botGrantCandidate),
     },
   );
@@ -719,6 +886,7 @@ export const getReplayBotGrantsMutationOptions = <
     | AdminOnlyResponse
     | BotOrAppNotFoundResponse
     | BotGrantConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -773,6 +941,7 @@ export type ReplayBotGrantsMutationError =
   | AdminOnlyResponse
   | BotOrAppNotFoundResponse
   | BotGrantConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReplayBotGrantsMutationVariables = {
@@ -783,6 +952,7 @@ export type ReplayBotGrantsMutationVariables = {
 };
 
 /**
+ * Say what a set of one app's actions would change for a Bot against what it has now, and what that would have meant for its recent calls to the app: actions it used that the set takes away, and actions it was refused that the set gives. Nothing is saved. report is null where OpenBot keeps no audit trail it can read. Only an administrator may ask.
  * @summary Test a Bot's actions in one app against its recent calls
  */
 export const useReplayBotGrants = <
@@ -792,6 +962,7 @@ export const useReplayBotGrants = <
     | AdminOnlyResponse
     | BotOrAppNotFoundResponse
     | BotGrantConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -834,37 +1005,16 @@ export const replaceBotGrant = async (
   botGrantInput?: BotGrantInput,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotGrant> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotGrant>(
     getReplaceBotGrantUrl(organizationId, botId, grantId),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(botGrantInput),
     },
   );
@@ -879,6 +1029,7 @@ export const getReplaceBotGrantMutationOptions = <
     | BotGrantForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -934,6 +1085,7 @@ export type ReplaceBotGrantMutationError =
   | BotGrantForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReplaceBotGrantMutationVariables = {
@@ -945,6 +1097,7 @@ export type ReplaceBotGrantMutationVariables = {
 };
 
 /**
+ * Give a Bot one thing to use, or keep what it has. An administrator may give a Bot an action of an app OpenBot has added, even one the app no longer lists, any skill, or another Bot to hand work to. A Bot's owner may give it their own skill, or one action their own app offers now when the app is open to owners; that action runs on the account of whoever asks. For an action of an app with one shared account, approval says who may have the Bot use that account. Without it, an administrator's grant approves the people who can use the Bot now, unless an administrator already chose. Recorded on the audit trail.
  * @summary Give a Bot an action, a skill or another Bot
  */
 export const useReplaceBotGrant = <
@@ -954,6 +1107,7 @@ export const useReplaceBotGrant = <
     | BotGrantForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -995,33 +1149,12 @@ export const deleteBotGrant = async (
   headers: DeleteBotGrantHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getDeleteBotGrantUrl(organizationId, botId, grantId),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1035,6 +1168,7 @@ export const getDeleteBotGrantMutationOptions = <
     | BotGrantForbiddenResponse
     | BotGrantNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1089,6 +1223,7 @@ export type DeleteBotGrantMutationError =
   | BotGrantForbiddenResponse
   | BotGrantNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteBotGrantMutationVariables = {
@@ -1099,6 +1234,7 @@ export type DeleteBotGrantMutationVariables = {
 };
 
 /**
+ * Take one action, skill or Bot from a Bot. An administrator may take any of them, including one whose app or skill is gone. A Bot's owner may take their own skill from it, and takes back the actions they gave with takeBackBotApp. Routines can't be taken. In OpenBot Personal neither can an app's actions or another Bot, since every Bot has them. Recorded on the audit trail. A grant the Bot doesn't have is not found.
  * @summary Take something from a Bot
  */
 export const useDeleteBotGrant = <
@@ -1108,6 +1244,7 @@ export const useDeleteBotGrant = <
     | BotGrantForbiddenResponse
     | BotGrantNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1174,10 +1311,20 @@ export const getListBotAppsQueryKey = (
   botId: string,
   params?: ListBotAppsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/apps`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listBotApps>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListBotAppsQueryOptions = <
@@ -1186,6 +1333,7 @@ export const getListBotAppsQueryOptions = <
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1223,7 +1371,13 @@ export const getListBotAppsQueryOptions = <
     Awaited<ReturnType<typeof listBotApps>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotApps>>,
+      TError
+    >;
+  };
 };
 
 export type ListBotAppsQueryResult = NonNullable<
@@ -1233,15 +1387,21 @@ export type ListBotAppsQueryError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | BotNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the apps a Bot was given, each as it stands for the person asking: ready to use, waiting on their own account, waiting on an administrator, or turned off, with the next step and whose it is. An app removed after its actions were given is listed as turned off. Anybody who can use the Bot may list them. Apps come in order of their title, and by id among apps with the same title. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a Bot's apps
+ */
 export function useListBotApps<
   TData = Awaited<ReturnType<typeof listBotApps>>,
   TError =
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1264,14 +1424,19 @@ export function useListBotApps<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBotApps>>, TError>;
 };
+/**
+ * Return one page of the apps a Bot was given, each as it stands for the person asking: ready to use, waiting on their own account, waiting on an administrator, or turned off, with the next step and whose it is. An app removed after its actions were given is listed as turned off. Anybody who can use the Bot may list them. Apps come in order of their title, and by id among apps with the same title. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a Bot's apps
+ */
 export function useListBotApps<
   TData = Awaited<ReturnType<typeof listBotApps>>,
   TError =
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1294,40 +1459,19 @@ export function useListBotApps<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListBotApps<
-  TData = Awaited<ReturnType<typeof listBotApps>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  params?: ListBotAppsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listBotApps>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBotApps>>, TError>;
 };
 /**
+ * Return one page of the apps a Bot was given, each as it stands for the person asking: ready to use, waiting on their own account, waiting on an administrator, or turned off, with the next step and whose it is. An app removed after its actions were given is listed as turned off. Anybody who can use the Bot may list them. Apps come in order of their title, and by id among apps with the same title. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a Bot's apps
  */
-
 export function useListBotApps<
   TData = Awaited<ReturnType<typeof listBotApps>>,
   TError =
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1342,7 +1486,34 @@ export function useListBotApps<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBotApps>>, TError>;
+};
+/**
+ * Return one page of the apps a Bot was given, each as it stands for the person asking: ready to use, waiting on their own account, waiting on an administrator, or turned off, with the next step and whose it is. An app removed after its actions were given is listed as turned off. Anybody who can use the Bot may list them. Apps come in order of their title, and by id among apps with the same title. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a Bot's apps
+ */
+export function useListBotApps<
+  TData = Awaited<ReturnType<typeof listBotApps>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotAppsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listBotApps>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBotApps>>, TError>;
 } {
   const queryOptions = getListBotAppsQueryOptions(
     organizationId,
@@ -1354,7 +1525,13 @@ export function useListBotApps<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotApps>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1406,10 +1583,20 @@ export const getGetBotAppQueryKey = (
   appId: string,
   params?: GetBotAppParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/apps/${appId}`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBotApp>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotOrAppNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetBotAppQueryOptions = <
@@ -1418,6 +1605,7 @@ export const getGetBotAppQueryOptions = <
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotOrAppNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1458,7 +1646,7 @@ export const getGetBotAppQueryOptions = <
       appId !== undefined,
     ...queryOptions,
   } as UseQueryOptions<Awaited<ReturnType<typeof getBotApp>>, TError, TData> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBotApp>>, TError>;
   };
 };
 
@@ -1469,15 +1657,21 @@ export type GetBotAppQueryError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | BotOrAppNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one app as it stands for the person asking on this Bot, whether or not the Bot was given it, so a client can say it is turned off or not given and offer the step that fixes it. The app's name is read too, as well as its id. With actions, the app is read for those actions: a Bot that was given the app but not every one of them reads as not_granted, or owner_grantable where the person asking may give them, and requestKind is grant. Anybody who can use the Bot may read it.
+ * @summary Read one app as a Bot has it
+ */
 export function useGetBotApp<
   TData = Awaited<ReturnType<typeof getBotApp>>,
   TError =
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotOrAppNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1501,14 +1695,19 @@ export function useGetBotApp<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBotApp>>, TError>;
 };
+/**
+ * Return one app as it stands for the person asking on this Bot, whether or not the Bot was given it, so a client can say it is turned off or not given and offer the step that fixes it. The app's name is read too, as well as its id. With actions, the app is read for those actions: a Bot that was given the app but not every one of them reads as not_granted, or owner_grantable where the person asking may give them, and requestKind is grant. Anybody who can use the Bot may read it.
+ * @summary Read one app as a Bot has it
+ */
 export function useGetBotApp<
   TData = Awaited<ReturnType<typeof getBotApp>>,
   TError =
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotOrAppNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1532,41 +1731,19 @@ export function useGetBotApp<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetBotApp<
-  TData = Awaited<ReturnType<typeof getBotApp>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotOrAppNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  appId: string,
-  params?: GetBotAppParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getBotApp>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBotApp>>, TError>;
 };
 /**
+ * Return one app as it stands for the person asking on this Bot, whether or not the Bot was given it, so a client can say it is turned off or not given and offer the step that fixes it. The app's name is read too, as well as its id. With actions, the app is read for those actions: a Bot that was given the app but not every one of them reads as not_granted, or owner_grantable where the person asking may give them, and requestKind is grant. Anybody who can use the Bot may read it.
  * @summary Read one app as a Bot has it
  */
-
 export function useGetBotApp<
   TData = Awaited<ReturnType<typeof getBotApp>>,
   TError =
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | BotOrAppNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1582,7 +1759,35 @@ export function useGetBotApp<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBotApp>>, TError>;
+};
+/**
+ * Return one app as it stands for the person asking on this Bot, whether or not the Bot was given it, so a client can say it is turned off or not given and offer the step that fixes it. The app's name is read too, as well as its id. With actions, the app is read for those actions: a Bot that was given the app but not every one of them reads as not_granted, or owner_grantable where the person asking may give them, and requestKind is grant. Anybody who can use the Bot may read it.
+ * @summary Read one app as a Bot has it
+ */
+export function useGetBotApp<
+  TData = Awaited<ReturnType<typeof getBotApp>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotOrAppNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  appId: string,
+  params?: GetBotAppParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBotApp>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBotApp>>, TError>;
 } {
   const queryOptions = getGetBotAppQueryOptions(
     organizationId,
@@ -1595,11 +1800,152 @@ export function useGetBotApp<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBotApp>>, TError>;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getReadBotAppUrl = (
+  organizationId: string,
+  botId: string,
+  appId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/apps/${encodeURIComponent(String(appId))}/read`;
+};
+
+/**
+ * Return one app as it stands for the person asking on this Bot, read for the actions named, as getBotApp does with its actions, but with the actions in the body rather than the address: a Bot that was given the app but not every one of them reads as not_granted, or owner_grantable where the person asking may give them, and requestKind is grant. The app's name is read too, as well as its id. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the app again. Anybody who can use the Bot may read it.
+ * @summary Read one app as a Bot has it, for the actions named in the body
+ */
+export const readBotApp = async (
+  organizationId: string,
+  botId: string,
+  appId: string,
+  botAppActionsRead: BotAppActionsRead,
+  headers: ReadBotAppHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotApp> => {
+  return apiRequest<BotApp>(getReadBotAppUrl(organizationId, botId, appId), {
+    ...options,
+    method: "POST",
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
+    body: JSON.stringify(botAppActionsRead),
+  });
+};
+
+export const getReadBotAppMutationKey = () => ["readBotApp"] as const;
+
+export const getReadBotAppMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotOrAppNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof readBotApp>>,
+    TError,
+    ReadBotAppMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof readBotApp>>,
+  TError,
+  ReadBotAppMutationVariables,
+  TContext
+> => {
+  const mutationKey = getReadBotAppMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof readBotApp>>,
+    ReadBotAppMutationVariables
+  > = (props) => {
+    const { organizationId, botId, appId, data, headers } = props ?? {};
+
+    return readBotApp(
+      organizationId,
+      botId,
+      appId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReadBotAppMutationResult = NonNullable<
+  Awaited<ReturnType<typeof readBotApp>>
+>;
+export type ReadBotAppMutationBody = BotAppActionsRead;
+export type ReadBotAppMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | BotOrAppNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type ReadBotAppMutationVariables = {
+  organizationId: string;
+  botId: string;
+  appId: string;
+  data: BotAppActionsRead;
+  headers: ReadBotAppHeaders;
+};
+
+/**
+ * Return one app as it stands for the person asking on this Bot, read for the actions named, as getBotApp does with its actions, but with the actions in the body rather than the address: a Bot that was given the app but not every one of them reads as not_granted, or owner_grantable where the person asking may give them, and requestKind is grant. The app's name is read too, as well as its id. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the app again. Anybody who can use the Bot may read it.
+ * @summary Read one app as a Bot has it, for the actions named in the body
+ */
+export const useReadBotApp = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotOrAppNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof readBotApp>>,
+      TError,
+      ReadBotAppMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof readBotApp>>,
+  TError,
+  ReadBotAppMutationVariables,
+  TContext
+> => {
+  return useMutation(getReadBotAppMutationOptions(options), queryClient);
+};
 export const getGiveBotAppUrl = (
   organizationId: string,
   botId: string,
@@ -1620,37 +1966,16 @@ export const giveBotApp = async (
   botAppActionsInput?: BotAppActionsInput,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotAppGiven> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotAppGiven>(
     getGiveBotAppUrl(organizationId, botId, appId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(botAppActionsInput),
     },
   );
@@ -1665,6 +1990,7 @@ export const getGiveBotAppMutationOptions = <
     | BotGrantForbiddenResponse
     | BotOrAppNotFoundResponse
     | BotAppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1720,6 +2046,7 @@ export type GiveBotAppMutationError =
   | BotGrantForbiddenResponse
   | BotOrAppNotFoundResponse
   | BotAppConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type GiveBotAppMutationVariables = {
@@ -1731,6 +2058,7 @@ export type GiveBotAppMutationVariables = {
 };
 
 /**
+ * Give a Bot you own one of your apps: every action it has, or where the organization's apps are locked down (getAppsSetting), the actions that only read, or every action of Routines. Actions that change something still ask first wherever the approval rules say so. They run on the account of whoever asks the Bot. The app must be turned on and open to owners, which it is unless an administrator closed it, and an administrator must not have turned this off for you. A Bot that already has the app gets nothing more, and given is empty. With actions, the Bot is given those actions of the app instead, and only the ones it doesn't have yet are listed in given. Recorded on the audit trail.
  * @summary Give your own app to a Bot you own
  */
 export const useGiveBotApp = <
@@ -1740,6 +2068,7 @@ export const useGiveBotApp = <
     | BotGrantForbiddenResponse
     | BotOrAppNotFoundResponse
     | BotAppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1781,33 +2110,12 @@ export const takeBackBotApp = async (
   headers: TakeBackBotAppHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotAppTakenBack> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotAppTakenBack>(
     getTakeBackBotAppUrl(organizationId, botId, appId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1821,6 +2129,7 @@ export const getTakeBackBotAppMutationOptions = <
     | BotGrantForbiddenResponse
     | BotOrAppNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1875,6 +2184,7 @@ export type TakeBackBotAppMutationError =
   | BotGrantForbiddenResponse
   | BotOrAppNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type TakeBackBotAppMutationVariables = {
@@ -1885,6 +2195,7 @@ export type TakeBackBotAppMutationVariables = {
 };
 
 /**
+ * Take back what you gave a Bot you own in one app. Anything an administrator gave it stays. Recorded on the audit trail.
  * @summary Take back an app you gave a Bot you own
  */
 export const useTakeBackBotApp = <
@@ -1894,6 +2205,7 @@ export const useTakeBackBotApp = <
     | BotGrantForbiddenResponse
     | BotOrAppNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1936,37 +2248,16 @@ export const approveBotApp = async (
   botAppActionsInput?: BotAppActionsInput,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AppAccessApproval> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AppAccessApproval>(
     getApproveBotAppUrl(organizationId, botId, appId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(botAppActionsInput),
     },
   );
@@ -1981,6 +2272,7 @@ export const getApproveBotAppMutationOptions = <
     | AdminOnlyResponse
     | BotOrAppNotFoundResponse
     | BotAppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -2038,6 +2330,7 @@ export type ApproveBotAppMutationError =
   | AdminOnlyResponse
   | BotOrAppNotFoundResponse
   | BotAppConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | AppServiceFailedResponse
   | AppDirectoryUnavailableResponse
@@ -2051,6 +2344,7 @@ export type ApproveBotAppMutationVariables = {
 };
 
 /**
+ * Do in one step what approving a request for this app on this Bot would do: turn the app on if it is off, give the Bot every action of it (the actions that only read where the organization's apps are locked down), or confirm the app's shared account is connected. With actions, the Bot is given those actions of the app instead, including to a Bot that already has some of the app. The audit trail reads as a request filed and approved by the same person. When it can't be done here, nothing is left waiting and the answer says what is missing. An administrator may do it for any Bot. While the organization's apps are open (getAppsSetting), so may anybody who may give that Bot its apps, as with giveBotApp; connecting a shared account stays an administrator's.
  * @summary Turn an app on and give it to a Bot
  */
 export const useApproveBotApp = <
@@ -2060,6 +2354,7 @@ export const useApproveBotApp = <
     | AdminOnlyResponse
     | BotOrAppNotFoundResponse
     | BotAppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -2113,9 +2408,20 @@ export const getGetAppTeamGrantsQueryKey = (
   organizationId: string,
   appId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/apps/${appId}/team-grants`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getAppTeamGrants>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | AppOrTeamNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetAppTeamGrantsQueryOptions = <
@@ -2125,6 +2431,7 @@ export const getGetAppTeamGrantsQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | AppOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2165,7 +2472,13 @@ export const getGetAppTeamGrantsQueryOptions = <
     Awaited<ReturnType<typeof getAppTeamGrants>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getAppTeamGrants>>,
+      TError
+    >;
+  };
 };
 
 export type GetAppTeamGrantsQueryResult = NonNullable<
@@ -2176,9 +2489,14 @@ export type GetAppTeamGrantsQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | AppOrTeamNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the teams the app is granted to, by id. A person in one of those teams, or in a team beneath one, may give the app to a Bot they own without an access request, and the Bot may use it only while they stay in such a team; nobody else in the organization may give it to their own Bot. Only an admin of the organization may read them.
+ * @summary Read the teams the app is granted to
+ */
 export function useGetAppTeamGrants<
   TData = Awaited<ReturnType<typeof getAppTeamGrants>>,
   TError =
@@ -2186,6 +2504,7 @@ export function useGetAppTeamGrants<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | AppOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2211,8 +2530,16 @@ export function useGetAppTeamGrants<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getAppTeamGrants>>,
+    TError
+  >;
 };
+/**
+ * Return the teams the app is granted to, by id. A person in one of those teams, or in a team beneath one, may give the app to a Bot they own without an access request, and the Bot may use it only while they stay in such a team; nobody else in the organization may give it to their own Bot. Only an admin of the organization may read them.
+ * @summary Read the teams the app is granted to
+ */
 export function useGetAppTeamGrants<
   TData = Awaited<ReturnType<typeof getAppTeamGrants>>,
   TError =
@@ -2220,6 +2547,7 @@ export function useGetAppTeamGrants<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | AppOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2245,38 +2573,16 @@ export function useGetAppTeamGrants<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetAppTeamGrants<
-  TData = Awaited<ReturnType<typeof getAppTeamGrants>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | AppOrTeamNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  appId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getAppTeamGrants>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getAppTeamGrants>>,
+    TError
+  >;
 };
 /**
+ * Return the teams the app is granted to, by id. A person in one of those teams, or in a team beneath one, may give the app to a Bot they own without an access request, and the Bot may use it only while they stay in such a team; nobody else in the organization may give it to their own Bot. Only an admin of the organization may read them.
  * @summary Read the teams the app is granted to
  */
-
 export function useGetAppTeamGrants<
   TData = Awaited<ReturnType<typeof getAppTeamGrants>>,
   TError =
@@ -2284,6 +2590,7 @@ export function useGetAppTeamGrants<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | AppOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2301,7 +2608,46 @@ export function useGetAppTeamGrants<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getAppTeamGrants>>,
+    TError
+  >;
+};
+/**
+ * Return the teams the app is granted to, by id. A person in one of those teams, or in a team beneath one, may give the app to a Bot they own without an access request, and the Bot may use it only while they stay in such a team; nobody else in the organization may give it to their own Bot. Only an admin of the organization may read them.
+ * @summary Read the teams the app is granted to
+ */
+export function useGetAppTeamGrants<
+  TData = Awaited<ReturnType<typeof getAppTeamGrants>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | AppOrTeamNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  appId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAppTeamGrants>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getAppTeamGrants>>,
+    TError
+  >;
 } {
   const queryOptions = getGetAppTeamGrantsQueryOptions(
     organizationId,
@@ -2312,7 +2658,13 @@ export function useGetAppTeamGrants<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getAppTeamGrants>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2335,37 +2687,16 @@ export const replaceAppTeamGrants = async (
   headers: ReplaceAppTeamGrantsHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AppTeamGrants> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AppTeamGrants>(
     getReplaceAppTeamGrantsUrl(organizationId, appId),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(appTeamGrantsInput),
     },
   );
@@ -2381,6 +2712,7 @@ export const getReplaceAppTeamGrantsMutationOptions = <
     | AdminOnlyResponse
     | AppOrTeamNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2435,6 +2767,7 @@ export type ReplaceAppTeamGrantsMutationError =
   | AdminOnlyResponse
   | AppOrTeamNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReplaceAppTeamGrantsMutationVariables = {
@@ -2445,6 +2778,7 @@ export type ReplaceAppTeamGrantsMutationVariables = {
 };
 
 /**
+ * Grant the app to exactly these teams of the organization, taking it from any team left out. An empty list takes it from every team. A person in one of those teams, or in a team beneath one, may give the app to a Bot they own without an access request, and the Bot may use it only while they stay in such a team; nobody else in the organization may give it to their own Bot. A team of another organization is not found. Only an admin of the organization may do this. Recorded on the audit trail.
  * @summary Grant an app to teams
  */
 export const useReplaceAppTeamGrants = <
@@ -2454,6 +2788,7 @@ export const useReplaceAppTeamGrants = <
     | AdminOnlyResponse
     | AppOrTeamNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2476,6 +2811,151 @@ export const useReplaceAppTeamGrants = <
 > => {
   return useMutation(
     getReplaceAppTeamGrantsMutationOptions(options),
+    queryClient,
+  );
+};
+export const getUpdateAppTeamGrantsUrl = (
+  organizationId: string,
+  appId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/apps/${encodeURIComponent(String(appId))}/team-grants`;
+};
+
+/**
+ * Grant the app to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served.
+ * @summary Grant an app to some teams, or take it from some
+ */
+export const updateAppTeamGrants = async (
+  organizationId: string,
+  appId: string,
+  teamGrantsChange: TeamGrantsChange,
+  headers: UpdateAppTeamGrantsHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AppTeamGrants> => {
+  return apiRequest<AppTeamGrants>(
+    getUpdateAppTeamGrantsUrl(organizationId, appId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
+      body: JSON.stringify(teamGrantsChange),
+    },
+  );
+};
+
+export const getUpdateAppTeamGrantsMutationKey = () =>
+  ["updateAppTeamGrants"] as const;
+
+export const getUpdateAppTeamGrantsMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | AppOrTeamNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateAppTeamGrants>>,
+    TError,
+    UpdateAppTeamGrantsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateAppTeamGrants>>,
+  TError,
+  UpdateAppTeamGrantsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateAppTeamGrantsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateAppTeamGrants>>,
+    UpdateAppTeamGrantsMutationVariables
+  > = (props) => {
+    const { organizationId, appId, data, headers } = props ?? {};
+
+    return updateAppTeamGrants(
+      organizationId,
+      appId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateAppTeamGrantsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateAppTeamGrants>>
+>;
+export type UpdateAppTeamGrantsMutationBody = TeamGrantsChange;
+export type UpdateAppTeamGrantsMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | AppOrTeamNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type UpdateAppTeamGrantsMutationVariables = {
+  organizationId: string;
+  appId: string;
+  data: TeamGrantsChange;
+  headers: UpdateAppTeamGrantsHeaders;
+};
+
+/**
+ * Grant the app to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served.
+ * @summary Grant an app to some teams, or take it from some
+ */
+export const useUpdateAppTeamGrants = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | AppOrTeamNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateAppTeamGrants>>,
+      TError,
+      UpdateAppTeamGrantsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateAppTeamGrants>>,
+  TError,
+  UpdateAppTeamGrantsMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getUpdateAppTeamGrantsMutationOptions(options),
     queryClient,
   );
 };
@@ -2523,10 +3003,21 @@ export const getListGiveableAppsQueryKey = (
   personId: string,
   params?: ListGiveableAppsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/giveable-apps`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listGiveableApps>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListGiveableAppsQueryOptions = <
@@ -2536,6 +3027,7 @@ export const getListGiveableAppsQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2580,7 +3072,13 @@ export const getListGiveableAppsQueryOptions = <
     Awaited<ReturnType<typeof listGiveableApps>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listGiveableApps>>,
+      TError
+    >;
+  };
 };
 
 export type ListGiveableAppsQueryResult = NonNullable<
@@ -2591,9 +3089,14 @@ export type ListGiveableAppsQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the apps a person could give Bots they own: turned on, open to owners, and connected by them where the app runs on each person's own account. Empty when an administrator turned this off for them. Only the person themselves may list them. Apps come in order of their title, and by id among apps with the same title. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the apps a person could give their own Bots
+ */
 export function useListGiveableApps<
   TData = Awaited<ReturnType<typeof listGiveableApps>>,
   TError =
@@ -2601,6 +3104,7 @@ export function useListGiveableApps<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2627,8 +3131,16 @@ export function useListGiveableApps<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listGiveableApps>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the apps a person could give Bots they own: turned on, open to owners, and connected by them where the app runs on each person's own account. Empty when an administrator turned this off for them. Only the person themselves may list them. Apps come in order of their title, and by id among apps with the same title. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the apps a person could give their own Bots
+ */
 export function useListGiveableApps<
   TData = Awaited<ReturnType<typeof listGiveableApps>>,
   TError =
@@ -2636,6 +3148,7 @@ export function useListGiveableApps<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2662,39 +3175,16 @@ export function useListGiveableApps<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListGiveableApps<
-  TData = Awaited<ReturnType<typeof listGiveableApps>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  params?: ListGiveableAppsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listGiveableApps>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listGiveableApps>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the apps a person could give Bots they own: turned on, open to owners, and connected by them where the app runs on each person's own account. Empty when an administrator turned this off for them. Only the person themselves may list them. Apps come in order of their title, and by id among apps with the same title. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the apps a person could give their own Bots
  */
-
 export function useListGiveableApps<
   TData = Awaited<ReturnType<typeof listGiveableApps>>,
   TError =
@@ -2702,6 +3192,7 @@ export function useListGiveableApps<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2720,7 +3211,47 @@ export function useListGiveableApps<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listGiveableApps>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the apps a person could give Bots they own: turned on, open to owners, and connected by them where the app runs on each person's own account. Empty when an administrator turned this off for them. Only the person themselves may list them. Apps come in order of their title, and by id among apps with the same title. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the apps a person could give their own Bots
+ */
+export function useListGiveableApps<
+  TData = Awaited<ReturnType<typeof listGiveableApps>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListGiveableAppsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listGiveableApps>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listGiveableApps>>,
+    TError
+  >;
 } {
   const queryOptions = getListGiveableAppsQueryOptions(
     organizationId,
@@ -2732,7 +3263,13 @@ export function useListGiveableApps<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listGiveableApps>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

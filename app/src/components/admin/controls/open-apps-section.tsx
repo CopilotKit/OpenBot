@@ -1,4 +1,3 @@
-import { IconLock, IconLockOpen } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useEdition } from "@/components/edition/for-a-team";
@@ -19,7 +18,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
@@ -53,11 +51,14 @@ export function OpenAppsSection() {
   };
   return (
     <ControlsSection
-      description="While apps are open, OpenBot gives each Bot its owner's connected apps and the apps that need no sign-in. What an admin sets on one app or one Bot holds either way."
-      title="Giving apps"
+      description="When access is automatic, each Bot can use its owner's connected accounts and connectors that need no sign-in. Rules for individual connectors and Bots still apply."
+      title="Giving Bots access to connectors"
     >
-      {({ saving }) => {
+      {() => {
+        // What is in force, as the server last said: the row's words never claim it before.
         const open = setting.data?.lockedDown !== true;
+        // The switch shows the pressed value at once, dimmed until the server has changed it.
+        const pressed = lock.isPending ? !lock.variables.lockedDown : open;
         const failure = lock.error ?? setting.error;
         return (
           <>
@@ -67,28 +68,25 @@ export function OpenAppsSection() {
                   ? failureSaid(lock.error)
                   : loadFailure(
                       setting.error,
-                      "Couldn't load how apps are given. Try again in a moment.",
+                      "Couldn't load connector access settings. Try again in a moment.",
                     )}
               </p>
             ) : null}
             <PageRows>
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  {open ? <IconLockOpen /> : <IconLock />}
-                </ItemMedia>
                 <ItemContent>
-                  <ItemTitle>Open apps</ItemTitle>
+                  <ItemTitle>Give Bots access automatically</ItemTitle>
                   <ItemDescription className="line-clamp-none">
                     {open
-                      ? "People's connected apps are on for their own Bots, with every action. Turn this off to lock apps down."
-                      : "Locked down. An admin approves each request for an app, and one press gives only its read-only actions."}
+                      ? "People's Bots can use every action available through their owners' connected accounts."
+                      : "An admin approves each connector request. Approval gives the Bot only the read-only actions."}
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
                   <Switch
-                    aria-label="Open apps"
-                    checked={open}
-                    disabled={saving || lock.isPending || !setting.data}
+                    aria-label="Give Bots access automatically"
+                    checked={pressed}
+                    disabled={lock.isPending || !setting.data}
                     onCheckedChange={(checked) => {
                       if (checked) lock.mutate({ lockedDown: false });
                       else setConfirming(true);
@@ -103,16 +101,18 @@ export function OpenAppsSection() {
             >
               <DialogContent>
                 <DialogHeader>
-                  <DialogTitle>Lock apps down?</DialogTitle>
+                  <DialogTitle>
+                    Require approval for connector access?
+                  </DialogTitle>
                   <DialogDescription>
-                    From now on, an admin approves each request for an app, and
-                    one press gives only its read-only actions. Bot owners can
-                    give an app only once an admin opens it to them.
+                    An admin will approve each connector request. Approval gives
+                    the Bot only the read-only actions. Bot owners can give
+                    access once an admin makes the connector available to them.
                   </DialogDescription>
                 </DialogHeader>
                 <DialogBody className="mt-4 flex flex-col gap-3">
                   <p className="text-muted-foreground text-sm">
-                    Bots keep the apps they have now, unless you take them back
+                    Bots keep their existing access unless you take it back
                     here.
                   </p>
                   <label
@@ -128,11 +128,11 @@ export function OpenAppsSection() {
                       }
                     />
                     <span>
-                      Also take back what OpenBot gave Bots while apps were open
+                      Also take back access OpenBot gave automatically
                       <span className="mt-1 block text-muted-foreground">
-                        That's each person's connected apps on their own Bots,
-                        and the apps that need no sign-in on every Bot. What
-                        anybody gave by hand stays.
+                        This takes away each Bot's access to its owner's
+                        connected accounts, plus access to connectors that need
+                        no sign-in. Access set by hand stays.
                       </span>
                     </span>
                   </label>
@@ -144,7 +144,7 @@ export function OpenAppsSection() {
                     type="button"
                     variant="outline"
                   >
-                    Keep apps open
+                    Keep automatic access
                   </Button>
                   <Button
                     disabled={lock.isPending}
@@ -158,7 +158,7 @@ export function OpenAppsSection() {
                     size="sm"
                     type="button"
                   >
-                    Lock apps down
+                    Require approval
                   </Button>
                 </DialogFooter>
               </DialogContent>

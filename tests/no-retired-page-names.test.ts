@@ -1,8 +1,11 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
 import { RETIRED_PAGE_NAMES } from "../app/src/lib/primitives";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /**
  * Guard: no page, menu entry or settings row is titled with a name OpenBot has retired. A person
@@ -68,6 +71,11 @@ function strings(
     const bound = constants.get(node.text);
     return bound ? [bound] : [];
   }
+  if (ts.isConditionalExpression(node))
+    return [
+      ...strings(node.whenTrue, constants),
+      ...strings(node.whenFalse, constants),
+    ];
   const found: ts.StringLiteralLike[] = [];
   node.forEachChild((child) => {
     // A call's arguments are not what the attribute evaluates to.
@@ -184,8 +192,10 @@ test("the scan finds what it is for", () => {
   );
   expect(found).toEqual([
     '"Capabilities" (now: Skills, or Memory)',
+    '"Apps" (now: Connectors)',
+    '"Connections" (now: Connectors)',
     '"Goals" (now: Routines)',
-    '"What it can do" (now: Skills, Apps, Approvals)',
+    '"What it can do" (now: Skills, Connectors, Approvals)',
     '"Saved logins" (now: Vault)',
     '"Keys" (now: Vault)',
     '"Passwords" (now: Vault)',

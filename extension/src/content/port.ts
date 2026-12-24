@@ -36,6 +36,14 @@ export function contentHello(): ContentToBackground {
  * or a flush that throws keeps what it could not send and reconnects. Once the extension is updated or removed the
  * script is orphaned (`chrome.runtime.id` is gone): the line closes for good and tells `onOrphaned` listeners, instead
  * of retrying every 4 s for as long as the page stays open.
+ *
+ * THE LINE CLOSES WHILE THE FRAME HAS NOTHING TO SAY. Chrome stops a service worker that has been idle for 30 s, and a
+ * port that reconnects starts it again (`onConnect` is an event the worker is woken for). After Stop every frame of every
+ * tab the recording followed still held its port, so each worker stop was followed, 0.5 s later, by every one of those
+ * frames waking it again: the worker's whole start ran about twice a minute, for as long as the tabs stayed open.
+ * `park` closes the line and keeps it closed; nothing reconnects while the frame captures nothing and shows no mark.
+ * `resume` (the service worker injecting the script again, at the next Record or when the tab joins a recording) or a
+ * post (something the frame has to say after all) opens it again, hello first.
  */
 export function createContentPort(
   options: {
@@ -50,6 +58,10 @@ export function createContentPort(
   onMessage(listener: (message: BackgroundToContent) => void): void;
   /** Called once the line has closed for good because the extension went away; at once when it already has. */
   onOrphaned(listener: () => void): void;
+  /** Closes the line until `resume` or the next post: the frame has nothing to say, so nothing wakes the worker. */
+  park(): void;
+  /** Opens a parked line again, saying hello first; does nothing to a line that is open or reconnecting. */
+  resume(): void;
   dispose(): void;
 } {
   const connect =
@@ -70,6 +82,7 @@ export function createContentPort(
   let timer: unknown = null;
   let disposed = false;
   let isOrphaned = false;
+  let parked = false;
 
   /** False when the port died before Chrome said so: postMessage throws on a disconnected port. */
   const deliver = (
@@ -107,7 +120,7 @@ export function createContentPort(
   };
 
   const scheduleReconnect = () => {
-    if (disposed || timer !== null) return;
+    if (disposed || parked || timer !== null) return;
     if (orphaned()) {
       orphan();
       return;
@@ -187,6 +200,14 @@ export function createContentPort(
 
   open(false);
 
+  const unpark = () => {
+    if (!parked) return false;
+    parked = false;
+    attempt = 0;
+    open(true);
+    return true;
+  };
+
   return {
     post(message) {
       if (disposed) return;
@@ -195,6 +216,25 @@ export function createContentPort(
         lose(port);
       }
       enqueue(message);
+      // A parked line opens again for it: the hello, then the queue with it.
+      unpark();
+    },
+    park() {
+      if (disposed || parked) return;
+      parked = true;
+      if (timer !== null) timers.clear(timer);
+      timer = null;
+      const current = port;
+      port = null;
+      try {
+        current?.disconnect();
+      } catch {
+        /* Already gone with the service worker or the extension context. */
+      }
+    },
+    resume() {
+      if (disposed) return;
+      unpark();
     },
     onMessage(listener) {
       listeners.push(listener);

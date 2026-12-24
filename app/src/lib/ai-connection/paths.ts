@@ -127,3 +127,18 @@ export function providerChangeAddress(id: string, owner?: string): string {
 }
 
 export const PROVIDERS_ADDRESS = "/settings/providers";
+
+/**
+ * Where an admin adds the AI provider's key: a new credential in Admin, under Vault, which starts on
+ * a model key for the provider the Bots run on. On a company's own OpenBot, the one way to connect
+ * the AI its configuration names.
+ */
+export const ADD_MODEL_KEY_PATH = "/admin/credentials/new";
+
+/**
+ * Where another AI is connected in Settings, as a plain address (providerAddress): the chooser for
+ * the organization's list, or with `?owner=personal` for a person's own.
+ */
+export function connectProviderAddress(scope: ConnectionScope): string {
+  return `${PROVIDERS_ADDRESS}/new${scope === "personal" ? "?owner=personal" : ""}`;
+}

@@ -1,9 +1,7 @@
-import { IconTrash } from "@tabler/icons-react";
 import {
   Item,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 
@@ -30,9 +28,6 @@ export function DeleteRow({
       render={<button aria-label={label} onClick={onClick} type="button" />}
       size="sm"
     >
-      <ItemMedia variant="icon">
-        <IconTrash />
-      </ItemMedia>
       <ItemContent>
         <ItemTitle className="text-destructive">{title}</ItemTitle>
         <ItemDescription>{description}</ItemDescription>

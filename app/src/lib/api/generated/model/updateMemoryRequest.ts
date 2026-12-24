@@ -3,7 +3,7 @@
  */
 import type { UpdateMemoryRequestReviewState } from "./updateMemoryRequestReviewState";
 
-export interface UpdateMemoryRequest {
+export type UpdateMemoryRequest = {
   /**
    * The memory's new words. Trimmed.
    * @minLength 1
@@ -15,4 +15,8 @@ export interface UpdateMemoryRequest {
   enabled?: boolean;
   /** confirmed accepts a memory a Bot formed or a source read in. */
   reviewState?: UpdateMemoryRequestReviewState;
-}
+} & (
+  | { content: string }
+  | { enabled: boolean }
+  | { reviewState: UpdateMemoryRequestReviewState }
+);

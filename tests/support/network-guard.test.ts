@@ -207,11 +207,16 @@ describe("the test network guard refuses a host that is not loopback, through", 
 
 describe("the test network guard lets the suite reach what the suite owns", () => {
   test("a loopback HTTP server, through fetch, Bun.fetch and node:http", async () => {
-    const server = Bun.serve({ port: 0, fetch: () => new Response("local") });
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => new Response("local"),
+    });
     try {
       const { outcome, refused } = await plant(async () => {
         const answers = [
           await (await fetch(`http://127.0.0.1:${server.port}/`)).text(),
+          // test-server-binding: the name localhost is what the guard is asked to let through.
           await (await Bun.fetch(`http://localhost:${server.port}/`)).text(),
           await new Promise<string>((resolve, reject) => {
             http
@@ -303,31 +308,47 @@ describe("the test network guard judges a socket by the address it reaches", () 
         : callback(null, address, 4);
   }
 
-  /** Settles on connect, on a short wait (an unroutable address may hang), or rejects on error. */
+  /**
+   * Settles on connect, or rejects on error: the guard's refusal is an error, thrown from the
+   * connect or emitted on the socket. Nothing else ends it, so a socket the guard let through to a
+   * far address that never answers meets the test's own timeout rather than a timer.
+   */
   function dial(open: () => net.Socket): Promise<string> {
     return new Promise((resolve, reject) => {
       const socket = open();
-      const timer = setTimeout(() => {
-        socket.destroy();
-        resolve("pending");
-      }, 200);
       socket.once("connect", () => {
-        clearTimeout(timer);
         const reached = `connected ${socket.remoteAddress}`;
         socket.destroy();
         resolve(reached);
       });
       socket.once("error", (error) => {
-        clearTimeout(timer);
         socket.destroy();
         reject(error);
       });
     });
   }
 
+  /**
+   * Opens a socket at an address that may never answer (an unroutable one) and returns once the
+   * guard has judged it. A literal address is judged inside the connect, so by the time `open`
+   * returns the guard has let it through or thrown; one turn of the event loop more lets an error
+   * emitted on the socket land too. Then the socket is closed, not waited on.
+   */
+  async function opened(open: () => net.Socket): Promise<string> {
+    const socket = open();
+    let failed: Error | undefined;
+    socket.once("error", (error) => {
+      failed = error;
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    socket.destroy();
+    if (failed) throw failed;
+    return "opened";
+  }
+
   test("an unroutable private address is let through; a public one and the metadata service are not", async () => {
     const privately = await plant(() =>
-      dial(() => net.connect({ host: "10.255.255.1", port: 9 })),
+      opened(() => net.connect({ host: "10.255.255.1", port: 9 })),
     );
     expect(privately.outcome).not.toContain(refusedCall);
     expect(privately.refused).toEqual([]);

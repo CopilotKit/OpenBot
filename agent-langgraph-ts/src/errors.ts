@@ -13,12 +13,23 @@
  * Each is read here by what it carries rather than by class, so a wrapped one reads the same.
  */
 
+import {
+  errorFieldsOf,
+  type ModelCallFailure,
+  requestIdOf,
+} from "../../shared/model-call-log.ts";
+import { refusalInError } from "../../shared/model-call-policy.ts";
+import {
+  isSetupProblem,
+  isUnreachedStatus,
+  quotaOf,
+} from "../../shared/model-retry.ts";
+import { OutputLimitError } from "../../shared/output-limit.ts";
+
 export const MODEL_REFUSED = "OPENBOT_MODEL_REFUSED";
 export const MODEL_AUTH_REQUIRED = "OPENBOT_MODEL_AUTH_REQUIRED";
 export const MODEL_BILLING = "OPENBOT_MODEL_BILLING";
 export const MODEL_UNREACHABLE = "OPENBOT_MODEL_UNREACHABLE";
-/** The request was still too long after every way of making room: the latest message is. */
-export const MODEL_MESSAGE_TOO_LONG = "OPENBOT_MODEL_MESSAGE_TOO_LONG";
 
 /** What a person reads when a run fails for a reason that is not the provider's. */
 export const RUN_FAILED =
@@ -39,28 +50,116 @@ export type RunFailure = {
   message: string;
   code?: string;
   category?: ErrorCategory;
+  /** More for the RUN_ERROR's `metadata`, beside `errorCategory`: a refusal's category and words. */
+  metadata?: Record<string, string>;
 };
 
 /**
- * The model declined to answer: Anthropic's `stop_reason: "refusal"`, OpenAI's `refusal` content,
- * Gemini's safety stop. The one real refusal, sent as category "refusal" so the server says so.
+ * What a provider said about why its model declined, as far as it said anything: the policy area
+ * (Anthropic's `stop_details.category`: `cyber`, `bio`, `reasoning_extraction`…; `content_filter`
+ * for OpenAI's filter, `safety` for Gemini's), its own sentence (`stop_details.explanation`, which
+ * Anthropic says to show and never parse), and the model that declined. Each may be missing:
+ * Anthropic sends `category: null` for a refusal outside its named areas.
+ * https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback#refusal-response
+ */
+export type DeclinedDetails = {
+  category?: string;
+  explanation?: string;
+  model?: string;
+};
+
+/**
+ * The model declined to answer: Anthropic's `stop_reason: "refusal"`, OpenAI's content filter or
+ * `refusal` content, Gemini's safety stop, or OpenBot's model gateway saying one of them
+ * (`declinedByGateway`). The one real refusal, sent as category "refusal" so the server says so,
+ * with what the provider said about it (`details`) so the server can say why and choose the model
+ * Anthropic recommends for trying again.
  */
 export class ModelDeclinedError extends Error {
-  constructor(words: string) {
-    super(words || "The model declined to answer this request.");
+  readonly details: DeclinedDetails;
+  constructor(
+    words: string,
+    details: DeclinedDetails = {},
+    options?: { cause?: unknown },
+  ) {
+    super(words || "The model declined to answer this request.", options);
     this.name = "ModelDeclinedError";
+    this.details = cleanDetails(details);
   }
 }
 
+/** A category as a closed word, an explanation cut to a sentence's length, a model's name. */
+function cleanDetails(details: DeclinedDetails): DeclinedDetails {
+  const category = details.category?.trim().toLowerCase();
+  const explanation = details.explanation?.trim().slice(0, 500);
+  const model = details.model?.trim();
+  return {
+    ...(category && /^[a-z0-9_]{1,40}$/.test(category) ? { category } : {}),
+    ...(explanation ? { explanation } : {}),
+    ...(model && /^[\w.:/@-]{1,120}$/.test(model) ? { model } : {}),
+  };
+}
+
 /**
- * The provider refused the request as too long even with every earlier result cleared and every
- * earlier message cut (`context-room.ts`), so what is left is the latest message itself. Carries the
- * provider's own words; the server says the rest.
+ * OpenBot's model gateway saying a model declined: it ends an
+ * answer whose provider stopped with a classifier refusal in the wire's own error, so a Bot that
+ * knows nothing of refusals still fails its run and is told why. Its words carry this marker:
+ * "Claude declined to answer this request. [openbot_model_declined category=cyber model=claude-opus-5-5]
+ * This request was declined because it could enable cyber harm." A category or model it couldn't
+ * name is `none` or `unknown`.
  */
-export class MessageTooLongError extends Error {
-  constructor(words: string) {
+export const DECLINED_MARKER =
+  /\[openbot_model_declined category=([a-z0-9_]+) model=([^\]\s]+)\]\s*([\s\S]*)$/;
+
+/** The gateway's refusal in an error's words, as a ModelDeclinedError, or undefined. */
+export function declinedByGateway(
+  error: unknown,
+): ModelDeclinedError | undefined {
+  if (error instanceof ModelDeclinedError) return error;
+  for (const link of links(error)) {
+    for (const said of [providerWords(link), text(link.message)]) {
+      if (!said) continue;
+      const found = DECLINED_MARKER.exec(said);
+      if (!found) continue;
+      const [, category, model, explanation] = found;
+      const before = said.slice(0, found.index).trim();
+      return new ModelDeclinedError(
+        before || "The model declined to answer this request.",
+        {
+          ...(category && category !== "none" ? { category } : {}),
+          ...(model && model !== "unknown" ? { model } : {}),
+          ...(explanation?.trim() ? { explanation: explanation.trim() } : {}),
+        },
+        { cause: error },
+      );
+    }
+  }
+  return undefined;
+}
+
+/** A refusal's details as the RUN_ERROR's metadata names them (the server reads these). */
+export function declinedMetadata(
+  details: DeclinedDetails,
+): Record<string, string> {
+  return {
+    ...(details.category ? { refusalCategory: details.category } : {}),
+    ...(details.explanation ? { refusalExplanation: details.explanation } : {}),
+    ...(details.model ? { refusalModel: details.model } : {}),
+  };
+}
+
+/**
+ * The provider refused the request as too long, and a smaller answer budget can't help. This engine
+ * makes no room of its own (context-room.ts): the run ends with the provider's own words and status,
+ * as a stock AG-UI Bot's does, and the room in front of every Bot reads them and asks again, cleared
+ * harder, or says no room can fit it.
+ */
+export class ContextTooLongError extends Error {
+  readonly status: number;
+  constructor(words: string, status = 400) {
     super(words || "The request is too long for the model.");
-    this.name = "MessageTooLongError";
+    this.name = "ContextTooLongError";
+    this.status = status;
   }
 }
 
@@ -108,6 +207,15 @@ const NOT_CONNECTED = new Set([
   "EAI_AGAIN",
 ]);
 
+/**
+ * A connection that broke after the model's answer began, by the codes and words Node's and
+ * undici's fetch give it: undici's "terminated" around a socket's `ECONNRESET`, "other side closed"
+ * (`UND_ERR_SOCKET`), Node's "socket hang up". The same as the server's `BROKEN_SOCKET`.
+ */
+const CUT_CODES = new Set(["ECONNRESET", "EPIPE", "UND_ERR_SOCKET"]);
+const CUT_WORDS =
+  /^terminated$|other side closed|socket hang up|socket connection was closed unexpectedly/i;
+
 type Link = Record<string, unknown> & { message?: unknown; name?: unknown };
 
 /** The error and every error it was raised from. */
@@ -143,6 +251,57 @@ export function statusOf(link: Link): number | undefined {
     if (typeof value === "number" && value >= 400 && value <= 599) return value;
   }
   return undefined;
+}
+
+/**
+ * The status each provider answers a kind of error with, by the kind its error body names, read in
+ * order (a key named "invalid" is still a key): Anthropic's `type` (`overloaded_error` is its 529),
+ * OpenAI's `type` and `code`, Google's `status`. The same table as the server's `model-billing.ts`.
+ */
+const STATUS_OF_KIND: readonly [RegExp, number][] = [
+  [/billing_error|payment_required/, 402],
+  [/authentication|invalid_api_key|api_key_invalid|unauthenticated/, 401],
+  [/permission/, 403],
+  [/not_found/, 404],
+  [/request_too_large|payload_too_large/, 413],
+  [/rate_limit|insufficient_quota|resource_exhausted|too_many_requests/, 429],
+  [/overloaded/, 529],
+  [/unavailable/, 503],
+  [/timeout|deadline_exceeded/, 504],
+  [/server_error|api_error|internal/, 500],
+  [/invalid|bad_request|context_length|failed_precondition/, 400],
+];
+
+/**
+ * The status of a provider's error sent part way through a stream that began with a 200.
+ *
+ * Anthropic's SDK throws its `event: error` as an `APIError` with no status and the frame as its
+ * body (`{"type":"error","error":{"type":"overloaded_error",…}}`), and OpenAI's throws
+ * `data: {"error":{…}}` the same way. Only an error carrying a provider's body is read, and only by
+ * a kind the providers name: a socket's own `code` is not one.
+ */
+function streamedStatus(link: Link): number | undefined {
+  const body = bodyOf(link);
+  if (!body || typeof body !== "object") return undefined;
+  const nested = asRecord(body.error);
+  for (const value of [nested?.code, body.code])
+    if (typeof value === "number" && value >= 400 && value <= 599) return value;
+  const kind = [
+    body.type,
+    body.code,
+    body.status,
+    nested?.type,
+    nested?.code,
+    nested?.status,
+  ]
+    .filter(
+      (value): value is string =>
+        typeof value === "string" && value !== "error",
+    )
+    .join(" ")
+    .toLowerCase();
+  if (!kind) return undefined;
+  return STATUS_OF_KIND.find(([pattern]) => pattern.test(kind))?.[1];
 }
 
 /** The provider's error body, as each SDK keeps it. */
@@ -204,9 +363,19 @@ export function categoryFor(
   kind: string,
   words: string,
 ): ErrorCategory {
+  /*
+   * A 429 is out of credit only when OpenBot's one reading of provider answers says so
+   * (`shared/model-retry.ts`): Gemini says "check your plan and billing details" for a per-minute
+   * limit too, which is a throttle, and a daily quota is a limit that resets, not credit.
+   */
+  const limited = status === 429 || /rate_limit|resource_exhausted/.test(kind);
   if (
-    BILLING.test(words) ||
-    /insufficient_quota|billing_error|credit/.test(kind)
+    limited
+      ? quotaOf(words, kind) === "spend"
+      : BILLING.test(words) ||
+        /insufficient_quota|billing_error|credit/.test(kind) ||
+        // By its words whatever its status: a ChatGPT plan's usage limit comes as a 500.
+        quotaOf(words, kind) === "spend"
   )
     return "billing_error";
   if (OUTDATED.test(words)) return "outdated_client";
@@ -221,6 +390,13 @@ export function categoryFor(
     return "authentication_failed";
   if (status === 403 || /permission_error|permission_denied/.test(kind))
     return "authentication_failed";
+  /*
+   * A provider not set up to serve this model for this account, whatever status it said it with
+   * (OpenBot Cloud, 2026-12-15: a router's 503 "No provider key is set up for any provider that has
+   * this model"): the account can't use this model until somebody sets it up, so it reads as one, and
+   * the server shows the provider's own words. Never "the provider is overloaded".
+   */
+  if (isSetupProblem(words, kind)) return "model_not_found";
   if (status === 429 || /rate_limit|resource_exhausted/.test(kind))
     return "rate_limit";
   if (
@@ -250,6 +426,44 @@ export function unreached(error: unknown): boolean {
 }
 
 /**
+ * The code of a connection to the model that broke part way through its answer, or undefined.
+ *
+ * FOUND ON OPENBOT CLOUD, 2026-12-03. A Bot on GPT-6.1 Terra had said a line and was writing a
+ * Google Slides deck into a call's arguments when OpenAI's stream broke 44 seconds in. The model
+ * gateway's answer broke with it, and this engine's fetch threw undici's `TypeError: terminated`,
+ * caused by `read ECONNRESET`. That has no status and is not a connection that never opened, so the
+ * run ended with `RUN_FAILED`, and the person read "The Bot stopped before it finished answering"
+ * with no way on.
+ *
+ * Inside a run the only connection is the model's: OpenBot's tools go back to the caller as
+ * pending calls, and the one tool answered here (recall) reads memory. A stop the caller asked for
+ * aborts, and is the caller's, not the connection's.
+ */
+export function droppedConnection(error: unknown): string | undefined {
+  const chain = links(error);
+  if (chain.some((link) => link.name === "AbortError")) return undefined;
+  for (const link of chain)
+    if (typeof link.code === "string" && CUT_CODES.has(link.code))
+      return link.code;
+  for (const link of chain)
+    if (typeof link.message === "string" && CUT_WORDS.test(link.message.trim()))
+      return link.message.trim();
+  return undefined;
+}
+
+/**
+ * The words a dropped connection ends the run with. The server reads "Connection dropped" as one
+ * (`connection_dropped` in provider-refusal.ts), as it reads Claude Code's "API Error: Connection
+ * dropped (ECONNRESET)", and tells the person the connection to their model dropped, with Carry
+ * on: the turn may already have done work, so it is carried on rather than sent again.
+ */
+export function droppedMessage(code: string, provider: string): string {
+  const who =
+    provider === "Your model provider" ? "your model provider" : provider;
+  return `Connection dropped (${code}) before ${who} finished answering.`;
+}
+
+/**
  * Where the model was dialled, as host and port only: a base URL can carry a user and password,
  * and some gateways put a key in the path. Nothing for OpenBot's own sign-in proxy, whose address
  * is OpenBot's and not the model's.
@@ -268,6 +482,94 @@ export function shownAddress(baseUrl: string | undefined): string | undefined {
 export function unreachableMessage(address: string | undefined): string {
   const at = address ? ` at ${address}` : "";
   return `OpenBot couldn't reach the AI model${at}. Check that it's running and the address is right.`;
+}
+
+/** A link's provider body as JSON text, for the provider table's readers. */
+function bodyText(link: Link): string {
+  const body = bodyOf(link);
+  if (typeof body === "string") return body;
+  return body ? JSON.stringify(body) : "";
+}
+
+/**
+ * The provider's refusal in an error, by the provider table's shapes (`refusalInError`): its
+ * category, and the provider's own words. Undefined when the error is not one.
+ */
+export function refusalOf(
+  error: unknown,
+): { category?: string; words: string } | undefined {
+  for (const link of links(error)) {
+    const status = statusOf(link);
+    const words = providerWords(link);
+    const found =
+      refusalInError(status, bodyText(link)) ??
+      refusalInError(status, `${words} ${String(link.message ?? "")}`);
+    if (found)
+      return {
+        words,
+        ...(found.category ? { category: found.category } : {}),
+      };
+  }
+  return undefined;
+}
+
+/**
+ * What a failed model call says, in the one log shape the gateway and every engine write
+ * (`shared/model-call-log.ts`): where it was read (the answer's status, or an error event inside its
+ * stream), the provider's status, type, code, message and request id, and the refusal's category.
+ */
+export function modelCallFailureOf(
+  error: unknown,
+  run?: { provider?: string; run?: string },
+): ModelCallFailure {
+  const chain = links(error);
+  const link =
+    chain.find((one) => statusOf(one) !== undefined) ??
+    chain.find((one) => bodyOf(one) !== undefined) ??
+    chain[0];
+  if (!link) return { at: "no_answer" };
+  const status = statusOf(link);
+  const fields = errorFieldsOf(bodyOf(link) ?? text(link.message));
+  const headers = link.headers as
+    | { get(name: string): string | null }
+    | Record<string, string>
+    | undefined;
+  const requestId =
+    text(link.request_id) ??
+    text(link.requestID) ??
+    (headers && typeof (headers as { get?: unknown }).get === "function"
+      ? requestIdOf(headers as { get(name: string): string | null })
+      : (text(
+          (headers as Record<string, string> | undefined)?.["x-request-id"],
+        ) ??
+        text((headers as Record<string, string> | undefined)?.["request-id"])));
+  const refused = refusalOf(error);
+  return {
+    at:
+      status !== undefined
+        ? "status"
+        : bodyOf(link) !== undefined
+          ? "stream"
+          : "no_answer",
+    ...(status !== undefined ? { status } : {}),
+    ...fields,
+    ...(fields.message ? {} : { message: providerWords(link) }),
+    ...(requestId ? { requestId } : {}),
+    ...(refused ? { refusal: refused.category ?? "declined" } : {}),
+    ...(run?.provider ? { provider: run.provider } : {}),
+    ...(run?.run ? { run: run.run } : {}),
+  };
+}
+
+/** A declined run's RUN_ERROR: category "refusal", and what the provider said about it. */
+function declinedFailure(declined: ModelDeclinedError): RunFailure {
+  const metadata = declinedMetadata(declined.details);
+  return {
+    message: declined.message,
+    code: MODEL_REFUSED,
+    category: "refusal",
+    ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
+  };
 }
 
 export type FailureContext = {
@@ -299,25 +601,51 @@ export function runFailure(
         ...(category ? { category } : {}),
       };
     }
-    if (link instanceof MessageTooLongError) {
+    // In the spelling every refusal goes in, "Error code: 400 - <the provider's words>", which the
+    // room in front of the Bot reads as too long, as it reads any Bot's.
+    if (link instanceof ContextTooLongError) {
       return {
-        message: link.message,
-        code: MODEL_MESSAGE_TOO_LONG,
+        message: `Error code: ${link.status} - ${link.message}`,
+        code: MODEL_REFUSED,
         category: "invalid_request",
       };
     }
-    if (link instanceof ModelDeclinedError) {
-      return {
-        message: link.message,
-        code: MODEL_REFUSED,
-        category: "refusal",
-      };
-    }
+    if (link instanceof ModelDeclinedError) return declinedFailure(link);
+    // Every recovery from the output limit used up (output-limit.ts): said in its own words, which
+    // the server shows as they are, in the run's usual failure notice. No provider refused anything.
+    if (link instanceof OutputLimitError) return { message: link.message };
   }
+  // The gateway's refusal, where nothing read it on the way (a call that didn't stream).
+  const gateway = declinedByGateway(error);
+  if (gateway) return declinedFailure(gateway);
+  /*
+   * A provider's refusal sent as an error: an HTTP status, or an error event inside its stream, in
+   * the shapes the provider table says it uses (OpenAI's 400 "your prompt was flagged as potentially
+   * violating our usage policy", Anthropic's "Output blocked by content filtering policy"). Found on
+   * staging, PX-51: read as a malformed request, never tried again, and told as an interruption.
+   */
+  const refused = refusalOf(error);
+  if (refused)
+    return declinedFailure(
+      new ModelDeclinedError(refused.words, {
+        ...(refused.category ? { category: refused.category } : {}),
+      }),
+    );
 
   for (const link of chain) {
-    const status = statusOf(link);
+    // An error the provider sent part way through its stream has no status of its own.
+    const status = statusOf(link) ?? streamedStatus(link);
     if (status === undefined) continue;
+    /*
+     * A proxy in front of the model's address saying nothing is there (Cloudflare's 530 "Cloudflare
+     * Tunnel error" page): the address can't be reached, said as a refused connection is, never its
+     * HTML page as the provider's words.
+     */
+    if (isUnreachedStatus(status))
+      return {
+        message: unreachableMessage(shownAddress(context.baseUrl)),
+        code: MODEL_UNREACHABLE,
+      };
     const words = providerWords(link);
     const category = categoryFor(
       status,
@@ -351,6 +679,17 @@ export function runFailure(
     return {
       message: unreachableMessage(shownAddress(context.baseUrl)),
       code: MODEL_UNREACHABLE,
+    };
+  }
+
+  const dropped = droppedConnection(error);
+  if (dropped) {
+    return {
+      message: droppedMessage(dropped, context.provider),
+      code: MODEL_REFUSED,
+      // Not `server_error`: behind OpenBot's sign-in proxy the server lets that category decide
+      // (`PROXY_DECIDES`), and the person would read that the provider is having problems.
+      category: "unknown",
     };
   }
 

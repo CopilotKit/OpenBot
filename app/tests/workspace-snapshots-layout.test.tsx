@@ -1,9 +1,13 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { ownBrowsersAsked } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A Bot's saved copies hold their layout, drawn by a real Chromium with the app's stylesheet: the
@@ -16,7 +20,8 @@ import { still } from "./page-still";
  *
  * With OPENBOT_APP_SHOTS=<dir> it also saves each as copies-<state>-<theme>-<width>.png.
  */
-const asked = process.env.OPENBOT_APP_BROWSER === "1";
+// Opens its own browsers, so it runs where Chromium is selected (browser-engines.ts).
+const asked = ownBrowsersAsked();
 const shots = process.env.OPENBOT_APP_SHOTS;
 
 const APP = join(import.meta.dir, "..");
@@ -26,7 +31,7 @@ const PHONE = { width: 390, height: 844 };
 const THEMES = ["light", "dark"] as const;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "workspace-snapshots-layout.fixture.tsx"),
     ],
@@ -90,7 +95,7 @@ if (asked) {
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styles every class now on the page, and waits for transitions to finish. */
 async function style(page: Page) {
@@ -108,6 +113,7 @@ async function open(
   scene: string,
   theme: (typeof THEMES)[number],
   window: { width: number; height: number },
+  retention?: "warning" | "removed",
 ): Promise<Page> {
   const page = await browser.newPage({
     viewport: window,
@@ -130,10 +136,10 @@ async function open(
       return route.fulfill({ path: font });
     return route.fulfill({ status: 404 });
   });
-  await page.goto(`${ORIGIN}/?scene=${scene}&theme=${theme}`);
-  await page
-    .getByRole("heading", { name: "Saved copies" })
-    .waitFor({ timeout: 10_000 });
+  await page.goto(
+    `${ORIGIN}/?scene=${scene}&theme=${theme}${retention ? `&retention=${retention}` : ""}`,
+  );
+  await page.getByRole("heading", { name: "Saved copies" }).waitFor();
   await style(page);
   return page;
 }
@@ -193,6 +199,33 @@ describe.skipIf(!asked)("a Bot's saved copies, drawn", () => {
           try {
             await shot(page, `${scene}-${at}`);
             await fits(page);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+
+      /*
+       * When an unused computer is removed: warned in its last days, and said after it was, at the
+       * top of the page under the card that says the computer is off, above the restore's own words.
+       */
+      for (const retention of ["warning", "removed"] as const)
+        test(`an unused computer ${retention}, ${at}`, async () => {
+          const page = await open("list", theme, window, retention);
+          try {
+            const notice = page.locator('[data-slot="computer-retention"]');
+            await notice.waitFor();
+            await style(page);
+            await shot(page, `retention-${retention}-${at}`);
+            await fits(page);
+            // Whole inside the column, and above the saved copies.
+            const box = await notice.boundingBox();
+            const copies = await page
+              .getByRole("heading", { name: "Saved copies" })
+              .boundingBox();
+            expect(box && copies && box.y + box.height < copies.y).toBe(true);
+            expect(box && box.x >= 0 && box.x + box.width <= window.width).toBe(
+              true,
+            );
           } finally {
             await page.close();
           }

@@ -40,17 +40,52 @@ import type {
   ReviewerGuidanceReplayUnavailableResponse,
   ReviewerGuidanceSaved,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -92,7 +127,19 @@ export const getReviewerGuidance = async (
 };
 
 export const getGetReviewerGuidanceQueryKey = (organizationId: string) => {
-  return [`/api/v2/organizations/${organizationId}/reviewer-guidance`] as const;
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/reviewer-guidance`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getReviewerGuidance>>,
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetReviewerGuidanceQueryOptions = <
@@ -101,6 +148,7 @@ export const getGetReviewerGuidanceQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -135,7 +183,13 @@ export const getGetReviewerGuidanceQueryOptions = <
     Awaited<ReturnType<typeof getReviewerGuidance>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getReviewerGuidance>>,
+      TError
+    >;
+  };
 };
 
 export type GetReviewerGuidanceQueryResult = NonNullable<
@@ -145,15 +199,21 @@ export type GetReviewerGuidanceQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the guidance an administrator wrote for auto-review, as it is in force now, or null when there is none. Only an administrator may read it.
+ * @summary Read the guidance for auto-review
+ */
 export function useGetReviewerGuidance<
   TData = Awaited<ReturnType<typeof getReviewerGuidance>>,
   TError =
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -178,14 +238,23 @@ export function useGetReviewerGuidance<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getReviewerGuidance>>,
+    TError
+  >;
 };
+/**
+ * Return the guidance an administrator wrote for auto-review, as it is in force now, or null when there is none. Only an administrator may read it.
+ * @summary Read the guidance for auto-review
+ */
 export function useGetReviewerGuidance<
   TData = Awaited<ReturnType<typeof getReviewerGuidance>>,
   TError =
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -210,42 +279,23 @@ export function useGetReviewerGuidance<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetReviewerGuidance<
-  TData = Awaited<ReturnType<typeof getReviewerGuidance>>,
-  TError =
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getReviewerGuidance>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getReviewerGuidance>>,
+    TError
+  >;
 };
 /**
+ * Return the guidance an administrator wrote for auto-review, as it is in force now, or null when there is none. Only an administrator may read it.
  * @summary Read the guidance for auto-review
  */
-
 export function useGetReviewerGuidance<
   TData = Awaited<ReturnType<typeof getReviewerGuidance>>,
   TError =
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -262,7 +312,44 @@ export function useGetReviewerGuidance<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getReviewerGuidance>>,
+    TError
+  >;
+};
+/**
+ * Return the guidance an administrator wrote for auto-review, as it is in force now, or null when there is none. Only an administrator may read it.
+ * @summary Read the guidance for auto-review
+ */
+export function useGetReviewerGuidance<
+  TData = Awaited<ReturnType<typeof getReviewerGuidance>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getReviewerGuidance>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getReviewerGuidance>>,
+    TError
+  >;
 } {
   const queryOptions = getGetReviewerGuidanceQueryOptions(
     organizationId,
@@ -272,7 +359,13 @@ export function useGetReviewerGuidance<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getReviewerGuidance>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -291,37 +384,16 @@ export const replaceReviewerGuidance = async (
   headers: ReplaceReviewerGuidanceHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ReviewerGuidanceSaved> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ReviewerGuidanceSaved>(
     getReplaceReviewerGuidanceUrl(organizationId),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(reviewerGuidanceInput),
     },
   );
@@ -337,6 +409,7 @@ export const getReplaceReviewerGuidanceMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -392,6 +465,7 @@ export type ReplaceReviewerGuidanceMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ModelFailedResponse
   | ModelNotConfiguredResponse
@@ -403,6 +477,7 @@ export type ReplaceReviewerGuidanceMutationVariables = {
 };
 
 /**
+ * Save the guidance auto-review reads, in place of any saved before. The words are read again by the deployment's model on every save, by a call given nothing else, and refused unless they still read as guidance about reviewing a Bot's actions: words that try to switch built-in safety off, or that are about something else, are not saved. The audit trail records the words before and after and how they were read. Only an administrator may save it.
  * @summary Save the guidance for auto-review
  */
 export const useReplaceReviewerGuidance = <
@@ -412,6 +487,7 @@ export const useReplaceReviewerGuidance = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -452,31 +528,10 @@ export const deleteReviewerGuidance = async (
   headers: DeleteReviewerGuidanceHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getDeleteReviewerGuidanceUrl(organizationId), {
     ...options,
     method: "DELETE",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -490,6 +545,7 @@ export const getDeleteReviewerGuidanceMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -538,6 +594,7 @@ export type DeleteReviewerGuidanceMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteReviewerGuidanceMutationVariables = {
@@ -546,6 +603,7 @@ export type DeleteReviewerGuidanceMutationVariables = {
 };
 
 /**
+ * Remove the guidance, so auto-review reads only its own instructions again. Recorded on the audit trail. Only an administrator may remove it.
  * @summary Remove the guidance for auto-review
  */
 export const useDeleteReviewerGuidance = <
@@ -555,6 +613,7 @@ export const useDeleteReviewerGuidance = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -594,37 +653,16 @@ export const checkReviewerGuidance = async (
   headers: CheckReviewerGuidanceHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ReviewerGuidanceReading> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ReviewerGuidanceReading>(
     getCheckReviewerGuidanceUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(reviewerGuidanceInput),
     },
   );
@@ -640,6 +678,7 @@ export const getCheckReviewerGuidanceMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -690,6 +729,7 @@ export type CheckReviewerGuidanceMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ModelFailedResponse
   | ModelNotConfiguredResponse
@@ -701,6 +741,7 @@ export type CheckReviewerGuidanceMutationVariables = {
 };
 
 /**
+ * Read words an administrator means to save as guidance, with the deployment's model, in a call given the words and nothing else. The answer says what auto-review would do differently, and whether the words read as guidance at all. Nothing is saved. Only an administrator may ask.
  * @summary Check guidance for auto-review before saving it
  */
 export const useCheckReviewerGuidance = <
@@ -710,6 +751,7 @@ export const useCheckReviewerGuidance = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -778,10 +820,22 @@ export const getGetReviewerGuidanceReplaySampleQueryKey = (
   organizationId: string,
   params?: GetReviewerGuidanceReplaySampleParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/reviewer-guidance/replay`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getReviewerGuidanceReplaySample>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | NoTrailToReplayResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetReviewerGuidanceReplaySampleQueryOptions = <
@@ -791,6 +845,7 @@ export const getGetReviewerGuidanceReplaySampleQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | NoTrailToReplayResponse
     | UnexpectedErrorResponse,
@@ -831,7 +886,13 @@ export const getGetReviewerGuidanceReplaySampleQueryOptions = <
     Awaited<ReturnType<typeof getReviewerGuidanceReplaySample>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getReviewerGuidanceReplaySample>>,
+      TError
+    >;
+  };
 };
 
 export type GetReviewerGuidanceReplaySampleQueryResult = NonNullable<
@@ -842,10 +903,15 @@ export type GetReviewerGuidanceReplaySampleQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | NoTrailToReplayResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Say how many of the requests people decided lately a replay would cover, and so how many model calls it would make, without making any. Requests a built-in safety requirement decides first are passed over and counted apart. Only an administrator may ask.
+ * @summary Count the requests a replay of the guidance would cover
+ */
 export function useGetReviewerGuidanceReplaySample<
   TData = Awaited<ReturnType<typeof getReviewerGuidanceReplaySample>>,
   TError =
@@ -853,6 +919,7 @@ export function useGetReviewerGuidanceReplaySample<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | NoTrailToReplayResponse
     | UnexpectedErrorResponse,
@@ -879,8 +946,16 @@ export function useGetReviewerGuidanceReplaySample<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getReviewerGuidanceReplaySample>>,
+    TError
+  >;
 };
+/**
+ * Say how many of the requests people decided lately a replay would cover, and so how many model calls it would make, without making any. Requests a built-in safety requirement decides first are passed over and counted apart. Only an administrator may ask.
+ * @summary Count the requests a replay of the guidance would cover
+ */
 export function useGetReviewerGuidanceReplaySample<
   TData = Awaited<ReturnType<typeof getReviewerGuidanceReplaySample>>,
   TError =
@@ -888,6 +963,7 @@ export function useGetReviewerGuidanceReplaySample<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | NoTrailToReplayResponse
     | UnexpectedErrorResponse,
@@ -914,39 +990,16 @@ export function useGetReviewerGuidanceReplaySample<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetReviewerGuidanceReplaySample<
-  TData = Awaited<ReturnType<typeof getReviewerGuidanceReplaySample>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | NoTrailToReplayResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: GetReviewerGuidanceReplaySampleParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getReviewerGuidanceReplaySample>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getReviewerGuidanceReplaySample>>,
+    TError
+  >;
 };
 /**
+ * Say how many of the requests people decided lately a replay would cover, and so how many model calls it would make, without making any. Requests a built-in safety requirement decides first are passed over and counted apart. Only an administrator may ask.
  * @summary Count the requests a replay of the guidance would cover
  */
-
 export function useGetReviewerGuidanceReplaySample<
   TData = Awaited<ReturnType<typeof getReviewerGuidanceReplaySample>>,
   TError =
@@ -954,6 +1007,7 @@ export function useGetReviewerGuidanceReplaySample<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | NoTrailToReplayResponse
     | UnexpectedErrorResponse,
@@ -972,7 +1026,47 @@ export function useGetReviewerGuidanceReplaySample<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getReviewerGuidanceReplaySample>>,
+    TError
+  >;
+};
+/**
+ * Say how many of the requests people decided lately a replay would cover, and so how many model calls it would make, without making any. Requests a built-in safety requirement decides first are passed over and counted apart. Only an administrator may ask.
+ * @summary Count the requests a replay of the guidance would cover
+ */
+export function useGetReviewerGuidanceReplaySample<
+  TData = Awaited<ReturnType<typeof getReviewerGuidanceReplaySample>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | NoTrailToReplayResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: GetReviewerGuidanceReplaySampleParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getReviewerGuidanceReplaySample>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getReviewerGuidanceReplaySample>>,
+    TError
+  >;
 } {
   const queryOptions = getGetReviewerGuidanceReplaySampleQueryOptions(
     organizationId,
@@ -983,7 +1077,13 @@ export function useGetReviewerGuidanceReplaySample<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getReviewerGuidanceReplaySample>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1002,37 +1102,16 @@ export const replayReviewerGuidance = async (
   headers: ReplayReviewerGuidanceHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ReviewerGuidanceReplay> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ReviewerGuidanceReplay>(
     getReplayReviewerGuidanceUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(reviewerGuidanceReplayInput),
     },
   );
@@ -1048,6 +1127,7 @@ export const getReplayReviewerGuidanceMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ReviewerGuidanceReplayUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1102,6 +1182,7 @@ export type ReplayReviewerGuidanceMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ReviewerGuidanceReplayUnavailableResponse
   | UnexpectedErrorResponse;
@@ -1112,6 +1193,7 @@ export type ReplayReviewerGuidanceMutationVariables = {
 };
 
 /**
+ * Run auto-review, with these words as its guidance, over the newest requests people decided, and set what it would have done against what each person did: where it agrees, what it would have let through that a person denied, and what it would have asked about that a person allowed. One model call a request. Nothing is saved. Only an administrator may ask.
  * @summary Test guidance for auto-review against recent requests
  */
 export const useReplayReviewerGuidance = <
@@ -1121,6 +1203,7 @@ export const useReplayReviewerGuidance = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ReviewerGuidanceReplayUnavailableResponse
     | UnexpectedErrorResponse,

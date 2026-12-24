@@ -31,11 +31,9 @@ import {
   type ModelProvider,
   modelKeyQueryOptions,
 } from "@/lib/credentials/queries";
+import { submitForm } from "@/lib/form-submit";
 import { loadFailure } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
-
-/** Without `items` the trigger draws the raw value, so the type read "model" in lower case. */
-const KIND_LABEL = { model: "Model", connector: "Connector" } as const;
 
 /** The AI providers a model key can be for, by the name a person knows them by. */
 const PROVIDER_LABEL: Record<ModelProvider, string> = {
@@ -83,7 +81,12 @@ export function NewCredentialPage() {
  * run on under one name, and the form used to ask for a free-text provider and key ID with
  * "OpenAI" and "production" as placeholders: a person who followed them saved a key nothing read,
  * and OpenBot still couldn't answer. The provider is now a choice of the ones the Bots run on, and
- * the server files the key under the name they read. A connector key still names itself.
+ * the server files the key under the name they read.
+ *
+ * NO CONNECTOR KEY. The form also offered a Connector key under any provider typed in ("GitHub"),
+ * and nothing read one: an app's key goes with the app, on its own tile or in Add custom MCP.
+ * FOUND IN DOGFOODING (16 Dec 2026), when a person was sent to the Vault with an events app's API
+ * key. The API still takes one from a released app; keys saved before stay listed and revocable.
  */
 function CredentialForm({ modelKey }: { modelKey: ModelKeyName | null }) {
   const paths = useManagePaths();
@@ -95,31 +98,19 @@ function CredentialForm({ modelKey }: { modelKey: ModelKeyName | null }) {
   );
   const modelProvider: ModelProvider = modelKey?.provider ?? "openai";
   const defaultValues: CredentialFormValues = {
-    kind: "model",
     provider: modelProvider,
-    keyId: "",
     plaintext: "",
   };
   const form = useForm({
     defaultValues,
     validators: { onSubmit: credentialFormSchema },
     onSubmit: async ({ value }) => {
-      await createCredential.mutateAsync(
-        value.kind === "model"
-          ? {
-              kind: "model",
-              provider: value.provider,
-              secret: value.plaintext,
-              metadata: {},
-            }
-          : {
-              kind: "connector",
-              provider: value.provider,
-              keyId: value.keyId,
-              secret: value.plaintext,
-              metadata: {},
-            },
-      );
+      await createCredential.mutateAsync({
+        kind: "model",
+        provider: value.provider,
+        secret: value.plaintext,
+        metadata: {},
+      });
       await navigate(paths.credentials());
     },
   });
@@ -129,7 +120,7 @@ function CredentialForm({ modelKey }: { modelKey: ModelKeyName | null }) {
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        form.handleSubmit();
+        void submitForm(form);
       }}
     >
       <PageCard
@@ -161,145 +152,37 @@ function CredentialForm({ modelKey }: { modelKey: ModelKeyName | null }) {
         }
       >
         <FieldGroup>
-          <form.Field name="kind">
-            {(field) => {
-              const isInvalid =
-                field.state.meta.isTouched && !field.state.meta.isValid;
-              return (
-                <Field data-invalid={isInvalid}>
-                  <FieldLabel htmlFor={field.name}>Type</FieldLabel>
+          <form.Field name="provider">
+            {(field) => (
+              <Field>
+                <FieldLabel htmlFor={field.name}>Provider</FieldLabel>
+                {modelKey ? (
                   <FieldDescription>
-                    A model provider's key, or one a connector signs in with.
+                    {field.state.value === modelKey.provider
+                      ? `Your Bots run on ${PROVIDER_LABEL[modelKey.provider]} and will use this key.`
+                      : `Your Bots run on ${PROVIDER_LABEL[modelKey.provider]}, so they won't use this key.`}
                   </FieldDescription>
-                  <Select
-                    items={KIND_LABEL}
-                    onValueChange={(value) => {
-                      const kind = value as "model" | "connector";
-                      field.handleChange(kind);
-                      // A model key picks from the list; a connector names its own provider.
-                      form.setFieldValue(
-                        "provider",
-                        kind === "model" ? modelProvider : "",
-                      );
-                      form.setFieldValue("keyId", "");
-                    }}
-                    value={field.state.value}
-                  >
-                    <SelectTrigger
-                      aria-invalid={isInvalid}
-                      className="w-full"
-                      id={field.name}
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        <SelectItem value="model">Model</SelectItem>
-                        <SelectItem value="connector">Connector</SelectItem>
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                  {isInvalid ? (
-                    <FieldError errors={field.state.meta.errors} />
-                  ) : null}
-                </Field>
-              );
-            }}
+                ) : null}
+                <Select
+                  items={PROVIDER_LABEL}
+                  onValueChange={(value) =>
+                    field.handleChange(value as ModelProvider)
+                  }
+                  value={field.state.value}
+                >
+                  <SelectTrigger className="w-full" id={field.name}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      <SelectItem value="openai">OpenAI</SelectItem>
+                      <SelectItem value="anthropic">Anthropic</SelectItem>
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </Field>
+            )}
           </form.Field>
-          <form.Subscribe selector={(state) => state.values.kind}>
-            {(kind) =>
-              kind === "model" ? (
-                <form.Field name="provider">
-                  {(field) => (
-                    <Field>
-                      <FieldLabel htmlFor={field.name}>Provider</FieldLabel>
-                      {modelKey ? (
-                        <FieldDescription>
-                          {field.state.value === modelKey.provider
-                            ? `Your Bots run on ${PROVIDER_LABEL[modelKey.provider]} and will use this key.`
-                            : `Your Bots run on ${PROVIDER_LABEL[modelKey.provider]}, so they won't use this key.`}
-                        </FieldDescription>
-                      ) : null}
-                      <Select
-                        items={PROVIDER_LABEL}
-                        onValueChange={(value) =>
-                          field.handleChange(value as ModelProvider)
-                        }
-                        value={field.state.value}
-                      >
-                        <SelectTrigger className="w-full" id={field.name}>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectGroup>
-                            <SelectItem value="openai">OpenAI</SelectItem>
-                            <SelectItem value="anthropic">Anthropic</SelectItem>
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
-                    </Field>
-                  )}
-                </form.Field>
-              ) : (
-                <>
-                  <form.Field name="provider">
-                    {(field) => {
-                      const isInvalid =
-                        field.state.meta.isTouched && !field.state.meta.isValid;
-                      return (
-                        <Field data-invalid={isInvalid}>
-                          <FieldLabel htmlFor={field.name}>Provider</FieldLabel>
-                          <Input
-                            aria-invalid={isInvalid}
-                            id={field.name}
-                            name={field.name}
-                            onBlur={field.handleBlur}
-                            onChange={(event) =>
-                              field.handleChange(event.target.value)
-                            }
-                            placeholder="GitHub"
-                            value={field.state.value}
-                          />
-                          {isInvalid ? (
-                            <FieldError errors={field.state.meta.errors} />
-                          ) : null}
-                        </Field>
-                      );
-                    }}
-                  </form.Field>
-                  <form.Field name="keyId">
-                    {(field) => {
-                      const isInvalid =
-                        field.state.meta.isTouched && !field.state.meta.isValid;
-                      return (
-                        <Field data-invalid={isInvalid}>
-                          <FieldLabel htmlFor={field.name}>Key ID</FieldLabel>
-                          <FieldDescription>
-                            Tells this key apart from others for the same
-                            provider.
-                          </FieldDescription>
-                          <Input
-                            aria-invalid={isInvalid}
-                            id={field.name}
-                            name={field.name}
-                            onBlur={field.handleBlur}
-                            onChange={(event) =>
-                              field.handleChange(event.target.value)
-                            }
-                            placeholder="production"
-                            value={field.state.value}
-                          />
-                          {isInvalid ? (
-                            <FieldError errors={field.state.meta.errors} />
-                          ) : null}
-                        </Field>
-                      );
-                    }}
-                  </form.Field>
-                </>
-              )
-            }
-          </form.Subscribe>
           <form.Field name="plaintext">
             {(field) => {
               const isInvalid =
@@ -334,19 +217,13 @@ function CredentialForm({ modelKey }: { modelKey: ModelKeyName | null }) {
          * credential an MCP server or an agent is currently authenticating with, and nothing on
          * screen mentions it until something stops working.
          */}
-        <form.Subscribe
-          selector={(state) => [
-            state.values.kind,
-            state.values.provider,
-            state.values.keyId,
-          ]}
-        >
-          {([kind, provider, keyId]) =>
+        <form.Subscribe selector={(state) => state.values.provider}>
+          {(provider) =>
             liveCredentialFor(
               credentials.data,
-              kind,
+              "model",
               provider,
-              kind === "model" ? modelKey?.keyId : keyId,
+              modelKey?.keyId,
             ) ? (
               <p className="mt-5 text-warning text-sm">
                 This key already has an active credential. Saving replaces it
@@ -376,9 +253,9 @@ function CredentialForm({ modelKey }: { modelKey: ModelKeyName | null }) {
  */
 function liveCredentialFor(
   credentials: CredentialStatus[] | undefined,
-  kind: unknown,
-  provider: unknown,
-  keyId: unknown,
+  kind: string,
+  provider: string,
+  keyId: string | undefined,
 ): CredentialStatus | undefined {
   if (!provider || !keyId) return undefined;
   return credentials?.find(

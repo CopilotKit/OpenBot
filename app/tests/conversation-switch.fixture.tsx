@@ -15,6 +15,10 @@ import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
+  type AuthenticatedUser,
+  currentUserQueryOptions,
+} from "@/lib/auth/queries";
+import {
   type AgentChannel,
   type ChannelPage,
   channelKeys,
@@ -23,10 +27,11 @@ import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
 /**
- * Two conversations in the app's frame, for conversation-switch.test.tsx to bundle and load in a
+ * Three conversations in the app's frame, for conversation-switch.test.tsx to bundle and load in a
  * browser: the real sidebar, which a person switches between them with, and each conversation as
  * its route draws it, the real conversation keyed on its id so leaving one unmounts it. The runtime
- * client is the app's. What the server and the gateway answer comes from the test.
+ * client is the app's. What the server and the gateway answer comes from the test. The third is a
+ * long conversation, whose stored history takes the server seconds to read.
  *
  * The roster is put in place here and kept, so the page asks the test's server only for what each
  * conversation itself reads.
@@ -51,7 +56,28 @@ const NOTES: AgentChannel = {
   lastMessageAt: "2026-11-23T20:00:00.000Z",
 };
 
-const CONVERSATIONS = [DESIGN, NOTES];
+const LONG: AgentChannel = {
+  id: "long-conversation",
+  name: "Long Bot",
+  agentIds: ["long-bot"],
+  threadId: "long-thread",
+  active: true,
+  lastMessageAt: "2026-11-23T19:00:00.000Z",
+};
+
+const CONVERSATIONS = [DESIGN, NOTES, LONG];
+
+// The person, read before any screen draws, as the app's signed-in gate reads them (`signedInUser`).
+const DANA: AuthenticatedUser = {
+  id: "dana",
+  email: "dana.reyes@northwind.example",
+  name: "Dana Reyes",
+  role: "admin",
+  onboarding: null,
+  openbotVersion: "v1.2.0",
+  providers: [],
+};
+queryClient.setQueryData(currentUserQueryOptions().queryKey, DANA);
 
 queryClient.setQueryDefaults(channelKeys.list(), { staleTime: Infinity });
 queryClient.setQueryData<InfiniteData<ChannelPage>>(channelKeys.list(), {
@@ -75,6 +101,15 @@ queryClient.setQueryData<InfiniteData<ChannelPage>>(channelKeys.list(), {
           createdAt: "2026-11-23T19:59:00.000Z",
           pinned: false,
           lastReadAt: "2026-11-23T20:00:00.000Z",
+        },
+        {
+          ...LONG,
+          summary: "A long planning conversation",
+          lastMessage: "Answer number 149 to the question.",
+          lastMessageAgentId: "long-bot",
+          createdAt: "2026-11-01T09:00:00.000Z",
+          pinned: false,
+          lastReadAt: "2026-11-23T19:00:00.000Z",
         },
       ],
       nextCursor: null,

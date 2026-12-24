@@ -1,5 +1,5 @@
 import { appToolName, connectorName } from "@openbot/shared/tool-name";
-import { IconRobot } from "@tabler/icons-react";
+import { IconRobot } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { agentListQueryOptions } from "@/lib/agents/queries";
@@ -131,7 +131,7 @@ export function UpdateBotAppsCard({
         : "",
     logo: null,
   };
-  const asked = botAppsAsked(args, app.title || "The app");
+  const asked = botAppsAsked(args, app.title || "The connector");
   return (
     <SettingsChangeCard
       change={settingsChangeOf(output)}
@@ -144,7 +144,7 @@ export function UpdateBotAppsCard({
         ? {
             link: {
               to: `/bots/${encodeURIComponent(answered.id)}/apps`,
-              label: "Open Apps",
+              label: "Open Connectors in this Bot’s settings",
             },
           }
         : {})}

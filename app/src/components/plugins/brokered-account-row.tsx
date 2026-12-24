@@ -1,6 +1,8 @@
-import { IconArrowUpRight, IconUser } from "@tabler/icons-react";
+import { formatDate } from "@openbot/shared/time-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { IconArrowUpRight } from "@/components/icons";
+import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import { ConnectionFields } from "@/components/plugins/connection-fields";
 import { ConsentHandoffDialog } from "@/components/plugins/consent-handoff";
 import { Button } from "@/components/ui/button";
@@ -17,11 +19,11 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { vendorNameOf } from "@/lib/apps/vendor-name";
+import { embedConfig } from "@/lib/embed/config";
 import { type Failure, failureInstead, failureSaid } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
 import { type AdminName, withAdmins } from "@/lib/organizations/admin-names";
@@ -30,6 +32,7 @@ import {
   brokeredConsentFor,
   type ConsentHandoff,
 } from "@/lib/plugins/consent-handoff";
+import { useConsentTab } from "@/lib/plugins/consent-tab";
 import { finishOnReturn } from "@/lib/plugins/finish-on-return";
 import {
   type BrokerField,
@@ -217,6 +220,10 @@ export type BrokeredAccount = {
   keyInstead: boolean;
   /** End the account at Composio, not only here. */
   disconnect: () => void;
+  /** Why the last disconnect was refused, said in the dialog that asked first. */
+  disconnectError?: Error | null;
+  /** When the last disconnect that landed was sent, or 0: the dialog that asked closes on it. */
+  disconnectLandedAt?: number;
   connecting: boolean;
   disconnecting: boolean;
   /**
@@ -290,6 +297,10 @@ export type BrokeredAccount = {
   makeDefault: (accountId: string) => void;
   /** Disconnect one of the person's accounts and keep the rest. */
   disconnectAccount: (accountId: string) => void;
+  /** Why the last disconnect of one account was refused, said in the dialog that asked first. */
+  disconnectAccountError?: Error | null;
+  /** When the last disconnect of one account that landed was sent, or 0. */
+  disconnectAccountLandedAt?: number;
   /** Which account a press is in flight for, so only its buttons wait. */
   changingAccount: string | null;
   /** A sign-in through Composio held for OpenBot's step before it, or null. */
@@ -433,15 +444,25 @@ export function useBrokeredAccount(input: {
    * Composio, so the row holds the sign-in here and the dialog says what is coming before it goes
    * (`ConsentHandoffDialog`). Anything else leaves at once, as it always did.
    */
+  // Embedded in another app's page, the sign-in opens in a tab of its own (lib/plugins/consent-tab.ts).
+  const consent = useConsentTab();
   const [handoff, setHandoff] = useState<ConsentHandoff | null>(null);
+  /*
+   * EMBEDDED IN ANOTHER APP'S PAGE, THE SIGN-IN OPENS STRAIGHT AWAY, in the tab claimed on the press
+   * (lib/plugins/consent-tab.ts). The step can't go first there: as a dialog it counts down to a
+   * sign-in no click opens, so the browser blocks its tab, and as a page it lives on the host's
+   * origin, which serves the host app and not OpenBot's.
+   */
   const leaveFor = async (authorizationUrl: string) => {
-    const consent = await brokeredConsentFor(queryClient, serverId);
-    if (consent) {
-      setHandoff({ ...consent, url: authorizationUrl });
+    const step = embedConfig()
+      ? null
+      : await brokeredConsentFor(queryClient, serverId);
+    if (step) {
+      setHandoff({ ...step, url: authorizationUrl });
       return;
     }
     finishReturn();
-    window.location.href = authorizationUrl;
+    consent.go(authorizationUrl);
   };
 
   /*
@@ -484,6 +505,8 @@ export function useBrokeredAccount(input: {
   const connect = useMutation({
     ...connectAccountMutationOptions(returnTo, shared),
     onError: (thrown: Error) => report(thrown),
+    // Whatever the press came to, a tab claimed for it and not sent to a sign-in is closed.
+    onSettled: () => consent.drop(),
     /*
      * A full page navigation, not a fetch. The consent screen is the vendor's own and has to be
      * shown to this person in their own browser; there is deliberately nothing here that could
@@ -529,7 +552,7 @@ export function useBrokeredAccount(input: {
         }
         report({
           message:
-            "This app connects with a key, not a sign-in page, so nothing was connected. Open this app again from Connections and press Connect.",
+            "This connector needs a key. Open it from Connectors in the sidebar and choose Connect.",
         });
         return;
       }
@@ -690,6 +713,7 @@ export function useBrokeredAccount(input: {
   const connectAnother = useMutation({
     ...connectAnotherAccountMutationOptions(returnTo),
     onError: (thrown: Error) => report(thrown),
+    onSettled: () => consent.drop(),
     onSuccess: (start) => {
       forgetConfirmation();
       forgetRecheck();
@@ -700,7 +724,7 @@ export function useBrokeredAccount(input: {
       if (start === null) {
         report({
           message:
-            "This app connects with a key, not a sign-in page, so nothing was connected. Open this app again from Connections and press Connect.",
+            "This connector needs a key. Open it from Connectors in the sidebar and choose Connect.",
         });
         return;
       }
@@ -796,6 +820,7 @@ export function useBrokeredAccount(input: {
     connect: () => {
       report(null);
       onArrival.current = false;
+      consent.claim();
       connect.mutate(serverId);
     },
     connectOnArrival: () => {
@@ -809,6 +834,8 @@ export function useBrokeredAccount(input: {
       report(null);
       disconnect.mutate(serverId);
     },
+    disconnectError: disconnect.error,
+    disconnectLandedAt: disconnect.isSuccess ? disconnect.submittedAt : 0,
     disconnecting: disconnect.isPending,
     /*
      * A disconnect this person made, rather than an account that was never there. Held by the
@@ -842,6 +869,7 @@ export function useBrokeredAccount(input: {
     fieldsSubmitted: submission.isSuccess,
     connectAnother: () => {
       report(null);
+      consent.claim();
       connectAnother.mutate(serverId);
     },
     connectingAnother: connectAnother.isPending,
@@ -853,6 +881,10 @@ export function useBrokeredAccount(input: {
       report(null);
       disconnectAccount.mutate({ serverId, accountId });
     },
+    disconnectAccountError: disconnectAccount.error,
+    disconnectAccountLandedAt: disconnectAccount.isSuccess
+      ? disconnectAccount.submittedAt
+      : 0,
     changingAccount: makeDefault.isPending
       ? (makeDefault.variables?.accountId ?? null)
       : disconnectAccount.isPending
@@ -863,20 +895,10 @@ export function useBrokeredAccount(input: {
       if (!handoff) return;
       setHandoff(null);
       finishReturn();
-      window.location.href = handoff.url;
+      consent.go(handoff.url);
     },
     cancelHandoff: () => setHandoff(null),
   };
-}
-
-/**
- * The day a check was made, in the reader's own locale.
- *
- * A day rather than "2 hours ago": the point of the sentence is that the check is a past tense that
- * keeps receding, and a relative phrase recomputed on every render reads as a fact about now.
- */
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString();
 }
 
 /**
@@ -959,6 +981,8 @@ function accountSentence(input: {
   if (account.kind === "fields") {
     if (account.connected) {
       if (account.verified && account.verifiedAt) {
+        // A day rather than "2 hours ago": the check is a past tense that keeps receding, and a
+        // relative phrase recomputed on every render reads as a fact about now.
         return `Connected with your key. Last checked ${formatDate(account.verifiedAt)}.`;
       }
       /*
@@ -1006,7 +1030,7 @@ function accountSentence(input: {
        * today.
        */
       if (account.probe === null) {
-        return `Connected with your key. It hasn't been checked with ${vendorNameOf(title)}. At the time, ${vendorNameOf(title)} had no safe way to check a key. That's about the app, not your key.`;
+        return `Connected with your key. It hasn't been checked with ${vendorNameOf(title)}. At the time, ${vendorNameOf(title)} had no safe way to check a key. That's about the connector, not your key.`;
       }
       /*
        * AND NOTHING HAS SAID WHICH, which is no longer the page load: the connections read carries
@@ -1213,6 +1237,48 @@ export function BrokeredAccountRow({
    * itself — see `connection-fields.tsx` — so closing this forgets it.
    */
   const [asking, setAsking] = useState(false);
+  /**
+   * The Disconnect being asked about: the one account, or one of several. Kept while the dialog
+   * closes, so its words hold.
+   */
+  const [disconnecting, setDisconnecting] = useState<
+    { all: true } | { id: string; label: string } | null
+  >(null);
+  const [askingDisconnect, setAskingDisconnect] = useState(false);
+  const disconnectPending =
+    disconnecting && "id" in disconnecting
+      ? account.changingAccount === disconnecting.id
+      : account.disconnecting;
+  const disconnectRefused =
+    (disconnecting && "all" in disconnecting
+      ? account.disconnectError
+      : account.disconnectAccountError) ?? null;
+  const disconnectLandedAt =
+    (disconnecting && "id" in disconnecting
+      ? account.disconnectAccountLandedAt
+      : account.disconnectLandedAt) ?? 0;
+  /*
+   * The dialog closes once its disconnect has landed: a later landing than the one there was when
+   * it opened. A refusal keeps it open, saying why. Read from the account's own state rather than a
+   * callback, so `disconnect` and `disconnectAccount` keep the shape every caller already uses, a
+   * button's onClick among them.
+   */
+  const landedWhenAsked = useRef(0);
+  const askDisconnect = (
+    which: { all: true } | { id: string; label: string },
+  ) => {
+    landedWhenAsked.current =
+      ("id" in which
+        ? account.disconnectAccountLandedAt
+        : account.disconnectLandedAt) ?? 0;
+    setDisconnecting(which);
+    setAskingDisconnect(true);
+  };
+  useEffect(() => {
+    if (disconnectLandedAt > landedWhenAsked.current) {
+      setAskingDisconnect(false);
+    }
+  }, [disconnectLandedAt]);
 
   /*
    * A connection that landed takes its own form off the screen.
@@ -1519,7 +1585,7 @@ export function BrokeredAccountRow({
             {several ? null : (
               <Button
                 disabled={account.disconnecting}
-                onClick={account.disconnect}
+                onClick={() => askDisconnect({ all: true })}
                 size="sm"
                 type="button"
                 variant="outline"
@@ -1530,6 +1596,39 @@ export function BrokeredAccountRow({
           </ItemFooter>
         ) : null}
       </Item>
+
+      <ConfirmDialog
+        action="Disconnect"
+        error={disconnectRefused}
+        onConfirm={() => {
+          if (!disconnecting) return;
+          if ("all" in disconnecting) account.disconnect();
+          else account.disconnectAccount(disconnecting.id);
+        }}
+        onOpenChange={setAskingDisconnect}
+        open={askingDisconnect}
+        pending={disconnectPending}
+        pendingAction="Disconnecting…"
+        title={
+          disconnecting && "id" in disconnecting
+            ? `Disconnect ${disconnecting.label}?`
+            : account.shared
+              ? `Disconnect the shared ${vendorNameOf(title)} account?`
+              : `Disconnect your ${vendorNameOf(title)} account?`
+        }
+      >
+        <p>
+          {disconnecting && "id" in disconnecting
+            ? `Bots can't use this ${vendorNameOf(title)} account anymore. Your other accounts stay connected.`
+            : account.shared
+              ? `Bots with these tools can't use ${vendorNameOf(title)} until someone connects a shared account again.`
+              : `Bots can't use your ${vendorNameOf(title)} as you anymore.`}
+          {account.kind === "fields" &&
+          !(disconnecting && "id" in disconnecting)
+            ? ` Your key still works at ${vendorNameOf(title)}. Change it there to stop all access.`
+            : null}
+        </p>
+      </ConfirmDialog>
 
       {/*
        * ONE ROW PER ACCOUNT, where there are several: its name, whether Bots use it by default, and
@@ -1543,7 +1642,9 @@ export function BrokeredAccountRow({
               isDefault={held.isDefault}
               key={held.id}
               label={held.label}
-              onDisconnect={() => account.disconnectAccount(held.id)}
+              onDisconnect={() =>
+                askDisconnect({ id: held.id, label: held.label })
+              }
               onMakeDefault={() => account.makeDefault(held.id)}
             />
           ))
@@ -1602,7 +1703,7 @@ export function BrokeredAccountRow({
               </>
             ) : account.requestingFields ? (
               <p className="text-muted-foreground text-sm">
-                Checking what the app needs…
+                Checking what the connector needs…
               </p>
             ) : (
               /*
@@ -1614,7 +1715,8 @@ export function BrokeredAccountRow({
                * on a second open and not only on a first.
                */
               <p className="text-muted-foreground text-sm">
-                Couldn't find out what this app needs. Close this and try again.
+                Couldn't find out what this connector needs. Close this and try
+                again.
               </p>
             )}
             {/*
@@ -1658,11 +1760,9 @@ function AccountListRow({
     <>
       <Separator />
       <Item size="sm">
-        <ItemMedia variant="icon">
-          <IconUser />
-        </ItemMedia>
         <ItemContent>
-          <ItemTitle className="break-all">{label}</ItemTitle>
+          {/* Wraps between words ("Slack account connected Dec 9, 2026"), and inside a long address. */}
+          <ItemTitle className="wrap-anywhere">{label}</ItemTitle>
           <ItemDescription>
             {isDefault
               ? "Default. Bots use this account unless you ask for another."

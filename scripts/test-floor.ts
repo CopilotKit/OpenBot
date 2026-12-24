@@ -129,6 +129,16 @@ export function totalOfShards(
   shardsResult: string,
   files: { name: string; text: string }[],
 ): Verdict {
+  // Cancelled is not failed: no shard failed a test, something outside the shards stopped them
+  // (scripts/test-ci-aggregate.ts names it, scripts/cancelled-by.ts).
+  if (shardsResult === "cancelled") {
+    return {
+      pass: false,
+      report:
+        "The test shards were cancelled before they finished, so the suite did not pass. No shard\n" +
+        "failed a test: what cancelled them is named below.\n",
+    };
+  }
   if (shardsResult !== "success") {
     return {
       pass: false,

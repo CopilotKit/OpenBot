@@ -84,14 +84,14 @@ function release() {
     "baseline",
   );
   const upstream = git(repo, "rev-parse", "HEAD");
-  mkdirSync(join(repo, "charts/openbot/templates"), { recursive: true });
+  mkdirSync(join(repo, "chart/openbot/templates"), { recursive: true });
   writeFileSync(
-    join(repo, "charts/openbot/Chart.yaml"),
+    join(repo, "chart/openbot/Chart.yaml"),
     'apiVersion: v2\nname: openbot\nversion: 0.1.4\nappVersion: "0.3.0"\n',
   );
-  writeFileSync(join(repo, "charts/openbot/values.yaml"), "replicas: 1\n");
+  writeFileSync(join(repo, "chart/openbot/values.yaml"), "replicas: 1\n");
   writeFileSync(
-    join(repo, "charts/openbot/templates/configmap.yaml"),
+    join(repo, "chart/openbot/templates/configmap.yaml"),
     "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: {{ .Release.Name }}\ndata:\n  replicas: {{ .Values.replicas | quote }}\n",
   );
   writeFileSync(
@@ -122,11 +122,11 @@ function release() {
 /** `helm package`, into the release assets, after the chart's files were touched at a new time. */
 function packageChart(repo: string, stamp: number) {
   for (const file of ["Chart.yaml", "values.yaml", "templates/configmap.yaml"])
-    utimesSync(join(repo, "charts/openbot", file), stamp, stamp);
+    utimesSync(join(repo, "chart/openbot", file), stamp, stamp);
   mkdirSync(join(repo, "release-assets"), { recursive: true });
   execFileSync("helm", [
     "package",
-    join(repo, "charts/openbot"),
+    join(repo, "chart/openbot"),
     "--destination",
     join(repo, "release-assets"),
   ]);
@@ -246,7 +246,7 @@ describe("rerunning a half-published release", () => {
       "a chart whose templates changed",
       (repo: string, published: string) => {
         const changed = scratch("openbot-changed-");
-        cpSync(join(repo, "charts/openbot"), join(changed, "openbot"), {
+        cpSync(join(repo, "chart/openbot"), join(changed, "openbot"), {
           recursive: true,
         });
         writeFileSync(join(changed, "openbot/values.yaml"), "replicas: 2\n");
@@ -391,10 +391,10 @@ describe("the release workflow", () => {
     const publish = steps[index("Tag and publish")]!.run!;
     expect(publish).toContain('elif ! cmp -s "$artifact" "$published"; then');
     expect(publish).toContain(
-      'gh release upload "$VERSION" "$artifact" --clobber',
+      'bash scripts/gh.sh release upload "$VERSION" "$artifact" --clobber',
     );
     expect(publish).toContain(
-      'gh release create "$VERSION" container-images.json desktop-images.json release-assets/*',
+      'bash scripts/gh.sh release create "$VERSION" container-images.json desktop-images.json release-assets/*',
     );
   });
 });

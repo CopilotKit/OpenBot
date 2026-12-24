@@ -92,7 +92,7 @@ export class DictationSession {
           message:
             error instanceof Error && error.name === "NotAllowedError"
               ? "Microphone access was denied. Allow it in your browser and try again."
-              : "Could not start recording. Check your microphone and try again.",
+              : "Couldn't start recording. Check your microphone and try again.",
         },
       });
     }
@@ -117,7 +117,7 @@ export class DictationSession {
       this.update({
         ...idle,
         phase: "error",
-        error: { message: "Could not finish recording. Please record again." },
+        error: { message: "Couldn't finish recording. Record again." },
       });
     }
   };
@@ -152,7 +152,10 @@ export class DictationSession {
         ...this.state,
         phase: "error",
         canRetry: true,
-        error: failureOf(error, "Transcription failed. Please retry."),
+        error: failureOf(
+          error,
+          "Couldn't turn your recording into text. Try again.",
+        ),
       });
     }
   }

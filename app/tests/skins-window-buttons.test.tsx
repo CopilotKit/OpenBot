@@ -1,8 +1,12 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { test } from "./renderer-crash";
+import { windowButtonsSpacing } from "./window-buttons-spacing";
 
 /**
  * Every skin's top-left corner stays clear of the window's buttons in OpenBot Desktop on macOS.
@@ -157,7 +161,7 @@ const CASES: Case[] = [
 ];
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "skins-window-buttons.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -234,7 +238,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The case's frame, styled, in a window marked as the macOS desktop marks it, or not. */
 async function open(
@@ -445,6 +449,18 @@ describe.skipIf(!asked)("the skins and the window's buttons", () => {
     }, 30_000);
   }
 
+  // No card's edge or line near the buttons either, and a rail under them holds them over its middle.
+  for (const shown of CASES) {
+    test(`${shown.name} at ${shown.width}px: in the macOS desktop, the window's buttons sit clear of every card and line`, async () => {
+      const page = await open(shown, true);
+      try {
+        expect(await windowButtonsSpacing(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
+  }
+
   for (const shown of CASES.filter((each) => !each.update)) {
     test(`${shown.name} at ${shown.width}px: in the macOS desktop, the whole top strip moves the window`, async () => {
       const page = await open(shown, true);
@@ -489,6 +505,7 @@ describe.skipIf(!asked)("the skins and the window's buttons", () => {
       "openduet-chat": { 'button[aria-label="Menu"]': { x: 161, y: 20 } },
       "openduet-page": {
         'button[aria-label="Back to Home"]': { x: 16, y: 12 },
+        // Centred, so its left edge follows the font's width: 484 in Inter (485 in Figtree).
         "[data-openduet-page] header p": { x: 484, y: 25 },
       },
       "openduet-pane": { 'button[aria-label="Menu"]': { x: 16, y: 20 } },

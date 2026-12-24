@@ -8,7 +8,7 @@
  * A dropped connection is tried again; Apple's answer is not. Needs only bash, so it runs in
  * Desktop macOS signing's checks with no Apple access.
  */
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import {
   chmodSync,
   mkdirSync,
@@ -19,6 +19,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (3,177 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(20_000);
 
 const script = join(import.meta.dir, "staple-with-retry.sh");
 const shimDir = join(import.meta.dir, "xcrun-staple-retry");
@@ -173,7 +176,7 @@ test("validating tries a dropped CloudKit connection again, and passes once it h
   expect(result.out).toContain("The validate action worked!");
 });
 
-test("stapling tries a dropped CloudKit connection again, waiting longer each time", () => {
+test("stapling tries a dropped CloudKit connection again, each wait drawn from the top half of a doubling ceiling", () => {
   const result = run(
     "staple",
     image,
@@ -182,8 +185,15 @@ test("stapling tries a dropped CloudKit connection again, waiting longer each ti
   );
   expect(result.code).toBe(0);
   expect(result.calls).toEqual(Array(3).fill(`stapler staple ${image}`));
-  expect(result.out).toContain("trying again in 1s");
-  expect(result.out).toContain("trying again in 2s");
+  const waits = [...result.out.matchAll(/trying again in (\d+)s/g)].map(
+    (match) => Number(match[1]),
+  );
+  expect(waits).toHaveLength(2);
+  // A ceiling of 1 s, then 2 s: half of each, at least, and never more than all of it.
+  expect(waits[0]).toBeGreaterThanOrEqual(0);
+  expect(waits[0]).toBeLessThanOrEqual(1);
+  expect(waits[1]).toBeGreaterThanOrEqual(1);
+  expect(waits[1]).toBeLessThanOrEqual(2);
 });
 
 test("a connection that keeps dropping fails after the last attempt, with stapler's code", () => {

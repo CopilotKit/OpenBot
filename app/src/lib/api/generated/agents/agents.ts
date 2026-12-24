@@ -42,6 +42,7 @@ import type {
   ReplaceBotDelegationRequest,
   RevokeBotAgentCallbackTokenHeaders,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UpdateBotAgentHeaders,
@@ -50,11 +51,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -112,10 +147,21 @@ export const getListBotAgentsQueryKey = (
   organizationId: string,
   params?: ListBotAgentsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bot-agents`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listBotAgents>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListBotAgentsQueryOptions = <
@@ -125,6 +171,7 @@ export const getListBotAgentsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -155,7 +202,13 @@ export const getListBotAgentsQueryOptions = <
     Awaited<ReturnType<typeof listBotAgents>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotAgents>>,
+      TError
+    >;
+  };
 };
 
 export type ListBotAgentsQueryResult = NonNullable<
@@ -166,9 +219,14 @@ export type ListBotAgentsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the agents the caller can see: the organization's public agents and the caller's own private ones, oldest first, and by id among agents made at the same moment. Somebody else's private agent is never among them. scope=organization lists every agent in the organization, people's private ones included, for an admin's screens; it is refused to anybody who is not an admin of the organization. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List agents
+ */
 export function useListBotAgents<
   TData = Awaited<ReturnType<typeof listBotAgents>>,
   TError =
@@ -176,6 +234,7 @@ export function useListBotAgents<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -197,8 +256,16 @@ export function useListBotAgents<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotAgents>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the agents the caller can see: the organization's public agents and the caller's own private ones, oldest first, and by id among agents made at the same moment. Somebody else's private agent is never among them. scope=organization lists every agent in the organization, people's private ones included, for an admin's screens; it is refused to anybody who is not an admin of the organization. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List agents
+ */
 export function useListBotAgents<
   TData = Awaited<ReturnType<typeof listBotAgents>>,
   TError =
@@ -206,6 +273,7 @@ export function useListBotAgents<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -227,34 +295,16 @@ export function useListBotAgents<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListBotAgents<
-  TData = Awaited<ReturnType<typeof listBotAgents>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListBotAgentsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listBotAgents>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotAgents>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the agents the caller can see: the organization's public agents and the caller's own private ones, oldest first, and by id among agents made at the same moment. Somebody else's private agent is never among them. scope=organization lists every agent in the organization, people's private ones included, for an admin's screens; it is refused to anybody who is not an admin of the organization. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List agents
  */
-
 export function useListBotAgents<
   TData = Awaited<ReturnType<typeof listBotAgents>>,
   TError =
@@ -262,6 +312,7 @@ export function useListBotAgents<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -275,7 +326,42 @@ export function useListBotAgents<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotAgents>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the agents the caller can see: the organization's public agents and the caller's own private ones, oldest first, and by id among agents made at the same moment. Somebody else's private agent is never among them. scope=organization lists every agent in the organization, people's private ones included, for an admin's screens; it is refused to anybody who is not an admin of the organization. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List agents
+ */
+export function useListBotAgents<
+  TData = Awaited<ReturnType<typeof listBotAgents>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListBotAgentsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listBotAgents>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotAgents>>,
+    TError
+  >;
 } {
   const queryOptions = getListBotAgentsQueryOptions(
     organizationId,
@@ -286,7 +372,13 @@ export function useListBotAgents<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotAgents>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -305,35 +397,14 @@ export const createBotAgent = async (
   headers: CreateBotAgentHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotAgentResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotAgentResponse>(getCreateBotAgentUrl(organizationId), {
     ...options,
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(createBotAgentRequest),
   });
 };
@@ -347,6 +418,7 @@ export const getCreateBotAgentMutationOptions = <
     | BotAgentForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -395,6 +467,7 @@ export type CreateBotAgentMutationError =
   | BotAgentForbiddenResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateBotAgentMutationVariables = {
@@ -404,6 +477,7 @@ export type CreateBotAgentMutationVariables = {
 };
 
 /**
+ * Add an agent for Bots to hand work to. kind openbot runs inside OpenBot, on the model given or the organization's default. kind address runs at an AG-UI address, which the server checks before saving; a key, when given, is stored encrypted and never returned. Anybody may add a private agent, for their own Bots; only an admin of the organization may add a public one, which every member's Bots may use. A repeated request with the same Idempotency-Key and body returns the first result.
  * @summary Add an agent
  */
 export const useCreateBotAgent = <
@@ -413,6 +487,7 @@ export const useCreateBotAgent = <
     | BotAgentForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -464,9 +539,20 @@ export const getGetBotAgentQueryKey = (
   organizationId: string,
   botAgentId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bot-agents/${botAgentId}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBotAgent>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | BotAgentNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetBotAgentQueryOptions = <
@@ -476,6 +562,7 @@ export const getGetBotAgentQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotAgentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -511,7 +598,13 @@ export const getGetBotAgentQueryOptions = <
     Awaited<ReturnType<typeof getBotAgent>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotAgent>>,
+      TError
+    >;
+  };
 };
 
 export type GetBotAgentQueryResult = NonNullable<
@@ -522,9 +615,14 @@ export type GetBotAgentQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | BotAgentNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one agent the caller can see. An agent that does not exist, was deleted, or is private to somebody else is not found.
+ * @summary Read one agent
+ */
 export function useGetBotAgent<
   TData = Awaited<ReturnType<typeof getBotAgent>>,
   TError =
@@ -532,6 +630,7 @@ export function useGetBotAgent<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotAgentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -553,8 +652,12 @@ export function useGetBotAgent<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBotAgent>>, TError>;
 };
+/**
+ * Return one agent the caller can see. An agent that does not exist, was deleted, or is private to somebody else is not found.
+ * @summary Read one agent
+ */
 export function useGetBotAgent<
   TData = Awaited<ReturnType<typeof getBotAgent>>,
   TError =
@@ -562,6 +665,7 @@ export function useGetBotAgent<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotAgentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -583,34 +687,12 @@ export function useGetBotAgent<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetBotAgent<
-  TData = Awaited<ReturnType<typeof getBotAgent>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | BotAgentNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botAgentId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getBotAgent>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBotAgent>>, TError>;
 };
 /**
+ * Return one agent the caller can see. An agent that does not exist, was deleted, or is private to somebody else is not found.
  * @summary Read one agent
  */
-
 export function useGetBotAgent<
   TData = Awaited<ReturnType<typeof getBotAgent>>,
   TError =
@@ -618,6 +700,7 @@ export function useGetBotAgent<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotAgentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -631,7 +714,34 @@ export function useGetBotAgent<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBotAgent>>, TError>;
+};
+/**
+ * Return one agent the caller can see. An agent that does not exist, was deleted, or is private to somebody else is not found.
+ * @summary Read one agent
+ */
+export function useGetBotAgent<
+  TData = Awaited<ReturnType<typeof getBotAgent>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | BotAgentNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botAgentId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBotAgent>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBotAgent>>, TError>;
 } {
   const queryOptions = getGetBotAgentQueryOptions(
     organizationId,
@@ -642,7 +752,13 @@ export function useGetBotAgent<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotAgent>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -665,37 +781,16 @@ export const updateBotAgent = async (
   headers: UpdateBotAgentHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotAgentResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotAgentResponse>(
     getUpdateBotAgentUrl(organizationId, botAgentId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateBotAgentRequest),
     },
   );
@@ -710,6 +805,7 @@ export const getUpdateBotAgentMutationOptions = <
     | BotAgentForbiddenResponse
     | BotAgentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -764,6 +860,7 @@ export type UpdateBotAgentMutationError =
   | BotAgentForbiddenResponse
   | BotAgentNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateBotAgentMutationVariables = {
@@ -774,6 +871,7 @@ export type UpdateBotAgentMutationVariables = {
 };
 
 /**
+ * Replace an agent's name, description and visibility, which are all required, and change any optional field that is present. An absent endpoint, key, model or skills leaves that setting as it is, so an edit to a name never drops a key. Only whoever may manage the agent may change it: its owner for a private one, an admin for a public one. Only an admin may make an agent public. kind cannot change. Every Bot that uses the agent runs on the change from its next turn.
  * @summary Change an agent
  */
 export const useUpdateBotAgent = <
@@ -783,6 +881,7 @@ export const useUpdateBotAgent = <
     | BotAgentForbiddenResponse
     | BotAgentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -822,31 +921,10 @@ export const deleteBotAgent = async (
   headers: DeleteBotAgentHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getDeleteBotAgentUrl(organizationId, botAgentId), {
     ...options,
     method: "DELETE",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -859,6 +937,7 @@ export const getDeleteBotAgentMutationOptions = <
     | BotAgentForbiddenResponse
     | BotAgentNotFoundResponse
     | BotAgentInUseResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -907,6 +986,7 @@ export type DeleteBotAgentMutationError =
   | BotAgentForbiddenResponse
   | BotAgentNotFoundResponse
   | BotAgentInUseResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteBotAgentMutationVariables = {
@@ -916,6 +996,7 @@ export type DeleteBotAgentMutationVariables = {
 };
 
 /**
+ * Delete an agent and retire its key and callback token. It is taken off every Bot that may use it. Refused, with BOT_AGENT_IN_USE, while it is the only agent of any Bot, deleted Bots aside: give that Bot another agent first. The refusal names those Bots the caller can see and only counts the rest. Only whoever may manage the agent may delete it. Task threads it worked in stay readable. An agent that is already deleted is not found.
  * @summary Delete an agent
  */
 export const useDeleteBotAgent = <
@@ -925,6 +1006,7 @@ export const useDeleteBotAgent = <
     | BotAgentForbiddenResponse
     | BotAgentNotFoundResponse
     | BotAgentInUseResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -964,33 +1046,12 @@ export const issueBotAgentCallbackToken = async (
   headers: IssueBotAgentCallbackTokenHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotAgentCallbackToken> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotAgentCallbackToken>(
     getIssueBotAgentCallbackTokenUrl(organizationId, botAgentId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1005,6 +1066,7 @@ export const getIssueBotAgentCallbackTokenMutationOptions = <
     | BotAgentForbiddenResponse
     | BotAgentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1058,6 +1120,7 @@ export type IssueBotAgentCallbackTokenMutationError =
   | BotAgentForbiddenResponse
   | BotAgentNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type IssueBotAgentCallbackTokenMutationVariables = {
@@ -1067,6 +1130,7 @@ export type IssueBotAgentCallbackTokenMutationVariables = {
 };
 
 /**
+ * Give an agent at an address a new credential for calling OpenBot's tools back, and return it this once: it is never returned again, and the audit trail records that one was issued, never what it is. Issuing one for an agent that has one replaces it, which is how a leaked token is retired. A call made with it is allowed only for a run of a Bot that may use this agent, as the person that run is for. Only whoever may manage the agent may issue one. An agent that runs inside OpenBot, or at an address OpenBot runs itself, needs none and is refused.
  * @summary Issue an agent's callback token
  */
 export const useIssueBotAgentCallbackToken = <
@@ -1076,6 +1140,7 @@ export const useIssueBotAgentCallbackToken = <
     | BotAgentForbiddenResponse
     | BotAgentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1118,33 +1183,12 @@ export const revokeBotAgentCallbackToken = async (
   headers: RevokeBotAgentCallbackTokenHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotAgentResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotAgentResponse>(
     getRevokeBotAgentCallbackTokenUrl(organizationId, botAgentId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1159,6 +1203,7 @@ export const getRevokeBotAgentCallbackTokenMutationOptions = <
     | BotAgentForbiddenResponse
     | BotAgentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1212,6 +1257,7 @@ export type RevokeBotAgentCallbackTokenMutationError =
   | BotAgentForbiddenResponse
   | BotAgentNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RevokeBotAgentCallbackTokenMutationVariables = {
@@ -1221,6 +1267,7 @@ export type RevokeBotAgentCallbackTokenMutationVariables = {
 };
 
 /**
+ * Take away an agent's credential for calling OpenBot's tools back. It still answers in a conversation; it can't reach anything outside one. Only whoever may manage the agent may revoke it. Revoking a token that is not there changes nothing.
  * @summary Revoke an agent's callback token
  */
 export const useRevokeBotAgentCallbackToken = <
@@ -1230,6 +1277,7 @@ export const useRevokeBotAgentCallbackToken = <
     | BotAgentForbiddenResponse
     | BotAgentNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1284,9 +1332,20 @@ export const getGetBotDelegationQueryKey = (
   organizationId: string,
   botId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/delegation`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBotDelegation>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetBotDelegationQueryOptions = <
@@ -1296,6 +1355,7 @@ export const getGetBotDelegationQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1336,7 +1396,13 @@ export const getGetBotDelegationQueryOptions = <
     Awaited<ReturnType<typeof getBotDelegation>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotDelegation>>,
+      TError
+    >;
+  };
 };
 
 export type GetBotDelegationQueryResult = NonNullable<
@@ -1347,9 +1413,14 @@ export type GetBotDelegationQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | BotNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return how a Bot the caller can see works: on its own agent (mode self, every Bot made before agents were a list), or handing work to the agents it may use (mode orchestrate). The first agent is its default: a Bot in mode self runs on it, and a Bot in mode orchestrate hands it work the Bot names no agent for and every run nobody is waiting on (a routine, a check-in, a goal, another Bot's hand-off, a group conversation). Whoever uses a Bot uses its agents: an agent that is private to the Bot's owner still does the work for everybody the Bot is shared with, and to anybody else it is named Private agent, with its description withheld. An agent that was deleted, or that the Bot's owner can no longer use, is listed with available false, and the Bot hands it nothing.
+ * @summary Read a Bot's delegation
+ */
 export function useGetBotDelegation<
   TData = Awaited<ReturnType<typeof getBotDelegation>>,
   TError =
@@ -1357,6 +1428,7 @@ export function useGetBotDelegation<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1382,8 +1454,16 @@ export function useGetBotDelegation<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotDelegation>>,
+    TError
+  >;
 };
+/**
+ * Return how a Bot the caller can see works: on its own agent (mode self, every Bot made before agents were a list), or handing work to the agents it may use (mode orchestrate). The first agent is its default: a Bot in mode self runs on it, and a Bot in mode orchestrate hands it work the Bot names no agent for and every run nobody is waiting on (a routine, a check-in, a goal, another Bot's hand-off, a group conversation). Whoever uses a Bot uses its agents: an agent that is private to the Bot's owner still does the work for everybody the Bot is shared with, and to anybody else it is named Private agent, with its description withheld. An agent that was deleted, or that the Bot's owner can no longer use, is listed with available false, and the Bot hands it nothing.
+ * @summary Read a Bot's delegation
+ */
 export function useGetBotDelegation<
   TData = Awaited<ReturnType<typeof getBotDelegation>>,
   TError =
@@ -1391,6 +1471,7 @@ export function useGetBotDelegation<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1416,38 +1497,16 @@ export function useGetBotDelegation<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetBotDelegation<
-  TData = Awaited<ReturnType<typeof getBotDelegation>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | BotNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getBotDelegation>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotDelegation>>,
+    TError
+  >;
 };
 /**
+ * Return how a Bot the caller can see works: on its own agent (mode self, every Bot made before agents were a list), or handing work to the agents it may use (mode orchestrate). The first agent is its default: a Bot in mode self runs on it, and a Bot in mode orchestrate hands it work the Bot names no agent for and every run nobody is waiting on (a routine, a check-in, a goal, another Bot's hand-off, a group conversation). Whoever uses a Bot uses its agents: an agent that is private to the Bot's owner still does the work for everybody the Bot is shared with, and to anybody else it is named Private agent, with its description withheld. An agent that was deleted, or that the Bot's owner can no longer use, is listed with available false, and the Bot hands it nothing.
  * @summary Read a Bot's delegation
  */
-
 export function useGetBotDelegation<
   TData = Awaited<ReturnType<typeof getBotDelegation>>,
   TError =
@@ -1455,6 +1514,7 @@ export function useGetBotDelegation<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1472,7 +1532,46 @@ export function useGetBotDelegation<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotDelegation>>,
+    TError
+  >;
+};
+/**
+ * Return how a Bot the caller can see works: on its own agent (mode self, every Bot made before agents were a list), or handing work to the agents it may use (mode orchestrate). The first agent is its default: a Bot in mode self runs on it, and a Bot in mode orchestrate hands it work the Bot names no agent for and every run nobody is waiting on (a routine, a check-in, a goal, another Bot's hand-off, a group conversation). Whoever uses a Bot uses its agents: an agent that is private to the Bot's owner still does the work for everybody the Bot is shared with, and to anybody else it is named Private agent, with its description withheld. An agent that was deleted, or that the Bot's owner can no longer use, is listed with available false, and the Bot hands it nothing.
+ * @summary Read a Bot's delegation
+ */
+export function useGetBotDelegation<
+  TData = Awaited<ReturnType<typeof getBotDelegation>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotDelegation>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotDelegation>>,
+    TError
+  >;
 } {
   const queryOptions = getGetBotDelegationQueryOptions(
     organizationId,
@@ -1483,7 +1582,13 @@ export function useGetBotDelegation<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotDelegation>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1506,37 +1611,16 @@ export const replaceBotDelegation = async (
   headers: ReplaceBotDelegationHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotDelegation> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotDelegation>(
     getReplaceBotDelegationUrl(organizationId, botId),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(replaceBotDelegationRequest),
     },
   );
@@ -1552,6 +1636,7 @@ export const getReplaceBotDelegationMutationOptions = <
     | BotForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1606,6 +1691,7 @@ export type ReplaceBotDelegationMutationError =
   | BotForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReplaceBotDelegationMutationVariables = {
@@ -1616,6 +1702,7 @@ export type ReplaceBotDelegationMutationVariables = {
 };
 
 /**
+ * Replace how a Bot works. Mode self takes exactly one agent, which the Bot runs on with its apps, as every Bot did before agents were a list. Mode orchestrate takes one to twenty agents, in order, the first being the default: the Bot then answers on its own model with only the tools for replying, reacting, finding a task's thread and handing work to an agent, plus reading the person's memory, and each agent works with the Bot's apps as the person who asked. model and effort are the Bot's own when it orchestrates, one the model catalogue offers, or null for the organization's default; they are ignored in mode self. instructions steer how it hands work out and answers, and are read only in mode orchestrate. Every agent named must be one the caller can see, or one the Bot already has. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed.
  * @summary Set a Bot's delegation
  */
 export const useReplaceBotDelegation = <
@@ -1625,6 +1712,7 @@ export const useReplaceBotDelegation = <
     | BotForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

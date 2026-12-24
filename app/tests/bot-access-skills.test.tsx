@@ -85,7 +85,7 @@ const grants: string[] = [];
 /**
  * The server's grants, as the real one keeps them: one set behind both reads, the skills page's
  * `grantedTo` and the Bot's own list. `givesOnListing` is the personal edition giving a Bot every
- * skill the first time its own list is read (server/src/plugins/personal-defaults.ts).
+ * skill the first time its own list is read (the server).
  */
 function serving(options: { held?: string[]; givesOnListing?: boolean } = {}) {
   grants.length = 0;
@@ -258,7 +258,7 @@ test("switching a skill on grants it to this Bot", async () => {
 test("on a Bot that is not yours there are no skill switches", async () => {
   serving({ held: [] });
   const view = draw({ ...BOT, mine: false, canManage: false });
-  expect(await view.findByText("No apps yet")).toBeTruthy();
+  expect(await view.findByText("No connectors yet")).toBeTruthy();
   expect(view.getByText(/^An admin has to give it some\./)).toBeTruthy();
   expect(view.queryByRole("switch")).toBeNull();
 });

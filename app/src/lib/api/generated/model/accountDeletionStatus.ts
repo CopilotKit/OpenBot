@@ -3,6 +3,6 @@
  */
 
 /**
- * Whether the account is to be deleted. none: nothing is scheduled. scheduled: it is deleted at deleteAfter, unless the person cancels first. A later OpenBot may add a state; read one you don't know as scheduled.
+ * Whether a deletion of the account is still finishing. none: no deletion has started. deleting: one was confirmed and stopped partway; the server finishes it on its own, and requestAccountDeletion finishes it at once. A later OpenBot may add a state; read one you don't know as deleting.
  */
 export type AccountDeletionStatus = string;

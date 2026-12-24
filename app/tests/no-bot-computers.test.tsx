@@ -155,6 +155,9 @@ function serve({
     // The Network section names a team's policy by the team's name. This organization has none.
     if (path.split("?")[0] === "/api/v2/organizations/default/teams")
       return Response.json({ teams: [], canCreate: true, nextCursor: null });
+    // This OpenBot has no Windows computers, so Admin, Computers draws no Windows allowlist.
+    if (path === "/api/v2/organizations/default/settings/windows-allowlist")
+      return Response.json({ enabled: false, apps: [], available: false });
     // A server's install, not OpenBot Desktop: no folders on this computer to choose.
     if (path === HOST_ACCESS_PATH)
       return Response.json({

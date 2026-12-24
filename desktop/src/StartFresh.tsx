@@ -1,11 +1,13 @@
 /**
  * What each piece of leftover data holds, in the person's words, by the name native setup gives
- * it: a project's `postgres-data` is the database, `agent-profiles` and a Bot's
- * `openbot-profile-*` its browsers' sign-ins, and a Bot's `openbot-workspace-*` its files. Windows
- * F listed the names themselves ("openbot-desktop_agent-profiles").
+ * it: a project's `postgres-data` is the database, `artifacts-data` the artifacts store,
+ * `agent-profiles` and a Bot's `openbot-profile-*` its browsers' sign-ins, and a Bot's
+ * `openbot-workspace-*` its files. Windows F listed the names themselves
+ * ("openbot-desktop_agent-profiles").
  */
 const HELD: [RegExp, string][] = [
   [/postgres-data$/, "Saved chats, Bots and settings"],
+  [/artifacts-data$/, "Artifacts and their versions"],
   [/workspace/, "Bot files"],
   [/profile/, "Browser sign-ins"],
 ];

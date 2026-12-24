@@ -1,27 +1,29 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link, type LinkOptions } from "@tanstack/react-router";
+import { SectionStrip } from "@/components/app-sidebar/section-strip";
 import {
-  IconArrowLeft,
   IconBell,
   IconBrain,
   IconBuilding,
+  IconChartBar,
+  IconDevices,
+  IconDownload,
   IconKey,
   IconLayoutGrid,
   IconListCheck,
   IconSettings,
-} from "@tabler/icons-react";
-import { useQuery } from "@tanstack/react-query";
-import { Link, type LinkOptions } from "@tanstack/react-router";
-import type * as React from "react";
+  IconUsersGroup,
+} from "@/components/icons";
+import { RailSidebar } from "@/components/layout/rail-sidebar";
+import { SectionPanel } from "@/components/layout/section-panel";
 import {
-  Sidebar,
   SidebarContent,
   SidebarGroup,
   SidebarGroupLabel,
-  SidebarHeader,
   SidebarMenu,
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarRail,
 } from "@/components/ui/sidebar";
 import { AI_PROVIDERS_TITLE } from "@/lib/ai-connection/paths";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
@@ -29,9 +31,8 @@ import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { managePaths } from "@/lib/manage-paths";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
 import { primitive, VAULT } from "@/lib/primitives";
+import { SESSIONS_PATH, SESSIONS_TITLE } from "@/lib/sessions/paths";
 import { mayOpenSetup, setupChecklistQueryOptions } from "@/lib/setup/queries";
-
-const appLinkOptions = { to: "/" } satisfies LinkOptions;
 
 export type SettingsGroup = "you" | "every-bot" | "openbot";
 
@@ -54,19 +55,24 @@ type SettingsSidebarItem = {
   exact?: boolean;
   /** Shown only in the personal edition. */
   personalOnly?: boolean;
+  /** Shown only where OpenBot signs people in, which is never the personal edition. */
+  signIn?: boolean;
   icon: React.ComponentType<{ className?: string }>;
   linkOptions: LinkOptions;
   title: string;
   setup?: boolean;
   /** Shown only where OpenBot lists the person's organizations, which is never the personal edition. */
   organization?: boolean;
+  /** Shown only where the server keeps token counts (`tokenUsage` on the deployment). */
+  tokenUsage?: boolean;
 };
 
 /**
  * Settings, for every Bot at once (`docs/how-openbot-works.md`), in three groups:
  *
- * - You: your account, where updates reach you, your Vault, the organization you work in, and
- *   your API keys.
+ * - You: your account, where updates reach you, your Vault, the organization you work in and its
+ *   teams, how many tokens your Bots used for you, what you import from other assistants, and your
+ *   API keys.
  * - Every Bot: the AI they run on (AI providers), then what is set once for all of them, in the fixed
  *   order of `lib/primitives.ts`.
  *   Conversations is not here: it is where work happens, not something to set. Routines, Memory,
@@ -107,6 +113,48 @@ export const SETTINGS_SIDEBAR_ITEMS: SettingsSidebarItem[] = [
     icon: IconBuilding,
     organization: true,
     linkOptions: { to: "/settings/organization" },
+  },
+  {
+    /*
+     * The organization's teams, for everybody in it, right after the organization they are part of.
+     * Not inside Admin only: a team's members and maintainers are mostly not admins. Admin draws the
+     * same pages in its own frame at /admin/teams.
+     */
+    group: "you",
+    title: "Teams",
+    icon: IconUsersGroup,
+    organization: true,
+    linkOptions: { to: "/settings/teams" },
+  },
+  {
+    /*
+     * How many tokens your Bots used for you. Only where the server keeps token counts; an admin
+     * sees everybody's in Admin → Usage. Before API keys, which stays last of You.
+     */
+    group: "you",
+    title: "Usage",
+    icon: IconChartBar,
+    tokenUsage: true,
+    linkOptions: { to: "/settings/usage" },
+  },
+  {
+    /* Your conversations and setup from another assistant (ChatGPT, Claude, Grok), and again later. */
+    group: "you",
+    title: "Import",
+    icon: IconDownload,
+    linkOptions: { to: "/settings/import" },
+  },
+  {
+    /*
+     * Every browser and device signed in to your account, and signing the others out. Where
+     * GitHub, Linear and ChatGPT keep it: with the account's sign-in and keys, so just before API
+     * keys. Not in the personal edition, which signs nobody in.
+     */
+    group: "you",
+    title: SESSIONS_TITLE,
+    icon: IconDevices,
+    signIn: true,
+    linkOptions: { to: SESSIONS_PATH },
   },
   {
     /* The keys you make for your own scripts and programs, which use OpenBot as you. */
@@ -170,13 +218,12 @@ export function settingsSidebarItems(
   return SETTINGS_SIDEBAR_ITEMS.filter(
     (item) =>
       (!item.personalOnly || edition === "personal") &&
-      (!item.organization || edition === "team"),
+      (!item.organization || edition === "team") &&
+      (!item.signIn || edition === "team"),
   );
 }
 
-export function SettingsSidebar({
-  ...props
-}: React.ComponentProps<typeof Sidebar>) {
+export function SettingsSidebar() {
   const user = useQuery(currentUserQueryOptions()).data;
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions()).data;
   const canSetUp = mayOpenSetup(user, capabilities);
@@ -199,73 +246,62 @@ export function SettingsSidebar({
     (useOrganizationChoices()?.organizations.length ?? 0) > 0;
   const items = settingsSidebarItems(capabilities?.edition ?? "team").filter(
     (option) =>
-      (!option.setup || canSetUp) && (!option.organization || hasOrganization),
+      (!option.setup || canSetUp) &&
+      (!option.organization || hasOrganization) &&
+      (!option.tokenUsage || capabilities?.tokenUsage === true),
   );
   return (
-    <Sidebar variant="inset" {...props}>
-      {/* Matched to the app sidebar's header, as Admin's is. See admin-sidebar.tsx. */}
-      <SidebarHeader className="h-12 p-2">
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              render={(props) => (
-                <Link {...appLinkOptions} {...props}>
-                  <IconArrowLeft className="mr-2 h-4 w-4" />
-                  Back to app
-                </Link>
-              )}
-            />
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarHeader>
-      <SidebarContent>
-        {/*
-         * Group outside menu, as Admin has it. The other way round nests a list item inside a div
-         * inside the `ul`, which is not markup a list is allowed to be made of.
-         */}
-        {SETTINGS_GROUPS.map((group) => {
-          const entries = items.filter((option) => option.group === group.id);
-          if (entries.length === 0) return null;
-          return (
-            <SidebarGroup key={group.id}>
-              <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
-              <SidebarMenu className="gap-px">
-                {entries.map((option) => (
-                  <SidebarMenuItem key={option.title}>
-                    <SidebarMenuButton
-                      render={(props) => (
-                        <Link
-                          {...option.linkOptions}
-                          activeOptions={{ exact: option.exact ?? false }}
-                          activeProps={{ className: "bg-foreground/5" }}
-                          {...props}
-                        >
-                          <option.icon className="mr-2 h-4 w-4" />
-                          {/* Cut short on one line in a narrow sidebar, never wrapped out of the row. */}
-                          <span className="min-w-0 truncate">
-                            {option.title}
-                          </span>
-                          {option.setup && toFix > 0 ? (
-                            <span className="sr-only">
-                              , {toFix} {toFix === 1 ? "needs" : "need"} setup
+    <RailSidebar rail={<SectionStrip area="settings" />}>
+      <SectionPanel title="Settings">
+        <SidebarContent>
+          {/*
+           * Group outside menu, as Admin has it. The other way round nests a list item inside a div
+           * inside the `ul`, which is not markup a list is allowed to be made of.
+           */}
+          {SETTINGS_GROUPS.map((group) => {
+            const entries = items.filter((option) => option.group === group.id);
+            if (entries.length === 0) return null;
+            return (
+              <SidebarGroup key={group.id}>
+                <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+                <SidebarMenu className="gap-px">
+                  {entries.map((option) => (
+                    <SidebarMenuItem key={option.title}>
+                      <SidebarMenuButton
+                        size="page"
+                        render={(props) => (
+                          <Link
+                            {...option.linkOptions}
+                            activeOptions={{ exact: option.exact ?? false }}
+                            activeProps={{ className: "bg-foreground/5" }}
+                            {...props}
+                          >
+                            <option.icon className="mr-2 h-4 w-4" />
+                            {/* Cut short on one line in a narrow sidebar, never wrapped out of the row. */}
+                            <span className="min-w-0 truncate">
+                              {option.title}
                             </span>
-                          ) : null}
-                        </Link>
-                      )}
-                    />
-                    {option.setup && toFix > 0 ? (
-                      <SidebarMenuBadge aria-hidden="true">
-                        {toFix}
-                      </SidebarMenuBadge>
-                    ) : null}
-                  </SidebarMenuItem>
-                ))}
-              </SidebarMenu>
-            </SidebarGroup>
-          );
-        })}
-      </SidebarContent>
-      <SidebarRail />
-    </Sidebar>
+                            {option.setup && toFix > 0 ? (
+                              <span className="sr-only">
+                                , {toFix} {toFix === 1 ? "needs" : "need"} setup
+                              </span>
+                            ) : null}
+                          </Link>
+                        )}
+                      />
+                      {option.setup && toFix > 0 ? (
+                        <SidebarMenuBadge aria-hidden="true">
+                          {toFix}
+                        </SidebarMenuBadge>
+                      ) : null}
+                    </SidebarMenuItem>
+                  ))}
+                </SidebarMenu>
+              </SidebarGroup>
+            );
+          })}
+        </SidebarContent>
+      </SectionPanel>
+    </RailSidebar>
   );
 }

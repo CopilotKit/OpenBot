@@ -1,8 +1,8 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
-import type { Icon } from "@tabler/icons-react";
 import type * as React from "react";
 import type { ReactNode } from "react";
+import type { Icon } from "@/components/icons";
 import { Sidebar } from "@/components/ui/sidebar";
 import {
   Tooltip,
@@ -22,7 +22,9 @@ import { cn } from "@/lib/utils";
  * In OpenBot Desktop on macOS the window's close, minimise and zoom buttons sit over the strip's
  * top, about 21 to 37px down (`data-desktop-titlebar`, macOS only), so the strip then starts 32px lower,
  * below them, level with the panel beside it (`SectionPanel`), and the room it leaves above the orb
- * moves the window (`data-desktop-drag`). Windows has its own title bar, and a browser none.
+ * moves the window (`data-desktop-drag`). It is also wider there (styles.css), so it holds them over
+ * its middle, above the orb, and the cards beside it start clear of them. Windows has its own title
+ * bar, and a browser none.
  */
 export function Strip({
   header,
@@ -70,19 +72,16 @@ export function Strip({
 export const stripItemClassName = cn(
   "relative flex size-9 shrink-0 items-center justify-center rounded-md text-sidebar-foreground/75 outline-hidden ring-sidebar-ring transition-colors",
   "hover:bg-foreground/5 hover:text-sidebar-foreground focus-visible:ring-2 [&_svg]:size-5 [&_svg]:shrink-0",
-  "data-active:bg-foreground/[0.07] data-active:text-sidebar-foreground",
-  "data-active:before:absolute data-active:before:top-1/2 data-active:before:-left-[6px] data-active:before:h-5 data-active:before:w-[3px] data-active:before:-translate-y-1/2 data-active:before:rounded-full data-active:before:bg-sidebar-foreground",
+  "data-active:bg-sidebar-accent data-active:text-sidebar-accent-foreground",
 );
 
 /**
  * The look of one section on the strip: its icon in a square that fills on hover, and its name
- * written under it. While its section is open the square stays filled, the name darkens, and a short
- * bar marks the strip's left edge, level with the icon.
+ * written under it. The open section uses the selected sidebar fill, and its name is stronger.
  */
 const stripSectionClassName = cn(
   "group/strip-item relative flex w-full shrink-0 flex-col items-center gap-1 rounded-md px-0.5 py-1 text-sidebar-foreground/75 outline-hidden ring-sidebar-ring transition-colors",
   "hover:text-sidebar-foreground focus-visible:ring-2 data-active:text-sidebar-foreground",
-  "data-active:before:absolute data-active:before:top-5.5 data-active:before:left-0 data-active:before:h-5 data-active:before:w-[3px] data-active:before:-translate-y-1/2 data-active:before:rounded-full data-active:before:bg-sidebar-foreground",
 );
 
 /**
@@ -125,13 +124,20 @@ export function StripItem({
         children: (
           <>
             <span
-              className="relative flex size-9 items-center justify-center rounded-lg transition-colors group-hover/strip-item:bg-foreground/5 group-data-active/strip-item:bg-foreground/[0.07] [&_svg]:size-5 [&_svg]:shrink-0"
+              className="relative flex size-9 items-center justify-center rounded-lg transition-colors group-not-data-active/strip-item:group-hover/strip-item:bg-foreground/5 group-data-active/strip-item:bg-sidebar-accent group-data-active/strip-item:text-sidebar-accent-foreground [&_svg]:size-5 [&_svg]:shrink-0"
               data-slot="strip-icon"
             >
-              <ItemIcon aria-hidden="true" stroke={1.75} />
+              <ItemIcon aria-hidden="true" />
             </span>
+            {/*
+             * The whole name, always: one too long for the strip goes onto a second line, never
+             * "Chief of …". Material's navigation rail breaks a long label onto two lines rather than
+             * cut it, and Apple and Slack keep a label to a word or two, which `STRIP_NAMES` does for
+             * a long section name. Balanced, so the two lines are even; a single word too wide for
+             * the strip breaks with a hyphen rather than run past its edge.
+             */}
             <span
-              className="max-w-full truncate font-medium text-xs leading-none tracking-tight"
+              className="wrap-break-word max-w-full hyphens-auto text-balance text-center font-medium text-xs leading-tight tracking-tight"
               data-slot="strip-label"
             >
               {label}

@@ -1,8 +1,11 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { test } from "./renderer-crash";
 
 /**
  * An interface a Bot draws inside a Card shows one frame in the conversation, not two.
@@ -31,7 +34,7 @@ const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "a2ui-frame.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -122,7 +125,7 @@ if (asked) ({ script, browser } = await ready());
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The conversation at a chat's width, styled once its interfaces have drawn. */
 async function open(
@@ -154,7 +157,7 @@ async function open(
   await page
     .locator("[data-generative-ui-chat-surface] .a2ui-surface [data-a2ui-std]")
     .first()
-    .waitFor({ timeout: 8000 });
+    .waitFor();
   const classes = await page.evaluate(() => [
     ...new Set(
       [...document.querySelectorAll("[class]")].flatMap((element) => [
@@ -237,7 +240,7 @@ describe.skipIf(!asked)("the frame around an interface a Bot draws", () => {
         { surface: "section", bordered: ["frame"], inset: 13, padding: "12px" },
       ]);
       // The budget is the whole interface, drawn: the total adds the three amounts.
-      await page.getByText("Total $430").waitFor({ timeout: 4000 });
+      await page.getByText("Total $430").waitFor();
     } finally {
       await page.close();
     }

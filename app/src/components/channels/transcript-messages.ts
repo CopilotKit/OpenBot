@@ -1,5 +1,6 @@
 import type { Message } from "@ag-ui/core";
 import type { Attachment } from "@copilotkit/react-core/v2";
+import type { FirstTaskRun } from "@/lib/onboarding/first-task";
 import { keepFirstMessage } from "./composer/kept-first-message";
 
 /**
@@ -50,6 +51,12 @@ export type FirstMessage = {
    * so it is sent with them as any later message would be.
    */
   attachments: readonly Attachment[];
+  /**
+   * The message's id, where its run already started with the conversation (`lib/copilot/first-run.ts`):
+   * the screen sends it as that message, so its run is the one that started.
+   */
+  id?: string;
+  firstTaskRun?: FirstTaskRun;
 };
 
 const firstMessages = new Map<string, FirstMessage>();
@@ -58,8 +65,15 @@ export function stashFirstMessage(
   channelId: string,
   text: string,
   attachments: readonly Attachment[] = [],
+  id?: string,
+  firstTaskRun?: FirstTaskRun,
 ): void {
-  firstMessages.set(channelId, { text, attachments });
+  firstMessages.set(channelId, {
+    text,
+    attachments,
+    ...(id === undefined ? {} : { id }),
+    ...(firstTaskRun ? { firstTaskRun } : {}),
+  });
   keepFirstMessage(channelId, text, attachments);
 }
 
@@ -68,4 +82,23 @@ export function takeFirstMessage(channelId: string): FirstMessage | null {
   const message = firstMessages.get(channelId) ?? null;
   firstMessages.delete(channelId);
   return message;
+}
+
+/**
+ * What the transcript draws: the agent's messages, or, while a conversation opened again still
+ * reads its history, what it showed the last time it was open (`lib/copilot/kept-transcripts.ts`).
+ * `fromKept` is whether that picture is up, which is not a loading transcript.
+ */
+export function shownTranscript({
+  live,
+  kept,
+  loading,
+}: {
+  live: readonly Message[];
+  kept: readonly Message[] | null;
+  loading: boolean;
+}): { messages: readonly Message[]; fromKept: boolean } {
+  return loading && kept !== null
+    ? { messages: kept, fromKept: true }
+    : { messages: live, fromKept: false };
 }

@@ -1,0 +1,9 @@
+# zizmor for .github/workflows/security_zizmor.yml, every Linux wheel of the pinned version by its
+# SHA-256 from PyPI (https://pypi.org/project/zizmor/1.33.1/#files), so pip's --require-hashes takes
+# only these bytes, as zizmor-action's own lock did. Move the version and the hashes together; the
+# workflow reads the version from the line below.
+zizmor==1.33.1 \
+    --hash=sha256:49eb92a95347e7da58c3123e4d5b297dbb6fe8ecc328e9db68df14c08e25e151 \
+    --hash=sha256:0927b0f2f86d67a98444ae7fe2529963e29ffc3acff73e588f479f33361c926c \
+    --hash=sha256:05d49c0ba1ba20531b1abe24d839dac3a6d5600d81944547015195d7cfccf336 \
+    --hash=sha256:3ed1dba4e9bbe590515a35359abbbe926c9cbd5f5fe52eb2f7e791250bdc536f

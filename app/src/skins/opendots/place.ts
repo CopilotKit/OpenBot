@@ -11,8 +11,7 @@ export type Section =
   | "routines"
   | "memories"
   | "bots"
-  | "skills"
-  | "connections"
+  | "plugins"
   | "other";
 
 /**
@@ -46,10 +45,10 @@ type Parsed = Omit<Place, "label" | "botId" | "watching" | "coworkerHome"> & {
 
 const BOT_TABS: Record<string, string> = {
   setup: "Setup",
-  access: "Apps",
+  access: "Connectors",
   activity: "Activity",
   approvals: "Approvals",
-  apps: "Apps",
+  apps: "Connectors",
   computer: "Computer",
   memory: "Memory",
   skills: "Skills",
@@ -117,10 +116,14 @@ export function parsePlace(
     return { section: "memories", label: "Memories", ownsWatch: false };
   }
   if (path === "/skills" || path.startsWith("/skills/")) {
-    return { section: "skills", label: "Skills", ownsWatch: false };
+    return { section: "plugins", label: "Skills", ownsWatch: false };
   }
-  if (path.startsWith("/connections") || underConnections(path)) {
-    return { section: "connections", label: "Connections", ownsWatch: false };
+  if (
+    path === "/connections" ||
+    path.startsWith("/connections/") ||
+    underConnections(path)
+  ) {
+    return { section: "plugins", label: "Connectors", ownsWatch: false };
   }
   return {
     section: "other",

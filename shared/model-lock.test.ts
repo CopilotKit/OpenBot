@@ -10,11 +10,11 @@ import {
 } from "./model-lock";
 
 /*
- * The lock's rule against real data: the model listings OpenAI and Anthropic answered on
- * 2026-11-17 (shared/fixtures/model-listings), and two locks written that day. `before` is the
- * Claude Agent SDK harness's entry from a run of claude-agent-sdk 0.2.152 (Claude Code 2.1.259),
- * which Anthropic refused Opus 5.5 and Fable 5.2: every message a Claude plan sent them failed.
- * `MODEL_LOCK` is the lock this commit ships, written from a run of its own pins.
+ * The lock's rule against real data: the model listings OpenAI answered on 2026-11-17 and Anthropic
+ * on 2026-12-21, the day it released Opus 5.6 and Sonnet 5.6 (shared/fixtures/model-listings), and
+ * two locks. `before` is the Claude Agent SDK harness's entry from a run of claude-agent-sdk 0.2.152
+ * (Claude Code 2.1.259) on 2026-11-17, which Anthropic refused Opus 5.5 and Fable 5.2: every message
+ * a Claude plan sent them failed. `MODEL_LOCK` is the lock this commit ships.
  */
 
 const BEFORE = before as ModelLock;
@@ -35,7 +35,11 @@ test("a harness is not offered the models its client is refused", () => {
   expect(claude).not.toContain("claude-opus-5-5");
   expect(claude).not.toContain("claude-fable-5-2");
   expect(claude).toContain("claude-sonnet-5-5");
-  expect(claude).toHaveLength(anthropicIds.length - 2);
+  // Nor the models released after that lock was written, which it never checked.
+  expect(anthropicIds).toContain("claude-opus-5-6");
+  expect(claude).not.toContain("claude-opus-5-6");
+  expect(claude).not.toContain("claude-sonnet-5-6");
+  expect(claude).toHaveLength(anthropicIds.length - 4);
 });
 
 test("a refused model carries the provider's own words", () => {
@@ -64,6 +68,25 @@ test("once the pinned client runs them, the shipped lock offers them", () => {
   );
   expect(claude).toContain("claude-opus-5-5");
   expect(claude).toContain("claude-fable-5-2");
+});
+
+test("every engine that offers a Claude model offers Anthropic's newest of each line", () => {
+  // Opus 5.6 and Sonnet 5.6, released 2026-12-21, in Anthropic's listing that day: each engine that
+  // offers Opus 5.5 offers them too, and still offers 5.5 to whoever picked it.
+  for (const [engine, entry] of Object.entries(MODEL_LOCK.engines)) {
+    const claude = offered(MODEL_LOCK, engine, "anthropic", anthropicIds);
+    if (!entry.providers.anthropic || !claude.includes("claude-opus-5-5"))
+      continue;
+    expect([engine, claude]).toEqual([
+      engine,
+      expect.arrayContaining([
+        "claude-opus-5-6",
+        "claude-sonnet-5-6",
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+      ]),
+    ]);
+  }
 });
 
 test("the shipped lock still holds back what a provider really refuses", () => {
@@ -95,7 +118,8 @@ test("the shipped lock still holds back what a provider really refuses", () => {
 
 test("a harness that takes OpenAI's newest models through the Responses API is offered them", () => {
   const ag2 = offered(MODEL_LOCK, "agent-ag2", "openai", openaiIds);
-  for (const model of ["gpt-6.1-terra", "gpt-5-pro"])
+  // gpt-5-pro was the -pro model here until OpenAI shut it down on 2026-12-11.
+  for (const model of ["gpt-6.1-terra", "gpt-5.5-pro"])
     if (openaiIds.includes(model)) expect(ag2).toContain(model);
 });
 

@@ -1,4 +1,7 @@
 {
   "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["bun"]
+  },
   "include": ["*.ts", "src/**/*.ts", "tests/**/*.ts"]
 }

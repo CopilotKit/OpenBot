@@ -5,6 +5,7 @@ import {
 } from "@/lib/api/generated/computers/computers";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
+import { isComputerRefusal } from "./access";
 import type { ComputerState } from "./queries";
 import { settledRefusal } from "./refusal";
 
@@ -34,7 +35,18 @@ export type Screenshot = {
 export type ScreenshotRead = {
   frame?: Screenshot;
   error?: string;
-  notReady?: { state: ComputerState; reason?: string };
+  /** `failed` carries why it can't start (`reasonCode`) and whether starting it again may work (`recoverable`). */
+  notReady?: {
+    state: ComputerState;
+    reason?: string;
+    reasonCode?: string;
+    recoverable?: boolean;
+  };
+  /**
+   * This person may not see the Bot's computer (lib/computers/access.ts). Not a computer on its way up, and not
+   * a failure that may pass: asking again gets the same answer, so the caller stops asking and says so.
+   */
+  refused?: true;
 };
 
 const COMPUTER_STATES: readonly ComputerState[] = [
@@ -42,6 +54,7 @@ const COMPUTER_STATES: readonly ComputerState[] = [
   "starting",
   "ready",
   "unreachable",
+  "failed",
 ];
 
 /**
@@ -59,12 +72,31 @@ export async function readScreenshot(
     const body: unknown = await getComputerScreenshot(
       organizationId(),
       computerId,
+      undefined,
       { fallback: unavailable },
     );
     const notReady = notReadyOf(body);
     if (notReady) return { notReady };
     return parseScreenshot(body);
   } catch (error) {
+    if (isComputerRefusal(error)) return { refused: true };
+    /*
+     * A computer that can't start, answered as a refusal rather than a "not ready" body: the same news, so the same
+     * answer. Not a screenshot that failed and may work in a second.
+     */
+    if (error instanceof ClientError && error.code === "COMPUTER_CANT_START") {
+      const problem = error.body ?? {};
+      return {
+        notReady: {
+          state: "failed",
+          reason: error.message,
+          ...(typeof problem.reasonCode === "string"
+            ? { reasonCode: problem.reasonCode }
+            : {}),
+          recoverable: problem.recoverable === true,
+        },
+      };
+    }
     // The server's own sentence when it said why; otherwise the screen is simply not there.
     return {
       error: error instanceof ClientError ? error.message : unavailable,
@@ -108,16 +140,20 @@ export async function startComputer(
 /** The server's "not ready yet" answer, or nothing when the body is something else. */
 function notReadyOf(body: unknown): ScreenshotRead["notReady"] {
   if (!body || typeof body !== "object" || Array.isArray(body)) return;
-  const { ready, state, reason } = body as {
+  const { ready, state, reason, reasonCode, recoverable } = body as {
     ready?: unknown;
     state?: unknown;
     reason?: unknown;
+    reasonCode?: unknown;
+    recoverable?: unknown;
   };
   if (ready !== false) return;
   if (!COMPUTER_STATES.includes(state as ComputerState)) return;
   return {
     state: state as ComputerState,
     ...(typeof reason === "string" ? { reason } : {}),
+    ...(typeof reasonCode === "string" ? { reasonCode } : {}),
+    ...(typeof recoverable === "boolean" ? { recoverable } : {}),
   };
 }
 

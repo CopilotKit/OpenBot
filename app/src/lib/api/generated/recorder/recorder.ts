@@ -24,6 +24,7 @@ import type {
   DeleteRecorderConnectionHeaders,
   ExchangeRecorderConnectCodeHeaders,
   ExchangeRecorderConnectCodeRequest,
+  FinishRecorderBrowserTaskHeaders,
   ForbiddenResponse,
   IdempotencyConflictResponse,
   InvalidRecorderConnectCodeResponse,
@@ -35,6 +36,9 @@ import type {
   PayloadTooLargeResponse,
   RecorderActivity,
   RecorderAuthorityUnavailableResponse,
+  RecorderBrowserTask,
+  RecorderBrowserTaskNotFoundResponse,
+  RecorderBrowserTaskResult,
   RecorderConnectCode,
   RecorderConnectionGrant,
   RecorderConnectionNotFoundResponse,
@@ -49,18 +53,54 @@ import type {
   RecordingsUnavailableResponse,
   ReportRecorderActivityHeaders,
   ServerErrorResponse,
+  TakeRecorderBrowserTaskParams,
   TooManyRecorderConnectCodesResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -98,37 +138,16 @@ export const createRecorderConnectCode = async (
   headers: CreateRecorderConnectCodeHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<RecorderConnectCode> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<RecorderConnectCode>(
     getCreateRecorderConnectCodeUrl(organizationId, personId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(createRecorderConnectCodeRequest),
     },
   );
@@ -215,6 +234,7 @@ export type CreateRecorderConnectCodeMutationVariables = {
 };
 
 /**
+ * Make a one-time code the OpenBot Recorder in a browser exchanges for a connection as this person (exchangeRecorderConnectCode). The code is in this answer and never again, works once and expires in five minutes. Because it is a credential the answer is not kept: a retry with the same Idempotency-Key is refused as a conflict rather than answered with the code again, so make a new code with a new key. Only the person themselves may make one, and only so many at once.
  * @summary Make a code that connects a browser's Recorder
  */
 export const useCreateRecorderConnectCode = <
@@ -296,10 +316,21 @@ export const getListRecorderConnectionsQueryKey = (
   personId: string,
   params?: ListRecorderConnectionsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/recorder-connections`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listRecorderConnections>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListRecorderConnectionsQueryOptions = <
@@ -309,6 +340,7 @@ export const getListRecorderConnectionsQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -353,7 +385,13 @@ export const getListRecorderConnectionsQueryOptions = <
     Awaited<ReturnType<typeof listRecorderConnections>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listRecorderConnections>>,
+      TError
+    >;
+  };
 };
 
 export type ListRecorderConnectionsQueryResult = NonNullable<
@@ -364,9 +402,14 @@ export type ListRecorderConnectionsQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the browsers whose Recorder is connected as this person, oldest first, each with whether it is recording now by its own latest report, and the Recorder extension ids this OpenBot trusts. Never a connection's token. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's connected browsers
+ */
 export function useListRecorderConnections<
   TData = Awaited<ReturnType<typeof listRecorderConnections>>,
   TError =
@@ -374,6 +417,7 @@ export function useListRecorderConnections<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -400,8 +444,16 @@ export function useListRecorderConnections<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listRecorderConnections>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the browsers whose Recorder is connected as this person, oldest first, each with whether it is recording now by its own latest report, and the Recorder extension ids this OpenBot trusts. Never a connection's token. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's connected browsers
+ */
 export function useListRecorderConnections<
   TData = Awaited<ReturnType<typeof listRecorderConnections>>,
   TError =
@@ -409,6 +461,7 @@ export function useListRecorderConnections<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -435,39 +488,16 @@ export function useListRecorderConnections<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListRecorderConnections<
-  TData = Awaited<ReturnType<typeof listRecorderConnections>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  params?: ListRecorderConnectionsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listRecorderConnections>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listRecorderConnections>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the browsers whose Recorder is connected as this person, oldest first, each with whether it is recording now by its own latest report, and the Recorder extension ids this OpenBot trusts. Never a connection's token. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's connected browsers
  */
-
 export function useListRecorderConnections<
   TData = Awaited<ReturnType<typeof listRecorderConnections>>,
   TError =
@@ -475,6 +505,7 @@ export function useListRecorderConnections<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -493,7 +524,47 @@ export function useListRecorderConnections<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listRecorderConnections>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the browsers whose Recorder is connected as this person, oldest first, each with whether it is recording now by its own latest report, and the Recorder extension ids this OpenBot trusts. Never a connection's token. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's connected browsers
+ */
+export function useListRecorderConnections<
+  TData = Awaited<ReturnType<typeof listRecorderConnections>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListRecorderConnectionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listRecorderConnections>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listRecorderConnections>>,
+    TError
+  >;
 } {
   const queryOptions = getListRecorderConnectionsQueryOptions(
     organizationId,
@@ -505,7 +576,13 @@ export function useListRecorderConnections<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listRecorderConnections>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -529,27 +606,6 @@ export const deleteRecorderConnection = async (
   headers: DeleteRecorderConnectionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getDeleteRecorderConnectionUrl(
       organizationId,
@@ -559,7 +615,7 @@ export const deleteRecorderConnection = async (
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -574,6 +630,7 @@ export const getDeleteRecorderConnectionMutationOptions = <
     | OwnOnlyResponse
     | RecorderConnectionNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -629,6 +686,7 @@ export type DeleteRecorderConnectionMutationError =
   | OwnOnlyResponse
   | RecorderConnectionNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteRecorderConnectionMutationVariables = {
@@ -639,6 +697,7 @@ export type DeleteRecorderConnectionMutationVariables = {
 };
 
 /**
+ * End one of the person's Recorder connections from OpenBot: from now on that browser's Recorder is refused as signed out, and where OpenBot can reach the browser it is told at once. Only the person themselves may disconnect their browsers. One already ended is not found, which a client can read as done.
  * @summary Disconnect a browser
  */
 export const useDeleteRecorderConnection = <
@@ -648,6 +707,7 @@ export const useDeleteRecorderConnection = <
     | OwnOnlyResponse
     | RecorderConnectionNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -717,10 +777,22 @@ export const getListRecordingsQueryKey = (
   personId: string,
   params?: ListRecordingsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/recordings`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listRecordings>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | RecordingsUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListRecordingsQueryOptions = <
@@ -730,6 +802,7 @@ export const getListRecordingsQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecordingsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -771,7 +844,13 @@ export const getListRecordingsQueryOptions = <
     Awaited<ReturnType<typeof listRecordings>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listRecordings>>,
+      TError
+    >;
+  };
 };
 
 export type ListRecordingsQueryResult = NonNullable<
@@ -782,10 +861,15 @@ export type ListRecordingsQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | RecordingsUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the recordings a person made with the Recorder, newest first, each with how it ended. Only the person themselves may list them. A page that could not be read in full says so in unavailable and keeps its cursor, so asking again retries it. A missing cursor starts at the first page and nextCursor null ends the list. A page holds at most 50 recordings, whatever limit asks for.
+ * @summary List a person's recordings
+ */
 export function useListRecordings<
   TData = Awaited<ReturnType<typeof listRecordings>>,
   TError =
@@ -793,6 +877,7 @@ export function useListRecordings<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecordingsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -816,8 +901,16 @@ export function useListRecordings<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listRecordings>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the recordings a person made with the Recorder, newest first, each with how it ended. Only the person themselves may list them. A page that could not be read in full says so in unavailable and keeps its cursor, so asking again retries it. A missing cursor starts at the first page and nextCursor null ends the list. A page holds at most 50 recordings, whatever limit asks for.
+ * @summary List a person's recordings
+ */
 export function useListRecordings<
   TData = Awaited<ReturnType<typeof listRecordings>>,
   TError =
@@ -825,6 +918,7 @@ export function useListRecordings<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecordingsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -848,36 +942,16 @@ export function useListRecordings<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListRecordings<
-  TData = Awaited<ReturnType<typeof listRecordings>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | RecordingsUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  params?: ListRecordingsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listRecordings>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listRecordings>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the recordings a person made with the Recorder, newest first, each with how it ended. Only the person themselves may list them. A page that could not be read in full says so in unavailable and keeps its cursor, so asking again retries it. A missing cursor starts at the first page and nextCursor null ends the list. A page holds at most 50 recordings, whatever limit asks for.
  * @summary List a person's recordings
  */
-
 export function useListRecordings<
   TData = Awaited<ReturnType<typeof listRecordings>>,
   TError =
@@ -885,6 +959,7 @@ export function useListRecordings<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecordingsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -900,7 +975,44 @@ export function useListRecordings<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listRecordings>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the recordings a person made with the Recorder, newest first, each with how it ended. Only the person themselves may list them. A page that could not be read in full says so in unavailable and keeps its cursor, so asking again retries it. A missing cursor starts at the first page and nextCursor null ends the list. A page holds at most 50 recordings, whatever limit asks for.
+ * @summary List a person's recordings
+ */
+export function useListRecordings<
+  TData = Awaited<ReturnType<typeof listRecordings>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | RecordingsUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListRecordingsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listRecordings>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listRecordings>>,
+    TError
+  >;
 } {
   const queryOptions = getListRecordingsQueryOptions(
     organizationId,
@@ -912,7 +1024,13 @@ export function useListRecordings<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listRecordings>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -931,37 +1049,16 @@ export const exchangeRecorderConnectCode = async (
   headers: ExchangeRecorderConnectCodeHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<RecorderConnectionGrant> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<RecorderConnectionGrant>(
     getExchangeRecorderConnectCodeUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(exchangeRecorderConnectCodeRequest),
     },
   );
@@ -1040,6 +1137,7 @@ export type ExchangeRecorderConnectCodeMutationVariables = {
 };
 
 /**
+ * Exchange a connect code (createRecorderConnectCode) for a connection: the token the Recorder signs its own requests with from now on, shown this once. Nobody is signed in here: the code in the body is the credential, it works once, and only the OpenBot Recorder extension may ask, by its browser Origin. Every refusal is written to the audit trail. The code working once is what makes this write happen once; the Idempotency-Key is required as on every write, and the answer is never kept, because it holds the token.
  * @summary Connect a browser's Recorder with a code
  */
 export const useExchangeRecorderConnectCode = <
@@ -1089,33 +1187,12 @@ export const deleteCurrentRecorderConnection = async (
   headers: DeleteCurrentRecorderConnectionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getDeleteCurrentRecorderConnectionUrl(organizationId),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1130,6 +1207,7 @@ export const getDeleteCurrentRecorderConnectionMutationOptions = <
     | ForbiddenResponse
     | RecorderConnectionNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecorderAuthorityUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1183,6 +1261,7 @@ export type DeleteCurrentRecorderConnectionMutationError =
   | ForbiddenResponse
   | RecorderConnectionNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | RecorderAuthorityUnavailableResponse
   | UnexpectedErrorResponse;
@@ -1192,6 +1271,7 @@ export type DeleteCurrentRecorderConnectionMutationVariables = {
 };
 
 /**
+ * End the connection the request is signed with: the Recorder's own Disconnect. Signed with the Recorder's connection token and nothing else. organizationId is `default` or the connection's own organization, and either way the call acts in the connection's organization.
  * @summary Disconnect this browser's Recorder
  */
 export const useDeleteCurrentRecorderConnection = <
@@ -1201,6 +1281,7 @@ export const useDeleteCurrentRecorderConnection = <
     | ForbiddenResponse
     | RecorderConnectionNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecorderAuthorityUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1249,7 +1330,20 @@ export const getRecorderIdentity = async (
 };
 
 export const getGetRecorderIdentityQueryKey = (organizationId: string) => {
-  return [`/api/v2/organizations/${organizationId}/recorder/me`] as const;
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/recorder/me`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getRecorderIdentity>>,
+    | RecorderSignedOutResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | RecorderAuthorityUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetRecorderIdentityQueryOptions = <
@@ -1258,6 +1352,7 @@ export const getGetRecorderIdentityQueryOptions = <
     | RecorderSignedOutResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecorderAuthorityUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1293,7 +1388,13 @@ export const getGetRecorderIdentityQueryOptions = <
     Awaited<ReturnType<typeof getRecorderIdentity>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getRecorderIdentity>>,
+      TError
+    >;
+  };
 };
 
 export type GetRecorderIdentityQueryResult = NonNullable<
@@ -1303,16 +1404,22 @@ export type GetRecorderIdentityQueryError =
   | RecorderSignedOutResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | RecorderAuthorityUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the person this Recorder's connection acts as, and the connection's id. Signed with the Recorder's connection token and nothing else. organizationId is `default` or the connection's own organization, and either way the answer is for the connection's organization. A connection that has ended is refused as signed out, with why.
+ * @summary Read who a Recorder is connected as
+ */
 export function useGetRecorderIdentity<
   TData = Awaited<ReturnType<typeof getRecorderIdentity>>,
   TError =
     | RecorderSignedOutResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecorderAuthorityUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1338,14 +1445,23 @@ export function useGetRecorderIdentity<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getRecorderIdentity>>,
+    TError
+  >;
 };
+/**
+ * Return the person this Recorder's connection acts as, and the connection's id. Signed with the Recorder's connection token and nothing else. organizationId is `default` or the connection's own organization, and either way the answer is for the connection's organization. A connection that has ended is refused as signed out, with why.
+ * @summary Read who a Recorder is connected as
+ */
 export function useGetRecorderIdentity<
   TData = Awaited<ReturnType<typeof getRecorderIdentity>>,
   TError =
     | RecorderSignedOutResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecorderAuthorityUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1371,43 +1487,23 @@ export function useGetRecorderIdentity<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetRecorderIdentity<
-  TData = Awaited<ReturnType<typeof getRecorderIdentity>>,
-  TError =
-    | RecorderSignedOutResponse
-    | ForbiddenResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | RecorderAuthorityUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getRecorderIdentity>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getRecorderIdentity>>,
+    TError
+  >;
 };
 /**
+ * Return the person this Recorder's connection acts as, and the connection's id. Signed with the Recorder's connection token and nothing else. organizationId is `default` or the connection's own organization, and either way the answer is for the connection's organization. A connection that has ended is refused as signed out, with why.
  * @summary Read who a Recorder is connected as
  */
-
 export function useGetRecorderIdentity<
   TData = Awaited<ReturnType<typeof getRecorderIdentity>>,
   TError =
     | RecorderSignedOutResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecorderAuthorityUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1425,7 +1521,45 @@ export function useGetRecorderIdentity<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getRecorderIdentity>>,
+    TError
+  >;
+};
+/**
+ * Return the person this Recorder's connection acts as, and the connection's id. Signed with the Recorder's connection token and nothing else. organizationId is `default` or the connection's own organization, and either way the answer is for the connection's organization. A connection that has ended is refused as signed out, with why.
+ * @summary Read who a Recorder is connected as
+ */
+export function useGetRecorderIdentity<
+  TData = Awaited<ReturnType<typeof getRecorderIdentity>>,
+  TError =
+    | RecorderSignedOutResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | RecorderAuthorityUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getRecorderIdentity>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getRecorderIdentity>>,
+    TError
+  >;
 } {
   const queryOptions = getGetRecorderIdentityQueryOptions(
     organizationId,
@@ -1435,7 +1569,13 @@ export function useGetRecorderIdentity<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getRecorderIdentity>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1462,7 +1602,20 @@ export const getRecorderLearning = async (
 };
 
 export const getGetRecorderLearningQueryKey = (organizationId: string) => {
-  return [`/api/v2/organizations/${organizationId}/recorder/learning`] as const;
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/recorder/learning`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getRecorderLearning>>,
+    | RecorderSignedOutResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | RecorderAuthorityUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetRecorderLearningQueryOptions = <
@@ -1471,6 +1624,7 @@ export const getGetRecorderLearningQueryOptions = <
     | RecorderSignedOutResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecorderAuthorityUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1506,7 +1660,13 @@ export const getGetRecorderLearningQueryOptions = <
     Awaited<ReturnType<typeof getRecorderLearning>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getRecorderLearning>>,
+      TError
+    >;
+  };
 };
 
 export type GetRecorderLearningQueryResult = NonNullable<
@@ -1516,16 +1676,22 @@ export type GetRecorderLearningQueryError =
   | RecorderSignedOutResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | RecorderAuthorityUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return whether the recordings this Recorder's person makes land in their own Learning space, which is made on first need. Signed with the Recorder's connection token and nothing else. organizationId is `default` or the connection's own organization, and either way the answer is for the connection's organization.
+ * @summary Read where a Recorder's recordings are learned from
+ */
 export function useGetRecorderLearning<
   TData = Awaited<ReturnType<typeof getRecorderLearning>>,
   TError =
     | RecorderSignedOutResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecorderAuthorityUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1551,14 +1717,23 @@ export function useGetRecorderLearning<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getRecorderLearning>>,
+    TError
+  >;
 };
+/**
+ * Return whether the recordings this Recorder's person makes land in their own Learning space, which is made on first need. Signed with the Recorder's connection token and nothing else. organizationId is `default` or the connection's own organization, and either way the answer is for the connection's organization.
+ * @summary Read where a Recorder's recordings are learned from
+ */
 export function useGetRecorderLearning<
   TData = Awaited<ReturnType<typeof getRecorderLearning>>,
   TError =
     | RecorderSignedOutResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecorderAuthorityUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1584,43 +1759,23 @@ export function useGetRecorderLearning<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetRecorderLearning<
-  TData = Awaited<ReturnType<typeof getRecorderLearning>>,
-  TError =
-    | RecorderSignedOutResponse
-    | ForbiddenResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | RecorderAuthorityUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getRecorderLearning>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getRecorderLearning>>,
+    TError
+  >;
 };
 /**
+ * Return whether the recordings this Recorder's person makes land in their own Learning space, which is made on first need. Signed with the Recorder's connection token and nothing else. organizationId is `default` or the connection's own organization, and either way the answer is for the connection's organization.
  * @summary Read where a Recorder's recordings are learned from
  */
-
 export function useGetRecorderLearning<
   TData = Awaited<ReturnType<typeof getRecorderLearning>>,
   TError =
     | RecorderSignedOutResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecorderAuthorityUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1638,7 +1793,45 @@ export function useGetRecorderLearning<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getRecorderLearning>>,
+    TError
+  >;
+};
+/**
+ * Return whether the recordings this Recorder's person makes land in their own Learning space, which is made on first need. Signed with the Recorder's connection token and nothing else. organizationId is `default` or the connection's own organization, and either way the answer is for the connection's organization.
+ * @summary Read where a Recorder's recordings are learned from
+ */
+export function useGetRecorderLearning<
+  TData = Awaited<ReturnType<typeof getRecorderLearning>>,
+  TError =
+    | RecorderSignedOutResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | RecorderAuthorityUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getRecorderLearning>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getRecorderLearning>>,
+    TError
+  >;
 } {
   const queryOptions = getGetRecorderLearningQueryOptions(
     organizationId,
@@ -1648,7 +1841,13 @@ export function useGetRecorderLearning<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getRecorderLearning>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1667,35 +1866,14 @@ export const reportRecorderActivity = async (
   headers: ReportRecorderActivityHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getReportRecorderActivityUrl(organizationId), {
     ...options,
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(recorderActivity),
   });
 };
@@ -1712,6 +1890,7 @@ export const getReportRecorderActivityMutationOptions = <
     | IdempotencyConflictResponse
     | PayloadTooLargeResponse
     | RecorderJsonOnlyResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecorderAuthorityUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1768,6 +1947,7 @@ export type ReportRecorderActivityMutationError =
   | IdempotencyConflictResponse
   | PayloadTooLargeResponse
   | RecorderJsonOnlyResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | RecorderAuthorityUnavailableResponse
   | UnexpectedErrorResponse;
@@ -1778,6 +1958,7 @@ export type ReportRecorderActivityMutationVariables = {
 };
 
 /**
+ * Report what this browser's Recorder is doing, which it says whenever its recording phase changes and every 30 seconds while a recording runs, so OpenBot can show a recording wherever the person made it. Kept against the connection in place of the last report, and never audited: it is a heartbeat. Signed with the Recorder's connection token and nothing else. organizationId is `default` or the connection's own organization, and either way the report is kept in the connection's organization.
  * @summary Say what a Recorder is doing now
  */
 export const useReportRecorderActivity = <
@@ -1789,6 +1970,7 @@ export const useReportRecorderActivity = <
     | IdempotencyConflictResponse
     | PayloadTooLargeResponse
     | RecorderJsonOnlyResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | RecorderAuthorityUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1812,6 +1994,476 @@ export const useReportRecorderActivity = <
 > => {
   return useMutation(
     getReportRecorderActivityMutationOptions(options),
+    queryClient,
+  );
+};
+export const getTakeRecorderBrowserTaskUrl = (
+  organizationId: string,
+  params?: TakeRecorderBrowserTaskParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/recorder/browser-tasks/next?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/recorder/browser-tasks/next`;
+};
+
+/**
+ * Deprecated, with nothing to use instead: no Bot uses the person's own browser through the Recorder any more, so there is never a task to take. A Bot uses its own browser inside OpenBot. Hand this browser's Recorder the next thing a Bot asked to do in the person's own browser (open a page, read it, click, type), and lease it to this connection for `leaseMs`. A Bot asks only after the person approved the site. With `wait`, the request is held until there is a task or the wait is over, and the answer carries `OpenBot-Long-Poll`; without it, it is answered at once. Asking at all marks this browser as connected for the next 60 seconds. Signed with the Recorder's connection token and nothing else. organizationId is `default` or the connection's own organization, and either way the task is the connection's organization's.
+ * @deprecated
+ * @summary Take the next thing a Bot asked this browser to do
+ */
+export const takeRecorderBrowserTask = async (
+  organizationId: string,
+  params?: TakeRecorderBrowserTaskParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<RecorderBrowserTask | void> => {
+  return apiRequest<RecorderBrowserTask | void>(
+    getTakeRecorderBrowserTaskUrl(organizationId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getTakeRecorderBrowserTaskQueryKey = (
+  organizationId: string,
+  params?: TakeRecorderBrowserTaskParams,
+) => {
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/recorder/browser-tasks/next`,
+    ...(params ? [params] : []),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+    | InvalidRequestResponse
+    | RecorderSignedOutResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | RecorderAuthorityUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
+};
+
+export const getTakeRecorderBrowserTaskQueryOptions = <
+  TData = Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+  TError =
+    | InvalidRequestResponse
+    | RecorderSignedOutResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | RecorderAuthorityUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: TakeRecorderBrowserTaskParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getTakeRecorderBrowserTaskQueryKey(organizationId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof takeRecorderBrowserTask>>
+  > = ({ signal }) =>
+    takeRecorderBrowserTask(organizationId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: organizationId !== null && organizationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+      TError
+    >;
+  };
+};
+
+export type TakeRecorderBrowserTaskQueryResult = NonNullable<
+  Awaited<ReturnType<typeof takeRecorderBrowserTask>>
+>;
+export type TakeRecorderBrowserTaskQueryError =
+  | InvalidRequestResponse
+  | RecorderSignedOutResponse
+  | ForbiddenResponse
+  | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | RecorderAuthorityUnavailableResponse
+  | UnexpectedErrorResponse;
+
+/**
+ * Deprecated, with nothing to use instead: no Bot uses the person's own browser through the Recorder any more, so there is never a task to take. A Bot uses its own browser inside OpenBot. Hand this browser's Recorder the next thing a Bot asked to do in the person's own browser (open a page, read it, click, type), and lease it to this connection for `leaseMs`. A Bot asks only after the person approved the site. With `wait`, the request is held until there is a task or the wait is over, and the answer carries `OpenBot-Long-Poll`; without it, it is answered at once. Asking at all marks this browser as connected for the next 60 seconds. Signed with the Recorder's connection token and nothing else. organizationId is `default` or the connection's own organization, and either way the task is the connection's organization's.
+ * @deprecated
+ * @summary Take the next thing a Bot asked this browser to do
+ */
+export function useTakeRecorderBrowserTask<
+  TData = Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+  TError =
+    | InvalidRequestResponse
+    | RecorderSignedOutResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | RecorderAuthorityUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params: undefined | TakeRecorderBrowserTaskParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+          TError,
+          Awaited<ReturnType<typeof takeRecorderBrowserTask>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+    TError
+  >;
+};
+/**
+ * Deprecated, with nothing to use instead: no Bot uses the person's own browser through the Recorder any more, so there is never a task to take. A Bot uses its own browser inside OpenBot. Hand this browser's Recorder the next thing a Bot asked to do in the person's own browser (open a page, read it, click, type), and lease it to this connection for `leaseMs`. A Bot asks only after the person approved the site. With `wait`, the request is held until there is a task or the wait is over, and the answer carries `OpenBot-Long-Poll`; without it, it is answered at once. Asking at all marks this browser as connected for the next 60 seconds. Signed with the Recorder's connection token and nothing else. organizationId is `default` or the connection's own organization, and either way the task is the connection's organization's.
+ * @deprecated
+ * @summary Take the next thing a Bot asked this browser to do
+ */
+export function useTakeRecorderBrowserTask<
+  TData = Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+  TError =
+    | InvalidRequestResponse
+    | RecorderSignedOutResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | RecorderAuthorityUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: TakeRecorderBrowserTaskParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+          TError,
+          Awaited<ReturnType<typeof takeRecorderBrowserTask>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+    TError
+  >;
+};
+/**
+ * Deprecated, with nothing to use instead: no Bot uses the person's own browser through the Recorder any more, so there is never a task to take. A Bot uses its own browser inside OpenBot. Hand this browser's Recorder the next thing a Bot asked to do in the person's own browser (open a page, read it, click, type), and lease it to this connection for `leaseMs`. A Bot asks only after the person approved the site. With `wait`, the request is held until there is a task or the wait is over, and the answer carries `OpenBot-Long-Poll`; without it, it is answered at once. Asking at all marks this browser as connected for the next 60 seconds. Signed with the Recorder's connection token and nothing else. organizationId is `default` or the connection's own organization, and either way the task is the connection's organization's.
+ * @deprecated
+ * @summary Take the next thing a Bot asked this browser to do
+ */
+export function useTakeRecorderBrowserTask<
+  TData = Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+  TError =
+    | InvalidRequestResponse
+    | RecorderSignedOutResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | RecorderAuthorityUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: TakeRecorderBrowserTaskParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+    TError
+  >;
+};
+/**
+ * Deprecated, with nothing to use instead: no Bot uses the person's own browser through the Recorder any more, so there is never a task to take. A Bot uses its own browser inside OpenBot. Hand this browser's Recorder the next thing a Bot asked to do in the person's own browser (open a page, read it, click, type), and lease it to this connection for `leaseMs`. A Bot asks only after the person approved the site. With `wait`, the request is held until there is a task or the wait is over, and the answer carries `OpenBot-Long-Poll`; without it, it is answered at once. Asking at all marks this browser as connected for the next 60 seconds. Signed with the Recorder's connection token and nothing else. organizationId is `default` or the connection's own organization, and either way the task is the connection's organization's.
+ * @deprecated
+ * @summary Take the next thing a Bot asked this browser to do
+ */
+export function useTakeRecorderBrowserTask<
+  TData = Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+  TError =
+    | InvalidRequestResponse
+    | RecorderSignedOutResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | RecorderAuthorityUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: TakeRecorderBrowserTaskParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+    TError
+  >;
+} {
+  const queryOptions = getTakeRecorderBrowserTaskQueryOptions(
+    organizationId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof takeRecorderBrowserTask>>,
+      TError
+    >;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getFinishRecorderBrowserTaskUrl = (
+  organizationId: string,
+  taskId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/recorder/browser-tasks/${encodeURIComponent(String(taskId))}/result`;
+};
+
+/**
+ * Deprecated, with nothing to use instead: no Bot uses the person's own browser through the Recorder any more, so no task is ever handed out and there is nothing to answer. A Bot uses its own browser inside OpenBot. Answer a task this Recorder took: what it did (`done`, with the page), that it could not (`failed`, with what broke in plain words), that the person said no on the Recorder's own page or has the browser switched off (`declined`), or that the person pressed Stop for this conversation (`stopped`). Only a task leased to this connection and not answered yet; anything else is not found. A repeat with the same Idempotency-Key is answered as the first. Signed with the Recorder's connection token and nothing else.
+ * @deprecated
+ * @summary Answer a task a Bot asked this browser to do
+ */
+export const finishRecorderBrowserTask = async (
+  organizationId: string,
+  taskId: string,
+  recorderBrowserTaskResult: RecorderBrowserTaskResult,
+  headers: FinishRecorderBrowserTaskHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  return apiRequest<void>(
+    getFinishRecorderBrowserTaskUrl(organizationId, taskId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
+      body: JSON.stringify(recorderBrowserTaskResult),
+    },
+  );
+};
+
+export const getFinishRecorderBrowserTaskMutationKey = () =>
+  ["finishRecorderBrowserTask"] as const;
+
+export const getFinishRecorderBrowserTaskMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | RecorderSignedOutResponse
+    | ForbiddenResponse
+    | RecorderBrowserTaskNotFoundResponse
+    | IdempotencyConflictResponse
+    | PayloadTooLargeResponse
+    | RecorderJsonOnlyResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | RecorderAuthorityUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof finishRecorderBrowserTask>>,
+    TError,
+    FinishRecorderBrowserTaskMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof finishRecorderBrowserTask>>,
+  TError,
+  FinishRecorderBrowserTaskMutationVariables,
+  TContext
+> => {
+  const mutationKey = getFinishRecorderBrowserTaskMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof finishRecorderBrowserTask>>,
+    FinishRecorderBrowserTaskMutationVariables
+  > = (props) => {
+    const { organizationId, taskId, data, headers } = props ?? {};
+
+    return finishRecorderBrowserTask(
+      organizationId,
+      taskId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type FinishRecorderBrowserTaskMutationResult = NonNullable<
+  Awaited<ReturnType<typeof finishRecorderBrowserTask>>
+>;
+export type FinishRecorderBrowserTaskMutationBody = RecorderBrowserTaskResult;
+export type FinishRecorderBrowserTaskMutationError =
+  | InvalidRequestResponse
+  | RecorderSignedOutResponse
+  | ForbiddenResponse
+  | RecorderBrowserTaskNotFoundResponse
+  | IdempotencyConflictResponse
+  | PayloadTooLargeResponse
+  | RecorderJsonOnlyResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | RecorderAuthorityUnavailableResponse
+  | UnexpectedErrorResponse;
+export type FinishRecorderBrowserTaskMutationVariables = {
+  organizationId: string;
+  taskId: string;
+  data: RecorderBrowserTaskResult;
+  headers: FinishRecorderBrowserTaskHeaders;
+};
+
+/**
+ * Deprecated, with nothing to use instead: no Bot uses the person's own browser through the Recorder any more, so no task is ever handed out and there is nothing to answer. A Bot uses its own browser inside OpenBot. Answer a task this Recorder took: what it did (`done`, with the page), that it could not (`failed`, with what broke in plain words), that the person said no on the Recorder's own page or has the browser switched off (`declined`), or that the person pressed Stop for this conversation (`stopped`). Only a task leased to this connection and not answered yet; anything else is not found. A repeat with the same Idempotency-Key is answered as the first. Signed with the Recorder's connection token and nothing else.
+ * @deprecated
+ * @summary Answer a task a Bot asked this browser to do
+ */
+export const useFinishRecorderBrowserTask = <
+  TError =
+    | InvalidRequestResponse
+    | RecorderSignedOutResponse
+    | ForbiddenResponse
+    | RecorderBrowserTaskNotFoundResponse
+    | IdempotencyConflictResponse
+    | PayloadTooLargeResponse
+    | RecorderJsonOnlyResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | RecorderAuthorityUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof finishRecorderBrowserTask>>,
+      TError,
+      FinishRecorderBrowserTaskMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof finishRecorderBrowserTask>>,
+  TError,
+  FinishRecorderBrowserTaskMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getFinishRecorderBrowserTaskMutationOptions(options),
     queryClient,
   );
 };

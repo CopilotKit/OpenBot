@@ -281,6 +281,104 @@ describe("a computer still starting", () => {
   });
 });
 
+/*
+ * A COMPUTER THAT CAN'T START: it crashed each time it was started, or ran past its start deadline. Seen on a cloud
+ * computer that crashed on every start: every call was told "still starting, try again", for ever, and the Bot kept
+ * trying. The server now says it can't start, and the call ends there with an answer the
+ * model reads as final.
+ */
+describe("a computer that can't start", () => {
+  test("ends the call at once with a final answer, not another try", async () => {
+    const clock = fakeClock();
+    let asks = 0;
+    globalThis.fetch = (async (
+      url: Parameters<typeof fetch>[0],
+      init?: Parameters<typeof fetch>[1],
+    ) => {
+      if (String(url) !== CLICK || init?.method !== "POST")
+        return Response.json({ error: "Not found." }, { status: 404 });
+      asks += 1;
+      // Still starting on the first ask, as it was before the server saw the crashes; can't start after.
+      const problem =
+        asks === 1
+          ? {
+              code: "COMPUTER_STARTING",
+              title: "The computer is still starting.",
+              detail: STILL_STARTING,
+              retryable: true,
+            }
+          : {
+              code: "COMPUTER_CANT_START",
+              title: "The computer can't start.",
+              detail:
+                "The computer can't start. It can't write to its own disk. This call was not performed.",
+              retryable: false,
+              computerState: "failed",
+              reasonCode: "not_writable",
+              recoverable: false,
+            };
+      return new Response(
+        JSON.stringify({
+          type: `https://open.bot/errors/${problem.code.toLowerCase().replaceAll("_", "-")}`,
+          status: 503,
+          category: "dependency",
+          ...problem,
+        }),
+        {
+          status: 503,
+          headers: { "content-type": "application/problem+json" },
+        },
+      );
+    }) as unknown as typeof fetch;
+
+    const outcome = await callComputer(
+      "bot-1",
+      "/click",
+      { method: "POST", body: { ref: "e1", snapshotId: 1 } },
+      undefined,
+      clock,
+    );
+
+    // Word for word what the server's own Bot tools answer, so every Bot hears the same thing. Never "try again".
+    expect(outcome).toEqual({
+      ok: false,
+      cantStart: true,
+      notPerformed: true,
+      reasonCode: "not_writable",
+      recoverable: false,
+      reason:
+        "The computer can't start. It can't write to its own disk. This call was not performed. Don't try it again: tell the person their computer can't start and why.",
+    });
+    // Not a cold start: never told to try again, and the call did not wait out a start.
+    expect(asks).toBe(2);
+    expect(clock.at).toBeLessThan(COMPUTER_START_WAIT_MS);
+  });
+
+  test("one that may start if tried again says the person can press Try again", async () => {
+    serverAnswering(503, {
+      code: "COMPUTER_CANT_START",
+      detail:
+        "The computer can't start. It stopped each time it started. This call was not performed.",
+      retryable: false,
+      computerState: "failed",
+      reasonCode: "crash_loop",
+      recoverable: true,
+    });
+
+    const outcome = await click();
+
+    expect(outcome).toEqual({
+      ok: false,
+      cantStart: true,
+      notPerformed: true,
+      reasonCode: "crash_loop",
+      recoverable: true,
+      reason:
+        "The computer can't start. It stopped each time it started. This call was not performed. Don't try it again now: tell the person their computer can't start, and that Try again on its screen starts it afresh.",
+    });
+  });
+});
+
 describe("a call the network sent twice", () => {
   /*
    * A command's output or a file's text is never kept to answer a retry with, so the second arrival

@@ -1,8 +1,8 @@
 import type { Message } from "@ag-ui/core";
-import { IconX } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
+import { IconX } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Questionnaire,
@@ -19,15 +19,30 @@ import {
   QuestionnaireTitle,
 } from "@/components/ui/questionnaire";
 import {
-  type ApprovalInboxData,
-  approvalInboxOptions,
+  type ApprovalQueueData,
+  approvalQueueOptions,
   dismissPersonQuestionMutationOptions,
 } from "@/lib/approvals";
 import { type Failure, failureSaid } from "@/lib/load-failure";
 import { ANSWER_PREFIX } from "@/lib/question-answer";
 import { queryClient } from "@/query-client";
 
-export type WaitingQuestion = ApprovalInboxData["questions"][number];
+export type WaitingQuestion = ApprovalQueueData["questions"][number];
+
+/**
+ * What the message box says while a question waits above it, and what a screen reader calls it:
+ * what the person sends next is their answer. Without it the box said "Ask anything" under the
+ * question, and a person reading the card looked for somewhere else to answer it.
+ */
+export const ANSWER_PROMPT = {
+  placeholder: "Type your answer…",
+  label: "Type your answer",
+} as const;
+
+/** A single written answer can go straight into the composer. */
+export function questionUsesComposer({ parts }: WaitingQuestion): boolean {
+  return !parts?.length || (parts.length === 1 && !parts[0]?.options?.length);
+}
 
 /**
  * The question this conversation's Bot is waiting on, if one is: the newest open question asked in
@@ -37,13 +52,13 @@ export function useConversationQuestion(
   channelId: string,
   threadId: string,
 ): WaitingQuestion | undefined {
-  const inbox = useQuery(approvalInboxOptions());
+  const inbox = useQuery(approvalQueueOptions());
   return conversationQuestion(inbox.data, channelId, threadId);
 }
 
 /** The newest open question asked in this conversation, from an inbox read. */
 export function conversationQuestion(
-  inbox: ApprovalInboxData | undefined,
+  inbox: ApprovalQueueData | undefined,
   channelId: string,
   threadId: string,
 ): WaitingQuestion | undefined {
@@ -150,7 +165,7 @@ function QuestionParts({
   const several = parts.length > 1;
   return (
     <Questionnaire
-      className="mt-1 gap-3"
+      className="mt-1 gap-2.5"
       items={parts.map((part, index) => ({
         name: fieldOf(index),
         required: true,
@@ -169,19 +184,22 @@ function QuestionParts({
     >
       {parts.map((part, index) => (
         <QuestionnaireItem
-          className="gap-2"
+          className="-mx-1 max-h-[min(35dvh,14rem)] gap-2 overflow-y-auto px-1 pb-1"
           key={fieldOf(index)}
           name={fieldOf(index)}
           required
         >
-          <QuestionnaireTitle className="mb-0 font-normal text-sm">
-            <span className="font-medium">{part.header}:</span> {part.question}
+          <QuestionnaireTitle className="mb-0 font-medium text-sm">
+            {several ? (
+              <span className="text-muted-foreground">{part.header}: </span>
+            ) : null}
+            {part.question}
           </QuestionnaireTitle>
           {part.options ? (
-            <QuestionnaireChoices className="gap-1.5">
+            <QuestionnaireChoices className="gap-1">
               {part.options.map((option) => (
                 <QuestionnaireChoice
-                  className="min-h-9 bg-card py-2 hover:bg-card data-checked:bg-card dark:bg-card"
+                  className="min-h-8 items-center gap-2 rounded-md border-transparent px-2.5 py-1.5 hover:bg-muted/40 data-checked:border-border data-checked:bg-accent [&>[data-slot=questionnaire-choice-indicator]]:order-last [&>[data-slot=questionnaire-choice-indicator]]:translate-y-0 [&>[data-slot=questionnaire-choice-shortcut]]:translate-y-0"
                   key={option}
                   value={option}
                 >
@@ -192,7 +210,7 @@ function QuestionParts({
           ) : null}
           <QuestionnaireInput
             aria-label={`${part.header}, in your own words`}
-            className="min-h-9 bg-card dark:bg-card"
+            className="min-h-8"
             placeholder={
               part.options ? "Or answer in your own words" : "Your answer"
             }
@@ -200,7 +218,7 @@ function QuestionParts({
           <QuestionnaireError />
         </QuestionnaireItem>
       ))}
-      <QuestionnaireActions className="min-h-8">
+      <QuestionnaireActions className="min-h-8 border-border border-t pt-2">
         <QuestionnairePrevious size="sm" variant="ghost">
           Back
         </QuestionnairePrevious>
@@ -222,13 +240,12 @@ function QuestionParts({
 }
 
 /**
- * The composer's drawer while the Bot waits on the person: what it asked and why, so the answer is
+ * The prompt while the Bot waits on the person: what it asked and why, so the answer is
  * written with the question in view however far the conversation has scrolled. Dismiss puts it down
  * with nothing sent.
  *
- * A question asked whole is answered by sending from the composer. A question asked in parts, one
- * or several, is answered in the drawer, one decision at a time; a reply sent from the composer
- * instead answers it whole, in the person's own words.
+ * A single written answer uses the composer. Choices and multiple questions have a questionnaire
+ * in the drawer, where a reply from the composer can still answer the whole question.
  */
 export function QuestionNotice({
   question,
@@ -247,31 +264,71 @@ export function QuestionNotice({
   const dismiss = useMutation(
     dismissPersonQuestionMutationOptions(queryClient),
   );
-  const parts = question.parts?.length ? question.parts : undefined;
+  const usesComposer = questionUsesComposer(question);
+  const part = usesComposer ? question.parts?.[0]?.question.trim() : undefined;
+  const detail = part && part !== question.question.trim() ? part : undefined;
+  const repeatedByChoice =
+    !usesComposer &&
+    question.parts?.length === 1 &&
+    question.parts[0]?.question.trim() === question.question.trim();
   return (
     <section
       aria-label={`${botName} is waiting on your answer`}
-      className="flex gap-2.5 px-3 pt-2.5 pb-2"
+      className="space-y-1 px-3 py-2"
     >
-      <BotOrb name={botName} seed={avatarSeed} size={20} />
-      <div className="flex max-h-80 min-w-0 flex-1 flex-col gap-1 overflow-y-auto">
-        <p className="text-muted-foreground text-xs">
-          <span className="font-medium text-foreground">{botName}</span> is
-          waiting on your answer
-        </p>
-        <p className="whitespace-pre-wrap text-sm leading-snug">
-          {question.question}
-        </p>
-        {question.why ? (
-          <p className="whitespace-pre-wrap text-muted-foreground text-sm">
-            {question.why}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <BotOrb name={botName} seed={avatarSeed} size={18} />
+          <p className="truncate text-muted-foreground text-xs">
+            <span className="font-medium text-foreground">{botName}</span> is
+            waiting on your answer
           </p>
+        </div>
+        {/* Dismissing while a stored conversation is joining would refetch it mid-replay. */}
+        <Button
+          aria-label="Dismiss question"
+          className="-mr-1.5 shrink-0 text-muted-foreground"
+          disabled={dismiss.isPending || disabled}
+          onClick={() => dismiss.mutate({ id: question.id })}
+          size="icon-sm"
+          title="Dismiss without answering"
+          type="button"
+          variant="ghost"
+        >
+          <IconX />
+        </Button>
+      </div>
+      <div className="space-y-1.5 pb-0.5 [overflow-wrap:anywhere]">
+        {!repeatedByChoice || question.why ? (
+          <div
+            className={
+              usesComposer
+                ? "max-h-56 space-y-1.5 overflow-y-auto"
+                : "max-h-20 space-y-1.5 overflow-y-auto"
+            }
+          >
+            {repeatedByChoice ? null : (
+              <p className="whitespace-pre-wrap text-sm leading-snug">
+                {question.question}
+              </p>
+            )}
+            {detail ? (
+              <p className="whitespace-pre-wrap text-sm leading-snug">
+                {detail}
+              </p>
+            ) : null}
+            {question.why ? (
+              <p className="whitespace-pre-wrap text-muted-foreground text-xs">
+                {question.why}
+              </p>
+            ) : null}
+          </div>
         ) : null}
-        {parts ? (
+        {!usesComposer && question.parts ? (
           <QuestionParts
             disabled={disabled}
             onAnswered={onAnswered}
-            parts={parts}
+            parts={question.parts}
           />
         ) : null}
         {dismiss.error ? (
@@ -280,21 +337,6 @@ export function QuestionNotice({
           </p>
         ) : null}
       </div>
-      {/*
-       * Not while `disabled` either: dismissing moves on whatever waits on the question, and its
-       * re-read of every query lands mid-join, under the stored copy drawn while the join replays.
-       */}
-      <Button
-        aria-label="Dismiss question"
-        className="-mt-1 -mr-1"
-        disabled={dismiss.isPending || disabled}
-        onClick={() => dismiss.mutate({ id: question.id })}
-        size="icon-sm"
-        title="Dismiss without answering"
-        variant="ghost"
-      >
-        <IconX />
-      </Button>
     </section>
   );
 }

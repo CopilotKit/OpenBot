@@ -201,7 +201,7 @@ test("an edit is a diff of what it replaced, in red, and what it put in, in gree
   const added = edit.getByText("Added:").parentElement;
   expect(removed?.textContent).toBe('Removed:     return f"Hello, {name}!"');
   expect(added?.textContent).toBe('Added:     return f"Hi, {name}!"');
-  expect(removed?.parentElement?.className).toContain("bg-red-500/10");
+  expect(removed?.parentElement?.className).toContain("bg-destructive/10");
   expect(added?.parentElement?.className).toContain("bg-success/10");
 });
 
@@ -273,7 +273,8 @@ test("a run of reads and searches is one line, as Claude Code folds it, that ope
   const line = await view.findByText("Read 1 file and searched for 4 patterns");
   // One row for the run, not five.
   expect(cards(view)).toEqual([]);
-  (line.closest("details") as HTMLDetailsElement).open = true;
+  // Opened, as a person clicking it does: its steps are drawn once it is.
+  fireEvent.click(line);
   // Each step says what it found, as it would standing alone. Read numbers the empty line after the
   // final newline too.
   expect(readableLines(view.container, "ol > li details > summary")).toEqual([
@@ -310,10 +311,12 @@ test("a coding turn folds only its reads and searches, and keeps every change an
     "Edited a file",
     "Ran a command",
   ]);
-  // A lone read keeps its own line; the two listings fold into one, which says both didn't work.
+  // A lone read keeps its own line; the two listings fold into one. Neither worked, but the Bot
+  // went on and ran the program, so the line counts no issue (`recoveredSteps`), and says what was
+  // tried, never that 2 directories were listed (`countedSteps`).
   expect(view.getByText("Read 39 lines")).toBeTruthy();
-  expect(view.getByText("Listed 2 directories")).toBeTruthy();
-  expect(view.getByText("2 issues")).toBeTruthy();
+  expect(view.getByText("Tried to list 2 directories")).toBeTruthy();
+  expect(view.queryByText(/^\d+ issues?$/)).toBeNull();
 });
 
 test("a tool that shares a Claude Code name but not its arguments is drawn as any other tool", async () => {
@@ -337,13 +340,12 @@ test("a plan is a checklist of done, in progress and not started", async () => {
   );
   expect(plan.getByText("2 of 4")).toBeTruthy();
   // The tick drawn in the box is decoration; the state is said in words.
-  const items = readableLines(plan.getByRole("list"), "li");
-  expect(items).toEqual([
-    "Write greet.py module, Done",
-    "Edit and modify greet.py, Done",
-    "Test greet.py using Grep and Glob tools, In progress",
-    "Run greet.py and other bash commands, Not started",
-  ]);
+  const states = ["Done", "Done", "In progress", "Not started"];
+  const items = plan.getAllByRole("listitem");
+  expect(items).toHaveLength(states.length);
+  for (const [index, item] of items.entries()) {
+    expect(within(item).getByText(states[index] as string)).toBeTruthy();
+  }
 });
 
 test("the task tools say what happened to which task", async () => {

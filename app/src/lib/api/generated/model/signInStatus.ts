@@ -3,6 +3,6 @@
  */
 
 /**
- * Where a sign-in request has got to. code_required: the site took the password and sent a verification code, and the form now asks for only that. signed_in, failed, cancelled and expired are final.
+ * Where a sign-in request has got to. code_required: the site took the password and sent a verification code, and the form now asks for only that. approval_required: the site took the password and waits for the person to act outside the Bot's browser, by opening a link it emailed or approving the sign-in on their phone (challenge says which). signed_in, failed, cancelled and expired are final.
  */
 export type SignInStatus = string;

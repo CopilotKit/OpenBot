@@ -11,6 +11,7 @@ import { IDLE_STATE, type RecorderState } from "../src/protocol/messages";
 import { SECURITY_FLOOR_ADDRESSES } from "../src/shared/security-floor-addresses";
 import type { ConnectionRecord, DrainRecord } from "../src/shared/storage";
 import { type ChromeFake, installChromeFake } from "./support/chrome-fake";
+import { until } from "./support/until";
 
 // The Recorder below the security floor, through the service worker as index.ts installs it: the recording controller
 // behind the floor, behind the router. The floor documents are the shared fixtures, signed with their own throwaway key;
@@ -107,14 +108,6 @@ async function start(options: {
     "the start's read of the feed",
   );
   return { floor, lost, published };
-}
-
-async function until(check: () => boolean | Promise<boolean>, what: string) {
-  const deadline = Date.now() + 3_000;
-  while (!(await check())) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
 }
 
 const record = () =>

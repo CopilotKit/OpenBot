@@ -70,7 +70,7 @@ function conversation(covers: boolean) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
-  client.setQueryData(["approvals"], { requests: [], questions: [] });
+  client.setQueryData(["approvals", "queue"], { requests: [], questions: [] });
   client.setQueryData(passwordKeys.pending(), []);
   const closed: number[] = [];
   const wrapper = ({ children }: { children: ReactNode }) => (
@@ -93,7 +93,10 @@ function conversation(covers: boolean) {
     /** The server's answer changes, and the screen has read it. */
     approvals: (...requests: unknown[]) =>
       settled(() =>
-        client.setQueryData(["approvals"], { requests, questions: [] }),
+        client.setQueryData(["approvals", "queue"], {
+          requests,
+          questions: [],
+        }),
       ),
     signIns: (...requests: unknown[]) =>
       settled(() => client.setQueryData(passwordKeys.pending(), requests)),

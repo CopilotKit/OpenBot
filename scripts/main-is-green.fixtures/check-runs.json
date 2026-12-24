@@ -1,0 +1,44 @@
+{
+  "total_count": 1517,
+  "workflow_runs": [
+    {
+      "conclusion": "success",
+      "created_at": "2026-12-13T07:10:57Z",
+      "event": "pull_request",
+      "head_branch": "speed/open-conversation-signal-apps",
+      "head_sha": "75ed5d54df9fbf012f8fde83e7b9a686250d1948",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/49080454008",
+      "id": 49080454008,
+      "name": "Release freeze check",
+      "path": ".github/workflows/release-freeze-check.yml",
+      "run_attempt": 1,
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "created_at": "2026-12-13T07:02:57Z",
+      "event": "pull_request",
+      "head_branch": "speed/fused-3",
+      "head_sha": "701d1444fc1252e2ad8b585cb374193c57a803ec",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/49079764921",
+      "id": 49079764921,
+      "name": "Release freeze check",
+      "path": ".github/workflows/release-freeze-check.yml",
+      "run_attempt": 1,
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "created_at": "2026-12-13T07:01:18Z",
+      "event": "pull_request",
+      "head_branch": "speed/open-conversation-signal-apps",
+      "head_sha": "d91c0f96f93ce6c86d0fafeb3aa8622bb13cc999",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/49079618472",
+      "id": 49079618472,
+      "name": "Release freeze check",
+      "path": ".github/workflows/release-freeze-check.yml",
+      "run_attempt": 1,
+      "status": "completed"
+    }
+  ]
+}

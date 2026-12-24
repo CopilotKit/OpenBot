@@ -29,7 +29,12 @@ export type BoxWrite = {
   timezone: string;
 };
 
-const NOT_A_ROUTINE = "Couldn't read that as a routine.";
+/**
+ * The Bot's name leads the line, as it leads every other line about the sentence: with several
+ * Bots, a line that names nobody can't be told apart.
+ */
+const notARoutine = (botName: string) =>
+  `${botName} couldn't read that as a routine.`;
 
 /** What the line says, or the write to make, for what the server read from the sentence. */
 export function lineForReading(
@@ -44,7 +49,7 @@ export function lineForReading(
   const { botId, botName, allowed, checkIns } = ctx;
 
   if (reading.outcome === "notRoutine")
-    return { kind: "unread", botId, text: NOT_A_ROUTINE };
+    return { kind: "unread", botId, text: notARoutine(botName) };
 
   if (reading.outcome === "refused")
     return {
@@ -81,7 +86,7 @@ export function lineForReading(
           draft,
         };
       default:
-        return { kind: "unread", botId, text: NOT_A_ROUTINE };
+        return { kind: "unread", botId, text: notARoutine(botName) };
     }
   }
 
@@ -91,14 +96,14 @@ export function lineForReading(
     return {
       kind: "refused",
       botId,
-      text: `Your admin turned check-ins off, so ${botName} can only act for you.`,
+      text: `Your admin turned proactivity off, so ${botName} can only act for you.`,
       fix: null,
     };
   if (messages.title === SAME_CHECK_IN)
     return {
       kind: "refused",
       botId,
-      text: `${botName} already checks in on “${checkInSubject(values)}”.`,
+      text: `${botName} already watches “${checkInSubject(values)}”.`,
       fix: null,
     };
   const [message] = Object.values(messages);
@@ -129,15 +134,6 @@ export function lineForMade(
 /** What the line says once Undo has taken back what was made. */
 export function lineForUndo(botId: string): BoxLine {
   return { kind: "removed", botId, text: "Removed." };
-}
-
-/**
- * What the line says when OpenBot could not pick a Bot for the sentence, for instance because two
- * Bots share the name the sentence used. Nothing was read or written, and there is nothing to fix
- * from the line.
- */
-export function lineForRoutingRefusal(message: string, botId: string): BoxLine {
-  return { kind: "refused", botId, text: message, fix: null };
 }
 
 /**

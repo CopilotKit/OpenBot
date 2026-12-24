@@ -5,6 +5,7 @@ import {
   HOOK_STOP_MS,
   sharedChromium,
 } from "./server";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The workbench page loads with the app's theme and one copy of React (README, "The rule").
@@ -126,10 +127,16 @@ describe.skipIf(!asked)("the workbench page", () => {
 
       await page.getByRole("button", { name: "Advanced", exact: true }).click();
       const calls = page.getByRole("button", { name: "Calls", exact: true });
-      expect(await calls.getAttribute("data-slot")).toBe("collapsible-trigger");
-      expect(await calls.getAttribute("aria-expanded")).toBe("false");
+      await expectSettled(() => calls.getAttribute("data-slot")).toBe(
+        "collapsible-trigger",
+      );
+      await expectSettled(() => calls.getAttribute("aria-expanded")).toBe(
+        "false",
+      );
       await calls.click();
-      expect(await calls.getAttribute("aria-expanded")).toBe("true");
+      await expectSettled(() => calls.getAttribute("aria-expanded")).toBe(
+        "true",
+      );
     } finally {
       await page.close();
     }

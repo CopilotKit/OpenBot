@@ -22,6 +22,7 @@ import { CRITIQUE_COMMANDS, type CritiqueCommand } from "./critiquePrompt";
 import { EventsPanel } from "./EventsPanel";
 import { frameUrl, type FrameConfig } from "./frameConfig";
 import { isTextField } from "./keyTargets";
+import { captureElement, saveShot } from "./liveShot";
 import { describeElements } from "./layoutWatch";
 import { pickArea } from "./pickElement";
 import { RequestLog } from "./RequestLog";
@@ -35,6 +36,7 @@ import {
   DEFAULT_APP,
   decodeState,
   encodeState,
+  splitFake,
   type WorkbenchState,
 } from "./urlState";
 import { useLayoutWatch } from "./useLayoutWatch";
@@ -147,8 +149,9 @@ export function WorkbenchLoaded({
   const setupConfig: FrameConfig | null =
     scene && !isApp(scene)
       ? {
-          hash: scene.start.hash,
-          search: scene.start.search,
+          ...(state.fake
+            ? splitFake(state.fake)
+            : { hash: scene.start.hash, search: scene.start.search }),
           os: state.window.os,
           theme: state.window.theme,
           env: { ...scene.start.env, ...state.env },
@@ -292,6 +295,7 @@ export function WorkbenchLoaded({
   // View and host/session changes restart the boundary; sizing, zoom, theme and inspection stay live.
   const frameKey = JSON.stringify([
     state.scene,
+    state.fake,
     state.window.os,
     state.app,
     state.env,
@@ -317,6 +321,7 @@ export function WorkbenchLoaded({
       ...old,
       scene: id,
       route: undefined,
+      fake: undefined,
       answers: {},
       api: {},
       env: {},
@@ -376,6 +381,43 @@ export function WorkbenchLoaded({
       ),
     );
     tell("Copied.");
+  };
+  const [shooting, setShooting] = useState(false);
+  // The window as it is now, saved by the dev server where an agent can read it too.
+  const saveScreenshot = async () => {
+    const target = wrap.current?.querySelector("[data-workbench-window]");
+    const page = window.__workbenchPage;
+    if (!target || !page || !scene) return;
+    setShooting(true);
+    try {
+      const png = await captureElement(target);
+      const config = page.config();
+      const saved = await saveShot({
+        scene: scene.id,
+        fake: config.fake,
+        png,
+        report: {
+          kind: page.kind,
+          route: page.route(),
+          zoom,
+          link: `${location.origin}${location.pathname}?${encodeState(config)}`,
+          config,
+          warnings: page.warnings(),
+          elements: page.elements(),
+          calls: page.calls(),
+          requests: page.requests(),
+          errors: page.errors(),
+        },
+      });
+      await copyText(saved.png).catch(() => {});
+      tell(`Saved ${saved.png}. The path is copied.`);
+    } catch (error) {
+      // Closing the browser's share prompt is a choice, not a failure.
+      if ((error as Error).name !== "NotAllowedError")
+        tell((error as Error).message, "error");
+    } finally {
+      setShooting(false);
+    }
   };
   useEffect(() => {
     const wrapper = wrap.current;
@@ -580,6 +622,22 @@ export function WorkbenchLoaded({
           >
             Critique this screen
           </Button>
+        </section>
+        <section className="flex flex-col gap-2">
+          <h2 className="text-sm font-medium">Screenshot</h2>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!ready || shooting}
+            onClick={() => void saveScreenshot()}
+          >
+            Save screenshot
+          </Button>
+          <p className="text-xs text-muted-foreground">
+            Saves the window as it is now to desktop/workbench-shots/, and
+            copies the file's path. The newest is always latest.png. The browser
+            asks to share this tab.
+          </p>
         </section>
         <WindowSettingsPanel
           value={state.window}

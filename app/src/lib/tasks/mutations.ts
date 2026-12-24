@@ -7,17 +7,26 @@ import {
 } from "@/lib/api/generated/tasks/tasks";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
+import { inBackground } from "@/lib/in-background";
 import { type BotTask, botTaskOf, taskKeys } from "./queries";
 
 /** A key for one write, so a retry of it is recognised as the same write. */
 const once = () => ({ "Idempotency-Key": idempotencyKey() });
 
-/** A task's state moves the sidebar's badge as well as the lists, so both are read again. */
-function invalidateTasks(queryClient: QueryClient) {
-  return Promise.all([
+/**
+ * A task as the server just answered it, on its own read and in the list, at once; then the lists
+ * and the sidebar's badge, which its state moves too, are read again behind the screen. The write is
+ * done when the server answers (`lib/in-background.ts`).
+ */
+function putTask(queryClient: QueryClient, task: BotTask) {
+  queryClient.setQueryData(taskKeys.one(task.id), task);
+  queryClient.setQueryData<BotTask[]>(taskKeys.list, (tasks) =>
+    tasks?.map((one) => (one.id === task.id ? task : one)),
+  );
+  inBackground(
     queryClient.invalidateQueries({ queryKey: taskKeys.all }),
     queryClient.invalidateQueries({ queryKey: botLifecycleKeys.attention }),
-  ]);
+  );
 }
 
 /** Mark a task done, or reopen one marked done. Its conversation stays either way. */
@@ -44,7 +53,7 @@ export const resolveTaskMutationOptions = (queryClient: QueryClient) =>
           )
         ).task,
       ),
-    onSuccess: () => invalidateTasks(queryClient),
+    onSuccess: (task) => putTask(queryClient, task),
   });
 
 /**
@@ -61,7 +70,7 @@ export const tryTaskAgainMutationOptions = (queryClient: QueryClient) =>
           })
         ).task,
       ),
-    onSuccess: () => invalidateTasks(queryClient),
+    onSuccess: (task) => putTask(queryClient, task),
   });
 
 /**
@@ -79,8 +88,5 @@ export const stopTaskMutationOptions = (queryClient: QueryClient) =>
           })
         ).task,
       ),
-    onSuccess: (task) => {
-      queryClient.setQueryData(taskKeys.one(task.id), task);
-      return invalidateTasks(queryClient);
-    },
+    onSuccess: (task) => putTask(queryClient, task),
   });

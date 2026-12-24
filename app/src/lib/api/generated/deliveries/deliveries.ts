@@ -21,15 +21,12 @@ import type {
   OrganizationNotFoundResponse,
   OwnOnlyResponse,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
 
 import { apiRequest } from "../../request";
-
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
@@ -95,10 +92,21 @@ export const getListDeliveriesQueryKey = (
   personId: string,
   params?: ListDeliveriesParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/deliveries`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listDeliveries>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListDeliveriesQueryOptions = <
@@ -108,6 +116,7 @@ export const getListDeliveriesQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -148,7 +157,13 @@ export const getListDeliveriesQueryOptions = <
     Awaited<ReturnType<typeof listDeliveries>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listDeliveries>>,
+      TError
+    >;
+  };
 };
 
 export type ListDeliveriesQueryResult = NonNullable<
@@ -159,9 +174,14 @@ export type ListDeliveriesQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the updates Bots sent a person by push notification, Slack, Microsoft Teams or text message, the newest first, each with where it got to and why it failed if it did. Only the person themselves may list them; there is no administrator view. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what was sent to a person outside OpenBot
+ */
 export function useListDeliveries<
   TData = Awaited<ReturnType<typeof listDeliveries>>,
   TError =
@@ -169,6 +189,7 @@ export function useListDeliveries<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -191,8 +212,16 @@ export function useListDeliveries<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listDeliveries>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the updates Bots sent a person by push notification, Slack, Microsoft Teams or text message, the newest first, each with where it got to and why it failed if it did. Only the person themselves may list them; there is no administrator view. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what was sent to a person outside OpenBot
+ */
 export function useListDeliveries<
   TData = Awaited<ReturnType<typeof listDeliveries>>,
   TError =
@@ -200,6 +229,7 @@ export function useListDeliveries<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -222,35 +252,16 @@ export function useListDeliveries<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListDeliveries<
-  TData = Awaited<ReturnType<typeof listDeliveries>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  params?: ListDeliveriesParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listDeliveries>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listDeliveries>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the updates Bots sent a person by push notification, Slack, Microsoft Teams or text message, the newest first, each with where it got to and why it failed if it did. Only the person themselves may list them; there is no administrator view. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List what was sent to a person outside OpenBot
  */
-
 export function useListDeliveries<
   TData = Awaited<ReturnType<typeof listDeliveries>>,
   TError =
@@ -258,6 +269,7 @@ export function useListDeliveries<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -272,7 +284,43 @@ export function useListDeliveries<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listDeliveries>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the updates Bots sent a person by push notification, Slack, Microsoft Teams or text message, the newest first, each with where it got to and why it failed if it did. Only the person themselves may list them; there is no administrator view. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what was sent to a person outside OpenBot
+ */
+export function useListDeliveries<
+  TData = Awaited<ReturnType<typeof listDeliveries>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListDeliveriesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listDeliveries>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listDeliveries>>,
+    TError
+  >;
 } {
   const queryOptions = getListDeliveriesQueryOptions(
     organizationId,
@@ -284,7 +332,13 @@ export function useListDeliveries<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listDeliveries>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

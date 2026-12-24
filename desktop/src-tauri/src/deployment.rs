@@ -64,7 +64,49 @@ pub struct Image {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Images {
     pub version: String,
+    /// The public commit the release's images are from. A list from before releases named it
+    /// reads as none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
     pub images: BTreeMap<String, Image>,
+}
+
+/// The release the server is told it runs as, and the commit it is from, as Compose variables.
+///
+/// The images carry neither: one image serves as whichever release ships it, so a release that
+/// reuses an earlier release's images still says its own number. The server reads them from
+/// `OPENBOT_BUILD_VERSION` and `OPENBOT_BUILD_COMMIT`, which `docker-compose.yml` hands it. A list
+/// that cannot be read, or names neither, gives nothing, and the server reports the release its
+/// source is.
+pub fn release_variables(root: &Path) -> Vec<(String, String)> {
+    std::fs::read_to_string(images_path(root))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Images>(&text).ok())
+        .map(|manifest| release_of(&manifest))
+        .unwrap_or_default()
+}
+
+/// [`release_variables`] for a list already read.
+pub fn release_of(manifest: &Images) -> Vec<(String, String)> {
+    let mut said = Vec::new();
+    let version = manifest.version.trim();
+    if !version.is_empty() {
+        let version = if version.starts_with('v') {
+            version.to_string()
+        } else {
+            format!("v{version}")
+        };
+        said.push(("OPENBOT_BUILD_VERSION".to_string(), version));
+    }
+    if let Some(commit) = manifest
+        .commit
+        .as_deref()
+        .map(str::trim)
+        .filter(|commit| commit.len() == 40 && commit.chars().all(|c| c.is_ascii_hexdigit()))
+    {
+        said.push(("OPENBOT_BUILD_COMMIT".to_string(), commit.to_string()));
+    }
+    said
 }
 
 /// The Compose variable each published image answers to.
@@ -82,8 +124,8 @@ pub const IMAGE_VARIABLES: [(&str, &str); 3] = [
 
 /// Images pinned when the manifest names them, and left out when it does not.
 ///
-/// The ChatGPT plan's model service (`crate::plan::CHATGPT_PLAN_SERVICE`), which only a ChatGPT-plan
-/// installation starts. Pinned whenever the release publishes it, because unpinned its Compose
+/// The LangGraph Python image (`agent-langgraph-agui`), a service of the Compose file that Desktop
+/// never names on `up`. Pinned whenever the release publishes it, because unpinned its Compose
 /// default is a name built on this machine, and a start that raised it would have nothing to run.
 /// Not required: a release laid out by an older app, or a test manifest, need not name it, and an
 /// installation that never starts the service never reads the variable.
@@ -667,8 +709,9 @@ const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 /// is given up.
 const STALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// The waits before each attempt after the first, doubling: six attempts in all. A server that
-/// never answers is given up after 6 x 30 s of silence and 62 s of waiting, a little over four
+/// The steps of the waits before each attempt after the first, doubling: six attempts in all. Each
+/// wait is drawn at random from the upper half of its step (`backoff::jittered`). A server that
+/// never answers is given up after 6 x 30 s of silence and 31 to 62 s of waiting, about four
 /// minutes. On 2026-11-08 the download that worked came 3 minutes 38 seconds after the first
 /// attempt; these attempts reach past that.
 const RETRY_DELAYS: [std::time::Duration; 5] = [
@@ -694,12 +737,15 @@ fn get_with(
             Err(Failed::ForGood(error)) => return Err(error),
             Err(Failed::ForNow(error)) => match delays.get(attempts - 1) {
                 Some(delay) => {
+                    // Drawn from the upper half of the step, so every computer that lost the
+                    // server in the same outage does not ask again at the same moment.
+                    let delay = crate::backoff::jittered(*delay);
                     log::warn!(
                         "[download] attempt {attempts} of {}: {error}; trying again in {}",
                         delays.len() + 1,
-                        said(*delay)
+                        said(delay)
                     );
-                    std::thread::sleep(*delay);
+                    std::thread::sleep(delay);
                     attempts += 1;
                 }
                 None if attempts == 1 => return Err(error),
@@ -776,7 +822,10 @@ fn get_waiting(url: &str, stall: std::time::Duration) -> Result<Vec<u8>, Failed>
             Failed::ForNow(if timed_out(&error) && !error.is_connect() {
                 format!("{url} sent nothing for {}", said(stall))
             } else {
-                format!("could not reach {url}: {error}")
+                format!(
+                    "could not reach {url}: {}",
+                    crate::setup_cause::with_causes(&error)
+                )
             })
         })?;
     let status = response.status();
@@ -799,7 +848,10 @@ fn get_waiting(url: &str, stall: std::time::Duration) -> Result<Vec<u8>, Failed>
                 body.len()
             )
         } else {
-            format!("the download did not finish: {error}")
+            format!(
+                "the download did not finish: {}",
+                crate::setup_cause::with_causes(&error)
+            )
         })
     })?;
     Ok(body)
@@ -1226,9 +1278,51 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    /// The server is told the release it runs as and the commit it is from by the image list beside
+    /// the deployment, not by its images, so a release that reuses an earlier release's images says
+    /// its own number. A list from before releases named a commit still names the release.
+    #[test]
+    fn the_server_is_told_the_release_and_commit_its_image_list_names() {
+        let root = crate::test_support::temp_root("release-variables");
+        std::fs::create_dir_all(&root).unwrap();
+        assert!(release_variables(&root).is_empty(), "no list, nothing said");
+        std::fs::write(
+            images_path(&root),
+            r#"{ "version": "v1.2.19", "commit": "0123456789abcdef0123456789abcdef01234567", "images": {} }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            release_variables(&root),
+            vec![
+                ("OPENBOT_BUILD_VERSION".to_string(), "v1.2.19".to_string()),
+                (
+                    "OPENBOT_BUILD_COMMIT".to_string(),
+                    "0123456789abcdef0123456789abcdef01234567".to_string()
+                ),
+            ]
+        );
+        std::fs::write(
+            images_path(&root),
+            r#"{ "version": "1.2.3", "images": {} }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            release_variables(&root),
+            vec![("OPENBOT_BUILD_VERSION".to_string(), "v1.2.3".to_string())]
+        );
+        std::fs::write(
+            images_path(&root),
+            r#"{ "version": "v1.2.3", "commit": "not a commit", "images": {} }"#,
+        )
+        .unwrap();
+        assert_eq!(release_variables(&root).len(), 1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     fn manifest(names: &[&str]) -> Images {
         Images {
             version: "v0.0.7".into(),
+            commit: None,
             images: names
                 .iter()
                 .map(|name| {
@@ -1344,7 +1438,7 @@ mod tests {
             })
             .collect();
         for rest in [
-            "server/src/index.ts",
+            "server/index.ts",
             "app/package.json",
             "worker/src/index.ts",
             "toolkit/package.json",
@@ -1356,7 +1450,7 @@ mod tests {
             "shared/harnesses.json",
             "shared/openbot-browser.ts",
             "agent-computer/package.json",
-            "agent-computer/src/index.ts",
+            "agent-computer/index.ts",
             "extension/package.json",
         ] {
             paths.push((rest.into(), format!("release {rest}")));
@@ -1592,12 +1686,12 @@ mod tests {
             header[124..135].copy_from_slice(size.as_bytes());
             header[136..147].copy_from_slice(b"00000000000"); // mtime
             header[156] = b'0'; // a regular file
-            header[257..263].copy_from_slice(b"ustar ");
+            header[257..263].copy_from_slice(b"ustar\0");
             header[263..265].copy_from_slice(b"00");
             // The checksum is computed with its own field read as spaces.
             header[148..156].copy_from_slice(b"        ");
             let sum: u32 = header.iter().map(|byte| u32::from(*byte)).sum();
-            let checksum = format!("{sum:06o}  ");
+            let checksum = format!("{sum:06o}\0 ");
             header[148..156].copy_from_slice(checksum.as_bytes());
 
             tar.extend_from_slice(&header);
@@ -1673,7 +1767,7 @@ mod tests {
         // Guards the guard: if the archive did not hold `..` the next test would
         // pass for the wrong reason.
         let archive = tarball(&[(
-            "OpenBot-0.0.8/agent-computer/src/../../../escaped.txt",
+            "OpenBot-0.0.8/agent-computer/lib/../../../escaped.txt",
             b"owned",
         )]);
         let decoder = flate2::read::GzDecoder::new(&archive[..]);
@@ -1692,13 +1786,13 @@ mod tests {
             .collect();
         assert_eq!(
             paths,
-            ["OpenBot-0.0.8/agent-computer/src/../../../escaped.txt"]
+            ["OpenBot-0.0.8/agent-computer/lib/../../../escaped.txt"]
         );
     }
 
     #[test]
     fn a_download_that_climbs_out_of_the_root_is_refused() {
-        // `root.join("agent-computer/src/../../../x")` starts with `root` --
+        // `root.join("agent-computer/lib/../../../x")` starts with `root` --
         // `Path::starts_with` compares components and does not resolve `..` -- so
         // asking where the path landed cannot answer this. Refused before the
         // wanted-list is asked, so it is refused whatever a deployment lays out.
@@ -1707,7 +1801,7 @@ mod tests {
         std::fs::create_dir_all(&root).expect("the root is made");
 
         let archive = tarball(&[(
-            "OpenBot-0.0.8/agent-computer/src/../../../escaped.txt",
+            "OpenBot-0.0.8/agent-computer/lib/../../../escaped.txt",
             b"owned",
         )]);
         let outcome = unpack(&root, &archive);
@@ -1731,7 +1825,7 @@ mod tests {
         let archive = tarball(&[
             ("OpenBot-0.0.8/docker-compose.yml", b"services: {}"),
             // Not part of a deployment: skipped, not refused.
-            ("OpenBot-0.0.8/agent-computer/src/index.ts", b"export {}"),
+            ("OpenBot-0.0.8/agent-computer/lib/index.ts", b"export {}"),
             ("OpenBot-0.0.8/docs/readme.md", b"# hi"),
         ]);
         unpack(&dir, &archive).expect("an ordinary download is laid out");

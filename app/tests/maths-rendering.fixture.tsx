@@ -1,11 +1,12 @@
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { taskReportMessageId } from "@openbot/shared/orchestration";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { GalleryMarkdown } from "@/components/gallery/markdown";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { WatchedQueryClient } from "./watched-query-client";
 
 /**
  * One answer with maths in it, drawn where a Bot's words are drawn, as a page of its own for
@@ -64,7 +65,7 @@ const messages: Record<string, Message[]> = {
   ],
 };
 
-const queryClient = new QueryClient({
+const queryClient = new WatchedQueryClient({
   defaultOptions: { queries: { retry: false } },
 });
 

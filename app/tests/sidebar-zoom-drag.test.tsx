@@ -1,9 +1,15 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Browser, BrowserType, Page } from "playwright-core";
+import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 import { personBody } from "./accounts-api";
+import { browserBuild } from "./browser-bundle";
+import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
 
 /**
@@ -26,13 +32,13 @@ import { test } from "./renderer-crash";
  * Rendered in a real browser, because the width is the browser's to resolve (a CSS `clamp` against
  * the window's width) and the drag is real pointer events on the edge. The sidebars are the shells'
  * own (`SidebarShell`, `Sidebar`, `SidebarRail`), with the app's stylesheet: the app's, a strip of
- * sections beside a panel, and Admin's and Settings', one panel. A zoomed-in window is a viewport of
+ * sections beside a panel, and Admin's and Settings', with the same rail. A zoomed-in window is a viewport of
  * as many CSS pixels as a 1440pt window zoomed to 175% has.
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/sidebar-zoom-drag.test.tsx
  *
- * Chromium always, WebKit too (the engine OpenBot Desktop's Mac window draws with) when
- * `OPENBOT_APP_ENGINES` names it. With OPENBOT_APP_SHOTS=<dir> it saves each case as
+ * Chromium by default; `OPENBOT_APP_ENGINES` selects Chromium, WebKit or both.
+ * With OPENBOT_APP_SHOTS=<dir> it saves each case as
  * sidebar-zoom-<engine>-<shape>-<case>.png.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
@@ -53,7 +59,7 @@ const ZOOMED_MOST = Math.floor(ZOOMED.width * 0.4);
  */
 const SHAPES = [
   { name: "app", strip: true, floor: 180 + 56, was: 220 + 56 },
-  { name: "admin-settings", strip: false, floor: 180, was: 220 },
+  { name: "sidebar-without-rail", strip: false, floor: 180, was: 220 },
 ] as const;
 type Shape = (typeof SHAPES)[number];
 
@@ -67,16 +73,17 @@ const SCREENS = [
   { screen: "bots", shape: SHAPES[0], names: ["Bots"] },
   {
     screen: "settings",
-    shape: SHAPES[1],
-    names: ["You", "Every Bot", "OpenBot"],
+    shape: SHAPES[0],
+    names: ["Settings", "You", "Every Bot", "OpenBot"],
   },
   {
     screen: "admin",
-    shape: SHAPES[1],
+    shape: SHAPES[0],
     names: [
+      "Admin settings",
       "Routines",
       "Skills",
-      "Apps",
+      "Connectors",
       "Computer",
       "Approvals",
       "Activity",
@@ -186,9 +193,10 @@ async function lines(page: Page, text: string) {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "sidebar-zoom-drag.fixture.tsx")],
     target: "browser",
+    plugins: [marksPlugin],
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
   });
   if (!built.success) throw new AggregateError(built.logs, "bundle failed");
@@ -263,16 +271,16 @@ beforeAll(async () => {
     readFileSync(join(APP, "src", file), "utf8").split(/[\s"'`]+/),
   );
   css = await stylesheet([...new Set(sources)].sort());
-  const { chromium, webkit } = await import("playwright-core");
-  // The CI job installs full Chromium without the headless shell.
-  engines.push(["chromium", await chromium.launch({ channel: "chromium" })]);
-  if ((process.env.OPENBOT_APP_ENGINES ?? "").includes("webkit"))
-    engines.push(["webkit", await (webkit as BrowserType).launch()]);
+  await launchBrowserEngines(
+    await import("playwright-core"),
+    process.env.OPENBOT_APP_ENGINES,
+    engines,
+  );
 });
 
 afterAll(async () => {
   for (const [, browser] of engines) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The shape's sidebar in a window `size` big, with nothing remembered yet. */
 async function open(
@@ -331,8 +339,8 @@ async function measured(page: Page) {
 /** The sidebar's edge pressed, dragged `by` pixels in steps as a hand does, and let go. */
 async function drag(page: Page, by: number) {
   const rail = page.locator('[data-slot="sidebar-rail"]');
-  expect(await rail.isVisible()).toBe(true);
-  const box = await rail.boundingBox();
+  await expectSettled(() => rail.isVisible()).toBe(true);
+  const box = await steadyBox(rail);
   if (!box) throw new Error("the sidebar's edge has no box");
   // Its half over the sidebar: the app's sidebar clips what lies past its own edge.
   const x = box.x + box.width / 4;
@@ -352,7 +360,7 @@ async function drag(page: Page, by: number) {
  */
 async function dragReleasedWithLastMove(page: Page, by: number) {
   const rail = page.locator('[data-slot="sidebar-rail"]');
-  const box = await rail.boundingBox();
+  const box = await steadyBox(rail);
   if (!box) throw new Error("the sidebar's edge has no box");
   const x = box.x + box.width / 4;
   const y = box.y + box.height / 2;

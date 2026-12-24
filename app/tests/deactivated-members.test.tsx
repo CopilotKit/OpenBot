@@ -30,7 +30,7 @@ import { organizationMember } from "./organizations-api";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * A member whose account is scheduled to be deleted is listed with "Deactivated" beside their name,
+ * A member whose account is still being deleted is listed with "Deactivated" beside their name,
  * the server's verdict (`deactivated` on listOrganizationMembers, api/openapi/organizations.yaml):
  * in the organization's members, and in the box that picks somebody from the organization (adding
  * people to a team or a group conversation). Nobody else is labelled. The server's answers are

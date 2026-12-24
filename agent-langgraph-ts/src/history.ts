@@ -8,7 +8,7 @@
  * Two things happen here, in order:
  *  1. `sanitizeHistory` drops what a provider would refuse for ever: a tool call with no answer, an
  *     answer with no call, an empty assistant husk. A port of the server's own
- *     `sanitizeSeededHistory` (toolkit/src/history-sanitize.ts), rule for rule. A call OpenBot
+ *     `sanitizeSeededHistory` (the server), rule for rule. A call OpenBot
  *     answered after a hand-back is answered by the `tool` message the next run carries, so it stays.
  *  2. The Bot's instructions are the system messages the server writes as instructions, by their ids
  *     (`isInstruction`), in the order the thread holds them, then the AG-UI context, as ONE system
@@ -19,6 +19,7 @@
  *     (quoted personal memory, anything a browser sent) is conversation, quoted as data.
  */
 import type { Context, Message } from "@ag-ui/core";
+import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import {
   AIMessage,
   type BaseMessage,
@@ -26,6 +27,14 @@ import {
   SystemMessage,
   ToolMessage,
 } from "@langchain/core/messages";
+import {
+  APP_NOTE_KEY,
+  appNoteMetadata,
+  appNoteText,
+  isAppNote,
+  isPersonMessage,
+} from "../../shared/app-note.ts";
+import { withReasoning } from "./reasoning.ts";
 
 /**
  * The id OpenBot gives a Bot's standing role (`standing-role:<bot id>`, `standingRoleMessage` in the
@@ -49,6 +58,11 @@ type AnyMessage = Message & {
   content?: unknown;
   toolCalls?: ToolCallShape[];
   toolCallId?: string;
+  /**
+   * The provider's opaque artefact for the whole message, as AG-UI carries it (sent as
+   * REASONING_ENCRYPTED_VALUE with `subtype: "message"`): a step's reasoning (`reasoning.ts`).
+   */
+  encryptedValue?: string;
 };
 
 function isSilent(message: AnyMessage): boolean {
@@ -65,7 +79,8 @@ function isSilent(message: AnyMessage): boolean {
  *  1. A call is answered by the first later result carrying its id before the next user message.
  *  2. An assistant message keeps only its answered calls; with none left and nothing said, it goes.
  *  3. A result survives only as THE answer to a surviving call.
- * Order is kept, ids are never changed, and an untouched message is the same object.
+ *  4. An app note between a call and its result goes after the result (`notesAfterResults`).
+ * Order is otherwise kept, ids are never changed, and an untouched message is the same object.
  */
 export function sanitizeHistory(
   history: readonly Message[],
@@ -81,7 +96,8 @@ export function sanitizeHistory(
     index -= 1
   ) {
     boundaryAfter[index] = next;
-    if (messages[index]?.role === "user") next = index;
+    // The person's next turn; a note OpenBot added in their role (shared/app-note.ts) is none.
+    if (isPersonMessage(messages[index] ?? {})) next = index;
   }
 
   const callAt = new Map<string, number>();
@@ -116,12 +132,56 @@ export function sanitizeHistory(
     return rest as AnyMessage;
   });
 
-  return kept.filter((message, index): message is AnyMessage => {
-    if (message === undefined) return false;
-    const id = message.toolCallId;
-    if (id === undefined) return true;
-    return surviving.has(id) && answerAt.get(id) === index;
-  }) as Message[];
+  return notesAfterResults(
+    kept.filter((message, index): message is AnyMessage => {
+      if (message === undefined) return false;
+      const id = message.toolCallId;
+      if (id === undefined) return true;
+      return surviving.has(id) && answerAt.get(id) === index;
+    }),
+  ) as Message[];
+}
+
+/**
+ * Every app note (shared/app-note.ts) that sits between a step's calls and their results, moved to
+ * right after the last of those results; the pair stays whole. Claude Code keeps its reminders after
+ * a step's results, and Anthropic and OpenAI refuse anything between a call and its result. A note
+ * waiting when something else comes (the person, another step) goes just before it. The same array
+ * when nothing moves.
+ */
+function notesAfterResults(messages: AnyMessage[]): AnyMessage[] {
+  const out: AnyMessage[] = [];
+  let open = new Set<string>();
+  let held: AnyMessage[] = [];
+  let moved = false;
+  const flush = () => {
+    out.push(...held);
+    held = [];
+    open = new Set();
+  };
+  for (const message of messages) {
+    if (open.size > 0 && isAppNote(message)) {
+      held.push(message);
+      continue;
+    }
+    if (
+      open.size > 0 &&
+      message.toolCallId !== undefined &&
+      open.has(message.toolCallId)
+    ) {
+      if (held.length > 0) moved = true;
+      out.push(message);
+      open.delete(message.toolCallId);
+      if (open.size === 0) flush();
+      continue;
+    }
+    flush();
+    out.push(message);
+    if (message.toolCalls?.length)
+      open = new Set(message.toolCalls.map((call) => call.id));
+  }
+  flush();
+  return moved ? out : messages;
 }
 
 function contentText(content: unknown): string {
@@ -242,9 +302,15 @@ function joined(first: HumanMessage, second: HumanMessage): HumanMessage {
     typeof first.content === "string" && typeof second.content === "string"
       ? `${first.content}\n\n${second.content}`
       : [...parts(first.content), ...parts(second.content)];
+  // Quoted rows carry no id or mark: the message they join keeps its own, a note's included.
+  const id = second.id ?? first.id;
   return new HumanMessage({
-    ...(second.id ? { id: second.id } : {}),
+    ...(id ? { id } : {}),
     content: content as never,
+    additional_kwargs: {
+      ...first.additional_kwargs,
+      ...second.additional_kwargs,
+    },
   });
 }
 
@@ -268,6 +334,8 @@ function joined(first: HumanMessage, second: HumanMessage): HumanMessage {
 export function modelMessages(
   thread: readonly Message[],
   context: readonly Context[] = [],
+  /** The run's model, for each step's reasoning (`reasoning.ts`); none, and no step carries any. */
+  model?: BaseChatModel,
 ): BaseMessage[] {
   const messages = sanitizeHistory(thread) as AnyMessage[];
   const system: string[] = [];
@@ -323,10 +391,16 @@ export function modelMessages(
       continue;
     }
     if (message.role === "user") {
+      // An app note's mark goes with it, where the room reads it (app-notes.ts); no provider sends it.
+      const mark = (message as { metadata?: Record<string, unknown> })
+        .metadata?.[APP_NOTE_KEY];
       say(
         new HumanMessage({
           id: message.id,
           content: userContent(message.content) as never,
+          ...(mark && typeof mark === "object"
+            ? { additional_kwargs: { [APP_NOTE_KEY]: mark } }
+            : {}),
         }),
       );
       continue;
@@ -345,8 +419,16 @@ export function modelMessages(
       }));
       // An assistant turn that said nothing and called nothing is refused by some providers.
       if (!said && calls.length === 0) continue;
+      const step = new AIMessage({
+        id: message.id,
+        content: said,
+        tool_calls: calls,
+      });
+      // The step's reasoning, sent back to the model whose provider wrote it (reasoning.ts).
       conversation.push(
-        new AIMessage({ id: message.id, content: said, tool_calls: calls }),
+        model && message.encryptedValue
+          ? withReasoning(step, message.encryptedValue, model)
+          : step,
       );
       continue;
     }
@@ -366,7 +448,14 @@ export function modelMessages(
     const last = conversation.at(-1);
     if (last instanceof HumanMessage)
       conversation[conversation.length - 1] = joined(last, waiting);
-    else conversation.push(waiting);
+    // After a step's results: OpenBot's quoted rows, marked as its note, never the person's turn.
+    else
+      conversation.push(
+        new HumanMessage({
+          content: appNoteText(contentText(waiting.content)),
+          additional_kwargs: appNoteMetadata("quoted-row"),
+        }),
+      );
     waiting = undefined;
   }
 

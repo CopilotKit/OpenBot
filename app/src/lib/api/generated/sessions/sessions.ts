@@ -28,17 +28,52 @@ import type {
   SessionPage,
   SignInUnavailableResponse,
   SignedInOwnOnlyResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -102,10 +137,22 @@ export const getListSessionsQueryKey = (
   personId: string,
   params?: ListSessionsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/sessions`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listSessions>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SignedInOwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | SignInUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListSessionsQueryOptions = <
@@ -115,6 +162,7 @@ export const getListSessionsQueryOptions = <
     | UnauthenticatedResponse
     | SignedInOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,
@@ -156,7 +204,13 @@ export const getListSessionsQueryOptions = <
     Awaited<ReturnType<typeof listSessions>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listSessions>>,
+      TError
+    >;
+  };
 };
 
 export type ListSessionsQueryResult = NonNullable<
@@ -167,10 +221,15 @@ export type ListSessionsQueryError =
   | UnauthenticatedResponse
   | SignedInOwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | SignInUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the sessions a person is signed in with, the newest sign-in first, with the one this request came on marked current. Never a session's token. Only the person themselves may list them, signed in to OpenBot. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List where a person is signed in
+ */
 export function useListSessions<
   TData = Awaited<ReturnType<typeof listSessions>>,
   TError =
@@ -178,6 +237,7 @@ export function useListSessions<
     | UnauthenticatedResponse
     | SignedInOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,
@@ -201,8 +261,12 @@ export function useListSessions<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError>;
 };
+/**
+ * Return one page of the sessions a person is signed in with, the newest sign-in first, with the one this request came on marked current. Never a session's token. Only the person themselves may list them, signed in to OpenBot. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List where a person is signed in
+ */
 export function useListSessions<
   TData = Awaited<ReturnType<typeof listSessions>>,
   TError =
@@ -210,6 +274,7 @@ export function useListSessions<
     | UnauthenticatedResponse
     | SignedInOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,
@@ -233,36 +298,12 @@ export function useListSessions<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListSessions<
-  TData = Awaited<ReturnType<typeof listSessions>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | SignedInOwnOnlyResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | SignInUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  params?: ListSessionsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError>;
 };
 /**
+ * Return one page of the sessions a person is signed in with, the newest sign-in first, with the one this request came on marked current. Never a session's token. Only the person themselves may list them, signed in to OpenBot. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List where a person is signed in
  */
-
 export function useListSessions<
   TData = Awaited<ReturnType<typeof listSessions>>,
   TError =
@@ -270,6 +311,7 @@ export function useListSessions<
     | UnauthenticatedResponse
     | SignedInOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,
@@ -285,7 +327,36 @@ export function useListSessions<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError>;
+};
+/**
+ * Return one page of the sessions a person is signed in with, the newest sign-in first, with the one this request came on marked current. Never a session's token. Only the person themselves may list them, signed in to OpenBot. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List where a person is signed in
+ */
+export function useListSessions<
+  TData = Awaited<ReturnType<typeof listSessions>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SignedInOwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | SignInUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListSessionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listSessions>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSessions>>, TError>;
 } {
   const queryOptions = getListSessionsQueryOptions(
     organizationId,
@@ -297,7 +368,13 @@ export function useListSessions<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listSessions>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -321,33 +398,12 @@ export const deleteSession = async (
   headers: DeleteSessionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getDeleteSessionUrl(organizationId, personId, sessionId),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -361,6 +417,7 @@ export const getDeleteSessionMutationOptions = <
     | SignedInOwnOnlyResponse
     | SessionNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,
@@ -416,6 +473,7 @@ export type DeleteSessionMutationError =
   | SignedInOwnOnlyResponse
   | SessionNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | SignInUnavailableResponse
   | UnexpectedErrorResponse;
@@ -427,6 +485,7 @@ export type DeleteSessionMutationVariables = {
 };
 
 /**
+ * End one session, signing that browser or device out. Ending the current one signs this caller out. Only the person themselves may end their sessions, signed in to OpenBot. A session already ended is not found.
  * @summary Sign a person out of one session
  */
 export const useDeleteSession = <
@@ -436,6 +495,7 @@ export const useDeleteSession = <
     | SignedInOwnOnlyResponse
     | SessionNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,

@@ -95,7 +95,7 @@ export function crossFieldIssues(
   const refuse = (path: CrossFieldName, message: string) =>
     issues.push({ path, message });
   if (value.does === "tell") {
-    // The server caps a check-in's focus at 1000 (server/src/proactive/types.ts:75).
+    // The server caps a check-in's focus at 1000 (the server).
     if (value.instruction.trim().length > 1000)
       refuse(
         "instruction",
@@ -104,8 +104,8 @@ export function crossFieldIssues(
     return issues; // Starts, its branches and Done when are not drawn.
   }
   // A schedule with no Done when is a routine, which the server measures in code points
-  // (server/src/routines/store.ts). Every other answer is a goal, whose instruction the server
-  // caps at 6000 UTF-16 units (server/src/responsibilities/types.ts). Same split as planRoutine.
+  // (the server). Every other answer is a goal, whose instruction the server
+  // caps at 6000 UTF-16 units (the server). Same split as planRoutine.
   const instruction = value.instruction.trim();
   const isRoutine =
     value.starts === "schedule" && value.doneWhen.trim().length === 0;

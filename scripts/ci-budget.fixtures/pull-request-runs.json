@@ -1,0 +1,866 @@
+[
+  {
+    "run": {
+      "id": 47472013102,
+      "name": "CI",
+      "workflow_id": 335849101,
+      "run_attempt": 1,
+      "conclusion": "success",
+      "head_sha": "a3e75ca83d202e95c589369b9819baeb91618f3e",
+      "head_branch": "claude/sign-page-three-choices-3fddfb",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/47472013102",
+      "created_at": "2026-12-05T03:13:19Z"
+    },
+    "jobs": [
+      {
+        "id": 145522773001,
+        "name": "changes",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:14:02Z",
+        "completed_at": "2026-12-05T03:14:28Z"
+      },
+      {
+        "id": 145522923312,
+        "name": "app (real browser)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:14:32Z",
+        "completed_at": "2026-12-05T03:20:32Z"
+      },
+      {
+        "id": 145522923324,
+        "name": "app (real browser, WebKit) (shard 2 of 3)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:14:31Z",
+        "completed_at": "2026-12-05T03:25:48Z"
+      },
+      {
+        "id": 145522923349,
+        "name": "format, lint, types",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:14:32Z",
+        "completed_at": "2026-12-05T03:15:55Z"
+      },
+      {
+        "id": 145522923395,
+        "name": "build",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:14:31Z",
+        "completed_at": "2026-12-05T03:15:23Z"
+      },
+      {
+        "id": 145522923400,
+        "name": "API spec",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:14:31Z",
+        "completed_at": "2026-12-05T03:16:22Z"
+      },
+      {
+        "id": 145522923421,
+        "name": "app (real browser, WebKit) (shard 1 of 3)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:14:31Z",
+        "completed_at": "2026-12-05T03:25:26Z"
+      },
+      {
+        "id": 145522923446,
+        "name": "app (real browser, desktop setup window)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:14:35Z",
+        "completed_at": "2026-12-05T03:25:28Z"
+      },
+      {
+        "id": 145522923475,
+        "name": "startup (windows-latest)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:14:31Z",
+        "completed_at": "2026-12-05T03:16:29Z"
+      },
+      {
+        "id": 145522923504,
+        "name": "app (real browser, WebKit) (shard 3 of 3)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:14:32Z",
+        "completed_at": "2026-12-05T03:30:13Z"
+      },
+      {
+        "id": 145522923510,
+        "name": "startup (macos-latest)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:14:31Z",
+        "completed_at": "2026-12-05T03:14:57Z"
+      },
+      {
+        "id": 145522923568,
+        "name": "tests (shard 4 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:14:31Z",
+        "completed_at": "2026-12-05T03:18:14Z"
+      },
+      {
+        "id": 145522923578,
+        "name": "tests (shard 3 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:14:31Z",
+        "completed_at": "2026-12-05T03:20:21Z"
+      },
+      {
+        "id": 145522923585,
+        "name": "tests (shard 1 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:14:32Z",
+        "completed_at": "2026-12-05T03:19:57Z"
+      },
+      {
+        "id": 145522923626,
+        "name": "tests (shard 5 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:14:31Z",
+        "completed_at": "2026-12-05T03:18:19Z"
+      },
+      {
+        "id": 145522923662,
+        "name": "tests (shard 2 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:14:32Z",
+        "completed_at": "2026-12-05T03:20:21Z"
+      },
+      {
+        "id": 145522924481,
+        "name": "native types",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T03:14:29Z",
+        "completed_at": "2026-12-05T03:14:29Z"
+      },
+      {
+        "id": 145522924541,
+        "name": "compose config",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T03:14:29Z",
+        "completed_at": "2026-12-05T03:14:29Z"
+      },
+      {
+        "id": 145522924781,
+        "name": "typescript langgraph engine",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T03:14:29Z",
+        "completed_at": "2026-12-05T03:14:29Z"
+      },
+      {
+        "id": 145522925020,
+        "name": "tests (changed files)",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T03:14:29Z",
+        "completed_at": "2026-12-05T03:14:29Z"
+      },
+      {
+        "id": 145522925120,
+        "name": "component list",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T03:14:29Z",
+        "completed_at": "2026-12-05T03:14:29Z"
+      },
+      {
+        "id": 145522925475,
+        "name": "python harness (${{ matrix.harness }})",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T03:14:29Z",
+        "completed_at": "2026-12-05T03:14:29Z"
+      },
+      {
+        "id": 145522925591,
+        "name": "component dockerfile (${{ matrix.image }})",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T03:14:29Z",
+        "completed_at": "2026-12-05T03:14:29Z"
+      },
+      {
+        "id": 145524760628,
+        "name": "tests",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:20:24Z",
+        "completed_at": "2026-12-05T03:20:35Z"
+      },
+      {
+        "id": 145527743084,
+        "name": "release note",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:30:16Z",
+        "completed_at": "2026-12-05T03:30:29Z"
+      },
+      {
+        "id": 145527831513,
+        "name": "verify",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:30:32Z",
+        "completed_at": "2026-12-05T03:30:37Z"
+      }
+    ]
+  },
+  {
+    "run": {
+      "id": 47471673283,
+      "name": "CI",
+      "workflow_id": 335849101,
+      "run_attempt": 1,
+      "conclusion": "success",
+      "head_sha": "67ae8ae31396fdfc1c868cfd64d6bd9f1e53d4df",
+      "head_branch": "parity-r4-clean-output",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/47471673283",
+      "created_at": "2026-12-05T03:09:45Z"
+    },
+    "jobs": [
+      {
+        "id": 145521624983,
+        "name": "changes",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:10:19Z",
+        "completed_at": "2026-12-05T03:10:52Z"
+      },
+      {
+        "id": 145521815913,
+        "name": "app (real browser)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:11:07Z",
+        "completed_at": "2026-12-05T03:17:13Z"
+      },
+      {
+        "id": 145521815945,
+        "name": "format, lint, types",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:10:57Z",
+        "completed_at": "2026-12-05T03:12:44Z"
+      },
+      {
+        "id": 145521815971,
+        "name": "API spec",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:10:56Z",
+        "completed_at": "2026-12-05T03:13:24Z"
+      },
+      {
+        "id": 145521815976,
+        "name": "app (real browser, WebKit) (shard 1 of 3)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:11:05Z",
+        "completed_at": "2026-12-05T03:20:07Z"
+      },
+      {
+        "id": 145521815989,
+        "name": "app (real browser, WebKit) (shard 3 of 3)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:11:11Z",
+        "completed_at": "2026-12-05T03:24:25Z"
+      },
+      {
+        "id": 145521816049,
+        "name": "app (real browser, desktop setup window)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:11:31Z",
+        "completed_at": "2026-12-05T03:22:24Z"
+      },
+      {
+        "id": 145521816057,
+        "name": "app (real browser, WebKit) (shard 2 of 3)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:11:07Z",
+        "completed_at": "2026-12-05T03:20:00Z"
+      },
+      {
+        "id": 145521816123,
+        "name": "build",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:11:30Z",
+        "completed_at": "2026-12-05T03:12:24Z"
+      },
+      {
+        "id": 145521816155,
+        "name": "compose config",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:10:56Z",
+        "completed_at": "2026-12-05T03:11:28Z"
+      },
+      {
+        "id": 145521816187,
+        "name": "typescript langgraph engine",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:10:56Z",
+        "completed_at": "2026-12-05T03:11:44Z"
+      },
+      {
+        "id": 145521816245,
+        "name": "tests (shard 1 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:11:35Z",
+        "completed_at": "2026-12-05T03:16:54Z"
+      },
+      {
+        "id": 145521816264,
+        "name": "tests (shard 3 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:11:35Z",
+        "completed_at": "2026-12-05T03:17:49Z"
+      },
+      {
+        "id": 145521816269,
+        "name": "tests (shard 5 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:11:31Z",
+        "completed_at": "2026-12-05T03:15:25Z"
+      },
+      {
+        "id": 145521816274,
+        "name": "startup (windows-latest)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:10:59Z",
+        "completed_at": "2026-12-05T03:12:46Z"
+      },
+      {
+        "id": 145521816276,
+        "name": "startup (macos-latest)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:10:58Z",
+        "completed_at": "2026-12-05T03:11:56Z"
+      },
+      {
+        "id": 145521816304,
+        "name": "tests (shard 4 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:11:36Z",
+        "completed_at": "2026-12-05T03:15:15Z"
+      },
+      {
+        "id": 145521816352,
+        "name": "python harness (agent-antigravity)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:10:56Z",
+        "completed_at": "2026-12-05T03:11:37Z"
+      },
+      {
+        "id": 145521816354,
+        "name": "python harness (agent-langgraph-agui)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:10:56Z",
+        "completed_at": "2026-12-05T03:13:11Z"
+      },
+      {
+        "id": 145521816383,
+        "name": "python harness (agent-openai-agents)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:10:57Z",
+        "completed_at": "2026-12-05T03:11:37Z"
+      },
+      {
+        "id": 145521816392,
+        "name": "python harness (agent-llamaindex)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:10:56Z",
+        "completed_at": "2026-12-05T03:11:53Z"
+      },
+      {
+        "id": 145521816393,
+        "name": "python harness (agent-crewai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:10:56Z",
+        "completed_at": "2026-12-05T03:13:30Z"
+      },
+      {
+        "id": 145521816398,
+        "name": "python harness (agent-microsoft)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:10:56Z",
+        "completed_at": "2026-12-05T03:11:32Z"
+      },
+      {
+        "id": 145521816413,
+        "name": "python harness (agent-strands)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:10:56Z",
+        "completed_at": "2026-12-05T03:11:48Z"
+      },
+      {
+        "id": 145521816431,
+        "name": "tests (shard 2 of 5)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:11:37Z",
+        "completed_at": "2026-12-05T03:17:23Z"
+      },
+      {
+        "id": 145521816437,
+        "name": "python harness (agent-agno)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:10:57Z",
+        "completed_at": "2026-12-05T03:12:26Z"
+      },
+      {
+        "id": 145521816445,
+        "name": "python harness (agent-pydantic-ai)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:10:56Z",
+        "completed_at": "2026-12-05T03:11:39Z"
+      },
+      {
+        "id": 145521816447,
+        "name": "python harness (agent-claude-sdk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:10:56Z",
+        "completed_at": "2026-12-05T03:12:06Z"
+      },
+      {
+        "id": 145521816452,
+        "name": "python harness (agent-adk)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:10:56Z",
+        "completed_at": "2026-12-05T03:12:10Z"
+      },
+      {
+        "id": 145521816453,
+        "name": "python harness (agent-ag2)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:10:57Z",
+        "completed_at": "2026-12-05T03:11:40Z"
+      },
+      {
+        "id": 145521816468,
+        "name": "python harness (agent-langroid)",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:10:56Z",
+        "completed_at": "2026-12-05T03:12:29Z"
+      },
+      {
+        "id": 145521817340,
+        "name": "tests (changed files)",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T03:10:53Z",
+        "completed_at": "2026-12-05T03:10:53Z"
+      },
+      {
+        "id": 145521817447,
+        "name": "component list",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T03:10:53Z",
+        "completed_at": "2026-12-05T03:10:53Z"
+      },
+      {
+        "id": 145521817912,
+        "name": "native types",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T03:10:53Z",
+        "completed_at": "2026-12-05T03:10:53Z"
+      },
+      {
+        "id": 145521818509,
+        "name": "component dockerfile (${{ matrix.image }})",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T03:10:53Z",
+        "completed_at": "2026-12-05T03:10:53Z"
+      },
+      {
+        "id": 145523984469,
+        "name": "tests",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:17:53Z",
+        "completed_at": "2026-12-05T03:18:11Z"
+      },
+      {
+        "id": 145525995763,
+        "name": "release note",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:24:28Z",
+        "completed_at": "2026-12-05T03:24:41Z"
+      },
+      {
+        "id": 145526073086,
+        "name": "verify",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:24:44Z",
+        "completed_at": "2026-12-05T03:24:47Z"
+      }
+    ]
+  },
+  {
+    "run": {
+      "id": 47471583514,
+      "name": "CI",
+      "workflow_id": 335849101,
+      "run_attempt": 1,
+      "conclusion": "cancelled",
+      "head_sha": "9c5b89e632d8aec5ff61eb2c05b62298b07d5ba6",
+      "head_branch": "parity-r4-clean-output",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/47471583514",
+      "created_at": "2026-12-05T03:08:46Z"
+    },
+    "jobs": [
+      {
+        "id": 145521287193,
+        "name": "changes",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "started_at": "2026-12-05T03:09:13Z",
+        "completed_at": "2026-12-05T03:09:44Z"
+      },
+      {
+        "id": 145521459933,
+        "name": "API spec",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:45Z"
+      },
+      {
+        "id": 145521459937,
+        "name": "app (real browser)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:45Z"
+      },
+      {
+        "id": 145521459948,
+        "name": "typescript langgraph engine",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:45Z"
+      },
+      {
+        "id": 145521459971,
+        "name": "app (real browser, desktop setup window)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:45Z"
+      },
+      {
+        "id": 145521459974,
+        "name": "format, lint, types",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:45Z"
+      },
+      {
+        "id": 145521460001,
+        "name": "app (real browser, WebKit) (shard 3 of 3)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:45Z"
+      },
+      {
+        "id": 145521460025,
+        "name": "app (real browser, WebKit) (shard 1 of 3)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:45Z"
+      },
+      {
+        "id": 145521460032,
+        "name": "compose config",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:45Z"
+      },
+      {
+        "id": 145521460035,
+        "name": "startup (windows-latest)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:45Z"
+      },
+      {
+        "id": 145521460050,
+        "name": "startup (macos-latest)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:45Z"
+      },
+      {
+        "id": 145521460070,
+        "name": "tests (shard 1 of 5)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:45Z"
+      },
+      {
+        "id": 145521460071,
+        "name": "tests (shard 3 of 5)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:45Z"
+      },
+      {
+        "id": 145521460072,
+        "name": "app (real browser, WebKit) (shard 2 of 3)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:45Z"
+      },
+      {
+        "id": 145521460076,
+        "name": "build",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:45Z"
+      },
+      {
+        "id": 145521460082,
+        "name": "tests (shard 5 of 5)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:45Z"
+      },
+      {
+        "id": 145521460091,
+        "name": "tests (shard 2 of 5)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:45Z"
+      },
+      {
+        "id": 145521460109,
+        "name": "tests (shard 4 of 5)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:45Z"
+      },
+      {
+        "id": 145521460200,
+        "name": "python harness (agent-llamaindex)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:45Z"
+      },
+      {
+        "id": 145521460205,
+        "name": "python harness (agent-langroid)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:46Z"
+      },
+      {
+        "id": 145521460208,
+        "name": "python harness (agent-pydantic-ai)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:46Z"
+      },
+      {
+        "id": 145521460214,
+        "name": "python harness (agent-strands)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:46Z"
+      },
+      {
+        "id": 145521460219,
+        "name": "python harness (agent-adk)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:46Z"
+      },
+      {
+        "id": 145521460228,
+        "name": "python harness (agent-claude-sdk)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:45Z"
+      },
+      {
+        "id": 145521460246,
+        "name": "python harness (agent-openai-agents)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:45Z"
+      },
+      {
+        "id": 145521460247,
+        "name": "python harness (agent-langgraph-agui)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:45Z"
+      },
+      {
+        "id": 145521460259,
+        "name": "python harness (agent-crewai)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:45Z"
+      },
+      {
+        "id": 145521460283,
+        "name": "python harness (agent-microsoft)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:46Z"
+      },
+      {
+        "id": 145521460285,
+        "name": "python harness (agent-antigravity)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:46Z"
+      },
+      {
+        "id": 145521460292,
+        "name": "python harness (agent-agno)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:45Z"
+      },
+      {
+        "id": 145521460293,
+        "name": "python harness (agent-ag2)",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:46Z"
+      },
+      {
+        "id": 145521461362,
+        "name": "component list",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:44Z"
+      },
+      {
+        "id": 145521461390,
+        "name": "native types",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:44Z"
+      },
+      {
+        "id": 145521461477,
+        "name": "tests (changed files)",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:44Z"
+      },
+      {
+        "id": 145521461827,
+        "name": "component dockerfile (${{ matrix.image }})",
+        "run_attempt": 1,
+        "conclusion": "skipped",
+        "started_at": "2026-12-05T03:09:44Z",
+        "completed_at": "2026-12-05T03:09:44Z"
+      },
+      {
+        "id": 145521469142,
+        "name": "tests",
+        "run_attempt": 1,
+        "conclusion": "failure",
+        "started_at": "2026-12-05T03:09:49Z",
+        "completed_at": "2026-12-05T03:10:04Z"
+      },
+      {
+        "id": 145521565837,
+        "name": "verify",
+        "run_attempt": 1,
+        "conclusion": "failure",
+        "started_at": "2026-12-05T03:10:08Z",
+        "completed_at": "2026-12-05T03:10:15Z"
+      },
+      {
+        "id": 145521566653,
+        "name": "release note",
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+        "started_at": "2026-12-05T03:10:05Z",
+        "completed_at": "2026-12-05T03:10:05Z"
+      }
+    ]
+  }
+]

@@ -58,6 +58,7 @@ mod security_floor_ipc {
                     mode: choice::Mode::Connected,
                     address: Some(address.into()),
                     organization_id: None,
+                    window: None,
                 },
             )
             .unwrap();

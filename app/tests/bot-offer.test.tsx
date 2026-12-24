@@ -17,12 +17,12 @@ import {
 } from "@/lib/copilot/bot-offer";
 import { computerToolsOffered } from "@/lib/copilot/computer-available";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
-import { agentPluginsQueryOptions } from "@/lib/plugins/queries";
+import { agentSkillsQueryOptions } from "@/lib/plugins/queries";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { botPath } from "./bots-api";
-import { settleReactWork } from "./settle-react-work";
 import { botComponentsPath } from "./components-api";
+import { settleReactWork } from "./settle-react-work";
 
 /**
  * What one run of a Bot is offered, and how its facts are read: the rules in `bot-offer.ts` against
@@ -139,23 +139,13 @@ test("facts already read are served at once, and fetched again in the background
     { capabilities: {}, enforced: false },
     long,
   );
-  queries.setQueryData(
-    agentPluginsQueryOptions(BOT).queryKey,
-    { skills: [], tools: [] },
-    long,
-  );
+  queries.setQueryData(agentSkillsQueryOptions(BOT).queryKey, [], long);
 
-  const bot = await Promise.race([
-    factsFor(queries, BOT),
-    new Promise<"still waiting">((resolve) =>
-      setTimeout(() => resolve("still waiting"), 300),
-    ),
-  ]);
+  // The network never answers here, so facts that waited on it would never come: a plain await,
+  // and a step held on the network meets the test's own timeout.
+  const bot: BotFacts = await factsFor(queries, BOT);
 
-  expect(bot).not.toBe("still waiting");
-  expect((bot as BotFacts).components?.get("showRecord")).toBe(
-    RECORD.description,
-  );
+  expect(bot.components?.get("showRecord")).toBe(RECORD.description);
   // And the next step's facts are on their way.
   expect(asked).toContain(botComponentsPath(BOT));
 });

@@ -1,6 +1,6 @@
 // A recording that stops in the middle of a run, on a real recording with state: a state change held to be merged with
 // the next goes out when the recording stops, and nothing the library is still applying afterwards is emitted.
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import type { AgentObservation } from "../src/background/agent/observation";
 import {
   agentEventsFor,
@@ -9,6 +9,9 @@ import {
   observationsOf,
   settle,
 } from "./agent-traffic";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 const typeOf = (observation: AgentObservation) =>
   observation.kind === "event"

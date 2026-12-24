@@ -1,3 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import * as React from "react";
 import {
   IconApps,
   IconBrandGoogleDrive,
@@ -5,12 +8,9 @@ import {
   IconChevronRight,
   IconCircleCheck,
   IconPlug,
-  IconPlus,
-} from "@tabler/icons-react";
-import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import * as React from "react";
+} from "@/components/icons";
 import {
+  PageAddButton,
   PageEmpty,
   PageRows,
   PageSection,
@@ -22,7 +22,6 @@ import {
   usePendingRequestCounts,
 } from "@/components/plugins/access-requests";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
-import { Button } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
@@ -71,7 +70,7 @@ import { toolsListError } from "@/lib/plugins/tools-error";
  */
 
 /**
- * A vendor's own mark where Tabler ships one. Everything else draws the server's logo, or its
+ * A vendor's own mark where the icon set ships one. Everything else draws the server's logo, or its
  * initial: a server an administrator added by URL has no catalogue entry and so no mark of its own,
  * and a column of identical plugs would tell one vendor from another no better than no icon at all.
  */
@@ -132,8 +131,11 @@ function summaryFor(
  */
 export function PluginsListPage({
   children,
+  request,
 }: {
   children?: React.ReactNode;
+  /** The request a notice about it opened: Admin, Apps' `?request=`. */
+  request?: string;
 } = {}) {
   const paths = useManagePaths();
   const edition = useQuery(deploymentCapabilitiesQueryOptions()).data?.edition;
@@ -185,18 +187,13 @@ export function PluginsListPage({
        */
       action={
         mayAddServer ? (
-          <Button
-            render={(props) => <Link {...props} to="/admin/plugins/new" />}
-            size="sm"
-            variant="outline"
-          >
-            <IconPlus />
-            Add custom MCP
-          </Button>
+          <PageAddButton link={{ to: "/admin/plugins/new" }}>
+            Add custom MCP connector
+          </PageAddButton>
         ) : undefined
       }
       description="Connect services for your company, then choose which Bots can use each service’s tools."
-      title="Apps"
+      title="Connectors"
     >
       {/* Pending, error, empty, rows — pending first, so no sentence asserts anything mid-fetch. */}
       {plugins.isPending || catalogue.isPending ? null : plugins.error ||
@@ -204,7 +201,7 @@ export function PluginsListPage({
         <p className="mt-12 text-destructive text-sm" role="alert">
           {loadFailure(
             [plugins.error, catalogue.error],
-            "Couldn't load apps. Try again in a moment.",
+            "Couldn't load connectors. Try again in a moment.",
           )}
         </p>
       ) : (
@@ -213,7 +210,7 @@ export function PluginsListPage({
            * First, because each one is somebody waiting. All of them, not only those about an app
            * that is connected: an app nobody has switched on has no page of its own to list them on.
            */}
-          <AccessRequestsSection />
+          <AccessRequestsSection focus={request} />
 
           <PageSection
             description="Added for everybody. Open one to set it up and choose which Bots get its tools."
@@ -291,11 +288,11 @@ export function PluginsListPage({
 
           <PageSection
             description="Reviewed, first-party servers. Open one to connect it."
-            title="Explore apps"
+            title="Explore connectors"
           >
             {explore.length === 0 ? (
-              <PageEmpty icon={IconCircleCheck} title="All connected">
-                Every app in the catalogue is connected.
+              <PageEmpty icon={IconCircleCheck} title="All connectors added">
+                Every connector in this catalog is already added to OpenBot.
               </PageEmpty>
             ) : (
               <PageRows>
@@ -334,7 +331,7 @@ export function PluginsListPage({
 
           <PageSection
             description={moreAppsSectionDescription(provider)}
-            title="More apps"
+            title="More connectors"
           >
             <PageRows>
               {/*
@@ -360,7 +357,9 @@ export function PluginsListPage({
                   </RowMark>
                   <ItemContent>
                     <ItemTitle>{moreApps.title}</ItemTitle>
-                    <ItemDescription>{moreApps.description}</ItemDescription>
+                    <ItemDescription className="line-clamp-none">
+                      {moreApps.description}
+                    </ItemDescription>
                   </ItemContent>
                   <ItemActions>
                     <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
@@ -375,7 +374,9 @@ export function PluginsListPage({
                   </RowMark>
                   <ItemContent>
                     <ItemTitle>{moreApps.title}</ItemTitle>
-                    <ItemDescription>{moreApps.description}</ItemDescription>
+                    <ItemDescription className="line-clamp-none">
+                      {moreApps.description}
+                    </ItemDescription>
                   </ItemContent>
                 </Item>
               )}

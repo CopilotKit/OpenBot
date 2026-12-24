@@ -1,6 +1,8 @@
+import { sessionStore } from "@openbot/shared/browser-storage";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { signsInInThisWindow } from "./consent-tab";
 import { connectionsQueryOptions, personalConnections } from "./queries";
 
 /**
@@ -18,6 +20,10 @@ import { connectionsQueryOptions, personalConnections } from "./queries";
  * which is still there when the tab comes back to OpenBot. On the app's page, once the account is
  * listed as connected, the tab closes, which puts the person back on the tab they pressed Connect
  * in. Where the browser will not let it close, it goes to that page instead.
+ *
+ * A HOME SCREEN WEB APP HAS NO NEW TAB: its sign-in goes in its one window (`signsInInThisWindow`),
+ * so the note is written into that window's own session storage instead, which is still there when
+ * the vendor brings it back, and the app's page goes back to where Connect was pressed.
  *
  * ONLY THE PAGE THE SIGN-IN LANDS ON acts on it, and only once: the note is read and dropped on
  * arrival, so somebody who stays in that tab and moves on is never taken anywhere later. A sign-in
@@ -40,18 +46,67 @@ export function markConnectReturn(
 ): void {
   if (!tab) return;
   try {
+    // biome-ignore lint/plugin: another tab's own storage, which only that tab can read; refused, it throws here and is caught.
     tab.sessionStorage.setItem(KEY, JSON.stringify({ app, path }));
   } catch {
     // No storage: the tab stays where the sign-in lands, as it did before. See above.
   }
 }
 
+/**
+ * Drop the note this window wrote for itself, for a press that ended with no sign-in to come back
+ * from (refused, a key form, or connected at once). Only a Home Screen web app writes one for its own
+ * window (`signsInInThisWindow`), and left there it would send a later visit to the app's page back
+ * to that conversation.
+ */
+export function forgetConnectReturn(): void {
+  try {
+    sessionStore().removeItem(KEY);
+  } catch {
+    // No storage, so no note.
+  }
+}
+
+/**
+ * Where the press this tab's sign-in came from was made, without dropping the note: one of
+ * OpenBot's own pages, never another site's.
+ */
+export function heldConnectReturnPath(): string | null {
+  try {
+    const text = sessionStore().getItem(KEY);
+    if (text === null) return null;
+    const { path } = JSON.parse(text) as Partial<Note>;
+    return typeof path === "string" &&
+      path.startsWith("/") &&
+      !path.startsWith("//")
+      ? path
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The app this tab was opened for the sign-in of, without dropping the note: the onboarding gate
+ * asks it to let that app's page through while onboarding is open (`onboardingLetsThrough`).
+ */
+export function heldConnectReturn(): string | null {
+  try {
+    const text = sessionStore().getItem(KEY);
+    if (text === null) return null;
+    const note = JSON.parse(text) as Partial<Note>;
+    return typeof note.app === "string" ? note.app : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The note this tab was given, dropped as it is read so it can be acted on once. */
 function takeNote(): Note | null {
   try {
-    const text = sessionStorage.getItem(KEY);
+    const text = sessionStore().getItem(KEY);
     if (text === null) return null;
-    sessionStorage.removeItem(KEY);
+    sessionStore().removeItem(KEY);
     const note = JSON.parse(text) as Partial<Note>;
     return typeof note.app === "string" &&
       typeof note.path === "string" &&
@@ -99,7 +154,8 @@ export function useBackAfterConnect(app: string): void {
   const path = note?.path;
   useEffect(() => {
     if (!connected || !path) return;
-    window.close();
+    // A Home Screen web app's sign-in ran in its one window, which is never closed: it goes back.
+    if (!signsInInThisWindow()) window.close();
     if (!window.closed) router.history.replace(path);
   }, [connected, path, router]);
 }

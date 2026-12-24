@@ -15,7 +15,8 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { VaultPage } from "@/components/vault/vault-page";
 import { credentialKeys } from "@/lib/credentials/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
@@ -23,6 +24,11 @@ import { passwordKeys } from "@/lib/passwords/queries";
 import { Route as CredentialsRoute } from "@/routes/_authed/settings/credentials";
 import { Route as NewCredentialRoute } from "@/routes/_authed/settings/credentials_.new";
 import { Route as PasswordsRoute } from "@/routes/_authed/settings/passwords";
+import {
+  credentialBody,
+  credentialPage,
+  revokeCredentialPath,
+} from "./models-api";
 import { settleReactWork } from "./settle-react-work";
 
 beforeAll(() => GlobalRegistrator.register());
@@ -32,7 +38,30 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-function draw(edition: "team" | "personal") {
+const LOGIN = {
+  id: "l1",
+  origin: "https://example.com",
+  username: "me@example.com",
+  createdAt: "2026-11-01T00:00:00Z",
+  updatedAt: "2026-11-01T00:00:00Z",
+  lastUsedAt: null,
+};
+
+const MODEL_KEY = {
+  id: "c1",
+  kind: "model",
+  provider: "openai",
+  keyId: "default",
+  revokedAt: null,
+};
+
+function draw(
+  edition: "team" | "personal",
+  logins: (typeof LOGIN)[] = [LOGIN],
+  keys: { id: string; kind: string; provider: string; keyId: string }[] = [
+    MODEL_KEY,
+  ],
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -44,26 +73,9 @@ function draw(edition: "team" | "personal") {
   });
   client.setQueryData(passwordKeys.logins(), {
     passwordManager: true,
-    logins: [
-      {
-        id: "l1",
-        origin: "https://example.com",
-        username: "me@example.com",
-        createdAt: "2026-11-01T00:00:00Z",
-        updatedAt: "2026-11-01T00:00:00Z",
-        lastUsedAt: null,
-      },
-    ],
+    logins,
   });
-  client.setQueryData(credentialKeys.list(), [
-    {
-      id: "c1",
-      kind: "model",
-      provider: "openai",
-      keyId: "default",
-      revokedAt: null,
-    },
-  ]);
+  client.setQueryData(credentialKeys.list(), keys);
   const root = createRootRoute();
   const vault = createRoute({
     path: "/settings/vault",
@@ -85,7 +97,9 @@ describe("the Vault", () => {
   test("holds saved logins and keys in the personal edition", async () => {
     const view = draw("personal");
     expect(await view.findByRole("heading", { name: "Vault" })).toBeTruthy();
-    expect(view.getByRole("heading", { name: "Logins" })).toBeTruthy();
+    expect(
+      view.getByRole("heading", { name: "Saved logins (1)" }),
+    ).toBeTruthy();
     expect(view.getByText("https://example.com")).toBeTruthy();
     expect(view.getByRole("heading", { name: "Keys" })).toBeTruthy();
     expect(view.getByText("openai")).toBeTruthy();
@@ -107,39 +121,44 @@ describe("the Vault", () => {
     await view.findByText("https://example.com");
     expect(
       view.getByText(
-        "Your saved website logins are kept here. Bots never see them, and you approve each use.",
+        "Bots never see your saved website logins, and you approve each use.",
       ),
     ).toBeTruthy();
     expect(view.queryByText(/logins and keys/)).toBeNull();
     // One section: the page title already names it.
-    expect(view.queryByRole("heading", { name: "Logins" })).toBeNull();
     expect(view.getAllByRole("heading").map((h) => h.textContent)).toEqual([
       "Vault",
     ]);
   });
 
-  test("in the personal edition says it keeps logins and keys", async () => {
-    const view = draw("personal");
+  test("in the personal edition, the logins heading counts every saved login", async () => {
+    const view = draw("personal", [
+      LOGIN,
+      { ...LOGIN, id: "l2", origin: "https://github.com" },
+      { ...LOGIN, id: "l3", origin: "https://acme.test" },
+    ]);
     expect(
-      await view.findByText(
-        "Your saved logins and keys are kept here. Bots never see them.",
-      ),
+      await view.findByRole("heading", { name: "Saved logins (3)" }),
     ).toBeTruthy();
   });
 
-  test("a key's row has an icon tile, as a login's row above it does", async () => {
+  test("in the personal edition says it keeps logins and keys", async () => {
+    const view = draw("personal");
+    expect(
+      await view.findByText("Bots never see your saved logins and keys."),
+    ).toBeTruthy();
+  });
+
+  test("a key's row has no icon tile, as a login's row above it has none", async () => {
     const view = draw("personal");
     for (const name of ["https://example.com", "openai"]) {
       const row = (await view.findByText(name)).closest(
         "[data-slot=item]",
       ) as HTMLElement;
-      const media = row.querySelector(
-        "[data-slot=item-media][data-variant=icon]",
-      );
-      expect({ name, icon: media?.querySelector(".tabler-icon-key") }).toEqual({
+      expect({
         name,
-        icon: expect.anything(),
-      });
+        tile: row.querySelector("[data-slot=item-media][data-variant=icon]"),
+      }).toEqual({ name, tile: null });
     }
   });
 });
@@ -195,5 +214,67 @@ test("the old address for adding a key opens the Vault's form, or the Vault wher
     expect(await newKeyGoesTo(null)).toBe("/settings/vault");
   } finally {
     global.fetch = originalFetch;
+  }
+});
+
+/*
+ * The Add key form no longer offers a Connector key (new-credential-page.test.tsx). One saved before
+ * stays in the Vault's list, and its owner can still revoke it.
+ */
+test("a connector key saved before stays listed, and can be revoked", async () => {
+  const originalFetch = globalThis.fetch;
+  const revoked: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://openbot.test");
+      if (
+        init?.method === "POST" &&
+        url.pathname === revokeCredentialPath("c2")
+      ) {
+        revoked.push(url.pathname);
+        return Response.json(
+          credentialBody({
+            id: "c2",
+            kind: "connector",
+            provider: "github",
+            keyId: "production",
+            revokedAt: "2026-12-16T09:00:00.000Z",
+          }),
+        );
+      }
+      return Response.json(credentialPage([]));
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  try {
+    const view = draw(
+      "personal",
+      [LOGIN],
+      [
+        MODEL_KEY,
+        {
+          id: "c2",
+          kind: "connector",
+          provider: "github",
+          keyId: "production",
+        },
+      ],
+    );
+    const row = (await view.findByText("github")).closest(
+      "[data-slot=item]",
+    ) as HTMLElement;
+    expect(row.textContent).toContain("connector");
+    const revoke = within(row).getByRole("button", { name: "Revoke" });
+    expect(revoke.hasAttribute("disabled")).toBeFalse();
+
+    const user = userEvent.setup({ document });
+    await user.click(revoke);
+    const dialog = await view.findByRole("dialog", {
+      name: "Revoke the github key?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Revoke" }));
+    await waitFor(() => expect(revoked).toEqual([revokeCredentialPath("c2")]));
+  } finally {
+    globalThis.fetch = originalFetch;
   }
 });

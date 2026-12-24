@@ -315,7 +315,7 @@ test.each([
   async (key, title) => {
     const view = drawConnections(`/connections/${key}`);
     expect(
-      await view.findByText(`Your ${title} connection needs reconnecting.`),
+      await view.findByText(`Your ${title} account needs reconnecting.`),
     ).toBeTruthy();
     // Nothing reads it as connected, or offers only a Disconnect that isn't built.
     expect(view.queryByRole("button", { name: /^Connected/ })).toBeNull();
@@ -373,7 +373,7 @@ test("Connections: an app connected and working still reads Connected, and opens
 test("Admin: an app's page offers Reconnect over the admin's withdrawn sign-in, and one press starts it", async () => {
   const view = drawAdminPage("notion");
   expect(
-    await view.findByText("Your Notion connection needs reconnecting."),
+    await view.findByText("Your Notion account needs reconnecting."),
   ).toBeTruthy();
   fireEvent.click(view.getByRole("button", { name: "Reconnect" }));
   await waitFor(() =>

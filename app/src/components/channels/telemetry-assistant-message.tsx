@@ -4,32 +4,49 @@ import {
   useCopilotChatConfiguration,
 } from "@copilotkit/react-core/v2";
 import { type ComponentProps, createContext, useContext, useMemo } from "react";
+import { IconLayoutCollage } from "@/components/icons";
 import {
   type ResultReference,
   recordResultAction,
   useResultVisibility,
 } from "@/lib/product-telemetry";
+import { cn } from "@/lib/utils";
+import { ChatReportAction } from "./chat-report-action";
+import { WithFallbackNotice } from "./run-status";
 
 const ResultContext = createContext<{
   reference?: ResultReference;
   settled: boolean;
 }>({ settled: false });
 
-/** Preserve the SDK's existing copy action and its boolean clipboard-success result. */
+/**
+ * Preserve the SDK's existing copy action and its boolean clipboard-success result.
+ *
+ * Drawn smaller than the SDK draws it (a 24px button around a 14px icon, not 32px around 18px), so
+ * it sits under a reply as a quiet control rather than a button. `!` because the SDK's own `cpk:`
+ * sizes are separate classes of the same weight. Both the Bot chat page and a conversation use this
+ * button, so the two stay the same size.
+ */
 function ResultCopyButton(
   props: ComponentProps<typeof CopilotChatAssistantMessage.CopyButton>,
 ) {
-  const { reference } = useContext(ResultContext);
+  const { reference, settled } = useContext(ResultContext);
   return (
-    <CopilotChatAssistantMessage.CopyButton
-      {...props}
-      onClick={async (event) => {
-        const copied: unknown = await props.onClick?.(event);
-        if (copied === true && reference)
-          void recordResultAction("result_copied", reference);
-        return copied;
-      }}
-    />
+    <>
+      <CopilotChatAssistantMessage.CopyButton
+        {...props}
+        className={cn("size-6! [&_svg]:size-3.5!", props.className)}
+        onClick={async (event) => {
+          const copied: unknown = await props.onClick?.(event);
+          if (copied === true && reference)
+            void recordResultAction("result_copied", reference);
+          return copied;
+        }}
+      />
+      {reference && settled && (
+        <ChatReportAction kind="response" {...reference} />
+      )}
+    </>
   );
 }
 
@@ -71,11 +88,14 @@ function ResultAssistantMessage(props: CopilotChatAssistantMessageProps) {
       ));
   return (
     <ResultContext.Provider value={{ reference, settled }}>
-      <CopilotChatAssistantMessage
-        {...props}
-        copyButton={props.copyButton ?? ResultCopyButton}
-        markdownRenderer={props.markdownRenderer ?? ResultMarkdownRenderer}
-      />
+      {/* A move to another model said before this answer, noted above it (`run-status.tsx`). */}
+      <WithFallbackNotice messageId={props.message.id}>
+        <CopilotChatAssistantMessage
+          {...props}
+          copyButton={props.copyButton ?? ResultCopyButton}
+          markdownRenderer={props.markdownRenderer ?? ResultMarkdownRenderer}
+        />
+      </WithFallbackNotice>
     </ResultContext.Provider>
   );
 }
@@ -125,6 +145,29 @@ export function ReplyToolbar({
         </CopilotChatAssistantMessage.Toolbar>
       </div>
     </ResultContext.Provider>
+  );
+}
+
+/**
+ * The toolbar under an answer a Bot drew: "Make this an artifact", as Claude offers "Save as
+ * artifact" on each of its visuals. The SDK's own toolbar and toolbar button, so it is drawn exactly
+ * as Copy is under a reply: an icon, its name in a tooltip and to a screen reader.
+ */
+export function MakeArtifactToolbar({ onPress }: { onPress: () => void }) {
+  return (
+    <div data-copilotkit="" style={{ display: "contents" }}>
+      <CopilotChatAssistantMessage.Toolbar>
+        <div className="cpk:flex cpk:w-full cpk:items-center cpk:gap-1">
+          <CopilotChatAssistantMessage.ToolbarButton
+            data-testid="make-artifact"
+            onClick={onPress}
+            title="Make this an artifact"
+          >
+            <IconLayoutCollage className="cpk:size-[18px]" />
+          </CopilotChatAssistantMessage.ToolbarButton>
+        </div>
+      </CopilotChatAssistantMessage.Toolbar>
+    </div>
   );
 }
 

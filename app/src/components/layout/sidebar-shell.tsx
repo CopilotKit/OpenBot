@@ -1,3 +1,4 @@
+import { localStore } from "@openbot/shared/browser-storage";
 import {
   type CSSProperties,
   createContext,
@@ -8,7 +9,6 @@ import {
   useMemo,
   useState,
 } from "react";
-
 import {
   SidebarProvider,
   SidebarResizeProvider,
@@ -61,17 +61,19 @@ export function SidebarShell({
   children,
   className,
   panel,
+  besideStrip = panel !== undefined,
 }: {
   children: ReactNode;
   className?: string;
+  besideStrip?: boolean;
   panel?: { available: boolean; reveal: () => void };
 }) {
   // Read before the first paint, so a shell somebody left collapsed never flashes open.
   const [open, setOpen] = useState(() =>
-    parseStoredSidebarOpen(window.localStorage.getItem(SIDEBAR_STORAGE_KEY)),
+    parseStoredSidebarOpen(localStore().getItem(SIDEBAR_STORAGE_KEY)),
   );
   const [width, setWidth] = useState(() =>
-    storedSidebarWidth((key) => window.localStorage.getItem(key)),
+    storedSidebarWidth((key) => localStore().getItem(key)),
   );
   // While the edge is dragged, the sidebar follows the pointer instead of easing after it.
   const [resizing, setResizing] = useState(false);
@@ -79,7 +81,7 @@ export function SidebarShell({
     () => ({
       setWidth: (pixels: number) => setWidth(`${pixels}px`),
       commitWidth: (pixels: number) =>
-        window.localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(pixels)),
+        localStore().setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(pixels)),
       setResizing,
     }),
     [],
@@ -97,7 +99,7 @@ export function SidebarShell({
 
   useEffect(() => {
     applySidebarOpen(open, {
-      setStoredValue: (key, value) => window.localStorage.setItem(key, value),
+      setStoredValue: (key, value) => localStore().setItem(key, value),
     });
   }, [open]);
 
@@ -116,7 +118,7 @@ export function SidebarShell({
       style={
         {
           "--sidebar-width": sidebarWidthStyle(width, {
-            besideStrip: panel !== undefined,
+            besideStrip,
           }),
           "--sidebar-width-mobile": "20rem",
         } as CSSProperties

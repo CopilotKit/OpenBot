@@ -11,12 +11,12 @@ export interface CreateCheckInRequest {
    */
   botId: string;
   /**
-   * A conversation the caller and the Bot share.
+   * A conversation the caller and the Bot share. Left out, the caller's own conversation with the Bot, made if they have none yet, as a Bot's Proactivity tab turns it on.
    * @minLength 1
    * @maxLength 128
    * @pattern \S
    */
-  conversationId: string;
+  conversationId?: string;
   /**
    * What to look for.
    * @maxLength 1000

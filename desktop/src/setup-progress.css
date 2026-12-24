@@ -118,6 +118,11 @@ main
   overflow: visible;
 }
 
+/* A failure shown first takes the current step's place, at the top of the rows. */
+.setup-layout section > .blocker:first-child {
+  margin-top: 0;
+}
+
 .setup-layout.finishing-layout .setup-milestones {
   margin-top: 16px;
   border-top: 1px solid var(--border);

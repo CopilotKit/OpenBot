@@ -20,9 +20,9 @@ from harness_contract import conversation, fake_provider, openai_environment, ru
 
 TOKEN = "contract-token"
 # The most the contract model replays, in characters: litellm does not know `contract-model`, so it
-# gets `REPLAY_BUDGET_TOKENS` (100K) at `CHARS_PER_TOKEN` (2.5). Written out so a change to either
-# is a change to this test too.
-BUDGET_CHARS = 250_000
+# gets `REPLAY_BUDGET_TOKENS` (100K) at `CHARS_PER_TOKEN` (the table's worst rate, 1.5). Written
+# out so a change to either is a change to this test too.
+BUDGET_CHARS = 150_000
 
 
 def _runs(monkeypatch, *bodies):
@@ -194,6 +194,46 @@ def test_the_budget_is_half_the_models_window_and_never_more_than_the_cap():
     assert replay_budget("openai/qwen/qwen3-8b") == REPLAY_BUDGET_TOKENS
 
 
+def test_a_model_litellm_has_no_window_for_replays_half_its_real_window(monkeypatch):
+    """gpt-oss on Bedrock's OpenAI-compatible address ('openai/openai.gpt-oss-120b-1:0') is a model
+    litellm has no entry for, so a run replayed 100,000 tokens into a 128,000 window. The shared
+    table (`windows` in shared/model-call-policy.json) knows it, so half of it is replayed."""
+    from src.conversation import replay_budget
+
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1")
+    assert replay_budget("openai/openai.gpt-oss-120b-1:0") == 64_000
+
+
+GATEWAY = "http://openbot.internal:3000/api/model-provider"
+
+
+def test_a_grok_or_haiku_5_5_run_replays_half_claude_codes_point(monkeypatch):
+    """Past a prompt size xAI bills every token of a Grok 4 request higher (200,000), and Anthropic
+    every token of a Claude Haiku 5.5 one (100,000). Both keep Claude Code's rule, on a key at the
+    provider's own address and through OpenBot's gateway, whose address names no provider: the
+    replay is half the compaction point (367,000 on the 400,000 auto window), as Claude Code compacts
+    near 400K (code.claude.com/docs/en/model-config, read 12 Dec 2026)."""
+    from src.conversation import replay_budget
+
+    runs = [
+        ("xai/grok-4.3", {}),
+        ("openai/grok-4.3", {"OPENAI_BASE_URL": "https://api.x.ai/v1"}),
+        ("openai/grok-4.3", {"OPENAI_BASE_URL": f"{GATEWAY}/v1"}),
+    ]
+    for model_id, env in runs:
+        for name in ("OPENAI_BASE_URL", "OPENAI_API_BASE", "ANTHROPIC_BASE_URL"):
+            monkeypatch.delenv(name, raising=False)
+        for name, value in env.items():
+            monkeypatch.setenv(name, value)
+        assert replay_budget(model_id) == 183_500, (model_id, env)
+    for env in ({}, {"ANTHROPIC_BASE_URL": f"{GATEWAY}/anthropic"}):
+        for name in ("OPENAI_BASE_URL", "OPENAI_API_BASE", "ANTHROPIC_BASE_URL"):
+            monkeypatch.delenv(name, raising=False)
+        for name, value in env.items():
+            monkeypatch.setenv(name, value)
+        assert replay_budget("anthropic/claude-haiku-5-5") == 183_500
+
+
 def test_the_store_keeps_no_finished_run(monkeypatch):
     """A run that finished is never read back, and each one now carries the whole thread."""
     first = conversation(run_id="run-1")
@@ -208,3 +248,56 @@ def test_the_store_keeps_no_finished_run(monkeypatch):
     )
     assert session is not None, "the session itself is kept: it is what a thread's runs belong to"
     assert not session.runs
+
+
+# A note OpenBot adds in the person's role mid-turn (shared/app_note.py), marked by its id only, as
+# the server marks a progress reminder.
+REMINDER = ("user", "REMINDER_NOTE", {"id": "openbot-send-back:progress:t1"})
+
+
+def test_a_reminder_mid_turn_is_not_where_the_persons_turn_starts(monkeypatch):
+    """The replay keeps everything from the person's latest message on. A reminder OpenBot added
+    mid-turn is no new message of theirs: read as one, the replay started at the reminder, and the
+    request the whole turn answers was left out."""
+    budget = BUDGET_CHARS
+    first = {"id": "call-1", "type": "function", "function": {"name": "lookup", "arguments": "{}"}}
+    second = {"id": "call-2", "type": "function", "function": {"name": "lookup", "arguments": "{}"}}
+    _, seen = _runs(
+        monkeypatch,
+        _thread(
+            ("user", "OLD_QUESTION"),
+            ("assistant", "OLD_ANSWER"),
+            ("user", "LATEST_QUESTION " + "l" * int(budget * 0.2)),
+            ("assistant", "", {"toolCalls": [first]}),
+            ("tool", "FIRST_RESULT " + "f" * int(budget * 0.5), {"toolCallId": "call-1"}),
+            REMINDER,
+            ("assistant", "", {"toolCalls": [second]}),
+            ("tool", "SECOND_RESULT " + "s" * int(budget * 0.6), {"toolCallId": "call-2"}),
+            ("assistant", "TAIL_ANSWER"),
+        ),
+    )
+    sent = _sent(seen)
+    kept = ("LATEST_QUESTION", "FIRST_RESULT", "REMINDER_NOTE", "SECOND_RESULT", "TAIL_ANSWER")
+    assert _shown(sent, *kept, "OLD_QUESTION") == {
+        **{marker: True for marker in kept},
+        "OLD_QUESTION": False,
+    }
+
+
+def test_the_runs_context_goes_on_the_persons_message_not_a_note_after_it(monkeypatch):
+    """The run's context (learned skills, the person's memory) rides on the person's newest
+    message. A note OpenBot added after it is not theirs, and keeps its mark as a note."""
+    call = {"id": "call-1", "type": "function", "function": {"name": "lookup", "arguments": "{}"}}
+    run = _thread(
+        ("user", "LATEST_QUESTION"),
+        ("assistant", "", {"toolCalls": [call]}),
+        ("tool", "THE_RESULT", {"toolCallId": "call-1"}),
+        REMINDER,
+    )
+    run["context"] = [{"description": "Run context", "value": "RUN_CONTEXT_7f3a"}]
+    _, seen = _runs(monkeypatch, run)
+    users = [m for m in seen[-1]["messages"] if m["role"] == "user"]
+    carrying = [json.dumps(m) for m in users if "RUN_CONTEXT_7f3a" in json.dumps(m)]
+    assert len(carrying) == 1 and "LATEST_QUESTION" in carrying[0], carrying
+    note = next(json.dumps(m) for m in users if "REMINDER_NOTE" in json.dumps(m))
+    assert "<system-reminder>" in note, "the note reaches the model marked as OpenBot's"
