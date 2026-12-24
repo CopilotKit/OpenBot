@@ -5210,6 +5210,40 @@ test("relaunch starts a connected local stack that reports ready and valid", asy
   expect(view.getByRole("button", { name: "Start OpenBot" })).toBeTruthy();
 });
 
+/**
+ * A compatible endpoint last set in OpenBot's Settings: the server keeps its address and key, so
+ * Desktop has a model and no address. Seen on Windows: reopening asked Start for the endpoint as an
+ * unsaved one with no address, and it failed with "Enter a valid http:// or https:// address for
+ * your model endpoint." It is resumed as the saved endpoint the server keeps.
+ */
+test("relaunch resumes a compatible endpoint set in OpenBot's Settings", async () => {
+  setupConnectedLocalStack(
+    "/tmp/local-eval-settings-endpoint",
+    localStatus("ready", "valid"),
+    {
+      values: { BOT_MODEL: "gpt-4o" },
+      saved: {
+        model: "compatible-endpoint",
+        modelApiKeys: { compatible: true },
+        modelSessions: {},
+      },
+    },
+  );
+  const view = await renderApp();
+  await view.findByRole("heading", { name: "OpenBot is running" });
+  expect(localSequence()).toEqual([
+    "run_local_eval",
+    "start_stack",
+    "show_openbot",
+  ]);
+  expect(getStartStackPayload().model).toEqual({
+    provider: "openai-compatible",
+    login: "endpoint",
+    model: "gpt-4o",
+    saved: true,
+  });
+});
+
 const DOCKER_DID_NOT_START = {
   said: "Docker Desktop didn't start. Open it and finish anything it shows, then try again.",
 };
