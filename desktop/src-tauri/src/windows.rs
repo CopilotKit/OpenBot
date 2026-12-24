@@ -641,16 +641,26 @@ Dec 23, 2026, as the signed-in standard user:
 
 So only all three of "a hypervisor, no VT-x, and not Windows's own" is the blocker. A System log
 that cannot be read is no evidence, and blocks nothing.
+
+"This boot" is decided here, not by the log filter: Windows's hypervisor starts before Windows
+records `LastBootUpTime`, so its event can be seconds older than the boot time (box4, Dec 23: the
+event at 10:59:14 PM, the boot time 10:59:16 PM). The probe says both times, in Unix seconds, and
+the newest Id 1 event counts for this boot when it is no more than `BEFORE_BOOT_TIME` older.
 */
 const NESTED_PROBE: &str = "$ErrorActionPreference = 'Stop'; \
      'hypervisor=' + (Get-CimInstance Win32_ComputerSystem).HypervisorPresent; \
      'firmware=' + ((Get-CimInstance Win32_Processor | \
        ForEach-Object { $_.VirtualizationFirmwareEnabled }) -contains $true); \
-     $boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime; \
-     'windows=' + $(try { [bool](Get-WinEvent -FilterHashtable @{ LogName = 'System'; \
-       ProviderName = 'Microsoft-Windows-Hyper-V-Hypervisor'; Id = 1; StartTime = $boot } \
-       -MaxEvents 1 -ErrorAction Stop) } catch { \
-       if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { 'False' } else { 'unknown' } })";
+     'boot=' + ([DateTimeOffset](Get-CimInstance Win32_OperatingSystem).LastBootUpTime).ToUnixTimeSeconds(); \
+     'started=' + $(try { ([DateTimeOffset](Get-WinEvent -FilterHashtable @{ LogName = 'System'; \
+       ProviderName = 'Microsoft-Windows-Hyper-V-Hypervisor'; Id = 1 } \
+       -MaxEvents 1 -ErrorAction Stop).TimeCreated).ToUnixTimeSeconds() } catch { \
+       if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { 'none' } else { 'unknown' } })";
+
+/// How much older than `LastBootUpTime` Windows's own hypervisor event may be and still be this
+/// boot's. Seconds in practice; two minutes is far less than any boot lasts, so the boot before
+/// never counts.
+const BEFORE_BOOT_TIME: i64 = 120;
 
 /// `NESTED_PROBE`'s answer: whether it says this is a guest with no virtualization passed through.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
@@ -660,10 +670,21 @@ fn nested_unavailable(operation: &str, said: &str) -> Result<bool, Problem> {
             .find_map(|line| line.trim().strip_prefix(key))
             .ok_or_else(|| detection_failed(operation, format!("Missing {key} result: {said}")))
     };
+    let seconds = |key: &str, text: &str| {
+        text.trim()
+            .parse::<i64>()
+            .map_err(|_| detection_failed(operation, format!("Unreadable {key} result: {said}")))
+    };
     let hypervisor = probe_bool(operation, value("hypervisor=")?)?;
     let firmware = probe_bool(operation, value("firmware=")?)?;
-    let windows = value("windows=")?;
-    Ok(hypervisor && !firmware && windows == "False")
+    let boot = seconds("boot=", value("boot=")?)?;
+    let windows_own = match value("started=")?.trim() {
+        // A System log that cannot be read is no evidence.
+        "unknown" => return Ok(false),
+        "none" => false,
+        started => seconds("started=", started)? >= boot - BEFORE_BOOT_TIME,
+    };
+    Ok(hypervisor && !firmware && !windows_own)
 }
 
 /**
@@ -3499,10 +3520,37 @@ mod tests {
 
     /// What an EC2 Windows Server 2025 guest answered `NESTED_PROBE` on Dec 23, 2026, as the
     /// signed-in standard user (`whpx-gate-logs/round5`): nested virtualization off, and on.
-    const GUEST_WITHOUT_NESTED: &str = "hypervisor=True\nfirmware=False\nwindows=False";
-    const GUEST_WITH_NESTED: &str = "hypervisor=True\nfirmware=True\nwindows=False";
+    /// No Id 1 event then read as `windows=False`; the probe now says the times themselves.
+    const GUEST_WITHOUT_NESTED: &str =
+        "hypervisor=True\nfirmware=False\nboot=1798095556\nstarted=none";
+    const GUEST_WITH_NESTED: &str = "hypervisor=True\nfirmware=True\nboot=1798095556\nstarted=none";
     /// Windows's own hypervisor running (WHPX on, measured Dec 22 on a nested guest): VT-x reads off.
-    const OWN_HYPERVISOR_RUNNING: &str = "hypervisor=True\nfirmware=False\nwindows=True";
+    const OWN_HYPERVISOR_RUNNING: &str =
+        "hypervisor=True\nfirmware=False\nboot=1798095556\nstarted=1798095557";
+
+    /// What box4 (EC2 m8i.2xlarge, Windows Server 2025, Windows's own hypervisor on) holds after a
+    /// restart, Dec 23, 2026: "Hypervisor successfully started" (Id 1) at 10:59:14 PM PST and
+    /// `LastBootUpTime` 10:59:16 PM, two seconds later. The hypervisor starts before Windows
+    /// records its boot time.
+    const OWN_HYPERVISOR_STARTED_BEFORE_BOOT_TIME: &str =
+        "hypervisor=True\nfirmware=False\nboot=1798095556\nstarted=1798095554";
+    /// The same guest's hypervisor event from the boot before, three hours earlier, and none this
+    /// boot: not Windows's own hypervisor now.
+    const OWN_HYPERVISOR_ONLY_LAST_BOOT: &str =
+        "hypervisor=True\nfirmware=False\nboot=1798095556\nstarted=1798084626";
+
+    #[test]
+    fn windows_own_hypervisor_counts_when_it_started_just_before_the_recorded_boot_time() {
+        let probe = "native probe";
+        assert!(
+            !nested_unavailable(probe, OWN_HYPERVISOR_STARTED_BEFORE_BOOT_TIME).unwrap(),
+            "box4's own hypervisor, started 2s before LastBootUpTime, was read as none"
+        );
+        assert!(nested_unavailable(probe, OWN_HYPERVISOR_ONLY_LAST_BOOT).unwrap());
+        assert!(nested_unavailable(probe, GUEST_WITHOUT_NESTED).unwrap());
+        assert!(!nested_unavailable(probe, GUEST_WITH_NESTED).unwrap());
+        assert!(!nested_unavailable(probe, OWN_HYPERVISOR_RUNNING).unwrap());
+    }
 
     /// Native Self-Contained's check, against what Windows answers: virtualization, whether it
     /// reaches this Windows, then Windows Hypervisor Platform's state, and nothing about WSL,
@@ -3584,7 +3632,7 @@ mod tests {
         // A System log it cannot read is no evidence, and blocks nothing.
         let (found, _) = native_check_where(
             "True",
-            "hypervisor=True\nfirmware=False\nwindows=unknown",
+            "hypervisor=True\nfirmware=False\nboot=1798095556\nstarted=unknown",
             "1",
         );
         assert_eq!(found.unwrap(), None);

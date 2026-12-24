@@ -23,7 +23,9 @@
 #
 # runtime: --receipt is build-native-runtime.rb's receipt.json. The archive is the runtime.tar.zst beside
 #   it (or --archive). Its length and SHA-256 must match the receipt, and the SHA-256 of the
-#   archive's own manifest.json must be the receipt's manifest_sha256. The descriptor's `provides` are
+#   archive's own manifest.json must be the receipt's manifest_sha256. A test build (the receipt's
+#   test_build) is refused, and so is an archive without what every shipping runtime carries
+#   (native_runtime_shipping.rb), before any key is read. The descriptor's `provides` are
 #   the receipt's: firmware is the SHA-256 of the runtime's EDK2 code image, boot_policy is the text of
 #   computer-vm/guest-policy-runtime. The web app at openbot/app/dist and the artifacts kit at
 #   openbot/artifacts-kit must be the release's: the manifest's app_commit is --release-commit, or no
@@ -70,6 +72,7 @@ require "strscan"
 require "tmpdir"
 require_relative "native_app_build"
 require_relative "native_parts_format"
+require_relative "native_runtime_shipping"
 
 GUEST_TARGETS = {
     "aarch64-apple-darwin" => "aarch64-unknown-linux-gnu",
@@ -462,6 +465,33 @@ rescue SystemCallError => error
     abort "#{File.basename(command.first)} failed: #{error.message}"
 end
 
+# What the runtime archive at `source` lacks of what every shipping runtime carries, read from the
+# archive itself: its manifest.json and the marker files, in one pass. A member the archive does not
+# hold, or holds as anything but a regular file, counts as missing.
+def runtime_shipping_problems(source, host_target)
+    abort "The runtime source must be a regular file: #{source}" unless File.file?(source) && !File.symlink?(source)
+    markers = [NativeRuntimeShipping::RECORDER, NativeRuntimeShipping::GUEST_POLICY]
+    Dir.mktmpdir("publish-native-part-") do |directory|
+        # tar fails when a named member is missing; what it did extract is read below.
+        Open3.pipeline(["zstd", "-q", "-d", "-c", source],
+            ["tar", "-x", "-f", "-", "-C", directory, RUNTIME_MANIFEST, *markers], err: File::NULL)
+        member = lambda do |relative|
+            path = File.join(directory, relative)
+            File.lstat(path).file? ? File.binread(path) : nil
+        rescue Errno::ENOENT, Errno::ENOTDIR
+            nil
+        end
+        manifest_bytes = member.call(RUNTIME_MANIFEST) or abort "The archive's #{RUNTIME_MANIFEST} cannot be read"
+        files = begin
+            JSON.parse(manifest_bytes).fetch("files")
+        rescue JSON::ParserError, KeyError, TypeError => error
+            abort "The archive's #{RUNTIME_MANIFEST} cannot be read: #{error.message}"
+        end
+        abort "The archive's #{RUNTIME_MANIFEST} has no files object" unless files.is_a?(Hash)
+        NativeRuntimeShipping.problems(host_target, files, member)
+    end
+end
+
 def read_json_file(path, what)
     JSON.parse(File.binread(path))
 rescue Errno::ENOENT, JSON::ParserError => error
@@ -548,6 +578,14 @@ elsif part == "runtime"
     unless NativePartsFormat::PROVIDERS.include?(receipt["provider"])
         abort "The runtime receipt names an unknown provider #{receipt['provider'].inspect}"
     end
+    source = File.expand_path(options[:archive] || File.join(File.dirname(options.fetch(:receipt)), "runtime.tar.zst"))
+    if receipt.key?(NativeRuntimeShipping::TEST_BUILD_FIELD)
+        abort "The runtime receipt is from a test build (#{NativeRuntimeShipping::TEST_BUILD_FLAG}), which is never published"
+    end
+    missing_markers = runtime_shipping_problems(source, host_target)
+    unless missing_markers.empty?
+        abort "This runtime cannot ship: #{missing_markers.join('; ')}"
+    end
     manifest_sha256 = receipt["manifest_sha256"]
     abort "The runtime receipt has no manifest_sha256" unless manifest_sha256.is_a?(String) && SHA256.match?(manifest_sha256)
     provides = receipt["provides"]
@@ -558,7 +596,6 @@ elsif part == "runtime"
     end
     database_layout = options.fetch(:database_layout)
     abort "--database-layout must be a short lowercase name" unless name?(database_layout)
-    source = File.expand_path(options[:archive] || File.join(File.dirname(options.fetch(:receipt)), "runtime.tar.zst"))
 else
     host_target = options.fetch(:host_target)
     check_host_target(host_target)

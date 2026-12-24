@@ -353,7 +353,7 @@ pub trait Cloud {
     let them use Bots) is `Failure::Stopped` with that sentence; anything else is a failure to send.
     */
     fn create_import(&mut self, source_name: &str) -> Result<Import, Failure>;
-    fn upload(&mut self, id: &str, part: u32, bytes: &[u8]) -> Result<Import, String>;
+    fn upload(&mut self, id: &str, part: u32, bytes: &[u8]) -> Result<Import, NotSent>;
     fn apply(&mut self, id: &str) -> Result<Import, String>;
     fn import(&mut self, id: &str) -> Result<Import, String>;
     fn verification(&mut self, id: &str) -> Result<Verification, String>;
@@ -373,6 +373,141 @@ pub trait Here {
     fn free_space(&mut self) -> Option<u64> {
         None
     }
+    /// The kinds that must all have arrived before anything here is removed (`not_all_here`).
+    fn kept_until_arrived(&self) -> &'static [Arrives] {
+        &[]
+    }
+    /// The export is starting: `ran_since` asks what this OpenBot started after now.
+    fn export_starting(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+    /// What this OpenBot ran since `export_starting` (a Bot's run, a routine's), or None. A run
+    /// can change what was exported without adding anything: it keeps this OpenBot.
+    fn ran_since(&mut self) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    /// Why this OpenBot stays on this computer once everything moved, in one sentence: what it
+    /// holds that no move carries yet, or that the check (`verification`) doesn't show arrived.
+    /// None, and it is removed.
+    fn stays(&mut self, _verification: &Verification) -> Option<String> {
+        None
+    }
+}
+
+/// A kind that must have arrived, all of it, before the move removes anything (`not_all_here`).
+#[derive(Clone, Copy, Debug)]
+pub struct Arrives {
+    pub kind: &'static str,
+    /// The export must count it, even at 0: an export that doesn't count it can't show it arrived.
+    pub counted: bool,
+}
+
+/// What this OpenBot holds now beyond what the export counted, or None: any kind counted higher
+/// now, or one the export didn't count at all and that now holds some.
+pub fn grew_since(exported: &[Count], now: &[Count]) -> Option<String> {
+    let grew: Vec<String> = now
+        .iter()
+        .filter_map(|count| {
+            let then = exported
+                .iter()
+                .find(|exported| exported.kind == count.kind)
+                .map_or(0, |exported| exported.count);
+            (count.count > then).then(|| {
+                format!(
+                    "{}: {} now, {then} when the export started",
+                    count.kind, count.count
+                )
+            })
+        })
+        .collect();
+    (!grew.is_empty()).then(|| grew.join("; "))
+}
+
+/**
+What the move from Regular into native, on the same computer, must find arrived before it removes
+Regular (`Scv1Here`): the conversations and their messages, the files, the settings, and the saved
+browser sign-ins. Security's rule: any doubt means nothing is removed.
+*/
+pub const SAME_COMPUTER_ARRIVES: &[Arrives] = &[
+    // What a person made that the export always lists (`Tally.list`), each to arrive whole too.
+    Arrives {
+        kind: "bots",
+        counted: true,
+    },
+    Arrives {
+        kind: "skills",
+        counted: true,
+    },
+    Arrives {
+        kind: "memories",
+        counted: true,
+    },
+    Arrives {
+        kind: "routines",
+        counted: true,
+    },
+    Arrives {
+        kind: "goals",
+        counted: true,
+    },
+    Arrives {
+        kind: "check-ins",
+        counted: true,
+    },
+    // Listed only where there are some.
+    Arrives {
+        kind: "artifacts",
+        counted: false,
+    },
+    Arrives {
+        kind: "conversations",
+        counted: true,
+    },
+    Arrives {
+        kind: "messages",
+        counted: true,
+    },
+    Arrives {
+        kind: "files",
+        counted: true,
+    },
+    Arrives {
+        kind: "settings",
+        counted: true,
+    },
+    // Listed by `scv1_profiles::WithProfiles`, at 0 when the earlier OpenBot holds none.
+    Arrives {
+        kind: crate::scv1_profiles::KIND,
+        counted: true,
+    },
+];
+
+/// What of `kinds` isn't all here, or None: nothing left out counts, and a kind the export must
+/// count and didn't is short.
+pub fn not_all_here(
+    exported: &[Count],
+    verification: &Verification,
+    kinds: &[Arrives],
+) -> Option<String> {
+    let mut short = Vec::new();
+    for arrives in kinds {
+        let Some(count) = exported.iter().find(|count| count.kind == arrives.kind) else {
+            if arrives.counted {
+                short.push(format!("{}: the export didn't count them", arrives.kind));
+            }
+            continue;
+        };
+        let found = verification
+            .kinds
+            .iter()
+            .find(|kind| kind.kind == arrives.kind)
+            .map(|kind| kind.found)
+            .unwrap_or(0);
+        if found < count.count {
+            short.push(format!("{}: {found} of {} here", arrives.kind, count.count));
+        }
+    }
+    (!short.is_empty()).then(|| short.join("; "))
 }
 
 /**
@@ -441,6 +576,15 @@ pub enum Stage {
 pub trait Progress {
     fn running(&mut self, stage: Stage, progress: Option<f64>);
     fn done(&mut self, stage: Stage);
+}
+
+/// Why a part didn't reach OpenBot Cloud (`Cloud::upload`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotSent {
+    /// Worth sending again: what went wrong, for the log.
+    Again(String),
+    /// Cloud refused it for good: the move ends with this, and the part isn't sent again.
+    Final(Failure),
 }
 
 /// Why the move didn't happen. Nothing on this computer was removed.
@@ -604,6 +748,7 @@ pub fn run(
     let recipient_key = import.recipient_key.as_ref();
 
     // 2. The export here, until it is ready.
+    here.export_starting().map_err(failed(Stage::Export))?;
     let started = local
         .create_export(recipient_key, asked.include_model_keys)
         .map_err(failed(Stage::Export))?;
@@ -639,17 +784,38 @@ pub fn run(
     let verification = cloud
         .verification(&import.id)
         .map_err(failed(Stage::Verify))?;
-    if let Some(short) = short_of(&export.counts, &verification) {
+    // The one place that decides whether anything here is removed: past this, it is.
+    let short = short_of(&export.counts, &verification)
+        .or_else(|| not_all_here(&export.counts, &verification, here.kept_until_arrived()));
+    if let Some(short) = short {
         return Err(Failure::Mismatch { detail: short });
+    }
+    // What stays until it all arrived is counted again here, last: the earlier OpenBot runs while
+    // it is exported, and a routine's run or a message it took since isn't in the bundle.
+    if !here.kept_until_arrived().is_empty() {
+        let now = local.estimate().map_err(failed(Stage::Verify))?;
+        if let Some(grew) = grew_since(&export.counts, &now.counts) {
+            return Err(Failure::Mismatch { detail: grew });
+        }
+        // A run can change what was exported without adding to it.
+        if let Some(ran) = here.ran_since().map_err(failed(Stage::Verify))? {
+            return Err(Failure::Mismatch { detail: ran });
+        }
     }
     progress.done(Stage::Verify);
 
-    // 6. Kept, then removed. From here on the move has happened, whatever removing leaves.
+    // 6. Kept, then removed. From here on the move has happened, whatever removing leaves. What
+    //    holds something no move carries yet stays, and the result says why first.
     progress.running(Stage::Remove, None);
+    let stays = here.stays(&verification);
     here.moved().map_err(failed(Stage::Verify))?;
     let before = here.footprint();
     let free_before = here.free_space();
-    let left_behind = here.remove();
+    let left_behind = if stays.is_some() {
+        Vec::new()
+    } else {
+        here.remove()
+    };
     let after = here.footprint();
     let free_after = here.free_space();
     progress.done(Stage::Remove);
@@ -661,15 +827,19 @@ pub fn run(
         verification.carried,
         imported.carried,
     );
+    let removed_bytes = if stays.is_some() {
+        None
+    } else {
+        removed(before, after)
+    };
     Ok(Moved {
-        removed_bytes: removed(before, after),
+        removed_bytes,
         disk_gained_bytes: disk_gained(free_before, free_after),
         apps,
         carried,
-        notes: verification
-            .notes
+        notes: stays
             .into_iter()
-            .map(|note| note.message)
+            .chain(verification.notes.into_iter().map(|note| note.message))
             .collect(),
         left_behind,
         connect_ai: None,
@@ -795,7 +965,8 @@ fn send_part(
         };
         match cloud.upload(import, part.number, &bytes) {
             Ok(_) => return Ok(()),
-            Err(detail) => last = detail,
+            Err(NotSent::Again(detail)) => last = detail,
+            Err(NotSent::Final(failure)) => return Err(failure),
         }
     }
     Err(Failure::Failed {
@@ -1751,6 +1922,39 @@ fn problem_code_and_detail(body: &[u8]) -> (Option<String>, Option<String>) {
     (kept(problem.code), kept(problem.detail))
 }
 
+/// The refusals of a part that are written for the person to read: Cloud's own sentence is what
+/// they see.
+const PART_REFUSALS_SAID: &[&str] = &["IMPORT_BUNDLE_REFUSED"];
+
+/**
+A part OpenBot Cloud refused for good, answered `status` with the problem `body`: sending it again
+can't change the answer. `Some(Some(said))` for a refusal written for the person
+(`PART_REFUSALS_SAID`), whose sentence they read; `Some(None)` for any other, which ends the move
+with its own sentence. None when the part is worth sending again: any answer but a 4xx; a 401,
+which has its own sign-in path (`answer`); a 408 or a 429 (waited out in `answer` first); and a
+refusal Cloud says can be sent again (`retryable`, as a damaged part's `IMPORT_PART_MISMATCH` is).
+*/
+fn part_refused(status: u16, body: &[u8]) -> Option<Option<String>> {
+    if !(400..500).contains(&status) || matches!(status, 401 | 408 | 429) {
+        return None;
+    }
+    #[derive(Deserialize)]
+    struct Retryable {
+        retryable: Option<bool>,
+    }
+    let retryable = serde_json::from_slice::<Retryable>(body)
+        .ok()
+        .and_then(|problem| problem.retryable);
+    let (code, detail) = problem_code_and_detail(body);
+    if retryable == Some(true) || code.as_deref() == Some("IMPORT_PART_MISMATCH") {
+        return None;
+    }
+    let said = code
+        .filter(|code| PART_REFUSALS_SAID.contains(&code.as_str()))
+        .and(detail);
+    Some(said)
+}
+
 fn idempotency_key() -> String {
     use rand::Rng;
     let bytes: [u8; 16] = rand::rng().random();
@@ -1949,16 +2153,28 @@ impl Cloud for Api {
         })
     }
 
-    fn upload(&mut self, id: &str, part: u32, bytes: &[u8]) -> Result<Import, String> {
+    fn upload(&mut self, id: &str, part: u32, bytes: &[u8]) -> Result<Import, NotSent> {
         let path = self.in_organization(&format!("/imports/{id}/parts/{part}"));
         let key = idempotency_key();
-        let answered = self.send(reqwest::Method::PUT, &path, &|request| {
-            request
-                .header("Idempotency-Key", &key)
-                .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
-                .body(bytes.to_vec())
-        })?;
-        parse(&reqwest::Method::PUT, &path, answered)
+        let answered = self
+            .send(reqwest::Method::PUT, &path, &|request| {
+                request
+                    .header("Idempotency-Key", &key)
+                    .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+                    .body(bytes.to_vec())
+            })
+            .map_err(NotSent::Again)?;
+        if let Some(refused) = part_refused(answered.status, &answered.body) {
+            log::warn!("{}", refusal(&reqwest::Method::PUT, &path, &answered));
+            return Err(NotSent::Final(match refused {
+                Some(said) => Failure::Stopped { said },
+                None => Failure::Failed {
+                    stage: Stage::Upload,
+                    detail: refusal(&reqwest::Method::PUT, &path, &answered),
+                },
+            }));
+        }
+        parse(&reqwest::Method::PUT, &path, answered).map_err(NotSent::Again)
     }
 
     fn apply(&mut self, id: &str) -> Result<Import, String> {

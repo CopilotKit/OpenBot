@@ -97,6 +97,74 @@ pub struct Journal {
     /// no launch moves it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub started_fresh: bool,
+    /// Everything moved, and scv1 stays because it holds what no move carries yet: the sentence
+    /// that said so. No launch removes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<String>,
+    /// What kept it, by table where a table did (`scv1_tables::holders`), so a later version says
+    /// what of it still holds (`scv1_tables::still_holding`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept_for: Vec<String>,
+    /// The version of this app that kept it. Another version may move more of it: the move is
+    /// offered again (`again`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_by: Option<String>,
+    /// Removing scv1 began: recorded before the first thing of it is deleted. From here it may be
+    /// partly gone, so nothing offers to go back to it or to move it again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub removal_begun: bool,
+    /// Kept only because who uses it couldn't be read: not final. The next launch asks again
+    /// (`next`), and finishes the removal once one person is there.
+    /// GOING BACK, or any Start of the earlier OpenBot after the move, must clear this for good:
+    /// left set, the next launch could remove it with the person's new work in it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kept_until_asked: bool,
+    /// Which OpenBot on this computer runs: only ever one (`Active`). Recorded before a switch
+    /// begins, so a crash part-way is finished at the next launch (`Journal::at_launch`).
+    #[serde(default, skip_serializing_if = "Active::is_this")]
+    pub active: Active,
+}
+
+/**
+Which of the two OpenBots on this computer runs: this one, or the earlier one the person went back
+to after a move that failed or kept it. Never both: they would run the same routines and channels
+twice, and a sign-in that renews itself (a ChatGPT refresh token) is spent by whichever renews it
+first, leaving the other signed out.
+
+A switch is recorded as under way (`ToEarlier`, `ToThis`) before either side is touched, and as
+done once the other side answers. A launch that finds one under way stops both, then starts the
+side it was going to (`Journal::at_launch`): the person asked for that side, and stopping both
+first is what keeps it to one.
+*/
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Active {
+    /// This OpenBot: what a journal written before going back existed reads as.
+    #[default]
+    This,
+    /// Going back to the earlier OpenBot: this one stopping, the earlier one starting.
+    ToEarlier,
+    /// The earlier OpenBot, which the person went back to. This one stays stopped.
+    Earlier,
+    /// Leaving the earlier OpenBot again for this one: it stopping, this one starting.
+    ToThis,
+}
+
+impl Active {
+    fn is_this(&self) -> bool {
+        *self == Active::This
+    }
+}
+
+/// What a launch starts, from `Journal::at_launch`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AtLaunch {
+    /// This OpenBot, as ever.
+    This,
+    /// The earlier OpenBot; this one is not started.
+    Earlier,
+    /// A switch was cut short: stop both, then start `to`, and record it done.
+    FinishSwitch { to: Active },
 }
 
 /**
@@ -109,6 +177,106 @@ pub fn pending(candidates: &[PathBuf], folder: &Path) -> Option<Found> {
     let settled =
         journal.source.as_deref() == Some(found.root.as_path()) && journal.next() == Next::Nothing;
     (!settled).then_some(found)
+}
+
+/**
+The scv1 installation the person can still move here, from the Status window: on disk and not
+moved, after Start fresh or a move that gave up. Seen on Windows: after Start fresh nothing offered
+the move again, with the earlier OpenBot still on disk.
+
+Nothing made here meanwhile is overwritten by moving later: the import adds what it brings beside
+what is here, each under a new id (`createImport`, `applyImport` in api/openapi/moves.yaml), and
+the licence and AI sign-ins are carried only where this OpenBot has none
+(`carry_credentials_with`, `carry_scv1_licence`).
+
+Kept for what no move carried, it is offered again once this app is another version than the one
+that kept it (`Journal::again`): each update may carry more.
+*/
+pub fn offered(candidates: &[PathBuf], folder: &Path, version: &str) -> Option<Found> {
+    let found = find(candidates)?;
+    let journal = Journal::for_source(folder, &found.root);
+    (!journal.has(Step::Moved) || journal.again(version)).then_some(found)
+}
+
+/// The earlier OpenBot as Settings → Computer shows it (`earlier`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "kebab-case")]
+pub enum Earlier {
+    /// On disk and not moved: the move is offered (`offered`).
+    Offered,
+    /// The move is under way, or moved and its removal not finished.
+    Moving,
+    /// Moved, and kept on this computer for what no move carries yet: the sentence that said so;
+    /// what of it this version still can't move (`scv1_tables::still_holding`); and whether the
+    /// move is offered again, by another version than the one that kept it (`Journal::again`).
+    #[serde(rename_all = "camelCase")]
+    Kept {
+        said: String,
+        holding: Vec<String>,
+        again: bool,
+    },
+    /// Moved and removed.
+    Done,
+}
+
+/**
+The earlier OpenBot's state, from what is on disk and the move's journal in `folder`, or None when
+there is none and none moved. `running` is a move under way at this moment; `version` this app's.
+*/
+pub fn earlier(
+    candidates: &[PathBuf],
+    folder: &Path,
+    running: bool,
+    version: &str,
+) -> Option<Earlier> {
+    if running {
+        return Some(Earlier::Moving);
+    }
+    let journal = Journal::read(folder);
+    let Some(found) = find(candidates) else {
+        return journal.has(Step::Removed).then_some(Earlier::Done);
+    };
+    let journal = Journal::for_source(folder, &found.root);
+    if !journal.has(Step::Moved) {
+        return Some(Earlier::Offered);
+    }
+    Some(match (&journal.kept, journal.has(Step::Removed)) {
+        (_, true) => Earlier::Done,
+        (Some(said), false) => Earlier::Kept {
+            said: said.clone(),
+            holding: crate::scv1_tables::still_holding(&journal.kept_for),
+            again: journal.again(version),
+        },
+        (None, false) => Earlier::Moving,
+    })
+}
+
+/**
+The move asked for again (`offered`): Start fresh undone, or a move kept for what it couldn't carry
+set to run once more from the top (its licence and AI sign-ins stay carried), so `pending` finds it
+and the launch's own move runs it.
+*/
+pub fn move_again(
+    candidates: &[PathBuf],
+    folder: &Path,
+    version: &str,
+) -> std::io::Result<Option<Found>> {
+    let Some(found) = offered(candidates, folder, version) else {
+        return Ok(None);
+    };
+    let mut journal = Journal::for_source(folder, &found.root);
+    let before = journal.clone();
+    journal.started_fresh = false;
+    if journal.again(version) {
+        journal.done.retain(|step| *step != Step::Moved);
+        journal.kept = None;
+        journal.kept_for.clear();
+        journal.kept_by = None;
+    }
+    if journal != before {
+        journal.write(folder)?;
+    }
+    Ok(Some(found))
 }
 
 impl Journal {
@@ -147,9 +315,68 @@ impl Journal {
         self.done.contains(&step)
     }
 
+    /// Moved and kept for what no move carried, by another version of this app than `version`:
+    /// the move may carry more now, so it is offered again. A journal from before versions were
+    /// kept counts as another version.
+    /// Never once its removal began: part of it may be gone.
+    pub fn again(&self, version: &str) -> bool {
+        self.has(Step::Moved)
+            && !self.has(Step::Removed)
+            && !self.removal_begun
+            && self.kept.is_some()
+            && self.kept_by.as_deref() != Some(version)
+    }
+
+    /// What a launch starts (`Active`).
+    pub fn at_launch(&self) -> AtLaunch {
+        match self.active {
+            Active::This => AtLaunch::This,
+            Active::Earlier => AtLaunch::Earlier,
+            Active::ToEarlier => AtLaunch::FinishSwitch {
+                to: Active::Earlier,
+            },
+            Active::ToThis => AtLaunch::FinishSwitch { to: Active::This },
+        }
+    }
+
+    /**
+    A switch to `to` (`Active::Earlier` or `Active::This`) begun: recorded in `folder` as under way
+    before either side is touched. `done` records it finished once `to` answers.
+    */
+    /// Never to the earlier OpenBot once its removal began: part of it may be gone.
+    pub fn switch_begun(&mut self, folder: &Path, to: Active) -> std::io::Result<()> {
+        if self.removal_begun && matches!(to, Active::Earlier | Active::ToEarlier) {
+            return Err(std::io::Error::other(
+                "the earlier OpenBot was partly removed",
+            ));
+        }
+        self.active = match to {
+            Active::Earlier | Active::ToEarlier => Active::ToEarlier,
+            Active::This | Active::ToThis => Active::ToThis,
+        };
+        self.write(folder)
+    }
+
+    /// The switch `switch_begun` recorded, finished: its side runs, the other is stopped.
+    pub fn switch_done(&mut self, folder: &Path) -> std::io::Result<()> {
+        self.active = match self.active {
+            Active::ToEarlier | Active::Earlier => Active::Earlier,
+            Active::ToThis | Active::This => Active::This,
+        };
+        self.write(folder)
+    }
+
     /// What a launch that finds this journal does next.
     pub fn next(&self) -> Next {
-        if self.started_fresh || self.has(Step::Removed) {
+        // The earlier OpenBot runs, or is being gone back to: no launch moves it.
+        if matches!(self.active, Active::Earlier | Active::ToEarlier) {
+            return Next::Nothing;
+        }
+        // Kept only until who uses it can be read: asked again (`kept_until_asked`).
+        if self.started_fresh
+            || self.has(Step::Removed)
+            || (self.kept.is_some() && self.has(Step::Moved) && !self.kept_until_asked)
+        {
             Next::Nothing
         } else if self.has(Step::Moved) {
             Next::RemoveOnly
@@ -729,6 +956,55 @@ mod tests {
         let _ = std::fs::remove_dir_all(folder.parent().unwrap().parent().unwrap());
     }
 
+    /**
+    Only one OpenBot runs: going back to the earlier one, and coming here again, are each recorded
+    before either side is touched, so a crash part-way, either way, is finished at the next launch
+    by stopping both and starting the side asked for. While the earlier one runs, no launch moves
+    it. A journal from before going back existed reads as this OpenBot.
+    */
+    #[test]
+    fn only_one_openbot_runs_even_after_a_crash_mid_switch() {
+        let folder = temp_root("scv1-active");
+        let source = PathBuf::from("/Users/a/OpenBot");
+        let mut journal = Journal::for_source(&folder, &source);
+        journal.record(&folder, Step::Moved).unwrap();
+        journal.kept = Some("kept".into());
+        journal.write(&folder).unwrap();
+        assert_eq!(Journal::read(&folder).at_launch(), AtLaunch::This);
+        let written = std::fs::read_to_string(folder.join(JOURNAL)).unwrap();
+        assert!(!written.contains("active"), "{written}");
+
+        // Going back, and the app crashes before the earlier one answers.
+        journal.switch_begun(&folder, Active::Earlier).unwrap();
+        let crashed = Journal::read(&folder);
+        assert_eq!(
+            crashed.at_launch(),
+            AtLaunch::FinishSwitch {
+                to: Active::Earlier
+            }
+        );
+        assert_eq!(crashed.next(), Next::Nothing);
+        // The next launch finishes it.
+        let mut finishing = crashed;
+        finishing.switch_done(&folder).unwrap();
+        assert_eq!(Journal::read(&folder).at_launch(), AtLaunch::Earlier);
+        assert_eq!(Journal::read(&folder).next(), Next::Nothing);
+
+        // Coming here again, and the app crashes before this one answers.
+        let mut back = Journal::read(&folder);
+        back.switch_begun(&folder, Active::This).unwrap();
+        let crashed = Journal::read(&folder);
+        assert_eq!(
+            crashed.at_launch(),
+            AtLaunch::FinishSwitch { to: Active::This }
+        );
+        let mut finishing = crashed;
+        finishing.switch_done(&folder).unwrap();
+        assert_eq!(Journal::read(&folder).at_launch(), AtLaunch::This);
+        assert_eq!(Journal::read(&folder).active, Active::This);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
     /// A launch after a move cut short: before the check, the whole move again; after it, only the
     /// removal; once removed, or after Start fresh, nothing.
     #[test]
@@ -752,6 +1028,14 @@ mod tests {
             ..Journal::default()
         };
         assert_eq!(fresh.next(), Next::Nothing);
+        // Moved, and kept for what can't move yet: no launch removes it.
+        let kept = Journal {
+            source: Some(source.clone()),
+            done: vec![Step::Licence, Step::Credentials, Step::Moved],
+            kept: Some("Some things can't move yet: Learning.".into()),
+            ..Journal::default()
+        };
+        assert_eq!(kept.next(), Next::Nothing);
         let _ = std::fs::remove_dir_all(folder);
     }
 
@@ -773,5 +1057,124 @@ mod tests {
         assert!(pending(&candidates, &folder).is_none());
         let _ = std::fs::remove_dir_all(installed);
         let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /**
+    Seen on Windows: after Start fresh no launch, screen or menu offered the move again, though
+    the earlier OpenBot was still on disk. It is offered after Start fresh and after a move that
+    gave up, for as long as it is there and hasn't moved; asking undoes Start fresh, so the launch's
+    own move runs.
+    */
+    #[test]
+    fn the_move_stays_offered_after_start_fresh_or_a_give_up_until_it_moved() {
+        let installed = scv1("scv1-again");
+        let folder = temp_root("scv1-again-journal");
+        let candidates = [installed.clone()];
+
+        // Start fresh.
+        let mut journal = Journal::for_source(&folder, &installed);
+        journal.started_fresh = true;
+        journal.write(&folder).unwrap();
+        assert!(pending(&candidates, &folder).is_none());
+        assert_eq!(
+            offered(&candidates, &folder, "1.3.2").map(|found| found.root),
+            Some(installed.clone())
+        );
+        assert!(move_again(&candidates, &folder, "1.3.2").unwrap().is_some());
+        assert!(!Journal::read(&folder).started_fresh);
+        assert!(pending(&candidates, &folder).is_some());
+
+        // A move that gave up before anything moved.
+        Journal::for_source(&folder, &installed)
+            .record(&folder, Step::Credentials)
+            .unwrap();
+        assert!(offered(&candidates, &folder, "1.3.2").is_some());
+        assert!(move_again(&candidates, &folder, "1.3.2").unwrap().is_some());
+        assert!(pending(&candidates, &folder).is_some());
+
+        // Moved: the launch removes what is left; nothing is offered again.
+        Journal::for_source(&folder, &installed)
+            .record(&folder, Step::Moved)
+            .unwrap();
+        assert!(offered(&candidates, &folder, "1.3.2").is_none());
+        assert!(move_again(&candidates, &folder, "1.3.2").unwrap().is_none());
+
+        // Gone from disk: nothing to offer.
+        let _ = std::fs::remove_dir_all(&installed);
+        let _ = std::fs::remove_dir_all(&folder);
+        assert!(offered(&candidates, &folder, "1.3.2").is_none());
+    }
+
+    /**
+    Kept for what no move carried: the same version never offers the move again, and the screen
+    says what holds it. Another version (an update) offers it, says what of it that version still
+    can't move, and asking for it runs the whole move again with the licence and sign-ins kept.
+    */
+    #[test]
+    fn a_kept_move_is_offered_again_by_another_version_saying_what_still_holds_it() {
+        let installed = scv1("scv1-kept-again");
+        let folder = temp_root("scv1-kept-again-journal");
+        let candidates = [installed.clone()];
+        // Every table this list names is carried or doesn't count, so what no move carries yet is a
+        // table a later scv1 has and this list doesn't name: it holds as `OTHER`.
+        let blocks = (
+            "a_table_from_later".to_owned(),
+            crate::scv1_tables::OTHER.to_owned(),
+        );
+        let carried = crate::scv1_tables::read_here()[0].to_owned();
+        let mut journal = Journal::for_source(&folder, &installed);
+        journal.done = vec![Step::Licence, Step::Credentials, Step::Moved];
+        journal.kept = Some("Some things can't move yet: these.".into());
+        journal.kept_for = vec![
+            blocks.0.clone(),
+            carried,
+            "files on your Bots' own computers".into(),
+        ];
+        journal.kept_by = Some("1.3.2".into());
+        journal.write(&folder).unwrap();
+
+        // The version that kept it: not offered, and the screen says what holds it.
+        assert!(pending(&candidates, &folder).is_none());
+        assert!(offered(&candidates, &folder, "1.3.2").is_none());
+        assert!(move_again(&candidates, &folder, "1.3.2").unwrap().is_none());
+        let holding = vec![
+            blocks.1.clone(),
+            "files on your Bots' own computers".to_owned(),
+        ];
+        assert_eq!(
+            earlier(&candidates, &folder, false, "1.3.2"),
+            Some(Earlier::Kept {
+                said: "Some things can't move yet: these.".into(),
+                holding: holding.clone(),
+                again: false,
+            })
+        );
+
+        // An update: offered again, naming only what that version still can't move.
+        assert_eq!(
+            earlier(&candidates, &folder, false, "1.3.3"),
+            Some(Earlier::Kept {
+                said: "Some things can't move yet: these.".into(),
+                holding,
+                again: true,
+            })
+        );
+        assert!(offered(&candidates, &folder, "1.3.3").is_some());
+        assert!(move_again(&candidates, &folder, "1.3.3").unwrap().is_some());
+        let again = Journal::read(&folder);
+        assert_eq!(again.done, vec![Step::Licence, Step::Credentials]);
+        assert_eq!(again.kept, None);
+        assert_eq!(again.next(), Next::Move);
+        assert!(pending(&candidates, &folder).is_some());
+
+        // A journal kept before versions were recorded counts as another version.
+        let mut older = Journal::for_source(&folder, &installed);
+        older.done = vec![Step::Moved];
+        older.kept = Some("Some things can't move yet: Learning.".into());
+        older.write(&folder).unwrap();
+        assert!(older.again("1.3.2"));
+
+        let _ = std::fs::remove_dir_all(&installed);
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }

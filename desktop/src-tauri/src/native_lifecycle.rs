@@ -968,12 +968,23 @@ impl PartUpdate {
     }
 }
 
+/// Whether a Start on the Computer image `identity` reached ready: its root's first boot was
+/// recorded (`initialized`, the first of its per-image files). With no Computer on this platform
+/// there is no root to wait for.
+fn root_reached_ready(root: &Path, identity: &str) -> bool {
+    per_image_files(root, identity)
+        .first()
+        .is_none_or(|initialized| initialized.is_file())
+}
+
 /// Keep the active and previous version of each part; delete everything older (spec §5).
 fn clean_parts(host: &NativeHost, root: &Path) {
     for kind in [PartKind::Runtime, PartKind::Guest] {
         let cleaned = part_store(host, kind).and_then(|store| {
             store
-                .clean(&|identity| per_image_files(root, identity))
+                .clean(&|identity| per_image_files(root, identity), &|identity| {
+                    root_reached_ready(root, identity)
+                })
                 .map_err(|error| parts_problem(kind, error))
         });
         match cleaned {

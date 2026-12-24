@@ -3102,11 +3102,7 @@ impl upgrade::Steps for DesktopSteps {
         }
         .map_err(|error| {
             report(&self.app, "deployment", false, error.clone());
-            Problem::with(
-                "OpenBot could not download its new version. Check the internet connection and \
-                 try again.",
-                error,
-            )
+            Problem::with(deployment::lay_out_said(&error), error)
         })
     }
 
@@ -6413,6 +6409,20 @@ struct ChosenModel {
 }
 
 impl ChosenModel {
+    /// A saved connection, as the setup window resumes one: resolved from what `root` keeps.
+    fn saved(provider: String, login: String, model: Option<String>) -> Self {
+        ChosenModel {
+            provider,
+            login,
+            api_key: None,
+            base_url: None,
+            container_base_url: None,
+            model,
+            token: None,
+            saved: Some(true),
+        }
+    }
+
     fn into_credential(self, root: &Path) -> Result<openbot_env::ModelCredential, Problem> {
         self.into_credential_with(root, saved_secret)
     }
@@ -7038,6 +7048,16 @@ fn start_native_with_folder_access<R: tauri::Runtime>(
     if security_floor_block(app).is_some() {
         return Err(Problem::refusal(
             "Finish updating OpenBot before starting native services.",
+        ));
+    }
+    // Only one OpenBot runs on this computer: never this one while the earlier one the person
+    // went back to runs, or while a switch between them is under way (`scv1_go_back`).
+    if !openbot_desktop_lib::scv1_go_back::this_may_start(
+        &openbot_desktop_lib::scv1_move::Journal::folder(root),
+    ) {
+        return Err(Problem::refusal(
+            "Your earlier OpenBot is the one running on this computer. To use this one, choose \
+             Move your earlier OpenBot here.",
         ));
     }
     let host = native_host(app)?.expect("the native build cannot change");
@@ -7936,7 +7956,12 @@ fn stop_everything<R: tauri::Runtime>(app: &tauri::AppHandle<R>, fallback_root: 
     shell
         .update_cancelled
         .store(true, std::sync::atomic::Ordering::SeqCst);
-    shell.stop_local(local_openbot::StopKind::User, fallback_root)
+    // The earlier OpenBot the person went back to, when it runs here: stopped by its own Stop,
+    // and this one's stop after it finds nothing of its own running.
+    let earlier = desktop_scv1_move::stop_earlier_if_up(app);
+    let mut stopped = shell.stop_local(local_openbot::StopKind::User, fallback_root);
+    stopped.openbot.extend(earlier.unwrap_or_default());
+    stopped
 }
 
 /// Stop OpenBot so an update can replace its files, without cancelling that update
@@ -7945,9 +7970,14 @@ fn stop_for_update<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     fallback_root: &Path,
 ) -> Result<(), String> {
-    app.state::<Shell>()
-        .stop_local(local_openbot::StopKind::Update, fallback_root)
-        .into_result()
+    // The earlier OpenBot the person went back to: stopped too, and started again at the launch
+    // the update ends in, since it stays the one they chose.
+    let earlier = desktop_scv1_move::stop_earlier_if_up(app);
+    let mut stopped = app
+        .state::<Shell>()
+        .stop_local(local_openbot::StopKind::Update, fallback_root);
+    stopped.openbot.extend(earlier.unwrap_or_default());
+    stopped.into_result()
 }
 
 /// Regular's update stop: OpenBot's own processes and containers. The local Intelligence stack
@@ -8064,12 +8094,25 @@ fn quit_cleanup_shown<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Vec<Strin
     let shell = app.state::<Shell>();
     let asked = std::time::Instant::now();
     log_stop_asked(&shell, &stack::default_root(), AskedFrom::Quit);
-    let failures = shell
+    // The earlier OpenBot the person went back to, first, on the same Stopping OpenBot row.
+    let mut earlier = Vec::new();
+    if desktop_scv1_move::earlier_running() {
+        report_quit(app, QuitStep::OpenBot, QuitStepState::Running);
+        earlier = desktop_scv1_move::stop_earlier_if_up(app).unwrap_or_default();
+        let state = if earlier.is_empty() {
+            QuitStepState::Complete
+        } else {
+            QuitStepState::Failed
+        };
+        report_quit(app, QuitStep::OpenBot, state);
+    }
+    let mut failures = shell
         .stop_local(
             local_openbot::StopKind::Quit(&mut |step, state| report_quit(app, step, state)),
             &stack::default_root(),
         )
         .lines();
+    failures.splice(0..0, earlier);
     let stopped = if failures.is_empty() {
         Ok(())
     } else {
@@ -10045,6 +10088,8 @@ fn show_native_openbot<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(
         .navigate(entry)
         .map_err(|_| Problem::plain("OpenBot could not navigate to its app."))?;
     bring_to_front(app, "OpenBot is showing");
+    // Opened for use: after a move, going back leaves what is done here, and says so.
+    desktop_scv1_move::note_this_shown(app);
     Ok(())
 }
 
@@ -19480,6 +19525,14 @@ fn main() {
             desktop_scv1_move::scv1_move_carry,
             desktop_scv1_move::scv1_move_run,
             desktop_scv1_move::scv1_move_start_fresh,
+            desktop_scv1_move::scv1_move_offered,
+            desktop_scv1_move::scv1_move_again,
+            desktop_scv1_move::scv1_earlier_now,
+            desktop_scv1_move::scv1_earlier_dismiss,
+            desktop_scv1_move::scv1_show_earlier,
+            desktop_scv1_move::scv1_restart_for_delivery,
+            desktop_scv1_move::scv1_go_back,
+            desktop_scv1_move::scv1_move_here_again,
         ])
         // A packaged application is not a browser tab. Left alone, WebView2 answers a right-click
         // with Back, Refresh, Save as and Print: Back walks the window out of OpenBot with nothing
@@ -19742,6 +19795,11 @@ fn main() {
                 .build(app)?;
             install_menus(app.handle())?;
             app.on_menu_event(|app, event| chose(app, event.id().as_ref()));
+            // The OpenBot the move's journal says runs: the earlier one, when the person went back
+            // to it, and a switch a crash cut short finished either way (`scv1_go_back`).
+            if !connected {
+                desktop_scv1_move::route_at_launch(app.handle());
+            }
             #[cfg(target_os = "macos")]
             macos_quit::install(app.handle());
             if let Some(address) = desktop_test_app_url() {

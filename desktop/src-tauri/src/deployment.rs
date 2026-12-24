@@ -26,6 +26,23 @@ const STAMP: &str = ".openbot-deployment";
 /// as an authentication problem and is not one.
 const IMAGES: &str = "container-images.json";
 
+/// How every failed download here begins, so a failure can say whether the network is to blame.
+const FETCH_FAILED: &str = "could not fetch";
+
+/// What the person is told when laying a release out failed with `error`.
+///
+/// Only a download that failed is an internet problem. A release whose image list is incomplete,
+/// a folder that can't be written, or an archive that tries to write elsewhere is not, and telling
+/// the person to check their connection sends them after the wrong thing.
+pub fn lay_out_said(error: &str) -> &'static str {
+    if error.starts_with(FETCH_FAILED) {
+        "OpenBot could not download its new version. Check the internet connection and try again."
+    } else {
+        "OpenBot could not set up its new version, so it did not update. Get setup help and show \
+         the technical details below."
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Installed {
     pub version: String,
@@ -451,7 +468,7 @@ pub fn fetch_with(root: &Path, version: &str, get: Download) -> Result<(), Strin
         policy.repository
     );
     let body = get(&source_url).map_err(|error| {
-        format!("could not fetch {version}: {error}. Is that a released version?")
+        format!("{FETCH_FAILED} {version}: {error}. Is that a released version?")
     })?;
 
     std::fs::create_dir_all(root)
@@ -494,7 +511,7 @@ fn fetch_pinned_with(
     self::pin(&manifest)?;
 
     let body = get(&commit_tarball_url(&pin.commit))
-        .map_err(|error| format!("could not fetch {} ({}): {error}", pin.version, pin.commit))?;
+        .map_err(|error| format!("{FETCH_FAILED} {} ({}): {error}", pin.version, pin.commit))?;
 
     std::fs::create_dir_all(root)
         .map_err(|error| format!("could not make {}: {error}", root.display()))?;
@@ -599,7 +616,7 @@ fn fetch_images(root: &Path, version: &str, get: Download) -> Result<(), String>
         policy.repository
     );
     let body = get(&url)
-        .map_err(|error| format!("could not fetch the image list for {version}: {error}"))?;
+        .map_err(|error| format!("{FETCH_FAILED} the image list for {version}: {error}"))?;
     let manifest: Images = serde_json::from_slice(&body)
         .map_err(|error| format!("the image list for {version} is not readable: {error}"))?;
     pin(&manifest)?;
@@ -1639,6 +1656,39 @@ mod tests {
         let missing = pin(&manifest(&["server", "supervisor"]));
         let error = missing.expect_err("an incomplete manifest is not a deployment");
         assert!(error.contains("agent-computer"), "{error}");
+    }
+
+    #[test]
+    fn only_a_failed_download_is_said_to_be_an_internet_problem() {
+        let root =
+            std::env::temp_dir().join(format!("openbot-lay-out-said-{}", std::process::id()));
+        // An internal build's pin that names no server image, as the 10:44 PM box4 run had.
+        let images: &'static str = Box::leak(
+            serde_json::to_string(&manifest(&["agent-crewai"]))
+                .unwrap()
+                .into_boxed_str(),
+        );
+        let pin = Pin {
+            version: "1.3.2".into(),
+            commit: "0".repeat(40),
+            images,
+        };
+        let offline = |_: &str| -> Result<Vec<u8>, String> { Err("connection refused".into()) };
+        let incomplete = fetch_pinned_with(&root, &pin, offline).expect_err("no server image");
+        assert!(incomplete.contains("names no server image"), "{incomplete}");
+        let said = lay_out_said(&incomplete);
+        assert!(!said.contains("internet"), "{said}");
+
+        let complete: Vec<&str> = IMAGE_VARIABLES.iter().map(|(name, _)| *name).collect();
+        let images: &'static str = Box::leak(
+            serde_json::to_string(&manifest(&complete))
+                .unwrap()
+                .into_boxed_str(),
+        );
+        let pin = Pin { images, ..pin };
+        let unreached = fetch_pinned_with(&root, &pin, offline).expect_err("offline");
+        assert!(lay_out_said(&unreached).contains("internet"), "{unreached}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

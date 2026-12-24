@@ -1,0 +1,487 @@
+{
+  "about": "Every table of OpenBot's database, as the move from a Regular install on the same computer reads it. exported: the Regular install's own export writes its rows. read-here: OpenBot Desktop reads its rows from the Regular install's own database, read only, and adds them to the bundle. kind: carried as another kind of record. desktop: Desktop carries it itself before the move. reconnect: named on the list of apps to connect again. history: system history, runtime state or deployment rows, never a person's work. blocks: what a person made that no move carries yet; any such row keeps the Regular install. person: which rows a person made, as a SQL condition (all rows when absent). This file is the same in openbot-backend (server/src/moves/regular-tables.json) and OpenBot (desktop/src-tauri/src/scv1_tables.json).",
+  "tables": {
+    "account_deletion_pauses": { "class": "history" },
+    "account_deletion_receipts": { "class": "history" },
+    "account_deletions": { "class": "history" },
+    "account_purges": { "class": "history" },
+    "accounts": { "class": "history" },
+    "action_policy": {
+      "class": "read-here",
+      "said": "the limits you set on what Bots may do",
+      "person": "coalesce(updated_by, '') <> '' and updated_by not like 'openbot:%'"
+    },
+    "action_records": { "class": "history" },
+    "additional_ai_connections": {
+      "class": "read-here",
+      "said": "your other AI connections"
+    },
+    "agent_preferences": {
+      "class": "exported",
+      "said": "how you pinned, hid or paused your Bots"
+    },
+    "agent_profiles": { "class": "exported", "said": "your Bots' settings" },
+    "agents": { "class": "exported", "said": "your Bots" },
+    "ai_connections": { "class": "desktop" },
+    "api_deprecated_use": { "class": "history" },
+    "api_idempotency_keys": { "class": "history" },
+    "api_keys": {
+      "class": "read-here",
+      "said": "your API keys"
+    },
+    "api_servers": { "class": "history" },
+    "app_access_requests": { "class": "history" },
+    "app_call_ledger": { "class": "history" },
+    "app_call_reads": { "class": "history" },
+    "app_connections": { "class": "history" },
+    "app_conversation_views": { "class": "history" },
+    "app_made_items": { "class": "history" },
+    "app_request_notices": { "class": "history" },
+    "approval_bot_skips": {
+      "class": "read-here",
+      "said": "the Bots you let skip approvals"
+    },
+    "approval_conversation_grants": { "class": "history" },
+    "approval_conversation_skips": {
+      "class": "read-here",
+      "said": "the conversations where you skip approvals"
+    },
+    "approval_preferences": { "class": "history" },
+    "approval_requests": { "class": "history" },
+    "approval_rules": {
+      "class": "read-here",
+      "said": "your approval rules",
+      "person": "revoked_at is null and owner_user_id is not null"
+    },
+    "approval_team_rules": { "class": "history" },
+    "approval_team_settings": {
+      "class": "read-here",
+      "said": "your approval settings"
+    },
+    "approval_team_tool_permissions": {
+      "class": "read-here",
+      "said": "the app actions you set to ask or blocked for everyone"
+    },
+    "approval_tool_permissions": {
+      "class": "read-here",
+      "said": "the app actions you set to always allow, always ask or blocked"
+    },
+    "artifact_access_requests": { "class": "history" },
+    "artifact_comment_threads": {
+      "class": "read-here",
+      "said": "comments on artifacts"
+    },
+    "artifact_comments": {
+      "class": "read-here",
+      "said": "comments on artifacts"
+    },
+    "artifact_grants": {
+      "class": "read-here",
+      "said": "who you shared artifacts with"
+    },
+    "artifact_invites": { "class": "history" },
+    "artifact_page_documents": {
+      "class": "read-here",
+      "said": "what your artifact pages saved"
+    },
+    "artifact_page_permissions": {
+      "class": "read-here",
+      "said": "what you let your artifact pages do"
+    },
+    "artifact_policies": {
+      "class": "read-here",
+      "said": "your artifact policy"
+    },
+    "artifact_presence": { "class": "history" },
+    "artifacts": {
+      "class": "kind",
+      "kind": "artifacts",
+      "said": "your artifacts"
+    },
+    "assistant_import_parts": { "class": "history" },
+    "assistant_imports": { "class": "history" },
+    "attachment_upload_parts": { "class": "history" },
+    "attachment_uploads": { "class": "history" },
+    "attachments": {
+      "class": "exported",
+      "said": "files sent in conversations"
+    },
+    "attribution_first_touches": { "class": "history" },
+    "audit_events": { "class": "history" },
+    "audit_intents": { "class": "history" },
+    "bot_access_grants": {
+      "class": "exported",
+      "said": "who your Bots are shared with"
+    },
+    "bot_agent_choices": {
+      "class": "exported",
+      "said": "which agents your Bots hand work to"
+    },
+    "bot_agents": {
+      "class": "exported",
+      "said": "the agents your Bots hand work to"
+    },
+    "bot_app_defaults": {
+      "class": "exported",
+      "said": "the apps you took off your Bots"
+    },
+    "bot_browser_sign_ins": {
+      "class": "read-here",
+      "said": "the list of sites your Bots are signed in to"
+    },
+    "bot_folder_places": {
+      "class": "exported",
+      "said": "where your Bots sit in your folders"
+    },
+    "bot_folders": { "class": "exported", "said": "your Bot folders" },
+    "bot_instructions_files": {
+      "class": "exported",
+      "said": "your Bots' instructions"
+    },
+    "bot_learned_changes": {
+      "class": "read-here",
+      "said": "what you changed in skills your Bots learned"
+    },
+    "bot_lifecycle": { "class": "history" },
+    "bot_runs": { "class": "history" },
+    "bot_sharing": { "class": "exported", "said": "how your Bots share" },
+    "bot_sharing_levels": {
+      "class": "exported",
+      "said": "how your Bots share"
+    },
+    "bot_spend_limits": {
+      "class": "exported",
+      "said": "your Bots' spend limits"
+    },
+    "bot_switch_offs": {
+      "class": "read-here",
+      "said": "which Bots may ask each other"
+    },
+    "bot_task_runs": { "class": "exported", "said": "your tasks" },
+    "bot_tasks": { "class": "exported", "said": "your tasks" },
+    "bot_tool_permissions": {
+      "class": "exported",
+      "said": "the action levels on your Bots"
+    },
+    "brokered_accounts": { "class": "reconnect" },
+    "brokered_connect_starts": { "class": "history" },
+    "brokered_connections": { "class": "reconnect" },
+    "brokered_identities": { "class": "history" },
+    "bug_report_attachments": {
+      "class": "read-here",
+      "said": "your bug reports"
+    },
+    "bug_reports": {
+      "class": "read-here",
+      "said": "your bug reports"
+    },
+    "capability_settings": {
+      "class": "read-here",
+      "said": "the features you switched on or off",
+      "person": "coalesce(updated_by, '') not like 'openbot:%'"
+    },
+    "channel_agents": {
+      "class": "exported",
+      "said": "the Bots in your conversations"
+    },
+    "channel_memberships": {
+      "class": "exported",
+      "said": "your conversations"
+    },
+    "channels": { "class": "exported", "said": "your conversations" },
+    "chief_of_staff_apps": {
+      "class": "read-here",
+      "said": "your Chief of Staff",
+      "person": "enabled = false"
+    },
+    "chief_of_staff_coverage": {
+      "class": "read-here",
+      "said": "your Chief of Staff",
+      "person": "enabled = false or route <> 'reports'"
+    },
+    "chief_of_staff_holders": { "class": "history" },
+    "chief_of_staff_instructions": {
+      "class": "read-here",
+      "said": "your Chief of Staff",
+      "person": "source = 'edited'"
+    },
+    "chiefs_of_staff": {
+      "class": "read-here",
+      "said": "your Chief of Staff",
+      "person": "schedule_chosen_at is not null or (built_in_agent_id is not null and agent_id <> built_in_agent_id)"
+    },
+    "clock_notes": { "class": "history" },
+    "component_exclusions": {
+      "class": "read-here",
+      "said": "the components you held back from a Bot"
+    },
+    "component_functions": {
+      "class": "read-here",
+      "said": "what you let components read",
+      "person": "coalesce(granted_by, '') not like 'openbot:%'"
+    },
+    "components": {
+      "class": "read-here",
+      "said": "the components you changed",
+      "person": "coalesce(updated_by, '') <> 'the build'"
+    },
+    "composio_connections": { "class": "reconnect" },
+    "composio_trigger_instances": { "class": "history" },
+    "composio_webhook_subscriptions": { "class": "history" },
+    "computer_holds": { "class": "history" },
+    "computer_page_frame": { "class": "history" },
+    "computer_restores": { "class": "history" },
+    "computer_snapshot": { "class": "history" },
+    "context_rooms": { "class": "history" },
+    "conversation_bot_audiences": { "class": "history" },
+    "conversation_links": { "class": "history" },
+    "conversation_source_pages": { "class": "history" },
+    "credentials": {
+      "class": "read-here",
+      "said": "the keys and sign-ins your AI connections and linked chat accounts use"
+    },
+    "default_opt_outs": {
+      "class": "read-here",
+      "said": "defaults you turned off for a Bot"
+    },
+    "delivery_bindings": {
+      "class": "read-here",
+      "said": "the phone numbers and chat accounts you connected"
+    },
+    "delivery_challenges": { "class": "history" },
+    "delivery_inbox": { "class": "history" },
+    "delivery_outbox": { "class": "history" },
+    "demonstrations": { "class": "history" },
+    "deployment_audit_events": { "class": "history" },
+    "deployment_packages": { "class": "history" },
+    "embed_organizations": { "class": "history" },
+    "enterprise_settings": {
+      "class": "read-here",
+      "said": "the settings you changed for your OpenBot",
+      "person": "coalesce(updated_by, '') not like 'openbot:%' and key not in ('learning', 'personal_default_apps', 'start_up_passes_release', 'start_up_passes_claim', 'own_starters', 'organization_starting_set', 'analytics_backfill') and key not like 'personal_skills_given:%'"
+    },
+    "file_deletions": { "class": "history" },
+    "files_gate_opened": { "class": "history" },
+    "free_run_takes": { "class": "history" },
+    "free_runs": { "class": "history" },
+    "group_bot_threads": { "class": "history" },
+    "group_messages": {
+      "class": "read-here",
+      "said": "group conversations"
+    },
+    "hosted_subjects": { "class": "history" },
+    "identity_link_challenges": { "class": "history" },
+    "identity_links": {
+      "class": "read-here",
+      "said": "the chat accounts you linked"
+    },
+    "import_id_map": {
+      "class": "read-here",
+      "said": "what you imported from other assistants"
+    },
+    "import_reminders": {
+      "class": "read-here",
+      "said": "your import reminders"
+    },
+    "import_sync_chatgpt_messages": { "class": "history" },
+    "import_sync_connections": { "class": "history" },
+    "intelligence_channel_mappings": { "class": "history" },
+    "intelligence_organization_holders": { "class": "history" },
+    "intelligence_thread_names": { "class": "history" },
+    "invitations": { "class": "history" },
+    "kept_tool_results": { "class": "history" },
+    "learning_open_skills": {
+      "class": "read-here",
+      "said": "the learned skills you opened to every Bot"
+    },
+    "learning_person_spaces": {
+      "class": "read-here",
+      "said": "your own Learning space"
+    },
+    "learning_settings": { "class": "history" },
+    "learning_skill_approvals": {
+      "class": "read-here",
+      "said": "the learned skills you approved"
+    },
+    "learning_skill_sharing": { "class": "history" },
+    "learning_thread_bindings": {
+      "class": "read-here",
+      "said": "the conversations your Bots learn from"
+    },
+    "leases": { "class": "history" },
+    "licence_renewals": { "class": "history" },
+    "management_enrollment": { "class": "history" },
+    "mcp_servers": { "class": "reconnect" },
+    "mcp_tools": { "class": "history" },
+    "mcp_user_credentials": { "class": "reconnect" },
+    "members": { "class": "history" },
+    "memory_sources": {
+      "class": "read-here",
+      "said": "what Bots keep in memory from your apps",
+      "person": "coalesce(added_by, '') <> 'openbot'"
+    },
+    "message_reactions": { "class": "history" },
+    "model_token_usage": { "class": "history" },
+    "model_usage": { "class": "history" },
+    "morning_brief_settings": {
+      "class": "read-here",
+      "said": "your morning brief"
+    },
+    "morning_briefs": { "class": "history" },
+    "move_export_parts": { "class": "history" },
+    "move_exports": { "class": "history" },
+    "move_id_map": { "class": "history" },
+    "move_import_parts": { "class": "history" },
+    "move_imports": { "class": "history" },
+    "network_policies": {
+      "class": "read-here",
+      "said": "where your Bots' computers may connect",
+      "person": "coalesce(updated_by, '') not like 'openbot:%'"
+    },
+    "oauth_access_tokens": { "class": "history" },
+    "oauth_client_assertions": { "class": "history" },
+    "oauth_client_resources": { "class": "history" },
+    "oauth_clients": { "class": "history" },
+    "oauth_consents": { "class": "history" },
+    "oauth_refresh_tokens": { "class": "history" },
+    "oauth_resources": { "class": "history" },
+    "organization_ai_sign_in_credentials": { "class": "desktop" },
+    "organization_changes": { "class": "history" },
+    "organization_intelligence": { "class": "history" },
+    "organization_moves": { "class": "history" },
+    "organization_shards": { "class": "history" },
+    "organizations": { "class": "history" },
+    "pending_authorizations": { "class": "history" },
+    "person_settings": { "class": "exported", "said": "your settings" },
+    "personal_additional_ai_connections": { "class": "history" },
+    "personal_ai_connections": { "class": "history" },
+    "personal_ai_keys": { "class": "history" },
+    "personal_ai_sign_ins": { "class": "history" },
+    "personal_memories": { "class": "exported", "said": "your memories" },
+    "plugin_grants": {
+      "class": "exported",
+      "said": "the skills, apps and Bots your Bots may use"
+    },
+    "proactive_notes": {
+      "class": "read-here",
+      "said": "what Bots noted to raise with you",
+      "person": "content <> ''"
+    },
+    "proactive_pauses": { "class": "history" },
+    "proactive_people": { "class": "history" },
+    "proactive_pings": { "class": "history" },
+    "proactive_runs": { "class": "history" },
+    "proactive_settings": { "class": "history" },
+    "proactive_suggestions": { "class": "history" },
+    "proactive_wake_checks": { "class": "history" },
+    "push_device_organizations": { "class": "history" },
+    "push_devices": {
+      "class": "read-here",
+      "said": "the phones you registered"
+    },
+    "recorder_browser_tasks": { "class": "history" },
+    "recorder_capture_passes": { "class": "history" },
+    "recorder_connect_codes": { "class": "history" },
+    "recorder_connections": { "class": "history" },
+    "recorder_trajectory_bindings": { "class": "history" },
+    "refused_turns": { "class": "history" },
+    "removed_members": { "class": "history" },
+    "responsibilities": { "class": "history" },
+    "responsibility_events": { "class": "history" },
+    "responsibility_runs": { "class": "history" },
+    "responsibility_source_bindings": {
+      "class": "read-here",
+      "said": "what starts your routines"
+    },
+    "responsibility_triggers": {
+      "class": "read-here",
+      "said": "what starts your routines"
+    },
+    "revoked_access": { "class": "history" },
+    "routine_conversations": { "class": "history" },
+    "routine_runs": { "class": "history" },
+    "routine_sweeps": { "class": "history" },
+    "routine_tests": { "class": "history" },
+    "routines": { "class": "history" },
+    "run_renewals": { "class": "history" },
+    "sandboxed_components": {
+      "class": "read-here",
+      "said": "the components you wrote"
+    },
+    "saved_logins": {
+      "class": "read-here",
+      "said": "your saved site logins"
+    },
+    "schedule_runs": { "class": "history" },
+    "schedules": {
+      "class": "exported",
+      "said": "your routines, goals and check-ins"
+    },
+    "scim_connection_bindings": { "class": "history" },
+    "scim_group_members": { "class": "history" },
+    "scim_groups": { "class": "history" },
+    "scim_identity_tombstones": { "class": "history" },
+    "scim_managed_connection_events": { "class": "history" },
+    "scim_managed_connections": { "class": "history" },
+    "scim_managed_credentials": { "class": "history" },
+    "scim_projection_grants": { "class": "history" },
+    "scim_subjects": { "class": "history" },
+    "scim_users": { "class": "history" },
+    "service_terms_acceptances": { "class": "history" },
+    "sessions": { "class": "history" },
+    "settings_changes": { "class": "history" },
+    "shard_outbox": { "class": "history" },
+    "shared_conversation_presence": { "class": "history" },
+    "shared_conversation_threads": { "class": "history" },
+    "shared_private_threads": { "class": "history" },
+    "shared_use_approval_members": { "class": "history" },
+    "shared_use_approvals": { "class": "history" },
+    "shared_use_requests": { "class": "history" },
+    "sign_in_requests": { "class": "history" },
+    "sign_up_switch": { "class": "history" },
+    "skill_files": { "class": "exported", "said": "your skills' files" },
+    "skill_tools": { "class": "history" },
+    "skills": { "class": "exported", "said": "your skills" },
+    "sso_providers": { "class": "history" },
+    "support_entries": { "class": "history" },
+    "support_entry_tickets": { "class": "history" },
+    "support_grants": { "class": "history" },
+    "team_bot_assignments": { "class": "history" },
+    "team_bot_audience": { "class": "history" },
+    "team_bot_consent_defaults": { "class": "history" },
+    "team_bot_consents": { "class": "history" },
+    "team_bot_publications": { "class": "history" },
+    "team_grants": { "class": "history" },
+    "team_members": { "class": "history" },
+    "team_models": { "class": "history" },
+    "teams": { "class": "history" },
+    "thread_reasoning": { "class": "history" },
+    "tool_catalog_tools": { "class": "history" },
+    "tool_catalogs": { "class": "history" },
+    "turn_model_use": { "class": "history" },
+    "update_routing_preferences": {
+      "class": "read-here",
+      "said": "where your updates go"
+    },
+    "user_instructions": { "class": "history" },
+    "user_roles": { "class": "history" },
+    "users": { "class": "history" },
+    "vendor_usage": { "class": "history" },
+    "verifications": { "class": "history" },
+    "voice_sessions": {
+      "class": "read-here",
+      "said": "your spoken conversations"
+    },
+    "web_push_keys": { "class": "history" },
+    "web_push_subscriptions": {
+      "class": "reconnect",
+      "said": "the browsers you turned notifications on in"
+    },
+    "windows_computer_enrollment_codes": { "class": "history" },
+    "windows_computer_machines": { "class": "history" },
+    "windows_computer_relay": { "class": "history" },
+    "windows_computer_vms": { "class": "history" },
+    "windows_computers": { "class": "history" },
+    "work_items": { "class": "exported", "said": "your tasks" }
+  }
+}

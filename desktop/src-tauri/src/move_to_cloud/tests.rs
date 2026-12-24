@@ -1,5 +1,5 @@
 use super::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
@@ -315,6 +315,9 @@ struct MemoryLocal {
     asked_model_keys: Option<bool>,
     /// The apps the export carries connected.
     carried: Vec<CarriedApp>,
+    /// What this OpenBot holds once the export has started, when it took more meanwhile (a
+    /// routine's run, a message): its estimate counts these from then on.
+    since_export: Option<Vec<Count>>,
 }
 
 impl MemoryLocal {
@@ -329,6 +332,7 @@ impl MemoryLocal {
             asked_key: None,
             asked_model_keys: None,
             carried: Vec::new(),
+            since_export: None,
         }
     }
 
@@ -348,8 +352,12 @@ impl MemoryLocal {
 
 impl Local for MemoryLocal {
     fn estimate(&mut self) -> Result<Estimate, String> {
+        let counts = match (&self.since_export, self.asked_model_keys) {
+            (Some(now), Some(_)) => now.clone(),
+            _ => self.counts.clone(),
+        };
         Ok(Estimate {
-            counts: self.counts.clone(),
+            counts,
             stored_bytes: 1,
             reconnect: vec![gmail()],
             carried: self.carried.clone(),
@@ -444,9 +452,11 @@ impl Cloud for MemoryCloud {
         }
         Ok(self.answer("waiting-for-bundle"))
     }
-    fn upload(&mut self, _id: &str, part: u32, bytes: &[u8]) -> Result<Import, String> {
+    fn upload(&mut self, _id: &str, part: u32, bytes: &[u8]) -> Result<Import, NotSent> {
         if self.refuse_uploads {
-            return Err("PUT answered 409 IMPORT_PART_MISMATCH".into());
+            return Err(NotSent::Again(
+                "PUT answered 409 IMPORT_PART_MISMATCH".into(),
+            ));
         }
         self.order.push(part);
         self.received.insert(part, bytes.to_vec());
@@ -662,6 +672,478 @@ fn a_dropped_or_damaged_part_is_fetched_again() {
     .unwrap();
     assert_eq!(cloud.received[&1], local.parts[0].1);
     assert_eq!(cloud.received[&2], local.parts[1].1);
+}
+
+/// The move from Regular into native, on the same computer (`SAME_COMPUTER_ARRIVES`).
+struct SameComputer(MemoryHere);
+
+impl Here for SameComputer {
+    fn footprint(&mut self) -> Option<u64> {
+        self.0.footprint()
+    }
+    fn moved(&mut self) -> Result<(), String> {
+        self.0.moved()
+    }
+    fn remove(&mut self) -> Vec<String> {
+        self.0.remove()
+    }
+    fn kept_until_arrived(&self) -> &'static [Arrives] {
+        SAME_COMPUTER_ARRIVES
+    }
+}
+
+/// The same computer, where the earlier OpenBot holds what no move carries (`stays`), or ran
+/// something after its export started (`ran`, once `export_starting` was called).
+struct EarlierOpenBot {
+    here: SameComputer,
+    stays: Option<String>,
+    ran: bool,
+    started: bool,
+}
+
+impl Here for EarlierOpenBot {
+    fn footprint(&mut self) -> Option<u64> {
+        self.here.footprint()
+    }
+    fn moved(&mut self) -> Result<(), String> {
+        self.here.moved()
+    }
+    fn remove(&mut self) -> Vec<String> {
+        self.here.remove()
+    }
+    fn kept_until_arrived(&self) -> &'static [Arrives] {
+        SAME_COMPUTER_ARRIVES
+    }
+    fn export_starting(&mut self) -> Result<(), String> {
+        self.started = true;
+        Ok(())
+    }
+    fn ran_since(&mut self) -> Result<Option<String>, String> {
+        Ok((self.started && self.ran).then(|| "bot_runs: 1 since the export started".to_owned()))
+    }
+    fn stays(&mut self, _verification: &Verification) -> Option<String> {
+        self.stays.clone()
+    }
+}
+
+/// The kinds the export always lists that these earlier OpenBots hold none of.
+fn nothing_else() -> Vec<Count> {
+    [
+        "bots",
+        "skills",
+        "memories",
+        "routines",
+        "goals",
+        "check-ins",
+    ]
+    .into_iter()
+    .map(|kind| count(kind, 0))
+    .collect()
+}
+
+const CANT_MOVE_YET: &str = "Some things can't move yet: Learning. Your earlier OpenBot stays on this computer so nothing is lost.";
+
+/**
+What the earlier OpenBot holds that no move carries yet (its Learning, say) keeps it on the computer
+once everything else moved, and the result says so in one sentence; with none, it is removed. A Bot's
+or a routine's run after the export started can change what was exported without adding to it: the
+move doesn't count as done, and nothing is removed.
+*/
+#[test]
+fn the_earlier_openbot_stays_for_what_cant_move_or_what_changed() {
+    let counts = || {
+        vec![
+            count("conversations", 1),
+            count("messages", 2),
+            count("files", 0),
+            count("settings", 1),
+            count(crate::scv1_profiles::KIND, 0),
+        ]
+        .into_iter()
+        .chain(nothing_else())
+        .collect::<Vec<_>>()
+    };
+    let verified = || {
+        verification(
+            true,
+            &[
+                ("conversations", 1, 1, 0),
+                ("messages", 2, 2, 0),
+                ("settings", 1, 1, 0),
+            ],
+        )
+    };
+    let cases: [(&str, Option<&str>, bool); 3] = [
+        ("a run after the export started", None, true),
+        ("a Learning row", Some(CANT_MOVE_YET), false),
+        ("nothing that can't move", None, false),
+    ];
+    for (case, stays, ran) in cases {
+        let mut local = MemoryLocal::new(bundle(&[100, 50]));
+        local.counts = counts();
+        let mut cloud = MemoryCloud {
+            verification: Some(verified()),
+            ..MemoryCloud::default()
+        };
+        let mut here = EarlierOpenBot {
+            here: SameComputer(here()),
+            stays: stays.map(str::to_owned),
+            ran,
+            started: false,
+        };
+        let outcome = run(
+            &mut local,
+            &mut cloud,
+            &mut here,
+            &asked(),
+            &mut Steps::default(),
+        );
+        let removed = stays.is_none() && !ran;
+        assert_eq!(here.here.0.removed, removed, "{case}: {outcome:?}");
+        assert_eq!(here.here.0.held == 7_000_000_000, !removed, "{case}");
+        if ran {
+            assert!(!here.here.0.moved, "{case}");
+            assert_eq!(outcome.unwrap_err().kind(), "move-mismatch", "{case}");
+            continue;
+        }
+        let moved = outcome.unwrap();
+        assert!(here.here.0.moved, "{case}");
+        match stays {
+            Some(said) => {
+                assert_eq!(
+                    moved.notes.first().map(String::as_str),
+                    Some(said),
+                    "{case}"
+                );
+                assert_eq!(moved.removed_bytes, None, "{case}");
+            }
+            None => assert_eq!(moved.removed_bytes, Some(7_000_000_000), "{case}"),
+        }
+    }
+}
+
+/// The earlier OpenBot as the move from Regular decides it (`scv1_tables::keeps`): every table of its
+/// database, with the rows a person made in it, and the rows of each that its bundle carried.
+struct RegularDatabase {
+    here: SameComputer,
+    held: std::collections::BTreeMap<String, u64>,
+    carried: HashMap<String, u64>,
+}
+
+impl Here for RegularDatabase {
+    fn footprint(&mut self) -> Option<u64> {
+        self.here.footprint()
+    }
+    fn moved(&mut self) -> Result<(), String> {
+        self.here.moved()
+    }
+    fn remove(&mut self) -> Vec<String> {
+        self.here.remove()
+    }
+    fn kept_until_arrived(&self) -> &'static [Arrives] {
+        SAME_COMPUTER_ARRIVES
+    }
+    fn stays(&mut self, verification: &Verification) -> Option<String> {
+        let kept = crate::scv1_tables::keeps(&self.held, Some(&self.carried), verification);
+        (!kept.is_empty()).then(|| format!("Some things can't move yet: {}.", kept.join(", ")))
+    }
+}
+
+/**
+The earlier OpenBot is kept for what the export doesn't count. Here every count matches, and
+Regular's database holds a person's rows in tables no export counts (an app action blocked for
+everyone, their network rules, a saved login): Regular stays, named in plain words. And a table the
+bundle carried whose rows the check doesn't show all arrived keeps it too. Only with neither is it
+removed.
+*/
+#[test]
+fn regular_is_kept_for_what_the_export_doesnt_count() {
+    let counts = || {
+        vec![
+            count("conversations", 1),
+            count("messages", 2),
+            count("files", 0),
+            count("settings", 1),
+            count(crate::scv1_profiles::KIND, 0),
+        ]
+        .into_iter()
+        .chain(nothing_else())
+        .collect::<Vec<_>>()
+    };
+    let held = |answer: &str| crate::scv1_tables::held(answer).unwrap();
+    let rows = |pairs: &[(&str, u64)]| -> HashMap<String, u64> {
+        pairs
+            .iter()
+            .map(|(table, rows)| ((*table).to_owned(), *rows))
+            .collect()
+    };
+    let cases: Vec<(
+        &str,
+        &str,
+        HashMap<String, u64>,
+        Vec<(&str, u64, u64, u64)>,
+        Option<&str>,
+    )> = vec![
+        (
+            "rows in tables no export counts",
+            "agents=2\nsomething_new=1\n",
+            rows(&[("agents", 2)]),
+            vec![("rows:agents", 2, 2, 0)],
+            Some(
+                "Some things can't move yet: other things it holds that this version can't move \
+                 yet.",
+            ),
+        ),
+        (
+            "an approval rule that left and didn't arrive",
+            "agents=2\napproval_rules=1\n",
+            rows(&[("agents", 2), ("approval_rules", 1)]),
+            vec![("rows:agents", 2, 2, 0), ("rows:approval_rules", 1, 0, 0)],
+            Some("Some things can't move yet: your approval rules."),
+        ),
+        (
+            "everything carried and arrived, history beside it",
+            "agents=2\napproval_rules=1\nmove_imports=3\nsessions=4\n",
+            rows(&[("agents", 2), ("approval_rules", 1)]),
+            vec![("rows:agents", 2, 2, 0), ("rows:approval_rules", 1, 1, 0)],
+            None,
+        ),
+    ];
+    for (case, answer, carried, rows_found, kept) in cases {
+        let mut local = MemoryLocal::new(bundle(&[100, 50]));
+        local.counts = counts();
+        let mut kinds = vec![
+            ("conversations", 1, 1, 0),
+            ("messages", 2, 2, 0),
+            ("settings", 1, 1, 0),
+        ];
+        kinds.extend(rows_found);
+        let mut cloud = MemoryCloud {
+            verification: Some(verification(true, &kinds)),
+            ..MemoryCloud::default()
+        };
+        let mut here = RegularDatabase {
+            here: SameComputer(here()),
+            held: held(answer),
+            carried,
+        };
+        let moved = run(
+            &mut local,
+            &mut cloud,
+            &mut here,
+            &asked(),
+            &mut Steps::default(),
+        )
+        .unwrap();
+        assert_eq!(here.here.0.removed, kept.is_none(), "{case}");
+        if kept.is_some() {
+            assert_eq!(moved.notes.first().map(String::as_str), kept, "{case}");
+            assert_eq!(moved.removed_bytes, None, "{case}");
+        }
+    }
+}
+
+/**
+The move from Regular into native removes Regular only once the
+conversations, files, settings and saved sign-ins are all compared and all here. Any doubt leaves it
+in place: one conversation missing, even one native says it left out on purpose and calls a match;
+a kind the export didn't count at all.
+*/
+#[test]
+fn the_earlier_openbot_stays_unless_everything_it_held_arrived() {
+    let all = || {
+        vec![
+            count("conversations", 12),
+            count("messages", 40),
+            count("files", 3),
+            count("settings", 1),
+            count(crate::scv1_profiles::KIND, 2),
+        ]
+        .into_iter()
+        .chain(nothing_else())
+        .collect::<Vec<_>>()
+    };
+    let arrived = |short: Option<&str>| {
+        let kinds: Vec<(&str, u64, u64, u64)> = [
+            ("conversations", 12),
+            ("messages", 40),
+            ("files", 3),
+            ("settings", 1),
+            (crate::scv1_profiles::KIND, 2),
+        ]
+        .into_iter()
+        .map(|(kind, n)| {
+            if Some(kind) == short {
+                (kind, n, n - 1, 1)
+            } else {
+                (kind, n, n, 0)
+            }
+        })
+        .collect();
+        verification(true, &kinds)
+    };
+    let without = |kind: &str| {
+        let mut counts = all();
+        counts.retain(|count| count.kind != kind);
+        counts
+    };
+    let cases: Vec<(&str, Vec<Count>, Verification, bool)> = vec![
+        ("everything arrived", all(), arrived(None), true),
+        (
+            "a conversation left out",
+            all(),
+            arrived(Some("conversations")),
+            false,
+        ),
+        (
+            "a message left out",
+            all(),
+            arrived(Some("messages")),
+            false,
+        ),
+        ("a file left out", all(), arrived(Some("files")), false),
+        (
+            "a setting left out",
+            all(),
+            arrived(Some("settings")),
+            false,
+        ),
+        (
+            "a sign-in left out",
+            all(),
+            arrived(Some(crate::scv1_profiles::KIND)),
+            false,
+        ),
+        (
+            "settings never counted",
+            without("settings"),
+            arrived(None),
+            false,
+        ),
+        (
+            "files never counted",
+            without("files"),
+            arrived(None),
+            false,
+        ),
+        (
+            "conversations never counted",
+            without("conversations"),
+            arrived(None),
+            false,
+        ),
+        (
+            "memories never counted",
+            without("memories"),
+            arrived(None),
+            false,
+        ),
+        (
+            "messages never counted",
+            without("messages"),
+            arrived(None),
+            false,
+        ),
+        (
+            "saved sign-ins never counted",
+            without(crate::scv1_profiles::KIND),
+            arrived(None),
+            false,
+        ),
+        (
+            "none of a kind to move, counted at 0",
+            without("settings")
+                .into_iter()
+                .chain([count("settings", 0)])
+                .collect(),
+            arrived(None),
+            true,
+        ),
+    ];
+    for (case, counts, verified, removed) in cases {
+        let mut local = MemoryLocal::new(bundle(&[100, 50]));
+        local.counts = counts;
+        let mut cloud = MemoryCloud {
+            verification: Some(verified),
+            ..MemoryCloud::default()
+        };
+        let mut here = SameComputer(here());
+        let outcome = run(
+            &mut local,
+            &mut cloud,
+            &mut here,
+            &asked(),
+            &mut Steps::default(),
+        );
+        assert_eq!(here.0.removed, removed, "{case}: {outcome:?}");
+        assert_eq!(here.0.moved, removed, "{case}: {outcome:?}");
+        if !removed {
+            assert_eq!(outcome.unwrap_err().kind(), "move-mismatch", "{case}");
+            assert_eq!(here.0.held, 7_000_000_000, "{case}");
+        }
+    }
+    // The earlier OpenBot runs while it is exported: a routine's run or a message it took after
+    // the export started isn't in the bundle, so it stays until a move carries that too.
+    let grown = |kind: &str| {
+        let mut counts = all();
+        for count in counts.iter_mut().filter(|count| count.kind == kind) {
+            count.count += 1;
+        }
+        counts
+    };
+    let changes: [(&str, Vec<Count>, bool); 4] = [
+        ("nothing changed during the move", all(), true),
+        ("a message came during the move", grown("messages"), false),
+        (
+            "a routine's run made a conversation during the move",
+            grown("conversations"),
+            false,
+        ),
+        (
+            "a new kind of thing appeared during the move",
+            all().into_iter().chain([count("routines", 1)]).collect(),
+            false,
+        ),
+    ];
+    for (case, now, removed) in changes {
+        let mut local = MemoryLocal::new(bundle(&[100, 50]));
+        local.counts = all();
+        local.since_export = Some(now);
+        let mut cloud = MemoryCloud {
+            verification: Some(arrived(None)),
+            ..MemoryCloud::default()
+        };
+        let mut here = SameComputer(here());
+        let outcome = run(
+            &mut local,
+            &mut cloud,
+            &mut here,
+            &asked(),
+            &mut Steps::default(),
+        );
+        assert_eq!(here.0.removed, removed, "{case}: {outcome:?}");
+        assert_eq!(here.0.moved, removed, "{case}: {outcome:?}");
+        if !removed {
+            assert_eq!(outcome.unwrap_err().kind(), "move-mismatch", "{case}");
+        }
+    }
+    // A move to Cloud keeps Cloud's own rule: what it left out on purpose, as its notes say.
+    let mut local = MemoryLocal::new(bundle(&[100, 50]));
+    local.counts = all();
+    let mut cloud = MemoryCloud {
+        verification: Some(arrived(Some("conversations"))),
+        ..MemoryCloud::default()
+    };
+    let mut here = here();
+    run(
+        &mut local,
+        &mut cloud,
+        &mut here,
+        &asked(),
+        &mut Steps::default(),
+    )
+    .unwrap();
+    assert!(here.removed);
 }
 
 /// Every way the move can fail before Cloud's check has passed leaves this computer exactly as it
@@ -2165,6 +2647,156 @@ fn a_move_cloud_refuses_as_not_allowed_says_its_sentence_and_removes_nothing() {
     assert_eq!(answered(&home.join("config")), None);
     assert!(root.join("engine/machine/disk.vhdx").exists());
     let _ = std::fs::remove_dir_all(home);
+}
+
+/// OpenBot Cloud's refusal of a bundle someone else already moved there (`ImportBundleRefused`).
+const BUNDLE_REFUSED_DETAIL: &str =
+    "Someone else has already moved this OpenBot here. Your earlier OpenBot stays as it is.";
+
+/**
+A move whose part 1 OpenBot Cloud answers with `status` and the problem `code` and `detail`, with
+`Retry-After: 0` so a 429 is waited out at once: how many times part 1 was sent, and the failure.
+Nothing on this computer is touched, whatever the answer.
+*/
+fn part_one_answered(status: u16, code: &str, detail: &str) -> (usize, Failure) {
+    let home = crate::test_support::temp_root("move-part-answered");
+    let root = installation(&home);
+    let local_address = local_openbot(bundle(&[70_000]), vec![count("bots", 3)]);
+    let puts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = puts.clone();
+    let (code, detail) = (code.to_owned(), detail.to_owned());
+    let cloud_address = serve(move |request| {
+        if request.headers.get("authorization").map(String::as_str)
+            != Some(&format!("Bearer {BEARER}"))
+        {
+            return json_response(401, serde_json::json!({"code": "UNAUTHENTICATED"}));
+        }
+        match (request.method.as_str(), request.path.as_str()) {
+            ("GET", "/api/v2/people/me/organizations") => json_response(
+                200,
+                serde_json::json!({"organizations": [
+                    {"id": "org_acme", "slug": "acme", "name": "Acme", "role": "member", "active": true, "personal": false}
+                ], "canCreate": false, "nextCursor": null}),
+            ),
+            ("POST", "/api/v2/organizations/org_acme/imports") => json_response(
+                201,
+                serde_json::json!({"id": "imp_1", "status": "waiting-for-bundle"}),
+            ),
+            ("PUT", "/api/v2/organizations/org_acme/imports/imp_1/parts/1") => {
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Response {
+                    status,
+                    headers: vec![
+                        ("Content-Type".into(), "application/problem+json".into()),
+                        ("Retry-After".into(), "0".into()),
+                    ],
+                    body: serde_json::json!({
+                        "type": "https://open.bot/errors/example",
+                        "title": "That part can't be taken.",
+                        "status": status,
+                        "detail": detail,
+                        "code": code,
+                        "retryable": false,
+                        "requestId": "req_example",
+                        "traceId": "trace_example"
+                    })
+                    .to_string()
+                    .into_bytes(),
+                }
+            }
+            _ => json_response(404, serde_json::json!({"code": "NOT_FOUND"})),
+        }
+    });
+    let mut local = Api::at(
+        &local_address,
+        Box::new(InstallToken(Some(TOKEN.into()))),
+        THIS_COMPUTERS_ORGANIZATION,
+    )
+    .unwrap();
+    let mut cloud = Api::open(&cloud_address, Box::new(Bearer), their_own_organization).unwrap();
+    let mut here = RealHere {
+        root: root.clone(),
+        computer: EngineAnswers {
+            home: home.clone(),
+            calls: Vec::new(),
+        },
+        config: home.join("config"),
+    };
+    let failure = run(
+        &mut local,
+        &mut cloud,
+        &mut here,
+        &asked(),
+        &mut Steps::default(),
+    )
+    .unwrap_err();
+    let sent = puts.load(std::sync::atomic::Ordering::SeqCst);
+    println!(
+        "{status}: part 1 sent {sent} times; {}: {}",
+        failure.kind(),
+        failure.said()
+    );
+    assert!(here.computer.calls.is_empty(), "{:?}", here.computer.calls);
+    assert_eq!(answered(&home.join("config")), None);
+    assert!(root.join("engine/machine/disk.vhdx").exists());
+    let _ = std::fs::remove_dir_all(home);
+    (sent, failure)
+}
+
+/**
+OpenBot Cloud refuses the bundle at part 1 because someone else already moved this OpenBot there
+(422 `IMPORT_BUNDLE_REFUSED`): sent once, and Cloud's own sentence is what the person reads. Before,
+the part was sent four times and the person read "couldn't bring everything over... Try again.",
+with Cloud's sentence only in the log.
+*/
+#[test]
+fn a_part_cloud_refuses_as_already_moved_is_sent_once_and_its_sentence_is_said() {
+    let (sent, failure) = part_one_answered(422, "IMPORT_BUNDLE_REFUSED", BUNDLE_REFUSED_DETAIL);
+    assert_eq!(sent, 1, "a part Cloud refused was sent again");
+    assert!(
+        matches!(&failure, Failure::Stopped { said } if said == BUNDLE_REFUSED_DETAIL),
+        "{failure:?}"
+    );
+}
+
+/// OpenBot Cloud asks to slow down at part 1 (429): the part is sent again, and the move fails as
+/// one that couldn't send everything, never as Cloud's sentence.
+#[test]
+fn a_part_cloud_throttles_is_sent_again() {
+    let (sent, failure) = part_one_answered(429, "RATE_LIMITED", "Slow down for a moment.");
+    assert!(sent > 1, "a throttled part wasn't sent again ({sent})");
+    assert!(
+        matches!(
+            &failure,
+            Failure::Failed {
+                stage: Stage::Upload,
+                ..
+            }
+        ),
+        "{failure:?}"
+    );
+}
+
+/**
+OpenBot Cloud refuses part 1 with any other refusal (400): sent once, since sending it again can't
+change the answer, and the person reads the move's own sentence, with Cloud's only in the log.
+*/
+#[test]
+fn a_part_cloud_refuses_otherwise_is_sent_once_and_the_general_sentence_is_said() {
+    let detail = "The request body isn't valid.";
+    let (sent, failure) = part_one_answered(400, "VALIDATION_FAILED", detail);
+    assert_eq!(sent, 1, "a part Cloud refused was sent again");
+    assert!(
+        matches!(
+            &failure,
+            Failure::Failed {
+                stage: Stage::Upload,
+                ..
+            }
+        ),
+        "{failure:?}"
+    );
+    assert_ne!(failure.said(), detail);
 }
 
 // ------------------------------------------------------------------------------------------------

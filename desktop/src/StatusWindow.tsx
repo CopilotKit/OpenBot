@@ -5,6 +5,7 @@ import { SECURITY_FLOOR_SENTENCE } from "../../shared/security-floor";
 import { type LocalReadiness, runLocalEval } from "./localEvalCli";
 import { asProblem, problemSaid, TroubleshootingLogs } from "./Problem";
 import { type PartGroup, partLabel } from "./partNames";
+import { EARLIER_SAID, type EarlierNow, scv1EarlierNow } from "./Scv1Move";
 import { useBelowSecurityFloor } from "./SecurityFloor";
 import { StatusLine } from "./SetupProgress";
 
@@ -132,7 +133,9 @@ type Busy =
   | "openbot-stop"
   | "intelligence-restart"
   | "intelligence-stop"
-  | "intelligence-start";
+  | "intelligence-start"
+  | "openbot-move"
+  | "earlier-start";
 
 /**
  * The local Intelligence is "OpenBot's services" on this window, as on the Shutting down screen
@@ -147,6 +150,8 @@ const BUSY_SAID: Record<Busy, string> = {
   "intelligence-restart": `Restarting ${SERVICES}…`,
   "intelligence-stop": `Stopping ${SERVICES}…`,
   "intelligence-start": `Starting ${SERVICES}…`,
+  "openbot-move": "Opening the move…",
+  "earlier-start": EARLIER_SAID.starting,
 };
 
 /**
@@ -179,6 +184,18 @@ export function StatusWindow({
   const [refreshingNow, setRefreshingNow] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  /*
+   * An earlier OpenBot still on this computer that hasn't moved here, after Start fresh or a move
+   * that gave up (`scv1_move_offered`). Seen on Windows: after Start fresh nothing offered the move
+   * again. Asked of a native OpenBot only.
+   */
+  const [moveOffered, setMoveOffered] = useState(false);
+  /*
+   * The earlier OpenBot the person went back to, when it is the one that runs: its row in place of
+   * this OpenBot's, with Stop and Move your earlier OpenBot here (`scv1_earlier_now`). Only one of
+   * the two runs. Asked of a native OpenBot only.
+   */
+  const [earlier, setEarlier] = useState<EarlierNow | null>(null);
   const stack = useRef<string | null>(null);
   // Below the security floor nothing starts here: Start and Restart are not offered, and the
   // window says why (`security_floor.rs`).
@@ -210,6 +227,13 @@ export function StatusWindow({
       nativeStatus.current = found.native === true;
       stack.current = found.intelligenceStack;
       setStatus(found);
+      if (found.native) {
+        void invoke<boolean>("scv1_move_offered").then(
+          (offered) => setMoveOffered(offered === true),
+          () => setMoveOffered(false),
+        );
+        void scv1EarlierNow().then(setEarlier);
+      }
       // A Stop is over once the native side stops saying so, and a Start once OpenBot runs.
       if (found.unavailable) {
         awaiting(null);
@@ -408,6 +432,73 @@ export function StatusWindow({
           <StatusLine>Reading OpenBot's status…</StatusLine>
         ) : (
           <>
+            {earlier?.chosen ? (
+              <section className="status-part" aria-label="Your earlier OpenBot">
+                <div className="status-head">
+                  <h2>App</h2>
+                  <span className="status-state">
+                    {stopping
+                      ? "Stopping"
+                      : earlier.starting || busy === "earlier-start"
+                        ? "Starting"
+                        : earlier.running
+                          ? "Running"
+                          : "Stopped"}
+                  </span>
+                </div>
+                <p className="footnote">
+                  {earlier.starting || busy === "earlier-start"
+                    ? EARLIER_SAID.starting
+                    : earlier.running
+                      ? EARLIER_SAID.running
+                      : EARLIER_SAID.stopped}
+                </p>
+                {earlier.running && earlier.connectAgain && (
+                  <p className="footnote">{earlier.connectAgain}</p>
+                )}
+                <div className="row">
+                  {earlier.running ? (
+                    <button
+                      type="button"
+                      className="quiet"
+                      disabled={held}
+                      onClick={() =>
+                        act("openbot-stop", () =>
+                          invoke("stop_openbot_from_status"),
+                        )
+                      }
+                    >
+                      Stop
+                    </button>
+                  ) : (
+                    !earlier.starting && (
+                      <button
+                        type="button"
+                        className="quiet"
+                        disabled={held}
+                        onClick={() =>
+                          act("earlier-start", () => invoke("scv1_go_back"))
+                        }
+                      >
+                        {EARLIER_SAID.start}
+                      </button>
+                    )
+                  )}
+                  <button
+                    type="button"
+                    className="quiet"
+                    disabled={held || earlier.starting}
+                    onClick={() =>
+                      act("openbot-move", () =>
+                        invoke("scv1_move_here_again"),
+                      )
+                    }
+                  >
+                    {EARLIER_SAID.moveHere}
+                  </button>
+                </div>
+              </section>
+            ) : (
             <section className="status-part" aria-label="App">
               <div className="status-head">
                 <h2>App</h2>
@@ -495,7 +586,24 @@ export function StatusWindow({
                   </button>
                 </div>
               )}
+              {/* The move's own screen, in the main window (`scv1_move_again`). What was made
+                  here meanwhile stays: the move adds beside it. */}
+              {moveOffered && status.openbotRunning && !updating && (
+                <div className="row">
+                  <button
+                    type="button"
+                    className="quiet"
+                    disabled={held}
+                    onClick={() =>
+                      act("openbot-move", () => invoke("scv1_move_again"))
+                    }
+                  >
+                    Move your earlier OpenBot here
+                  </button>
+                </div>
+              )}
             </section>
+            )}
 
             {status.intelligenceStack && (
               <section className="status-part" aria-label={SERVICES}>

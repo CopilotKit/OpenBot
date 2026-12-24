@@ -799,6 +799,7 @@ fn move_now<R: tauri::Runtime>(
         address: session.address().to_owned(),
         organization: cloud.organization().to_owned(),
         footprint: moving::Footprint::default(),
+        kept: None,
     };
     let source = source_name();
     let asked = moving::Asked {
@@ -817,6 +818,12 @@ fn move_now<R: tauri::Runtime>(
             problem.kind = Some(failure.kind());
             problem
         })?;
+    // OpenBot stayed on this computer: the result says why first, and counts nothing removed.
+    if let Some(said) = here.kept {
+        moved.notes.insert(0, said.to_owned());
+        moved.removed_bytes = None;
+        moved.disk_gained_bytes = None;
+    }
     // The move has happened: whether OpenBot Cloud still needs the person's AI only decides what
     // the result leads with, so a question it can't answer is logged and never fails the move.
     moved.connect_ai = match cloud.needs_ai_connection() {
@@ -1079,6 +1086,9 @@ struct ThisComputer<R: tauri::Runtime> {
     organization: String,
     /// OpenBot's files as found before the removal, measured again after it.
     footprint: moving::Footprint,
+    /// Why OpenBot stays on this computer, when the removal kept it (`remove_regular_if_alone`):
+    /// what the result says first.
+    kept: Option<&'static str>,
 }
 
 impl<R: tauri::Runtime> moving::Here for ThisComputer<R> {
@@ -1108,32 +1118,212 @@ impl<R: tauri::Runtime> moving::Here for ThisComputer<R> {
     OpenBot's volumes and images, OpenBot's own Podman machine, and its files and downloads. Then
     Podman itself, when OpenBot installed it and nothing else uses it (`own_podman`). Only
     OpenBot's own: the person's machines, containers, images and files stay.
+
+    Regular, or native, goes only when nobody else uses it (`remove_regular_if_alone`,
+    `remove_native_if_alone`, asked before it is stopped). Otherwise it stays as it is, stopped,
+    and the result says why first (`kept`).
     */
     fn remove(&mut self) -> Vec<String> {
         let root = root(&self.app);
-        let mut left = Vec::new();
-        if let Err(detail) = crate::stop_everything(&self.app, &root).into_result() {
-            log::warn!("[move] OpenBot didn't stop cleanly before removal: {detail}");
-        }
-        // Native runs no engine, machine or Podman of OpenBot's: its installation and parts go.
+        let app = self.app.clone();
+        let stop = |root: &Path| {
+            if let Err(detail) = crate::stop_everything(&app, root).into_result() {
+                log::warn!("[move] OpenBot didn't stop cleanly before removal: {detail}");
+            }
+        };
+        // Native runs no engine, machine or Podman of OpenBot's: its installation and parts go,
+        // when nobody else uses it, asked of its own database while it still runs.
         if let Some(store) = native_parts(&self.app) {
-            left.extend(remove_native(&root, &store));
-            forget_root(&self.app, &root);
-            return left;
+            let removed = remove_native_if_alone(
+                || native_people(&self.app, &root),
+                || {
+                    stop(&root);
+                    remove_native(&root, &store)
+                },
+            );
+            return match removed {
+                Ok(left) => {
+                    forget_root(&self.app, &root);
+                    left
+                }
+                Err(why) => {
+                    log::info!("[move] OpenBot stays on this computer ({why:?})");
+                    stop(&root);
+                    self.kept = Some(kept_said(why));
+                    Vec::new()
+                }
+            };
         }
-        left.extend(uninstall::stop_with(
-            &mut crate::ThisComputerAtUninstall,
-            &root,
-            uninstall::Asked { delete_data: true },
-            &mut |line| log::info!("[move] {line}"),
-        ));
-        left.extend(own_podman::remove(
-            &mut own_podman::ThisComputer,
-            &downloads(&root),
-        ));
-        forget_root(&self.app, &root);
-        left
+        // Who uses Regular is asked of its database while it still runs, before it is stopped.
+        // Asked of the OpenBot the move exported, and only when it is the one removed here.
+        let (moved_root, engine) = regular_moved(&self.app);
+        let people = || match engine {
+            _ if moved_root != root => Err(format!(
+                "the OpenBot moved ({}) isn't the one removed ({})",
+                moved_root.display(),
+                root.display()
+            )),
+            Some(engine) => crate::desktop_scv1_move::scv1_people(&engine, &root),
+            None => Err("OpenBot isn't running here".to_owned()),
+        };
+        let removed = remove_regular_if_alone(people, || {
+            stop(&root);
+            let mut left = uninstall::stop_with(
+                &mut crate::ThisComputerAtUninstall,
+                &root,
+                uninstall::Asked { delete_data: true },
+                &mut |line| log::info!("[move] {line}"),
+            );
+            left.extend(own_podman::remove(
+                &mut own_podman::ThisComputer,
+                &downloads(&root),
+            ));
+            left
+        });
+        match removed {
+            Ok(left) => {
+                forget_root(&self.app, &root);
+                left
+            }
+            // Kept as it is, stopped as Stop stops it: this app is on OpenBot Cloud from now on.
+            Err(why) => {
+                log::info!("[move] OpenBot stays on this computer ({why:?})");
+                stop(&root);
+                self.kept = Some(kept_said(why));
+                Vec::new()
+            }
+        }
     }
+}
+
+/**
+THE GATE before Regular is removed after the move to OpenBot Cloud, the one the move into native
+keeps (`desktop_scv1_move::remove_if_alone`): who uses it, asked of its running database now
+(`people`). Only one person in it, and `uninstall` removes it. Anyone else in it, or an answer that
+can't be read, keeps it as it is, and `uninstall` never runs. The move is already on record
+(`Here::moved`), so nothing more is recorded before anything goes.
+*/
+fn remove_regular_if_alone(
+    people: impl FnOnce() -> Result<String, String>,
+    uninstall: impl FnOnce() -> Vec<String>,
+) -> Result<Vec<String>, crate::desktop_scv1_move::KeptFor> {
+    use crate::desktop_scv1_move::{remove_if_alone, Removal};
+    match remove_if_alone(people, None, || Ok(()), uninstall) {
+        Removal::Removed(left) => Ok(left),
+        Removal::Kept { why, .. } => Err(why),
+    }
+}
+
+/// THE GATE before native Self-Contained is removed after the move to OpenBot Cloud: Regular's
+/// (`remove_regular_if_alone`), with who uses it asked of native's own database (`people`).
+fn remove_native_if_alone(
+    people: impl FnOnce() -> Result<String, String>,
+    uninstall: impl FnOnce() -> Vec<String>,
+) -> Result<Vec<String>, crate::desktop_scv1_move::KeptFor> {
+    remove_regular_if_alone(people, uninstall)
+}
+
+/// Who uses native Self-Contained, asked of its own running database, read only
+/// (`native_intelligence::Intelligence::openbot_people`). Not running here, it can't be read.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn native_people<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    root: &Path,
+) -> Result<String, String> {
+    let shell = app.state::<Shell>();
+    let running = shell.native_intelligence.lock().unwrap();
+    match running.as_ref() {
+        Some(native) => native_people_at(native.serving(), root, || native.openbot_people()),
+        None => Err("OpenBot isn't running here".to_owned()),
+    }
+}
+
+/// Who uses native Self-Contained at `root`, asked (`ask`) only when the installation whose
+/// server runs now (`serving`) is that one. Another one running, or none, can't be read.
+#[cfg_attr(
+    not(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )),
+    allow(dead_code)
+)]
+fn native_people_at(
+    serving: Option<&Path>,
+    root: &Path,
+    ask: impl FnOnce() -> Result<String, String>,
+) -> Result<String, String> {
+    match serving {
+        Some(serving) if serving == root => ask(),
+        Some(serving) => Err(format!(
+            "the OpenBot running ({}) isn't the one removed ({})",
+            serving.display(),
+            root.display()
+        )),
+        None => Err("OpenBot isn't running here".to_owned()),
+    }
+}
+
+/// No native Self-Contained runs on this kind of computer, so who uses it can't be read.
+#[cfg(not(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+)))]
+fn native_people<R: tauri::Runtime>(
+    _app: &tauri::AppHandle<R>,
+    _root: &Path,
+) -> Result<String, String> {
+    Err("OpenBot Self-Contained doesn't run on this computer".to_owned())
+}
+
+/// Said first in the result when Regular stays because someone else's account is in it.
+const KEPT_FOR_OTHERS: &str =
+    "OpenBot stays on this computer, because other people's accounts are on it. It's stopped.";
+
+/// Said first in the result when Regular stays because who uses it couldn't be read.
+const KEPT_UNREAD: &str =
+    "OpenBot stays on this computer, because we couldn't check who else uses it. It's stopped.";
+
+/// What the result says first when Regular stays (`remove_regular_if_alone`).
+fn kept_said(why: crate::desktop_scv1_move::KeptFor) -> &'static str {
+    match why {
+        crate::desktop_scv1_move::KeptFor::Others => KEPT_FOR_OTHERS,
+        crate::desktop_scv1_move::KeptFor::Unread => KEPT_UNREAD,
+    }
+}
+
+/**
+The Regular OpenBot the move exported, as the export reached it (`local_openbot::regular_server_api`):
+its folder (`cleanup_root`), and the engine its server runs on (`owned_app`), whether this session
+holds it or an earlier app left it running. No engine when it isn't running.
+*/
+fn regular_moved<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> (PathBuf, Option<openbot_desktop_lib::engine::Address>) {
+    let shell = app.state::<Shell>();
+    let root = crate::cleanup_root(&shell, &stack::default_root());
+    let held = shell
+        .containers
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|owned| owned.address.clone());
+    let engine = people_engine(held, || {
+        let ports = crate::ports_at(&root).ok()?;
+        crate::owned_app(&shell, &root, &ports).map(|(_, address)| address)
+    });
+    (root, engine)
+}
+
+/// The engine the gate asks who uses Regular on (`remove_regular_if_alone`): the one the move
+/// reached it through (`published`), else the one this session holds it on (`held`).
+fn people_engine(
+    held: Option<openbot_desktop_lib::engine::Address>,
+    published: impl FnOnce() -> Option<openbot_desktop_lib::engine::Address>,
+) -> Option<openbot_desktop_lib::engine::Address> {
+    published().or(held)
 }
 
 /// The installation is gone: the shell no longer holds it, and the menus say so.
@@ -1287,6 +1477,158 @@ mod native_server_tests {
             assert!(kept.join("mine.txt").exists());
         }
         let _ = std::fs::remove_dir_all(home);
+    }
+}
+
+#[cfg(test)]
+mod regular_removal_tests {
+    use super::*;
+    use crate::desktop_scv1_move::KeptFor;
+
+    /// The removal after a move to OpenBot Cloud, with who uses Regular answered as `people`:
+    /// what it came to, and whether Regular was uninstalled.
+    fn removing(people: Result<&str, &str>) -> (Result<Vec<String>, KeptFor>, bool) {
+        let people = people.map(str::to_owned).map_err(str::to_owned);
+        let uninstalled = std::cell::Cell::new(false);
+        let removal = remove_regular_if_alone(
+            move || people,
+            || {
+                uninstalled.set(true);
+                Vec::new()
+            },
+        );
+        (removal, uninstalled.get())
+    }
+
+    #[test]
+    fn a_move_to_cloud_keeps_openbot_when_someone_else_uses_it() {
+        let (removal, uninstalled) = removing(Ok(
+            "user=dev-local-user\nuser=bob\nmember=dev-local-user\nmember=bob\n",
+        ));
+        println!("someone else: {removal:?}, uninstalled {uninstalled}");
+        assert!(
+            !uninstalled,
+            "Regular was uninstalled with someone else in it"
+        );
+        assert_eq!(removal, Err(KeptFor::Others));
+    }
+
+    #[test]
+    fn a_move_to_cloud_removes_openbot_when_the_person_is_alone() {
+        let (removal, uninstalled) = removing(Ok("user=dev-local-user\nmember=dev-local-user\n"));
+        println!("alone: {removal:?}, uninstalled {uninstalled}");
+        assert!(
+            uninstalled,
+            "Regular wasn't uninstalled with one person in it"
+        );
+        assert_eq!(removal, Ok(Vec::new()));
+    }
+
+    /**
+    The move reached a Regular OpenBot this app doesn't hold (left running by an earlier app, and
+    shown but not taken over): who uses it is asked on the engine the move reached it through, so a
+    person alone in it has it removed, instead of every such move ending in "couldn't check".
+    */
+    #[test]
+    fn a_move_to_cloud_asks_who_uses_openbot_on_the_engine_the_move_used() {
+        use openbot_desktop_lib::engine::{Address, Engine};
+        let published = Address::new(Engine::Podman, Some("openbot".to_owned()));
+        let engine = people_engine(None, || Some(published.clone()));
+        let (removal, uninstalled) = removing(match &engine {
+            Some(_) => Ok("user=dev-local-user\nmember=dev-local-user\n"),
+            None => Err("OpenBot isn't running here"),
+        });
+        println!("engine {engine:?}: {removal:?}, uninstalled {uninstalled}");
+        assert_eq!(engine, Some(published), "not the engine the move used");
+        assert!(
+            uninstalled,
+            "Regular wasn't uninstalled with one person in it"
+        );
+        assert_eq!(removal, Ok(Vec::new()));
+    }
+
+    /// `removing`, for native Self-Contained (`remove_native_if_alone`), asked of its own database.
+    fn removing_native(people: Result<&str, &str>) -> (Result<Vec<String>, KeptFor>, bool) {
+        let people = people.map(str::to_owned).map_err(str::to_owned);
+        let uninstalled = std::cell::Cell::new(false);
+        let removal = remove_native_if_alone(
+            move || people,
+            || {
+                uninstalled.set(true);
+                Vec::new()
+            },
+        );
+        (removal, uninstalled.get())
+    }
+
+    /// Native Self-Contained with someone else's account in it stays after the move to OpenBot
+    /// Cloud: before, it was removed whoever used it.
+    #[test]
+    fn a_move_to_cloud_keeps_native_openbot_when_someone_else_uses_it() {
+        let (removal, uninstalled) = removing_native(Ok(
+            "user=dev-local-user\nuser=bob\nmember=dev-local-user\nmember=bob\n",
+        ));
+        println!("native, someone else: {removal:?}, uninstalled {uninstalled}");
+        assert!(!uninstalled, "native was removed with someone else in it");
+        assert_eq!(removal, Err(KeptFor::Others));
+    }
+
+    /// Native Self-Contained whose database can't say who uses it stays.
+    #[test]
+    fn a_move_to_cloud_keeps_native_openbot_when_who_uses_it_cant_be_read() {
+        let (removal, uninstalled) = removing_native(Err("OpenBot isn't running here"));
+        println!("native, unread: {removal:?}, uninstalled {uninstalled}");
+        assert!(
+            !uninstalled,
+            "native was removed without knowing who uses it"
+        );
+        assert_eq!(removal, Err(KeptFor::Unread));
+    }
+
+    /// Who uses native is asked only of the installation removed here: with another one's server
+    /// running, or none, it can't be read, and the other installation's people are never asked.
+    #[test]
+    fn native_is_asked_who_uses_it_only_of_the_installation_removed() {
+        let removed = Path::new("/home/ada/OpenBot");
+        let asked = std::cell::Cell::new(0);
+        let ask = || {
+            asked.set(asked.get() + 1);
+            Ok("user=dev-local-user\n".to_owned())
+        };
+        let other = native_people_at(Some(Path::new("/home/ada/Other")), removed, ask);
+        let none = native_people_at(None, removed, ask);
+        println!(
+            "another running: {other:?}; none running: {none:?}; asked {}",
+            asked.get()
+        );
+        assert!(other.is_err(), "{other:?}");
+        assert!(none.is_err(), "{none:?}");
+        assert_eq!(asked.get(), 0, "another installation was asked");
+        assert_eq!(
+            native_people_at(Some(removed), removed, ask).as_deref(),
+            Ok("user=dev-local-user\n")
+        );
+    }
+
+    /// Native Self-Contained with only the person in it is removed after the move.
+    #[test]
+    fn a_move_to_cloud_removes_native_openbot_when_the_person_is_alone() {
+        let (removal, uninstalled) =
+            removing_native(Ok("user=dev-local-user\nmember=dev-local-user\n"));
+        println!("native, alone: {removal:?}, uninstalled {uninstalled}");
+        assert!(uninstalled, "native wasn't removed with one person in it");
+        assert_eq!(removal, Ok(Vec::new()));
+    }
+
+    #[test]
+    fn a_move_to_cloud_keeps_openbot_when_who_uses_it_cant_be_read() {
+        let (removal, uninstalled) = removing(Err("the database isn't answering"));
+        println!("unread: {removal:?}, uninstalled {uninstalled}");
+        assert!(
+            !uninstalled,
+            "Regular was uninstalled without knowing who uses it"
+        );
+        assert_eq!(removal, Err(KeptFor::Unread));
     }
 }
 

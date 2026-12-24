@@ -766,6 +766,23 @@ fn byo_harness(root: &Path, own_ports: &[u16]) -> Result<Option<ByoHarness>, Pro
 
 /// The server process, started on `base`, the usage-data settings as they stand now (`usage`) and
 /// `connection`, answering on `port`.
+/**
+What each launch of the server runs with (`launch_server`): `server_environment`, then what the
+person set for delivery in the OpenBot installed before, carried by the move
+(`scv1_delivery::carry`), so text messages, Slack and Teams, and phone push go on as before. Read at
+every launch, so a restart after the move starts the server with them.
+*/
+fn launch_environment(
+    base: &[(OsString, OsString)],
+    connection: &Connection,
+    root: &Path,
+    port: u16,
+) -> Result<Vec<(OsString, OsString)>, Problem> {
+    let mut environment = server_environment(base, connection, root, port);
+    environment.extend(openbot_desktop_lib::scv1_delivery::environment(root)?);
+    Ok(environment)
+}
+
 fn launch_server(
     program: &Path,
     root: &Path,
@@ -776,7 +793,7 @@ fn launch_server(
 ) -> Result<OwnedChild, Problem> {
     let mut with_usage = base.to_vec();
     with_usage.extend(usage().into_iter().map(|(name, value)| pair(name, value)));
-    let environment = server_environment(&with_usage, connection, root, port);
+    let environment = launch_environment(&with_usage, connection, root, port)?;
     let log = native_log::Log::open(root, native_log::Part::OpenBot).map_err(openbot_problem)?;
     OwnedChild::launch(Launch {
         executable: &spelled(program),
@@ -1847,6 +1864,50 @@ mod model_parity_tests {
         assert_eq!(env["ARCADE_API_KEY"], "synthetic-arcade");
         assert_eq!(env["OPENBOT_BROKER_PROVIDER"], "arcade");
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    /**
+    The move carries the delivery settings while this server already runs, then restarts it
+    (`desktop_scv1_move::restart_for_delivery`). The restart launches it again on the same
+    `base` (`start_server_again`), and each launch reads them again (`launch_environment`), so
+    the restarted server has them.
+    */
+    #[test]
+    fn a_server_restarted_after_the_move_carried_delivery_starts_with_it() {
+        let base = crate::test_support::temp_root("native-delivery-restart");
+        let scv1 = base.join("scv1");
+        let root = base.join("native");
+        fs::create_dir_all(&scv1).unwrap();
+        fs::create_dir_all(&root).unwrap();
+        let env = |root: &Path| -> BTreeMap<String, String> {
+            launch_environment(&[], &Connection::chosen(ModelCredential::None), root, PORT)
+                .unwrap()
+                .into_iter()
+                .map(|(name, value)| {
+                    (
+                        name.to_string_lossy().into_owned(),
+                        value.to_string_lossy().into_owned(),
+                    )
+                })
+                .collect()
+        };
+        // Started before the move: no delivery.
+        assert!(!env(&root).contains_key("TWILIO_ACCOUNT_SID"));
+        fs::write(
+            scv1.join(".env"),
+            "TWILIO_ACCOUNT_SID=ACmade-up\nTWILIO_AUTH_TOKEN=made-up-token\n",
+        )
+        .unwrap();
+        let carried = openbot_desktop_lib::scv1_delivery::carry(&scv1, &root).unwrap();
+        assert_eq!(
+            carried.carried,
+            vec!["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN"]
+        );
+        // Started again: with what came.
+        let again = env(&root);
+        assert_eq!(again["TWILIO_ACCOUNT_SID"], "ACmade-up");
+        assert_eq!(again["TWILIO_AUTH_TOKEN"], "made-up-token");
+        fs::remove_dir_all(&base).unwrap();
     }
 
     /// A person moved from Regular on CrewAI: each start of the native server is given the pick

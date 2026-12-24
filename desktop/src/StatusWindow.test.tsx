@@ -796,3 +796,103 @@ test("Refresh says Refreshing… while it reads, and Refresh again once it has",
     expect(view.getByRole("button", { name: "Refresh" })).toBeTruthy(),
   );
 });
+
+/**
+ * Seen on Windows: after Start fresh nothing offered the move from the earlier OpenBot again, with
+ * it still on disk. A native OpenBot with one the shell still offers (`scv1_move_offered`) has
+ * "Move your earlier OpenBot here", which asks for the move's own screen (`scv1_move_again`).
+ */
+test("an earlier OpenBot still here can be moved later, from the App row", async () => {
+  const nativeRunning = {
+    ...running,
+    native: true,
+    engine: null,
+    intelligenceStack: null,
+  };
+  const move = { name: "Move your earlier OpenBot here" };
+  for (const offered of [false, true]) {
+    invokeHandler = answers({
+      desktop_status: nativeRunning,
+      scv1_move_offered: offered,
+      scv1_move_again: null,
+    });
+    const view = render(<StatusWindow readEveryMs={60_000} />);
+    const app = await view.findByRole("region", { name: "App" });
+    await waitFor(() =>
+      expect(
+        invokeCalls.some((call) => call.command === "scv1_move_offered"),
+      ).toBe(true),
+    );
+    await settled();
+    if (!offered) {
+      expect(within(app).queryByRole("button", move)).toBeNull();
+    } else {
+      await userEvent.click(await within(app).findByRole("button", move));
+      await waitFor(() =>
+        expect(
+          invokeCalls.filter((call) => call.command === "scv1_move_again"),
+        ).toHaveLength(1),
+      );
+    }
+    cleanup();
+    invokeCalls.length = 0;
+  }
+});
+
+/**
+ * After going back to the earlier OpenBot, it is the one that runs: its row says so, in place of
+ * this OpenBot's, with Stop (the one Stop, which stops it) and "Move your earlier OpenBot here".
+ * This OpenBot's own Start isn't offered, so the two never run at once.
+ */
+test("the earlier OpenBot gone back to runs under Status, with Stop and Move your earlier OpenBot here", async () => {
+  const nativeStopped = {
+    ...running,
+    openbotRunning: false,
+    openbotHeld: false,
+    containers: [],
+    native: true,
+    engine: null,
+    intelligenceStack: null,
+    intelligenceContainers: [],
+  };
+  const earlier = {
+    chosen: true,
+    switching: false,
+    running: true,
+    starting: false,
+    problem: null,
+    connectAgain:
+      "Connect these again: the webhooks and connected apps that start your routines.",
+  };
+  invokeHandler = answers({
+    desktop_status: nativeStopped,
+    scv1_move_offered: false,
+    scv1_earlier_now: earlier,
+    stop_openbot_from_status: null,
+    scv1_move_here_again: null,
+  });
+  const view = render(<StatusWindow readEveryMs={60_000} />);
+  const row = await view.findByRole("region", { name: "Your earlier OpenBot" });
+  await within(row).findByText("Your earlier OpenBot is running.");
+  within(row).getByText(earlier.connectAgain);
+  expect(view.queryByRole("region", { name: "App" })).toBeNull();
+  expect(within(row).queryByRole("button", { name: "Start" })).toBeNull();
+  await userEvent.click(within(row).getByRole("button", { name: "Stop" }));
+  await waitFor(() =>
+    expect(
+      invokeCalls.filter((call) => call.command === "stop_openbot_from_status"),
+    ).toHaveLength(1),
+  );
+  await settled();
+  await userEvent.click(
+    within(row).getByRole("button", { name: "Move your earlier OpenBot here" }),
+  );
+  await waitFor(() =>
+    expect(
+      invokeCalls.filter((call) => call.command === "scv1_move_here_again"),
+    ).toHaveLength(1),
+  );
+  expect(
+    invokeCalls.some((call) => call.command === "start_openbot_from_status"),
+  ).toBe(false);
+});

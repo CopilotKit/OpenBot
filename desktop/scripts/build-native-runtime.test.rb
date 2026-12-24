@@ -8,13 +8,17 @@ require "tmpdir"
 SCRIPT = File.join(__dir__, "build-native-runtime.rb")
 GUEST = "computer-vm/base.qcow2"
 MARKER = "computer-vm/guest-policy-runtime"
+RECORDER = "computer-vm/recorder-runtime"
+MAC_EGRESS = "computer-vm/bin/qemu-egress"
 MAC_PROGRAM = "openbot/bin/openbot"
 MAC_FIRMWARE = "computer-vm/share/edk2-aarch64-code.fd"
 MAC_EXECUTABLES = %w[
-    computer-vm/bin/qemu-system-aarch64 computer-vm/bin/qemu-img
+    computer-vm/bin/qemu-system-aarch64 computer-vm/bin/qemu-img computer-vm/bin/qemu-egress
     database/bin/postgres intelligence/bin/intelligence-api openbot/bin/openbot
 ].freeze
-MAC_DATA = [GUEST, MAC_FIRMWARE, "computer-vm/share/edk2-arm-vars.fd", MARKER].freeze
+MAC_DATA = [GUEST, MAC_FIRMWARE, "computer-vm/share/edk2-arm-vars.fd", MARKER, RECORDER].freeze
+MARKER_BYTES = { MARKER => "stock-qemu-egress-v1\n", RECORDER => "recorder-vnext-trajectory-v1\n" }.freeze
+PUBLISH = File.join(__dir__, "publish-native-part.rb")
 WINDOWS_EXECUTABLES = %w[
     computer-vm/bin/qemu-system-x86_64.exe computer-vm/bin/qemu-img.exe computer-vm/bin/qemu-egress.exe
     database/bin/postgres.exe intelligence/bin/intelligence-api.exe openbot/bin/openbot.exe intelligence/bin/psql.exe
@@ -47,7 +51,7 @@ end
 def bundled_tree(source, target, executables, data, programs: {})
     records = (executables + data).to_h do |name|
         executable = executables.include?(name)
-        bytes = programs.fetch(name) { name == MARKER ? "stock-qemu-egress-v1\n" : "fixture bytes for #{name}\n" }
+        bytes = programs.fetch(name) { MARKER_BYTES.fetch(name) { "fixture bytes for #{name}\n" } }
         path = fixture_file(source, name, bytes, executable ? 0o755 : 0o644)
         [name, { "sha256" => digest(path), "executable" => executable }]
     end
@@ -147,6 +151,16 @@ def authenticode_sign(bytes, certificate = "fixture PKCS#7 signature")
     signed
 end
 
+# publish-native-part.rb on a build's output, with a key file that does not exist: a runtime it
+# refuses is refused before any key is read, so nothing is signed.
+def publish_runtime(output, receipt: File.join(output, "receipt.json"))
+    Open3.capture3(RbConfig.ruby, PUBLISH, "--part", "runtime", "--receipt", receipt,
+        "--archive", File.join(output, "runtime.tar.zst"), "--sequence", "1", "--minimum-eligible-sequence", "1",
+        "--channel", "proof", "--origin", "https://127.0.0.1:48443", "--launcher", "1",
+        "--database-layout", "pg18-v1", "--key", File.join(output, "no-such-key.pem"),
+        "--output", File.join(output, "published"), "--first-on-channel", "--release-commit", APP_COMMIT)
+end
+
 # Checks a built tree against its manifest and receipt the way a consumer would.
 def recheck(output)
     tree = File.join(output, "runtime")
@@ -175,8 +189,10 @@ def unpack(archive, destination)
     File.unlink(tar)
 end
 
+# The signing cases run codesign. NATIVE_RUNTIME_TEST_NO_CODESIGN=1 skips them on a Mac that must
+# not sign; every other case still runs.
 def mac?
-    RbConfig::CONFIG["host_os"].include?("darwin")
+    RbConfig::CONFIG["host_os"].include?("darwin") && ENV["NATIVE_RUNTIME_TEST_NO_CODESIGN"] != "1"
 end
 
 # A real Mach-O program that runs and exits 0, built to load on macOS `minimum`. The system's own
@@ -377,6 +393,62 @@ Dir.mktmpdir("openbot-native-runtime-test-") do |root|
     else
         puts "SKIP the Apple Silicon signing cases need macOS codesign"
     end
+
+    # What a runtime must carry to ship: the Recorder's profile, and the guest policy with its egress
+    # carrier. An Apple Silicon input of plain files (no Mach-O, so nothing to sign) is built ad hoc.
+    mac_input = lambda do |name, executables: MAC_EXECUTABLES, data: MAC_DATA, programs: {}|
+        source = File.join(root, "#{name}-input")
+        _, pin = bundled_tree(source, "aarch64-apple-darwin", executables, data, programs: programs)
+        [source, pin]
+    end
+    source, pin = mac_input.call("shipping-complete")
+    complete = File.join(root, "shipping-complete")
+    _, stderr, status = build(source, pin, "aarch64-apple-darwin", "adhoc", complete)
+    assert(status.success?, "An Apple Silicon input with everything a runtime ships was refused: #{stderr}")
+    assert(!JSON.parse(File.binread(File.join(complete, "receipt.json"))).key?("test_build"),
+        "A shipping build is marked a test build")
+    puts "PASS an Apple Silicon input with the Recorder, the guest policy and its carrier is built"
+
+    {
+        "without the Recorder" => [{ data: MAC_DATA - [RECORDER] }, ["no #{RECORDER}"]],
+        "with another Recorder profile" => [{ programs: { RECORDER => "recorder-older\n" } }, [RECORDER]],
+        "ungoverned" => [{ executables: MAC_EXECUTABLES - [MAC_EGRESS], data: MAC_DATA - [MARKER] },
+            ["no #{MARKER}", "no #{MAC_EGRESS}"]],
+        "without the egress carrier" => [{ executables: MAC_EXECUTABLES - [MAC_EGRESS] }, ["no #{MAC_EGRESS}"]],
+    }.each do |what, (input, named)|
+        slug = what.tr(" ", "-")
+        source, pin = mac_input.call("shipping-#{slug}", **input)
+        refused = File.join(root, "shipping-#{slug}")
+        _, stderr, status = build(source, pin, "aarch64-apple-darwin", "adhoc", refused)
+        assert(!status.success? && named.all? { |words| stderr.include?(words) } &&
+            (!File.exist?(refused) || Dir.empty?(refused)),
+            "An Apple Silicon input #{what} was not refused by name: #{stderr}")
+        puts "PASS an Apple Silicon input #{what} is refused"
+    end
+
+    # A test build without them is made only when asked for, marked so, and never published.
+    source, pin = mac_input.call("test-build", executables: MAC_EXECUTABLES - [MAC_EGRESS],
+        data: MAC_DATA - [MARKER, RECORDER])
+    test_build = File.join(root, "test-build")
+    _, stderr, status = build(source, pin, "aarch64-apple-darwin", "adhoc", test_build,
+        extra: ["--test-build-without-shipping-markers"])
+    assert(status.success?, "A test build without the shipping markers was refused: #{stderr}")
+    receipt = JSON.parse(File.binread(File.join(test_build, "receipt.json")))
+    assert(receipt["test_build"] == true, "A test build's receipt does not say so: #{receipt}")
+    puts "PASS a test build without the shipping markers is made only behind its flag, and says so"
+    _, stderr, status = publish_runtime(test_build)
+    assert(!status.success? && stderr.include?("test build") && !File.exist?(File.join(test_build, "published")),
+        "A test build was not refused for publishing: #{stderr}")
+    puts "PASS a test build is never published"
+    # The archive is checked too, so a receipt with the mark taken off does not get it through.
+    receipt.delete("test_build")
+    unmarked = File.join(test_build, "unmarked-receipt.json")
+    File.binwrite(unmarked, JSON.pretty_generate(receipt) + "\n")
+    _, stderr, status = publish_runtime(test_build, receipt: unmarked)
+    assert(!status.success? && stderr.include?("no #{RECORDER}") && stderr.include?("no #{MARKER}") &&
+        stderr.include?("no #{MAC_EGRESS}") && !File.exist?(File.join(test_build, "published")),
+        "A runtime without the shipping markers was not refused for publishing by name: #{stderr}")
+    puts "PASS a runtime archive without the shipping markers is never published"
 
     # A Windows runtime, unsigned, as the local proof builds it. Its bytes do not change. The input
     # carries a stale app at openbot/app/dist; the runtime carries the one --app-dist holds instead.

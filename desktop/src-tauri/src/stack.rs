@@ -4547,6 +4547,112 @@ pub fn server_publishes_within(
     ports: &[u16],
     limit: std::time::Duration,
 ) -> Result<bool, Problem> {
+    Ok(server_publishes_in(
+        &services_publishing_within(engine, root, limit)?,
+        ports,
+    ))
+}
+
+/**
+What `query` answers in this deployment's own database (`psql -tA` in its `postgres` service, the
+user and database its Compose file names), in a read-only session: a question, never a change.
+Waits `limit` for the engine, as `services_publishing_within` does.
+*/
+pub fn database_answer(
+    engine: &Address,
+    root: &Path,
+    query: &str,
+    limit: std::time::Duration,
+) -> Result<String, String> {
+    service_answer(
+        engine,
+        root,
+        "postgres",
+        &[
+            "psql",
+            "-U",
+            "openbot",
+            "-d",
+            "openbot",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-qtA",
+            "-c",
+            "SET default_transaction_read_only = on",
+            "-c",
+            query,
+        ],
+        limit,
+    )
+}
+
+/// Who uses this deployment, asked of its own database as `database_answer` asks, with the
+/// question's own settings (`scv1_tables::people_psql_args`).
+pub fn database_people(
+    engine: &Address,
+    root: &Path,
+    limit: std::time::Duration,
+) -> Result<String, String> {
+    let args = crate::scv1_tables::people_psql_args();
+    let mut argv = vec!["psql", "-U", "openbot", "-d", "openbot"];
+    argv.extend(args.iter().map(String::as_str));
+    service_answer(engine, root, "postgres", &argv, limit)
+}
+
+/// What `argv` prints, run in this deployment's running `service` (`compose exec -T`), waiting
+/// `limit` for the engine. Only ever a question: a listing or a read, never a change.
+pub fn service_answer(
+    engine: &Address,
+    root: &Path,
+    service: &str,
+    argv: &[&str],
+    limit: std::time::Duration,
+) -> Result<String, String> {
+    let mut asked = compose_command(engine, root, &Secrets::new());
+    asked.args(["exec", "-T", service]).args(argv);
+    let output = crate::quiet::output_within(&mut asked, limit)
+        .map_err(|error| format!("could not ask its {service}: {error}"))?;
+    if !output.status.success() {
+        return Err(format!("its {service}: {}", command_said(&output.stderr)));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// The volumes a computer the supervisor made keeps (`<namespace>-workspace-…`,
+/// `<namespace>-profile-…`) that the installation at `root` owns: what removing it deletes beside
+/// the shared computer's own.
+pub fn supervisor_computer_volumes(engine: &Address, root: &Path) -> Result<Vec<String>, String> {
+    let config =
+        leftover_configuration(engine, root, &Secrets::new()).map_err(|problem| problem.said)?;
+    let Some(namespace) = supervisor_namespace(&config) else {
+        return Ok(Vec::new());
+    };
+    let inventory = volume_inventory(engine, root).map_err(|problem| problem.said)?;
+    let mut owned = Vec::new();
+    for name in &inventory {
+        let computer = [
+            format!("{namespace}-workspace-"),
+            format!("{namespace}-profile-"),
+        ]
+        .iter()
+        .any(|prefix| name.starts_with(prefix.as_str()))
+            || name.starts_with(&format!("{namespace}-o"));
+        if computer {
+            owned.extend(
+                owned_supervisor_volume(engine, root, &namespace, name)
+                    .map_err(|problem| problem.said)?,
+            );
+        }
+    }
+    Ok(owned)
+}
+
+/// This deployment's `{{.Service}}\t{{.Ports}}` listing, waiting `limit` for the engine.
+pub fn services_publishing_within(
+    engine: &Address,
+    root: &Path,
+    limit: std::time::Duration,
+) -> Result<String, Problem> {
     let operation = format!("{} compose ps", engine.engine.binary());
     let mut listing = compose_command(engine, root, &Secrets::new());
     listing.args(["ps", "--format", "{{.Service}}\t{{.Ports}}"]);
@@ -4565,10 +4671,7 @@ pub fn server_publishes_within(
             format!("{operation}: {}", command_said(&output.stderr)),
         ));
     }
-    Ok(server_publishes_in(
-        &String::from_utf8_lossy(&output.stdout),
-        ports,
-    ))
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 /// How long `server_publishes` waits for the engine's listing.
@@ -4584,6 +4687,70 @@ pub fn server_publishes_in(listing: &str, ports: &[u16]) -> bool {
         .flat_map(|(_, mappings)| published_in(mappings))
         .collect();
     !ports.is_empty() && ports.iter().all(|port| published.contains(port))
+}
+
+/**
+Where `service` publishes host `port`, as its own publish lines say, over a
+`{{.Service}}\t{{.Ports}}` listing: `http://127.0.0.1:<port>` and `http://[::1]:<port>`, in the
+listing's order, once each. A wildcard publish counts as its family's local address; any other address
+is left out. Pure, for the reason `published_in` is.
+
+WHY. An installation's Compose file decides the local addresses it publishes on (`[::1]` alone in some
+1.3.x files), so an address assumed to be `127.0.0.1` can be somebody else's listener.
+*/
+pub fn published_at_in(listing: &str, service: &str, port: u16) -> Vec<String> {
+    let mut found = Vec::new();
+    for (_, mappings) in listing
+        .lines()
+        .filter_map(|row| row.split_once('\t'))
+        .filter(|(name, _)| name.trim() == service)
+    {
+        for mapping in mappings.split(',') {
+            let Some((host, _)) = mapping.split_once("->") else {
+                continue;
+            };
+            let Some((address, published)) = host.trim().rsplit_once(':') else {
+                continue;
+            };
+            if published.trim().parse::<u16>() != Ok(port) {
+                continue;
+            }
+            let local = match address.trim() {
+                "127.0.0.1" | "0.0.0.0" => LOOPBACKS[0],
+                "[::1]" | "::1" | "[::]" | "::" | "" => LOOPBACKS[1],
+                _ => continue,
+            };
+            let base = format!("http://{local}:{port}");
+            if !found.contains(&base) {
+                found.push(base);
+            }
+        }
+    }
+    found
+}
+
+/// The route an install's token is checked on (`native_openbot.rs` proves its own server with it).
+pub const INSTALL_TOKEN_CHECKED_AT: &str = "/api/v2/organizations/default/bots";
+
+/**
+Whether the server at `base` is the one `install_token` belongs to: it answers 200 to a request that
+carries the token, which only the server given that token does. Any other answer, a 403 from
+another listener on the same port among them, and no answer, is not that server.
+*/
+pub fn answers_as(base: &str, install_token: &str) -> bool {
+    reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .default_headers(crate::client_version::headers())
+        .build()
+        .ok()
+        .and_then(|client| {
+            client
+                .get(format!("{base}{INSTALL_TOKEN_CHECKED_AT}"))
+                .header(crate::install_token::HEADER, install_token)
+                .send()
+                .ok()
+        })
+        .is_some_and(|response| response.status() == reqwest::StatusCode::OK)
 }
 
 /**

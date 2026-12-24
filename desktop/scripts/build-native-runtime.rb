@@ -5,7 +5,8 @@
 #       --target aarch64-apple-darwin|x86_64-pc-windows-msvc \
 #       --export-tools DIR --app-dist DIR --artifacts-kit DIR --app-commit SHA \
 #       --sign adhoc|developer-id:IDENTITY|none|authenticode --out DIR [--label TEXT] \
-#       [--export-pe DIR [--export-signed-pe DIR]] [--presigned DIR]
+#       [--export-pe DIR [--export-signed-pe DIR]] [--presigned DIR] \
+#       [--test-build-without-shipping-markers]
 #
 # --app-dist is the web app (`bun run --cwd app build`'s app/dist) and --artifacts-kit the artifacts
 # kit (`bun run artifacts:kit`'s app/dist-artifacts-kit; its source maps and type declarations are
@@ -38,7 +39,10 @@
 #   2. Copy it with portable Ruby and drop the guest. The guest policy never enters the runtime.
 #      Add the export's tools under export/ (stage-native-export-tools.rb made them for --target):
 #      the browser and Python the server draws and checks PDF, PNG and Office files with, as
-#      Regular's image has them. They pass the same Mac checks as the input.
+#      Regular's image has them. They pass the same Mac checks as the input. Then check the tree
+#      has what every shipping runtime carries (native_runtime_shipping.rb): the Recorder's profile,
+#      and the guest policy with its egress carrier. --test-build-without-shipping-markers builds
+#      without them for a test, and its receipt says test_build, which publish-native-part.rb refuses.
 #   3. Sign every Mach-O file (Apple Silicon), each with its own entitlements, and check it
 #      (hardened runtime for Developer ID; see sign_mac_tree for ad hoc).
 #      A Windows runtime is signed by the signing workflow: this script exports its PE files
@@ -56,13 +60,14 @@ require "tmpdir"
 require_relative "native_app_build"
 require_relative "native_mac_macho"
 require_relative "native_runtime_inventory"
+require_relative "native_runtime_shipping"
 
 ENTITLEMENTS = File.join(__dir__, "native-runtime-entitlements")
 MAC_TARGET = "aarch64-apple-darwin"
 WINDOWS_TARGET = "x86_64-pc-windows-msvc"
-GUEST_POLICY_MARKER = "computer-vm/guest-policy-runtime"
-RECORDER_MARKER = "computer-vm/recorder-runtime"
-RECORDER_PROFILE = "recorder-vnext-trajectory-v1\n"
+GUEST_POLICY_MARKER = NativeRuntimeShipping::GUEST_POLICY
+RECORDER_MARKER = NativeRuntimeShipping::RECORDER
+RECORDER_PROFILE = NativeRuntimeShipping::RECORDER_PROFILE
 ARCHIVE = "runtime.tar.zst"
 # An optional label file, so builds of the same input (proof runtimes N and N+1) differ in their
 # manifest digest.
@@ -83,7 +88,7 @@ def usage
     "Usage: ruby build-native-runtime.rb --input DIR --manifest-sha256 PIN " \
         "--target #{PROFILES.keys.join('|')} --export-tools DIR --app-dist DIR --artifacts-kit DIR --app-commit SHA " \
         "--sign adhoc|developer-id:IDENTITY|none|authenticode --out DIR [--label TEXT] " \
-        "[--export-pe DIR [--export-signed-pe DIR]] [--presigned DIR]"
+        "[--export-pe DIR [--export-signed-pe DIR]] [--presigned DIR] [#{NativeRuntimeShipping::TEST_BUILD_FLAG}]"
 end
 
 # A PE image's layout, or nil when the bytes are not one: where its checksum and Certificate Table
@@ -245,6 +250,7 @@ parser = OptionParser.new do |opts|
     opts.on("--export-pe DIR") { |value| options[:export_pe] = value }
     opts.on("--presigned DIR") { |value| options[:presigned] = value }
     opts.on("--export-signed-pe DIR") { |value| options[:export_signed_pe] = value }
+    opts.on(NativeRuntimeShipping::TEST_BUILD_FLAG) { options[:test_build] = true }
 end
 begin
     parser.parse!(ARGV)
@@ -413,6 +419,19 @@ Dir.mktmpdir(".build-native-runtime-", output) do |work|
     File.chmod(0o755, tree)
     File.unlink(File.join(tree, MANIFEST))
     verify_inventory(tree, records)
+    # What every shipping runtime carries, checked before anything is signed.
+    read_tree = lambda do |relative|
+        path = File.join(tree, relative)
+        File.lstat(path).file? ? File.binread(path) : nil
+    rescue Errno::ENOENT, Errno::ENOTDIR
+        nil
+    end
+    missing_markers = NativeRuntimeShipping.problems(target, records, read_tree)
+    if !missing_markers.empty? && !options[:test_build]
+        abort "This runtime cannot ship: #{missing_markers.join('; ')}. Build the input with them " \
+            "(rebuild-native-mac-input.rb keeps them), or pass #{NativeRuntimeShipping::TEST_BUILD_FLAG} " \
+            "for a test build, which is never published"
+    end
 
     # 3. Sign. The sizes and digests of signed files change here, so step 4 records them anew.
     signed = identity ? sign_mac_tree(tree, identity) : 0
@@ -524,6 +543,7 @@ Dir.mktmpdir(".build-native-runtime-", output) do |work|
             "boot_policy" => File.file?(marker) ? File.read(marker).strip : nil,
         },
     }
+    receipt[NativeRuntimeShipping::TEST_BUILD_FIELD] = true if options[:test_build]
     receipt_bytes = JSON.pretty_generate(receipt) + "\n"
     File.binwrite(File.join(work, "receipt.json"), receipt_bytes)
 

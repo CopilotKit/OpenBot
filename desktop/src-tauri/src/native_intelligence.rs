@@ -537,8 +537,6 @@ impl Intelligence {
             pair("NODE_ENV", "production"),
             pair("HOST", "127.0.0.1"),
             pair("PORT", port.to_string()),
-            pair("INTELLIGENCE_DEPLOYMENT_MODE", "self_hosted"),
-            pair("INTELLIGENCE_NATIVE_SELF_CONTAINED", "1"),
             pair("INTELLIGENCE_SCALE_ENABLED", "false"),
             pair("APP_API_WORKER_CHILD_BUN_PATH", spelled(&bun)),
             pair("APP_API_STOP_BUDGET_MS", "60000"),
@@ -556,6 +554,9 @@ impl Intelligence {
             pair("LEARNING_QUEUE_DATABASE_URL", runtime),
             pair("OTEL_SDK_DISABLED", "true"),
             pair(DATABASE_POOL[0].0, DATABASE_POOL[0].1),
+        ]);
+        env.extend(APP_API_NATIVE.iter().map(|(name, value)| pair(name, value)));
+        env.extend([
             // A local evaluation licence runs only on the installation that wrote this evidence
             // (Intelligence `assertLocalDemoRuntime`). An operator-issued licence ignores it.
             pair("APP_LOCAL_DEMO_IDENTITY_FILE", spelled(&evidence)),
@@ -693,6 +694,22 @@ impl Intelligence {
         report.readiness = Readiness::Stopped;
         report.checks_passed = false;
         Ok(report)
+    }
+
+    /**
+    Who uses this OpenBot, asked of its own database while it runs, read only: the question asked
+    of Regular's (`scv1_tables::people_query`), whose answer the gate reads the same way. The move
+    to OpenBot Cloud asks it before native is removed (`desktop_move::remove_native_if_alone`).
+    */
+    pub(super) fn openbot_people(&self) -> Result<String, String> {
+        let words = |problem: Problem| problem.detail.unwrap_or(problem.said);
+        let psql = self.runtime.verified_resource(PSQL, true).map_err(words)?;
+        let sql = openbot_desktop_lib::scv1_tables::people_script();
+        let output = self
+            .postgres
+            .admin_query(&psql, OPENBOT_DATABASE, &sql)
+            .map_err(words)?;
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
 
     /// The installation whose OpenBot server runs now, if one does.
@@ -1562,6 +1579,13 @@ pub(super) fn credential(
 pub(super) fn random_hex() -> String {
     format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
 }
+
+/// What makes the app-api serve as native Self-Contained: without both, Platform answers its native
+/// routes (the Learning skill import among them) 404 `ROUTE_NOT_FOUND`.
+const APP_API_NATIVE: [(&str, &str); 2] = [
+    ("INTELLIGENCE_DEPLOYMENT_MODE", "self_hosted"),
+    ("INTELLIGENCE_NATIVE_SELF_CONTAINED", "1"),
+];
 
 pub(super) fn pair(name: impl AsRef<OsStr>, value: impl AsRef<OsStr>) -> (OsString, OsString) {
     (name.as_ref().into(), value.as_ref().into())
@@ -2594,6 +2618,22 @@ mod database_name_tests {
              host all platform 127.0.0.1/32 reject\n\
              host all all 127.0.0.1/32 scram-sha-256\n"
         );
+    }
+}
+
+#[cfg(test)]
+mod app_api_native_tests {
+    use super::*;
+
+    /// Both settings the app-api needs to serve its native routes are in what it starts with.
+    #[test]
+    fn the_app_api_starts_as_native_self_contained() {
+        let set: std::collections::BTreeMap<_, _> = APP_API_NATIVE.into_iter().collect();
+        assert_eq!(
+            set.get("INTELLIGENCE_DEPLOYMENT_MODE"),
+            Some(&"self_hosted")
+        );
+        assert_eq!(set.get("INTELLIGENCE_NATIVE_SELF_CONTAINED"), Some(&"1"));
     }
 }
 

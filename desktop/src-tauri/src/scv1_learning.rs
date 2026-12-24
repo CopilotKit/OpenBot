@@ -1,0 +1,349 @@
+/*!
+What the Bots of the OpenBot installed before (scv1, Regular) learned: the skills its own local
+Intelligence serves from each of the person's Learning containers, read for the move.
+
+scv1's OpenBot database holds only where the person learns (`learning_*`, read with the rest in
+scv1_tables.rs); the skills themselves are in its Intelligence. Each container's published skills
+are read the way scv1's own server reads them, `GET /api/v1/learning/containers/:id/skills` with
+scv1's project key: a zip of `manifest.json` (its revision, each skill's name, description and
+files) and each file at `<skill>/<path>`. Each skill goes in the bundle as one `learned-skill`
+record; the import writes it into the container that one became (server learning/skill-imports.ts).
+
+Only scv1's own Intelligence on this computer (127.0.0.1, ::1 or localhost) is asked, only for these
+containers, and only to read. The key is `Zeroizing`, and never in an argument, a log or a file.
+A container with nothing learned, or an Intelligence without Learning, has nothing to carry; any
+other answer stops the move, which then keeps scv1.
+*/
+
+use std::collections::BTreeSet;
+use std::io::Read;
+use std::path::Path;
+use std::time::Duration;
+
+use serde::Deserialize;
+use serde_json::{json, Value};
+use zeroize::Zeroizing;
+
+/// The container OpenBot learns into for everyone when nothing else is set (server
+/// learning/ensure-container.ts `OPENBOT_CONTAINER`).
+pub const SHARED_CONTAINER: &str = "openbot";
+
+/// The containers to read: the shared one, and every one the person's Learning rows name.
+pub fn containers(rows: &[Value]) -> Vec<String> {
+    let mut found = BTreeSet::from([SHARED_CONTAINER.to_owned()]);
+    for record in rows {
+        let table = record["table"].as_str().unwrap_or("");
+        if !matches!(table, "learning_person_spaces" | "learning_thread_bindings") {
+            continue;
+        }
+        if let Some(container) = record["row"]["containerId"].as_str() {
+            found.insert(container.to_owned());
+        }
+    }
+    found.into_iter().collect()
+}
+
+fn on_this_computer(url: &reqwest::Url) -> bool {
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|address| address.is_loopback())
+}
+
+/// A setting of scv1's, from its credential store first where `secret`, then its `.env` (or the
+/// copy kept while a move runs).
+fn setting(
+    scv1_root: &Path,
+    names: &[&str],
+    secret: bool,
+) -> Result<Option<Zeroizing<String>>, String> {
+    if secret {
+        for name in names {
+            let stored = crate::vault::recall(scv1_root, name)
+                .map_err(|_| "OpenBot couldn't read your earlier OpenBot's settings.".to_owned())?;
+            if let Some(value) = stored {
+                return Ok(Some(Zeroizing::new(value)));
+            }
+        }
+    }
+    for file in [".env", crate::scv1_export::PAUSED_SETTINGS] {
+        let set = crate::env::read_already_set(&scv1_root.join(file), names)
+            .map_err(|_| "OpenBot couldn't read your earlier OpenBot's settings.".to_owned())?;
+        for name in names {
+            if let Some(value) = set.get(*name) {
+                return Ok(Some(Zeroizing::new(value.clone())));
+            }
+        }
+    }
+    Ok(None)
+}
+
+#[derive(Deserialize)]
+struct Manifest {
+    /// Text on native (`native-r<release>-c<registry>`), a number on some others: kept as text.
+    revision: Value,
+    skills: Vec<ManifestSkill>,
+}
+
+#[derive(Deserialize)]
+struct ManifestSkill {
+    name: String,
+    description: String,
+    files: Vec<ManifestFile>,
+}
+
+#[derive(Deserialize)]
+struct ManifestFile {
+    path: String,
+}
+
+/// One container's zip as `learned-skill` records.
+fn records_of(container: &str, bytes: &[u8]) -> Result<Vec<Value>, String> {
+    let unreadable = || "what your Bots learned there couldn't be read".to_owned();
+    let mut archive =
+        zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|_| unreadable())?;
+    let mut text = |name: &str| -> Result<String, String> {
+        let mut entry = archive.by_name(name).map_err(|_| unreadable())?;
+        let mut read = String::new();
+        entry.read_to_string(&mut read).map_err(|_| unreadable())?;
+        Ok(read)
+    };
+    let manifest: Manifest =
+        serde_json::from_str(&text("manifest.json")?).map_err(|_| unreadable())?;
+    let mut records = Vec::new();
+    for skill in manifest.skills {
+        let mut files = Vec::new();
+        for file in &skill.files {
+            let content = text(&format!("{}/{}", skill.name, file.path))?;
+            files.push(json!({ "path": file.path, "content": content }));
+        }
+        records.push(json!({
+            "t": "learned-skill",
+            "containerId": container,
+            "revision": match &manifest.revision {
+                Value::String(text) => text.clone(),
+                other => other.to_string(),
+            },
+            "name": skill.name,
+            "description": skill.description,
+            "files": files,
+        }));
+    }
+    Ok(records)
+}
+
+/**
+Every skill scv1's Intelligence serves from these containers, as `learned-skill` records. An
+install whose Intelligence isn't on this computer is refused rather than asked.
+*/
+pub fn learned_skills(scv1_root: &Path, containers: &[String]) -> Result<Vec<Value>, String> {
+    let Some(api) = setting(scv1_root, &["INTELLIGENCE_API_URL"], false)? else {
+        return Ok(Vec::new());
+    };
+    let api = reqwest::Url::parse(api.trim_end_matches('/'))
+        .map_err(|_| "your earlier OpenBot's backend address isn't readable".to_owned())?;
+    if !on_this_computer(&api) {
+        return Err("your earlier OpenBot learns somewhere other than this computer".to_owned());
+    }
+    let key = setting(
+        scv1_root,
+        &["CPK_INTELLIGENCE_API_KEY", "INTELLIGENCE_API_KEY"],
+        true,
+    )?
+    .ok_or_else(|| "your earlier OpenBot has no backend key".to_owned())?;
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(60))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| "OpenBot couldn't ask your earlier OpenBot's backend".to_owned())?;
+    let mut records = Vec::new();
+    for container in containers {
+        let mut url = api.clone();
+        url.path_segments_mut()
+            .map_err(|_| "your earlier OpenBot's backend address isn't readable".to_owned())?
+            .extend(["api", "v1", "learning", "containers", container, "skills"]);
+        let answer = client
+            .get(url)
+            .bearer_auth(&*key)
+            .send()
+            .map_err(|_| "your earlier OpenBot's backend didn't answer".to_owned())?;
+        match answer.status().as_u16() {
+            200 => {
+                let bytes = answer
+                    .bytes()
+                    .map_err(|_| "your earlier OpenBot's backend didn't answer".to_owned())?;
+                records.extend(records_of(container, &bytes)?);
+            }
+            // Nothing learned there, or no Learning at all: nothing to carry. A revoked revision is
+            // not nothing: what was learned there can't be read, so the move says so.
+            403 | 404 => {
+                let body: Value = answer
+                    .bytes()
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                    .unwrap_or(Value::Null);
+                if body["error"]["code"].as_str() == Some("REVISION_REVOKED") {
+                    return Err(
+                        "what your Bots learned there was withdrawn, so it can't be read"
+                            .to_owned(),
+                    );
+                }
+            }
+            status => {
+                return Err(format!(
+                    "your earlier OpenBot's backend answered {status} for what your Bots learned"
+                ))
+            }
+        }
+    }
+    Ok(records)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use std::net::TcpListener;
+
+    fn root(env: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("scv1-learning-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(".env"), env).unwrap();
+        dir
+    }
+
+    fn zip_of(files: &[(&str, &str)]) -> Vec<u8> {
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        for (name, text) in files {
+            writer.start_file(*name, options).unwrap();
+            writer.write_all(text.as_bytes()).unwrap();
+        }
+        writer.finish().unwrap().into_inner()
+    }
+
+    /// scv1's Intelligence as it serves skills: the person's space has one, the shared one none.
+    fn serve(zip: Vec<u8>, key: &'static str) -> (u16, std::thread::JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let handle = std::thread::spawn(move || {
+            let mut asked = Vec::new();
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut buffer = [0u8; 8192];
+                let read = stream.read(&mut buffer).unwrap();
+                let request = String::from_utf8_lossy(&buffer[..read]).to_string();
+                let path = request.split_whitespace().nth(1).unwrap_or("").to_owned();
+                let authorized = request
+                    .to_ascii_lowercase()
+                    .contains(&format!("authorization: bearer {key}"));
+                asked.push(path.clone());
+                if authorized && path.contains("/user-") {
+                    write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/zip\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                        zip.len()
+                    )
+                    .unwrap();
+                    stream.write_all(&zip).unwrap();
+                } else {
+                    stream
+                        .write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+                        .unwrap();
+                }
+            }
+            asked
+        });
+        (port, handle)
+    }
+
+    #[test]
+    fn the_skills_scv1_learned_in_the_persons_space_are_read_for_the_move_with_their_files() {
+        let zip = zip_of(&[
+            (
+                "manifest.json",
+                r#"{"schemaVersion":1,"revision":"native-r3-c7","skills":[{"name":"weekly-report","description":"How the report is written.","files":[{"path":"SKILL.md","size":1,"sha256":"x"}]}]}"#,
+            ),
+            (
+                "weekly-report/SKILL.md",
+                "# Weekly report\nShort, with numbers.\n",
+            ),
+        ]);
+        let (port, server) = serve(zip, "made-up-key");
+        let root = root(&format!(
+            "INTELLIGENCE_API_URL=http://127.0.0.1:{port}\nCPK_INTELLIGENCE_API_KEY=made-up-key\n"
+        ));
+        let rows = vec![json!({
+            "t": "row",
+            "table": "learning_person_spaces",
+            "row": { "userId": "person", "containerId": "user-abc" },
+        })];
+        let wanted = containers(&rows);
+        assert_eq!(wanted, vec!["openbot".to_owned(), "user-abc".to_owned()]);
+        let records = learned_skills(&root, &wanted).unwrap();
+        assert_eq!(
+            records,
+            vec![json!({
+                "t": "learned-skill",
+                "containerId": "user-abc",
+                "revision": "native-r3-c7",
+                "name": "weekly-report",
+                "description": "How the report is written.",
+                "files": [{ "path": "SKILL.md", "content": "# Weekly report\nShort, with numbers.\n" }],
+            })]
+        );
+        let asked = server.join().unwrap();
+        assert_eq!(
+            asked,
+            vec![
+                "/api/v1/learning/containers/openbot/skills".to_owned(),
+                "/api/v1/learning/containers/user-abc/skills".to_owned(),
+            ]
+        );
+        // The key is in no record.
+        assert!(!serde_json::to_string(&records)
+            .unwrap()
+            .contains("made-up-key"));
+    }
+
+    #[test]
+    fn a_revoked_revision_there_is_an_error_never_nothing_learned() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            // The shared space: nothing learned. The person's: its revision withdrawn.
+            for body in ["", r#"{"error":{"code":"REVISION_REVOKED"}}"#] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut buffer = [0u8; 8192];
+                let _ = stream.read(&mut buffer).unwrap();
+                write!(
+                    stream,
+                    "HTTP/1.1 404 Not Found\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+        });
+        let root = root(&format!(
+            "INTELLIGENCE_API_URL=http://127.0.0.1:{port}\nCPK_INTELLIGENCE_API_KEY=made-up-key\n"
+        ));
+        let error =
+            learned_skills(&root, &["openbot".to_owned(), "user-abc".to_owned()]).unwrap_err();
+        assert!(error.contains("withdrawn"), "{error}");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn an_intelligence_somewhere_other_than_this_computer_is_never_asked() {
+        let root = root(
+            "INTELLIGENCE_API_URL=https://intelligence.example.test\nCPK_INTELLIGENCE_API_KEY=made-up-key\n",
+        );
+        assert!(learned_skills(&root, &["openbot".to_owned()]).is_err());
+    }
+}

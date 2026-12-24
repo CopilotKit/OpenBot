@@ -346,16 +346,7 @@ impl ManagedComputer {
             GuestSource::Delivered => {
                 let root = format!("root-{base_digest}.qcow2");
                 let initialized = state.join(format!("root-{base_digest}.initialized"));
-                // A root overlay whose first boot was never recorded holds only a cut-off guest
-                // initialization; boot this image from its verified base again.
-                if !private_file_exists(&initialized)? {
-                    match fs::remove_file(state.join(&root)) {
-                        Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                            return Err(problem(error))
-                        }
-                        _ => {}
-                    }
-                }
+                drop_unrecorded_root(&state, &root, &initialized)?;
                 let data = prepare_data_disk(&state, &image_tool)?;
                 (
                     prepare_disk(&state, &image_tool, &base, &root)?,
@@ -397,12 +388,8 @@ impl ManagedComputer {
             .transpose()
             .map_err(|error| problem(format!("Prepare governed QEMU egress: {error}")))?;
         let boot_seed = !private_file_exists(&initialized)?;
-        let recorder_configuration = state.join("recorder-v1");
-        if recorder.is_some() && !boot_seed && !private_file_exists(&recorder_configuration)? {
-            return Err(problem(
-                "Prepare a fresh managed Computer workspace for native Recorder.",
-            ));
-        }
+        let recorder_configuration = recorder_record(&initialized);
+        recorder_seeded(&recorder_configuration, recorder.is_some(), boot_seed)?;
         let guest_recorder = recorder
             .map(|endpoint| GuestRecorderRelay::start(endpoint, &scratch.0.join("recorder-sock")))
             .transpose()
@@ -738,18 +725,14 @@ impl ManagedComputer {
                 ));
             }
             fs::remove_file(managed.scratch.0.join("seed.iso")).map_err(problem)?;
-            if recorder.is_some() && !private_file_exists(&recorder_configuration)? {
-                private_record(&recorder_configuration)?
-                    .sync_all()
-                    .map_err(problem)?;
-            }
             // This root's seed holds the relay unit (`app_relays::seed`), so later Starts relay too.
-            if governed {
-                private_record(&relays_marker)?
-                    .sync_all()
-                    .map_err(problem)?;
-            }
-            private_record(&initialized)?.sync_all().map_err(problem)?;
+            record_first_boot(
+                &recorder_configuration,
+                recorder.is_some(),
+                &relays_marker,
+                governed,
+                &initialized,
+            )?;
         }
         if let Some((data, false)) = &data {
             private_record(&data_marker(data))?
@@ -994,24 +977,60 @@ fn make_private(path: &Path) -> Result<(), Problem> {
 fn prepare_base(state: &Path, source: &Path, digest: &str) -> Result<PathBuf, Problem> {
     // The backing file is part of the installation, so moving the app cannot strand an overlay.
     let base = state.join(format!("base-{digest}.qcow2"));
-    if !private_file_exists(&base)? {
-        let scratch = Scratch::new_in(state)?;
-        let staged = scratch.0.join("base.qcow2");
-        let input = fs::File::open(source).map_err(problem)?;
-        let size = input.metadata().map_err(problem)?.len();
-        // The setup page's Installing stage: the image copied into the installation.
-        let progress = GuestProgress::stoppable();
-        let mut input = Counted::new(input, Phase::Installing, size, &progress);
-        let mut output = private_record(&staged)?;
-        io::copy(&mut input, &mut output).map_err(problem)?;
-        seal_read_only(&output).map_err(problem)?;
-        output.sync_all().map_err(problem)?;
-        verify_base(&staged, digest)?;
-        fs::rename(staged, &base).map_err(problem)?;
+    let present = private_file_exists(&base)?;
+    if present {
+        match verify_base(&base, digest) {
+            Ok(()) => return Ok(base),
+            // The source is the image this Start verified: copied again, the copy is the same
+            // bytes, and the root overlay on it stays as it was.
+            Err(error) => log::warn!(
+                "[guest] the Computer base copy {} failed its check and is copied again: {}",
+                base.display(),
+                error.detail.as_deref().unwrap_or(&error.said)
+            ),
+        }
+    }
+    let scratch = Scratch::new_in(state)?;
+    let staged = scratch.0.join("base.qcow2");
+    let input = fs::File::open(source).map_err(problem)?;
+    let size = input.metadata().map_err(problem)?.len();
+    // The setup page's Installing stage: the image copied into the installation.
+    let progress = GuestProgress::stoppable();
+    let mut input = Counted::new(input, Phase::Installing, size, &progress);
+    let mut output = private_record(&staged)?;
+    io::copy(&mut input, &mut output).map_err(problem)?;
+    seal_read_only(&output).map_err(problem)?;
+    output.sync_all().map_err(problem)?;
+    drop(output);
+    verify_base(&staged, digest)?;
+    if present {
+        // Moved aside, not renamed over: Windows cannot replace a read-only file. A Start stopped
+        // here leaves no base copy, and the next one copies it again.
+        let aside = scratch.0.join("damaged.qcow2");
+        fs::rename(&base, &aside).map_err(problem)?;
+        fs::rename(&staged, &base).map_err(problem)?;
+        if let Err(error) = remove_sealed(&aside) {
+            log::warn!(
+                "[guest] the damaged Computer base copy stays in {} until the next Start: {error}",
+                aside.display()
+            );
+        }
     } else {
-        verify_base(&base, digest)?;
+        fs::rename(staged, &base).map_err(problem)?;
     }
     Ok(base)
+}
+
+/// Delete a file `seal_read_only` sealed: Windows refuses to delete a read-only file.
+fn remove_sealed(path: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        let mut permissions = fs::metadata(path)?.permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        permissions.set_readonly(false);
+        fs::set_permissions(path, permissions)?;
+    }
+    fs::remove_file(path)
 }
 
 fn verify_base(base: &Path, digest: &str) -> Result<(), Problem> {
@@ -1153,6 +1172,71 @@ fn bundled_data_disk(state: &Path, tool: &Path) -> Result<Option<(PathBuf, bool)
     prepare_data_disk(state, tool).map(Some)
 }
 
+/// The records of a root's first boot from its seed: the Recorder's record, the app relays'
+/// marker, and `initialized` last. Each says what this boot's seed holds: written when it holds
+/// the Recorder's configuration (with the Recorder) or the relay unit (governed), and gone when
+/// it does not.
+fn record_first_boot(
+    recorder_configuration: &Path,
+    with_recorder: bool,
+    relays_marker: &Path,
+    governed: bool,
+    initialized: &Path,
+) -> Result<(), Problem> {
+    if !governed {
+        remove_if_present(relays_marker)?;
+    }
+    if !with_recorder {
+        remove_if_present(recorder_configuration)?;
+    }
+    let recorder_configuration = with_recorder.then_some(recorder_configuration);
+    let relays_marker = governed.then_some(relays_marker);
+    for record in recorder_configuration.into_iter().chain(relays_marker) {
+        if !private_file_exists(record)? {
+            private_record(record)?.sync_all().map_err(problem)?;
+        }
+    }
+    private_record(initialized)?.sync_all().map_err(problem)
+}
+
+/// The record beside a root's `initialized` that its seed held the Recorder's configuration. The
+/// Computer-wide `recorder-v1` of earlier builds is never read: a Start with the Recorder on a
+/// root seeded before this record existed asks for a fresh workspace.
+fn recorder_record(initialized: &Path) -> PathBuf {
+    let mut name = initialized.file_name().unwrap_or_default().to_os_string();
+    name.push(".recorder-v1");
+    initialized.with_file_name(name)
+}
+
+/// A Start with the Recorder boots a root whose seed held the Recorder, or seeds one now.
+fn recorder_seeded(record: &Path, with_recorder: bool, boot_seed: bool) -> Result<(), Problem> {
+    if with_recorder && !boot_seed && !private_file_exists(record)? {
+        return Err(problem(
+            "Prepare a fresh managed Computer workspace for native Recorder.",
+        ));
+    }
+    Ok(())
+}
+
+/// A root overlay whose first boot was never recorded holds only a cut-off guest initialization:
+/// it goes, with its relay marker and Recorder record, and this image boots from its verified base
+/// again.
+fn drop_unrecorded_root(state: &Path, root: &str, initialized: &Path) -> Result<(), Problem> {
+    if private_file_exists(initialized)? {
+        return Ok(());
+    }
+    remove_if_present(&state.join(root))?;
+    remove_if_present(&app_relays::marker(initialized))?;
+    remove_if_present(&recorder_record(initialized))
+}
+
+fn remove_if_present(path: &Path) -> Result<(), Problem> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(problem(error)),
+        _ => Ok(()),
+    }
+}
+
 fn data_marker(disk: &Path) -> PathBuf {
     disk.with_extension("initialized")
 }
@@ -1218,23 +1302,26 @@ pub(super) fn switch_guest_to_newest(
     Ok(Some(newest))
 }
 
-/// The guest parts store of the installation `root`: an image it clears as damaged takes the files
-/// a Start derived from it (`per_image_files`) with it.
-fn guest_store(host: &NativeHost, root: &Path) -> Result<PartStore, Problem> {
-    let root = root.to_path_buf();
-    Ok(part_store(host, PartKind::Guest)?
-        .with_derived_files(move |identity| per_image_files(&root, identity)))
+/// The guest parts store. An image it clears as damaged leaves the files a Start derived from it
+/// (`per_image_files`) in place: its repair is the same bytes, and the root boots on it as it was.
+fn guest_store(host: &NativeHost, _root: &Path) -> Result<PartStore, Problem> {
+    part_store(host, PartKind::Guest)
 }
 
 /// The files a Start derived from the Computer image `identity` in the installation `root`: its
-/// private base copy and its root overlay (spec §5 "Keep and clean up"). The data disk is never
-/// one of them.
+/// private base copy, its root overlay and its root's first-boot records (spec §5 "Keep and clean
+/// up"). The data disk is never one of them.
 pub(super) fn per_image_files(root: &Path, identity: &str) -> Vec<PathBuf> {
     let state = root.join("computer-vm");
+    let initialized = state.join(format!("root-{identity}.initialized"));
+    // In the order they are deleted: `initialized` first, so a clear stopped at any file leaves a
+    // root the next Start boots from its seed (`drop_unrecorded_root`).
     vec![
-        state.join(format!("base-{identity}.qcow2")),
+        initialized.clone(),
+        app_relays::marker(&initialized),
+        recorder_record(&initialized),
         state.join(format!("root-{identity}.qcow2")),
-        state.join(format!("root-{identity}.initialized")),
+        state.join(format!("base-{identity}.qcow2")),
     ]
 }
 
@@ -2081,7 +2168,7 @@ fn an_engine_attaches_read_only_and_forwards_on_127_0_0_1_and_to_its_relay_only(
             "{forward} listens beyond 127.0.0.1"
         );
     }
-    assert!(network.contains(&format!("-:4202")), "{network}");
+    assert!(network.contains("-:4202"), "{network}");
     let guest: Vec<&&str> = options
         .iter()
         .filter(|option| option.starts_with("guestfwd="))
@@ -2164,6 +2251,269 @@ fn egress_nic_never_takes_the_primary_nic_name() {
 #[test]
 fn the_machine_line_fixes_no_guest_size() {
     assert!(!host::MACHINE.contains(&"-smp") && !host::MACHINE.contains(&"-m"));
+}
+
+/// Regression (Start ended "File exists (os error 17)" after a damaged Computer image was
+/// downloaded again at the same sequence): the image's root boots from its seed again, and the
+/// records of its earlier first boot never stop that boot from being recorded.
+#[cfg(unix)]
+#[test]
+fn a_root_seeded_again_records_its_first_boot_over_earlier_records() {
+    let root = std::env::temp_dir().join(format!("ob-reseed-{}", uuid::Uuid::new_v4().simple()));
+    create_private(&root, false).unwrap();
+    let state = root.join("computer-vm");
+    create_private(&state, false).unwrap();
+    let identity = "a".repeat(64);
+    let initialized = state.join(format!("root-{identity}.initialized"));
+    let relays = app_relays::marker(&initialized);
+    let recorder = recorder_record(&initialized);
+    let record = || record_first_boot(&recorder, true, &relays, true, &initialized);
+    let present = |path: &Path| private_file_exists(path).unwrap();
+
+    // The first boot of this image, governed and with the Recorder.
+    record().unwrap();
+    assert!(present(&recorder) && present(&relays) && present(&initialized));
+
+    // A Start stopped after the relay marker and before `initialized`: the next Start seeds the
+    // root again (`launch_with` deletes a root overlay with no `initialized`).
+    fs::remove_file(&initialized).unwrap();
+    let again = record();
+    println!("first boot recorded over a stopped one: {again:?}");
+    again.unwrap();
+
+    // The image is damaged: the parts store clears it with the files a Start derived from it, and
+    // no record of its root's first boot is left for the image downloaded again.
+    for path in per_image_files(&root, &identity) {
+        fs::write(&path, b"derived").ok();
+    }
+    for path in per_image_files(&root, &identity) {
+        fs::remove_file(&path).unwrap();
+    }
+    let left: Vec<String> = fs::read_dir(&state)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.starts_with(&format!("root-{identity}")))
+        .collect();
+    println!("left of the cleared image's root: {left:?}");
+    assert!(left.is_empty(), "{left:?}");
+    record().unwrap();
+    assert!(present(&recorder) && present(&relays) && present(&initialized));
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// A root's first-boot records always speak for the root that is there: a Start stopped at any
+/// point of clearing a damaged image, or before its first boot was recorded, leaves a state the
+/// next Start boots from its seed, and a root seeded without the relay unit has no relay marker.
+#[cfg(unix)]
+#[test]
+fn a_cleared_or_stopped_root_keeps_no_record_of_an_earlier_boot() {
+    let root = std::env::temp_dir().join(format!("ob-clear-{}", uuid::Uuid::new_v4().simple()));
+    create_private(&root, false).unwrap();
+    let state = root.join("computer-vm");
+    create_private(&state, false).unwrap();
+    let identity = "b".repeat(64);
+    let overlay = format!("root-{identity}.qcow2");
+    let initialized = state.join(format!("root-{identity}.initialized"));
+    let relays = app_relays::marker(&initialized);
+    let present = |path: &Path| private_file_exists(path).unwrap();
+    let private = |path: &Path| {
+        if !present(path) {
+            private_record(path).unwrap().sync_all().unwrap();
+        }
+    };
+    let booted_governed = || {
+        for path in per_image_files(&root, &identity) {
+            private(&path);
+        }
+    };
+
+    // A clear of the damaged image stopped after each of its files in turn, then the next Start.
+    let files = per_image_files(&root, &identity);
+    for stopped_after in 0..=files.len() {
+        booted_governed();
+        for path in &files[..stopped_after] {
+            fs::remove_file(path).unwrap();
+        }
+        drop_unrecorded_root(&state, &overlay, &initialized).unwrap();
+        let seen = format!(
+            "stopped after {stopped_after} of {:?}: overlay {}, initialized {}, marker {}",
+            files
+                .iter()
+                .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+                .collect::<Vec<_>>(),
+            present(&state.join(&overlay)),
+            present(&initialized),
+            present(&relays),
+        );
+        println!("{seen}");
+        // Recorded as booted only with the overlay that boot made; a marker only beside its record.
+        assert!(
+            !present(&initialized) || present(&state.join(&overlay)),
+            "{seen}"
+        );
+        assert!(!present(&relays) || present(&initialized), "{seen}");
+        assert!(
+            !present(&recorder_record(&initialized)) || present(&initialized),
+            "{seen}"
+        );
+    }
+
+    // A governed first Start stopped after the marker and before `initialized`; the next Start
+    // has no governed runtime and seeds the root without the relay unit.
+    booted_governed();
+    fs::remove_file(&initialized).unwrap();
+    drop_unrecorded_root(&state, &overlay, &initialized).unwrap();
+    record_first_boot(
+        &recorder_record(&initialized),
+        false,
+        &relays,
+        false,
+        &initialized,
+    )
+    .unwrap();
+    println!(
+        "seeded without the relay unit: initialized {}, marker {}",
+        present(&initialized),
+        present(&relays)
+    );
+    assert!(present(&initialized));
+    assert!(
+        !present(&relays),
+        "a root seeded without the relay unit kept a relay marker"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Regression: the Recorder's record spoke for the whole Computer, not for a root. A root seeded
+/// without the Recorder (a new image, or the same image after a repair) beside an older root's
+/// record was trusted by a later Start with the Recorder, which then booted a guest whose seed
+/// had no Recorder configuration.
+#[cfg(unix)]
+#[test]
+fn a_start_with_the_recorder_never_trusts_another_roots_record() {
+    let root = std::env::temp_dir().join(format!("ob-recorder-{}", uuid::Uuid::new_v4().simple()));
+    create_private(&root, false).unwrap();
+    let state = root.join("computer-vm");
+    create_private(&state, false).unwrap();
+    let boot = |identity: &str, with_recorder: bool| {
+        let initialized = state.join(format!("root-{identity}.initialized"));
+        record_first_boot(
+            &recorder_record(&initialized),
+            with_recorder,
+            &app_relays::marker(&initialized),
+            true,
+            &initialized,
+        )
+        .unwrap();
+        initialized
+    };
+    let start_with_recorder =
+        |initialized: &Path| recorder_seeded(&recorder_record(initialized), true, false);
+
+    // Image A seeded with the Recorder; then image B seeded without it.
+    let a = boot(&"a".repeat(64), true);
+    assert!(start_with_recorder(&a).is_ok());
+    let b = boot(&"b".repeat(64), false);
+    let trusted = start_with_recorder(&b);
+    println!("another image's root, seeded without the Recorder: {trusted:?}");
+    assert!(
+        trusted.is_err(),
+        "a Start with the Recorder trusted another root's record"
+    );
+
+    // Image A damaged and cleared, then seeded again without the Recorder.
+    let identity = "a".repeat(64);
+    for path in per_image_files(&root, &identity) {
+        remove_if_present(&path).unwrap();
+    }
+    drop_unrecorded_root(&state, &format!("root-{identity}.qcow2"), &a).unwrap();
+    let a = boot(&identity, false);
+    let trusted = start_with_recorder(&a);
+    println!("the same image's root, seeded again without the Recorder: {trusted:?}");
+    assert!(
+        trusted.is_err(),
+        "a Start with the Recorder trusted the record of the root it replaced"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Regression: a private base copy that failed its check stopped every Start. Now it is copied
+/// again from the image this Start verified (beside it, checked, then renamed into place) and the
+/// root overlay on it is kept as it was. A source that fails the same check moves nothing, and a
+/// Start stopped with the base copy gone copies it again.
+#[cfg(unix)]
+#[test]
+fn a_damaged_base_copy_is_copied_again_and_the_root_kept() {
+    let root = std::env::temp_dir().join(format!("ob-base-{}", uuid::Uuid::new_v4().simple()));
+    create_private(&root, false).unwrap();
+    let state = root.join("computer-vm");
+    create_private(&state, false).unwrap();
+    let image = b"the verified Computer image".to_vec();
+    let digest = format!("{:x}", Sha256::digest(&image));
+    let source = root.join("store-image.qcow2");
+    fs::write(&source, &image).unwrap();
+    let base = prepare_base(&state, &source, &digest).unwrap();
+    let overlay = state.join(format!("root-{digest}.qcow2"));
+    let overlay_bytes = b"the root overlay as its first boot left it".to_vec();
+    fs::write(&overlay, &overlay_bytes).unwrap();
+    let flip = |path: &Path, mode: u32| {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+        let mut bytes = fs::read(path).unwrap();
+        bytes[0] ^= 0xff;
+        fs::write(path, bytes).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let listing = || {
+        let mut names: Vec<String> = fs::read_dir(&state)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    };
+
+    flip(&base, 0o400);
+    let repaired = prepare_base(&state, &source, &digest);
+    println!(
+        "a flipped byte in the base copy: {:?}; base is the image: {}; overlay byte-identical: {}",
+        repaired.as_ref().map(|path| path.display().to_string()),
+        fs::read(&base).unwrap() == image,
+        fs::read(&overlay).unwrap() == overlay_bytes,
+    );
+    assert_eq!(repaired.unwrap(), base);
+    assert_eq!(fs::read(&base).unwrap(), image);
+    assert!(!writable(&fs::metadata(&base).unwrap()));
+    assert_eq!(fs::read(&overlay).unwrap(), overlay_bytes);
+    let names = vec![
+        format!("base-{digest}.qcow2"),
+        format!("root-{digest}.qcow2"),
+    ];
+    assert_eq!(listing(), names);
+
+    // The source fails the check too: refused before anything is moved.
+    flip(&base, 0o400);
+    flip(&source, 0o600);
+    let damaged = fs::read(&base).unwrap();
+    let refused = prepare_base(&state, &source, &digest);
+    println!(
+        "the source damaged too: refused {}; base untouched: {}",
+        refused.is_err(),
+        fs::read(&base).unwrap() == damaged
+    );
+    assert!(refused.is_err());
+    assert_eq!(fs::read(&base).unwrap(), damaged);
+    assert_eq!(fs::read(&overlay).unwrap(), overlay_bytes);
+    assert_eq!(listing(), names);
+
+    // A Start stopped after the damaged copy was moved aside: the next one copies it again.
+    flip(&source, 0o600);
+    fs::set_permissions(&base, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::remove_file(&base).unwrap();
+    assert_eq!(prepare_base(&state, &source, &digest).unwrap(), base);
+    assert_eq!(fs::read(&base).unwrap(), image);
+    assert_eq!(fs::read(&overlay).unwrap(), overlay_bytes);
+    assert_eq!(listing(), names);
+    let _ = fs::remove_dir_all(&root);
 }
 
 /// A governed guest's seed always carries the app relays' unit, Recorder or not, and holds the

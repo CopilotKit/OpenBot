@@ -100,6 +100,10 @@ thread_local! {
 const SIDECAR_READ: &str = "sidecar read";
 /// Where a test may put an I/O error: the stat of a ready runtime's directory.
 const RUNTIME_STAT: &str = "runtime stat";
+/// Where a test may stop a repair: a verified guest image's rename into place.
+const GUEST_RENAME: &str = "guest rename";
+/// Where a test may stop a repair: recording a part whose files are in place.
+const PART_COMMIT: &str = "part commit";
 
 /// The I/O error a test put at `site`, once. Outside tests, always `Ok`.
 fn io_fault(site: &'static str) -> io::Result<()> {
@@ -1041,13 +1045,7 @@ pub struct PartStore {
     kind: PartKind,
     policy: PartsPolicy,
     client: Client,
-    /// Guest: the files a Start derived from the image an identity names (base copy, root
-    /// overlay). Clearing a damaged image clears them too. See `with_derived_files`.
-    derived_files: Option<DerivedFiles>,
 }
-
-/// Names, per guest identity, the files a Start derived from that image.
-type DerivedFiles = Box<dyn Fn(&str) -> Vec<PathBuf> + Send + Sync>;
 
 impl PartStore {
     /// Open (creating them private) `parts_root` and `parts_root/<kind>/`. The parent of
@@ -1069,19 +1067,7 @@ impl PartStore {
             kind,
             policy: policy.clone(),
             client,
-            derived_files: None,
         })
-    }
-
-    /// Guest: `files` names, per identity, the files a Start derived from that image (base copy,
-    /// root overlay), as `clean` takes them. When a damaged image is cleared, they are deleted
-    /// with it, unless another ready sequence names the same image.
-    pub fn with_derived_files(
-        mut self,
-        files: impl Fn(&str) -> Vec<PathBuf> + Send + Sync + 'static,
-    ) -> Self {
-        self.derived_files = Some(Box::new(files));
-        self
     }
 
     /// Prepare / Start: the active ready part if valid; else the newest ready compatible one; else
@@ -1361,15 +1347,22 @@ impl PartStore {
     /// descriptors and stale `.partial`/`.resume.json`/staging files whose download is not
     /// running. `.lock` files are never deleted: a download may have one open, waiting for it.
     /// `extra_guest_files` names, per guest identity, the files Start derived from it (base copy,
-    /// root overlay). With no active record it deletes nothing. Returns what it deleted.
+    /// root overlay). `reached_ready` says whether a Start on the guest image an identity names
+    /// has reached ready. An older guest image and its derived files go only once a Start on the
+    /// active image reached ready: until then they stay, however many repairs or Starts failed.
+    /// With no active record it deletes nothing. Returns what it deleted.
     pub fn clean(
         &self,
         extra_guest_files: &dyn Fn(&str) -> Vec<PathBuf>,
+        reached_ready: &dyn Fn(&str) -> bool,
     ) -> Result<Vec<PathBuf>, DeliveryError> {
         let _state = self.lock(STATE_LOCK)?;
         let Some(active) = self.active()? else {
             return Ok(Vec::new());
         };
+        // The active image was verified when it was selected; a Start on it reached ready.
+        let older_guests_go =
+            self.kind != PartKind::Guest || reached_ready(&active.current.identity);
         let kept: Vec<&ReadyPartRef> = std::iter::once(&active.current)
             .chain(active.previous.as_ref())
             .collect();
@@ -1420,7 +1413,7 @@ impl PartStore {
                 PartKind::Guest => name.strip_suffix(".qcow2").filter(|sha| is_sha256(sha)),
             };
             if let Some(identity) = ready {
-                if !kept_identity(identity) {
+                if !kept_identity(identity) && older_guests_go {
                     remove_tree(&path)?;
                     deleted.push(path);
                     if self.kind == PartKind::Guest {
@@ -1590,38 +1583,21 @@ impl PartStore {
             self.kind.as_str(),
             record.identity
         );
-        self.discard(sequence, record)?;
+        self.discard(sequence)?;
         Ok(Err(Passed::Damaged(detail)))
     }
 
-    /// Clear a damaged ready sequence: its record, its descriptor, and its files and (guest) the
-    /// files a Start derived from it (unless another ready sequence names the same part).
-    fn discard(&self, sequence: u64, record: &PartRecord) -> Result<(), DeliveryError> {
+    /// Clear a damaged ready sequence: its record and its descriptor, so it is never selected.
+    /// Its own files stay until a verified copy takes their place (`acquire_verified`) or `clean`
+    /// deletes them. A guest's derived files (base copy, root overlay, first-boot records) stay
+    /// too: the replacement of the same image is the same bytes, so the root boots on it as it
+    /// was, and `clean` deletes them only once another image reached ready.
+    fn discard(&self, sequence: u64) -> Result<(), DeliveryError> {
         let _state = self.lock(STATE_LOCK)?;
         let mut state = self.state()?;
         state.versions.remove(&sequence);
         self.write_record(STATE_FILE, &state, STATE_LIMIT)?;
         remove_file(&self.directory.join(format!("descriptor-{sequence}.json")))?;
-        if !state
-            .versions
-            .values()
-            .any(|other| other.identity == record.identity)
-        {
-            remove_tree(&self.ready_path(&record.identity))?;
-            // `clean` finds these only beside an image that still exists, so they go now. The image
-            // is already gone: a file left here costs disk, not this Start.
-            if let (PartKind::Guest, Some(derived)) = (self.kind, &self.derived_files) {
-                for extra in derived(&record.identity) {
-                    if let Err(error) = remove_tree(&extra) {
-                        log::warn!(
-                            "[native parts] guest {sequence} ({}): could not delete {}: {error}",
-                            record.identity,
-                            extra.display()
-                        );
-                    }
-                }
-            }
-        }
         self.sync_directory()
     }
 
@@ -1749,16 +1725,17 @@ impl PartStore {
         let asset = &descriptor.asset.sha256;
         let _only = self.lock(&format!("{asset}.lock"))?;
         let path = self.ready_path(descriptor.part_identity());
+        // A damaged copy stays until its replacement is downloaded and verified: only then does
+        // the replacement take its place, by rename.
         let present = match self.check_ready(&descriptor, ctx)? {
             Ok(_) => true,
             Err(detail) => {
                 if fs::symlink_metadata(&path).is_ok() {
                     log::warn!(
-                        "[native parts] {} {}: replacing a damaged copy: {detail}",
+                        "[native parts] {} {}: replacing a damaged copy once its replacement is verified: {detail}",
                         self.kind.as_str(),
                         descriptor.part_identity()
                     );
-                    remove_tree(&path)?;
                 }
                 false
             }
@@ -1792,6 +1769,12 @@ impl PartStore {
                 VerifyContext::Guest { qemu_img, .. } => {
                     verify_qcow(qemu_img, &partial)?;
                     let state = self.lock(STATE_LOCK)?;
+                    // The rename replaces a damaged image, or a link in its place, never what a
+                    // link names. A directory in its place cannot be renamed over: it goes first.
+                    if fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_dir()) {
+                        remove_tree(&path)?;
+                    }
+                    io_fault(GUEST_RENAME)?;
                     fs::rename(&partial, &path)?;
                     self.sync_directory()?;
                     state
@@ -1802,6 +1785,7 @@ impl PartStore {
         if let Some(hook) = AFTER_INSTALL.with(|hook| hook.borrow_mut().take()) {
             hook();
         }
+        io_fault(PART_COMMIT)?;
         self.commit(&descriptor)?;
         Ok(ReadyPart {
             kind: self.kind,
@@ -1878,9 +1862,24 @@ impl PartStore {
             return Err(error);
         }
         let state = self.lock(STATE_LOCK)?;
-        if fs::symlink_metadata(target).is_ok() {
-            remove_tree(target)?;
-        }
+        // A damaged copy in the target's place is moved aside, as staging `clean` deletes, and
+        // deleted once the verified tree is in place. A link there is moved itself, never
+        // followed. A stop between the two renames leaves no tree: the next Start installs it.
+        let aside = match fs::symlink_metadata(target) {
+            Ok(metadata) => {
+                let aside = self.directory.join(format!(
+                    ".staging-{}-{:016x}",
+                    descriptor.asset.sha256,
+                    rand::random::<u64>()
+                ));
+                // macOS 13 renames no directory its owner cannot write: a sealed root opens first.
+                make_writable(target, &metadata)?;
+                fs::rename(target, &aside)?;
+                Some(aside)
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.into()),
+        };
         #[cfg(test)]
         if let Some(hook) = BEFORE_RUNTIME_RENAME.with(|hook| hook.borrow_mut().take()) {
             hook(&staging);
@@ -1889,6 +1888,13 @@ impl PartStore {
         // (the rename rewrites its `..`). It is sealed once in place, before it is recorded.
         fs::rename(&staging, target)?;
         seal_root(target)?;
+        if let Some(aside) = aside {
+            if let Err(error) = remove_tree(&aside) {
+                log::warn!(
+                    "[native parts] runtime {identity}: could not delete the copy it replaced: {error}"
+                );
+            }
+        }
         remove_file(archive)?;
         self.sync_directory()?;
         Ok(state)

@@ -15,6 +15,7 @@ import {
   SecurityFloorNotice,
 } from "./SecurityFloor";
 import { isShuttingDownPage, ShuttingDownWindow } from "./ShuttingDown";
+import { EarlierGate } from "./Scv1Move";
 import { isStatusPage, StatusWindow } from "./StatusWindow";
 import "@fontsource-variable/inter";
 import "./styles.css";
@@ -72,7 +73,11 @@ createRoot(root).render(
       ) : (
         <SecurityFloorGate>
           <UpdateOffer />
-          <App />
+          {/* The earlier OpenBot the person went back to, when it is the one that runs, in place of
+              setup, whose launch would start this one beside it (`Scv1Move.tsx`). */}
+          <EarlierGate>
+            <App />
+          </EarlierGate>
         </SecurityFloorGate>
       )}
     </PageErrorBoundary>

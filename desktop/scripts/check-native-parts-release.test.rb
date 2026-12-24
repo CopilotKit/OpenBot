@@ -74,26 +74,32 @@ def make_key(path)
     Base64.strict_encode64(key.public_to_der.byteslice(12, 32))
 end
 
-# A runtime build's output: runtime.tar.zst with manifest.json at its root, and receipt.json.
+# A runtime build's output: runtime.tar.zst with manifest.json at its root, and receipt.json. It
+# carries what every shipping runtime must: the Recorder's profile, the guest policy and its carrier.
 def make_runtime(directory)
     tree = File.join(directory, "runtime")
-    FileUtils.mkdir_p(File.join(tree, "openbot/app/dist"))
-    FileUtils.mkdir_p(File.join(tree, "openbot/artifacts-kit"))
-    File.write(File.join(tree, "openbot/label.txt"), "gate\n")
-    File.write(File.join(tree, "openbot/app/dist/index.html"), "<p>gate</p>\n")
-    File.write(File.join(tree, "openbot/artifacts-kit/kit.json"), "{}\n")
-    files = %w[openbot/label.txt openbot/app/dist/index.html openbot/artifacts-kit/kit.json].to_h do |name|
-        [name, { "sha256" => Digest::SHA256.file(File.join(tree, name)).hexdigest, "executable" => false }]
+    files = {
+        "openbot/label.txt" => ["gate\n", false],
+        "openbot/app/dist/index.html" => ["<p>gate</p>\n", false],
+        "openbot/artifacts-kit/kit.json" => ["{}\n", false],
+        "computer-vm/recorder-runtime" => ["recorder-vnext-trajectory-v1\n", false],
+        "computer-vm/guest-policy-runtime" => ["stock-qemu-egress-v1\n", false],
+        "computer-vm/bin/qemu-egress" => ["fixture carrier\n", true],
+    }
+    records = files.to_h do |name, (bytes, executable)|
+        FileUtils.mkdir_p(File.dirname(File.join(tree, name)))
+        File.write(File.join(tree, name), bytes)
+        [name, { "sha256" => Digest::SHA256.file(File.join(tree, name)).hexdigest, "executable" => executable }]
     end
-    tree_of = ->(path, name) { Digest::SHA256.hexdigest("#{files.fetch(path).fetch('sha256')}  #{name}\n") }
+    tree_of = ->(path, name) { Digest::SHA256.hexdigest("#{records.fetch(path).fetch('sha256')}  #{name}\n") }
     manifest = JSON.pretty_generate({
         "version" => 1, "target" => TARGET, "provider" => "embedded-postgres", "intelligence_commit" => "b" * 40,
         "app_commit" => RELEASE_COMMIT, "app_dist_tree_sha256" => tree_of.call("openbot/app/dist/index.html", "index.html"),
         "artifacts_kit_tree_sha256" => tree_of.call("openbot/artifacts-kit/kit.json", "kit.json"),
-        "files" => files.sort.to_h,
+        "files" => records.sort.to_h,
     }) + "\n"
     File.write(File.join(tree, "manifest.json"), manifest)
-    run!("tar", "-c", "-f", File.join(directory, "runtime.tar"), "-C", tree, "manifest.json", "openbot")
+    run!("tar", "-c", "-f", File.join(directory, "runtime.tar"), "-C", tree, "manifest.json", "computer-vm", "openbot")
     run!("zstd", "-q", "-o", File.join(directory, "runtime.tar.zst"), File.join(directory, "runtime.tar"))
     archive = File.join(directory, "runtime.tar.zst")
     File.write(File.join(directory, "receipt.json"), JSON.generate({

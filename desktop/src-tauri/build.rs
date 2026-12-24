@@ -125,6 +125,11 @@ fn main() {
                     "set_organization",
                     // Settings' Move to OpenBot Cloud. See `src/desktop_move.rs`.
                     "move_to_cloud",
+                    // Settings → Computer's Earlier OpenBot, and its move here. See
+                    // `src/desktop_scv1_move.rs`.
+                    "earlier_openbot",
+                    "move_earlier_openbot",
+                    "go_back_to_earlier_openbot",
                     // Fill a sign-in request from the person's 1Password: whether this desktop
                     // can, and the fill, which answers only how the sign-in went. See
                     // `src/onepassword/` and `src/desktop_onepassword.rs`.

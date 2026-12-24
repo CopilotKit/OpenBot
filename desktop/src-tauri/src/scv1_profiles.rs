@@ -272,7 +272,15 @@ impl<L: Local, T: Read, R: FnMut() -> Result<T, String>> WithProfiles<L, R> {
             format!("OpenBot couldn't read the earlier OpenBot's browser sign-ins: {error}")
         })?;
         let Some(extended) = extend(&manifest, tar)? else {
-            return Ok(unchanged);
+            // Listed at 0: the move removes the earlier OpenBot only once its saved sign-ins were
+            // counted and compared (`move_to_cloud::SAME_COMPUTER_ARRIVES`).
+            let (parts, mut counts) = unchanged;
+            counts.retain(|count| count.kind != KIND);
+            counts.push(Count {
+                kind: KIND.to_owned(),
+                count: 0,
+            });
+            return Ok((parts, counts));
         };
         let mut parts: Vec<Part> = export
             .parts

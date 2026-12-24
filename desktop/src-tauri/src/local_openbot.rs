@@ -56,6 +56,11 @@ impl Shell {
         if let Some(root) = self.native_serving() {
             return LocalOpenBot::Native { root };
         }
+        // The earlier OpenBot gone back to (`desktop_scv1_move::hold_earlier`), which runs
+        // only while this one is stopped.
+        if let Some((root, address)) = crate::desktop_scv1_move::earlier_local(self) {
+            return LocalOpenBot::Regular { root, address };
+        }
         #[cfg(all(
             test,
             any(
@@ -590,12 +595,16 @@ impl LocalInstall<'_> {
                 all(target_os = "macos", target_arch = "aarch64"),
                 all(target_os = "windows", target_arch = "x86_64")
             ))]
-            LocalInstall::Native { shell, .. } => shell
-                .native_front
-                .lock()
-                .unwrap()
-                .as_ref()
-                .is_some_and(|front| front.owned_server_running()),
+            LocalInstall::Native { shell, .. } => {
+                shell
+                    .native_front
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .is_some_and(|front| front.owned_server_running())
+                    // Or the earlier OpenBot this session went back to, held as the one that runs.
+                    || crate::desktop_scv1_move::earlier_up()
+            }
             #[cfg(not(any(
                 all(target_os = "macos", target_arch = "aarch64"),
                 all(target_os = "windows", target_arch = "x86_64")

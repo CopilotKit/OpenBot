@@ -358,7 +358,7 @@ fn real_feed_runtime_installs_updates_cleans_and_repairs() {
     assert_eq!(active.current, reference(&three));
     assert_eq!(active.previous, Some(reference(&two)));
     say!("before clean: {:?}", listing(&directory));
-    let deleted = store.clean(&|_| Vec::new()).unwrap();
+    let deleted = store.clean(&|_| Vec::new(), &|_| true).unwrap();
     say!("clean deleted: {deleted:?}");
     let after = listing(&directory);
     say!("after clean: {after:?}");

@@ -838,7 +838,7 @@ fn switch_keeps_one_previous_and_clean_deletes_the_rest() {
     let active = fixture.store.active().unwrap().unwrap();
     assert_eq!(active.current, ready[2].reference());
     assert_eq!(active.previous, Some(ready[1].reference()));
-    let deleted = fixture.store.clean(&|_| Vec::new()).unwrap();
+    let deleted = fixture.store.clean(&|_| Vec::new(), &|_| true).unwrap();
     assert!(deleted.contains(&ready[0].path), "{deleted:?}");
     assert!(deleted.contains(&fixture.store.directory.join("descriptor-1.json")));
     assert!(!ready[0].path.exists());
@@ -849,7 +849,11 @@ fn switch_keeps_one_previous_and_clean_deletes_the_rest() {
         vec![2, 3]
     );
     // Cleaning again deletes nothing.
-    assert!(fixture.store.clean(&|_| Vec::new()).unwrap().is_empty());
+    assert!(fixture
+        .store
+        .clean(&|_| Vec::new(), &|_| true)
+        .unwrap()
+        .is_empty());
 }
 
 #[test]
@@ -866,7 +870,7 @@ fn clean_keeps_a_ready_part_newer_than_the_active_one() {
     // What `refresh` leaves: a newer part ready beside the active one, not yet switched to.
     let (archive, manifest) = fixture.version("c");
     let newer = fixture.install(3, &archive, &manifest).unwrap();
-    let deleted = fixture.store.clean(&|_| Vec::new()).unwrap();
+    let deleted = fixture.store.clean(&|_| Vec::new(), &|_| true).unwrap();
     assert!(deleted.is_empty(), "{deleted:?}");
     assert!(newer.path.exists());
     assert!(fixture.listing().contains(&"descriptor-3.json".to_owned()));
@@ -884,7 +888,7 @@ fn clean_keeps_a_ready_part_newer_than_the_active_one() {
     // It is still a candidate, and becomes current; the next clean drops the oldest only.
     assert_eq!(fixture.store.cached(&VERIFY).unwrap().unwrap().sequence, 3);
     fixture.store.switch(&newer).unwrap();
-    let deleted = fixture.store.clean(&|_| Vec::new()).unwrap();
+    let deleted = fixture.store.clean(&|_| Vec::new(), &|_| true).unwrap();
     assert!(deleted.contains(&ready[0].path), "{deleted:?}");
     assert!(ready[1].path.exists() && newer.path.exists());
 }
@@ -956,7 +960,7 @@ fn clean_never_deletes_a_part_between_its_install_and_its_record() {
                 let store =
                     PartStore::open(&parts, PartKind::Runtime, &policy, policy.client().unwrap())
                         .unwrap();
-                let deleted = store.clean(&|_| Vec::new());
+                let deleted = store.clean(&|_| Vec::new(), &|_| true);
                 // Nobody listens once the hook gave up waiting (the clean was held back).
                 let _ = done.send(());
                 deleted
@@ -998,7 +1002,7 @@ fn clean_never_splits_a_download_lock() {
     drop(open_private(&partial, true).unwrap());
     let waiting =
         open_private(&fixture.store.directory.join(format!("{asset}.lock")), true).unwrap();
-    let deleted = fixture.store.clean(&|_| Vec::new()).unwrap();
+    let deleted = fixture.store.clean(&|_| Vec::new(), &|_| true).unwrap();
     assert!(deleted.contains(&partial), "{deleted:?}");
     // The waiting download now takes its lock. Nobody else may take the same lock.
     waiting.try_lock().unwrap();
@@ -1044,23 +1048,224 @@ fn a_damaged_ready_runtime_is_cleared_and_not_used() {
     let second = fixture.install(2, &two, &two_manifest).unwrap();
     fs::set_permissions(second.path.join("share"), fs::Permissions::from_mode(0o700)).unwrap();
     fs::remove_file(second.path.join("share/label.txt")).unwrap();
-    // No network: the damaged newest is cleared and the next ready one is used.
+    // No network: the damaged newest is cleared and the next ready one is used. Its tree stays
+    // until a verified copy replaces it or `clean` deletes it.
     let cached = fixture.store.cached(&VERIFY).unwrap().unwrap();
     assert_eq!(cached.sequence, 1);
-    assert!(!second.path.exists());
+    assert!(second.path.exists());
     assert!(!fixture.store.state().unwrap().versions.contains_key(&2));
     assert!(!fixture.store.directory.join("descriptor-2.json").exists());
     // An unlisted extra file in a ready tree is damage too.
     fs::set_permissions(&cached.path, fs::Permissions::from_mode(0o700)).unwrap();
     fs::write(cached.path.join("extra"), b"x").unwrap();
     assert!(fixture.store.cached(&VERIFY).unwrap().is_none());
-    assert!(!cached.path.exists());
+    assert!(!fixture.store.state().unwrap().versions.contains_key(&1));
+}
+
+/// A ready runtime whose descriptor no policy key signed is cleared, and the same runtime (same
+/// manifest, so the same directory) installs again at the same sequence: one sealed copy, one
+/// record, no staging left.
+#[test]
+#[cfg(unix)]
+fn a_runtime_cleared_as_damaged_installs_again_at_the_same_sequence() {
+    let fixture = Fixture::new("same-sequence-again");
+    let (one, manifest) = fixture.version("one");
+    let first = fixture.install(1, &one, &manifest).unwrap();
+    fixture.store.switch(&first).unwrap();
+    let foreign = signed(
+        &key(),
+        &runtime_payload(1, &manifest, &sha(&one), one.len() as u64),
+    );
+    let sidecar = fixture.store.directory.join("descriptor-1.json");
+    fs::remove_file(&sidecar).unwrap();
+    open_private(&sidecar, true)
+        .unwrap()
+        .write_all(&foreign)
+        .unwrap();
+    assert!(fixture.store.cached(&VERIFY).unwrap().is_none());
+    let again = fixture.install(1, &one, &manifest).unwrap();
+    assert_eq!(again.path, first.path);
+    let listing = fixture.listing();
+    println!("store after the second install: {listing:?}");
+    assert_eq!(listing.iter().filter(|name| **name == manifest).count(), 1);
+    assert!(listing
+        .iter()
+        .all(|name| !name.ends_with(".partial") && !name.starts_with(".staging-")));
+    assert_eq!(
+        fixture.store.state().unwrap().versions[&1].identity,
+        manifest
+    );
+    let cached = fixture.store.cached(&VERIFY).unwrap().unwrap();
+    assert_eq!((cached.sequence, cached.identity), (1, manifest));
+}
+
+/// Damage the ready runtime `part` in place, as a changed file on disk does.
+#[cfg(unix)]
+fn damage_tree(part: &ReadyPart) {
+    use std::os::unix::fs::PermissionsExt as _;
+    fs::set_permissions(part.path.join("share"), fs::Permissions::from_mode(0o700)).unwrap();
+    fs::remove_file(part.path.join("share/label.txt")).unwrap();
+}
+
+#[cfg(unix)]
+impl Fixture {
+    /// `acquire_verified` of runtime `sequence` whose signed manifest is `manifest` and whose
+    /// archive is `archive`, its bytes already the complete `.partial` (no network).
+    fn acquire_from_partial(
+        &self,
+        sequence: u64,
+        minimum: u64,
+        archive: &[u8],
+        manifest: &str,
+    ) -> Result<ReadyPart, DeliveryError> {
+        let asset = sha(archive);
+        let mut payload = runtime_payload(sequence, manifest, &asset, archive.len() as u64);
+        payload["minimum_eligible_sequence"] = minimum.into();
+        let descriptor = self
+            .policy
+            .verify(PartKind::Runtime, &signed(&self.key, &payload))?;
+        let partial = self.store.directory.join(format!("{asset}.partial"));
+        open_private(&partial, true)
+            .unwrap()
+            .write_all(archive)
+            .unwrap();
+        self.store.acquire_verified(descriptor, &VERIFY, &(), &[])
+    }
+}
+
+/// Repair replaces a damaged runtime only once its replacement is downloaded and verified: a
+/// replacement that fails its check leaves the store as it was, and a good one takes the damaged
+/// copy's place, by rename, as the one copy of that runtime.
+#[test]
+#[cfg(unix)]
+fn a_damaged_runtime_stays_until_its_replacement_is_verified() {
+    let fixture = Fixture::new("replace-after-verify");
+    let (one, manifest) = fixture.version("one");
+    let first = fixture.install(1, &one, &manifest).unwrap();
+    fixture.store.switch(&first).unwrap();
+    let active = fixture.store.active().unwrap().unwrap();
+    damage_tree(&first);
+    assert!(fixture.store.cached(&VERIFY).unwrap().is_none());
+    println!(
+        "after the damage was found: tree kept {}, record kept {}",
+        first.path.exists(),
+        fixture.store.state().unwrap().versions.contains_key(&1)
+    );
+    assert!(!fixture.store.state().unwrap().versions.contains_key(&1));
+    assert!(
+        first.path.exists(),
+        "the damaged copy was deleted before any replacement was verified"
+    );
+
+    // Signed and of the signed SHA-256, but its tree is not the signed manifest's.
+    let (two, _) = fixture.version("two");
+    let refused = fixture.acquire_from_partial(1, 1, &two, &manifest);
+    println!(
+        "replacement that fails its check: {:?}; damaged copy kept {}",
+        refused.as_ref().map(|part| part.sequence),
+        first.path.exists()
+    );
+    assert!(refused.is_err());
+    assert!(
+        first.path.exists(),
+        "a replacement that failed its check deleted the copy it was to replace"
+    );
+    assert!(!fixture.store.state().unwrap().versions.contains_key(&1));
+    assert_eq!(fixture.store.active().unwrap().unwrap(), active);
+    assert!(fixture
+        .listing()
+        .iter()
+        .all(|name| !name.starts_with(".staging-")));
+
+    let ready = fixture.acquire_from_partial(1, 1, &one, &manifest).unwrap();
+    assert_eq!(ready.path, first.path);
+    assert!(hash_tree(&ready.path, &manifest, "").is_ok());
+    let listing = fixture.listing();
+    println!("store after the repair: {listing:?}");
+    assert_eq!(listing.iter().filter(|name| **name == manifest).count(), 1);
+    assert!(listing.iter().all(|name| !name.starts_with(".staging-")));
+    assert_eq!(fixture.store.cached(&VERIFY).unwrap().unwrap().sequence, 1);
+}
+
+/// A repair stopped part-way leaves what the next one finishes: an earlier try's staging, the
+/// damaged copy moved aside with nothing yet in its place, and the archive's `.partial`. The next
+/// repair installs the part, and `clean` takes what the stopped one left.
+#[test]
+#[cfg(unix)]
+fn a_repair_stopped_part_way_is_finished_by_the_next() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let fixture = Fixture::new("repair-leftovers");
+    let (one, manifest) = fixture.version("one");
+    let asset = sha(&one);
+    let first = fixture.install(1, &one, &manifest).unwrap();
+    fixture.store.switch(&first).unwrap();
+    damage_tree(&first);
+    assert!(fixture.store.cached(&VERIFY).unwrap().is_none());
+    let earlier = fixture
+        .store
+        .directory
+        .join(format!(".staging-{asset}-0000000000000001"));
+    create_private_directory(&earlier).unwrap();
+    fs::write(earlier.join("partly-unpacked"), b"x").unwrap();
+    let aside = fixture
+        .store
+        .directory
+        .join(format!(".staging-{asset}-0000000000000002"));
+    if fs::symlink_metadata(&first.path).is_ok() {
+        fs::set_permissions(&first.path, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::rename(&first.path, &aside).unwrap();
+    } else {
+        create_private_directory(&aside).unwrap();
+    }
+    let ready = fixture.acquire_from_partial(1, 1, &one, &manifest).unwrap();
+    assert!(hash_tree(&ready.path, &manifest, "").is_ok());
+    fixture.store.switch(&ready).unwrap();
+    let cleaned = fixture.store.clean(&|_| Vec::new(), &|_| true).unwrap();
+    let listing = fixture.listing();
+    println!("cleaned {cleaned:?}; store after the next repair: {listing:?}");
+    assert!(cleaned.contains(&earlier) && cleaned.contains(&aside));
+    assert_eq!(listing.iter().filter(|name| **name == manifest).count(), 1);
+    assert!(listing
+        .iter()
+        .all(|name| !name.starts_with(".staging-") && !name.ends_with(".partial")));
+    assert_eq!(fixture.store.cached(&VERIFY).unwrap().unwrap().sequence, 1);
+}
+
+/// Repairing a part never lowers the store's floor: the damaged sequence installs again, and a
+/// lower one is refused.
+#[test]
+#[cfg(unix)]
+fn a_repair_never_lowers_the_floor() {
+    let fixture = Fixture::new("repair-floor");
+    let (two, two_manifest) = fixture.version("two");
+    let second = fixture.install_above(2, 2, &two, &two_manifest).unwrap();
+    fixture.store.switch(&second).unwrap();
+    damage_tree(&second);
+    assert!(fixture.store.cached(&VERIFY).unwrap().is_none());
+    assert_eq!(fixture.store.state().unwrap().floor, 2);
+    let (one, one_manifest) = fixture.version("one");
+    let lower = fixture.acquire_from_partial(1, 1, &one, &one_manifest);
+    println!(
+        "a lower sequence: {:?}",
+        lower.as_ref().map(|part| part.sequence)
+    );
+    assert!(matches!(lower, Err(DeliveryError::Unsafe(_))));
+    let again = fixture
+        .acquire_from_partial(2, 2, &two, &two_manifest)
+        .unwrap();
+    assert_eq!(again.sequence, 2);
+    assert_eq!(fixture.store.state().unwrap().floor, 2);
+    assert!(!fixture.store.state().unwrap().versions.contains_key(&1));
 }
 
 #[test]
 #[cfg(unix)]
 fn a_ready_runtime_that_cannot_be_read_now_is_kept_not_cleared() {
     use std::os::unix::fs::PermissionsExt as _;
+    if unsafe { libc::geteuid() } == 0 {
+        println!("skipped: the superuser reads a file with no read permission");
+        return;
+    }
     let fixture = Fixture::offline("unreadable", PartKind::Runtime);
     let (one, one_manifest) = fixture.version("one");
     let first = fixture.install(1, &one, &one_manifest).unwrap();
@@ -1101,7 +1306,6 @@ fn a_ready_runtime_that_cannot_be_read_now_is_kept_not_cleared() {
     fs::set_permissions(&label, fs::Permissions::from_mode(0o600)).unwrap();
     fs::write(&label, b"changed").unwrap();
     assert!(fixture.store.cached(&VERIFY).unwrap().is_none());
-    assert!(!first.path.exists());
     assert!(!fixture.store.state().unwrap().versions.contains_key(&1));
 }
 
@@ -1152,7 +1356,6 @@ fn a_disk_error_reading_a_ready_parts_descriptor_or_directory_is_not_damage() {
         .write_all(b"{\"not\":\"signed\"}")
         .unwrap();
     assert!(fixture.store.cached(&VERIFY).unwrap().is_none());
-    assert!(!first.path.exists());
     assert!(!fixture.store.state().unwrap().versions.contains_key(&1));
 }
 
@@ -1292,7 +1495,6 @@ fn an_offline_start_passes_over_a_damaged_part_to_a_good_one() {
     // The active part is damaged and the source cannot be reached: the good older one is used.
     let selected = fixture.store.select(&VERIFY, &()).unwrap();
     assert_eq!(selected.sequence, 1);
-    assert!(!second.path.exists());
     assert!(!fixture.store.state().unwrap().versions.contains_key(&2));
     // With no good part left, the download error is what Start reports.
     fs::set_permissions(&selected.path, fs::Permissions::from_mode(0o700)).unwrap();
@@ -2106,7 +2308,7 @@ fn a_ready_guest_the_image_inspector_refuses_is_passed_over() {
         path
     };
     install(1, &good);
-    let second = install(2, &refused);
+    install(2, &refused);
     let provides = RuntimeProvides {
         firmware: "edk2-test".into(),
         boot_policy: "boot-v1".into(),
@@ -2116,19 +2318,22 @@ fn a_ready_guest_the_image_inspector_refuses_is_passed_over() {
         runtime: &provides,
     };
     assert_eq!(fixture.store.cached(&ctx).unwrap().unwrap().sequence, 1);
-    assert!(!second.exists());
+    assert!(!fixture.store.state().unwrap().versions.contains_key(&2));
     install(2, &refused);
     assert_eq!(fixture.store.select(&ctx, &()).unwrap().sequence, 1);
-    assert!(!second.exists());
+    assert!(!fixture.store.state().unwrap().versions.contains_key(&2));
 }
 
+/// A damaged image no record names any more goes at the clean after a Start reached ready, with
+/// the files derived from it; an image another ready sequence names keeps them.
 #[test]
 #[cfg(unix)]
 fn a_damaged_guest_is_cleared_with_the_files_derived_from_it() {
     let fixture = Fixture::offline("damaged-guest-derived", PartKind::Guest);
     let state = fixture.base.join("computer-vm");
     create_private_directory(&state).unwrap();
-    // As `native_computer_vm::per_image_files`: the base copy and root overlay of each image.
+    // As `native_computer_vm::per_image_files`: the base copy, root overlay and first-boot records
+    // of each image.
     let derived = {
         let state = state.clone();
         move |identity: &str| {
@@ -2136,6 +2341,8 @@ fn a_damaged_guest_is_cleared_with_the_files_derived_from_it() {
                 state.join(format!("base-{identity}.qcow2")),
                 state.join(format!("root-{identity}.qcow2")),
                 state.join(format!("root-{identity}.initialized")),
+                state.join(format!("root-{identity}.initialized.app-relays")),
+                state.join(format!("root-{identity}.initialized.recorder-v1")),
             ]
         }
     };
@@ -2180,14 +2387,7 @@ fn a_damaged_guest_is_cleared_with_the_files_derived_from_it() {
     fs::write(&damaged.path, b"image TWO").unwrap();
 
     // Start's guest store, as `native_computer_vm::guest_store` opens it.
-    let store = PartStore::open(
-        &fixture.base.join("parts"),
-        PartKind::Guest,
-        &fixture.policy,
-        fixture.policy.client().unwrap(),
-    )
-    .unwrap()
-    .with_derived_files(derived.clone());
+    let store = fixture.start_guest_store(&fixture.policy);
     let provides = RuntimeProvides {
         firmware: "edk2-test".into(),
         boot_policy: "boot-v1".into(),
@@ -2199,7 +2399,7 @@ fn a_damaged_guest_is_cleared_with_the_files_derived_from_it() {
     };
     let cached = store.cached(&ctx);
     // Start's clean after a successful update.
-    let cleaned = store.clean(&derived);
+    let cleaned = store.clean(&derived, &|_| true);
     let left = |part: &ReadyPart| {
         derived(&part.identity)
             .into_iter()
@@ -2207,8 +2407,8 @@ fn a_damaged_guest_is_cleared_with_the_files_derived_from_it() {
             .count()
     };
     println!(
-        "cached: {:?}; clean: {:?}; image 2 kept: {}; derived files of 2 left: {} of 3; \
-         image 1 kept: {}; derived files of 1 left: {} of 3",
+        "cached: {:?}; clean: {:?}; image 2 kept: {}; derived files of 2 left: {} of 5; \
+         image 1 kept: {}; derived files of 1 left: {} of 5",
         cached
             .as_ref()
             .map(|part| part.as_ref().map(|part| part.sequence)),
@@ -2228,7 +2428,7 @@ fn a_damaged_guest_is_cleared_with_the_files_derived_from_it() {
     assert!(running.path.exists());
     assert_eq!(
         left(&running),
-        3,
+        5,
         "the running image's derived files were deleted"
     );
 
@@ -2239,7 +2439,7 @@ fn a_damaged_guest_is_cleared_with_the_files_derived_from_it() {
     fs::write(&shared.path, b"image THREE").unwrap();
     let cached = store.cached(&ctx);
     println!(
-        "shared image: cached: {:?}; image kept: {}; derived files left: {} of 3",
+        "shared image: cached: {:?}; image kept: {}; derived files left: {} of 5",
         cached
             .as_ref()
             .map(|part| part.as_ref().map(|part| part.sequence)),
@@ -2250,9 +2450,104 @@ fn a_damaged_guest_is_cleared_with_the_files_derived_from_it() {
     assert!(shared.path.exists());
     assert_eq!(
         left(&shared),
-        3,
+        5,
         "files derived from a still-ready image were deleted"
     );
+}
+
+/// A damaged Computer image stays until its replacement is downloaded and verified, then the
+/// replacement takes its place by rename: one image, the signed bytes.
+#[test]
+#[cfg(unix)]
+fn a_damaged_guest_image_stays_until_its_replacement_is_verified() {
+    let fixture = Fixture::offline("guest-replace-after-verify", PartKind::Guest);
+    let qemu_img = qemu_img_on_path();
+    let good = match &qemu_img {
+        Some(qemu_img) => {
+            let made = fixture.base.join("made.qcow2");
+            let created = std::process::Command::new(qemu_img)
+                .args(["create", "-q", "-f", "qcow2"])
+                .arg(&made)
+                .arg("1M")
+                .status()
+                .unwrap();
+            assert!(created.success());
+            fs::read(&made).unwrap()
+        }
+        None => b"image one".to_vec(),
+    };
+    let asset = sha(&good);
+    let payload = json!({
+        "kind": "openbot-native-part", "version": 1, "part": "guest",
+        "sequence": 1, "minimum_eligible_sequence": 1, "channel": "stable",
+        "host_target": MAC, "guest_target": "aarch64-unknown-linux-gnu",
+        "compatibility": {"minimum_launcher": 1, "firmware": "edk2-test",
+                          "boot_policy": "boot-v1", "data_layout": "split-data-v1"},
+        "asset": {"byte_length": good.len(), "sha256": asset,
+                  "uri": format!("{ORIGIN}/native/guest/{MAC}/objects/{asset}.qcow2"),
+                  "format": "qcow2"}
+    });
+    let envelope = signed(&fixture.key, &payload);
+    let descriptor = fixture.policy.verify(PartKind::Guest, &envelope).unwrap();
+    let image = fixture.store.ready_path(descriptor.part_identity());
+    open_private(&image, true)
+        .unwrap()
+        .write_all(&good)
+        .unwrap();
+    fixture.store.commit(&descriptor).unwrap();
+    // The same length, other bytes: damaged on disk.
+    let mut damaged = good.clone();
+    damaged[0] ^= 0xff;
+    fs::write(&image, &damaged).unwrap();
+    let provides = RuntimeProvides {
+        firmware: "edk2-test".into(),
+        boot_policy: "boot-v1".into(),
+    };
+    // Never run: the image fails its SHA-256 before it is inspected.
+    let unused = VerifyContext::Guest {
+        qemu_img: Path::new("/nonexistent/qemu-img"),
+        runtime: &provides,
+    };
+    assert!(fixture.store.cached(&unused).unwrap().is_none());
+    println!(
+        "after the damage was found: image kept {}, record kept {}",
+        image.exists(),
+        fixture.store.state().unwrap().versions.contains_key(&1)
+    );
+    assert!(!fixture.store.state().unwrap().versions.contains_key(&1));
+    assert!(
+        image.exists(),
+        "the damaged image was deleted before any replacement was verified"
+    );
+    let Some(qemu_img) = qemu_img else {
+        eprintln!("replacement skipped: no qemu-img on PATH");
+        return;
+    };
+    open_private(
+        &fixture.store.directory.join(format!("{asset}.partial")),
+        true,
+    )
+    .unwrap()
+    .write_all(&good)
+    .unwrap();
+    let ctx = VerifyContext::Guest {
+        qemu_img: &qemu_img,
+        runtime: &provides,
+    };
+    let descriptor = fixture.policy.verify(PartKind::Guest, &envelope).unwrap();
+    let ready = fixture
+        .store
+        .acquire_verified(descriptor, &ctx, &(), &[])
+        .unwrap();
+    assert_eq!(ready.path, image);
+    assert_eq!(fs::read(&image).unwrap(), good);
+    let images: Vec<String> = fixture
+        .listing()
+        .into_iter()
+        .filter(|name| name.ends_with(".qcow2") || name.ends_with(".partial"))
+        .collect();
+    println!("store after the repair: {images:?}");
+    assert_eq!(images, [format!("{asset}.qcow2")]);
 }
 
 #[test]
@@ -2270,4 +2565,537 @@ fn a_floor_raise_keeps_the_running_parts_record() {
     assert_eq!(running.map(|descriptor| descriptor.sequence), Some(1));
     // It is no longer selected.
     assert_eq!(fixture.store.cached(&VERIFY).unwrap().unwrap().sequence, 2);
+}
+
+/// As `native_computer_vm::per_image_files` names them in the installation `root`: what a Start
+/// derives from the Computer image `identity` (first-boot records, root overlay, base copy).
+#[cfg(unix)]
+fn computer_files(root: &Path, identity: &str) -> Vec<PathBuf> {
+    let state = root.join("computer-vm");
+    vec![
+        state.join(format!("root-{identity}.initialized")),
+        state.join(format!("root-{identity}.initialized.app-relays")),
+        state.join(format!("root-{identity}.initialized.recorder-v1")),
+        state.join(format!("root-{identity}.qcow2")),
+        state.join(format!("base-{identity}.qcow2")),
+    ]
+}
+
+/// As `native_lifecycle::root_reached_ready`: a Start on the image reached ready.
+#[cfg(unix)]
+fn computer_reached_ready(root: &Path, identity: &str) -> bool {
+    computer_files(root, identity)[0].is_file()
+}
+
+/// The bytes at each path, `None` where there is no file.
+#[cfg(unix)]
+fn contents(paths: &[PathBuf]) -> Vec<Option<Vec<u8>>> {
+    paths.iter().map(|path| fs::read(path).ok()).collect()
+}
+
+#[cfg(unix)]
+fn guest_provides() -> RuntimeProvides {
+    RuntimeProvides {
+        firmware: "edk2-test".into(),
+        boot_policy: "boot-v1".into(),
+    }
+}
+
+#[cfg(unix)]
+fn guest_payload(sequence: u64, bytes: &[u8]) -> Value {
+    let asset = sha(bytes);
+    json!({
+        "kind": "openbot-native-part", "version": 1, "part": "guest",
+        "sequence": sequence, "minimum_eligible_sequence": 1, "channel": "stable",
+        "host_target": MAC, "guest_target": "aarch64-unknown-linux-gnu",
+        "compatibility": {"minimum_launcher": 1, "firmware": "edk2-test",
+                          "boot_policy": "boot-v1", "data_layout": "split-data-v1"},
+        "asset": {"byte_length": bytes.len(), "sha256": asset,
+                  "uri": format!("{ORIGIN}/native/guest/{MAC}/objects/{asset}.qcow2"),
+                  "format": "qcow2"}
+    })
+}
+
+#[cfg(unix)]
+impl Fixture {
+    /// An image `qemu-img` accepts when it is on `PATH` (so a repair can verify it), else `label`.
+    fn guest_bytes(&self, qemu_img: Option<&Path>, label: &str) -> Vec<u8> {
+        let Some(qemu_img) = qemu_img else {
+            return label.as_bytes().to_vec();
+        };
+        let made = self.base.join(format!("made-{label}.qcow2"));
+        let created = std::process::Command::new(qemu_img)
+            .args(["create", "-q", "-f", "qcow2"])
+            .arg(&made)
+            .arg("1M")
+            .status()
+            .unwrap();
+        assert!(created.success());
+        fs::read(&made).unwrap()
+    }
+
+    /// Guest `sequence` of `bytes`, signed by this fixture's key, ready as a verified download
+    /// leaves it.
+    fn install_guest(&self, sequence: u64, bytes: &[u8]) -> ReadyPart {
+        let descriptor = self
+            .policy
+            .verify(
+                PartKind::Guest,
+                &signed(&self.key, &guest_payload(sequence, bytes)),
+            )
+            .unwrap();
+        let path = self.store.ready_path(descriptor.part_identity());
+        open_private(&path, true).unwrap().write_all(bytes).unwrap();
+        self.store.commit(&descriptor).unwrap();
+        ReadyPart {
+            kind: PartKind::Guest,
+            sequence,
+            identity: descriptor.part_identity().to_owned(),
+            path,
+            descriptor,
+        }
+    }
+
+    /// Start's guest store under `policy`, as `native_computer_vm::guest_store` opens it.
+    fn start_guest_store(&self, policy: &PartsPolicy) -> PartStore {
+        PartStore::open(
+            &self.base.join("parts"),
+            PartKind::Guest,
+            policy,
+            policy.client().unwrap(),
+        )
+        .unwrap()
+    }
+
+    /// A Start on `identity` that reached ready: its five files, and the data disk beside them.
+    /// Returns the five and the data disk's two files.
+    fn boot_guest(&self, identity: &str) -> (Vec<PathBuf>, Vec<PathBuf>) {
+        let state = self.base.join("computer-vm");
+        create_private_directory(&state).unwrap();
+        let root = computer_files(&self.base, identity);
+        for path in &root {
+            fs::write(
+                path,
+                format!("{} as the first boot left it", path.display()),
+            )
+            .unwrap();
+        }
+        let data = vec![state.join("data.qcow2"), state.join("data.initialized")];
+        for path in &data {
+            if !path.exists() {
+                fs::write(path, format!("{} the Bot wrote", path.display())).unwrap();
+            }
+        }
+        (root, data)
+    }
+}
+
+/// The same bytes, one flipped: damaged on disk.
+#[cfg(unix)]
+fn damage_image(path: &Path) {
+    let mut bytes = fs::read(path).unwrap();
+    bytes[0] ^= 0xff;
+    fs::write(path, bytes).unwrap();
+}
+
+/// Regression: a repair of the same image cleared its root overlay, its first-boot records and
+/// its base copy, so the next Start seeded a fresh root over what the Bot had there. Now the
+/// damaged image's root stays through every repair: one with no network, one whose replacement
+/// is not the signed image, the clean after each, and the one that succeeds. The data disk is
+/// never touched.
+#[test]
+#[cfg(unix)]
+fn a_same_image_repair_keeps_the_root_and_its_records() {
+    let fixture = Fixture::offline("same-image-repair", PartKind::Guest);
+    let qemu_img = qemu_img_on_path();
+    let good = fixture.guest_bytes(qemu_img.as_deref(), "one");
+    let image = fixture.install_guest(1, &good);
+    fixture.store.switch(&image).unwrap();
+    let (root, data) = fixture.boot_guest(&image.identity);
+    let (root_before, data_before) = (contents(&root), contents(&data));
+    let store = fixture.start_guest_store(&fixture.policy);
+    let provides = guest_provides();
+    // Never run until the replacement: the damaged image fails its SHA-256 first.
+    let unused = VerifyContext::Guest {
+        qemu_img: Path::new("/nonexistent/qemu-img"),
+        runtime: &provides,
+    };
+    let clean = || {
+        store
+            .clean(
+                &|identity| computer_files(&fixture.base, identity),
+                &|identity| computer_reached_ready(&fixture.base, identity),
+            )
+            .unwrap()
+    };
+    let kept = |step: &str| {
+        let same = contents(&root) == root_before;
+        println!("{step}: root and its records byte-identical: {same}");
+        assert!(same, "{step}: the root or its records changed");
+        assert_eq!(
+            contents(&data),
+            data_before,
+            "{step}: the data disk changed"
+        );
+    };
+
+    damage_image(&image.path);
+    assert!(store.cached(&unused).unwrap().is_none());
+    kept("the damage was found");
+
+    // No network: the replacement cannot be fetched.
+    let offline = store.select(&unused, &());
+    println!(
+        "repair with no network: {:?}",
+        offline.as_ref().map(|part| part.sequence)
+    );
+    assert!(offline.is_err());
+    clean();
+    kept("a repair with no network, then clean");
+
+    // A replacement of the signed length whose bytes are not the signed image.
+    let mut other = good.clone();
+    other[1] ^= 0xff;
+    let partial = fixture
+        .store
+        .directory
+        .join(format!("{}.partial", sha(&good)));
+    open_private(&partial, true)
+        .unwrap()
+        .write_all(&other)
+        .unwrap();
+    let refused = store.acquire_verified(image.descriptor.clone(), &unused, &(), &[]);
+    println!(
+        "repair with a bad replacement: {:?}",
+        refused.as_ref().map(|part| part.sequence)
+    );
+    assert!(refused.is_err());
+    clean();
+    kept("a repair with a bad replacement, then clean");
+
+    let Some(qemu_img) = qemu_img else {
+        eprintln!("the good repair skipped: no qemu-img on PATH");
+        return;
+    };
+    let ctx = VerifyContext::Guest {
+        qemu_img: &qemu_img,
+        runtime: &provides,
+    };
+    let _ = fs::remove_file(&partial);
+    open_private(&partial, true)
+        .unwrap()
+        .write_all(&good)
+        .unwrap();
+    let repaired = store
+        .acquire_verified(image.descriptor.clone(), &ctx, &(), &[])
+        .unwrap();
+    assert_eq!(fs::read(&repaired.path).unwrap(), good);
+    assert_eq!(store.cached(&ctx).unwrap().unwrap().sequence, 1);
+    clean();
+    kept("the repair that succeeded, then clean");
+
+    // A newer image 2, active and booted, is damaged with no network: the Start falls back to 1
+    // and reaches ready (1's root is recorded). The switch makes 2 previous, so the clean after
+    // it keeps 2's image and root, and 2's repair, the same bytes, boots that root as it was.
+    let made = fixture.base.join("made-two.qcow2");
+    let created = std::process::Command::new(&qemu_img)
+        .args(["create", "-q", "-f", "qcow2"])
+        .arg(&made)
+        .arg("2M")
+        .status()
+        .unwrap();
+    assert!(created.success());
+    let newer_bytes = fs::read(&made).unwrap();
+    let newer = fixture.install_guest(2, &newer_bytes);
+    fixture.store.switch(&newer).unwrap();
+    let (newer_root, _) = fixture.boot_guest(&newer.identity);
+    let newer_before = contents(&newer_root);
+    damage_image(&newer.path);
+    let fallback = store.select(&ctx, &()).unwrap();
+    assert_eq!(fallback.sequence, 1);
+    store.switch(&fallback).unwrap();
+    let active = store.active().unwrap().unwrap();
+    assert_eq!(active.previous, Some(newer.reference()));
+    assert!(computer_reached_ready(&fixture.base, &fallback.identity));
+    clean();
+    kept("the fallback Start to 1, then clean");
+    let newer_kept = contents(&newer_root) == newer_before;
+    println!(
+        "fallback to 1, then clean: image 2 kept: {}; 2's root byte-identical: {newer_kept}",
+        newer.path.exists()
+    );
+    assert!(newer.path.exists(), "the clean deleted the previous image");
+    assert!(newer_kept, "the clean changed the previous image's root");
+    let partial = fixture
+        .store
+        .directory
+        .join(format!("{}.partial", sha(&newer_bytes)));
+    open_private(&partial, true)
+        .unwrap()
+        .write_all(&newer_bytes)
+        .unwrap();
+    let repaired = store
+        .acquire_verified(newer.descriptor.clone(), &ctx, &(), &[])
+        .unwrap();
+    assert_eq!(fs::read(&repaired.path).unwrap(), newer_bytes);
+    let same_root = contents(&newer_root) == newer_before;
+    println!("image 2 repaired: its root byte-identical: {same_root}");
+    assert!(same_root, "the repair of image 2 changed its root");
+    assert_eq!(contents(&data), data_before);
+}
+
+/// A clean deleting an older image's derived files stops at the first one it cannot delete: the
+/// files after it stay, so a first-boot record is never left without the root it records.
+#[test]
+#[cfg(unix)]
+fn a_clean_stops_at_the_first_derived_file_it_cannot_delete() {
+    use std::os::unix::fs::PermissionsExt as _;
+    if unsafe { libc::geteuid() } == 0 {
+        println!("skipped: the superuser deletes in a read-only directory");
+        return;
+    }
+    let fixture = Fixture::offline("clean-stops", PartKind::Guest);
+    let state = fixture.base.join("computer-vm");
+    create_private_directory(&state).unwrap();
+    // `initialized` in a directory this account cannot write: it cannot be deleted.
+    let locked = state.join("locked");
+    create_private_directory(&locked).unwrap();
+    // In `native_computer_vm::per_image_files` order: `initialized` first.
+    let derived = |identity: &str| {
+        vec![
+            locked.join(format!("root-{identity}.initialized")),
+            state.join(format!("root-{identity}.initialized.app-relays")),
+            state.join(format!("root-{identity}.qcow2")),
+            state.join(format!("base-{identity}.qcow2")),
+        ]
+    };
+    // X is older than both the previous (Y) and the current (Z) image, so the clean deletes it.
+    let x = fixture.install_guest(1, b"image x");
+    let y = fixture.install_guest(2, b"image y");
+    let z = fixture.install_guest(3, b"image z");
+    for part in [&x, &y, &z] {
+        fixture.store.switch(part).unwrap();
+    }
+    let files = derived(&x.identity);
+    for path in &files {
+        fs::write(path, b"derived").unwrap();
+    }
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
+    // A Start on Z reached ready.
+    let cleaned = fixture.store.clean(&derived, &|_| true);
+    let _ = fs::set_permissions(&locked, fs::Permissions::from_mode(0o700));
+    let left: Vec<bool> = files.iter().map(|path| path.exists()).collect();
+    println!(
+        "clean: {:?}; derived files of X left (initialized, marker, root, base): {left:?}",
+        cleaned.as_ref().map(Vec::len)
+    );
+    assert!(cleaned.is_err());
+    assert_eq!(
+        left,
+        [true, true, true, true],
+        "the clean went on past the file it could not delete"
+    );
+}
+
+/// The files derived from an older image go only once another image is verified and a Start on
+/// it reached ready: a new image whose first Start failed leaves the old root as it was.
+#[test]
+#[cfg(unix)]
+fn an_old_root_stays_until_a_newer_image_reached_ready() {
+    let fixture = Fixture::offline("old-root-stays", PartKind::Guest);
+    let x = fixture.install_guest(1, b"image x");
+    let y = fixture.install_guest(2, b"image y");
+    let z = fixture.install_guest(3, b"image z");
+    fixture.store.switch(&x).unwrap();
+    let (x_root, _) = fixture.boot_guest(&x.identity);
+    fixture.store.switch(&y).unwrap();
+    let (y_root, _) = fixture.boot_guest(&y.identity);
+    let (x_before, y_before) = (contents(&x_root), contents(&y_root));
+    // Z downloaded and verified, then its first Start failed: a base copy and a root, no record
+    // of a first boot.
+    fixture.store.switch(&z).unwrap();
+    let z_root = computer_files(&fixture.base, &z.identity);
+    for path in &z_root[3..] {
+        fs::write(path, b"made by the Start that failed").unwrap();
+    }
+    let clean = || {
+        fixture
+            .store
+            .clean(
+                &|identity| computer_files(&fixture.base, identity),
+                &|identity| computer_reached_ready(&fixture.base, identity),
+            )
+            .unwrap()
+    };
+
+    let deleted = clean();
+    println!(
+        "clean before Z reached ready: deleted {deleted:?}; image x kept: {}; x's files kept: {}",
+        x.path.exists(),
+        contents(&x_root) == x_before
+    );
+    assert!(x.path.exists(), "the old image went before Z reached ready");
+    assert_eq!(
+        contents(&x_root),
+        x_before,
+        "the old root went before Z reached ready"
+    );
+
+    // Z reached ready.
+    fs::write(&z_root[0], b"first boot recorded").unwrap();
+    let deleted = clean();
+    let x_left = x_root.iter().filter(|path| path.exists()).count();
+    println!(
+        "clean after Z reached ready: deleted {deleted:?}; image x kept: {}; x's files left: {x_left} of 5",
+        x.path.exists()
+    );
+    assert!(!x.path.exists());
+    assert_eq!(x_left, 0, "the old root stayed after Z reached ready");
+    assert!(y.path.exists() && z.path.exists());
+    assert_eq!(
+        contents(&y_root),
+        y_before,
+        "the previous image's root changed"
+    );
+}
+
+/// A change of the parts key leaves the image's identity as it was, so its root stays: the
+/// image signed under the new key is the same bytes, and the root is byte-identical.
+#[test]
+#[cfg(unix)]
+fn a_key_change_keeps_the_root_of_the_same_image() {
+    let fixture = Fixture::offline("key-change", PartKind::Guest);
+    let qemu_img = qemu_img_on_path();
+    let good = fixture.guest_bytes(qemu_img.as_deref(), "one");
+    let image = fixture.install_guest(1, &good);
+    fixture.store.switch(&image).unwrap();
+    let (root, data) = fixture.boot_guest(&image.identity);
+    let (root_before, data_before) = (contents(&root), contents(&data));
+    let new_key = key();
+    let new_policy = offline_policy_for(&new_key);
+    let store = fixture.start_guest_store(&new_policy);
+    let provides = guest_provides();
+    let unused = VerifyContext::Guest {
+        qemu_img: Path::new("/nonexistent/qemu-img"),
+        runtime: &provides,
+    };
+    // The record's descriptor is signed by a key the policy no longer names.
+    let cached = store.cached(&unused);
+    println!(
+        "under the new key: cached {:?}; root byte-identical: {}",
+        cached
+            .as_ref()
+            .map(|part| part.as_ref().map(|part| part.sequence)),
+        contents(&root) == root_before
+    );
+    assert!(cached.unwrap().is_none());
+    assert_eq!(
+        contents(&root),
+        root_before,
+        "the key change cleared the root"
+    );
+    let Some(qemu_img) = qemu_img else {
+        eprintln!("the download under the new key skipped: no qemu-img on PATH");
+        return;
+    };
+    let ctx = VerifyContext::Guest {
+        qemu_img: &qemu_img,
+        runtime: &provides,
+    };
+    let descriptor = new_policy
+        .verify(PartKind::Guest, &signed(&new_key, &guest_payload(1, &good)))
+        .unwrap();
+    assert_eq!(descriptor.part_identity(), image.identity);
+    let ready = store.acquire_verified(descriptor, &ctx, &(), &[]).unwrap();
+    assert_eq!(fs::read(&ready.path).unwrap(), good);
+    assert_eq!(store.cached(&ctx).unwrap().unwrap().sequence, 1);
+    assert_eq!(contents(&root), root_before);
+    assert_eq!(contents(&data), data_before);
+}
+
+/// A repair stopped between its steps (before the verified image's rename, or after it and
+/// before the store records it) keeps the root, and the next attempt completes it.
+#[test]
+#[cfg(unix)]
+fn a_repair_stopped_between_its_steps_keeps_the_root() {
+    let Some(qemu_img) = qemu_img_on_path() else {
+        eprintln!("skipped: no qemu-img on PATH");
+        return;
+    };
+    for site in [GUEST_RENAME, PART_COMMIT] {
+        let fixture = Fixture::offline(
+            &format!("repair-stopped-{}", site.replace(' ', "-")),
+            PartKind::Guest,
+        );
+        let good = fixture.guest_bytes(Some(&qemu_img), "one");
+        let image = fixture.install_guest(1, &good);
+        fixture.store.switch(&image).unwrap();
+        let (root, data) = fixture.boot_guest(&image.identity);
+        let (root_before, data_before) = (contents(&root), contents(&data));
+        let store = fixture.start_guest_store(&fixture.policy);
+        let provides = guest_provides();
+        let ctx = VerifyContext::Guest {
+            qemu_img: &qemu_img,
+            runtime: &provides,
+        };
+        damage_image(&image.path);
+        assert!(store.cached(&ctx).unwrap().is_none());
+        let partial = fixture
+            .store
+            .directory
+            .join(format!("{}.partial", sha(&good)));
+        open_private(&partial, true)
+            .unwrap()
+            .write_all(&good)
+            .unwrap();
+        IO_FAULT.with(|fault| *fault.borrow_mut() = Some((site, io::ErrorKind::Other)));
+        let stopped = store.acquire_verified(image.descriptor.clone(), &ctx, &(), &[]);
+        let seen = format!(
+            "stopped at {site}: {:?}; root byte-identical: {}",
+            stopped.as_ref().map(|part| part.sequence),
+            contents(&root) == root_before
+        );
+        println!("{seen}");
+        assert!(
+            IO_FAULT.with(|fault| fault.borrow().is_none()),
+            "{site} was not reached"
+        );
+        assert!(stopped.is_err(), "{seen}");
+        assert_eq!(contents(&root), root_before, "{seen}");
+        store
+            .clean(
+                &|identity| computer_files(&fixture.base, identity),
+                &|identity| computer_reached_ready(&fixture.base, identity),
+            )
+            .unwrap();
+        // Before anything is written back: what the stop and the clean left is the root as it was.
+        let after_clean = contents(&root) == root_before;
+        println!("{site}, then clean: root and its records byte-identical: {after_clean}");
+        assert!(
+            after_clean,
+            "{site}, then clean: the root or its records changed"
+        );
+        // Stopped before the rename, the verified download is still a `.partial`, and the clean
+        // deletes it as a stale download. The next attempt downloads it again: written here, as
+        // this fixture has no reachable source.
+        if site == GUEST_RENAME {
+            assert!(!partial.exists(), "the clean kept a stale download");
+            open_private(&partial, true)
+                .unwrap()
+                .write_all(&good)
+                .unwrap();
+        }
+
+        let completed = store
+            .acquire_verified(image.descriptor.clone(), &ctx, &(), &[])
+            .unwrap();
+        assert_eq!(fs::read(&completed.path).unwrap(), good);
+        assert_eq!(store.cached(&ctx).unwrap().unwrap().sequence, 1);
+        assert_eq!(
+            contents(&root),
+            root_before,
+            "{site}, then the next attempt"
+        );
+        assert_eq!(contents(&data), data_before);
+    }
 }

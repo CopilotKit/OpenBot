@@ -95,6 +95,31 @@ export function changeConnectionMutationOptions() {
 }
 
 /**
+ * Settings → Computer's Move your earlier OpenBot here: the desktop app opens the move's own screen
+ * (`move_earlier_openbot` in desktop_page.rs), the same as the Status window's button.
+ */
+export function moveEarlierOpenBotMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: (): Promise<void> => invokeDesktop("move_earlier_openbot"),
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: desktopKeys.earlierOpenBot }),
+  });
+}
+
+/**
+ * Settings → Computer's Go back to your earlier OpenBot, for one the move kept: the desktop app
+ * stops this OpenBot and starts the earlier one as it was (`go_back_to_earlier_openbot` in
+ * desktop_page.rs), then shows it. This page goes with this OpenBot.
+ */
+export function goBackToEarlierOpenBotMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: (): Promise<void> => invokeDesktop("go_back_to_earlier_openbot"),
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: desktopKeys.earlierOpenBot }),
+  });
+}
+
+/**
  * Move to OpenBot Cloud. The desktop app shows setup at the move, with OpenBot still running here,
  * since what moves is read from it: what moves, then the move itself. This page goes with it.
  */
