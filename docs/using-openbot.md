@@ -925,9 +925,11 @@ check doesn't pass, for example because it holds something this version can't mo
 else uses it, nothing is deleted. The move's screen says why in one sentence, with **Retry**. The
 move runs again from the start: what moved the first time isn't added twice.
 
-Some things stay in your earlier OpenBot and don't come here: your own instructions to your Bots,
-your team's approval rules, and approval rules that belong to no one. When the move is done, the
-screen names the ones your earlier OpenBot held.
+Your approval rules move, including the ones that belong to no one. Two things can't move yet: your
+own instructions to your Bots when they're newer than your settings, and team approval rules that
+aren't among your approval rules. If your earlier OpenBot holds either, it isn't removed, and the
+move's screen names what it holds. **Allow for this conversation** answers don't move, so a moved Bot
+asks again in that conversation.
 
 Your saved passwords and sign-ins come over sealed for this OpenBot. Your text message, Slack,
 Teams and phone notification settings come too, and OpenBot starts its server again so they work at
