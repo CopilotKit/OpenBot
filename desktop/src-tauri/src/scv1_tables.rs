@@ -2227,6 +2227,143 @@ mod tests {
         ask(&url, clean, false);
     }
 
+    /// What the move would carry of `person` from the database at `url`: each `read-here` table's
+    /// rows, read by its question, counted as `regular_rows` and the bundle count them.
+    fn carried_on(url: &str, person: &str) -> HashMap<String, u64> {
+        read_here()
+            .into_iter()
+            .map(|table| {
+                let read = ask(url, &rows_query(table, person).unwrap(), true);
+                let rows = read.lines().filter(|line| !line.trim().is_empty()).count() as u64;
+                (table.to_owned(), rows)
+            })
+            .collect()
+    }
+
+    /// The check answering that every row that left arrived.
+    fn all_arrived(carried: &HashMap<String, u64>) -> Verification {
+        let kinds: Vec<(String, u64)> = carried
+            .iter()
+            .map(|(table, rows)| (format!("{ROWS}{table}"), *rows))
+            .collect();
+        let kinds: Vec<(&str, u64)> = kinds
+            .iter()
+            .map(|(kind, rows)| (kind.as_str(), *rows))
+            .collect();
+        verified(&kinds)
+    }
+
+    const D1_CLEAN: &str = "delete from group_messages where id like 'scv1t-d1-%'; delete from \
+                            channel_memberships where channel_id like 'scv1t-d1-%'; delete from \
+                            bot_switch_offs where agent_id like 'scv1t-d1-%'; delete from \
+                            bot_browser_sign_ins where bot_id like 'scv1t-d1-%'; delete from \
+                            chief_of_staff_instructions where id like 'scv1t-d1-%'; delete from \
+                            channels where id like 'scv1t-d1-%'; delete from agents where id like \
+                            'scv1t-d1-%'; delete from users where id like 'scv1t-d1-%'";
+
+    /**
+    On a real PostgreSQL holding OpenBot's schema (`SCV1_TABLES_DATABASE_URL`, a scratch database),
+    the everyday Bot of a personal OpenBot has no owner. What the person connected and kept for it
+    (a chat account, a memory source, a note, a signed-in site, a Bot switched off for it) is
+    theirs: each is read for them, and with all of it arrived nothing keeps the earlier OpenBot.
+    Skipped without a database.
+    */
+    #[test]
+    fn what_a_person_kept_for_a_bot_without_an_owner_is_read_for_them() {
+        let Ok(url) = std::env::var("SCV1_TABLES_DATABASE_URL") else {
+            return;
+        };
+        ask(&url, D1_CLEAN, false);
+        ask(
+            &url,
+            "insert into users (id, email) values ('scv1t-d1-ada', 'ada-d1@example.test'); \
+             insert into agents (id, name, type, configuration) values ('scv1t-d1-everyday', \
+             'Everyday', 'built-in', '{}'), ('scv1t-d1-mine', 'Mine', 'built-in', '{}'); insert \
+             into agent_profiles (agent_id, owner_user_id, title, role_description, avatar_seed, \
+             visibility) values ('scv1t-d1-everyday', null, 'Everyday', '', 'e', 'private'), \
+             ('scv1t-d1-mine', 'scv1t-d1-ada', 'Mine', '', 'm', 'private'); insert into channels \
+             (id, name, description) values ('scv1t-d1-chat', 'Chat', ''); insert into \
+             delivery_bindings (id, owner_user_id, channel_id, agent_id, thread_id, transport, \
+             identity, realm, address) values ('scv1t-d1-phone', 'scv1t-d1-ada', 'scv1t-d1-chat', \
+             'scv1t-d1-everyday', 't', 'sms', 'i', 'r', '+15550100'); insert into memory_sources \
+             (id, owner_user_id, agent_id, tool_ref, title) values ('scv1t-d1-mem', \
+             'scv1t-d1-ada', 'scv1t-d1-everyday', 'gmail/search', 'Inbox'); insert into \
+             proactive_notes (owner_user_id, agent_id, content) values ('scv1t-d1-ada', \
+             'scv1t-d1-everyday', 'Ask about the trip.'); insert into bot_browser_sign_ins \
+             (owner_user_id, bot_id, site) values ('scv1t-d1-ada', 'scv1t-d1-everyday', \
+             'mail.example.test'); insert into bot_switch_offs (agent_id, bot_id, switched_off_by) \
+             values ('scv1t-d1-everyday', 'scv1t-d1-mine', 'scv1t-d1-ada')",
+            false,
+        );
+        let carried = carried_on(&url, "scv1t-d1-ada");
+        for table in [
+            "delivery_bindings",
+            "memory_sources",
+            "proactive_notes",
+            "bot_browser_sign_ins",
+            "bot_switch_offs",
+        ] {
+            assert_eq!(carried[table], 1, "{table} read for the person: {carried:?}");
+        }
+        let held = held(&ask(&url, &held_query(), true)).unwrap();
+        let kept = keeps(&held, Some(&carried), &all_arrived(&carried));
+        ask(&url, D1_CLEAN, false);
+        assert_eq!(kept, Vec::<String>::new());
+    }
+
+    /**
+    On a real PostgreSQL (`SCV1_TABLES_DATABASE_URL`), a row a table's question doesn't read for the
+    person (here a memory source on another person's Bot, and a message of a group conversation
+    the person isn't in) keeps the earlier OpenBot, named. What a question leaves out by what the row
+    is, not whose (an earlier version of instructions), keeps nothing. Skipped without a database.
+    */
+    #[test]
+    fn a_row_not_read_for_the_person_keeps_the_earlier_openbot() {
+        let Ok(url) = std::env::var("SCV1_TABLES_DATABASE_URL") else {
+            return;
+        };
+        ask(&url, D1_CLEAN, false);
+        ask(
+            &url,
+            "insert into users (id, email) values ('scv1t-d1-ada', 'ada-d1@example.test'), \
+             ('scv1t-d1-bob', 'bob-d1@example.test'); insert into agents (id, name, type, \
+             configuration) values ('scv1t-d1-bobs', 'Bob''s', 'built-in', '{}'); insert into \
+             agent_profiles (agent_id, owner_user_id, title, role_description, avatar_seed, \
+             visibility) values ('scv1t-d1-bobs', 'scv1t-d1-bob', 'Bob''s', '', 'b', 'private'); \
+             insert into chief_of_staff_instructions (id, owner_user_id, version, text, source) \
+             values ('scv1t-d1-i1', 'scv1t-d1-ada', 1, 'an old edit', 'edited'), ('scv1t-d1-i2', \
+             'scv1t-d1-ada', 2, 'the newest edit', 'edited')",
+            false,
+        );
+        let carried = carried_on(&url, "scv1t-d1-ada");
+        let held_now = held(&ask(&url, &held_query(), true)).unwrap();
+        let clean = keeps(&held_now, Some(&carried), &all_arrived(&carried));
+        assert_eq!(clean, Vec::<String>::new(), "{held_now:?} {carried:?}");
+
+        ask(
+            &url,
+            "insert into memory_sources (id, owner_user_id, agent_id, tool_ref, title) values \
+             ('scv1t-d1-mem', 'scv1t-d1-ada', 'scv1t-d1-bobs', 'gmail/search', 'Inbox'); insert \
+             into channels (id, name, description) values ('scv1t-d1-group', 'Group', ''); insert \
+             into channel_memberships (channel_id, user_id) values ('scv1t-d1-group', \
+             'scv1t-d1-bob'); insert into group_messages (id, channel_id, owner_user_id, text) \
+             values ('scv1t-d1-msg', 'scv1t-d1-group', 'scv1t-d1-bob', 'hello')",
+            false,
+        );
+        let carried = carried_on(&url, "scv1t-d1-ada");
+        let held_now = held(&ask(&url, &held_query(), true)).unwrap();
+        let kept = keeps(&held_now, Some(&carried), &all_arrived(&carried));
+        let holding = holders(&held_now, Some(&carried), &all_arrived(&carried));
+        ask(&url, D1_CLEAN, false);
+        assert!(
+            kept.contains(&"what Bots keep in memory from your apps".to_owned()),
+            "{kept:?}"
+        );
+        assert!(kept.contains(&"group conversations".to_owned()), "{kept:?}");
+        assert!(holding.contains(&"memory_sources".to_owned()), "{holding:?}");
+        assert!(holding.contains(&"group_messages".to_owned()), "{holding:?}");
+    }
+
     /// `psql` on `url` with `args`, as its answer or what it said when it refused.
     fn answer(url: &str, args: &[String]) -> Result<String, String> {
         let out = std::process::Command::new("psql")
