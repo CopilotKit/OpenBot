@@ -1958,10 +1958,12 @@ mod tests {
             ),
             None
         );
-        // Nothing on the list keeps the earlier OpenBot: a row in every table it names.
+        // Nothing on the list keeps the earlier OpenBot: a row in every table it names, but for
+        // the retired ones whose rows count only where their copy didn't take them (`blocks`).
         let every_table: String = scv1_tables::tables()
-            .keys()
-            .map(|table| format!("{table}=1\n"))
+            .iter()
+            .filter(|(_, entry)| entry.class != scv1_tables::Class::Blocks)
+            .map(|(table, _)| format!("{table}=1\n"))
             .collect();
         assert_eq!(stays_sentence(&every_table), None);
         // A table the list doesn't name, with a row in it, is what can't move yet.
