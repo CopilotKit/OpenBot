@@ -607,6 +607,9 @@ passkey. The Bot can also ask you to take over itself. Either way the conversati
 
 Press **Cancel request** if you don't want to. The Bot is told nobody took over.
 
+While you're in control, paste as you would in your own browser: the page gets it as a paste, so a
+sign-in code pasted into the first of its boxes fills them all.
+
 A passkey on your own device can't be used in the Bot's browser. The site is told that no passkey was
 given, as when you cancel the passkey window in your own browser, so sign in another way if the site
 offers one, such as a password or a code.

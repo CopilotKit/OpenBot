@@ -279,17 +279,19 @@ test("Command+A on a Mac reaches the Bot's Linux browser as Control+A", async ()
   ]);
 });
 
-test("the paste event sends clipboard text without forwarding it through a key event", async () => {
+test("the paste event sends clipboard text as a paste, without forwarding it through a key event", async () => {
   const socket = await liveSocket();
   const paste = new Event("paste", { bubbles: true, cancelable: true });
   Object.defineProperty(paste, "clipboardData", {
-    value: { getData: () => "." },
+    value: { getData: () => "314159" },
   });
 
   screen.dispatchEvent(paste);
 
   expect(paste.defaultPrevented).toBe(true);
-  expect(socket.sent).toEqual([{ type: "text", text: "." }]);
+  // Marked as a paste, so the Bot's page gets a paste event of its own: a code split over one-character boxes is
+  // spread across them, where text typed in at once left one digit (a Slack sign-in code, from OpenBot's dogfooding).
+  expect(socket.sent).toEqual([{ type: "text", text: "314159", paste: true }]);
 });
 
 /*
