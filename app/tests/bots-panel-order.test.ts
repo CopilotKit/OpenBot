@@ -2,9 +2,9 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { InfiniteQueryObserver, QueryClient } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
+import { orderBots } from "@/lib/bots/order";
 import {
   EXPANDED_BOTS_STORAGE_KEY,
-  orderBots,
   readExpanded,
   useExpandedBots,
 } from "@/lib/bots/panel";
@@ -18,9 +18,10 @@ import { applyToBotLists } from "@/lib/channels/use-channel-events";
 import { settleReactWork } from "./settle-react-work";
 
 /*
- * The Bots panel lists every Bot by its latest conversation, newest first: the server's word for
- * it, or a conversation the live list has heard about since, whichever is later. The top three open
- * by default, once, when the panel first has its Bots; what the person opens or closes sticks.
+ * The Bots panel lists every Bot pinned first, then newest first: by when it was made, the server's
+ * word for its latest conversation, or a conversation the live list has heard about since, whichever
+ * is latest. Every Bot starts closed; as many can be open as the person likes, remembered in this
+ * browser (Guido's #2936).
  */
 
 beforeAll(() => GlobalRegistrator.register({ url: "http://localhost/" }));
@@ -73,6 +74,37 @@ test("Bots go newest conversation first, and Bots with none go last by name", ()
   ).toEqual(["new", "old", "ada", "zed"]);
 });
 
+/*
+ * Found in dogfooding (14 Dec 2026): a Bot just made has no conversation, so it went to the bottom of
+ * the sidebar. When it was made counts as its time too, and pinned Bots come first.
+ */
+test("a Bot just made, with no conversation yet, comes first, and pinned Bots above it", () => {
+  const made = (
+    id: string,
+    createdAt: string,
+    lastConversationAt: string | null,
+    extra: { pinned?: boolean; assignedToMe?: boolean } = {},
+  ) => ({ ...bot(id, id, lastConversationAt), createdAt, ...extra });
+  const bots = [
+    made("old", "2026-10-01T09:00:00.000Z", "2026-12-14T09:00:00.000Z"),
+    made("pinned", "2026-09-01T09:00:00.000Z", null, { pinned: true }),
+    made("assigned", "2026-09-02T09:00:00.000Z", null, { assignedToMe: true }),
+    made("idle", "2026-11-01T09:00:00.000Z", null),
+    made("fresh", "2026-12-14T17:30:00.000Z", null),
+  ];
+  expect(ids(orderBots(bots))).toEqual([
+    "assigned",
+    "pinned",
+    "fresh",
+    "old",
+    "idle",
+  ]);
+  // Talking to an older Bot after puts it back on top, through the live roster.
+  expect(
+    ids(orderBots(bots, [conversation("x", ["old"], "2026-12-14T18:00:00Z")])),
+  ).toEqual(["assigned", "pinned", "old", "fresh", "idle"]);
+});
+
 test("a conversation the live list heard about since moves its Bot up, group ones for each Bot in it", () => {
   const bots = [
     bot("a", "A", "2026-11-03T10:00:00.000Z"),
@@ -106,47 +138,33 @@ test("what this browser stored about open Bots is read loosely", () => {
   });
 });
 
-test("the top three open by default, once: a Bot that climbs into them later stays closed", () => {
-  const { result, rerender } = renderHook(
-    ({ order }: { order: string[] }) => useExpandedBots(order),
-    { initialProps: { order: ["a", "b", "c", "d"] } },
-  );
+test("every Bot starts closed", () => {
+  const { result } = renderHook(() => useExpandedBots());
   expect(["a", "b", "c", "d"].map(result.current.isExpanded)).toEqual([
-    true,
-    true,
-    true,
+    false,
+    false,
+    false,
     false,
   ]);
-  rerender({ order: ["d", "a", "b", "c"] });
-  expect(result.current.isExpanded("d")).toBe(false);
-  expect(result.current.isExpanded("c")).toBe(true);
 });
 
-test("a Bot opened or closed stays that way, in this browser", () => {
-  const first = renderHook(() => useExpandedBots(["a", "b", "c", "d"]));
-  act(() => {
-    first.result.current.toggle("a");
-    first.result.current.toggle("d");
-  });
+test("a Bot opened or closed stays that way, in this browser, and several stay open at once", () => {
+  const first = renderHook(() => useExpandedBots());
+  // Opened and closed again, then two opened.
+  act(() => first.result.current.toggle("a"));
+  act(() => first.result.current.toggle("a"));
+  act(() => first.result.current.toggle("c"));
+  act(() => first.result.current.toggle("d"));
   expect(first.result.current.isExpanded("a")).toBe(false);
+  expect(first.result.current.isExpanded("c")).toBe(true);
   expect(first.result.current.isExpanded("d")).toBe(true);
   expect(
     JSON.parse(window.localStorage.getItem(EXPANDED_BOTS_STORAGE_KEY) ?? "{}"),
-  ).toEqual({ a: false, d: true });
+  ).toEqual({ a: false, c: true, d: true });
   first.unmount();
-  const again = renderHook(() => useExpandedBots(["a", "b", "c", "d"]));
+  const again = renderHook(() => useExpandedBots());
   expect(again.result.current.isExpanded("a")).toBe(false);
   expect(again.result.current.isExpanded("d")).toBe(true);
-});
-
-test("a panel that first has no Bots takes its defaults when they arrive", () => {
-  const { result, rerender } = renderHook(
-    ({ order }: { order: string[] }) => useExpandedBots(order),
-    { initialProps: { order: [] as string[] } },
-  );
-  rerender({ order: ["a", "b"] });
-  expect(result.current.isExpanded("a")).toBe(true);
-  expect(result.current.isExpanded("b")).toBe(true);
 });
 
 /*
@@ -249,15 +267,20 @@ test("reading a conversation marks it read under its Bots as well, and a rename 
   }>(channelKeys.byBot("a"))?.pages[0]?.channels[0];
   expect(row?.lastReadAt).not.toBeNull();
 
-  for (const made of [
-    renameChannelMutationOptions(client),
-    deleteChannelMutationOptions(client),
-  ]) {
+  // Each with the variables its write was made with, as TanStack Query hands them over.
+  for (const [made, variables] of [
+    [renameChannelMutationOptions(client), { channelId: "c1", title: "Seeds" }],
+    [deleteChannelMutationOptions(client), "c1"],
+  ] as const) {
     client.setQueryData(channelKeys.byBot("b"), {
       pages: [{ channels: [], nextCursor: null }],
       pageParams: [""],
     });
-    await (made.onSuccess as unknown as (() => unknown) | undefined)?.();
+    await (
+      made.onSuccess as unknown as
+        | ((data: undefined, variables: unknown) => unknown)
+        | undefined
+    )?.(undefined, variables);
     expect(client.getQueryState(channelKeys.byBot("b"))?.isInvalidated).toBe(
       true,
     );

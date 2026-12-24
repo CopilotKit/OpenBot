@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * The person already has as many requests waiting as they may.
+ * The person already has as many requests waiting as they may. Or the caller is asking too fast for the limit every signed-in operation has (TooManyRequests), answered with RATE_LIMITED and Retry-After.
  */
 export type TooManyPendingRequestsResponse = Problem;

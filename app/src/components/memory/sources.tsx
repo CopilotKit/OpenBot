@@ -1,11 +1,14 @@
-import { IconPlugConnected, IconPlus } from "@tabler/icons-react";
+import { formatDateTime } from "@openbot/shared/time-text";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { Fragment, useId, useState } from "react";
+import { IconPlugConnected, IconPlus } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
+import { SourcePicker } from "@/components/memory/source-picker";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -29,7 +32,6 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -71,6 +73,8 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
   const id = useId();
   const tools = useQuery(availableMemorySourcesQueryOptions(agentId));
   const chosen = tools.data?.find((tool) => tool.ref === toolRef);
+  // The Bot's apps hold nothing worth keeping in memory: say how to fix it, not an empty list.
+  const nothingToRead = !!agentId && tools.data?.length === 0;
   const properties = chosen?.inputSchema.properties;
   const settings =
     properties && typeof properties === "object" && !Array.isArray(properties)
@@ -115,8 +119,8 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
           Add source
         </Button>
       }
-      description="A source copies records from an app into this Bot's memory. Add one only for records you want this Bot to always have at hand. Sources refresh every 15 minutes, and only this Bot sees what they hold."
-      title="App sources"
+      description="A source copies records from a connector into this Bot's memory. Add one only for records you want this Bot to always have at hand. Sources refresh every 15 minutes, and only this Bot sees what they hold."
+      title="Connector sources"
     >
       {sources.isPending ? null : sources.error ? (
         <p role="alert" className="mt-4 text-destructive text-sm">
@@ -150,9 +154,6 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
             <Fragment key={source.id}>
               {index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconPlugConnected />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{source.title}</ItemTitle>
                   <ItemDescription>
@@ -162,7 +163,7 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
                         : source.syncStatus
                       : "Turned off"}
                     {source.lastSyncAt
-                      ? ` · Last read ${new Date(source.lastSyncAt).toLocaleString()}`
+                      ? ` · Last read ${formatDateTime(source.lastSyncAt)}`
                       : ""}
                   </ItemDescription>
                   {source.syncError && (
@@ -224,7 +225,10 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
           <DialogHeader>
             <DialogTitle>Add a source</DialogTitle>
             <DialogDescription>
-              OpenBot reads it now, then every 15 minutes while it's on.
+              A source keeps {fixedBot === undefined ? "a" : "this"} Bot up to
+              date with records from one of its connectors, such as your GitHub
+              issues or a Slack channel. OpenBot reads it now, then every 15
+              minutes while it's on.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="mt-4 overflow-y-auto">
@@ -309,46 +313,69 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
                     </Select>
                   </Field>
                 ) : null}
-                <Field>
-                  <FieldLabel htmlFor={`${id}-action`}>What to read</FieldLabel>
-                  <Select
-                    items={tools.data?.map((tool) => ({
-                      value: tool.ref,
-                      label: tool.title,
-                    }))}
-                    onValueChange={(value) => {
-                      setToolRef(value ?? "");
-                      setArgs({});
-                    }}
-                    required
-                    value={toolRef || null}
+                {nothingToRead ? (
+                  <PageEmpty
+                    action={
+                      <Button
+                        render={
+                          <Link params={{ agentId }} to="/bots/$agentId/apps" />
+                        }
+                        size="sm"
+                        variant="outline"
+                      >
+                        Open Connectors
+                      </Button>
+                    }
+                    icon={IconPlugConnected}
+                    title="No connectors to read from"
                   >
-                    <SelectTrigger className="w-full" id={`${id}-action`}>
-                      <SelectValue placeholder="Choose what to read" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {tools.data?.map((tool) => (
-                        <SelectItem key={tool.ref} value={tool.ref}>
-                          {tool.title}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  {chosen?.description ? (
-                    <FieldDescription>{chosen.description}</FieldDescription>
-                  ) : null}
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor={`${id}-name`}>Source name</FieldLabel>
-                  <Input
-                    id={`${id}-name`}
-                    required
-                    maxLength={160}
-                    value={title}
-                    onChange={(event) => setTitle(event.target.value)}
-                    placeholder="My project documents"
-                  />
-                </Field>
+                    Give this Bot access to a service that can provide records,
+                    like Gmail, GitHub or Slack. Open Connectors in this Bot’s
+                    settings.
+                  </PageEmpty>
+                ) : (
+                  <Field>
+                    <FieldLabel htmlFor={`${id}-action`}>
+                      What to read
+                    </FieldLabel>
+                    <SourcePicker
+                      disabled={!agentId || tools.isPending}
+                      id={`${id}-action`}
+                      onChange={(tool) => {
+                        // A name the person typed stays; one taken from the last choice follows the new one.
+                        if (!title.trim() || title === chosen?.title)
+                          setTitle(tool.title);
+                        setToolRef(tool.ref);
+                        setArgs({});
+                      }}
+                      placeholder={
+                        agentId && tools.isPending
+                          ? "Loading…"
+                          : agentId
+                            ? "Choose what to read"
+                            : "Choose a Bot first"
+                      }
+                      tools={tools.data ?? []}
+                      value={toolRef}
+                    />
+                    {chosen?.description ? (
+                      <FieldDescription>{chosen.description}</FieldDescription>
+                    ) : null}
+                  </Field>
+                )}
+                {nothingToRead ? null : (
+                  <Field>
+                    <FieldLabel htmlFor={`${id}-name`}>Source name</FieldLabel>
+                    <Input
+                      id={`${id}-name`}
+                      required
+                      maxLength={160}
+                      value={title}
+                      onChange={(event) => setTitle(event.target.value)}
+                      placeholder="My project documents"
+                    />
+                  </Field>
+                )}
                 {settings.map(({ name, schema }) => (
                   <Field key={name}>
                     {/* `arg-` keeps a setting called `name` or `bot` off the fixed fields' ids. */}

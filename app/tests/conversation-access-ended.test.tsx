@@ -1,11 +1,16 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * A person whose Bot was taken away mid-conversation is told so, in a real browser.
@@ -45,6 +50,16 @@ const CONTROL_PATH = `${ORGANIZATION}/computers/pipeline-bot/control`;
 const SENTENCE =
   "This Bot isn't shared with you any more, so your message wasn't sent. Its owner or an admin can share it again.";
 
+/** What the server says of the conversation's Bot once it isn't hers (api `LostBot`). */
+const LOST = {
+  botId: "pipeline-bot",
+  botName: "Pipeline Bot",
+  ownerName: "Ana Ruiz",
+  reason: "unshared",
+  sentence:
+    "Pipeline Bot isn't shared with you any more. Ask Ana Ruiz to share it with you again.",
+};
+
 const BOT = {
   ...getGetBotResponseMock().bot,
   id: "pipeline-bot",
@@ -71,8 +86,11 @@ const BOT_NOT_FOUND = {
   retryable: false,
 };
 
-/** One page's server: whether the Bot is still this person's, and what it was asked. */
-type Server = { gone: boolean; asked: string[] };
+/**
+ * One page's server: whether the Bot is still this person's, whether it names a Bot the person lost
+ * on the conversation (a server from before `unavailableBot` doesn't), and what it was asked.
+ */
+type Server = { gone: boolean; names: boolean; asked: string[] };
 
 /** What the server answers: a status and a body, or nothing for an address it does not have. */
 function answer(
@@ -117,6 +135,22 @@ function answer(
   }
   if (path === `${ORGANIZATION}/bots`)
     return { json: { bots: server.gone ? [] : [BOT], nextCursor: null } };
+  // The conversation read by its id: once the Bot is gone, which Bot, why and who to ask.
+  if (path === `${ORGANIZATION}/conversations/pipeline-conversation`)
+    return {
+      json: {
+        conversation: {
+          id: "pipeline-conversation",
+          name: "Pipeline Bot",
+          botIds: ["pipeline-bot"],
+          threadId: "pipeline-thread",
+          active: true,
+          lastMessageAt: "2026-11-15T09:20:00.000Z",
+          work: [],
+          ...(server.gone && server.names ? { unavailableBot: LOST } : {}),
+        },
+      },
+    };
   if (path === `${BOT_PATH}/grants`) return { json: botGrantsBody() };
   if (path === `${BOT_PATH}/components`)
     return { json: { components: [], nextCursor: null } };
@@ -164,7 +198,7 @@ function answer(
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "conversation-access-ended.fixture.tsx"),
     ],
@@ -255,7 +289,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -272,6 +306,7 @@ async function open(
   engine: string,
   theme: "light" | "dark",
   window: { width: number; height: number },
+  names = true,
 ): Promise<{ page: Page; server: Server }> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -281,7 +316,7 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const server: Server = { gone: false, asked: [] };
+  const server: Server = { gone: false, names, asked: [] };
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -329,8 +364,12 @@ describe.skipIf(!asked)("a Bot taken away in an open conversation", () => {
               "What is 110 plus 707? Reply with the number only.",
             );
             await page.getByRole("button", { name: "Send message" }).click();
-            const stopped = page.getByTestId("transcript-stopped");
-            await stopped.waitFor({ timeout: 15_000 });
+            // In place, never a toast: which Bot, why and who to ask, where she would have written.
+            // Named by its Bot, so a screen reader says which Bot it is about.
+            const notice = page.getByRole("status", {
+              name: "Pipeline Bot isn't available to you",
+            });
+            await notice.waitFor({ timeout: 15_000 });
             await style(page);
             // Long enough for three of the control read's seconds to have gone by.
             await page.waitForTimeout(3_300);
@@ -344,12 +383,45 @@ describe.skipIf(!asked)("a Bot taken away in an open conversation", () => {
               });
             }
 
-            expect(await stopped.textContent()).toBe(SENTENCE);
+            await expectSettled(() => notice.count()).toBe(1);
+            // Said once: the refused turn's own line gives way to the notice that names the Bot.
+            await expectSettled(() =>
+              page.getByTestId("transcript-stopped").count(),
+            ).toBe(0);
+            await expectSettled(() => page.getByText(SENTENCE).count()).toBe(0);
+            await expectSettled(() => notice.getAttribute("data-reason")).toBe(
+              "unshared",
+            );
+            await expectSettled(() => notice.textContent()).toContain(
+              LOST.sentence,
+            );
+            // Over the box to write in, not in the messages.
+            const writeIn = await page
+              .getByRole("textbox", { name: "Message" })
+              .boundingBox();
+            const said = await notice.boundingBox();
+            expect(
+              Boolean(said && writeIn && said.y + said.height <= writeIn.y),
+            ).toBe(true);
+            // No toast, and nothing left to press to send to a Bot that can't answer.
+            await expectSettled(() =>
+              page.locator("[data-sonner-toast], [data-slot=toast]").count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page.getByRole("button", { name: "Send message" }).isDisabled(),
+            ).toBe(true);
+            await expectSettled(() =>
+              page
+                .getByRole("textbox", { name: "Message" })
+                .getAttribute("contenteditable"),
+            ).not.toBe("true");
             // What was said before is still there, and nothing sends her to retry or reopen.
-            expect(await page.getByText("1223").count()).toBe(1);
-            expect(await page.getByText(/quit and reopen/).count()).toBe(0);
-            // The sentence is the app's own error style, inside the window.
-            const drawn = await stopped.evaluate((line) => {
+            await expectSettled(() => page.getByText("1223").count()).toBe(1);
+            await expectSettled(() =>
+              page.getByText(/quit and reopen/).count(),
+            ).toBe(0);
+            // The notice is inside the window, and nothing scrolls sideways.
+            const drawn = await notice.evaluate((line) => {
               const rect = line.getBoundingClientRect();
               return {
                 inside: rect.left >= 0 && rect.right <= innerWidth,
@@ -369,4 +441,46 @@ describe.skipIf(!asked)("a Bot taken away in an open conversation", () => {
             await page.close();
           }
         }, 90_000);
+
+  /*
+   * A server from before `unavailableBot` names no Bot on the conversation. The refused turn's own
+   * line is then the only word, and it stays, so she is never told nothing.
+   */
+  for (const engine of engines)
+    test(`on a server that doesn't name the Bot, the refused turn still says so, in ${engine}`, async () => {
+      const { page, server } = await open(
+        engine,
+        "light",
+        { width: 1440, height: 900 },
+        false,
+      );
+      try {
+        server.gone = true;
+        await page.getByRole("textbox", { name: "Message" }).click();
+        await page.keyboard.type(
+          "What is 110 plus 707? Reply with the number only.",
+        );
+        await page.getByRole("button", { name: "Send message" }).click();
+        const stopped = page.getByTestId("transcript-stopped");
+        await stopped.waitFor({ timeout: 15_000 });
+        await expectSettled(() => stopped.textContent()).toBe(SENTENCE);
+        // The conversation is read again after the refused turn, and that answer names nobody.
+        const sent = server.asked.findIndex((path) => path.endsWith("/run"));
+        await expectSettled(() =>
+          server.asked
+            .slice(sent)
+            .some(
+              (path) =>
+                path === `${ORGANIZATION}/conversations/pipeline-conversation`,
+            ),
+        ).toBe(true);
+        await still(page);
+        await expectSettled(() =>
+          page.getByRole("status", { name: /Pipeline Bot/ }).count(),
+        ).toBe(0);
+        await expectSettled(() => stopped.count()).toBe(1);
+      } finally {
+        await page.close();
+      }
+    }, 90_000);
 });

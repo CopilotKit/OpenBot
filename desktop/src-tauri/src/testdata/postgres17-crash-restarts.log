@@ -1,0 +1,88 @@
+2026-12-14T00:52:59.722526000-08:00 The files belonging to this database system will be owned by user "postgres".
+2026-12-14T00:52:59.723146000-08:00 This user must also own the server process.
+2026-12-14T00:52:59.723170000-08:00 
+2026-12-14T00:52:59.723182000-08:00 The database cluster will be initialized with locale "en_US.utf8".
+2026-12-14T00:52:59.723194000-08:00 The default database encoding has accordingly been set to "UTF8".
+2026-12-14T00:52:59.723204000-08:00 The default text search configuration will be set to "english".
+2026-12-14T00:52:59.723216000-08:00 
+2026-12-14T00:52:59.723227000-08:00 Data page checksums are disabled.
+2026-12-14T00:52:59.723238000-08:00 
+2026-12-14T00:52:59.723288000-08:00 fixing permissions on existing directory /var/lib/postgresql/data ... ok
+2026-12-14T00:52:59.723300000-08:00 creating subdirectories ... ok
+2026-12-14T00:52:59.723310000-08:00 selecting dynamic shared memory implementation ... posix
+2026-12-14T00:52:59.729654000-08:00 selecting default "max_connections" ... 100
+2026-12-14T00:52:59.737372000-08:00 selecting default "shared_buffers" ... 128MB
+2026-12-14T00:52:59.742700000-08:00 selecting default time zone ... Etc/UTC
+2026-12-14T00:52:59.743229000-08:00 creating configuration files ... ok
+2026-12-14T00:52:59.793074000-08:00 running bootstrap script ... ok
+2026-12-14T00:52:59.906162000-08:00 performing post-bootstrap initialization ... ok
+2026-12-14T00:52:59.991637000-08:00 syncing data to disk ... ok
+2026-12-14T00:52:59.991711000-08:00 
+2026-12-14T00:52:59.991725000-08:00 
+2026-12-14T00:52:59.991741000-08:00 Success. You can now start the database server using:
+2026-12-14T00:52:59.991753000-08:00 
+2026-12-14T00:52:59.991764000-08:00     pg_ctl -D /var/lib/postgresql/data -l logfile start
+2026-12-14T00:52:59.991774000-08:00 
+2026-12-14T00:52:59.991784000-08:00 initdb: warning: enabling "trust" authentication for local connections
+2026-12-14T00:52:59.991795000-08:00 initdb: hint: You can change this by editing pg_hba.conf or using the option -A, or --auth-local and --auth-host, the next time you run initdb.
+2026-12-14T00:53:00.008721000-08:00 waiting for server to start....2026-12-14 08:53:00.008 UTC [43] LOG:  starting PostgreSQL 17.12 (Debian 17.12-1.pgdg12+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit
+2026-12-14T00:53:00.009156000-08:00 2026-12-14 08:53:00.009 UTC [43] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+2026-12-14T00:53:00.010530000-08:00 2026-12-14 08:53:00.010 UTC [46] LOG:  database system was shut down at 2026-12-14 08:52:59 UTC
+2026-12-14T00:53:00.012091000-08:00 2026-12-14 08:53:00.012 UTC [43] LOG:  database system is ready to accept connections
+2026-12-14T00:53:00.103804000-08:00  done
+2026-12-14T00:53:00.103865000-08:00 server started
+2026-12-14T00:53:00.139947000-08:00 CREATE DATABASE
+2026-12-14T00:53:00.140948000-08:00 
+2026-12-14T00:53:00.141015000-08:00 
+2026-12-14T00:53:00.141030000-08:00 /usr/local/bin/docker-entrypoint.sh: ignoring /docker-entrypoint-initdb.d/*
+2026-12-14T00:53:00.141044000-08:00 
+2026-12-14T00:53:00.141055000-08:00 2026-12-14 08:53:00.140 UTC [43] LOG:  received fast shutdown request
+2026-12-14T00:53:00.141922000-08:00 waiting for server to shut down....2026-12-14 08:53:00.141 UTC [43] LOG:  aborting any active transactions
+2026-12-14T00:53:00.142665000-08:00 2026-12-14 08:53:00.142 UTC [43] LOG:  background worker "logical replication launcher" (PID 49) exited with exit code 1
+2026-12-14T00:53:00.142800000-08:00 2026-12-14 08:53:00.142 UTC [44] LOG:  shutting down
+2026-12-14T00:53:00.143131000-08:00 2026-12-14 08:53:00.143 UTC [44] LOG:  checkpoint starting: shutdown immediate
+2026-12-14T00:53:00.173282000-08:00 2026-12-14 08:53:00.173 UTC [44] LOG:  checkpoint complete: wrote 930 buffers (5.7%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.010 s, sync=0.019 s, total=0.031 s; sync files=301, longest=0.003 s, average=0.001 s; distance=4311 kB, estimate=4311 kB; lsn=0/192EEB8, redo lsn=0/192EEB8
+2026-12-14T00:53:00.175120000-08:00 2026-12-14 08:53:00.175 UTC [43] LOG:  database system is shut down
+2026-12-14T00:53:00.245831000-08:00  done
+2026-12-14T00:53:00.245888000-08:00 server stopped
+2026-12-14T00:53:00.246425000-08:00 
+2026-12-14T00:53:00.246450000-08:00 PostgreSQL init process complete; ready for start up.
+2026-12-14T00:53:00.246462000-08:00 
+2026-12-14T00:53:00.254757000-08:00 2026-12-14 08:53:00.254 UTC [1] LOG:  starting PostgreSQL 17.12 (Debian 17.12-1.pgdg12+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit
+2026-12-14T00:53:00.255006000-08:00 2026-12-14 08:53:00.254 UTC [1] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+2026-12-14T00:53:00.255067000-08:00 2026-12-14 08:53:00.254 UTC [1] LOG:  listening on IPv6 address "::", port 5432
+2026-12-14T00:53:00.255753000-08:00 2026-12-14 08:53:00.255 UTC [1] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+2026-12-14T00:53:00.257019000-08:00 2026-12-14 08:53:00.256 UTC [59] LOG:  database system was shut down at 2026-12-14 08:53:00 UTC
+2026-12-14T00:53:00.258465000-08:00 2026-12-14 08:53:00.258 UTC [1] LOG:  database system is ready to accept connections
+2026-12-14T00:53:03.010507000-08:00 2026-12-14 08:53:03.010 UTC [1] LOG:  server process (PID 66) exited with exit code 2
+2026-12-14T00:53:03.010659000-08:00 2026-12-14 08:53:03.010 UTC [1] LOG:  terminating any other active server processes
+2026-12-14T00:53:03.012166000-08:00 2026-12-14 08:53:03.011 UTC [1] LOG:  all server processes terminated; reinitializing
+2026-12-14T00:53:03.015248000-08:00 2026-12-14 08:53:03.015 UTC [70] LOG:  database system was interrupted; last known up at 2026-12-14 08:53:00 UTC
+2026-12-14T00:53:03.087754000-08:00 2026-12-14 08:53:03.087 UTC [70] LOG:  database system was not properly shut down; automatic recovery in progress
+2026-12-14T00:53:03.088243000-08:00 2026-12-14 08:53:03.088 UTC [70] LOG:  invalid record length at 0/192EF30: expected at least 24, got 0
+2026-12-14T00:53:03.088264000-08:00 2026-12-14 08:53:03.088 UTC [70] LOG:  redo is not required
+2026-12-14T00:53:03.088923000-08:00 2026-12-14 08:53:03.088 UTC [71] LOG:  checkpoint starting: end-of-recovery immediate wait
+2026-12-14T00:53:03.090580000-08:00 2026-12-14 08:53:03.090 UTC [71] LOG:  checkpoint complete: wrote 3 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.002 s; sync files=2, longest=0.001 s, average=0.001 s; distance=0 kB, estimate=0 kB; lsn=0/192EF30, redo lsn=0/192EF30
+2026-12-14T00:53:03.091891000-08:00 2026-12-14 08:53:03.091 UTC [1] LOG:  database system is ready to accept connections
+2026-12-14T00:53:04.275101000-08:00 2026-12-14 08:53:04.275 UTC [1] LOG:  server process (PID 81) was terminated by signal 9: Killed
+2026-12-14T00:53:04.275508000-08:00 2026-12-14 08:53:04.275 UTC [1] DETAIL:  Failed process was running: select pg_sleep(600)
+2026-12-14T00:53:04.275525000-08:00 2026-12-14 08:53:04.275 UTC [1] LOG:  terminating any other active server processes
+2026-12-14T00:53:04.275872000-08:00 2026-12-14 08:53:04.275 UTC [1] LOG:  all server processes terminated; reinitializing
+2026-12-14T00:53:04.279534000-08:00 2026-12-14 08:53:04.279 UTC [83] LOG:  database system was interrupted; last known up at 2026-12-14 08:53:03 UTC
+2026-12-14T00:53:04.351995000-08:00 2026-12-14 08:53:04.351 UTC [83] LOG:  database system was not properly shut down; automatic recovery in progress
+2026-12-14T00:53:04.352524000-08:00 2026-12-14 08:53:04.352 UTC [83] LOG:  invalid record length at 0/192EFA8: expected at least 24, got 0
+2026-12-14T00:53:04.352550000-08:00 2026-12-14 08:53:04.352 UTC [83] LOG:  redo is not required
+2026-12-14T00:53:04.353156000-08:00 2026-12-14 08:53:04.353 UTC [84] LOG:  checkpoint starting: end-of-recovery immediate wait
+2026-12-14T00:53:04.354736000-08:00 2026-12-14 08:53:04.354 UTC [84] LOG:  checkpoint complete: wrote 3 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.002 s; sync files=2, longest=0.001 s, average=0.001 s; distance=0 kB, estimate=0 kB; lsn=0/192EFA8, redo lsn=0/192EFA8
+2026-12-14T00:53:04.356285000-08:00 2026-12-14 08:53:04.356 UTC [1] LOG:  database system is ready to accept connections
+2026-12-14T00:53:05.513916000-08:00 2026-12-14 08:53:05.513 UTC [1] LOG:  server process (PID 94) was terminated by signal 9: Killed
+2026-12-14T00:53:05.514160000-08:00 2026-12-14 08:53:05.513 UTC [1] DETAIL:  Failed process was running: select pg_sleep(600)
+2026-12-14T00:53:05.514177000-08:00 2026-12-14 08:53:05.514 UTC [1] LOG:  terminating any other active server processes
+2026-12-14T00:53:05.514820000-08:00 2026-12-14 08:53:05.514 UTC [1] LOG:  all server processes terminated; reinitializing
+2026-12-14T00:53:05.518821000-08:00 2026-12-14 08:53:05.518 UTC [96] LOG:  database system was interrupted; last known up at 2026-12-14 08:53:04 UTC
+2026-12-14T00:53:05.591600000-08:00 2026-12-14 08:53:05.591 UTC [96] LOG:  database system was not properly shut down; automatic recovery in progress
+2026-12-14T00:53:05.592220000-08:00 2026-12-14 08:53:05.592 UTC [96] LOG:  invalid record length at 0/192F020: expected at least 24, got 0
+2026-12-14T00:53:05.592240000-08:00 2026-12-14 08:53:05.592 UTC [96] LOG:  redo is not required
+2026-12-14T00:53:05.592831000-08:00 2026-12-14 08:53:05.592 UTC [97] LOG:  checkpoint starting: end-of-recovery immediate wait
+2026-12-14T00:53:05.594447000-08:00 2026-12-14 08:53:05.594 UTC [97] LOG:  checkpoint complete: wrote 3 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.002 s; sync files=2, longest=0.001 s, average=0.001 s; distance=0 kB, estimate=0 kB; lsn=0/192F020, redo lsn=0/192F020
+2026-12-14T00:53:05.595835000-08:00 2026-12-14 08:53:05.595 UTC [1] LOG:  database system is ready to accept connections

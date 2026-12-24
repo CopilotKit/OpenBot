@@ -1,8 +1,9 @@
 import type { Attachment } from "@copilotkit/react-core/v2";
-import type { Segment } from "prompt-area/helpers";
-import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
+import { localStore } from "@openbot/shared/browser-storage";
+import { type Segment, segmentsToPlainText } from "prompt-area/helpers";
+import { signedInPersonId } from "@/lib/auth/signed-in-person";
 import { currentOrganizationId } from "@/lib/organizations/current";
-import { queryClient } from "@/query-client";
+import { keptByThePage } from "@/lib/page-memory";
 import { stagedRowId } from "./attachments";
 
 /**
@@ -39,6 +40,11 @@ export type SavedStagedFile = {
   size?: number;
   /** When it was uploaded, to tell whether the server can still be holding it. */
   stagedAt: number;
+  /**
+   * A long paste's words (`pasted-text.ts`), so its tile can still put them back in the box. The same
+   * words a box holding the paste as typed text would have kept here.
+   */
+  pastedText?: string;
 };
 
 export type SavedDraft = {
@@ -58,12 +64,18 @@ export function savedDraftKey(draftKey: string): string | undefined {
   return personalKey(PREFIX, draftKey);
 }
 
-/** `name` under `prefix`, for this person in this organization; undefined until both are known. */
-function personalKey(prefix: string, name: string): string | undefined {
+/**
+ * `name` under `prefix`, for this person in this organization; undefined until both are known.
+ *
+ * The organization is the one the person works in now. A move to another builds every screen again
+ * for it (OrganizationBoundary), so a box opened after the move reads, and from then on writes, that
+ * organization's draft, and the one left keeps its own for the way back. Who is signed in stays known
+ * through the move (`signedInPersonId`): read from the answer the move drops, a box opened at once
+ * after it had nowhere to read its draft from or to keep one.
+ */
+export function personalKey(prefix: string, name: string): string | undefined {
   const organization = currentOrganizationId();
-  const person = queryClient.getQueryData<AuthenticatedUser>(
-    authKeys.currentUser(),
-  )?.id;
+  const person = signedInPersonId();
   if (!organization || !person) return undefined;
   return `${prefix}${encodeURIComponent(organization)}:${encodeURIComponent(person)}:${encodeURIComponent(name)}`;
 }
@@ -81,7 +93,7 @@ export function rememberSendingDraft(group: string, draftKey: string) {
   const key = personalKey(SENDING_PREFIX, group);
   if (!key) return;
   try {
-    window.localStorage.setItem(key, draftKey);
+    localStore().setItem(key, draftKey);
   } catch {
     /* Without storage the words last as long as the page. */
   }
@@ -92,7 +104,7 @@ export function forgetSendingDraft(group: string) {
   const key = personalKey(SENDING_PREFIX, group);
   if (!key) return;
   try {
-    window.localStorage.removeItem(key);
+    localStore().removeItem(key);
   } catch {
     /* Nothing was kept. */
   }
@@ -103,11 +115,11 @@ export function sendingDraftLeftBehind(group: string): string | undefined {
   const key = personalKey(SENDING_PREFIX, group);
   if (!key) return undefined;
   try {
-    const draftKey = window.localStorage.getItem(key);
+    const draftKey = localStore().getItem(key);
     if (!draftKey) return undefined;
     const saved = savedDraftKey(draftKey);
     if (saved && readSavedDraft(saved)) return draftKey;
-    window.localStorage.removeItem(key);
+    localStore().removeItem(key);
     return undefined;
   } catch {
     return undefined;
@@ -116,11 +128,11 @@ export function sendingDraftLeftBehind(group: string): string | undefined {
 
 export function readSavedDraft(key: string): SavedDraft | undefined {
   try {
-    const raw = window.localStorage.getItem(key);
+    const raw = localStore().getItem(key);
     if (!raw) return undefined;
     const draft = parseDraft(JSON.parse(raw));
     if (!draft || Date.now() - draft.savedAt > FORGOTTEN_AFTER_MS) {
-      window.localStorage.removeItem(key);
+      localStore().removeItem(key);
       return undefined;
     }
     return draft;
@@ -133,14 +145,36 @@ export function readSavedDraft(key: string): SavedDraft | undefined {
 export function writeSavedDraft(key: string, draft: SavedDraft | undefined) {
   try {
     if (!draft || isEmptyDraft(draft)) {
-      window.localStorage.removeItem(key);
+      localStore().removeItem(key);
       return;
     }
-    window.localStorage.setItem(key, JSON.stringify(draft));
+    localStore().setItem(key, JSON.stringify(draft));
     forgetOldDrafts();
   } catch {
     /* Storage can be full or turned off; the draft then lasts as long as the composer does. */
   }
+}
+
+/** The name a conversation's box keeps its unsent message under. */
+export function conversationDraftKey(conversationId: string): string {
+  return `conversation:${conversationId}`;
+}
+
+/**
+ * Put `words` in the box kept under `draftKey`, unsent, for the next time it opens: a link's `?ask=`
+ * for a conversation, as Home's box takes it. They take the place of what was kept there, as Home's
+ * box takes a link's words in place of its own. False when the person isn't known yet.
+ */
+export function putWordsInBox(draftKey: string, words: string): boolean {
+  const key = savedDraftKey(draftKey);
+  if (!key) return false;
+  writeSavedDraft(key, {
+    segments: [{ type: "text", text: words }],
+    staged: [],
+    heldFiles: 0,
+    savedAt: Date.now(),
+  });
+  return true;
 }
 
 /** Forget the draft a box keeps under `draftKey` (the composer's own name for it). */
@@ -163,8 +197,8 @@ let swept = false;
 function forgetOldDrafts() {
   if (swept) return;
   swept = true;
-  for (let index = window.localStorage.length - 1; index >= 0; index--) {
-    const name = window.localStorage.key(index);
+  for (let index = localStore().length - 1; index >= 0; index--) {
+    const name = localStore().key(index);
     if (!name?.startsWith(PREFIX)) continue;
     readSavedDraft(name);
   }
@@ -177,6 +211,9 @@ export function toSavedStagedFile(
 ): SavedStagedFile | undefined {
   const attachmentId = stagedRowId(attachment);
   const { source } = attachment;
+  const pastedText = (
+    attachment.metadata as { pastedText?: unknown } | undefined
+  )?.pastedText;
   if (
     attachmentId === undefined ||
     attachment.status !== "ready" ||
@@ -190,6 +227,7 @@ export function toSavedStagedFile(
     ...(attachment.filename ? { filename: attachment.filename } : {}),
     ...(attachment.size !== undefined ? { size: attachment.size } : {}),
     stagedAt,
+    ...(typeof pastedText === "string" ? { pastedText } : {}),
   };
 }
 
@@ -380,4 +418,105 @@ function isStoredFile(value: unknown): value is StoredFile {
 /** For a test: forget this visit's memory, as a reload would. */
 export function forgetHeldFilesInMemory() {
   heldInMemory.clear();
+}
+keptByThePage(forgetHeldFilesInMemory);
+
+/*
+ * WHAT WAS TYPED WHILE A CONVERSATION WAS BEING MADE, HANDED ON TO THAT CONVERSATION'S BOX.
+ *
+ * A message sent from home opens the placeholder (`/start`), and a message sent from a new
+ * conversation keeps that screen up, while the conversation is made. Both
+ * boxes used to drop what was typed in that moment: the placeholder's was switched off, and the new
+ * conversation's kept its words only in the box, which went with the screen. ChatGPT and Claude Code
+ * keep the box live while the answer comes, and a message typed there waits in the box until the
+ * person sends it. So a box with no conversation yet keeps what is typed after its send under a name
+ * of its own (`followUpDraftKey`, or the placeholder's `start:` name), and once the conversation is
+ * made that draft is handed on to it: the conversation's box takes it as it opens, words and files,
+ * and nothing is sent until the person presses Send there.
+ *
+ * In memory, for this tab: a reload goes home or reopens the conversation, and either reads what is
+ * kept under its own name.
+ */
+
+/** Where a keyless box keeps what is typed after its Send, while that Send is making the conversation. */
+export function followUpDraftKey(draftKey: string): string {
+  return `${draftKey}:then`;
+}
+
+/** The drafts handed on to each box, by the box's own name, waiting for that box to open. */
+const handedOn = new Map<string, Set<string>>();
+
+/**
+ * Hand what is kept under `from` (a box's own name, as `draftKey`) on to the box named `to`, which
+ * takes it the next time it opens (`takeHandedDrafts`), however long that is in this tab: somebody
+ * who went elsewhere while the conversation was made finds it there when they open it.
+ */
+export function handDraftOn(from: string, to: string): void {
+  const into = handedOn.get(to) ?? new Set<string>();
+  into.add(from);
+  handedOn.set(to, into);
+}
+
+/** Whether the draft `from` is waiting to be taken by the box it was handed on to. */
+export function wasHandedOn(from: string): boolean {
+  for (const froms of handedOn.values()) if (froms.has(from)) return true;
+  return false;
+}
+
+/**
+ * Move every draft handed on to the box `to` into its own, words after any it already holds and files
+ * beside its own. Called as the box opens, before it reads its draft.
+ */
+export function takeHandedDrafts(to: string): void {
+  const froms = handedOn.get(to);
+  if (!froms) return;
+  handedOn.delete(to);
+  const toKey = savedDraftKey(to);
+  if (!toKey) return;
+  for (const from of froms) {
+    const fromKey = savedDraftKey(from);
+    if (fromKey) carryDraft(fromKey, toKey);
+  }
+}
+
+/**
+ * Take what a box keeps under `draftKey`, as plain words and the files held for it, and forget it:
+ * for a screen that puts it back in another box as words handed in (`initialValue`).
+ */
+export async function takeDraft(
+  draftKey: string,
+): Promise<{ text: string; files: File[] }> {
+  const key = savedDraftKey(draftKey);
+  if (!key) return { text: "", files: [] };
+  const draft = readSavedDraft(key);
+  const files = draft && draft.heldFiles > 0 ? await loadHeldFiles(key) : [];
+  forgetSavedDraft(draftKey);
+  return {
+    text: draft ? segmentsToPlainText(draft.segments).trim() : "",
+    files,
+  };
+}
+
+function carryDraft(fromKey: string, toKey: string) {
+  const moving = readSavedDraft(fromKey);
+  const files = heldInMemory.get(fromKey) ?? [];
+  writeSavedDraft(fromKey, undefined);
+  saveHeldFiles(fromKey, []);
+  if (!moving) return;
+  const there = readSavedDraft(toKey);
+  const words = there?.segments.some((segment) =>
+    segment.type === "chip" ? true : segment.text.trim().length > 0,
+  );
+  writeSavedDraft(toKey, {
+    segments:
+      there && words
+        ? [...there.segments, { type: "text", text: " " }, ...moving.segments]
+        : moving.segments,
+    ...(there?.uploadGroup ? { uploadGroup: there.uploadGroup } : {}),
+    staged: [...(there?.staged ?? []), ...moving.staged],
+    heldFiles: (there?.heldFiles ?? 0) + files.length,
+    savedAt: Date.now(),
+  });
+  if (files.length > 0)
+    saveHeldFiles(toKey, [...(heldInMemory.get(toKey) ?? []), ...files]);
 }

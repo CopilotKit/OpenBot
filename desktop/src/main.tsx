@@ -3,7 +3,12 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { watchDragRegions } from "./dragRegions";
 import { startHeartbeat } from "./heartbeat";
-import { PageErrorBoundary, watchPageErrors } from "./PageError";
+import { isOnePasswordPickPage, OnePasswordPicker } from "./OnePasswordPicker";
+import {
+  PageErrorBoundary,
+  PageErrorNotice,
+  watchPageErrors,
+} from "./PageError";
 import {
   isSecurityFloorPage,
   SecurityFloorGate,
@@ -32,7 +37,8 @@ const root = document.getElementById("root");
 if (!root)
   throw new Error("index.html has no #root for the window to render into.");
 
-// Uncaught errors and unhandled rejections go to the Desktop log (`page_error`).
+// Uncaught errors and unhandled rejections go to the Desktop log and its usage data (`page_error`),
+// and the window says so (`PageErrorNotice`).
 watchPageErrors();
 
 const hash = window.location.hash;
@@ -49,13 +55,18 @@ createRoot(root).render(
   <StrictMode>
     {/* The ground every screen sits on; see `.backdrop` in styles.css. */}
     <div className="backdrop" aria-hidden="true" />
-    {/* The Status window is a window of its own, not the one the heartbeat speaks for. */}
-    {!isStatusPage(hash) && <SetupHeartbeat />}
+    {/* The Status and 1Password windows are windows of their own, not the one the heartbeat speaks
+        for (main.test.tsx). Both also sit outside SecurityFloorGate on purpose: the gate is the
+        setup window's screen, and the 1Password window only answers a fill the desktop already
+        started. */}
+    {!isStatusPage(hash) && !isOnePasswordPickPage(hash) && <SetupHeartbeat />}
     <PageErrorBoundary>
       {isShuttingDownPage(hash) ? (
         <ShuttingDownWindow />
       ) : isStatusPage(hash) ? (
         <StatusWindow />
+      ) : isOnePasswordPickPage(hash) ? (
+        <OnePasswordPicker />
       ) : isSecurityFloorPage(hash) ? (
         <SecurityFloorNotice />
       ) : (
@@ -65,5 +76,7 @@ createRoot(root).render(
         </SecurityFloorGate>
       )}
     </PageErrorBoundary>
+    {/* Outside the boundary: it says what nothing on the screen caught (`watchPageErrors`). */}
+    <PageErrorNotice />
   </StrictMode>,
 );

@@ -1,8 +1,11 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { allowedDiff, candidateAt } from "./release-candidate-check";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (268 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 test("picks the highest rc number on the commit", () => {
   expect(candidateAt(["v0.3.0-rc.1", "v0.3.0-rc.2"], "0.3.0")).toBe(
@@ -122,11 +125,11 @@ test("rejects a Cargo.lock change to another package's version", () => {
 test("rejects source files and the intelligence cli pin", () => {
   const change = { before: "a", after: "b" };
   const files = new Map([
-    ["server/src/index.ts", change],
+    ["core/src/index.ts", change],
     ["desktop/intelligence-cli.json", change],
   ]);
   expect(allowedDiff(files)).toEqual([
-    "server/src/index.ts: may not change between a candidate and its final release",
+    "core/src/index.ts: may not change between a candidate and its final release",
     "desktop/intelligence-cli.json: may not change between a candidate and its final release",
   ]);
 });
@@ -226,12 +229,26 @@ test("rejects a release that changes another file, naming it", () => {
   expect(output).toContain("server/x.ts");
 });
 
-test("rejects a release whose parent is not tagged", () => {
-  const repo = repoWithCandidate(null);
-  commit(repo, { "CHANGELOG.md": "b" }, "B");
+test("rejects a release whose parent is not its last candidate, once a candidate was cut", () => {
+  const repo = repoWithCandidate("v0.3.0-rc.1");
+  commit(repo, { "server/x.ts": "export {};" }, "B");
+  commit(repo, { "CHANGELOG.md": "b" }, "C");
   const { code, output } = runCheck(repo);
   expect(code).toBe(1);
   expect(output).toContain("Cut a new candidate first");
+});
+
+// 1.3.0 was cut from main onto release/1.3 with no candidate (no rc unless asked for), and
+// Publish release's `verify` refused it for having no candidate tag on its parent.
+test("passes a stable cut from its release branch when no candidate of that version exists", () => {
+  const repo = repoWithCandidate("v0.2.0-rc.1");
+  commit(
+    repo,
+    { "package.json": '{"name":"x","version":"0.3.0"}', "CHANGELOG.md": "b" },
+    "B",
+  );
+  const { code } = runCheck(repo);
+  expect(code).toBe(0);
 });
 
 test("allows a release policy change that only moves the version", () => {

@@ -1,3 +1,4 @@
+import { localStore } from "@openbot/shared/browser-storage";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { useHeldAnswers, useWaitingRows } from "@/components/approvals/waiting";
@@ -6,6 +7,7 @@ import { NeedsYouRows, useNeedsYou } from "@/components/needs-you/needs-you";
 import { useStalledHandoffs } from "@/components/needs-you/stalled-handoffs";
 import { RoutinesList } from "@/components/routines/routines-list";
 import { SuggestionsInbox } from "@/components/suggestions/proactive-panel";
+import { failureSaid } from "@/lib/load-failure";
 import { proactiveSettingsQueryOptions } from "@/lib/proactive";
 import { responsibilitiesQueryOptions } from "@/lib/responsibilities";
 import { mergeRoutines } from "@/lib/routines/merged";
@@ -14,7 +16,6 @@ import { heldByTaskOf, TASK_ORDER } from "@/lib/tasks/groups";
 import { TASK_STATUS_LABEL } from "@/lib/tasks/queries";
 import { cn } from "@/lib/utils";
 import { FOCUS } from "./kit";
-import { failureSaid } from "@/lib/load-failure";
 
 /** Which list Tasks shows: what waits on you and what your Bots carry, or what to start next. */
 export type TasksView = "active" | "up_next";
@@ -24,7 +25,7 @@ export const TASKS_VIEW_STORAGE_KEY = "openduet.tasks-view";
 
 function rememberedView(): TasksView {
   try {
-    return window.localStorage.getItem(TASKS_VIEW_STORAGE_KEY) === "up_next"
+    return localStore().getItem(TASKS_VIEW_STORAGE_KEY) === "up_next"
       ? "up_next"
       : "active";
   } catch {
@@ -34,7 +35,7 @@ function rememberedView(): TasksView {
 
 function rememberView(view: TasksView) {
   try {
-    window.localStorage.setItem(TASKS_VIEW_STORAGE_KEY, view);
+    localStore().setItem(TASKS_VIEW_STORAGE_KEY, view);
   } catch {
     // Storage can be refused. The list still switches; it opens on Active next time.
   }
@@ -128,7 +129,7 @@ function SwitchTab({
         FOCUS,
         on
           ? "text-openduet-ink"
-          : "text-openduet-ink-3 hover:text-openduet-ink-2",
+          : "text-openduet-ink-2 hover:text-openduet-ink",
       )}
       id={`openduet-tasks-tab-${id}`}
       onClick={() => onView(id)}

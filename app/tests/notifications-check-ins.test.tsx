@@ -9,9 +9,9 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, render } from "@testing-library/react";
 import type { ComponentType } from "react";
-import { Route as NotificationsRoute } from "@/routes/_authed/settings/notifications";
 import { authKeys } from "@/lib/auth/queries";
 import { queryClient } from "@/query-client";
+import { Route as NotificationsRoute } from "@/routes/_authed/settings/notifications";
 import { PREFERENCES_PATH, preferencesResponse } from "./accounts-api";
 import { answerBotsList } from "./bots-api";
 import { notificationsResponse } from "./notifications-api";
@@ -62,7 +62,12 @@ function serving() {
   }) as unknown as typeof fetch;
 }
 
-test("Settings → Notifications shows the check-ins row and its switch, first", async () => {
+/*
+ * The switch moved to the Chief of Staff's settings (Proactivity 2). Notifications keeps a row, first,
+ * that says whether it is on and opens the screen it lives on, and has no switch of its own: the same
+ * setting on two screens is what the route-tree test refuses.
+ */
+test("Settings → Notifications keeps a Proactivity row, first, opening the Chief of Staff's settings", async () => {
   serving();
   queryClient.setQueryData(authKeys.currentUser(), {
     id: "alice",
@@ -81,12 +86,15 @@ test("Settings → Notifications shows the check-ins row and its switch, first",
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
-  expect(await view.findByText("Check-ins from all your Bots")).toBeTruthy();
-  const toggle = view.getByRole("switch", {
-    name: "Check-ins for all your Bots",
+  const row = await view.findByRole("link", {
+    name: /Proactivity and your Chief of Staff/,
   });
-  expect(toggle.getAttribute("aria-checked")).toBe("true");
-  // The section is the first one on the page, titled Check-ins.
+  expect(row.getAttribute("href")).toBe("/chief-of-staff/settings");
+  await view.findByText("On for all your Bots.");
+  expect(
+    view.queryByRole("switch", { name: "Proactivity for all your Bots" }),
+  ).toBeNull();
+  // The section is the first one on the page, titled Proactivity.
   const sections = view.container.querySelectorAll("section");
-  expect(sections[0]?.querySelector("h2")?.textContent).toBe("Check-ins");
+  expect(sections[0]?.querySelector("h2")?.textContent).toBe("Proactivity");
 });

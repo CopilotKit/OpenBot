@@ -1,0 +1,12 @@
+# The packages this Bot asks for. requirements.txt is this file compiled, every package at one
+# version with its hashes, and is all the image and CI install, so nothing PyPI releases reaches
+# either until the lock is compiled again: scripts/python-locks.sh agent-strands-harness
+# StrandsHarnessAgent is in ag-ui-strands from 1.2.0.
+ag-ui-strands>=1.2.0
+strands-agents
+strands-harness
+# See agent-strands/requirements.in: 1.106.0 fails every model call in this harness.
+litellm<1.106.0
+fastapi
+python-multipart
+uvicorn[standard]

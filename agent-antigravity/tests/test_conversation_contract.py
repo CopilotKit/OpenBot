@@ -86,11 +86,12 @@ def fake_gemini(replies=(), slow=None):
             return StreamingResponse(stream(), media_type="text/event-stream")
         return JSONResponse(answer)
 
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
-    thread = threading.Thread(target=server.run, daemon=True)
+    # Bound here and handed to the server, so the port is never free for another process.
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
     thread.start()
     deadline = time.monotonic() + 10
     while not server.started and time.monotonic() < deadline:
@@ -100,6 +101,7 @@ def fake_gemini(replies=(), slow=None):
     finally:
         server.should_exit = True
         thread.join(timeout=10)
+        listener.close()
 
 
 @contextmanager
@@ -296,6 +298,58 @@ def test_an_earlier_tool_call_and_an_attached_image_are_part_of_the_thread(monke
     assert PIXEL in sent, "the image attached earlier in the thread reached the model"
 
 
+CLAUDE_SEALED = json.dumps(
+    {
+        "format": "openbot.reasoning/1",
+        "family": "anthropic",
+        "model": "claude-opus-5-5",
+        "parts": [{"type": "thinking", "thinking": "", "signature": "EqQB-claude-signed-thinking"}],
+    }
+)
+GEMINI_SEALED = "CiQB-gemini-thought-signature"
+
+
+def test_no_provider_s_sealed_reasoning_reaches_gemini_in_the_replayed_thread(monkeypatch, tmp_path):
+    """A thread another engine or model answered carries each step's sealed reasoning
+    (`encryptedValue`, on the message and on its calls). AG-UI says a consumer "MUST NOT feed an
+    encryptedValue to anything but the producer that issued it", and the harness takes back no
+    model turn at all: the thread is replayed to it as labelled text. So none of it is sent; the
+    step's words, its call and the call's result are."""
+    run = conversation()
+    run["messages"][2:2] = [
+        {
+            "id": "a0",
+            "role": "assistant",
+            "content": "Checking the order.",
+            "encryptedValue": CLAUDE_SEALED,
+            "toolCalls": [
+                {
+                    "id": "call-0",
+                    "type": "function",
+                    "function": {"name": "lookup", "arguments": "{}"},
+                    "encryptedValue": GEMINI_SEALED,
+                }
+            ],
+        },
+        {"id": "t0", "role": "tool", "toolCallId": "call-0", "content": "TOOL_RESULT_MARKER"},
+    ]
+    with fresh_bot(monkeypatch, tmp_path) as send:
+        # A fresh session: answered, from the thread as text, with no error.
+        body = send(run)
+        assert missing_from(body) == []
+        # And the next turn on the live session, its own reply now carrying a sealed value too (as
+        # a thread another engine went on to answer would): answered, sent only what is new.
+        following = _next_turn(run, _said(send.events[0]))
+        following["messages"][-2]["encryptedValue"] = CLAUDE_SEALED
+        later = send(following)
+    assert NEXT_QUESTION in _user_turn(later)
+    sent = json.dumps(send.bodies)
+    for sealed in ("EqQB-claude-signed-thinking", "openbot.reasoning", GEMINI_SEALED, "encryptedValue"):
+        assert sealed not in sent, f"{sealed} reached Gemini"
+    for kept in ("Checking the order.", "call-0", "TOOL_RESULT_MARKER"):
+        assert kept in sent, f"{kept} is missing"
+
+
 FIRST_WORDS = "CONTRACT_FIRST_WORDS_7f3a"
 
 
@@ -398,6 +452,38 @@ def test_a_live_session_is_reused_rather_than_rebuilt(monkeypatch, tmp_path):
         "the newest question is its own turn after the model's earlier reply, not a rebuilt history",
         turns,
     )
+
+
+def test_a_note_the_server_never_keeps_does_not_cost_the_live_session(monkeypatch, tmp_path):
+    """OpenBot adds notes in the person's role that it never keeps in the conversation, such as its
+    check after a reply that said nothing (shared/app_note.py). The live session was sent the note;
+    the next run's thread no longer has it. That is the same conversation, not one the person no
+    longer has: read as the person's message gone missing, every such note threw the session away
+    and sent the whole thread again."""
+    first = conversation()
+    with fresh_bot(monkeypatch, tmp_path) as run:
+        run(first)
+        said = _said(run.events[0])
+        noted = json.loads(json.dumps(first))
+        noted["runId"] = "contract-run-2"
+        noted["messages"] += [
+            {"id": said, "role": "assistant", "content": "ok"},
+            {
+                "id": "openbot-silent-ending:contract-run-1",
+                "role": "user",
+                "content": "<system-reminder>\nSILENT_ENDING_NOTE_7f3a\n</system-reminder>",
+            },
+        ]
+        run(noted)
+        following = _next_turn(first, said)
+        following["messages"][-1:-1] = [
+            {"id": _said(run.events[1]), "role": "assistant", "content": "ok"}
+        ]
+        body = run(following)
+    assert "SILENT_ENDING_NOTE_7f3a" in json.dumps(body), (
+        "the session that was sent the note goes on; a rebuilt one, seeded from the thread, has none"
+    )
+    assert NEXT_QUESTION in json.dumps(body)
 
 
 def test_a_turn_answered_elsewhere_reaches_a_live_session(monkeypatch, tmp_path):
@@ -542,3 +628,69 @@ def test_a_run_that_arrives_while_another_streams_does_not_end_it(monkeypatch, t
             "RUN_STARTED",
             "RUN_FINISHED",
         ], (name, results[name])
+
+
+def _says_and_calls_lookup() -> dict:
+    """Gemini saying something and calling a tool in one response, as it often does."""
+    return _answer(
+        {"text": "Let me look that up."},
+        {"functionCall": {"name": "lookup", "args": {"q": "x"}}},
+    )
+
+
+def test_a_thread_with_no_question_ends_the_run_with_an_error_not_in_silence(
+    monkeypatch, tmp_path
+):
+    """Issue 3627: the continuation after a call that started inside the Bot's open text.
+
+    The Bot says something and calls a tool in one response, which the integration can stream as
+    the call inside its open text message. The run carried on with the tool's result was sent only the
+    system rows, the call and the result: the person's message and the Bot's words were gone. The
+    session no longer matched the thread and was rebuilt from it, found nothing to answer, and the
+    run ended with nothing in it and no error. It must end with an error the person reads.
+    """
+    first = conversation()
+    first["tools"] = [LOOKUP]
+    with fresh_bot(monkeypatch, tmp_path, replies=[_says_and_calls_lookup()]) as run:
+        run(first)
+        events = run.events[0]
+        order = [e["type"] for e in events if e["type"].startswith(("TEXT_MESSAGE_", "TOOL_CALL_"))]
+        call_id = next(e["toolCallId"] for e in events if e["type"] == "TOOL_CALL_START")
+        lost = _with_result(first, call_id)
+        lost["messages"] = [
+            m for m in lost["messages"] if m["role"] not in ("user", "assistant") or m.get("toolCalls")
+        ]
+        before = len(run.bodies)
+        ended = run.post(lost)
+    # Whether the call streams inside the open text depends on when the harness reports its steps
+    # (inside it on macOS, after it on Linux CI); the lost thread is the same either way.
+    assert set(order) >= {"TEXT_MESSAGE_START", "TOOL_CALL_START"}, order
+    assert [m["role"] for m in lost["messages"]] == ["system", "system", "assistant", "tool"]
+    assert [e["type"] for e in ended if e["type"].startswith("RUN_")] == [
+        "RUN_STARTED",
+        "RUN_ERROR",
+    ], ended
+    error = next(e for e in ended if e["type"] == "RUN_ERROR")
+    assert error["code"] == "THREAD_HAS_NO_QUESTION"
+    assert "without your message" in error["message"]
+    assert error["metadata"] == {"failureReason": "internal_error"}
+    assert len(run.bodies) == before, "the model was sent a thread with no question in it"
+
+
+def test_a_call_inside_the_bots_text_carries_on_from_the_whole_thread(monkeypatch, tmp_path):
+    """The same turn, carried on with the whole thread: the result is answered in the same turn."""
+    first = conversation()
+    first["tools"] = [LOOKUP]
+    with fresh_bot(monkeypatch, tmp_path, replies=[_says_and_calls_lookup()]) as run:
+        run(first)
+        events = run.events[0]
+        call_id = next(e["toolCallId"] for e in events if e["type"] == "TOOL_CALL_START")
+        following = _with_result(first, call_id)
+        # The words and the call as one message, filed under the text, as the server now keeps it.
+        said = _said(events)
+        following["messages"][-2].update(id=said, content="Let me look that up.")
+        body = run(following)
+    sent = json.dumps(body)
+    assert "functionResponse" in sent and TOOL_RESULT in sent, sent
+    assert sent.count(LATEST_QUESTION) == 1, sent
+    assert len(run.bodies) == 2, "the turn was resumed, not started again"

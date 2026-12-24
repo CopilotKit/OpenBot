@@ -1,8 +1,12 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The admins named on the chat card and on a Bot's Apps row, in a real browser, as a member reads
@@ -35,7 +39,7 @@ const SENT = "Sent to Priya Raman, Ines Duarte, Morgan Reyes and 2 more.";
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "name-the-admins-layout.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -124,7 +128,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -135,17 +139,15 @@ async function style(page: Page) {
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
-  await page.evaluate(() =>
-    Promise.race([
-      // A motion cancelled before it ends rejects `finished`; it has stopped either way.
-      Promise.all(
-        document
-          .getAnimations()
-          .map((motion) => motion.finished.catch(() => undefined)),
-      ),
-      new Promise((done) => setTimeout(done, 1_500)),
-    ]),
-  );
+  await page.evaluate(() => {
+    // Every motion to its end at once, as Playwright's `animations: "disabled"` does: one that
+    // ends is finished, an endless one (a spinner, a scroll-driven fade) cancelled to its start.
+    for (const motion of document.getAnimations()) {
+      if (Number.isFinite(Number(motion.effect?.getComputedTiming().endTime)))
+        motion.finish();
+      else motion.cancel();
+    }
+  });
 }
 
 /** The fixture at `path`, `width` wide. */
@@ -231,11 +233,14 @@ describe.skipIf(!asked)("the admins, named where a member reads them", () => {
             await card
               .getByRole("button", { name: "Request access to Gmail" })
               .click();
+            await card
+              .getByRole("button", { name: "Send request for Gmail" })
+              .click();
             await card.getByText(SENT, { exact: true }).waitFor({
               timeout: 15_000,
             });
-            expect(
-              await card.getByText("Requested", { exact: true }).count(),
+            await expectSettled(() =>
+              card.getByText("Requested", { exact: true }).count(),
             ).toBe(1);
             await style(page);
             await shoot(page, "card-requested", name);
@@ -259,11 +264,14 @@ describe.skipIf(!asked)("the admins, named where a member reads them", () => {
             await row
               .getByRole("button", { name: "Request access to Gmail" })
               .click();
+            await row
+              .getByRole("button", { name: "Send request for Gmail" })
+              .click();
             await row.getByText(SENT, { exact: true }).waitFor({
               timeout: 15_000,
             });
-            expect(
-              await row.getByText("Requested", { exact: true }).count(),
+            await expectSettled(() =>
+              row.getByText("Requested", { exact: true }).count(),
             ).toBe(1);
             await style(page);
             await shoot(page, "apps-row-requested", name);
@@ -288,8 +296,12 @@ describe.skipIf(!asked)("the admins, named where a member reads them", () => {
             `admin${path.split("?")[0].replace("/", "-")}`,
             engine,
           );
-          expect(await page.getByText(/northwind\.test/).count()).toBe(0);
-          expect(await page.getByText(/only an admin/i).count()).toBe(0);
+          await expectSettled(() =>
+            page.getByText(/northwind\.test/).count(),
+          ).toBe(0);
+          await expectSettled(() =>
+            page.getByText(/only an admin/i).count(),
+          ).toBe(0);
         } finally {
           await page.close();
         }

@@ -209,8 +209,8 @@ def stuck_tool(monkeypatch, released):
     convert = adapter.convert_agui_tool_to_claude_sdk
     called = threading.Event()
 
-    def blocked(tool):
-        converted = convert(tool)
+    def blocked(tool, *args):
+        converted = convert(tool, *args)
 
         async def handler(arguments):
             called.set()

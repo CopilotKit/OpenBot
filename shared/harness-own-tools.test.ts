@@ -13,10 +13,13 @@ function constant(name: string): string | undefined {
 }
 
 test("names exactly the Claude Code tools the Claude Agent SDK harness keeps for itself", () => {
-  const kept = /options\.tools = \[([^\]]*)\]\n/.exec(adapter)?.[1];
-  expect(kept).toBeDefined();
-  const names = (kept ?? "")
-    .split(",")
+  // Each endpoint's list: the model endpoint's and a full Bot's. Together they are the set.
+  const lists = [...adapter.matchAll(/options\.tools = \[([^\]]*)\]\n/g)].map(
+    (match) => match[1],
+  );
+  expect(lists.length).toBeGreaterThan(0);
+  const names = lists
+    .flatMap((kept) => kept.split(","))
     .map((name) => name.trim())
     .filter(Boolean)
     .map((name) => constant(name));

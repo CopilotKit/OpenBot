@@ -1,6 +1,13 @@
-import { IconBrandGithub, IconBrandSlack, IconLink } from "@tabler/icons-react";
+import { notAvailableSentence } from "@openbot/shared/feature-gates";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import {
+  IconBrandGithub,
+  IconBrandSlack,
+  IconCheck,
+  IconLink,
+} from "@/components/icons";
+import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import {
   PageEmpty,
   PageRows,
@@ -203,9 +210,11 @@ export function LinkedAccountSection({
   if (!state) {
     return (
       <PageSection title="Your account">
-        <PageEmpty icon={IconLink} title="Not set up yet">
-          You can't link a {linkableProviderTitle(provider)} account yet. An
-          admin has to set it up first.
+        <PageEmpty icon={IconLink} title="Not available yet">
+          {/* Set up where OpenBot runs, not by an admin's switch (shared/feature-gates.ts). */}
+          {notAvailableSentence(
+            `Linking a ${linkableProviderTitle(provider)} account`,
+          )}
         </PageEmpty>
       </PageSection>
     );
@@ -251,7 +260,7 @@ export function LinkedAccountSection({
         <p className="mt-2 text-destructive text-sm" role="alert">
           {loadFailure(
             links.error,
-            `Couldn't load your account: ${state.error}`,
+            "Couldn't load your account. Try again in a moment.",
           )}
         </p>
       ) : null}
@@ -373,6 +382,7 @@ function AvailableAccountRow({
  */
 function LinkedAccountRow({ account }: { account: LinkedAccount }) {
   const unlink = useMutation(unlinkMutationOptions(queryClient));
+  const [asking, setAsking] = useState(false);
   const Icon = providerIcon(account.provider);
   return (
     <>
@@ -381,8 +391,25 @@ function LinkedAccountRow({ account }: { account: LinkedAccount }) {
           <Icon />
         </ItemMedia>
         <ItemContent>
-          <ItemTitle>{account.title}</ItemTitle>
-          <ItemDescription>{linkedAccountDescription(account)}</ItemDescription>
+          {/* Connected says so in words, with the check the Apps tile shows beside it. */}
+          {account.status === "needs_reconnect" ? (
+            <>
+              <ItemTitle>{account.title}</ItemTitle>
+              <ItemDescription>
+                {linkedAccountDescription(account)}
+              </ItemDescription>
+            </>
+          ) : (
+            <>
+              <ItemTitle>
+                <IconCheck aria-hidden="true" className="size-4 text-success" />
+                {account.title} account connected
+              </ItemTitle>
+              {account.handle ? (
+                <ItemDescription>@{account.handle}</ItemDescription>
+              ) : null}
+            </>
+          )}
         </ItemContent>
         <ItemActions>
           <Button
@@ -390,13 +417,37 @@ function LinkedAccountRow({ account }: { account: LinkedAccount }) {
             size="sm"
             variant="outline"
             disabled={unlink.isPending}
-            onClick={() => unlink.mutate(account.id)}
+            onClick={() => {
+              unlink.reset();
+              setAsking(true);
+            }}
           >
-            Disconnect
+            {unlink.isPending ? "Disconnecting…" : "Disconnect"}
           </Button>
         </ItemActions>
       </Item>
-      {unlink.error ? (
+      <ConfirmDialog
+        action="Disconnect"
+        error={unlink.error}
+        onConfirm={() =>
+          unlink.mutate(account.id, { onSuccess: () => setAsking(false) })
+        }
+        onOpenChange={setAsking}
+        open={asking}
+        pending={unlink.isPending}
+        pendingAction="Disconnecting…"
+        title={`Disconnect your ${account.title} account?`}
+      >
+        <p>
+          OpenBot forgets that{" "}
+          {account.handle ? `@${account.handle}` : "this account"} is yours. You
+          can connect it again.
+          {account.provider === "github"
+            ? " GitHub keeps OpenBot's access until you remove it from the applications in your GitHub settings."
+            : null}
+        </p>
+      </ConfirmDialog>
+      {!asking && unlink.error ? (
         <p className="px-3 pb-2 text-destructive text-sm" role="alert">
           Couldn't disconnect {account.title}: {failureSaid(unlink.error)}
         </p>

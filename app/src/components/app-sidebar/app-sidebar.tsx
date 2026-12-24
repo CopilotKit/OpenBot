@@ -1,8 +1,8 @@
 import type * as React from "react";
 import { useState } from "react";
-import { useBeforeCommandNavigate } from "@/components/navigation/command-menu";
-import { Sidebar, SidebarRail, useSidebar } from "@/components/ui/sidebar";
+import { RailSidebar } from "@/components/layout/rail-sidebar";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
+import { KeptStateProvider } from "@/lib/kept-state";
 import { useOpenSection } from "@/lib/sections";
 import { BotsPanel } from "./bots-panel";
 import { ConversationsPanel } from "./conversations-panel";
@@ -26,37 +26,32 @@ export {
  * the strip never moves. In a narrow window the sheet carries both. The panel is the open section's:
  * Bots' on the Bots section, Conversations' everywhere else.
  */
-export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
-  const { setOpenMobile } = useSidebar();
+export function AppSidebar({
+  ...props
+}: Omit<React.ComponentProps<typeof RailSidebar>, "rail">) {
   const { section } = useOpenSection();
   /*
    * Both panels stay mounted once shown, the one not open out of sight: going back to a panel finds
-   * it as it was left (its search, its scroll, which Bots are open), and the Bots panel's top three
-   * are taken once a page, not again on every visit. The Bots panel waits to be first opened.
+   * it as it was left (its search, its scroll, which Bots are open). The Bots panel waits to be
+   * first opened.
    */
   const bots = section === "bots";
   const [botsShown, setBotsShown] = useState(bots);
   if (bots && !botsShown) setBotsShown(true);
-  // Opened with Cmd/Ctrl+K over the phone sidebar, the menu closes it before it navigates.
-  useBeforeCommandNavigate(() => setOpenMobile(false));
   // One socket for the app, opened here because the sidebar is always there: it keeps the
   // conversation list and every Bot's list in the Bots panel live, whichever panel shows.
   useChannelEvents();
 
+  /*
+   * What the panels keep (which Bot is open, each search) is held here, above the Sidebar: a narrow
+   * window draws the panels in a sheet instead, which makes them anew (lib/kept-state.tsx).
+   */
   return (
-    <Sidebar
-      className="overflow-hidden"
-      collapsible="icon"
-      variant="inset"
-      {...props}
-    >
-      {/* In OpenBot Desktop on macOS, what shows of this row past the strip moves the window too. */}
-      <div className="flex h-full min-h-0 flex-row" data-desktop-drag="">
-        <SectionStrip />
+    <KeptStateProvider>
+      <RailSidebar rail={<SectionStrip />} {...props}>
         <ConversationsPanel hidden={bots} />
         {botsShown ? <BotsPanel hidden={!bots} /> : null}
-      </div>
-      <SidebarRail />
-    </Sidebar>
+      </RailSidebar>
+    </KeptStateProvider>
   );
 }

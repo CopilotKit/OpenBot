@@ -68,13 +68,9 @@ export function conversationOf<
 }
 
 /** One page of the conversation list, ending the list unless a cursor is given. */
-export function conversationPage(
-  channels: readonly {
-    agentIds: readonly string[];
-    lastMessageAgentId?: string | null;
-  }[],
-  nextCursor: string | null = null,
-) {
+export function conversationPage<
+  T extends { agentIds: readonly string[]; lastMessageAgentId?: string | null },
+>(channels: readonly T[], nextCursor: string | null = null) {
   return { conversations: channels.map(conversationOf), nextCursor };
 }
 
@@ -158,6 +154,8 @@ export type GroupFixture = {
     email: string;
     name: string | null;
     creator: boolean;
+    /** Bot Admin: `read` for someone who may only read it, as the server lists them. */
+    access?: string;
   }[];
   /** Oldest first, as the transcript reads. */
   messages: readonly {
@@ -171,8 +169,11 @@ export type GroupFixture = {
     declined?: boolean;
     answeredBy?: string;
     consent?: { botId: string; serverId: string };
+    stoppedBy?: string;
     [other: string]: unknown;
   }[];
+  /** What a shared conversation's Bots wait for, as `GET /conversations/{id}/waits` answers it. */
+  waits?: readonly Record<string, unknown>[];
 };
 
 /** A group's members as the API lists them: its Bots and its people in one list, by `kind`. */
@@ -185,6 +186,7 @@ export function membersOf(group: Pick<GroupFixture, "bots" | "people">) {
       name: person.name,
       email: person.email,
       creator: person.creator,
+      ...(person.access === undefined ? {} : { access: person.access }),
     })),
   ];
 }
@@ -207,6 +209,12 @@ export function messagesOf(group: Pick<GroupFixture, "messages">) {
         : { answeredBy: message.answeredBy }),
       ...(message.consent === undefined ? {} : { consent: message.consent }),
       ...(message.files === undefined ? {} : { files: message.files }),
+      ...(message.stoppedBy === undefined
+        ? {}
+        : { stoppedBy: message.stoppedBy }),
+      ...(message.runId === undefined ? {} : { runId: message.runId }),
+      ...(message.steps === undefined ? {} : { steps: message.steps }),
+      ...(message.private === undefined ? {} : { private: message.private }),
     }))
     .reverse();
 }
@@ -226,6 +234,8 @@ export function answerGroupRead(
   if ((init?.method ?? "GET").toUpperCase() !== "GET") return undefined;
   if (url.pathname === conversationPath(conversationId, "/members"))
     return NativeResponse.json({ members: membersOf(group), nextCursor: null });
+  if (url.pathname === conversationPath(conversationId, "/waits"))
+    return NativeResponse.json({ waits: group.waits ?? [], nextCursor: null });
   if (url.pathname === conversationPath(conversationId, "/messages")) {
     const limit = Number(url.searchParams.get("limit") ?? "50");
     return NativeResponse.json({

@@ -287,14 +287,22 @@ if (import.meta.main) {
               status: 400,
             });
           }
-          // The body is streamed rather than buffered, and redirects are left to the caller so a
-          // 302 from the server is not silently followed to a different origin.
+          /*
+           * The body is streamed rather than buffered, and redirects are left to the caller so a
+           * 302 from the server is not silently followed to a different origin.
+           *
+           * A call the app gives up on is given up on the server too: the browser's abort (a read
+           * past its deadline, a page left, a tab closed) ends this request, and the server sees
+           * its caller go, as it does when the app reaches it directly. It used to be passed on
+           * only for dictation and voice, so the server went on building answers nobody would read:
+           * a long conversation's history, asked for again before the last one was done.
+           */
           return fetch(target, {
             method: request.method,
             headers: request.headers,
             body: request.body,
             redirect: "manual",
-            ...(dictation || voiceCall ? { signal: request.signal } : {}),
+            signal: request.signal,
             // @ts-expect-error duplex is required by fetch for a streamed body and is not yet typed.
             duplex: "half",
           });

@@ -14,8 +14,8 @@ paths:
       summary: List a person's approvals
       description: >-
         Return one page of the actions a person's Bots asked them about before
-        running: the ones still waiting, and the recent ones already decided,
-        newest first, up to the last hundred. What an action was called with is
+        running, newest first: every one still waiting, however old, and the
+        last hundred besides, decided or not. What an action was called with is
         cut short for showing, with values that look like secrets masked. Only
         the person themselves may read them. A missing cursor starts at the
         first page and nextCursor null ends the list.
@@ -49,6 +49,8 @@ paths:
           $ref: '#/components/responses/ApprovalsOwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -69,8 +71,12 @@ paths:
         conversation carries on. Always allowing saves a rule of the person's
         own, which needs the Custom rules switch. An action the organization set
         to ask every time, or one a task started from a check-in asked about,
-        takes allow_once or deny only. An approval already decided is refused.
-        Recorded on the audit trail. Only the person themselves may decide it.
+        takes allow_once or deny only. A link the Bot found takes allow_once,
+        deny, and, where its policy names a site, allow_conversation, which
+        allows this link and later links to that same site in the
+        conversation, not the whole tool; allow_always is refused for it. An
+        approval already decided is refused. Recorded on the audit trail.
+        Only the person themselves may decide it.
       security:
         - webSession: []
         - appOAuth: [approvals:write]
@@ -112,6 +118,8 @@ paths:
           $ref: '#/components/responses/ApprovalNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -126,9 +134,9 @@ paths:
       summary: List the questions a person's Bots asked
       description: >-
         Return one page of the questions a person's Bots asked them and still
-        wait on, newest first, up to the last hundred. Only the person
-        themselves may read them. A missing cursor starts at the first page and
-        nextCursor null ends the list.
+        wait on, newest first: every one, however many there are, a page at a
+        time. Only the person themselves may read them. A missing cursor starts
+        at the first page and nextCursor null ends the list.
       security:
         - webSession: []
         - appOAuth: [approvals:read]
@@ -159,6 +167,8 @@ paths:
           $ref: '#/components/responses/ApprovalsOwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -219,6 +229,8 @@ paths:
           $ref: '#/components/responses/QuestionNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -258,6 +270,8 @@ paths:
           $ref: '#/components/responses/QuestionNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -274,8 +288,9 @@ paths:
         Return what a person set for themselves about asking: whether their Bots
         ask before making changes, whether the reviewer decides what is safe,
         and commands on their own computer, with that last one as it applies
-        after the organization's limit. A person who never chose reads the
-        defaults. Only the person themselves may read them.
+        after the organization's limit, and their approval mode as chosen and
+        as it applies. A person who never chose reads the defaults. Only the
+        person themselves may read them.
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -304,6 +319,8 @@ paths:
           $ref: '#/components/responses/ApprovalsOwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -359,6 +376,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -406,6 +425,8 @@ paths:
           $ref: '#/components/responses/ApprovalsOwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -469,6 +490,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -528,6 +551,8 @@ paths:
           $ref: '#/components/responses/ApprovalRuleNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -562,6 +587,8 @@ paths:
           $ref: '#/components/responses/ApprovalRuleNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -576,15 +603,17 @@ paths:
       summary: List what a person allowed for a conversation
       description: >-
         Return one page of the person's "Allow for this conversation" answers
-        still in force, in every conversation, newest first, up to the last
-        hundred. One ends when the person turns it off or deletes its
-        conversation. Only the person themselves may read them. A missing cursor
-        starts at the first page and nextCursor null ends the list.
+        still in force, newest first: every one, however many there are, in
+        every conversation, or with conversationId in that one conversation. One
+        ends when the person turns it off or deletes its conversation. Only the
+        person themselves may read them. A missing cursor starts at the first
+        page and nextCursor null ends the list.
       security:
         - webSession: []
         - appOAuth: [approvals:read]
         - apiKey: []
       parameters:
+        - $ref: '#/components/parameters/ConversationGrantConversation'
         - $ref: './common.yaml#/components/parameters/Limit'
         - $ref: './common.yaml#/components/parameters/Cursor'
       responses:
@@ -610,6 +639,8 @@ paths:
           $ref: '#/components/responses/ApprovalsOwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -649,6 +680,126 @@ paths:
           $ref: '#/components/responses/ConversationGrantNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/tool-permissions:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+    get:
+      tags: [Approvals]
+      operationId: listToolPermissions
+      summary: List a person's tool permissions
+      description: >-
+        Return one page of the app actions the person set a permission for,
+        newest first: every one set to anything but needs_approval. Each holds
+        for every one of the person's Bots. Only the person themselves may read
+        them. A missing cursor starts at the first page and nextCursor null
+        ends the list.
+      security:
+        - webSession: []
+        - appOAuth: [approvals:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of tool permissions.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ToolPermissionPage'
+              examples:
+                one:
+                  $ref: '#/components/examples/ToolPermissionPageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ApprovalsOwnOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/tool-permissions/{appId}/{toolName}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+      - $ref: '#/components/parameters/ToolPermissionAppId'
+      - $ref: '#/components/parameters/ToolPermissionToolName'
+    put:
+      tags: [Approvals]
+      operationId: setToolPermission
+      summary: Set a person's permission for one app action
+      description: >-
+        Set what happens when any of the person's Bots uses one action of an
+        app: always_allow, needs_approval, always_ask or blocked (see
+        ToolPermissionLevel). needs_approval removes what was set. An action
+        the app no longer offers may still be set, and holds if it comes back.
+        While the organization has switched people's own rules off,
+        always_allow is kept but doesn't apply; always_ask and blocked still
+        do. Where an administrator set the action for everybody
+        (setOrganizationToolPermission), what the person sets is kept and the
+        stricter of the two applies. Recorded on the audit trail. Needs the
+        Custom rules switch. Only the person themselves may set it.
+      security:
+        - webSession: []
+        - appOAuth: [approvals:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetToolPermissionRequest'
+            examples:
+              alwaysAsk:
+                value:
+                  level: always_ask
+      responses:
+        '200':
+          description: The permission as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ToolPermission'
+              examples:
+                alwaysAsk:
+                  $ref: '#/components/examples/ToolPermissionExample'
+        '400':
+          $ref: '#/components/responses/ApprovalRefused'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ApprovalsForbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -665,7 +816,8 @@ paths:
       description: >-
         Say whether one of the person's conversations asks before every step,
         which the conversation of a task started from a check-in does, whatever
-        the person's rules say. A client asks before it sends a Bot's look at a
+        the person's rules say, and whether it skips approvals. A client asks
+        before it sends a Bot's look at a
         page straight to the computer. Anybody else's conversation, and one that
         does not exist, reads as one that does not. Only the person themselves
         may ask.
@@ -696,6 +848,191 @@ paths:
           $ref: '#/components/responses/ApprovalsOwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    patch:
+      tags: [Approvals]
+      operationId: updateApprovalMode
+      summary: Turn Skip approvals on or off for a conversation
+      description: >-
+        Say whether the person's Bots run without asking in one of their
+        conversations, or null to follow what the person set for the Bot. While
+        it is on, sending, posting, sharing and every other change goes ahead
+        with no card and no safety check. Deleting, payments, sign-in details
+        and security settings still ask, as do a tool set to always ask, a rule
+        that asks, a kind the organization closed and a change OpenBot asks
+        about every time. A blocked tool stays blocked. The subagents a Bot
+        starts there follow it. It holds from the next step, one already
+        running included. Turning it on where the organization turned it off is
+        refused with 403 CAPABILITY_REQUIRED, capability skipApprovals; a
+        shared conversation, and a task started from a check-in, refuse it with
+        400. Turning it off always works. Recorded on the audit trail. Only the
+        person themselves may change it.
+      security:
+        - webSession: []
+        - appOAuth: [approvals:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateApprovalModeRequest'
+            examples:
+              turnOn:
+                value:
+                  skipApprovals: true
+              turnOff:
+                value:
+                  skipApprovals: false
+      responses:
+        '200':
+          description: How the conversation asks, as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalMode'
+              examples:
+                skipping:
+                  $ref: '#/components/examples/ApprovalModeSkippingExample'
+        '400':
+          $ref: '#/components/responses/ApprovalRefused'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ApprovalsForbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/ConversationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/bot-approval-modes/{botId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+      - $ref: './common.yaml#/components/parameters/BotId'
+    get:
+      tags: [Approvals]
+      operationId: getBotApprovalMode
+      summary: Read how a Bot asks a person
+      description: >-
+        Say whether one Bot runs without asking in the person's own
+        conversations with it. It is the person's own setting. A Bot somebody
+        else owns has none: it reads as false, with unavailableReason not_owner.
+        Only the person themselves may read it.
+      security:
+        - webSession: []
+        - appOAuth: [approvals:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: How the Bot asks this person.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotApprovalMode'
+              examples:
+                asks:
+                  $ref: '#/components/examples/BotApprovalModeExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ApprovalsOwnOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/BotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    patch:
+      tags: [Approvals]
+      operationId: updateBotApprovalMode
+      summary: Turn Skip approvals on or off for a Bot
+      description: >-
+        Say whether one Bot runs without asking in the person's own
+        conversations with it, as updateApprovalMode says for one conversation.
+        A conversation with a choice of its own keeps it. It reaches only
+        conversations the person has with the Bot in an OpenBot app: never a
+        shared conversation, a routine, a proactive check, a task, a chat app
+        such as Slack, or anybody else's work with the Bot. A Bot somebody else
+        owns can't have it on, because its owner can change what it is told to
+        do afterwards: turning it on is refused with 403 PERMISSION_DENIED, and
+        one that was on stops when the Bot goes to another owner. A Bot nobody
+        owns can have it on. Turning it on where the organization has it off is
+        refused with 403 CAPABILITY_REQUIRED, capability skipApprovals. Turning
+        it off always works. Recorded on the audit trail. Only the person
+        themselves may change it.
+      security:
+        - webSession: []
+        - appOAuth: [approvals:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateBotApprovalModeRequest'
+            examples:
+              turnOn:
+                value:
+                  skipApprovals: true
+              turnOff:
+                value:
+                  skipApprovals: false
+      responses:
+        '200':
+          description: How the Bot asks this person, as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotApprovalMode'
+              examples:
+                asks:
+                  $ref: '#/components/examples/BotApprovalModeExample'
+        '400':
+          $ref: '#/components/responses/ApprovalRefused'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ApprovalsForbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/BotNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -713,7 +1050,8 @@ paths:
         Return one page of the actions a person's Bots asked them about in one
         of their conversations, however long ago: the ones still waiting and
         every one already decided, newest first. Unlike the person's whole list,
-        which keeps only the last hundred, this reaches every approval the
+        which keeps what still waits and the last hundred, this reaches every
+        approval the
         conversation has, so an old conversation can still show what the person
         answered. What an action was called with is cut short for showing, with
         values that look like secrets masked. Only the person themselves may
@@ -751,6 +1089,8 @@ paths:
           $ref: '#/components/responses/ApprovalsOwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -767,7 +1107,15 @@ paths:
         Run one computer action a Bot called from the person's open
         conversation, through the same approval rules every other action goes
         through. The body names the Bot and carries the conversation with the
-        unanswered call in it. The answer says what came of it: done, with what
+        unanswered call in it, or, where the deployment answer says
+        computerStepsByReference, names only the run and the call: the server
+        then reads the conversation from what it kept of that run as it ended,
+        so a step in a long conversation sends a few hundred bytes, not the
+        whole conversation, however often it is asked again. A step sent that
+        way that the server kept nothing of (a run another server carried, or
+        one that ended before it kept runs) is answered 409 with the code
+        COMPUTER_STEP_CONVERSATION_NEEDED and nothing is done: send it again
+        with the whole conversation. The answer says what came of it: done, with what
         the computer answered; waiting, when the person must approve it first,
         and then the decision runs it once and carries the conversation on;
         held, when the computer is held for a person, with what to tell them;
@@ -812,6 +1160,17 @@ paths:
                               name: computer_click
                               arguments: '{"ref":"e12"}'
                     context: []
+              byReference:
+                summary: The same click, by reference
+                value:
+                  botId: research-assistant
+                  conversation:
+                    runId: run_41c7
+                    threadId: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+                    toolCallId: call_8c1f
+                    toolName: computer_click
+                    args:
+                      ref: e12
       responses:
         '200':
           description: What came of the step.
@@ -844,7 +1203,9 @@ paths:
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
-          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+          $ref: '#/components/responses/ComputerStepConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -891,6 +1252,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -947,6 +1310,122 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/tool-permissions:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Approval rules]
+      operationId: listOrganizationToolPermissions
+      summary: List the organization's tool permissions
+      description: >-
+        Return one page of the app actions an administrator set for everybody
+        in the organization, newest first: every one set to anything but
+        members_choose. Each holds for every Bot of every person, and each
+        person's own permission for that action applies only where it is
+        stricter. Everybody in the organization may read them, because they
+        decide what each person's own choices come to. A missing cursor starts
+        at the first page and nextCursor null ends the list.
+      security:
+        - webSession: []
+        - appOAuth: [approval-rules:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of the organization's tool permissions.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationToolPermissionPage'
+              examples:
+                one:
+                  $ref: '#/components/examples/OrganizationToolPermissionPageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/tool-permissions/{appId}/{toolName}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ToolPermissionAppId'
+      - $ref: '#/components/parameters/ToolPermissionToolName'
+    put:
+      tags: [Approval rules]
+      operationId: setOrganizationToolPermission
+      summary: Set one app action's permission for everybody
+      description: >-
+        Set what happens when any Bot of anyone in the organization uses one
+        action of an app: members_choose, always_ask or blocked (see
+        OrganizationToolPermissionLevel). members_choose removes what was set,
+        and each person's own permission applies again. An action the app no
+        longer offers may still be set, and holds if it comes back. Recorded
+        on the audit trail. Only an administrator may set it.
+      security:
+        - webSession: []
+        - appOAuth: [approval-rules:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetOrganizationToolPermissionRequest'
+            examples:
+              blocked:
+                value:
+                  level: blocked
+      responses:
+        '200':
+          description: The permission as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationToolPermission'
+              examples:
+                blocked:
+                  $ref: '#/components/examples/OrganizationToolPermissionExample'
+        '400':
+          $ref: '#/components/responses/ApprovalRefused'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -993,6 +1472,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1053,6 +1534,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1111,6 +1594,8 @@ paths:
           $ref: '#/components/responses/ApprovalRuleNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1146,6 +1631,8 @@ paths:
           $ref: '#/components/responses/ApprovalRuleNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1206,6 +1693,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -1273,6 +1762,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1343,6 +1834,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1384,6 +1877,8 @@ paths:
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1441,6 +1936,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -1479,6 +1976,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1537,6 +2036,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -1589,6 +2090,8 @@ paths:
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1647,6 +2150,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1690,6 +2195,8 @@ paths:
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1730,6 +2237,20 @@ paths:
                     intent == "run_command" && initiator.kind != "person":
                       name: No commands when nobody is watching
                       description: Stops a Bot running a shell command in a run nobody started by hand.
+              cedarRules:
+                value:
+                  mode: enforce
+                  rules:
+                    - id: rule_no_unattended_commands
+                      effect: forbid
+                      cedar: |-
+                        forbid (principal, action == OpenBot::Action::"run_command", resource)
+                        when { context.initiator.kind != "person" };
+                      name: No commands when nobody is watching
+                      description: Stops a Bot running a shell command in a run nobody started by hand.
+                      english: No shell commands when nobody is watching.
+                    - effect: permit
+                      cedar: permit (principal, action, resource);
       responses:
         '200':
           description: The boundaries, as saved.
@@ -1755,6 +2276,253 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BoundariesNotSaved'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    patch:
+      tags: [Boundaries]
+      operationId: updateBoundaries
+      summary: Change the boundaries' mode
+      description: >-
+        Change what is sent and keep the rest: today, the mode. The rules are
+        left exactly as they are, whoever changed them last, so switching
+        Trial mode never writes back a rule list read before another
+        administrator's change. To change the rules, add, change or remove
+        one at a time. The audit trail records who changed it. Only an
+        administrator may change it.
+      security:
+        - webSession: []
+        - appOAuth: [boundaries:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BoundariesChange'
+            examples:
+              trial:
+                value:
+                  mode: dry-run
+      responses:
+        '200':
+          description: The boundaries, as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Boundaries'
+              examples:
+                boundaries:
+                  $ref: '#/components/examples/BoundariesExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BoundariesNotSaved'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/boundaries/rules:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    post:
+      tags: [Boundaries]
+      operationId: addBoundaryRule
+      summary: Add a boundary rule
+      description: >-
+        Add one rule after the rules in force, and keep every other rule and
+        the mode exactly as they are, whoever changed them last. The rule must
+        be one OpenBot can evaluate, so a rule with a mistake in it is refused
+        and nothing is saved. It applies to every Bot's next action. The audit
+        trail records who added it, and the sentence it was written from when
+        it was described in English. Only an administrator may add one.
+      security:
+        - webSession: []
+        - appOAuth: [boundaries:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BoundaryRuleNew'
+            examples:
+              cedar:
+                value:
+                  effect: forbid
+                  cedar: |-
+                    forbid (principal, action == OpenBot::Action::"run_command", resource)
+                    when { context.initiator.kind != "person" };
+                  name: No commands when nobody is watching
+                  description: Stops a Bot running a shell command in a run nobody started by hand.
+                  english: No shell commands when nobody is watching.
+                  authoring:
+                    source: english
+                    text: No shell commands when nobody is watching.
+      responses:
+        '200':
+          description: The boundaries, as saved, with the new rule last.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Boundaries'
+              examples:
+                boundaries:
+                  $ref: '#/components/examples/BoundariesExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BoundariesNotSaved'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/boundaries/rules/{boundaryRuleId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BoundaryRuleId'
+    patch:
+      tags: [Boundaries]
+      operationId: updateBoundaryRule
+      summary: Change a boundary rule
+      description: >-
+        Change the fields sent on one rule and keep the rest of it, its place,
+        every other rule and the mode exactly as they are. At least one field
+        is required. A new text must be one OpenBot can evaluate, so a rule
+        with a mistake in it is refused and nothing is saved. The audit trail
+        records who changed it. Only an administrator may change one.
+      security:
+        - webSession: []
+        - appOAuth: [boundaries:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BoundaryRuleChange'
+            examples:
+              rewritten:
+                value:
+                  cedar: |-
+                    forbid (principal, action == OpenBot::Action::"run_command", resource)
+                    when { context.initiator.kind == "routine" };
+                  english: null
+      responses:
+        '200':
+          description: The boundaries, as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Boundaries'
+              examples:
+                boundaries:
+                  $ref: '#/components/examples/BoundariesExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/BoundaryRuleNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BoundariesNotSaved'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    delete:
+      tags: [Boundaries]
+      operationId: deleteBoundaryRule
+      summary: Remove a boundary rule
+      description: >-
+        Remove one rule, and keep every other rule and the mode exactly as they
+        are. Bots can do what it stopped from their next action. The audit
+        trail records who removed it. Only an administrator may remove one.
+      security:
+        - webSession: []
+        - appOAuth: [boundaries:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The boundaries, as saved, without the rule.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Boundaries'
+              examples:
+                boundaries:
+                  $ref: '#/components/examples/BoundariesExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/BoundaryRuleNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1786,11 +2554,15 @@ paths:
         content:
           application/json:
             schema:
-              $ref: './common.yaml#/components/schemas/ChangeDescription'
+              $ref: '#/components/schemas/BoundaryTranslationRequest'
             examples:
               commands:
                 value:
                   text: No shell commands when nobody is watching.
+              cedar:
+                value:
+                  text: No shell commands when nobody is watching.
+                  language: cedar
       responses:
         '200':
           description: The proposed rule, and what it does.
@@ -1816,6 +2588,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -1883,6 +2657,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1900,12 +2676,18 @@ paths:
         Return what an action can name in this organization: its Bots and
         their owners, its people, its directory groups, and its apps with
         their tools. These are the only values an action may hold. Only an
-        administrator may read it.
+        administrator may read it. With omit, the lists it names come back
+        empty without being read: an organization with tens of thousands of
+        Bots and people pages and searches those with listWhatIfVocabularyBots
+        and listOrganizationMembers instead. Without it, the answer is what it
+        has always been: every Bot, and people up to 1,000.
       x-openbot-singleton: true
       security:
         - webSession: []
         - appOAuth: [audit-events:read]
         - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/WhatIfVocabularyOmit'
       responses:
         '200':
           description: What an action can name.
@@ -1921,12 +2703,72 @@ paths:
               examples:
                 vocabulary:
                   $ref: '#/components/examples/WhatIfVocabularyExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
         '401':
           $ref: './common.yaml#/components/responses/Unauthenticated'
         '403':
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/what-if/vocabulary/bots:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [What-if]
+      operationId: listWhatIfVocabularyBots
+      summary: List the Bots an action can name
+      description: >-
+        Return one page of the Bots an action can name: the same Bots the
+        what-if vocabulary lists, each with whose it is, ordered by name and
+        then id. Every person has their own copy of the Bots OpenBot starts
+        with, under one name, so the owner tells them apart, and an action
+        runs on its Bot's owner's account unless somebody says otherwise.
+        search narrows them to the Bots whose name, or whose owner's name or
+        address, holds what was typed, ignoring case; what is typed is
+        matched as itself. A missing cursor starts at the first Bot and
+        nextCursor null ends the list. A cursor belongs to the search that
+        made it. Only an administrator may read it.
+      security:
+        - webSession: []
+        - appOAuth: [audit-events:read]
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/WhatIfVocabularyBotSearch'
+        - $ref: '#/components/parameters/WhatIfVocabularyBotId'
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of Bots.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WhatIfVocabularyBotPage'
+              examples:
+                firstPage:
+                  $ref: '#/components/examples/WhatIfVocabularyBotPageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1991,6 +2833,8 @@ paths:
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
         '422':
           $ref: '#/components/responses/WhatIfActionNotUnderstood'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -2065,6 +2909,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -2111,6 +2957,8 @@ paths:
           $ref: '#/components/responses/AuditEventNotFound'
         '422':
           $ref: '#/components/responses/AuditEventNotExplainable'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -2159,6 +3007,8 @@ paths:
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -2221,6 +3071,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -2237,8 +3089,9 @@ paths:
         Approve a waiting request, so the Bot may use the shared app's account
         for exactly the audience the request names. Recorded on the audit
         trail. Only an administrator may approve one. A request that is not
-        waiting, because it was answered, replaced or never filed, is refused
-        as already decided.
+        waiting, because it was answered or replaced, is refused as already
+        decided. An id that names no request, never filed or not written as one
+        can be, is not found.
       security:
         - webSession: []
         - appOAuth: [shared-use:write]
@@ -2267,9 +3120,11 @@ paths:
         '403':
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
-          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+          $ref: '#/components/responses/SharedUseRequestNotFound'
         '409':
           $ref: '#/components/responses/SharedUseRequestDecided'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -2285,8 +3140,9 @@ paths:
       description: >-
         Decline a waiting request, leaving what the Bot is approved for as it
         is. Recorded on the audit trail. Only an administrator may decline
-        one. A request that is not waiting, because it was answered, replaced
-        or never filed, is refused as already decided.
+        one. A request that is not waiting, because it was answered or
+        replaced, is refused as already decided. An id that names no request,
+        never filed or not written as one can be, is not found.
       security:
         - webSession: []
         - appOAuth: [shared-use:write]
@@ -2315,9 +3171,11 @@ paths:
         '403':
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
-          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+          $ref: '#/components/responses/SharedUseRequestNotFound'
         '409':
           $ref: '#/components/responses/SharedUseRequestDecided'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -2366,6 +3224,8 @@ paths:
           $ref: '#/components/responses/SharedUseOwnerOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -2412,6 +3272,8 @@ paths:
           $ref: '#/components/responses/HostAccessOwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -2473,6 +3335,8 @@ paths:
           $ref: './common.yaml#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/HostAccessConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -2513,6 +3377,8 @@ paths:
           $ref: '#/components/responses/HostAccessGrantNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -2552,6 +3418,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -2590,6 +3458,17 @@ components:
         maxLength: 200
         pattern: \S
       example: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f
+    BoundaryRuleId:
+      name: boundaryRuleId
+      in: path
+      required: true
+      description: The boundary rule's id, as a read of the boundaries answers it.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 64
+        pattern: \S
+      example: rule_no_unattended_commands
     ConversationGrantId:
       name: conversationGrantId
       in: path
@@ -2600,6 +3479,26 @@ components:
         minLength: 1
         maxLength: 200
         pattern: \S
+    ToolPermissionAppId:
+      name: appId
+      in: path
+      required: true
+      description: The app's id, as listApps answers it. Percent-encode it in the path.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: ^[^/]+$
+    ToolPermissionToolName:
+      name: toolName
+      in: path
+      required: true
+      description: The action's name, as AppTool's name. Percent-encode it in the path.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: ^[^/]+$
     ApprovalConversationId:
       name: conversationId
       in: path
@@ -2607,6 +3506,21 @@ components:
       description: >-
         The conversation, by the thread its messages are in: the threadId an
         approval's action names.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
+      example: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+    ConversationGrantConversation:
+      name: conversationId
+      in: query
+      required: false
+      description: >-
+        Only the answers given in this one conversation, by the thread its
+        messages are in: the threadId each answer names. Left out, every
+        conversation's. A cursor belongs to the conversation it was given for,
+        so changing it starts again without one.
       schema:
         type: string
         minLength: 1
@@ -2651,6 +3565,40 @@ components:
         minLength: 1
         maxLength: 200
         pattern: \S
+    WhatIfVocabularyOmit:
+      name: omit
+      in: query
+      description: >-
+        Lists to leave out, separated by commas: bots, people. Each comes back
+        as an empty list and is not read. A value outside those is ignored.
+        Leaving it out lists both, as before.
+      schema:
+        type: string
+        maxLength: 256
+        pattern: ^[^\x00]*$
+    WhatIfVocabularyBotId:
+      name: id
+      in: query
+      description: >-
+        Only the Bot with this id: how a page names a Bot it hasn't met, that
+        an action, a filter or a link already holds. With search, both must
+        hold. A Bot the list doesn't have answers an empty page.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
+    WhatIfVocabularyBotSearch:
+      name: search
+      in: query
+      description: >-
+        Part of a Bot's name, or of its owner's name or address, matched
+        without regard to case. Leading and trailing spaces are ignored;
+        empty lists every Bot.
+      schema:
+        type: string
+        maxLength: 200
+        pattern: ^[^\x00]*$
   schemas:
     ApprovalDecision:
       type: string
@@ -2661,6 +3609,14 @@ components:
         own. deny declines it. handled answers an action handed to the
         person: they did it themselves, so it is never run for them.
       enum: [allow_once, allow_conversation, allow_always, deny, handled]
+    ApprovalDecisionAnswer:
+      type: string
+      description: >-
+        An answer to an approval, as the server names one it takes
+        (Approval.allowedDecisions): the values of ApprovalDecision. The list
+        can grow: an app leaves off a value it doesn't know, and never sends
+        one.
+      x-extensible-enum: [allow_once, allow_conversation, allow_always, deny, handled]
     ApprovalStatus:
       type: string
       description: >-
@@ -2716,7 +3672,12 @@ components:
           minLength: 1
           description: >-
             Which layer decided: safety, team_rule, personal_rule,
-            auto_review, default, person_declined, conversation or task.
+            auto_review, default, person_declined, conversation, task,
+            auto_mode (the safety check of auto mode), tool_permission (what
+            the person or an administrator set for the tool), link (a web
+            address that reached the conversation from fetched content rather
+            than from the person) or skip_approvals (it ran without asking,
+            because the person turned on Skip approvals).
         reason:
           type: string
         kind:
@@ -2724,8 +3685,23 @@ components:
         closed:
           type: boolean
           description: >-
-            The organization set this kind to ask every time, so the only
-            answers are allow_once and deny.
+            This asks every time, so the only answers are allow_once and deny:
+            the organization set this kind to ask every time, or OpenBot asks
+            every time for this change (an admin change, a change that widens
+            access, a delete). `reason` says which, in the person's words.
+        site:
+          type: string
+          minLength: 1
+          maxLength: 253
+          description: >-
+            On a link ask (source link), the site of the address: its host
+            name, in lower case. Present only where the person may allow the
+            whole site: allow_conversation then allows this link and later
+            links to this same host name in this conversation. A subdomain is
+            another site. A link ask offers allow_once, deny and, with this,
+            allow_conversation; never allow_always. Missing where an
+            administrator or the person set the tool to ask every time, or
+            switched people's own rules off: then only allow_once and deny.
     ApprovalAction:
       type: object
       description: The action an approval is about.
@@ -2782,6 +3758,19 @@ components:
           type: string
         answer:
           type: string
+        kind:
+          $ref: '#/components/schemas/ApprovalLeftKind'
+    ApprovalLeftKind:
+      type: string
+      description: >-
+        Why the conversation went no further after the approval, so an app can
+        say it as the right kind of ending without reading the sentence.
+        declined: the model declined to answer the run that carried it on.
+        stopped: the person stopped the task. moved_on: the conversation had
+        moved on before the decision came. failed: anything else. Missing
+        from a server that doesn't say; read message then. An app reads a
+        value it doesn't know as failed.
+      x-extensible-enum: [declined, stopped, moved_on, failed]
     Approval:
       type: object
       description: One action a Bot asked a person about before running it.
@@ -2827,6 +3816,31 @@ components:
           $ref: '#/components/schemas/ApprovalLeft'
         action:
           $ref: '#/components/schemas/ApprovalAction'
+        allowedDecisions:
+          type: array
+          uniqueItems: true
+          maxItems: 16
+          items:
+            $ref: '#/components/schemas/ApprovalDecisionAnswer'
+          description: >-
+            The answers decideApproval accepts on this approval from the
+            person reading it, in the order a card offers them. A card
+            offers exactly these and no others: any other answer is refused.
+            allow_once and deny on most; allow_conversation and allow_always
+            too where the action may be allowed beyond this once; handled and
+            deny on an action handed to the person. A link the Bot found
+            (action.policy.source link) never lists allow_always, and nor
+            does any approval of a person without the customRules
+            capability. Neither allow_conversation nor allow_always is listed
+            where the organization has switched custom rules off
+            (customRulesEnabled false), nor in a shared conversation, where
+            an approval covers one action. A member who may only read the
+            conversation it was asked in is listed deny alone, and a member
+            it isn't theirs to answer (anyone but askedFor on a conversation
+            wait) is listed none. Empty once it is decided. An app leaves off
+            a value it doesn't know. Missing from a server from before it
+            said; an app then works the answers out from action.policy, as it
+            did before.
     ApprovalPage:
       type: object
       required: [approvals, nextCursor]
@@ -2960,6 +3974,21 @@ components:
             of the two applies.
           allOf:
             - $ref: '#/components/schemas/HostCommandPolicy'
+        mode:
+          description: >-
+            The approval mode the person chose, or null when they follow the
+            organization's default. Missing from a server without approval
+            modes; an app then offers no choice of mode.
+          oneOf:
+            - $ref: '#/components/schemas/ApprovalModeAnswer'
+            - type: 'null'
+        effectiveMode:
+          description: >-
+            The mode their Bots work in: their own choice, else the
+            organization's default, and manual whenever the organization
+            turned auto off. Missing from a server without approval modes.
+          allOf:
+            - $ref: '#/components/schemas/ApprovalModeAnswer'
     UpdateApprovalPreferencesRequest:
       type: object
       additionalProperties: false
@@ -2971,6 +4000,152 @@ components:
           type: boolean
         hostCommands:
           $ref: '#/components/schemas/HostCommandPolicy'
+        mode:
+          description: >-
+            The approval mode to work in, or null to follow the organization's
+            default. Choosing auto where the organization turned it off is
+            refused with 403 CAPABILITY_REQUIRED, capability autoMode.
+          oneOf:
+            - $ref: '#/components/schemas/ApprovalModeChoice'
+            - type: 'null'
+    ApprovalModeChoice:
+      type: string
+      description: >-
+        How a person's Bots get a go-ahead for the actions that would ask.
+        manual asks the person on a card. auto has OpenBot's safety check
+        decide instead: what it finds safe goes ahead, and what it doesn't is
+        refused to the Bot, which is told to carry on another way. After three
+        refusals in a row, or twenty in one conversation, it asks the person
+        again. Deleting, sharing, payments, sign-in details and security
+        settings ask the person in both modes, as do a kind the organization
+        closed, a rule that asks, and a tool set to always ask. Skip approvals,
+        chosen for one conversation or one Bot (updateApprovalMode and
+        updateBotApprovalMode), lets sharing go ahead too.
+      enum: [manual, auto]
+    ApprovalModeAnswer:
+      type: string
+      description: >-
+        An approval mode as the server answers it. See ApprovalModeChoice. An
+        app reads a value it doesn't know as manual.
+      x-extensible-enum: [manual, auto]
+    ToolPermissionLevel:
+      type: string
+      description: >-
+        What a person set for one app action, for every one of their Bots.
+        always_allow runs it without asking and without the safety check, but
+        never lifts deleting, sharing, payments, sign-in details or security
+        settings, which still ask. needs_approval, the default, follows the
+        person's approval mode. always_ask asks on a card every time, in every
+        mode, with allow once and deny only. blocked refuses it: the Bot is
+        told it may not use it.
+      enum: [always_allow, needs_approval, always_ask, blocked]
+    ToolPermissionLevelAnswer:
+      type: string
+      description: >-
+        A tool permission as the server answers it. See ToolPermissionLevel.
+        An app reads a value it doesn't know as needs_approval.
+      x-extensible-enum: [always_allow, needs_approval, always_ask, blocked]
+    ToolPermission:
+      type: object
+      description: One app action a person set a permission for.
+      required: [toolRef, appId, toolName, level, updatedAt]
+      properties:
+        toolRef:
+          type: string
+          description: The app's id and the action's name, joined by a slash, as AppTool's ref.
+        appId:
+          type: string
+        toolName:
+          type: string
+        level:
+          $ref: '#/components/schemas/ToolPermissionLevelAnswer'
+        updatedAt:
+          type: string
+          format: date-time
+    ToolPermissionPage:
+      type: object
+      required: [toolPermissions, nextCursor]
+      properties:
+        toolPermissions:
+          type: array
+          description: >-
+            Every action the person set to anything but needs_approval, newest
+            first.
+          items:
+            $ref: '#/components/schemas/ToolPermission'
+        nextCursor:
+          type: [string, 'null']
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            Pass as cursor for the next page. Null ends the list. Written in
+            URL-safe base64, the only form the cursor parameter accepts.
+    SetToolPermissionRequest:
+      type: object
+      additionalProperties: false
+      required: [level]
+      properties:
+        level:
+          $ref: '#/components/schemas/ToolPermissionLevel'
+    OrganizationToolPermissionLevel:
+      type: string
+      description: >-
+        What an administrator set for one app action, for everybody in the
+        organization. members_choose, the default, leaves it to each person's
+        own permission (ToolPermissionLevel). always_ask asks on a card every
+        time, in every mode, with allow once and deny only, whatever the person
+        set. blocked refuses it for every Bot: the Bot is told it may not use
+        it. Never stored as members_choose.
+      enum: [members_choose, always_ask, blocked]
+    OrganizationToolPermissionLevelAnswer:
+      type: string
+      description: >-
+        An organization's tool permission as the server answers it. See
+        OrganizationToolPermissionLevel. An app reads a value it doesn't know
+        as members_choose.
+      x-extensible-enum: [members_choose, always_ask, blocked]
+    OrganizationToolPermission:
+      type: object
+      description: One app action an administrator set a permission for, for everybody.
+      required: [toolRef, appId, toolName, level, updatedAt]
+      properties:
+        toolRef:
+          type: string
+          description: The app's id and the action's name, joined by a slash, as AppTool's ref.
+        appId:
+          type: string
+        toolName:
+          type: string
+        level:
+          $ref: '#/components/schemas/OrganizationToolPermissionLevelAnswer'
+        updatedAt:
+          type: string
+          format: date-time
+    OrganizationToolPermissionPage:
+      type: object
+      required: [toolPermissions, nextCursor]
+      properties:
+        toolPermissions:
+          type: array
+          description: >-
+            Every action an administrator set to anything but members_choose,
+            newest first.
+          items:
+            $ref: '#/components/schemas/OrganizationToolPermission'
+        nextCursor:
+          type: [string, 'null']
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            Pass as cursor for the next page. Null ends the list. Written in
+            URL-safe base64, the only form the cursor parameter accepts.
+    SetOrganizationToolPermissionRequest:
+      type: object
+      additionalProperties: false
+      required: [level]
+      properties:
+        level:
+          $ref: '#/components/schemas/OrganizationToolPermissionLevel'
     ApprovalRulePattern:
       type: string
       minLength: 1
@@ -3121,6 +4296,9 @@ components:
       description: >-
         One "Allow for this conversation": one action, in one conversation,
         for one person, until they turn it off or delete the conversation.
+        One given on a link ask (ApprovalPolicyOutcome site) has toolRef
+        links/*, effect *, and the site's host name as scope: it lets the
+        Bot open links to that site in the conversation.
       required: [id, threadId, botId, toolRef, effect, scope, createdAt]
       properties:
         id:
@@ -3170,6 +4348,99 @@ components:
           description: >-
             True for the conversation of a task started from a check-in,
             where every change asks first whatever the person's rules say.
+        skipApprovals:
+          description: >-
+            Whether the person's Bots run here without asking. Missing from a
+            server without Skip approvals; an app then offers no choice of it.
+          allOf:
+            - $ref: '#/components/schemas/ConversationSkipApprovals'
+    ConversationSkipApprovals:
+      type: object
+      description: Skip approvals in one of a person's conversations.
+      required: [on, available]
+      properties:
+        on:
+          type: boolean
+          description: >-
+            Whether it is in force now, after the organization's switch. In a
+            conversation with several Bots, true when any of them skips.
+        setBy:
+          description: >-
+            Where it was turned on: conversation, or bot for the person's
+            setting for the Bot. Null while it is off. An app reads a value it
+            doesn't know as conversation.
+          oneOf:
+            - $ref: '#/components/schemas/SkipApprovalsSource'
+            - type: 'null'
+        available:
+          type: boolean
+          description: Whether the person may turn it on here.
+        unavailableReason:
+          description: >-
+            Why it can't be turned on here: organization (an administrator
+            turned it off, or hasn't turned it on), shared (a shared
+            conversation) or task (a task started from a check-in). Null while
+            it can. An app reads a value it doesn't know as organization.
+          oneOf:
+            - $ref: '#/components/schemas/SkipApprovalsUnavailableReason'
+            - type: 'null'
+    SkipApprovalsSource:
+      type: string
+      description: Where Skip approvals was turned on. See ConversationSkipApprovals.
+      x-extensible-enum: [conversation, bot]
+    SkipApprovalsUnavailableReason:
+      type: string
+      description: Why Skip approvals can't be turned on. See ConversationSkipApprovals.
+      x-extensible-enum: [organization, shared, task]
+    UpdateApprovalModeRequest:
+      type: object
+      additionalProperties: false
+      required: [skipApprovals]
+      properties:
+        skipApprovals:
+          type: [boolean, 'null']
+          description: >-
+            True to run without asking in this conversation, false to ask here
+            whatever the Bot's setting says, or null to follow the Bot's
+            setting.
+    BotApprovalMode:
+      type: object
+      description: How one Bot asks one person.
+      required: [skipApprovals, available]
+      properties:
+        skipApprovals:
+          type: boolean
+          description: >-
+            What the person chose for the Bot: true to run without asking in
+            their own conversations with it. Kept while the organization has it
+            off, when it does nothing. Always false for a Bot somebody else
+            owns.
+        available:
+          type: boolean
+          description: >-
+            Whether the person may turn it on for this Bot. False means the Bot
+            asks, whatever skipApprovals says.
+        unavailableReason:
+          description: >-
+            Why it can't be turned on for this Bot: organization (an
+            administrator turned it off, or hasn't turned it on) or not_owner
+            (somebody else owns the Bot, so there is no setting to show). Null
+            while it can. An app reads a value it doesn't know as organization.
+          oneOf:
+            - $ref: '#/components/schemas/BotSkipApprovalsUnavailableReason'
+            - type: 'null'
+    BotSkipApprovalsUnavailableReason:
+      type: string
+      description: Why Skip approvals can't be turned on for a Bot. See BotApprovalMode.
+      x-extensible-enum: [organization, not_owner]
+    UpdateBotApprovalModeRequest:
+      type: object
+      additionalProperties: false
+      required: [skipApprovals]
+      properties:
+        skipApprovals:
+          type: boolean
+          description: True to run without asking in the person's own conversations with the Bot.
     ComputerStepConversation:
       type: object
       additionalProperties: false
@@ -3177,8 +4448,14 @@ components:
         The conversation a computer step was called in, as the client holds
         it: an AG-UI run input, with the call the step answers. The messages
         are AG-UI's own, so each one is an open object here and is checked
-        as AG-UI checks it.
-      required: [runId, threadId, toolCallId, toolName, messages, context]
+        as AG-UI checks it. Or, where the deployment answer says
+        computerStepsByReference, by reference: the run, the call and its
+        arguments, with no messages, state, context or forwardedProps. The
+        server then reads the conversation from what it kept of the run as
+        it ended (its messages, state, context and forwardedProps) and adds
+        the answers sent. Sent with messages, it needs context too, as
+        always.
+      required: [runId, threadId, toolCallId, toolName]
       properties:
         runId:
           type: string
@@ -3198,20 +4475,37 @@ components:
           description: The call's arguments, equal to the ones the call in the messages carries. Any JSON value.
         messages:
           type: array
+          description: >-
+            The conversation's messages, as the client holds them. Left out,
+            with state, context and forwardedProps, the step is sent by
+            reference.
           items:
             type: object
             additionalProperties: true
             description: An AG-UI message.
         state:
-          description: The run's state. Any JSON value.
+          description: The run's state. Any JSON value. Not sent by reference.
         context:
           type: array
+          description: The run's context. Sent with messages, and only with them.
           items:
             type: object
             additionalProperties: true
             description: An AG-UI context entry.
         forwardedProps:
-          description: What the client forwards to the run. Any JSON value.
+          description: What the client forwards to the run. Any JSON value. Not sent by reference.
+        answers:
+          type: array
+          description: >-
+            Only by reference: the answers the client gave, since the run
+            ended, to the run's other calls (the steps before this one in the
+            same breath), as AG-UI tool messages in the order it gave them.
+            Each one answers a call the run made. One the server already holds
+            is left as the server holds it.
+          items:
+            type: object
+            additionalProperties: true
+            description: An AG-UI tool message.
     ComputerStepRequest:
       type: object
       additionalProperties: false
@@ -3379,6 +4673,38 @@ components:
             - $ref: '#/components/schemas/HostCommandPolicy'
         actionKinds:
           $ref: '#/components/schemas/ApprovalActionKinds'
+        defaultMode:
+          description: >-
+            The approval mode of a member who hasn't chosen one: what the
+            administrator set, else OpenBot's own default: auto for one
+            person or a team, manual for an organization on an enterprise
+            plan. Missing from a server without approval modes.
+          allOf:
+            - $ref: '#/components/schemas/ApprovalModeAnswer'
+        defaultModeSet:
+          type: boolean
+          description: >-
+            Whether an administrator set defaultMode. False means it is
+            OpenBot's own default, which a later release may change.
+        autoModeAvailable:
+          type: boolean
+          description: >-
+            Whether members may work in auto. False holds everybody to
+            manual, whatever they or defaultMode chose. Missing from a server
+            without approval modes.
+        skipApprovalsAvailable:
+          type: boolean
+          description: >-
+            Whether members may turn on Skip approvals, for a conversation or a
+            Bot: what the administrator set, else OpenBot's own default: true
+            for OpenBot's personal edition, false for a team or an enterprise
+            until an administrator turns it on. False stops it for everybody at
+            once, where it is already on too. Missing from a server without Skip approvals.
+        skipApprovalsAvailableSet:
+          type: boolean
+          description: >-
+            Whether an administrator set skipApprovalsAvailable. False means it
+            is OpenBot's own default, which a later release may change.
     UpdateApprovalSettingsRequest:
       type: object
       additionalProperties: false
@@ -3394,6 +4720,20 @@ components:
           description: The kinds to change. A kind left out stays as it was set.
           allOf:
             - $ref: '#/components/schemas/ApprovalActionKinds'
+        defaultMode:
+          description: >-
+            The mode for members who haven't chosen one, or null to go back to
+            OpenBot's own default.
+          oneOf:
+            - $ref: '#/components/schemas/ApprovalModeChoice'
+            - type: 'null'
+        autoModeAvailable:
+          type: boolean
+        skipApprovalsAvailable:
+          type: [boolean, 'null']
+          description: >-
+            Whether members may turn on Skip approvals, or null to go back to
+            OpenBot's own default.
     ApprovalRuleDraftDescription:
       type: object
       additionalProperties: false
@@ -3919,95 +5259,452 @@ components:
           maxLength: 300
           pattern: ^[^\x00]*$
           description: At most 300 characters once trimmed.
+    BoundaryRuleEffect:
+      type: string
+      enum: [forbid, permit]
+      description: >-
+        forbid refuses an action the rule matches, whatever any other rule
+        says. permit allows an action it matches, unless a forbid rule
+        matches it too.
+    BoundaryRuleLanguage:
+      type: string
+      enum: [cel, cedar]
+      description: >-
+        The language a rule is written in. cedar is the language rules are
+        written in from now on. cel is the language rules were written in
+        before; a rule in it is still accepted, and is moved to Cedar when
+        it is saved.
+    BoundaryRuleLanguageAnswer:
+      type: string
+      x-extensible-enum: [cel, cedar]
+      description: >-
+        The language that decides a rule now: cedar, or cel for a rule
+        OpenBot couldn't yet move to Cedar with the same result.
+    BoundaryRuleEnglishSource:
+      type: string
+      x-extensible-enum: [authoring, description, reading]
+      description: >-
+        Where a rule's English came from: authoring, the sentence an
+        administrator wrote it from; description, its description; reading,
+        OpenBot's reading of the rule, for a rule typed by hand.
+    BoundaryRuleConversion:
+      type: object
+      description: >-
+        How a rule written in CEL was moved to Cedar, or why it wasn't.
+      required: [tier, status, checked, mismatches, at]
+      properties:
+        tier:
+          type: string
+          x-extensible-enum: [exact, model, none]
+          description: >-
+            exact, translated rule for rule; model, written in Cedar by the
+            deployment's model from the rule's English; none, no Cedar
+            candidate could be written.
+        status:
+          type: string
+          x-extensible-enum: [converted, needs_rewrite]
+          description: >-
+            converted, the Cedar rule decided every action checked as the
+            CEL rule did and now decides in its place; needs_rewrite, it
+            didn't, or none could be written, so the CEL rule still decides
+            and an administrator should rewrite it.
+        checked:
+          type: integer
+          minimum: 0
+          description: How many actions, past and made up, both rules were asked about.
+        mismatches:
+          type: integer
+          minimum: 0
+          description: How many of them the two rules decided differently.
+        at:
+          type: string
+          format: date-time
+          description: When the conversion ran.
+    BoundaryRule:
+      type: object
+      description: >-
+        One rule, in the administrator's order. A rule is decided in Cedar
+        when it has Cedar, and in CEL while it has none.
+      required:
+        - id
+        - effect
+        - language
+        - cedar
+        - cel
+        - name
+        - description
+        - english
+        - englishFrom
+        - conversion
+      properties:
+        id:
+          type: string
+          description: The rule's own id, which stays when its text changes.
+        effect:
+          $ref: '#/components/schemas/BoundaryRuleEffect'
+        language:
+          $ref: '#/components/schemas/BoundaryRuleLanguageAnswer'
+        cedar:
+          type: [string, 'null']
+          description: The rule as one Cedar policy. Null while the rule is still CEL.
+        cel:
+          type: [string, 'null']
+          description: >-
+            The rule in CEL: the text it was written in, or the CEL form of a
+            rule written in Cedar. Null when it has none, so a server older
+            than the one that saved it doesn't apply it.
+        name:
+          type: [string, 'null']
+        description:
+          type: [string, 'null']
+          description: What the rule stops, in words.
+        english:
+          type: [string, 'null']
+          description: The English the rule was written from, when OpenBot has it.
+        englishFrom:
+          oneOf:
+            - $ref: '#/components/schemas/BoundaryRuleEnglishSource'
+            - type: 'null'
+        conversion:
+          description: How the rule was moved from CEL. Null for a rule written in Cedar.
+          oneOf:
+            - $ref: '#/components/schemas/BoundaryRuleConversion'
+            - type: 'null'
+    BoundaryRuleInput:
+      type: object
+      additionalProperties: false
+      description: >-
+        One rule to save. Give its Cedar, or its CEL to have OpenBot move it
+        to Cedar; a rule with neither is refused. A rule exactly as a read
+        answers it (`BoundaryRule`) is accepted too, so a client can send back
+        what it read: a null field is one left out, and the fields only OpenBot
+        sets (`language`, `englishFrom`, `conversion`) are ignored.
+      required: [effect]
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The id of a rule being kept or changed. Leave it out for a new rule.
+        effect:
+          $ref: '#/components/schemas/BoundaryRuleEffect'
+        cedar:
+          type: [string, 'null']
+          minLength: 1
+          description: >-
+            The rule as one Cedar policy whose effect matches `effect`. It must
+            be one OpenBot can check against its schema. Null, as a read
+            answers it for a rule still in CEL, is the same as leaving it out:
+            the rule is saved from its `cel`.
+        cel:
+          type: [string, 'null']
+          minLength: 1
+          description: >-
+            The rule in CEL, for a rule that has no Cedar yet. OpenBot moves it
+            to Cedar when the result decides the same. Sent beside `cedar`, it
+            is ignored: the CEL form of a rule in Cedar is OpenBot's own. Null
+            is the same as leaving it out.
+        name:
+          type: [string, 'null']
+          minLength: 1
+          maxLength: 80
+          pattern: ^[^\x00]*[^\s\x00][^\x00]*$
+          description: 1 to 80 characters once trimmed. Null or left out, the rule has no name.
+        description:
+          type: [string, 'null']
+          maxLength: 300
+          pattern: ^[^\x00]*$
+          description: >-
+            At most 300 characters once trimmed. Null or left out, the rule has
+            no description.
+        english:
+          type: [string, 'null']
+          maxLength: 1000
+          pattern: ^[^\x00]*$
+          description: >-
+            The English the rule was written from. Left out, a rule kept by its
+            id keeps the English it has. Null, like an empty string, says it
+            has none.
+        language:
+          type: string
+          description: >-
+            Read-only: the language a read says decides the rule. Accepted so a
+            rule read can be sent back as it is, and ignored; OpenBot works it
+            out from `cedar` and `cel`.
+        englishFrom:
+          type: [string, 'null']
+          description: >-
+            Read-only: where a read says the rule's English came from. Accepted
+            so a rule read can be sent back as it is, and ignored; OpenBot
+            keeps its own.
+        conversion:
+          type: [object, 'null']
+          description: >-
+            Read-only: how a read says the rule was moved from CEL. Accepted so
+            a rule read can be sent back as it is, and ignored; OpenBot keeps
+            its own.
     Boundaries:
       type: object
       description: >-
-        What every Bot may do. Deny rules are read first: an action any of
-        them is true for is refused, whatever an allow rule says. Then an
-        action any allow rule is true for is permitted, and one that none is
-        true for is refused.
+        What every Bot may do. Forbid rules are read first: an action any of
+        them matches is refused, whatever a permit rule says. Then an action
+        any permit rule matches is allowed, and one that none matches is
+        refused.
       required: [mode, deny, allow, labels]
       properties:
         mode:
           $ref: '#/components/schemas/BoundaryMode'
+        rules:
+          type: array
+          description: Every rule, forbid and permit, in the administrator's order.
+          items:
+            $ref: '#/components/schemas/BoundaryRule'
         deny:
           type: array
-          description: The deny rules, each a CEL expression.
+          deprecated: true
+          x-deprecation-date: 2026-12-03
+          x-sunset: 2028-01-03
+          description: >-
+            Deprecated. Read `rules` instead. The forbid rules that have a CEL
+            form, each a CEL expression.
           items:
             type: string
         allow:
           type: array
-          description: The allow rules, each a CEL expression.
+          deprecated: true
+          x-deprecation-date: 2026-12-03
+          x-sunset: 2028-01-03
+          description: >-
+            Deprecated. Read `rules` instead. The permit rules that have a CEL
+            form, each a CEL expression.
           items:
             type: string
         labels:
           type: object
-          description: Each rule's name and description, keyed by the rule's own text.
+          deprecated: true
+          x-deprecation-date: 2026-12-03
+          x-sunset: 2028-01-03
+          description: >-
+            Deprecated. Read `rules` instead. Each CEL rule's name and
+            description, keyed by the rule's own text.
           additionalProperties:
             $ref: '#/components/schemas/BoundaryRuleLabel'
     BoundariesDraft:
       type: object
       additionalProperties: false
-      description: Boundaries to test, as a save would take them.
+      description: >-
+        Boundaries to test, as a save would take them. With `rules`, the
+        rules are those and `deny`, `allow` and `labels` are ignored.
       required: [mode]
       properties:
         mode:
           $ref: '#/components/schemas/BoundaryMode'
+        rules:
+          type: array
+          description: Every rule to test, forbid and permit, in order.
+          items:
+            $ref: '#/components/schemas/BoundaryRuleInput'
         deny:
           type: array
           default: []
+          deprecated: true
+          x-deprecation-date: 2026-12-03
+          x-sunset: 2028-01-03
+          description: Deprecated. Send `rules` instead. The deny rules, each a CEL expression.
           items:
             type: string
         allow:
           type: array
           default: []
+          deprecated: true
+          x-deprecation-date: 2026-12-03
+          x-sunset: 2028-01-03
+          description: Deprecated. Send `rules` instead. The allow rules, each a CEL expression.
           items:
             type: string
         labels:
           type: object
+          deprecated: true
+          x-deprecation-date: 2026-12-03
+          x-sunset: 2028-01-03
           description: >-
-            Each rule's name and description, keyed by the rule's own text. A
-            label for a rule in neither list is dropped.
+            Deprecated. Send `rules` instead. Each rule's name and description,
+            keyed by the rule's own text. A label for a rule in neither list is
+            dropped.
           additionalProperties:
             $ref: '#/components/schemas/BoundaryRuleLabelInput'
     BoundariesInput:
       type: object
       additionalProperties: false
+      description: >-
+        The boundaries to save. With `rules`, the rules are exactly those, in
+        that order, and `deny`, `allow` and `labels` are ignored. Without it,
+        `deny` and `allow` replace the rules that have a CEL form, and a rule
+        that has none is kept as it is.
       required: [mode]
       properties:
         mode:
           $ref: '#/components/schemas/BoundaryMode'
+        rules:
+          type: array
+          description: >-
+            Every rule, forbid and permit, in order. A rule added here must be
+            one OpenBot can check.
+          items:
+            $ref: '#/components/schemas/BoundaryRuleInput'
         deny:
           type: array
           default: []
+          deprecated: true
+          x-deprecation-date: 2026-12-03
+          x-sunset: 2028-01-03
           description: >-
-            The deny rules, each a CEL expression. One added here must be one
-            OpenBot can evaluate.
+            Deprecated. Send `rules` instead. The deny rules, each a CEL
+            expression. One added here must be one OpenBot can evaluate.
           items:
             type: string
         allow:
           type: array
           default: []
+          deprecated: true
+          x-deprecation-date: 2026-12-03
+          x-sunset: 2028-01-03
           description: >-
-            The allow rules, each a CEL expression. Empty permits nothing.
+            Deprecated. Send `rules` instead. The allow rules, each a CEL
+            expression. Empty permits nothing.
           items:
             type: string
         labels:
           type: object
+          deprecated: true
+          x-deprecation-date: 2026-12-03
+          x-sunset: 2028-01-03
           description: >-
-            Each rule's name and description, keyed by the rule's own text. A
-            label for a rule in neither list is dropped.
+            Deprecated. Send `rules` instead. Each rule's name and description,
+            keyed by the rule's own text. A label for a rule in neither list is
+            dropped.
           additionalProperties:
             $ref: '#/components/schemas/BoundaryRuleLabelInput'
         authoring:
           $ref: './common.yaml#/components/schemas/Authoring'
+    BoundariesChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: >-
+        What to change about the boundaries as a whole. A field left out keeps
+        its value. The rules are changed one at a time, never here.
+      properties:
+        mode:
+          $ref: '#/components/schemas/BoundaryMode'
+    BoundaryRuleNew:
+      type: object
+      additionalProperties: false
+      description: >-
+        One rule to add after the rules in force. Give its Cedar, or its CEL
+        to have OpenBot move it to Cedar; a rule with neither is refused.
+      required: [effect]
+      properties:
+        effect:
+          $ref: '#/components/schemas/BoundaryRuleEffect'
+        cedar:
+          type: string
+          minLength: 1
+          description: >-
+            The rule as one Cedar policy whose effect matches `effect`. It must
+            be one OpenBot can check against its schema.
+        cel:
+          type: string
+          minLength: 1
+          description: >-
+            The rule in CEL, for a rule written by hand in it. OpenBot moves it
+            to Cedar when the result decides the same. Sent beside `cedar`, it
+            is ignored.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+          pattern: ^[^\x00]*[^\s\x00][^\x00]*$
+          description: 1 to 80 characters once trimmed. Left out, the rule has no name.
+        description:
+          type: string
+          maxLength: 300
+          pattern: ^[^\x00]*$
+          description: At most 300 characters once trimmed. Left out, the rule has none.
+        english:
+          type: string
+          maxLength: 1000
+          pattern: ^[^\x00]*$
+          description: The English the rule was written from. Left out, it has none.
+        authoring:
+          $ref: './common.yaml#/components/schemas/Authoring'
+    BoundaryRuleChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: >-
+        What to change on one rule. A field left out keeps its value. A new
+        `cedar` or `cel` replaces the text that decides the rule; its effect,
+        id and place stay.
+      properties:
+        cedar:
+          type: string
+          minLength: 1
+          description: >-
+            The rule's new text, as one Cedar policy whose effect matches the
+            rule's. It must be one OpenBot can check against its schema.
+        cel:
+          type: string
+          minLength: 1
+          description: >-
+            The rule's new text in CEL, which OpenBot moves to Cedar when the
+            result decides the same. Sent beside `cedar`, it is ignored.
+        name:
+          type: [string, 'null']
+          minLength: 1
+          maxLength: 80
+          pattern: ^[^\x00]*[^\s\x00][^\x00]*$
+          description: 1 to 80 characters once trimmed. Null takes the rule's name away.
+        description:
+          type: [string, 'null']
+          maxLength: 300
+          pattern: ^[^\x00]*$
+          description: At most 300 characters once trimmed. Null, like an empty string, takes it away.
+        english:
+          type: [string, 'null']
+          maxLength: 1000
+          pattern: ^[^\x00]*$
+          description: >-
+            The English the rule's text was written from. Null, like an empty
+            string, says it has none, as for a text typed by hand.
+        authoring:
+          $ref: './common.yaml#/components/schemas/Authoring'
+    BoundaryTranslationRequest:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          pattern: ^[^\x00]*[^\s\x00][^\x00]*$
+          description: The change in a sentence or two, at most 1,000 characters once trimmed.
+        language:
+          $ref: '#/components/schemas/BoundaryRuleLanguage'
+          description: >-
+            The language to write the rule in. Leave it out for cel, as
+            before; send cedar for a rule in Cedar.
     BoundaryTranslation:
       type: object
       required: [rule, effect, summary, explanation, compile, warning]
       properties:
+        language:
+          $ref: '#/components/schemas/BoundaryRuleLanguageAnswer'
+          description: The language `rule` is written in. Absent means cel.
         rule:
           type: string
-          description: The rule the model wrote, as a CEL expression.
+          description: The rule the model wrote, in `language`.
         effect:
           type: string
           enum: [deny, allow]
@@ -4117,6 +5814,11 @@ components:
           description: >-
             The rule that decides it. Null when no rule permits the action, so
             it is refused.
+        ruleId:
+          type: [string, 'null']
+          description: >-
+            The id of the rule that decides it, as in `rules`. Null when no rule
+            permits the action, or the rule has no id.
         reason:
           type: string
     BoundaryReplayReport:
@@ -4503,6 +6205,51 @@ components:
                     destructive:
                       type: boolean
                       description: The app marks the tool destructive.
+    WhatIfVocabularyBotOwner:
+      type: object
+      description: The person a Bot belongs to, whose account it runs on unless somebody says otherwise.
+      required: [id, name, email]
+      properties:
+        id:
+          type: string
+          description: Their user id, as an action's person names them.
+        name:
+          type: [string, 'null']
+        email:
+          type: string
+    WhatIfVocabularyBot:
+      type: object
+      description: One Bot an action can name, with whose it is.
+      required: [id, name, owner]
+      properties:
+        id:
+          type: string
+          description: The Bot's id, as an action's bot names it.
+        name:
+          type: string
+        owner:
+          description: >-
+            Whose it is. Null when nobody owns it, or when its owner's account
+            is gone.
+          oneOf:
+            - $ref: '#/components/schemas/WhatIfVocabularyBotOwner'
+            - type: 'null'
+    WhatIfVocabularyBotPage:
+      type: object
+      required: [bots, nextCursor]
+      properties:
+        bots:
+          type: array
+          description: By name, then by id.
+          items:
+            $ref: '#/components/schemas/WhatIfVocabularyBot'
+        nextCursor:
+          type: [string, 'null']
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            Pass as cursor for the next page. Null ends the list. Written in
+            URL-safe base64, the only form the cursor parameter accepts.
     SharedUseAudience:
       type: string
       enum: [owner, people, team]
@@ -4802,6 +6549,42 @@ components:
           pattern: \S
           description: The Bot to give a folder to.
   responses:
+    ComputerStepConflict:
+      description: >-
+        The Idempotency-Key was used for a different request, or the step was
+        sent by reference and the server kept nothing of its run
+        (COMPUTER_STEP_CONVERSATION_NEEDED): nothing was done, and the step
+        goes again with the whole conversation.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            conversationNeeded:
+              value:
+                type: https://open.bot/errors/computer-step-conversation-needed
+                title: Send this step with its conversation.
+                status: 409
+                detail: OpenBot kept nothing of the run this step belongs to. Send it again with the whole conversation.
+                code: COMPUTER_STEP_CONVERSATION_NEEDED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     ApprovalsOwnOnly:
       description: >-
         The caller asked about somebody else's approvals, questions,
@@ -4830,7 +6613,8 @@ components:
       description: >-
         The caller asked about somebody else's, or an administrator hasn't
         turned Custom rules on for them, which saving a rule or a preference
-        of their own needs.
+        of their own needs, or they chose auto mode or Skip approvals where the
+        organization has it off (capability autoMode or skipApprovals).
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -4862,6 +6646,30 @@ components:
                 requestId: req_example
                 traceId: trace_example
                 capability: customRules
+            autoMode:
+              value:
+                type: https://open.bot/errors/capability-required
+                title: An admin hasn't turned this on for you.
+                status: 403
+                detail: Your organization has turned auto mode off, so your Bots ask you.
+                code: CAPABILITY_REQUIRED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+                capability: autoMode
+            skipApprovals:
+              value:
+                type: https://open.bot/errors/capability-required
+                title: An admin hasn't turned this on for you.
+                status: 403
+                detail: Your organization has Skip approvals turned off, so your Bots ask you.
+                code: CAPABILITY_REQUIRED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+                capability: skipApprovals
     ApprovalRefused:
       description: >-
         The request is malformed, or the approval, question or rule can't
@@ -4966,6 +6774,29 @@ components:
                 status: 404
                 detail: This approval could not be found.
                 code: APPROVAL_RULE_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BoundaryRuleNotFound:
+      description: >-
+        There is no such boundary rule in force, because it was removed or never
+        existed, or the organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/boundary-rule-not-found
+                title: Boundary rule not found.
+                status: 404
+                detail: This rule isn't in place anymore. It may have been removed.
+                code: BOUNDARY_RULE_NOT_FOUND
                 category: not_found
                 retryable: false
                 requestId: req_example
@@ -5231,9 +7062,43 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    SharedUseRequestNotFound:
+      description: >-
+        No request has that id, because it was never filed or the id is not
+        written as one can be, or the organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/not-found
+                title: Not found.
+                status: 404
+                detail: Couldn't find that request.
+                code: NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            organization:
+              value:
+                type: https://open.bot/errors/organization-not-found
+                title: Organization not found.
+                status: 404
+                detail: Couldn't find that organization.
+                code: ORGANIZATION_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     SharedUseRequestDecided:
       description: >-
-        The request is not waiting for an answer: it was approved, declined or replaced already, or was never filed. Or the Idempotency-Key was used for a different request.
+        The request is not waiting for an answer: it was approved, declined or replaced already. Or the Idempotency-Key was used for a different request.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -5516,6 +7381,44 @@ components:
         autoReview: false
         hostCommands: allow
         effectiveHostCommands: ask
+        mode: null
+        effectiveMode: manual
+    ToolPermissionExample:
+      summary: Every Bot asks before sending email from Gmail, in every mode.
+      value:
+        toolRef: gmail/GMAIL_SEND_EMAIL
+        appId: gmail
+        toolName: GMAIL_SEND_EMAIL
+        level: always_ask
+        updatedAt: '2026-12-14T09:30:00Z'
+    OrganizationToolPermissionExample:
+      summary: No Bot in the organization may delete email in Gmail.
+      value:
+        toolRef: gmail/GMAIL_DELETE_MESSAGE
+        appId: gmail
+        toolName: GMAIL_DELETE_MESSAGE
+        level: blocked
+        updatedAt: '2026-12-15T09:30:00Z'
+    OrganizationToolPermissionPageExample:
+      summary: One action blocked for everybody.
+      value:
+        toolPermissions:
+          - toolRef: gmail/GMAIL_DELETE_MESSAGE
+            appId: gmail
+            toolName: GMAIL_DELETE_MESSAGE
+            level: blocked
+            updatedAt: '2026-12-15T09:30:00Z'
+        nextCursor: null
+    ToolPermissionPageExample:
+      summary: One action set to always ask.
+      value:
+        toolPermissions:
+          - toolRef: gmail/GMAIL_SEND_EMAIL
+            appId: gmail
+            toolName: GMAIL_SEND_EMAIL
+            level: always_ask
+            updatedAt: '2026-12-14T09:30:00Z'
+        nextCursor: null
     PersonApprovalRuleExample:
       summary: Always allow one Bot to send from one mailbox.
       value:
@@ -5584,6 +7487,26 @@ components:
       summary: An ordinary conversation.
       value:
         asksEveryStep: false
+        skipApprovals:
+          on: false
+          setBy: null
+          available: true
+          unavailableReason: null
+    ApprovalModeSkippingExample:
+      summary: A conversation where the person turned on Skip approvals.
+      value:
+        asksEveryStep: false
+        skipApprovals:
+          on: true
+          setBy: conversation
+          available: true
+          unavailableReason: null
+    BotApprovalModeExample:
+      summary: A Bot that asks, in an organization that allows skipping.
+      value:
+        skipApprovals: false
+        available: true
+        unavailableReason: null
     ComputerStepDoneExample:
       summary: The step ran.
       value:
@@ -5626,6 +7549,11 @@ components:
         hostCommandsCap: allow
         actionKinds:
           payments: hand_off
+        defaultMode: auto
+        defaultModeSet: false
+        autoModeAvailable: true
+        skipApprovalsAvailable: false
+        skipApprovalsAvailableSet: false
 
     ApprovalRuleDraftTranslationExample:
       summary: One rule that asks before changes in an app.
@@ -5736,9 +7664,42 @@ components:
             hadRequest: true
 
     BoundariesExample:
-      summary: One deny rule, and everything else allowed.
+      summary: One forbid rule, and everything else allowed.
       value:
         mode: enforce
+        rules:
+          - id: rule_no_unattended_commands
+            effect: forbid
+            language: cedar
+            cedar: |-
+              forbid (principal, action == OpenBot::Action::"run_command", resource)
+              when { context.initiator.kind != "person" };
+            cel: intent == "run_command" && initiator.kind != "person"
+            name: No commands when nobody is watching
+            description: Stops a Bot running a shell command in a run nobody started by hand.
+            english: No shell commands when nobody is watching.
+            englishFrom: authoring
+            conversion:
+              tier: exact
+              status: converted
+              checked: 412
+              mismatches: 0
+              at: '2026-12-02T09:00:00.000Z'
+          - id: rule_everything_else
+            effect: permit
+            language: cedar
+            cedar: permit (principal, action, resource);
+            cel: 'true'
+            name: null
+            description: null
+            english: null
+            englishFrom: null
+            conversion:
+              tier: exact
+              status: converted
+              checked: 412
+              mismatches: 0
+              at: '2026-12-02T09:00:00.000Z'
         deny:
           - intent == "run_command" && initiator.kind != "person"
         allow:
@@ -5782,6 +7743,7 @@ components:
             was: allowed
             would: refused
             rule: intent == "run_command" && initiator.kind != "person"
+            ruleId: rule_no_unattended_commands
             reason: A deny rule matched.
     WhatIfVocabularyExample:
       summary: One Bot, one person, one group and one app.
@@ -5806,6 +7768,26 @@ components:
               - name: send_email
                 effect: write
                 destructive: false
+    WhatIfVocabularyBotPageExample:
+      summary: Two copies of one Bot, told apart by whose each is, and a Bot for everyone.
+      value:
+        bots:
+          - id: general-assistant-2b7c
+            name: General Assistant
+            owner:
+              id: user_2b7c
+              name: Dana Reyes
+              email: dana@example.com
+          - id: general-assistant-8d2f
+            name: General Assistant
+            owner:
+              id: user_8d2f
+              name: Sam Lee
+              email: sam@example.com
+          - id: knowledge
+            name: Knowledge
+            owner: null
+        nextCursor: eyJ2IjoxLCJvIjoiZGVmYXVsdCJ9
     WhatIfReadingExample:
       summary: A question read as a routine sending email.
       value:

@@ -1,3 +1,4 @@
+import { sessionStore } from "@openbot/shared/browser-storage";
 import type {
   BrowserChallenge,
   HandoffRequest,
@@ -18,8 +19,7 @@ const key = (botId: string) => `openbot:pending-handoff:${botId}`;
 
 /** Bookkeeping only. Never persist page text, credentials, or the human's input. */
 export function pendingHandoff(botId: string): PendingHandoff | null {
-  if (typeof sessionStorage === "undefined") return null;
-  const text = sessionStorage.getItem(key(botId));
+  const text = sessionStore().getItem(key(botId));
   if (!text) return null;
   try {
     const value: unknown = JSON.parse(text);
@@ -40,15 +40,15 @@ export function rememberHandoff(
   requestId: string,
   toolCallId?: string,
 ) {
-  if (toolCallId && typeof sessionStorage !== "undefined")
-    sessionStorage.setItem(
+  if (toolCallId)
+    sessionStore().setItem(
       key(botId),
       JSON.stringify({ requestId, toolCallId }),
     );
 }
 export function forgetHandoff(botId: string, requestId: string) {
   if (pendingHandoff(botId)?.requestId === requestId)
-    sessionStorage.removeItem(key(botId));
+    sessionStore().removeItem(key(botId));
 }
 export function hasActiveHandoff(botId: string, requestId: string) {
   return (active.get(`${botId}:${requestId}`) ?? 0) > 0;

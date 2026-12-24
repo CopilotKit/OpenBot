@@ -13,4 +13,10 @@ export interface UpdatedConversation {
   summary?: string | null;
   /** Whether the caller has it pinned, when that was changed. */
   pinned?: boolean;
+  /** The Bots in the conversation now, when its Bot was changed. */
+  botIds?: string[];
+  /** The name OpenBot gives it from its Bots now, when its Bot was changed. */
+  name?: string;
+  /** The caller's own thread in the conversation now, when its Bot was changed. The new Bot's history is on it, so its messages, approvals and reactions name this one from here on. */
+  threadId?: string;
 }

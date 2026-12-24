@@ -36,9 +36,43 @@ def provider():
         def log_message(self, *args):
             pass
 
+        def answer_on_responses(self, body):
+            item = {
+                "id": "msg",
+                "type": "message",
+                "role": "assistant",
+                "status": "completed",
+                "content": [{"type": "output_text", "text": "Hello.", "annotations": []}],
+            }
+            response = {
+                "id": "resp", "object": "response", "created_at": 0, "model": body["model"],
+                "status": "completed", "output": [item], "parallel_tool_calls": False,
+                "tool_choice": "auto", "tools": [],
+                "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
+            }
+            events = [
+                {"type": "response.created", "response": {**response, "status": "in_progress", "output": []}},
+                {"type": "response.output_item.added", "output_index": 0, "item": {**item, "content": [], "status": "in_progress"}},
+                {"type": "response.output_text.delta", "output_index": 0, "content_index": 0, "item_id": "msg", "delta": "Hello."},
+                {"type": "response.output_item.done", "output_index": 0, "item": item},
+                {"type": "response.completed", "response": response},
+            ]
+            data = "".join(
+                f"event: {event['type']}\ndata: {json.dumps({**event, 'sequence_number': index})}\n\n"
+                for index, event in enumerate(events)
+            ).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["content-length"])))
             seen.append((self.path, self.headers.get("authorization"), body))
+            if self.path.endswith("/responses"):
+                # OpenAI's Responses API, where a model that needs it is sent (`openai_api`).
+                return self.answer_on_responses(body)
             names = [tool["function"]["name"] for tool in body.get("tools", [])]
             results = [message for message in body["messages"] if message["role"] == "tool"]
             delta = {"role": "assistant", "content": "No callable tool was supplied."}

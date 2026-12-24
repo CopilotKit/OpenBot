@@ -23,6 +23,11 @@ export interface GoalTrigger {
    */
   path: string | null;
   /**
+   * The whole address the sending service posts to, the one to show and copy. It is `path` on the address this server gives programs, which can differ from the one the app is open at (a deployment whose browser address checks for bots gives programs one that doesn't). Null where `path` is, or where the server doesn't know its own address. Absent from a server from before it. Where it is null or absent, a client shows `path` on the address it reached this server at.
+   * @nullable
+   */
+  url?: string | null;
+  /**
    * The address to send mail to, for an email trigger where inbound email is set up. Null otherwise.
    * @nullable
    */

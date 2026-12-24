@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { auditEventWords, auditTypeWords } from "@openbot/shared/audit-words";
+import type { AuditOutcome } from "@openbot/shared/audit-outcome";
 import {
   DID_NOT_HAPPEN_EVENT_TYPES,
   eventTypeFilter,
@@ -29,6 +31,10 @@ describe("what the trail says a row was", () => {
 
   test("names a computer of its own refused to a Bot as a refusal", () => {
     expect(outcomeOf("bot.isolation_refused")).toBe("refused");
+  });
+
+  test("names a Bot on its own server shared with everyone by a member as a refusal", () => {
+    expect(outcomeOf("bot.share_refused")).toBe("refused");
   });
 
   test("names an endpoint this deployment would not dial as a refusal", () => {
@@ -72,6 +78,64 @@ describe("what the trail says a row was", () => {
     expect(outcomeOf("component.function_failed")).toBe("did-not-happen");
     // The surface that already got this right, kept here so the three cannot drift apart again.
     expect(outcomeOf("computer.action_failed")).toBe("did-not-happen");
+  });
+
+  test("a Windows VM left behind reads, for every payload the server writes, as it came out", () => {
+    // Payloads as the server writes them (machines/operations.ts `removeRecorded`): the first failed
+    // removal carries `error`; a removal that worked (even on the first try) or a VM found gone after an
+    // earlier failure carries `outcome` "removed" or "gone".
+    // `personId` is there when a person was recorded, `organizationId` when the organization is gone.
+    const base = { computer: "windows", vm: "vm-1" };
+    const rows: [string, Record<string, unknown>, AuditOutcome][] = [
+      [
+        "computer.windows_left_behind",
+        { ...base, error: "the cloud refused" },
+        "did-not-happen",
+      ],
+      [
+        "computer.windows_left_behind",
+        { ...base, personId: "u-1", error: "x" },
+        "did-not-happen",
+      ],
+      [
+        "computer.windows_left_behind",
+        { ...base, organizationId: "o-1", error: "x" },
+        "did-not-happen",
+      ],
+      [
+        "computer.windows_left_behind_removed",
+        { ...base, outcome: "removed" },
+        "allowed",
+      ],
+      [
+        "computer.windows_left_behind_removed",
+        { ...base, outcome: "gone" },
+        "allowed",
+      ],
+      [
+        "computer.windows_left_behind_removed",
+        { ...base, personId: "u-1", outcome: "gone" },
+        "allowed",
+      ],
+      [
+        "computer.windows_left_behind_removed",
+        { ...base, organizationId: "o-1", outcome: "removed" },
+        "allowed",
+      ],
+    ];
+    for (const [eventType, payload, expected] of rows)
+      expect(outcomeOf({ eventType, payload })).toBe(expected);
+  });
+
+  test("the two left-behind events share the action's words and differ in the type filter's", () => {
+    // Event words say what was asked for, so both read the same beside their Decision; the type
+    // filter lists one entry per type, and its own words must tell the two entries apart.
+    expect(auditEventWords("computer.windows_left_behind")).toBe(
+      auditEventWords("computer.windows_left_behind_removed"),
+    );
+    expect(auditTypeWords("computer.windows_left_behind")).not.toBe(
+      auditTypeWords("computer.windows_left_behind_removed"),
+    );
   });
 
   test("a failed call is not filed as something this deployment refused", () => {
@@ -141,6 +205,20 @@ describe("the saved views ask the same question the rows do", () => {
 
     expect(filtered).toContain("mcp.call_failed");
     expect(filtered).toContain("component.function_failed");
+  });
+
+  test("a change to a person's memory is drawn as it ended: refused, failed or done", () => {
+    const row = (eventType: string, outcome: string) => ({
+      eventType,
+      payload: { outcome },
+    });
+    expect(outcomeOf(row("memory.remembered", "refused"))).toBe("refused");
+    expect(outcomeOf(row("memory.forgotten", "refused"))).toBe("refused");
+    expect(outcomeOf(row("memory.imported", "failed"))).toBe("did-not-happen");
+    expect(outcomeOf(row("memory.remembered", "waiting_for_review"))).toBe(
+      "allowed",
+    );
+    expect(outcomeOf(row("memory.declined", "declined"))).toBe("allowed");
   });
 
   test("no event type is in both families", () => {

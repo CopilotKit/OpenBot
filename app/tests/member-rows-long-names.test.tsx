@@ -3,8 +3,10 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A long name and a long address in a list of people, in a real browser, in light and dark, wide
@@ -50,7 +52,7 @@ const namesOn = (screen: (typeof SCREENS)[number]) =>
   screen === "organization" ? [...NAMES, INVITED] : NAMES;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "member-rows-long-names.fixture.tsx")],
     target: "browser",
     external: ["maplibre-gl"],
@@ -133,7 +135,7 @@ const browsers: Browser[] = [];
 
 afterAll(async () => {
   await Promise.all(browsers.map((browser) => browser.close()));
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   name: "chromium" | "webkit",

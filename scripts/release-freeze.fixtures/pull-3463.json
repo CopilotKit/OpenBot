@@ -1,0 +1,12 @@
+{
+  "base": { "ref": "main" },
+  "draft": false,
+  "head": {
+    "ref": "release-policy-1-2-16",
+    "repo": { "full_name": "CopilotKit/OpenBot" },
+    "sha": "5c23236f9c3253436ba96d676cfbdc83492692ef"
+  },
+  "labels": [],
+  "number": 3463,
+  "state": "closed"
+}

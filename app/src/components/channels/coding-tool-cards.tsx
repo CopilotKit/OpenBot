@@ -8,12 +8,13 @@ import {
   IconPencil,
   IconSearch,
   IconTerminal2,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { structuredPatch } from "diff";
 import { type ReactNode, useState } from "react";
 import { Badge, GalleryFrame } from "@/components/gallery/frame";
 import { byPosition } from "@/components/gallery/positions";
 import { Button } from "@/components/ui/button";
+import { statusFill } from "@/components/ui/status-tint";
 import type { Look } from "@/lib/copilot/coding-calls";
 import { asText, cutOffStep, flaggedFailure } from "@/lib/plugins/tool-result";
 import { cn } from "@/lib/utils";
@@ -161,7 +162,7 @@ function OutcomeStatus({
  * The first few rows, and a control for the rest. A row or two past the limit is shown rather than
  * hidden behind a button that would reveal less than it takes up.
  */
-function Folded({
+export function Folded({
   total,
   limit,
   children,
@@ -253,14 +254,14 @@ function diffRows(before: string, after: string): DiffRow[] {
 
 const ROW_TONES = {
   add: "bg-success/10",
-  del: "bg-red-500/10 dark:bg-red-500/15",
+  del: statusFill.destructive,
   same: "text-muted-foreground",
   gap: "text-muted-foreground",
 } as const;
 
 const MARK_TONES = {
   add: "text-success",
-  del: "text-red-700 dark:text-red-400",
+  del: "text-destructive",
 } as const;
 
 const DIFF_ROWS = 12;
@@ -519,41 +520,56 @@ export function TodoCard({ todos }: { todos: readonly Todo[] }) {
           {done} of {todos.length}
         </Badge>
       }
+      className="border-t-border-lit"
       title="To-dos"
     >
-      <ul className="space-y-2">
+      <ul className="divide-y divide-border rounded-md border border-border">
         {byPosition(todos).map(({ item: todo, key }) => {
           const status =
             todo.status && todo.status in TODO_STATES ? todo.status : "pending";
           return (
-            <li className="flex items-start gap-2.5 text-sm" key={key}>
+            <li
+              className={cn(
+                "grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2.5 px-2.5 py-2 text-sm first:rounded-t-md last:rounded-b-md",
+                status === "in_progress" && "bg-in-progress/10",
+              )}
+              key={key}
+            >
               <span
                 aria-hidden
                 className={cn(
-                  "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-[5px] border text-[10px]",
+                  "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-md border text-xs",
                   status === "completed"
-                    ? "border-transparent bg-success text-white"
+                    ? "border-transparent bg-success text-background"
                     : status === "in_progress"
-                      ? "border-foreground/60"
+                      ? "border-in-progress"
                       : "border-border",
                 )}
               >
                 {status === "completed" ? (
                   "✓"
                 ) : status === "in_progress" ? (
-                  <span className="size-1.5 rounded-full bg-foreground" />
+                  <span className="size-1.5 rounded-full bg-in-progress" />
                 ) : null}
               </span>
               <span
                 className={cn(
-                  "min-w-0",
-                  status === "completed" &&
-                    "text-muted-foreground line-through",
+                  "min-w-0 [overflow-wrap:anywhere]",
+                  status === "completed" && "text-muted-foreground",
                   status === "in_progress" && "font-medium",
                 )}
               >
                 {todo.content}
-                <span className="sr-only">, {TODO_STATES[status]}</span>
+              </span>
+              <span
+                className={cn(
+                  "text-xs leading-5",
+                  status === "in_progress"
+                    ? "text-in-progress"
+                    : "text-muted-foreground",
+                )}
+              >
+                {TODO_STATES[status]}
               </span>
             </li>
           );

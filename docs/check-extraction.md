@@ -38,8 +38,7 @@ Stable order (append new columns at the end only):
 `routing_number`, `account_number_masked`, `micr_line`, `confidence`, `flags`, `source_image`,
 `approved_at`.
 
-Account numbers in the sheet are masked. Full account numbers stay on the review card in the
-browser and are not echoed into tool results or chat.
+Account numbers in the sheet and validation results are masked. Raw extracted fields may be present in model inputs, tool arguments, and conversation storage depending on deployment; use a trusted local model and storage for sensitive checks.
 
 ## Validation
 
@@ -51,7 +50,7 @@ Before the review card, `validate_check_extraction` checks:
 - Duplicate check numbers within the same batch
 - Low-confidence and missing required fields (payee, both amounts, date)
 
-The person can still approve a flagged row after editing; the Bot must not invent the fix.
+The person must resolve all flags before approving the batch. Edited or low-confidence nonempty fields require explicit confirmation against the check image. If a flag cannot be resolved, decline the batch; the Bot must not invent the fix.
 
 ## Optional local OCR sidecar
 
@@ -88,5 +87,5 @@ works with Computer alone.
 
 ```bash
 bun test shared/check-extraction.test.ts shared/check-ocr-sidecar.test.ts
-bun test app/tests/check-extract-slug.test.ts
+bun test app/src/lib/checks/proposal.test.ts app/tests/check-extract-slug.test.ts
 ```

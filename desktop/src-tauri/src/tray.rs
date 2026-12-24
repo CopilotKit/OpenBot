@@ -1,7 +1,8 @@
-//! The colored orb shared by the native tray on every desktop platform.
+//! The colored orb shared by the native tray on every desktop platform: the app icon's orb without
+//! its square, made from `icons/orb.png` by `icons/generate.ts`.
 
 pub fn icon() -> tauri::image::Image<'static> {
-    tauri::include_image!("icons/64x64.png")
+    tauri::include_image!("icons/tray.png")
 }
 
 #[cfg(test)]

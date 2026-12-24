@@ -23,10 +23,23 @@ import {
 } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { computerKeys } from "@/lib/computers/queries";
+import { inBackground } from "@/lib/in-background";
 import { browserKeys } from "./queries";
 
 function invalidateBrowser(queryClient: QueryClient) {
   return queryClient.invalidateQueries({ queryKey: browserKeys.all });
+}
+
+/**
+ * The browser as the server just answered it: drawn at once, and read again behind the screen. The
+ * read is polled, so one already on its way, asked before the write, is dropped first: it would draw
+ * the browser as it was. A write that answers this is done when the server answers, not a second
+ * round trip later.
+ */
+async function answered(queryClient: QueryClient, state: BrowserApiState) {
+  await queryClient.cancelQueries({ queryKey: browserKeys.state });
+  queryClient.setQueryData(browserKeys.state, state);
+  inBackground(invalidateBrowser(queryClient));
 }
 
 /**
@@ -40,6 +53,10 @@ function invalidateBrowser(queryClient: QueryClient) {
 export function openBrowserMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: openBrowser,
+    /*
+     * Waited for, and only this one read: the answer names the window and the computer, not the
+     * browser's state (open, its tabs), which the screen is drawn from and only the server knows.
+     */
     onSuccess: () => invalidateBrowser(queryClient),
   });
 }
@@ -83,7 +100,7 @@ function startBrowserRecording(
 export function startBrowserRecordingMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: startBrowserRecording,
-    onSuccess: () => invalidateBrowser(queryClient),
+    onSuccess: (state) => answered(queryClient, state),
   });
 }
 
@@ -130,7 +147,9 @@ export function openAndStartBrowserRecordingMutationOptions(
         );
       return startBrowserRecording(variables);
     },
-    onSettled: () => invalidateBrowser(queryClient),
+    // Read again on a refusal too: Open may have opened the browser before the start was refused.
+    onSuccess: (state) => answered(queryClient, state),
+    onError: () => inBackground(invalidateBrowser(queryClient)),
   });
 }
 
@@ -146,7 +165,7 @@ export function stopBrowserRecordingMutationOptions(queryClient: QueryClient) {
           fallback: "Couldn't stop recording. Try again.",
         },
       ),
-    onSuccess: () => invalidateBrowser(queryClient),
+    onSuccess: (state) => answered(queryClient, state),
   });
 }
 
@@ -157,7 +176,7 @@ export function browserTabsMutationOptions(queryClient: QueryClient) {
       changePersonBrowserTabs(organizationId(), "me", request, once(), {
         fallback: "Couldn't change the tabs. Try again.",
       }),
-    onSuccess: () => invalidateBrowser(queryClient),
+    onSuccess: (state) => answered(queryClient, state),
   });
 }
 
@@ -168,7 +187,7 @@ export function navigateBrowserMutationOptions(queryClient: QueryClient) {
       navigatePersonBrowser(organizationId(), "me", request, once(), {
         fallback: "Couldn't open that page. Try again.",
       }),
-    onSuccess: () => invalidateBrowser(queryClient),
+    onSuccess: (state) => answered(queryClient, state),
   });
 }
 
@@ -182,12 +201,13 @@ export function clearBrowserMutationOptions(queryClient: QueryClient) {
       clearPersonBrowser(organizationId(), "me", once(), {
         fallback: "Couldn't clear your browser. Try again.",
       }),
-    // Settings > Computer lists the browser too, with whether it runs.
-    onSettled: () =>
-      Promise.all([
-        invalidateBrowser(queryClient),
+    // Settings > Computer lists the browser too, with whether it runs: read again behind the screen.
+    onSuccess: (state) => answered(queryClient, state),
+    onSettled: (_state, error) =>
+      inBackground(
+        ...(error ? [invalidateBrowser(queryClient)] : []),
         queryClient.invalidateQueries({ queryKey: computerKeys.fleet() }),
-      ]),
+      ),
   });
 }
 

@@ -26,6 +26,7 @@
  */
 
 import { RELEASE } from "@openbot/shared/client-version";
+import { noteFailure } from "@/lib/bug-reports/recent-failures";
 import { appVersion } from "@/lib/error-details";
 import { invokeDesktop } from "./queries";
 import { desktopShell } from "./shell";
@@ -168,6 +169,14 @@ export function problemRequestId(body: unknown): string | undefined {
   return typeof id === "string" && id.trim() ? id.trim() : undefined;
 }
 
+/** The stable `code` a problem body carries, when it has one. */
+export function problemCode(body: unknown): string | undefined {
+  if (!body || typeof body !== "object" || Array.isArray(body))
+    return undefined;
+  const code = (body as { code?: unknown }).code;
+  return typeof code === "string" && code.trim() ? code.trim() : undefined;
+}
+
 /** What `lib/client.ts` tells the watch of one request as it ends. */
 export type RequestWatch = {
   /** It was answered. Call before anything reads the body: a problem body is read from a copy. */
@@ -204,30 +213,58 @@ export function watchRequest(
     answered(response) {
       settle();
       if (response.status < 400) return;
+      const at = clock.now();
       const failed = {
         ...request,
         outcome: "failed" as const,
         status: response.status,
       };
       const header = response.headers.get("x-request-id")?.trim();
-      if (header) return recordProblem({ ...failed, requestId: header });
-      if (!(response.headers.get("content-type") ?? "").includes("json"))
-        return recordProblem(failed);
-      // The caller reads the body; the id is read from a copy, taken before it does.
+      // Kept for a bug report too (lib/bug-reports/recent-failures.ts), with the problem's code.
+      const note = (requestId: string | undefined, code?: string) =>
+        noteFailure({
+          at,
+          method: request.method,
+          path: request.path,
+          status: response.status,
+          ...(requestId ? { requestId } : {}),
+          ...(code ? { code } : {}),
+        });
+      const json = (response.headers.get("content-type") ?? "").includes(
+        "json",
+      );
+      if (header) recordProblem({ ...failed, requestId: header });
+      if (!json) {
+        note(header);
+        if (!header) recordProblem(failed);
+        return;
+      }
+      // The caller reads the body; the id and the code are read from a copy, taken before it does.
       response
         .clone()
         .json()
         .then(
           (body: unknown) => {
-            const requestId = problemRequestId(body);
-            recordProblem(requestId ? { ...failed, requestId } : failed);
+            const requestId = header || problemRequestId(body);
+            note(requestId, problemCode(body));
+            if (!header)
+              recordProblem(requestId ? { ...failed, requestId } : failed);
           },
-          () => recordProblem(failed),
+          () => {
+            note(header);
+            if (!header) recordProblem(failed);
+          },
         );
     },
     rejected(error) {
       settle();
       if (!(error instanceof TypeError)) return;
+      noteFailure({
+        at: clock.now(),
+        method: request.method,
+        path: request.path,
+        status: 0,
+      });
       recordProblem({
         ...request,
         outcome: "no-answer",

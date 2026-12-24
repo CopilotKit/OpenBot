@@ -62,10 +62,76 @@ const SIGNED_IN = {
   },
 };
 
+/** What the computer status answer needs from the computer list: whose it is, and whether it runs. */
+export type ListedComputer = { botId?: string; running: boolean };
+
+/**
+ * The computers the app's computer list answers, so a Bot's computer status says the same thing.
+ * Without an answer of the scene's own, the spec's example list.
+ */
+export function computersForStatus(
+  api: ApiControl,
+  path: string,
+  fallback: readonly ListedComputer[],
+): readonly ListedComputer[] {
+  const answer = api.answerFor({ method: "GET", path })?.answer;
+  if (!answer) return fallback;
+  if (answer.mode !== "value" && answer.mode !== "delay") return [];
+  const body = answer.body;
+  if (
+    typeof body !== "object" ||
+    body === null ||
+    !("computers" in body) ||
+    !Array.isArray(body.computers)
+  )
+    return [];
+  return body.computers.flatMap((computer: unknown) =>
+    typeof computer === "object" &&
+    computer !== null &&
+    "running" in computer &&
+    typeof computer.running === "boolean"
+      ? [
+          {
+            running: computer.running,
+            ...("botId" in computer && typeof computer.botId === "string"
+              ? { botId: computer.botId }
+              : {}),
+          },
+        ]
+      : [],
+  );
+}
+
 export function extraHandlers(options: {
   agents(): readonly string[];
+  /** The computer list the app reads; absent, the status answer is left to the spec's handlers. */
+  computers?(): readonly ListedComputer[];
 }): RequestHandler[] {
+  const { computers } = options;
   return [
+    /*
+     * app/src/components/bot-profile/computer-state.tsx: a Bot's computer status, said the way the
+     * computer list says it: awake while the list has a running computer for the Bot, asleep
+     * otherwise. The spec's example answered "ready" for every Bot, so the Bot's Computer page said
+     * Awake at the top and No computers yet under it.
+     */
+    ...(computers
+      ? [
+          http.get<{ organizationId: string; botId: string }>(
+            "*/api/v2/organizations/:organizationId/computers/:botId",
+            ({ params }) =>
+              HttpResponse.json({
+                botId: params.botId,
+                state: computers().some(
+                  (computer) =>
+                    computer.botId === params.botId && computer.running,
+                )
+                  ? "ready"
+                  : "absent",
+              }),
+          ),
+        ]
+      : []),
     // app/src/lib/copilot/provider.tsx: CopilotKitProvider with runtimeUrl "/api/copilotkit" asks
     // the runtime which agents it has. The list is read for each request, so a scene can change it.
     http.get("*/api/copilotkit/info", () =>

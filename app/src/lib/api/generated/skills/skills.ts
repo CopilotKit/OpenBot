@@ -24,12 +24,15 @@ import type {
   IdempotencyConflictResponse,
   InvalidRequestResponse,
   InvalidSkillResponse,
+  InvalidSkillUploadResponse,
   ListSkillsParams,
   OrganizationNotFoundResponse,
+  PayloadTooLargeResponse,
   ReplaceSkillHeaders,
   ReplaceSkillTeamGrantsHeaders,
   ServerErrorResponse,
   Skill,
+  SkillChange,
   SkillForbiddenResponse,
   SkillInput,
   SkillNotFoundResponse,
@@ -37,17 +40,57 @@ import type {
   SkillPage,
   SkillTeamGrants,
   SkillTeamGrantsInput,
+  SkillUpload,
+  TeamGrantsChange,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
+  UpdateSkillHeaders,
+  UpdateSkillTeamGrantsHeaders,
+  UploadSkillsHeaders,
 } from "../model";
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -105,10 +148,21 @@ export const getListSkillsQueryKey = (
   organizationId: string,
   params?: ListSkillsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/skills`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listSkills>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListSkillsQueryOptions = <
@@ -118,6 +172,7 @@ export const getListSkillsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -148,7 +203,9 @@ export const getListSkillsQueryOptions = <
     Awaited<ReturnType<typeof listSkills>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSkills>>, TError>;
+  };
 };
 
 export type ListSkillsQueryResult = NonNullable<
@@ -159,9 +216,14 @@ export type ListSkillsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the skills the caller can see: their own, the ones granted to a team they are in, and the organization's that are granted to no team. An organization's skill granted to teams is listed only to those teams' people. An admin of the organization sees every skill. Another organization's skills are never listed. Ordered by title, then slug. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List skills
+ */
 export function useListSkills<
   TData = Awaited<ReturnType<typeof listSkills>>,
   TError =
@@ -169,6 +231,7 @@ export function useListSkills<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -190,8 +253,12 @@ export function useListSkills<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSkills>>, TError>;
 };
+/**
+ * Return one page of the skills the caller can see: their own, the ones granted to a team they are in, and the organization's that are granted to no team. An organization's skill granted to teams is listed only to those teams' people. An admin of the organization sees every skill. Another organization's skills are never listed. Ordered by title, then slug. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List skills
+ */
 export function useListSkills<
   TData = Awaited<ReturnType<typeof listSkills>>,
   TError =
@@ -199,6 +266,7 @@ export function useListSkills<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -220,34 +288,12 @@ export function useListSkills<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListSkills<
-  TData = Awaited<ReturnType<typeof listSkills>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListSkillsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listSkills>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSkills>>, TError>;
 };
 /**
+ * Return one page of the skills the caller can see: their own, the ones granted to a team they are in, and the organization's that are granted to no team. An organization's skill granted to teams is listed only to those teams' people. An admin of the organization sees every skill. Another organization's skills are never listed. Ordered by title, then slug. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List skills
  */
-
 export function useListSkills<
   TData = Awaited<ReturnType<typeof listSkills>>,
   TError =
@@ -255,6 +301,7 @@ export function useListSkills<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -268,7 +315,34 @@ export function useListSkills<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSkills>>, TError>;
+};
+/**
+ * Return one page of the skills the caller can see: their own, the ones granted to a team they are in, and the organization's that are granted to no team. An organization's skill granted to teams is listed only to those teams' people. An admin of the organization sees every skill. Another organization's skills are never listed. Ordered by title, then slug. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List skills
+ */
+export function useListSkills<
+  TData = Awaited<ReturnType<typeof listSkills>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListSkillsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listSkills>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSkills>>, TError>;
 } {
   const queryOptions = getListSkillsQueryOptions(
     organizationId,
@@ -279,7 +353,9 @@ export function useListSkills<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listSkills>>, TError>;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -307,7 +383,20 @@ export const getGetSkillQueryKey = (
   organizationId: string,
   skillId: string,
 ) => {
-  return [`/api/v2/organizations/${organizationId}/skills/${skillId}`] as const;
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/skills/${skillId}`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getSkill>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | SkillNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetSkillQueryOptions = <
@@ -317,6 +406,7 @@ export const getGetSkillQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | SkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -348,7 +438,7 @@ export const getGetSkillQueryOptions = <
       skillId !== undefined,
     ...queryOptions,
   } as UseQueryOptions<Awaited<ReturnType<typeof getSkill>>, TError, TData> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSkill>>, TError>;
   };
 };
 
@@ -360,9 +450,14 @@ export type GetSkillQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | SkillNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one skill the caller can see, as the list shows them. An admin can read any. One the caller can't see is not found.
+ * @summary Read a skill
+ */
 export function useGetSkill<
   TData = Awaited<ReturnType<typeof getSkill>>,
   TError =
@@ -370,6 +465,7 @@ export function useGetSkill<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | SkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -391,8 +487,12 @@ export function useGetSkill<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSkill>>, TError>;
 };
+/**
+ * Return one skill the caller can see, as the list shows them. An admin can read any. One the caller can't see is not found.
+ * @summary Read a skill
+ */
 export function useGetSkill<
   TData = Awaited<ReturnType<typeof getSkill>>,
   TError =
@@ -400,6 +500,7 @@ export function useGetSkill<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | SkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -421,34 +522,12 @@ export function useGetSkill<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetSkill<
-  TData = Awaited<ReturnType<typeof getSkill>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | SkillNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  skillId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getSkill>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSkill>>, TError>;
 };
 /**
+ * Return one skill the caller can see, as the list shows them. An admin can read any. One the caller can't see is not found.
  * @summary Read a skill
  */
-
 export function useGetSkill<
   TData = Awaited<ReturnType<typeof getSkill>>,
   TError =
@@ -456,6 +535,7 @@ export function useGetSkill<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | SkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -469,7 +549,34 @@ export function useGetSkill<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSkill>>, TError>;
+};
+/**
+ * Return one skill the caller can see, as the list shows them. An admin can read any. One the caller can't see is not found.
+ * @summary Read a skill
+ */
+export function useGetSkill<
+  TData = Awaited<ReturnType<typeof getSkill>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | SkillNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  skillId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getSkill>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSkill>>, TError>;
 } {
   const queryOptions = getGetSkillQueryOptions(
     organizationId,
@@ -480,7 +587,9 @@ export function useGetSkill<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSkill>>, TError>;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -490,7 +599,7 @@ export const getReplaceSkillUrl = (organizationId: string, skillId: string) => {
 };
 
 /**
- * Write a skill under its slug, the command a person types after /, or rewrite it. A new slug makes a skill that is the caller's own, or the organization's when an admin sends forEveryone. Rewriting one keeps whose it is. Anybody signed in may write their own skill. Only an admin may write or change the organization's, or anybody else's. A skill adds no access: it can only ask a Bot to use apps the Bot can already use. tools names the actions it needs, each one OpenBot has seen. Recorded on the audit trail.
+ * Write a skill under its slug, the command a person types after /, or rewrite it. A new slug makes a skill that is the caller's own, or the organization's when an admin sends forEveryone. Rewriting one keeps whose it is. Anybody signed in may write their own skill. Only an admin may write or change the organization's, or anybody else's. A skill adds no access: it can only ask a Bot to use apps the Bot can already use. tools names the actions it needs. An action the save adds must be one OpenBot has seen; one the skill already names is kept even when no app here offers it now. Recorded on the audit trail. Every field is written as sent, so an app changing a skill a person already has sends updateSkill instead, with only what they changed.
  * @summary Save a skill
  */
 export const replaceSkill = async (
@@ -500,35 +609,14 @@ export const replaceSkill = async (
   headers: ReplaceSkillHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Skill> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<Skill>(getReplaceSkillUrl(organizationId, skillId), {
     ...options,
     method: "PUT",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(skillInput),
   });
 };
@@ -542,6 +630,7 @@ export const getReplaceSkillMutationOptions = <
     | SkillForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -590,6 +679,7 @@ export type ReplaceSkillMutationError =
   | SkillForbiddenResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReplaceSkillMutationVariables = {
@@ -600,6 +690,7 @@ export type ReplaceSkillMutationVariables = {
 };
 
 /**
+ * Write a skill under its slug, the command a person types after /, or rewrite it. A new slug makes a skill that is the caller's own, or the organization's when an admin sends forEveryone. Rewriting one keeps whose it is. Anybody signed in may write their own skill. Only an admin may write or change the organization's, or anybody else's. A skill adds no access: it can only ask a Bot to use apps the Bot can already use. tools names the actions it needs. An action the save adds must be one OpenBot has seen; one the skill already names is kept even when no app here offers it now. Recorded on the audit trail. Every field is written as sent, so an app changing a skill a person already has sends updateSkill instead, with only what they changed.
  * @summary Save a skill
  */
 export const useReplaceSkill = <
@@ -609,6 +700,7 @@ export const useReplaceSkill = <
     | SkillForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -631,6 +723,135 @@ export const useReplaceSkill = <
 > => {
   return useMutation(getReplaceSkillMutationOptions(options), queryClient);
 };
+export const getUpdateSkillUrl = (organizationId: string, skillId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/skills/${encodeURIComponent(String(skillId))}`;
+};
+
+/**
+ * Change the fields that are present and leave every absent one as it is, so an app sends only what the person changed: a new title sends the title alone, and never writes back instructions or tools that changed since the app read them. The tools it needs change one at a time, by addTools and removeTools, so two people ticking different tools both keep theirs. Who may change a skill is as for replaceSkill, and whose it is never changes. A slug no skill has is not found: this never makes a skill. A server older than this answers 405, and says partialSkillChanges in getDeployment once it doesn't. Recorded on the audit trail.
+ * @summary Change a skill
+ */
+export const updateSkill = async (
+  organizationId: string,
+  skillId: string,
+  skillChange: SkillChange,
+  headers: UpdateSkillHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<Skill> => {
+  return apiRequest<Skill>(getUpdateSkillUrl(organizationId, skillId), {
+    ...options,
+    method: "PATCH",
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
+    body: JSON.stringify(skillChange),
+  });
+};
+
+export const getUpdateSkillMutationKey = () => ["updateSkill"] as const;
+
+export const getUpdateSkillMutationOptions = <
+  TError =
+    | InvalidSkillResponse
+    | UnauthenticatedResponse
+    | SkillForbiddenResponse
+    | SkillNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSkill>>,
+    TError,
+    UpdateSkillMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateSkill>>,
+  TError,
+  UpdateSkillMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateSkillMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateSkill>>,
+    UpdateSkillMutationVariables
+  > = (props) => {
+    const { organizationId, skillId, data, headers } = props ?? {};
+
+    return updateSkill(organizationId, skillId, data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateSkillMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateSkill>>
+>;
+export type UpdateSkillMutationBody = SkillChange;
+export type UpdateSkillMutationError =
+  | InvalidSkillResponse
+  | UnauthenticatedResponse
+  | SkillForbiddenResponse
+  | SkillNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type UpdateSkillMutationVariables = {
+  organizationId: string;
+  skillId: string;
+  data: SkillChange;
+  headers: UpdateSkillHeaders;
+};
+
+/**
+ * Change the fields that are present and leave every absent one as it is, so an app sends only what the person changed: a new title sends the title alone, and never writes back instructions or tools that changed since the app read them. The tools it needs change one at a time, by addTools and removeTools, so two people ticking different tools both keep theirs. Who may change a skill is as for replaceSkill, and whose it is never changes. A slug no skill has is not found: this never makes a skill. A server older than this answers 405, and says partialSkillChanges in getDeployment once it doesn't. Recorded on the audit trail.
+ * @summary Change a skill
+ */
+export const useUpdateSkill = <
+  TError =
+    | InvalidSkillResponse
+    | UnauthenticatedResponse
+    | SkillForbiddenResponse
+    | SkillNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateSkill>>,
+      TError,
+      UpdateSkillMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateSkill>>,
+  TError,
+  UpdateSkillMutationVariables,
+  TContext
+> => {
+  return useMutation(getUpdateSkillMutationOptions(options), queryClient);
+};
 export const getDeleteSkillUrl = (organizationId: string, skillId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/skills/${encodeURIComponent(String(skillId))}`;
 };
@@ -645,31 +866,10 @@ export const deleteSkill = async (
   headers: DeleteSkillHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getDeleteSkillUrl(organizationId, skillId), {
     ...options,
     method: "DELETE",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -682,6 +882,7 @@ export const getDeleteSkillMutationOptions = <
     | SkillForbiddenResponse
     | SkillNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -730,6 +931,7 @@ export type DeleteSkillMutationError =
   | SkillForbiddenResponse
   | SkillNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteSkillMutationVariables = {
@@ -739,6 +941,7 @@ export type DeleteSkillMutationVariables = {
 };
 
 /**
+ * Delete a skill, and stop every Bot offering it. Anybody may delete their own. Only an admin may delete the organization's or anybody else's. Recorded on the audit trail.
  * @summary Delete a skill
  */
 export const useDeleteSkill = <
@@ -748,6 +951,7 @@ export const useDeleteSkill = <
     | SkillForbiddenResponse
     | SkillNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -799,9 +1003,20 @@ export const getGetSkillTeamGrantsQueryKey = (
   organizationId: string,
   skillId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/skills/${skillId}/team-grants`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getSkillTeamGrants>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | SkillOrTeamNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetSkillTeamGrantsQueryOptions = <
@@ -811,6 +1026,7 @@ export const getGetSkillTeamGrantsQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | SkillOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -851,7 +1067,13 @@ export const getGetSkillTeamGrantsQueryOptions = <
     Awaited<ReturnType<typeof getSkillTeamGrants>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getSkillTeamGrants>>,
+      TError
+    >;
+  };
 };
 
 export type GetSkillTeamGrantsQueryResult = NonNullable<
@@ -862,9 +1084,14 @@ export type GetSkillTeamGrantsQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | SkillOrTeamNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the teams the skill is granted to, by id. A person in one of those teams, or in a team beneath one, may put the skill on a Bot they own, and the Bot is offered it only while they stay in such a team. Only an admin of the organization may read them.
+ * @summary Read the teams the skill is granted to
+ */
 export function useGetSkillTeamGrants<
   TData = Awaited<ReturnType<typeof getSkillTeamGrants>>,
   TError =
@@ -872,6 +1099,7 @@ export function useGetSkillTeamGrants<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | SkillOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -897,8 +1125,16 @@ export function useGetSkillTeamGrants<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSkillTeamGrants>>,
+    TError
+  >;
 };
+/**
+ * Return the teams the skill is granted to, by id. A person in one of those teams, or in a team beneath one, may put the skill on a Bot they own, and the Bot is offered it only while they stay in such a team. Only an admin of the organization may read them.
+ * @summary Read the teams the skill is granted to
+ */
 export function useGetSkillTeamGrants<
   TData = Awaited<ReturnType<typeof getSkillTeamGrants>>,
   TError =
@@ -906,6 +1142,7 @@ export function useGetSkillTeamGrants<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | SkillOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -931,38 +1168,16 @@ export function useGetSkillTeamGrants<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetSkillTeamGrants<
-  TData = Awaited<ReturnType<typeof getSkillTeamGrants>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | SkillOrTeamNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  skillId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getSkillTeamGrants>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSkillTeamGrants>>,
+    TError
+  >;
 };
 /**
+ * Return the teams the skill is granted to, by id. A person in one of those teams, or in a team beneath one, may put the skill on a Bot they own, and the Bot is offered it only while they stay in such a team. Only an admin of the organization may read them.
  * @summary Read the teams the skill is granted to
  */
-
 export function useGetSkillTeamGrants<
   TData = Awaited<ReturnType<typeof getSkillTeamGrants>>,
   TError =
@@ -970,6 +1185,7 @@ export function useGetSkillTeamGrants<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | SkillOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -987,7 +1203,46 @@ export function useGetSkillTeamGrants<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSkillTeamGrants>>,
+    TError
+  >;
+};
+/**
+ * Return the teams the skill is granted to, by id. A person in one of those teams, or in a team beneath one, may put the skill on a Bot they own, and the Bot is offered it only while they stay in such a team. Only an admin of the organization may read them.
+ * @summary Read the teams the skill is granted to
+ */
+export function useGetSkillTeamGrants<
+  TData = Awaited<ReturnType<typeof getSkillTeamGrants>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | SkillOrTeamNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  skillId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSkillTeamGrants>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSkillTeamGrants>>,
+    TError
+  >;
 } {
   const queryOptions = getGetSkillTeamGrantsQueryOptions(
     organizationId,
@@ -998,7 +1253,13 @@ export function useGetSkillTeamGrants<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getSkillTeamGrants>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1021,37 +1282,16 @@ export const replaceSkillTeamGrants = async (
   headers: ReplaceSkillTeamGrantsHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<SkillTeamGrants> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<SkillTeamGrants>(
     getReplaceSkillTeamGrantsUrl(organizationId, skillId),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(skillTeamGrantsInput),
     },
   );
@@ -1067,6 +1307,7 @@ export const getReplaceSkillTeamGrantsMutationOptions = <
     | AdminOnlyResponse
     | SkillOrTeamNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1121,6 +1362,7 @@ export type ReplaceSkillTeamGrantsMutationError =
   | AdminOnlyResponse
   | SkillOrTeamNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReplaceSkillTeamGrantsMutationVariables = {
@@ -1131,6 +1373,7 @@ export type ReplaceSkillTeamGrantsMutationVariables = {
 };
 
 /**
+ * Grant the skill to exactly these teams of the organization, taking it from any team left out. An empty list takes it from every team. A person in one of those teams, or in a team beneath one, may put the skill on a Bot they own, and the Bot is offered it only while they stay in such a team. A team of another organization is not found. Only an admin of the organization may do this. Recorded on the audit trail.
  * @summary Grant a skill to teams
  */
 export const useReplaceSkillTeamGrants = <
@@ -1140,6 +1383,7 @@ export const useReplaceSkillTeamGrants = <
     | AdminOnlyResponse
     | SkillOrTeamNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1164,4 +1408,275 @@ export const useReplaceSkillTeamGrants = <
     getReplaceSkillTeamGrantsMutationOptions(options),
     queryClient,
   );
+};
+export const getUpdateSkillTeamGrantsUrl = (
+  organizationId: string,
+  skillId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/skills/${encodeURIComponent(String(skillId))}/team-grants`;
+};
+
+/**
+ * Grant the skill to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served.
+ * @summary Grant a skill to some teams, or take it from some
+ */
+export const updateSkillTeamGrants = async (
+  organizationId: string,
+  skillId: string,
+  teamGrantsChange: TeamGrantsChange,
+  headers: UpdateSkillTeamGrantsHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<SkillTeamGrants> => {
+  return apiRequest<SkillTeamGrants>(
+    getUpdateSkillTeamGrantsUrl(organizationId, skillId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
+      body: JSON.stringify(teamGrantsChange),
+    },
+  );
+};
+
+export const getUpdateSkillTeamGrantsMutationKey = () =>
+  ["updateSkillTeamGrants"] as const;
+
+export const getUpdateSkillTeamGrantsMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | SkillOrTeamNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSkillTeamGrants>>,
+    TError,
+    UpdateSkillTeamGrantsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateSkillTeamGrants>>,
+  TError,
+  UpdateSkillTeamGrantsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateSkillTeamGrantsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateSkillTeamGrants>>,
+    UpdateSkillTeamGrantsMutationVariables
+  > = (props) => {
+    const { organizationId, skillId, data, headers } = props ?? {};
+
+    return updateSkillTeamGrants(
+      organizationId,
+      skillId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateSkillTeamGrantsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateSkillTeamGrants>>
+>;
+export type UpdateSkillTeamGrantsMutationBody = TeamGrantsChange;
+export type UpdateSkillTeamGrantsMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | SkillOrTeamNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type UpdateSkillTeamGrantsMutationVariables = {
+  organizationId: string;
+  skillId: string;
+  data: TeamGrantsChange;
+  headers: UpdateSkillTeamGrantsHeaders;
+};
+
+/**
+ * Grant the skill to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served.
+ * @summary Grant a skill to some teams, or take it from some
+ */
+export const useUpdateSkillTeamGrants = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | SkillOrTeamNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateSkillTeamGrants>>,
+      TError,
+      UpdateSkillTeamGrantsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateSkillTeamGrants>>,
+  TError,
+  UpdateSkillTeamGrantsMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getUpdateSkillTeamGrantsMutationOptions(options),
+    queryClient,
+  );
+};
+export const getUploadSkillsUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/skill-uploads`;
+};
+
+/**
+ * Add skills in the Agent Skills format (agentskills.io): a folder whose SKILL.md starts with a name and a description, with any scripts, references and assets beside it. Send a zip of one skill folder (as Claude's Download gives it), a zip of several, or one SKILL.md on its own. Each skill becomes one of the caller's own, with its files. A Bot that offers it finds those files on its computer under skills/<slug>/, and is told the skill's name and description so it opens SKILL.md when a task calls for it. Uploading the same skill again updates it in place, and one that did not change is left as it is; nothing is made twice. A name another person already uses gets a number after it (pdf-2). A skill the format forbids (no name or description, a name that isn't lower-case letters, numbers and hyphens, a name that doesn't match its folder) and one with a file that holds a key or a password is refused, and the answer says why. The body is at most 30 MiB, and each skill at most 30 MiB once unzipped. Recorded on the audit trail.
+ * @summary Upload skills
+ */
+export const uploadSkills = async (
+  organizationId: string,
+  uploadSkillsBody: Blob | string,
+  headers: UploadSkillsHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<SkillUpload> => {
+  return apiRequest<SkillUpload>(getUploadSkillsUrl(organizationId), {
+    ...options,
+    method: "POST",
+    headers: getHeaders(headers, options?.headers),
+    body: uploadSkillsBody,
+  });
+};
+
+export const getUploadSkillsMutationKey = () => ["uploadSkills"] as const;
+
+export const getUploadSkillsMutationOptions = <
+  TError =
+    | InvalidSkillUploadResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | PayloadTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof uploadSkills>>,
+    TError,
+    UploadSkillsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof uploadSkills>>,
+  TError,
+  UploadSkillsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUploadSkillsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof uploadSkills>>,
+    UploadSkillsMutationVariables
+  > = (props) => {
+    const { organizationId, data, headers } = props ?? {};
+
+    return uploadSkills(organizationId, data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UploadSkillsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof uploadSkills>>
+>;
+export type UploadSkillsMutationBody = Blob | string;
+export type UploadSkillsMutationError =
+  | InvalidSkillUploadResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | OrganizationNotFoundResponse
+  | IdempotencyConflictResponse
+  | PayloadTooLargeResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type UploadSkillsMutationVariables = {
+  organizationId: string;
+  data: Blob | string;
+  headers: UploadSkillsHeaders;
+};
+
+/**
+ * Add skills in the Agent Skills format (agentskills.io): a folder whose SKILL.md starts with a name and a description, with any scripts, references and assets beside it. Send a zip of one skill folder (as Claude's Download gives it), a zip of several, or one SKILL.md on its own. Each skill becomes one of the caller's own, with its files. A Bot that offers it finds those files on its computer under skills/<slug>/, and is told the skill's name and description so it opens SKILL.md when a task calls for it. Uploading the same skill again updates it in place, and one that did not change is left as it is; nothing is made twice. A name another person already uses gets a number after it (pdf-2). A skill the format forbids (no name or description, a name that isn't lower-case letters, numbers and hyphens, a name that doesn't match its folder) and one with a file that holds a key or a password is refused, and the answer says why. The body is at most 30 MiB, and each skill at most 30 MiB once unzipped. Recorded on the audit trail.
+ * @summary Upload skills
+ */
+export const useUploadSkills = <
+  TError =
+    | InvalidSkillUploadResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | PayloadTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof uploadSkills>>,
+      TError,
+      UploadSkillsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof uploadSkills>>,
+  TError,
+  UploadSkillsMutationVariables,
+  TContext
+> => {
+  return useMutation(getUploadSkillsMutationOptions(options), queryClient);
 };

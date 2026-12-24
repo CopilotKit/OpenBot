@@ -4,23 +4,29 @@
 import * as zod from "zod";
 
 /**
- * Return one page of the components the organization's Bots draw in conversations: charts, cards and the ones an admin wrote in Playground. Each organization has its own: what a component tells the model, whether it is published, which Bots may draw it and which data it may read are decided in one organization and change nothing in another. An admin of the organization sees every component with its draft, the Bots held back from it and the data it may read. Anybody else sees the published ones only, and those fields are null. kind=playground lists only the components written in Playground, each published one with the source a conversation draws it from. Ordered by kind, then title, then name. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the components the organization's Bots draw in conversations: charts, cards and the ones an admin wrote in Playground. Each organization has its own: what a component tells the model, whether it is published, which Bots may draw it and which data it may read are decided in one organization and change nothing in another. An admin of the organization sees every component with its draft, the Bots held back from it and the data it may read. Anybody else sees the published ones only, and those fields are null. kind=playground lists only the components written in Playground, each published one with the source a conversation draws it from. view says how much of each to send: a screen that lists components without drawing or editing them asks for summary, and a conversation that only draws them asks for published. Ordered by kind, then title, then name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged, so a client reading it again costs little.
  * @summary List components
  */
+export const listComponentsPathOrganizationIdMin = 1;
 
 export const ListComponentsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listComponentsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const listComponentsQueryKindMin = 1;
+
 export const listComponentsQueryKindRegExp = new RegExp("\\S");
+export const listComponentsQueryViewDefault = `full`;
 export const listComponentsQueryLimitDefault = 50;
+export const listComponentsQueryLimitMin = 1;
 export const listComponentsQueryLimitMax = 100;
 
+export const listComponentsQueryCursorMin = 1;
 export const listComponentsQueryCursorMax = 4096;
 
 export const listComponentsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
@@ -28,21 +34,27 @@ export const listComponentsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 export const ListComponentsQueryParams = zod.object({
   kind: zod
     .string()
-    .min(1)
+    .min(listComponentsQueryKindMin)
     .regex(listComponentsQueryKindRegExp)
     .optional()
     .describe(
       "List only components of this kind: chart, card and so on, or playground for the ones an admin wrote in Playground.",
     ),
+  view: zod
+    .enum(["full", "summary", "published"])
+    .default(listComponentsQueryViewDefault)
+    .describe(
+      "How much of each component to send. full, the default, sends everything the caller may see, as before this parameter. summary sends no source and no draft: both are null, for an admin too. published sends no draft (null, for an admin too) and the source of each published Playground component, which is all a conversation draws from.",
+    ),
   limit: zod
     .int()
-    .min(1)
+    .min(listComponentsQueryLimitMin)
     .max(listComponentsQueryLimitMax)
     .default(listComponentsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listComponentsQueryCursorMin)
     .max(listComponentsQueryCursorMax)
     .regex(listComponentsQueryCursorRegExp)
     .optional()
@@ -50,6 +62,12 @@ export const ListComponentsQueryParams = zod.object({
       "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
     ),
 });
+
+export const listComponentsResponseComponentsItemNameMin = 1;
+
+export const listComponentsResponseComponentsItemKindMin = 1;
+
+export const listComponentsResponseComponentsItemSourceOneRevisionMin = 1;
 
 export const listComponentsResponseNextCursorMax = 4096;
 
@@ -64,14 +82,14 @@ export const ListComponentsResponse = zod.object({
         .object({
           name: zod
             .string()
-            .min(1)
+            .min(listComponentsResponseComponentsItemNameMin)
             .describe(
               "The tool name a Bot draws it by, and its address. custom_ and a name for one written in Playground.",
             ),
           title: zod.string().describe("What people call it."),
           kind: zod
             .string()
-            .min(1)
+            .min(listComponentsResponseComponentsItemKindMin)
             .describe(
               "How the Components page groups it: chart, card and so on, or playground for one written in Playground.",
             ),
@@ -108,7 +126,9 @@ export const ListComponentsResponse = zod.object({
                     ),
                   revision: zod
                     .int()
-                    .min(1)
+                    .min(
+                      listComponentsResponseComponentsItemSourceOneRevisionMin,
+                    )
                     .describe("How many times it has been published."),
                 })
                 .describe(
@@ -209,35 +229,42 @@ export const ListComponentsResponse = zod.object({
  * Tell OpenBot which components this version of the app can draw. A component the organization has not seen before is added and published, so every one of its Bots can draw it at once. One it already has is left exactly as it is: what it tells the model, whether it is published and who may use it were decided here. A description nobody here has edited follows the one this version of OpenBot ships. In OpenBot Personal a component is also given the data it reads. Anybody signed in may announce, and the web app does it on every load. The whole list is refused if one entry is missing a field or has a name that starts with @.
  * @summary Announce the components the app can draw
  */
+export const announceComponentsPathOrganizationIdMin = 1;
 
 export const AnnounceComponentsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(announceComponentsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const announceComponentsHeaderIdempotencyKeyMin = 1;
 export const announceComponentsHeaderIdempotencyKeyMax = 128;
 
 export const AnnounceComponentsHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(announceComponentsHeaderIdempotencyKeyMin)
     .max(announceComponentsHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const announceComponentsBodyComponentsItemNameMin = 1;
+
 export const announceComponentsBodyComponentsItemNameRegExp = new RegExp("\\S");
+export const announceComponentsBodyComponentsItemTitleMin = 1;
 
 export const announceComponentsBodyComponentsItemTitleRegExp = new RegExp(
   "\\S",
 );
+export const announceComponentsBodyComponentsItemKindMin = 1;
 
 export const announceComponentsBodyComponentsItemKindRegExp = new RegExp("\\S");
+export const announceComponentsBodyComponentsItemDescriptionMin = 1;
 
 export const announceComponentsBodyComponentsItemDescriptionRegExp = new RegExp(
   "\\S",
@@ -249,24 +276,24 @@ export const AnnounceComponentsBody = zod.object({
       zod.object({
         name: zod
           .string()
-          .min(1)
+          .min(announceComponentsBodyComponentsItemNameMin)
           .regex(announceComponentsBodyComponentsItemNameRegExp)
           .describe(
             "The tool name a Bot draws it by. Trimmed. It can't start with @.",
           ),
         title: zod
           .string()
-          .min(1)
+          .min(announceComponentsBodyComponentsItemTitleMin)
           .regex(announceComponentsBodyComponentsItemTitleRegExp)
           .describe("Trimmed."),
         kind: zod
           .string()
-          .min(1)
+          .min(announceComponentsBodyComponentsItemKindMin)
           .regex(announceComponentsBodyComponentsItemKindRegExp)
           .describe("How the Components page groups it. Trimmed."),
         description: zod
           .string()
-          .min(1)
+          .min(announceComponentsBodyComponentsItemDescriptionMin)
           .regex(announceComponentsBodyComponentsItemDescriptionRegExp)
           .describe(
             "What the model reads, used only when the component is new. Trimmed.",
@@ -288,37 +315,46 @@ export const AnnounceComponentsResponse = zod.object({
  * Return one component. An admin sees any component with its draft, the Bots held back from it and the data it may read. Anybody else sees a published one only, without those; an unpublished one is not found.
  * @summary Read a component
  */
+export const getComponentPathOrganizationIdMin = 1;
+
+export const getComponentPathComponentIdMin = 1;
 
 export const getComponentPathComponentIdRegExp = new RegExp("\\S");
 
 export const GetComponentParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getComponentPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   componentId: zod
     .string()
-    .min(1)
+    .min(getComponentPathComponentIdMin)
     .regex(getComponentPathComponentIdRegExp)
     .describe(
       "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.",
     ),
 });
 
+export const getComponentResponseNameMin = 1;
+
+export const getComponentResponseKindMin = 1;
+
+export const getComponentResponseSourceOneRevisionMin = 1;
+
 export const GetComponentResponse = zod
   .object({
     name: zod
       .string()
-      .min(1)
+      .min(getComponentResponseNameMin)
       .describe(
         "The tool name a Bot draws it by, and its address. custom_ and a name for one written in Playground.",
       ),
     title: zod.string().describe("What people call it."),
     kind: zod
       .string()
-      .min(1)
+      .min(getComponentResponseKindMin)
       .describe(
         "How the Components page groups it: chart, card and so on, or playground for one written in Playground.",
       ),
@@ -353,7 +389,7 @@ export const GetComponentResponse = zod
               ),
             revision: zod
               .int()
-              .min(1)
+              .min(getComponentResponseSourceOneRevisionMin)
               .describe("How many times it has been published."),
           })
           .describe(
@@ -439,31 +475,35 @@ export const GetComponentResponse = zod
  * Delete a component an admin wrote in Playground: its source, its draft, and every Bot's permission to draw it. Conversations stop drawing it. A component that comes with OpenBot can't be deleted; unpublish it instead. Recorded on the audit trail. Only an admin may delete one.
  * @summary Delete a Playground component
  */
+export const deleteComponentPathOrganizationIdMin = 1;
+
+export const deleteComponentPathComponentIdMin = 1;
 
 export const deleteComponentPathComponentIdRegExp = new RegExp("\\S");
 
 export const DeleteComponentParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(deleteComponentPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   componentId: zod
     .string()
-    .min(1)
+    .min(deleteComponentPathComponentIdMin)
     .regex(deleteComponentPathComponentIdRegExp)
     .describe(
       "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.",
     ),
 });
 
+export const deleteComponentHeaderIdempotencyKeyMin = 1;
 export const deleteComponentHeaderIdempotencyKeyMax = 128;
 
 export const DeleteComponentHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(deleteComponentHeaderIdempotencyKeyMin)
     .max(deleteComponentHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -476,36 +516,42 @@ export const DeleteComponentResponse = zod.void();
  * Replace a component's draft. Nothing a Bot sees changes until the component is published. For a component that comes with OpenBot the draft is its description, which the model reads when it decides to draw it; a title or source that differs from what it has is refused. For a Playground component the draft is its title, description and source. Saving one under a new name writes a new Playground component, unpublished: the name is custom_ and then lower-case letters, numbers and underscores. Recorded on the audit trail. Only an admin may save a draft.
  * @summary Save a component's draft
  */
+export const replaceComponentDraftPathOrganizationIdMin = 1;
+
+export const replaceComponentDraftPathComponentIdMin = 1;
 
 export const replaceComponentDraftPathComponentIdRegExp = new RegExp("\\S");
 
 export const ReplaceComponentDraftParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(replaceComponentDraftPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   componentId: zod
     .string()
-    .min(1)
+    .min(replaceComponentDraftPathComponentIdMin)
     .regex(replaceComponentDraftPathComponentIdRegExp)
     .describe(
       "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.",
     ),
 });
 
+export const replaceComponentDraftHeaderIdempotencyKeyMin = 1;
 export const replaceComponentDraftHeaderIdempotencyKeyMax = 128;
 
 export const ReplaceComponentDraftHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(replaceComponentDraftHeaderIdempotencyKeyMin)
     .max(replaceComponentDraftHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
+
+export const replaceComponentDraftBodyTitleMin = 1;
 
 export const replaceComponentDraftBodyTitleRegExp = new RegExp("\\S");
 
@@ -518,7 +564,7 @@ export const ReplaceComponentDraftBody = zod
       ),
     title: zod
       .string()
-      .min(1)
+      .min(replaceComponentDraftBodyTitleMin)
       .regex(replaceComponentDraftBodyTitleRegExp)
       .optional()
       .describe("Trimmed. Required for a Playground component."),
@@ -547,18 +593,24 @@ export const ReplaceComponentDraftBody = zod
     "A draft to save. For a component that comes with OpenBot, send its description; a title or source that differs from what it has is refused. For a Playground component, send all three.",
   );
 
+export const replaceComponentDraftResponseNameMin = 1;
+
+export const replaceComponentDraftResponseKindMin = 1;
+
+export const replaceComponentDraftResponseSourceOneRevisionMin = 1;
+
 export const ReplaceComponentDraftResponse = zod
   .object({
     name: zod
       .string()
-      .min(1)
+      .min(replaceComponentDraftResponseNameMin)
       .describe(
         "The tool name a Bot draws it by, and its address. custom_ and a name for one written in Playground.",
       ),
     title: zod.string().describe("What people call it."),
     kind: zod
       .string()
-      .min(1)
+      .min(replaceComponentDraftResponseKindMin)
       .describe(
         "How the Components page groups it: chart, card and so on, or playground for one written in Playground.",
       ),
@@ -593,7 +645,222 @@ export const ReplaceComponentDraftResponse = zod
               ),
             revision: zod
               .int()
-              .min(1)
+              .min(replaceComponentDraftResponseSourceOneRevisionMin)
+              .describe("How many times it has been published."),
+          })
+          .describe(
+            "The published source of a component written in Playground. It runs in an isolated frame and reaches nothing but the arguments it is drawn with.",
+          ),
+        zod.null(),
+      ])
+      .describe(
+        "For a published Playground component, the source a conversation draws it from. Null for one that comes with OpenBot, and for one that isn't published.",
+      ),
+    draft: zod
+      .union([
+        zod
+          .object({
+            title: zod.string(),
+            description: zod
+              .string()
+              .describe(
+                "The description the model will read once it is published.",
+              ),
+            source: zod.union([
+              zod
+                .object({
+                  html: zod.string(),
+                  css: zod.string(),
+                  jsFunctions: zod
+                    .string()
+                    .describe(
+                      "Script that fills in the HTML from window.__args.",
+                    ),
+                  argumentSchema: zod
+                    .record(zod.string(), zod.unknown())
+                    .describe(
+                      "The arguments the model fills in, as JSON Schema.",
+                    ),
+                  sampleArguments: zod
+                    .record(zod.string(), zod.unknown())
+                    .describe("The arguments Playground previews it with."),
+                })
+                .describe(
+                  "A Playground component's source, as an admin edits it.",
+                ),
+              zod.null(),
+            ]),
+          })
+          .describe(
+            "A component's working copy. For one that comes with OpenBot only the description is drafted, and source is null.",
+          ),
+        zod.null(),
+      ])
+      .describe("The working copy publishing would make live. For an admin."),
+    hasUnpublishedChanges: zod
+      .boolean()
+      .nullable()
+      .describe(
+        "Whether the draft differs from what is published. For an admin.",
+      ),
+    withheldFrom: zod
+      .array(zod.string())
+      .nullable()
+      .describe(
+        "The Bots held back from it, by id. Every other Bot may draw it while it is published, including Bots added later. For an admin.",
+      ),
+    functions: zod
+      .array(zod.string())
+      .nullable()
+      .describe(
+        "The data functions it may read, by name. Empty when it shows only what the Bot passes it. For an admin.",
+      ),
+    updatedBy: zod
+      .string()
+      .nullable()
+      .describe(
+        "Who last changed it: an admin's email address, or the build for one nobody here has changed. For an admin.",
+      ),
+    updatedAt: zod.iso.datetime({ offset: true }),
+  })
+  .describe(
+    "Something a Bot draws in a conversation instead of answering in text: a chart, a card, or one an admin wrote in Playground. draft, hasUnpublishedChanges, withheldFrom, functions and updatedBy are for an admin, and null for anybody else.",
+  );
+
+/**
+ * Change only the parts of a component's draft that are sent, and keep every part left out as it is, so an app sends only what the person changed: a new description never writes back a title or source another admin saved since. The source, when sent, replaces the draft's source whole. Nothing a Bot sees changes until the component is published. For a component that comes with OpenBot only the description can change; a title or source that differs from what it has is refused. A component that doesn't exist is not found: make a Playground component with replaceComponentDraft. Recorded on the audit trail. Only an admin may change a draft. getDeployment says partialComponentDraftChanges where this is served.
+ * @summary Change part of a component's draft
+ */
+export const updateComponentDraftPathOrganizationIdMin = 1;
+
+export const updateComponentDraftPathComponentIdMin = 1;
+
+export const updateComponentDraftPathComponentIdRegExp = new RegExp("\\S");
+
+export const UpdateComponentDraftParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(updateComponentDraftPathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  componentId: zod
+    .string()
+    .min(updateComponentDraftPathComponentIdMin)
+    .regex(updateComponentDraftPathComponentIdRegExp)
+    .describe(
+      "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.",
+    ),
+});
+
+export const updateComponentDraftHeaderIdempotencyKeyMin = 1;
+export const updateComponentDraftHeaderIdempotencyKeyMax = 128;
+
+export const UpdateComponentDraftHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(updateComponentDraftHeaderIdempotencyKeyMin)
+    .max(updateComponentDraftHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const updateComponentDraftBodyTitleMin = 1;
+
+export const updateComponentDraftBodyTitleRegExp = new RegExp("\\S");
+
+export const UpdateComponentDraftBody = zod
+  .object({
+    title: zod
+      .string()
+      .min(updateComponentDraftBodyTitleMin)
+      .regex(updateComponentDraftBodyTitleRegExp)
+      .optional()
+      .describe("Trimmed. Only a Playground component's can change."),
+    description: zod
+      .string()
+      .optional()
+      .describe(
+        "Trimmed. A component that comes with OpenBot needs one; a Playground draft may leave it empty until it is published.",
+      ),
+    source: zod
+      .object({
+        html: zod.string(),
+        css: zod.string(),
+        jsFunctions: zod
+          .string()
+          .describe("Script that fills in the HTML from window.__args."),
+        argumentSchema: zod
+          .record(zod.string(), zod.unknown())
+          .describe("The arguments the model fills in, as JSON Schema."),
+        sampleArguments: zod
+          .record(zod.string(), zod.unknown())
+          .describe("The arguments Playground previews it with."),
+      })
+      .describe("A Playground component's source, as an admin edits it.")
+      .optional()
+      .describe(
+        "A Playground component's whole source, which replaces the draft's.",
+      ),
+  })
+  .describe(
+    "What changes about a component's draft: only the parts to change. A part left out keeps the value it has.",
+  );
+
+export const updateComponentDraftResponseNameMin = 1;
+
+export const updateComponentDraftResponseKindMin = 1;
+
+export const updateComponentDraftResponseSourceOneRevisionMin = 1;
+
+export const UpdateComponentDraftResponse = zod
+  .object({
+    name: zod
+      .string()
+      .min(updateComponentDraftResponseNameMin)
+      .describe(
+        "The tool name a Bot draws it by, and its address. custom_ and a name for one written in Playground.",
+      ),
+    title: zod.string().describe("What people call it."),
+    kind: zod
+      .string()
+      .min(updateComponentDraftResponseKindMin)
+      .describe(
+        "How the Components page groups it: chart, card and so on, or playground for one written in Playground.",
+      ),
+    published: zod
+      .boolean()
+      .describe(
+        "Whether Bots may draw it. Changed only by publishComponent and unpublishComponent.",
+      ),
+    publishedAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe("When it was last published. Null if it never was."),
+    description: zod
+      .string()
+      .nullable()
+      .describe(
+        "The published description: what the model reads when it decides whether to draw it. Null until it is first published.",
+      ),
+    source: zod
+      .union([
+        zod
+          .object({
+            html: zod.string(),
+            css: zod.string(),
+            jsFunctions: zod
+              .string()
+              .describe("Script that fills in the HTML from window.__args."),
+            argumentSchema: zod
+              .record(zod.string(), zod.unknown())
+              .describe(
+                "The arguments the model fills in, as JSON Schema. Empty when it takes none.",
+              ),
+            revision: zod
+              .int()
+              .min(updateComponentDraftResponseSourceOneRevisionMin)
               .describe("How many times it has been published."),
           })
           .describe(
@@ -679,49 +946,59 @@ export const ReplaceComponentDraftResponse = zod
  * Publish a component's draft, so every Bot not held back from it can draw it, from its next run. For a Playground component the source and the description are published together; it needs both a description and HTML first. Publishing a draft that is published already changes nothing. Recorded on the audit trail. Only an admin may publish.
  * @summary Publish a component
  */
+export const publishComponentPathOrganizationIdMin = 1;
+
+export const publishComponentPathComponentIdMin = 1;
 
 export const publishComponentPathComponentIdRegExp = new RegExp("\\S");
 
 export const PublishComponentParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(publishComponentPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   componentId: zod
     .string()
-    .min(1)
+    .min(publishComponentPathComponentIdMin)
     .regex(publishComponentPathComponentIdRegExp)
     .describe(
       "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.",
     ),
 });
 
+export const publishComponentHeaderIdempotencyKeyMin = 1;
 export const publishComponentHeaderIdempotencyKeyMax = 128;
 
 export const PublishComponentHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(publishComponentHeaderIdempotencyKeyMin)
     .max(publishComponentHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const publishComponentResponseNameMin = 1;
+
+export const publishComponentResponseKindMin = 1;
+
+export const publishComponentResponseSourceOneRevisionMin = 1;
+
 export const PublishComponentResponse = zod
   .object({
     name: zod
       .string()
-      .min(1)
+      .min(publishComponentResponseNameMin)
       .describe(
         "The tool name a Bot draws it by, and its address. custom_ and a name for one written in Playground.",
       ),
     title: zod.string().describe("What people call it."),
     kind: zod
       .string()
-      .min(1)
+      .min(publishComponentResponseKindMin)
       .describe(
         "How the Components page groups it: chart, card and so on, or playground for one written in Playground.",
       ),
@@ -756,7 +1033,7 @@ export const PublishComponentResponse = zod
               ),
             revision: zod
               .int()
-              .min(1)
+              .min(publishComponentResponseSourceOneRevisionMin)
               .describe("How many times it has been published."),
           })
           .describe(
@@ -842,49 +1119,59 @@ export const PublishComponentResponse = zod
  * Stop every Bot drawing a component, from its next run. Which Bots are held back from it, the data it may read and its published copy are kept, so publishing it again restores it as it was. Recorded on the audit trail. Only an admin may unpublish.
  * @summary Unpublish a component
  */
+export const unpublishComponentPathOrganizationIdMin = 1;
+
+export const unpublishComponentPathComponentIdMin = 1;
 
 export const unpublishComponentPathComponentIdRegExp = new RegExp("\\S");
 
 export const UnpublishComponentParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(unpublishComponentPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   componentId: zod
     .string()
-    .min(1)
+    .min(unpublishComponentPathComponentIdMin)
     .regex(unpublishComponentPathComponentIdRegExp)
     .describe(
       "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.",
     ),
 });
 
+export const unpublishComponentHeaderIdempotencyKeyMin = 1;
 export const unpublishComponentHeaderIdempotencyKeyMax = 128;
 
 export const UnpublishComponentHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(unpublishComponentHeaderIdempotencyKeyMin)
     .max(unpublishComponentHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const unpublishComponentResponseNameMin = 1;
+
+export const unpublishComponentResponseKindMin = 1;
+
+export const unpublishComponentResponseSourceOneRevisionMin = 1;
+
 export const UnpublishComponentResponse = zod
   .object({
     name: zod
       .string()
-      .min(1)
+      .min(unpublishComponentResponseNameMin)
       .describe(
         "The tool name a Bot draws it by, and its address. custom_ and a name for one written in Playground.",
       ),
     title: zod.string().describe("What people call it."),
     kind: zod
       .string()
-      .min(1)
+      .min(unpublishComponentResponseKindMin)
       .describe(
         "How the Components page groups it: chart, card and so on, or playground for one written in Playground.",
       ),
@@ -919,7 +1206,7 @@ export const UnpublishComponentResponse = zod
               ),
             revision: zod
               .int()
-              .min(1)
+              .min(unpublishComponentResponseSourceOneRevisionMin)
               .describe("How many times it has been published."),
           })
           .describe(
@@ -1005,19 +1292,22 @@ export const UnpublishComponentResponse = zod
  * Return one page of the data functions this OpenBot ships, each with whether this component may read it. A component reads its own figures through one, so the numbers it shows come from OpenBot and not from the model. Anybody signed in may list them. Ordered by name. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the data a component may read
  */
+export const listComponentFunctionsPathOrganizationIdMin = 1;
+
+export const listComponentFunctionsPathComponentIdMin = 1;
 
 export const listComponentFunctionsPathComponentIdRegExp = new RegExp("\\S");
 
 export const ListComponentFunctionsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listComponentFunctionsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   componentId: zod
     .string()
-    .min(1)
+    .min(listComponentFunctionsPathComponentIdMin)
     .regex(listComponentFunctionsPathComponentIdRegExp)
     .describe(
       "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.",
@@ -1025,8 +1315,10 @@ export const ListComponentFunctionsParams = zod.object({
 });
 
 export const listComponentFunctionsQueryLimitDefault = 50;
+export const listComponentFunctionsQueryLimitMin = 1;
 export const listComponentFunctionsQueryLimitMax = 100;
 
+export const listComponentFunctionsQueryCursorMin = 1;
 export const listComponentFunctionsQueryCursorMax = 4096;
 
 export const listComponentFunctionsQueryCursorRegExp = new RegExp(
@@ -1036,13 +1328,13 @@ export const listComponentFunctionsQueryCursorRegExp = new RegExp(
 export const ListComponentFunctionsQueryParams = zod.object({
   limit: zod
     .int()
-    .min(1)
+    .min(listComponentFunctionsQueryLimitMin)
     .max(listComponentFunctionsQueryLimitMax)
     .default(listComponentFunctionsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listComponentFunctionsQueryCursorMin)
     .max(listComponentFunctionsQueryCursorMax)
     .regex(listComponentFunctionsQueryCursorRegExp)
     .optional()
@@ -1050,6 +1342,8 @@ export const ListComponentFunctionsQueryParams = zod.object({
       "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
     ),
 });
+
+export const listComponentFunctionsResponseFunctionsItemNameMin = 1;
 
 export const listComponentFunctionsResponseNextCursorMax = 4096;
 
@@ -1062,7 +1356,9 @@ export const ListComponentFunctionsResponse = zod.object({
     .array(
       zod
         .object({
-          name: zod.string().min(1),
+          name: zod
+            .string()
+            .min(listComponentFunctionsResponseFunctionsItemNameMin),
           description: zod
             .string()
             .describe(
@@ -1092,47 +1388,54 @@ export const ListComponentFunctionsResponse = zod.object({
  * Let a component read one data function, for every Bot that draws it. Letting it read one it reads already changes nothing. Recorded on the audit trail. Only an admin may do this.
  * @summary Let a component read a data function
  */
+export const grantComponentFunctionPathOrganizationIdMin = 1;
+
+export const grantComponentFunctionPathComponentIdMin = 1;
 
 export const grantComponentFunctionPathComponentIdRegExp = new RegExp("\\S");
+export const grantComponentFunctionPathFunctionIdMin = 1;
 
 export const grantComponentFunctionPathFunctionIdRegExp = new RegExp("\\S");
 
 export const GrantComponentFunctionParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(grantComponentFunctionPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   componentId: zod
     .string()
-    .min(1)
+    .min(grantComponentFunctionPathComponentIdMin)
     .regex(grantComponentFunctionPathComponentIdRegExp)
     .describe(
       "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.",
     ),
   functionId: zod
     .string()
-    .min(1)
+    .min(grantComponentFunctionPathFunctionIdMin)
     .regex(grantComponentFunctionPathFunctionIdRegExp)
     .describe("The data function's name, such as botActivity."),
 });
 
+export const grantComponentFunctionHeaderIdempotencyKeyMin = 1;
 export const grantComponentFunctionHeaderIdempotencyKeyMax = 128;
 
 export const GrantComponentFunctionHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(grantComponentFunctionHeaderIdempotencyKeyMin)
     .max(grantComponentFunctionHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const grantComponentFunctionResponseNameMin = 1;
+
 export const GrantComponentFunctionResponse = zod
   .object({
-    name: zod.string().min(1),
+    name: zod.string().min(grantComponentFunctionResponseNameMin),
     description: zod
       .string()
       .describe("What it returns, for an admin deciding whether to allow it."),
@@ -1147,38 +1450,43 @@ export const GrantComponentFunctionResponse = zod
  * Stop a component reading one data function. Where it needs that data it shows why it can't. Stopping one it doesn't read changes nothing. Recorded on the audit trail. Only an admin may do this.
  * @summary Stop a component reading a data function
  */
+export const revokeComponentFunctionPathOrganizationIdMin = 1;
+
+export const revokeComponentFunctionPathComponentIdMin = 1;
 
 export const revokeComponentFunctionPathComponentIdRegExp = new RegExp("\\S");
+export const revokeComponentFunctionPathFunctionIdMin = 1;
 
 export const revokeComponentFunctionPathFunctionIdRegExp = new RegExp("\\S");
 
 export const RevokeComponentFunctionParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(revokeComponentFunctionPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   componentId: zod
     .string()
-    .min(1)
+    .min(revokeComponentFunctionPathComponentIdMin)
     .regex(revokeComponentFunctionPathComponentIdRegExp)
     .describe(
       "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.",
     ),
   functionId: zod
     .string()
-    .min(1)
+    .min(revokeComponentFunctionPathFunctionIdMin)
     .regex(revokeComponentFunctionPathFunctionIdRegExp)
     .describe("The data function's name, such as botActivity."),
 });
 
+export const revokeComponentFunctionHeaderIdempotencyKeyMin = 1;
 export const revokeComponentFunctionHeaderIdempotencyKeyMax = 128;
 
 export const RevokeComponentFunctionHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(revokeComponentFunctionHeaderIdempotencyKeyMin)
     .max(revokeComponentFunctionHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -1188,29 +1496,34 @@ export const RevokeComponentFunctionHeader = zod.object({
 export const RevokeComponentFunctionResponse = zod.void();
 
 /**
- * Return one page of the components this Bot may draw now: every published component it isn't held back from, each with the description the model reads. A client offers the Bot these as tools, and checks again before drawing one (checkBotComponent). Anybody who can use the Bot may list them. Ordered by name. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the components this Bot may draw now: every published component it isn't held back from, each with the description the model reads. A client offers the Bot these as tools, and checks again before drawing one (checkBotComponent). Anybody who can use the Bot may list them. Ordered by name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged.
  * @summary List the components a Bot may draw
  */
+export const listBotComponentsPathOrganizationIdMin = 1;
+
+export const listBotComponentsPathBotIdMin = 1;
 
 export const listBotComponentsPathBotIdRegExp = new RegExp("\\S");
 
 export const ListBotComponentsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listBotComponentsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(listBotComponentsPathBotIdMin)
     .regex(listBotComponentsPathBotIdRegExp)
     .describe("The Bot's id."),
 });
 
 export const listBotComponentsQueryLimitDefault = 50;
+export const listBotComponentsQueryLimitMin = 1;
 export const listBotComponentsQueryLimitMax = 100;
 
+export const listBotComponentsQueryCursorMin = 1;
 export const listBotComponentsQueryCursorMax = 4096;
 
 export const listBotComponentsQueryCursorRegExp = new RegExp(
@@ -1220,13 +1533,13 @@ export const listBotComponentsQueryCursorRegExp = new RegExp(
 export const ListBotComponentsQueryParams = zod.object({
   limit: zod
     .int()
-    .min(1)
+    .min(listBotComponentsQueryLimitMin)
     .max(listBotComponentsQueryLimitMax)
     .default(listBotComponentsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listBotComponentsQueryCursorMin)
     .max(listBotComponentsQueryCursorMax)
     .regex(listBotComponentsQueryCursorRegExp)
     .optional()
@@ -1234,6 +1547,10 @@ export const ListBotComponentsQueryParams = zod.object({
       "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
     ),
 });
+
+export const listBotComponentsResponseComponentsItemNameMin = 1;
+
+export const listBotComponentsResponseComponentsItemDescriptionMin = 1;
 
 export const listBotComponentsResponseNextCursorMax = 4096;
 
@@ -1246,10 +1563,13 @@ export const ListBotComponentsResponse = zod.object({
     .array(
       zod
         .object({
-          name: zod.string().min(1).describe("The tool name to offer the Bot."),
+          name: zod
+            .string()
+            .min(listBotComponentsResponseComponentsItemNameMin)
+            .describe("The tool name to offer the Bot."),
           description: zod
             .string()
-            .min(1)
+            .min(listBotComponentsResponseComponentsItemDescriptionMin)
             .describe("The published description, which the model reads."),
         })
         .describe("A component one Bot may draw now."),
@@ -1269,38 +1589,43 @@ export const ListBotComponentsResponse = zod.object({
  * Stop holding this Bot back from a component. Every Bot may draw a published component unless it is held back, so this undoes withholdBotComponent; the Bot draws it once it is published. Allowing one the Bot may draw already changes nothing. Recorded on the audit trail. Only an admin may do this.
  * @summary Let a Bot draw a component
  */
+export const allowBotComponentPathOrganizationIdMin = 1;
+
+export const allowBotComponentPathBotIdMin = 1;
 
 export const allowBotComponentPathBotIdRegExp = new RegExp("\\S");
+export const allowBotComponentPathComponentIdMin = 1;
 
 export const allowBotComponentPathComponentIdRegExp = new RegExp("\\S");
 
 export const AllowBotComponentParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(allowBotComponentPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(allowBotComponentPathBotIdMin)
     .regex(allowBotComponentPathBotIdRegExp)
     .describe("The Bot's id."),
   componentId: zod
     .string()
-    .min(1)
+    .min(allowBotComponentPathComponentIdMin)
     .regex(allowBotComponentPathComponentIdRegExp)
     .describe(
       "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.",
     ),
 });
 
+export const allowBotComponentHeaderIdempotencyKeyMin = 1;
 export const allowBotComponentHeaderIdempotencyKeyMax = 128;
 
 export const AllowBotComponentHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(allowBotComponentHeaderIdempotencyKeyMin)
     .max(allowBotComponentHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -1313,38 +1638,43 @@ export const AllowBotComponentResponse = zod.void();
  * Stop this Bot drawing a component, from its next run. Other Bots are unaffected, and so are Bots added later. Holding it back twice keeps the first date. Recorded on the audit trail. Only an admin may do this.
  * @summary Hold a Bot back from a component
  */
+export const withholdBotComponentPathOrganizationIdMin = 1;
+
+export const withholdBotComponentPathBotIdMin = 1;
 
 export const withholdBotComponentPathBotIdRegExp = new RegExp("\\S");
+export const withholdBotComponentPathComponentIdMin = 1;
 
 export const withholdBotComponentPathComponentIdRegExp = new RegExp("\\S");
 
 export const WithholdBotComponentParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(withholdBotComponentPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(withholdBotComponentPathBotIdMin)
     .regex(withholdBotComponentPathBotIdRegExp)
     .describe("The Bot's id."),
   componentId: zod
     .string()
-    .min(1)
+    .min(withholdBotComponentPathComponentIdMin)
     .regex(withholdBotComponentPathComponentIdRegExp)
     .describe(
       "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.",
     ),
 });
 
+export const withholdBotComponentHeaderIdempotencyKeyMin = 1;
 export const withholdBotComponentHeaderIdempotencyKeyMax = 128;
 
 export const WithholdBotComponentHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(withholdBotComponentHeaderIdempotencyKeyMin)
     .max(withholdBotComponentHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -1357,49 +1687,61 @@ export const WithholdBotComponentResponse = zod.void();
  * Ask whether this Bot may draw a component now, and read the data functions named. A Bot's list of tools is fixed when its run starts, so a client asks again before it draws. The answer is a 200 either way: a refusal says why, in words the model and the person can read, and is recorded on the audit trail. A component that doesn't exist is refused the same way. Anybody who can use the Bot may ask.
  * @summary Check a Bot may draw a component
  */
+export const checkBotComponentPathOrganizationIdMin = 1;
+
+export const checkBotComponentPathBotIdMin = 1;
 
 export const checkBotComponentPathBotIdRegExp = new RegExp("\\S");
+export const checkBotComponentPathComponentIdMin = 1;
 
 export const checkBotComponentPathComponentIdRegExp = new RegExp("\\S");
 
 export const CheckBotComponentParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(checkBotComponentPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(checkBotComponentPathBotIdMin)
     .regex(checkBotComponentPathBotIdRegExp)
     .describe("The Bot's id."),
   componentId: zod
     .string()
-    .min(1)
+    .min(checkBotComponentPathComponentIdMin)
     .regex(checkBotComponentPathComponentIdRegExp)
     .describe(
       "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.",
     ),
 });
 
+export const checkBotComponentHeaderIdempotencyKeyMin = 1;
 export const checkBotComponentHeaderIdempotencyKeyMax = 128;
 
 export const CheckBotComponentHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(checkBotComponentHeaderIdempotencyKeyMin)
     .max(checkBotComponentHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const checkBotComponentBodyFunctionsItemMin = 1;
+
 export const checkBotComponentBodyFunctionsItemRegExp = new RegExp("\\S");
 
 export const CheckBotComponentBody = zod.object({
   functions: zod
-    .array(zod.string().min(1).regex(checkBotComponentBodyFunctionsItemRegExp))
+    .array(
+      zod
+        .string()
+        .min(checkBotComponentBodyFunctionsItemMin)
+        .regex(checkBotComponentBodyFunctionsItemRegExp),
+    )
     .optional()
     .describe(
       "The data functions the component will read when it is drawn with these arguments, so the answer covers them too. None when left out.",
@@ -1420,48 +1762,55 @@ export const CheckBotComponentResponse = zod.object({
  * Run one data function for a component this Bot draws, and return what it read. It runs only if the Bot may draw the component and the component may read that function. Otherwise the answer is a 200 that says why, recorded on the audit trail like every read. Arguments are held to each function's own bounds: botActivity reads days (1 to 90, 7 when left out) and recentRefusals reads limit (1 to 50, 10 when left out). Anybody who can use the Bot may call one.
  * @summary Read a component's data
  */
+export const callComponentFunctionPathOrganizationIdMin = 1;
+
+export const callComponentFunctionPathBotIdMin = 1;
 
 export const callComponentFunctionPathBotIdRegExp = new RegExp("\\S");
+export const callComponentFunctionPathComponentIdMin = 1;
 
 export const callComponentFunctionPathComponentIdRegExp = new RegExp("\\S");
 
 export const CallComponentFunctionParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(callComponentFunctionPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(callComponentFunctionPathBotIdMin)
     .regex(callComponentFunctionPathBotIdRegExp)
     .describe("The Bot's id."),
   componentId: zod
     .string()
-    .min(1)
+    .min(callComponentFunctionPathComponentIdMin)
     .regex(callComponentFunctionPathComponentIdRegExp)
     .describe(
       "The component's name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.",
     ),
 });
 
+export const callComponentFunctionHeaderIdempotencyKeyMin = 1;
 export const callComponentFunctionHeaderIdempotencyKeyMax = 128;
 
 export const CallComponentFunctionHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(callComponentFunctionHeaderIdempotencyKeyMin)
     .max(callComponentFunctionHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const callComponentFunctionBodyFunctionMin = 1;
+
 export const CallComponentFunctionBody = zod.object({
   function: zod
     .string()
-    .min(1)
+    .min(callComponentFunctionBodyFunctionMin)
     .describe("The data function to run, such as botActivity."),
   arguments: zod
     .record(zod.string(), zod.unknown())

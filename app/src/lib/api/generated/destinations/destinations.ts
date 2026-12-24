@@ -37,6 +37,7 @@ import type {
   PhoneVerification,
   ServerErrorResponse,
   TextMessagesUnavailableResponse,
+  TooManyRequestsResponse,
   TransportUnavailableResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
@@ -46,11 +47,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -114,10 +149,21 @@ export const getListDestinationsQueryKey = (
   personId: string,
   params?: ListDestinationsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/destinations`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listDestinations>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListDestinationsQueryOptions = <
@@ -127,6 +173,7 @@ export const getListDestinationsQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -171,7 +218,13 @@ export const getListDestinationsQueryOptions = <
     Awaited<ReturnType<typeof listDestinations>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listDestinations>>,
+      TError
+    >;
+  };
 };
 
 export type ListDestinationsQueryResult = NonNullable<
@@ -182,9 +235,14 @@ export type ListDestinationsQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the places outside OpenBot a person continues their conversations with Bots: a Slack or Microsoft Teams chat, or a phone number for text messages, each tied to one conversation with one Bot. A Slack account, a Teams account or a phone number is connected in one organization at a time: connecting one that is connected in another organization answers 400 until it is disconnected there. The first connected first. Only the person themselves may list them; there is no administrator view. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List where a person's Bots reach them
+ */
 export function useListDestinations<
   TData = Awaited<ReturnType<typeof listDestinations>>,
   TError =
@@ -192,6 +250,7 @@ export function useListDestinations<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -218,8 +277,16 @@ export function useListDestinations<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listDestinations>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the places outside OpenBot a person continues their conversations with Bots: a Slack or Microsoft Teams chat, or a phone number for text messages, each tied to one conversation with one Bot. A Slack account, a Teams account or a phone number is connected in one organization at a time: connecting one that is connected in another organization answers 400 until it is disconnected there. The first connected first. Only the person themselves may list them; there is no administrator view. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List where a person's Bots reach them
+ */
 export function useListDestinations<
   TData = Awaited<ReturnType<typeof listDestinations>>,
   TError =
@@ -227,6 +294,7 @@ export function useListDestinations<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -253,39 +321,16 @@ export function useListDestinations<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListDestinations<
-  TData = Awaited<ReturnType<typeof listDestinations>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  params?: ListDestinationsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listDestinations>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listDestinations>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the places outside OpenBot a person continues their conversations with Bots: a Slack or Microsoft Teams chat, or a phone number for text messages, each tied to one conversation with one Bot. A Slack account, a Teams account or a phone number is connected in one organization at a time: connecting one that is connected in another organization answers 400 until it is disconnected there. The first connected first. Only the person themselves may list them; there is no administrator view. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List where a person's Bots reach them
  */
-
 export function useListDestinations<
   TData = Awaited<ReturnType<typeof listDestinations>>,
   TError =
@@ -293,6 +338,7 @@ export function useListDestinations<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -311,7 +357,47 @@ export function useListDestinations<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listDestinations>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the places outside OpenBot a person continues their conversations with Bots: a Slack or Microsoft Teams chat, or a phone number for text messages, each tied to one conversation with one Bot. A Slack account, a Teams account or a phone number is connected in one organization at a time: connecting one that is connected in another organization answers 400 until it is disconnected there. The first connected first. Only the person themselves may list them; there is no administrator view. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List where a person's Bots reach them
+ */
+export function useListDestinations<
+  TData = Awaited<ReturnType<typeof listDestinations>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListDestinationsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listDestinations>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listDestinations>>,
+    TError
+  >;
 } {
   const queryOptions = getListDestinationsQueryOptions(
     organizationId,
@@ -323,7 +409,13 @@ export function useListDestinations<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listDestinations>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -346,37 +438,16 @@ export const linkChatDestination = async (
   headers: LinkChatDestinationHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ChatLinkCode> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ChatLinkCode>(
     getLinkChatDestinationUrl(organizationId, personId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(linkChatDestinationRequest),
     },
   );
@@ -392,6 +463,7 @@ export const getLinkChatDestinationMutationOptions = <
     | DestinationForbiddenResponse
     | TransportUnavailableResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -446,6 +518,7 @@ export type LinkChatDestinationMutationError =
   | DestinationForbiddenResponse
   | TransportUnavailableResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type LinkChatDestinationMutationVariables = {
@@ -456,6 +529,7 @@ export type LinkChatDestinationMutationVariables = {
 };
 
 /**
+ * Make a one-time code that ties the person's Slack or Microsoft Teams account to one of their conversations with one Bot. The person sends the command it answers to the OpenBot app in Slack or Teams, and the account they send it from becomes the destination; nothing is connected here. The conversation must be the person's and the Bot one of its own. Only the person themselves may link, only where this deployment is paired with Slack and Teams, and only when an administrator lets them add Bots to Slack and Teams.
  * @summary Start continuing a conversation in Slack or Teams
  */
 export const useLinkChatDestination = <
@@ -465,6 +539,7 @@ export const useLinkChatDestination = <
     | DestinationForbiddenResponse
     | TransportUnavailableResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -508,37 +583,16 @@ export const verifyPhoneDestination = async (
   headers: VerifyPhoneDestinationHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<PhoneVerification> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<PhoneVerification>(
     getVerifyPhoneDestinationUrl(organizationId, personId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(verifyPhoneDestinationRequest),
     },
   );
@@ -554,6 +608,7 @@ export const getVerifyPhoneDestinationMutationOptions = <
     | OwnOnlyResponse
     | TransportUnavailableResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | TextMessagesUnavailableResponse
     | UnexpectedErrorResponse,
@@ -609,6 +664,7 @@ export type VerifyPhoneDestinationMutationError =
   | OwnOnlyResponse
   | TransportUnavailableResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | TextMessagesUnavailableResponse
   | UnexpectedErrorResponse;
@@ -620,6 +676,7 @@ export type VerifyPhoneDestinationMutationVariables = {
 };
 
 /**
+ * Text a verification code to a phone number, to tie that number to one of the person's conversations with one Bot. Nothing is connected until the code comes back through confirmPhoneDestination within ten minutes. The conversation must be the person's and the Bot one of its own. Only the person themselves may connect a phone, and only where this deployment sends text messages.
  * @summary Text a code to a phone to connect it
  */
 export const useVerifyPhoneDestination = <
@@ -629,6 +686,7 @@ export const useVerifyPhoneDestination = <
     | OwnOnlyResponse
     | TransportUnavailableResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | TextMessagesUnavailableResponse
     | UnexpectedErrorResponse,
@@ -673,37 +731,16 @@ export const confirmPhoneDestination = async (
   headers: ConfirmPhoneDestinationHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<DestinationResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<DestinationResponse>(
     getConfirmPhoneDestinationUrl(organizationId, personId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(confirmPhoneDestinationRequest),
     },
   );
@@ -719,6 +756,7 @@ export const getConfirmPhoneDestinationMutationOptions = <
     | OwnOnlyResponse
     | TransportUnavailableResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | TextMessagesUnavailableResponse
     | UnexpectedErrorResponse,
@@ -775,6 +813,7 @@ export type ConfirmPhoneDestinationMutationError =
   | OwnOnlyResponse
   | TransportUnavailableResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | TextMessagesUnavailableResponse
   | UnexpectedErrorResponse;
@@ -786,6 +825,7 @@ export type ConfirmPhoneDestinationMutationVariables = {
 };
 
 /**
+ * Connect the phone a verification was texted to, with the code it received, as a destination for the conversation and Bot the verification named. A verification works once, for ten minutes, and only for the person who started it. Only the person themselves may confirm, and only where this deployment sends text messages.
  * @summary Connect a phone with the code it was texted
  */
 export const useConfirmPhoneDestination = <
@@ -795,6 +835,7 @@ export const useConfirmPhoneDestination = <
     | OwnOnlyResponse
     | TransportUnavailableResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | TextMessagesUnavailableResponse
     | UnexpectedErrorResponse,
@@ -840,33 +881,12 @@ export const deleteDestination = async (
   headers: DeleteDestinationHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getDeleteDestinationUrl(organizationId, personId, destinationId),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -881,6 +901,7 @@ export const getDeleteDestinationMutationOptions = <
     | OwnOnlyResponse
     | DestinationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -935,6 +956,7 @@ export type DeleteDestinationMutationError =
   | OwnOnlyResponse
   | DestinationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteDestinationMutationVariables = {
@@ -945,6 +967,7 @@ export type DeleteDestinationMutationVariables = {
 };
 
 /**
+ * Stop continuing a conversation in that Slack or Teams chat, or by text to that phone. Only the person themselves may disconnect their destinations. A destination already disconnected is not found, which a client can read as done.
  * @summary Disconnect a destination
  */
 export const useDeleteDestination = <
@@ -954,6 +977,7 @@ export const useDeleteDestination = <
     | OwnOnlyResponse
     | DestinationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

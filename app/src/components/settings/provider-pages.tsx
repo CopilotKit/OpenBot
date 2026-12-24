@@ -1,31 +1,37 @@
-import {
-  IconAlertTriangle,
-  IconChevronRight,
-  IconPlugConnectedX,
-  IconSparkles,
-  IconStar,
-} from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ComponentProps, Fragment, useState } from "react";
-import { CONNECT_YOUR_AI_PATH } from "@/components/channels/add-model-key-link";
+import {
+  CONNECT_YOUR_AI_PATH,
+  NO_AI_CONNECTION,
+} from "@/components/channels/add-model-key-link";
+import {
+  IconAlertTriangle,
+  IconChevronRight,
+  IconPlugOff,
+  IconSparkles,
+} from "@/components/icons";
+import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import {
   PageEmpty,
   PageRows,
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import {
+  useCanConnectProviders,
+  useConnectAiFix,
+} from "@/lib/ai-connection/can-connect";
 import {
   type AiConnectionOwner,
   connectionName,
@@ -45,7 +51,9 @@ import {
   AI_PROVIDERS,
   GOOGLE_SIGN_IN_ENDED,
   isSignIn,
+  PERSONAL_PLAN,
   PROVIDER_RETIRED,
+  personalPlan,
   providerById,
   providerRetired,
   signInRetired,
@@ -61,8 +69,9 @@ import {
   type PersonalAiConnection,
   personalAiConnectionQueryOptions,
 } from "@/lib/ai-connection/queries";
-import { desktopShell } from "@/lib/desktop/shell";
-import { failureSaid } from "@/lib/load-failure";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { connectionImages, connectionImagesWords } from "@/lib/models/images";
+import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { queryClient } from "@/query-client";
 import { AiModelSection } from "./ai-connection";
 import {
@@ -127,11 +136,11 @@ export function ProvidersSettingsPage() {
    * Nothing to set here: a member of a team OpenBot, whose admin sets the AI, in a plain browser.
    * Inside OpenBot Desktop the section draws the row from before on its own.
    */
-  const nothingHere =
-    settled &&
-    !cloud &&
-    connection.data?.editable !== true &&
-    desktopShell() === null;
+  const canConnect = useCanConnectProviders();
+  const nothingHere = settled && !canConnect;
+  // No AI at all (a company's own OpenBot whose configuration has no key): said so, never "set up".
+  const noAi = personal.data?.uses === "none";
+  const fix = useConnectAiFix(nothingHere && noAi);
   return (
     <PageShell
       description={
@@ -142,7 +151,21 @@ export function ProvidersSettingsPage() {
       title={AI_PROVIDERS_TITLE}
     >
       {cloud ? <YourAiSection /> : null}
-      {nothingHere ? (
+      {nothingHere && noAi ? (
+        <PageEmpty
+          action={
+            fix ? (
+              <a className={buttonVariants({ size: "sm" })} href={fix.href}>
+                {fix.label}
+              </a>
+            ) : undefined
+          }
+          icon={IconPlugOff}
+          title="No AI connected yet"
+        >
+          {NO_AI_CONNECTION}
+        </PageEmpty>
+      ) : nothingHere ? (
         <PageEmpty icon={IconSparkles} title="Set by your organization">
           Your Bots run on the AI your organization's admin set up.
         </PageEmpty>
@@ -169,8 +192,17 @@ export function ProviderPage({
   const entry = providers.list.data?.connections.find(
     (connection) => connection.id === id,
   );
-  // Just connected, the list may still be the one read before it: wait for it to be read again.
-  if (providers.pending || (!entry && providers.list.isFetching))
+  /*
+   * Just connected, the list may still be the one read before it: wait for it to be read again.
+   * Coming from a switch of the one in use, too, until that read is in: the switch's answer names
+   * no entry, so the one listed may still say it isn't the default.
+   */
+  if (
+    providers.pending ||
+    (providers.list.isFetching &&
+      (!entry ||
+        (connected === "in-use" && !providers.list.isFetchedAfterMount)))
+  )
     return (
       <PageShell backButton={back} title={nameFromAddress(id)}>
         {null}
@@ -273,6 +305,35 @@ function ProviderDetails({
   const retired = signInRetired(entry);
   // A provider OpenBot no longer offers: nothing changes it or makes it the default; it is removed.
   const gone = providerRetired(entry);
+  /*
+   * A plan inside OpenBot Desktop runs only while it is the default (its engine runs beside the
+   * default alone), so the server lists one beside the default as not answering, and making it the
+   * default is its fix: Make default starts its engine first.
+   */
+  const waitsForDefault =
+    desktop && entry.login === "plan" && entry.problem?.code === "unreachable";
+  const canMakeDefault = entry.ready || waitsForDefault;
+  // The way to fix a connection that can't run, as the Change row names it.
+  // A plan that runs only for the person who signed in: its fix is an API key, never signing in again.
+  const onePersons = personalPlan(entry);
+  const fixLabel = retired
+    ? GOOGLE_SIGN_IN_ENDED.action
+    : onePersons
+      ? PERSONAL_PLAN.connect
+      : isSignIn(entry.login)
+        ? "Sign in again"
+        : "Replace key";
+  // What disconnecting does, said beside the button and again in the dialog that asks first.
+  const disconnectSays = !entry.isDefault
+    ? "Its models are no longer offered in conversations. The default stays as it is."
+    : onlyOne
+      ? `Bots will use ${connectionName(onlyOne)} when nobody picked a model.`
+      : choosing
+        ? "It's the default AI. Choose which one Bots use when nobody picked a model."
+        : noneCanTakeOver
+          ? "It's the default AI, and none of the others can run now. Disconnect it and there's no default until you fix one and make it the default."
+          : lastGoes(scope, organizationWide, personal);
+  const [disconnecting, setDisconnecting] = useState(false);
 
   /**
    * After a removal, back to the list. A person whose runs now have no AI, where one is required, is
@@ -318,9 +379,6 @@ function ProviderDetails({
          */
         <PageRows>
           <Item role="alert" size="sm">
-            <ItemMedia variant="icon">
-              <IconAlertTriangle className="text-destructive" />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>{GOOGLE_SIGN_IN_ENDED.title}</ItemTitle>
               <ItemDescription className="line-clamp-none">
@@ -348,9 +406,6 @@ function ProviderDetails({
          */
         <PageRows>
           <Item role="alert" size="sm">
-            <ItemMedia variant="icon">
-              <IconAlertTriangle className="text-destructive" />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>{PROVIDER_RETIRED.title}</ItemTitle>
               <ItemDescription className="line-clamp-none">
@@ -374,6 +429,37 @@ function ProviderDetails({
             </ItemActions>
           </Item>
         </PageRows>
+      ) : onePersons ? (
+        /*
+         * The organization's Claude or ChatGPT plan where several people use OpenBot: it runs only
+         * for the person who signed in. The server's words, and the way on, an API key: in place for
+         * the default, as Change does, or beside it for any other.
+         */
+        <PageRows>
+          <Item role="alert" size="sm">
+            <ItemContent>
+              <ItemTitle>{PERSONAL_PLAN.title}</ItemTitle>
+              <ItemDescription className="line-clamp-none">
+                {entry.problem?.detail}
+              </ItemDescription>
+            </ItemContent>
+            <ItemActions>
+              <Button
+                render={(props) => (
+                  <Link
+                    {...(changesInPlace
+                      ? paths.change(entry.id, scope)
+                      : paths.connect(scope))}
+                    {...props}
+                  />
+                )}
+                size="sm"
+              >
+                {PERSONAL_PLAN.connect}
+              </Button>
+            </ItemActions>
+          </Item>
+        </PageRows>
       ) : entry.ready ? null : (
         <p className="text-destructive text-sm" role="alert">
           {entry.problem?.detail}
@@ -389,20 +475,27 @@ function ProviderDetails({
                   <ItemTitle>{detail.label}</ItemTitle>
                 </ItemContent>
                 <ItemActions className="min-w-0">
-                  <span className="truncate text-muted-foreground text-sm">
+                  <span className="text-end text-muted-foreground text-sm [overflow-wrap:anywhere]">
                     {detail.value}
                   </span>
                 </ItemActions>
               </Item>
             </Fragment>
           ))}
-          {/*
-           * A retired sign-in's way on is the notice's button above: it is the change. A retired
-           * provider has no change at all.
-           */}
-          {retired || gone ? null : (
+          {/* Whether it makes pictures: only of a connection that can run, since one that can't makes none. */}
+          {entry.ready && !retired && !gone ? (
             <>
               {described?.details.length ? <Separator /> : null}
+              <ImagesRow provider={entry.provider} />
+            </>
+          ) : null}
+          {/*
+           * A retired sign-in's way on is the notice's button above: it is the change, and so is a
+           * plan that runs only for the person who signed in. A retired provider has no change at all.
+           */}
+          {retired || gone || onePersons ? null : (
+            <>
+              {described?.details.length || entry.ready ? <Separator /> : null}
               <Item
                 render={<Link {...paths.change(entry.id, scope)} />}
                 size="sm"
@@ -433,28 +526,38 @@ function ProviderDetails({
         <PageSection title="Default">
           <PageRows>
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconStar />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Make it the default</ItemTitle>
                 <ItemDescription>
-                  {entry.ready
+                  {canMakeDefault
                     ? "Bots use the default when nobody picked a model."
                     : "Fix it before you make it the default."}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
-                <Button
-                  disabled={busy || !entry.ready}
-                  onClick={() => makeDefault.mutate({ entry, desktop })}
-                  size="sm"
-                  variant="outline"
-                >
-                  {makeDefault.isPending
-                    ? "Making it the default…"
-                    : "Make default"}
-                </Button>
+                {canMakeDefault ? (
+                  <Button
+                    disabled={busy}
+                    onClick={() => makeDefault.mutate({ entry, desktop })}
+                    size="sm"
+                    variant="outline"
+                  >
+                    {makeDefault.isPending
+                      ? "Making it the default…"
+                      : "Make default"}
+                  </Button>
+                ) : (
+                  // Never a dead end: the fix itself, right where it is asked for.
+                  <Button
+                    render={(props) => (
+                      <Link {...paths.change(entry.id, scope)} {...props} />
+                    )}
+                    size="sm"
+                    variant="outline"
+                  >
+                    {fixLabel}
+                  </Button>
+                )}
               </ItemActions>
             </Item>
           </PageRows>
@@ -469,44 +572,19 @@ function ProviderDetails({
         <PageSection title="Disconnect">
           <PageRows>
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconPlugConnectedX />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Disconnect {name}</ItemTitle>
                 <ItemDescription className="line-clamp-none">
-                  {!entry.isDefault
-                    ? "Its models are no longer offered in conversations. The default stays as it is."
-                    : onlyOne
-                      ? `Bots will use ${connectionName(onlyOne)} when nobody picked a model.`
-                      : choosing
-                        ? "It's the default AI. Choose which one Bots use when nobody picked a model."
-                        : noneCanTakeOver
-                          ? "It's the default AI, and none of the others can run now. Disconnect it and there's no default until you fix one and make it the default."
-                          : lastGoes(scope, organizationWide, personal)}
+                  {disconnectSays}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
                 <Button
                   disabled={busy}
-                  onClick={() =>
-                    /*
-                     * Awaited rather than mutate's own onSuccess: the list read again after the
-                     * removal no longer has this connection, so this page goes before the removal
-                     * settles, and a callback passed to mutate never runs once it has.
-                     */
-                    remove
-                      .mutateAsync({
-                        id: entry.id,
-                        nextDefault: choosing
-                          ? others.find((other) => other.id === nextDefault)
-                          : undefined,
-                        desktop,
-                      })
-                      .then(afterRemoving)
-                      // Said under the button from remove.error.
-                      .catch(() => {})
-                  }
+                  onClick={() => {
+                    remove.reset();
+                    setDisconnecting(true);
+                  }}
                   size="sm"
                   variant="destructive"
                 >
@@ -539,7 +617,39 @@ function ProviderDetails({
               ) : null}
             </Item>
           </PageRows>
-          {remove.error ? (
+          <ConfirmDialog
+            action="Disconnect"
+            error={remove.error}
+            onConfirm={() =>
+              /*
+               * Awaited rather than mutate's own onSuccess: the list read again after the
+               * removal no longer has this connection, so this page goes before the removal
+               * settles, and a callback passed to mutate never runs once it has.
+               */
+              remove
+                .mutateAsync({
+                  id: entry.id,
+                  nextDefault: choosing
+                    ? others.find((other) => other.id === nextDefault)
+                    : undefined,
+                  desktop,
+                })
+                .then(() => {
+                  setDisconnecting(false);
+                  afterRemoving();
+                })
+                // Said in the dialog from remove.error.
+                .catch(() => {})
+            }
+            onOpenChange={setDisconnecting}
+            open={disconnecting}
+            pending={remove.isPending}
+            pendingAction="Disconnecting…"
+            title={`Disconnect ${name}?`}
+          >
+            <p>{disconnectSays}</p>
+          </ConfirmDialog>
+          {!disconnecting && remove.error ? (
             <p className="mt-3 text-destructive text-sm" role="alert">
               {failureSaid(remove.error)}
             </p>
@@ -547,6 +657,42 @@ function ProviderDetails({
         </PageSection>
       ) : null}
     </PageShell>
+  );
+}
+
+/**
+ * Whether this connection makes pictures, read-only: the image model Bots use, or that it has none.
+ * Nothing to set: OpenBot picks the model itself, and a person can ask for another by name.
+ */
+function ImagesRow({ provider }: { provider: string }) {
+  const catalogue = useQuery(modelCatalogueQueryOptions());
+  // While the catalogue is read the row holds its place with no value: nothing to say yet.
+  const said = catalogue.data
+    ? connectionImagesWords(connectionImages(catalogue.data, provider))
+    : null;
+  return (
+    <Item size="sm">
+      <ItemContent>
+        <ItemTitle>Images</ItemTitle>
+      </ItemContent>
+      <ItemActions className="min-w-0">
+        {catalogue.error ? (
+          <span
+            className="text-end text-pretty text-destructive text-sm"
+            role="alert"
+          >
+            {loadFailure(
+              catalogue.error,
+              "Couldn't check. Try again in a moment.",
+            )}
+          </span>
+        ) : (
+          <span className="text-end text-muted-foreground text-sm [overflow-wrap:anywhere]">
+            {said}
+          </span>
+        )}
+      </ItemActions>
+    </Item>
   );
 }
 
@@ -615,6 +761,7 @@ export function ConnectProviderPage({ scope }: { scope: ConnectionScope }) {
             signIns: list.signIns,
             connected: list.connections,
             owner: providers.owner,
+            inDesktop: providers.inDesktop && scope === "organization",
           }}
           onBack={() => void navigate(paths.list())}
           onConnected={({ connection }) =>
@@ -670,13 +817,15 @@ export function ChangeProviderPage({
     ? `Change ${name}`
     : retired
       ? GOOGLE_SIGN_IN_ENDED.action
-      : changesInPlace
-        ? providers.organizationWide
-          ? "Change your organization's AI"
-          : "Change AI connection"
-        : entry.ready
-          ? `Change ${name}`
-          : `Reconnect ${name}`;
+      : personalPlan(entry)
+        ? PERSONAL_PLAN.connect
+        : changesInPlace
+          ? providers.organizationWide
+            ? "Change your organization's AI"
+            : "Change AI connection"
+          : entry.ready
+            ? `Change ${name}`
+            : `Reconnect ${name}`;
   if (done)
     return (
       <PageShell
@@ -743,7 +892,10 @@ export function ChangeProviderPage({
                   kind: "organization",
                   inDesktop: providers.inDesktop,
                   organizationWide: providers.organizationWide,
-                  ...(retired ? { provider: entry.provider } : {}),
+                  // Opened on the provider's API key, where its sign-in can't be kept.
+                  ...(retired || personalPlan(entry)
+                    ? { provider: entry.provider }
+                    : {}),
                 }
               : {
                   kind: "adding",
@@ -754,6 +906,7 @@ export function ChangeProviderPage({
                   provider: entry.provider,
                   login: entry.login,
                   reconnecting: name,
+                  inDesktop: providers.inDesktop && scope === "organization",
                 }
           }
           onBack={() => void navigate(paths.provider(id, scope))}

@@ -6,6 +6,8 @@ server is deterministic; these checks are protocol regressions, not live bot pro
 
 import asyncio
 import json
+import socket
+import struct
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -107,6 +109,7 @@ def boundary(monkeypatch):
                 )
                 return
             messages = body["messages"]
+            # The person's latest words.
             user = next(m["content"] for m in reversed(messages) if m["role"] == "user")
             names = user.split(",")
             requested_names = (
@@ -200,7 +203,11 @@ def boundary(monkeypatch):
                             )
                 if captured.get("text_with_tools"):
                     parts[0]["content"] = "Using the computer."
-            for part, reason in [*((part, None) for part in parts), ({}, finish)]:
+            cut = captured.get("cut")
+            frames = [*((part, None) for part in parts)]
+            if not cut:
+                frames.append(({}, finish))
+            for part, reason in frames:
                 chunk = {
                     "id": "response-proof",
                     "object": "chat.completion.chunk",
@@ -209,7 +216,24 @@ def boundary(monkeypatch):
                     "choices": [{"index": 0, "delta": part, "finish_reason": reason}],
                 }
                 self.wfile.write(("data: " + json.dumps(chunk) + "\n\n").encode())
+            if cut:
+                # The provider's stream breaks part way, after the call's arguments began: a TCP
+                # reset, as OpenBot Cloud's engine read one (`ECONNRESET`). No finish, no [DONE].
+                self.wfile.flush()
+                time.sleep(0.05)
+                self.connection.setsockopt(
+                    socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0)
+                )
+                self.connection.close()
+                self.close_connection = True
+                return
             self.wfile.write(b"data: [DONE]\n\n")
+
+        def finish(self):
+            try:
+                super().finish()
+            except OSError:
+                pass  # A connection this handler reset on purpose (`cut`).
 
         def log_message(self, *_args):
             pass
@@ -309,7 +333,7 @@ async def test_a_provider_refusal_is_marked_as_one_for_the_server_to_say_in_word
     events = await run_protocol(run_input([]), allow_error=True)
     assert events[-1]["type"] == "RUN_ERROR", "every run ends with a terminal event"
     # The provider's words, which the server keeps for its log and reads to notice a retired model,
-    # marked as a refusal so it tells the person in words (server/src/agents/provider-refusal.ts).
+    # marked as a refusal so it tells the person in words (the server).
     assert events[-1]["code"] == "OPENBOT_MODEL_REFUSED"
     assert events[-1]["message"] == (
         "Error code: 400 - Invalid 'tools': array too long. Expected an array with maximum "
@@ -411,21 +435,25 @@ GEMINI_SIGN_IN_RETIRED = (
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "refusal,category",
+    "refusal,category,retried",
     [
-        (GEMINI_SIGN_IN_QUOTA, "rate_limit"),
-        (GEMINI_SIGN_IN_BUSY, "server_error"),
-        (GEMINI_SIGN_IN_RETIRED, "model_not_found"),
+        # A wait of hours is never retried here: the run says so, and passes the wait on.
+        (GEMINI_SIGN_IN_QUOTA, "rate_limit", {"retryAfterMs": 33018214, "retryCount": 0}),
+        # Busy is retried in the step first, and the run says how many times.
+        (GEMINI_SIGN_IN_BUSY, "server_error", {"retryCount": 10}),
+        (GEMINI_SIGN_IN_RETIRED, "model_not_found", {}),
     ],
 )
 async def test_a_sign_in_refusal_keeps_google_words_and_the_kind_it_names(
-    boundary, refusal, category
+    boundary, refusal, category, retried
 ):
     """Found on OpenBot Desktop signed in with Gemini: "ping" got no answer anybody could read.
 
     The run ends with Google's own words and the kind the sign-in proxy named, as `errorCategory`,
     for the server to say. Google's free-tier quota is a limit that resets, never out of credit,
-    however much its words mention billing.
+    however much its words mention billing. What the step already retried, and the wait Google
+    asked for, ride along as `retryCount` and `retryAfterMs` (docs/agent-frameworks.md, "Errors
+    and retries"), so the server never retries on top.
     """
     boundary["model_refusal"] = refusal
     events = await run_protocol(run_input([]), allow_error=True)
@@ -433,7 +461,7 @@ async def test_a_sign_in_refusal_keeps_google_words_and_the_kind_it_names(
     status, body = refusal
     assert events[-1]["code"] == "OPENBOT_MODEL_REFUSED"
     assert events[-1]["message"] == f"Error code: {status} - {body['error']['message']}"
-    assert events[-1]["metadata"] == {"errorCategory": category}
+    assert events[-1]["metadata"] == {"errorCategory": category, **retried}
 
 
 @pytest.mark.asyncio
@@ -448,6 +476,8 @@ def closed_port():
     """A loopback port with nothing listening on it."""
     import socket
 
+    # test-server-binding: no server here, a port the test dials expecting a refusal. Held bound
+    # instead, macOS can let the request time out rather than refuse it.
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         return probe.getsockname()[1]
@@ -487,6 +517,36 @@ async def test_a_model_host_that_does_not_exist_is_told_the_same_way(boundary, m
         "OpenBot couldn't reach the AI model at openbot-model.invalid:48123. "
         "Check that it's running and the address is right."
     )
+
+
+@pytest.mark.asyncio
+async def test_a_stream_that_breaks_part_way_through_a_call_says_the_connection_dropped(boundary):
+    """Found on OpenBot Cloud, 2026-12-03: a Bot said a line and was writing a Google Slides deck
+    into a call's arguments when the provider's stream broke. The person read "The Bot stopped
+    before it finished answering. Try again." with no way on. The connection dropped, and the run
+    says so in the words the server tells as one, with Carry on (provider-refusal.ts)."""
+    boundary.update(text_with_tools=True, shape="interleaved", cut=True)
+    events = await run_protocol(
+        run_input(["GOOGLESLIDES_CREATE_SLIDES_MARKDOWN"]), allow_error=True
+    )
+    types = [event["type"] for event in events]
+    # What the person saw before it broke stays: the line and the call it was making.
+    assert "TEXT_MESSAGE_CONTENT" in types and "TOOL_CALL_START" in types, types
+    assert types.count("RUN_ERROR") == 1 and types[-1] == "RUN_ERROR", events[-1]
+    assert events[-1]["code"] == "OPENBOT_MODEL_REFUSED"
+    # Handed on unretried (a call can't be taken back mid-write): the server's carry-on runs it on.
+    assert events[-1]["metadata"] == {"errorCategory": "unknown", "retryCount": 0}
+    # An OpenAI-compatible base URL that is not OpenAI's names nobody.
+    assert events[-1]["message"] == (
+        "Connection dropped (ECONNRESET) before your model provider finished answering."
+    )
+    # Nothing ran: the call never finished, so it never reached OpenBot.
+    assert not boundary["callback"]
+
+    # Carry on: the next run answers.
+    boundary["cut"] = False
+    events = await run_protocol(run_input([]))
+    assert events[-1]["type"] == "RUN_FINISHED"
 
 
 def test_a_model_that_never_answers_in_time_is_unreachable_too():
@@ -648,6 +708,37 @@ async def test_surface_tool_calls_end_then_consume_actual_client_result(boundary
         for m in snapshot(second)
     )
     assert boundary["callback"] == []
+
+
+@pytest.mark.asyncio
+async def test_a_note_between_a_call_and_its_result_reaches_the_model_after_the_result(boundary):
+    """A note OpenBot added while a step's call was out (a reminder to say a line) can sit between
+    the call and its result in the thread. A provider refuses a user message there, so the model is
+    sent the result straight after its call, and the note just after the result: nothing dropped."""
+    name = "computer_navigate"
+    body = run_input([name])
+    first = await run_protocol(body)
+    history = snapshot(first)
+    history += [
+        {
+            "id": "openbot-send-back:progress:t1",
+            "role": "user",
+            "content": "<system-reminder>\nSay a line. NOTE_MARKER_77\n</system-reminder>",
+        },
+        {
+            "id": "result-public",
+            "role": "tool",
+            "toolCallId": "call-" + name,
+            "content": "actual client result: public marker 44",
+        },
+    ]
+    await run_protocol(run_input([name], thread=body["threadId"], messages=history))
+    sent = [m for m in boundary["model"][-1]["messages"] if m["role"] != "system"]
+    roles = [m["role"] for m in sent]
+    call = next(i for i, m in enumerate(sent) if m.get("tool_calls"))
+    assert roles[call + 1] == "tool", "the result follows its call"
+    assert sent[call + 1]["content"] == "actual client result: public marker 44"
+    assert "NOTE_MARKER_77" in json.dumps(sent[call + 2]), "the note follows the result"
 
 
 @pytest.mark.asyncio

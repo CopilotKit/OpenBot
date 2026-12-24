@@ -3,7 +3,7 @@
  * files: a signed floor goes on the Latest release, a release that becomes Latest carries it, and a
  * release never trades its floor for one with a lower serial.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -16,6 +16,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (191 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const SCRIPT = join(import.meta.dir, "release-security-floor.sh");
 

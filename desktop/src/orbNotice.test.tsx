@@ -71,6 +71,8 @@ test("a click on the orb starts the reaction, and it ends by itself", async () =
   fireEvent.click(orb);
   let peak = 1;
   const until = Date.now() + NOTICE_MS + 400;
+  // Clock-bound on purpose: the reaction must peak and be back at rest by itself within its own
+  // length (NOTICE_MS) and a margin; that window is what the test checks.
   while (Date.now() < until) {
     peak = Math.max(peak, scaleOf(orb));
     await wait(10);

@@ -1,0 +1,92 @@
+# Bot Admin roles: who owns a Bot, and giving it to a new owner.
+#
+# One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
+# api/openapi.yaml, the file every client and check reads. See api/README.md.
+#
+# Bot Admin only: outside the organizations the deployment's test group names, every operation here
+# answers 403 BOT_ADMIN_OFF (getDeployment says `botAdmin`).
+paths:
+  /api/v2/organizations/{organizationId}/bots/{botId}/access/owner:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './bots.yaml#/components/parameters/BotId'
+    put:
+      tags: [Bot access]
+      operationId: transferBotOwnership
+      summary: Give a Bot a new owner
+      description: >-
+        Make another person in the organization the Bot's owner. Its owner
+        or an organization admin may; a Bot admin may not. The old owner
+        stays on as a Bot admin, and the new owner's own grant, if they had
+        one, goes, since the owner is never also a grant. A team can't own a
+        Bot, and nobody outside the organization can be named. Giving a Bot
+        to its owner changes nothing. A Bot that comes with OpenBot has no
+        owner and can't be given away. Written to the audit trail as
+        `bot.owner_transferred`. Answers who reaches the Bot now, as
+        getBotAccess does.
+      security:
+        - webSession: []
+        - appOAuth: [bots:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransferBotOwnershipRequest'
+            examples:
+              toPriya:
+                $ref: '#/components/examples/TransferBotOwnershipRequestExample'
+      responses:
+        '200':
+          description: Who reaches the Bot now, with its new owner.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: './bot-admin-access.yaml#/components/schemas/BotAccess'
+              examples:
+                access:
+                  $ref: './bot-admin-access.yaml#/components/examples/BotAccessExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './bot-admin-access.yaml#/components/responses/BotAdminRefused'
+        '404':
+          $ref: './bot-admin-access.yaml#/components/responses/BotAccessNotFound'
+        '409':
+          $ref: './bot-admin-access.yaml#/components/responses/BotAccessConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+components:
+  schemas:
+    TransferBotOwnershipRequest:
+      type: object
+      additionalProperties: false
+      required: [userId]
+      description: The person to make the Bot's owner.
+      properties:
+        userId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: >-
+            The new owner, by their user id. A member of this organization;
+            anybody else is not found.
+  examples:
+    TransferBotOwnershipRequestExample:
+      summary: Give the Bot to Priya
+      value:
+        userId: usr_priya

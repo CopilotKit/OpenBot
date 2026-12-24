@@ -1,28 +1,49 @@
-import { IconMessagePlus, IconSearch } from "@tabler/icons-react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { SectionPanel } from "@/components/layout/section-panel";
 import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group";
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { IconMessagePlus, IconSearch } from "@/components/icons";
+import { SectionPanel } from "@/components/layout/section-panel";
+import { InputGroupAddon } from "@/components/ui/input-group";
+import { SearchInput } from "@/components/ui/search-input";
 import {
   SidebarContent,
   SidebarGroup,
+  SidebarGroupLabel,
   SidebarMenu,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
 import { untitledLine } from "@/lib/channels/label";
 import {
   type ChannelSummary,
+  CONVERSATION_MAX_PAGES,
+  channelKeys,
   channelListQueryOptions,
   channelSearchInfiniteQueryOptions,
   isChannelSearchable,
   normalizeChannelSearch,
+  rosterWindow,
+  routineSpokeLast,
 } from "@/lib/channels/queries";
+import { hasUnseenActivity, isUnread } from "@/lib/channels/unread";
+import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
+import {
+  getHotkey,
+  hotkeyAriaShortcuts,
+  hotkeyHint,
+} from "@/lib/hotkeys/hotkeys";
+import { useKeptState } from "@/lib/kept-state";
 import { loadFailure } from "@/lib/load-failure";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { relativeTimeShort } from "@/lib/relative-time";
@@ -35,15 +56,28 @@ import {
   useMessageListEmphasis,
 } from "@/lib/settings/message-list";
 import { delegatingConversationsQueryOptions } from "@/lib/tasks/queries";
+import { useConversationWaiting } from "../chief-of-staff/needs-you-count";
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { Channel } from "./channel";
 import { ChannelPagination } from "./channel-pagination";
+import { ChiefOfStaffRows } from "./chief-of-staff-row";
+import { rosterItems, VirtualRoster } from "./virtual-roster";
 
 /**
- * Cap layout animation because `layout` measures every animated row on each reorder.
+ * Cap layout animation because `layout` measures every animated row on each reorder. Past it the
+ * roster is virtualized too (`VirtualRoster`).
  */
 const MAX_ANIMATED_ROWS = 60;
+
+/** No conversations loaded yet, as one array so a render with none hands nothing new on. */
+const NO_CHANNELS: ChannelSummary[] = [];
+
+/** New conversation's tooltip, with its keys where it has any here: "New conversation (⌘N)". */
+function newConversationTitle(): string {
+  const keys = hotkeyHint(getHotkey("new-chat"));
+  return keys ? `New conversation (${keys})` : "New conversation";
+}
 
 /**
  * The loaded roster, narrowed to what the person typed.
@@ -111,21 +145,11 @@ export function pinnedFirst(channels: ChannelSummary[]): ChannelSummary[] {
   return [...channels].sort((a, b) => Number(b.pinned) - Number(a.pinned));
 }
 
-/**
- * Whether a Bot has said something this member has not had on screen yet.
- *
- * A Bot's message, and only a Bot's: your own message carries a null agent id and reading your own
- * words needs no marker. ISO-8601 strings compare correctly as strings, which is the same bet the
- * server's recency sort already makes.
+/*
+ * Whether a conversation is unread, the one rule every list draws by (`lib/channels/unread.ts`),
+ * kept importable from here for the lists that already read it here.
  */
-export function hasUnseenActivity(channel: ChannelSummary): boolean {
-  if (channel.lastMessageAgentId === null || channel.lastMessageAt === null) {
-    return false;
-  }
-  return (
-    channel.lastReadAt === null || channel.lastMessageAt > channel.lastReadAt
-  );
-}
+export { hasUnseenActivity, isUnread };
 
 /**
  * Whether a conversation's row says Working: a turn running in it, work it waits on (another Bot it
@@ -143,16 +167,28 @@ export function isWorking(
   );
 }
 
+/**
+ * What a working conversation's row says in place of its age, from what the roster already knows: a turn
+ * running says Working, a Bot it asked and waits on is named, a routine firing into it says so, and
+ * work handed out to a task still under way says Working. Null while nothing is under way.
+ */
+export function workStatus(
+  channel: ChannelSummary,
+  delegating: readonly string[],
+): string | null {
+  if (channel.busy) return "Working";
+  const waiting = channel.work?.[0];
+  if (waiting?.kind === "handoff") {
+    return waiting.botName
+      ? `Waiting on ${waiting.botName}`
+      : "Waiting on another Bot";
+  }
+  if (waiting?.kind === "routine") return "Running a routine";
+  return delegating.includes(channel.id) ? "Working" : null;
+}
+
 /** No conversation's work handed out and still working: the answer before the task list is read. */
 export const NONE_DELEGATING: readonly string[] = [];
-
-/** Unseen activity somewhere you are not looking. The open channel never shows the dot. */
-export function isUnread(
-  channel: ChannelSummary,
-  openChannelId: string | undefined,
-): boolean {
-  return channel.id !== openChannelId && hasUnseenActivity(channel);
-}
 
 /**
  * A roster row that can animate.
@@ -167,12 +203,19 @@ function ChannelRow({
   emphasis,
   view,
   delegating,
+  enter = true,
 }: {
   channel: ChannelSummary;
   animateOrder: boolean;
   emphasis: MessageListEmphasis;
   view: ConversationView;
   delegating: readonly string[];
+  /**
+   * Whether the row fades in as it mounts. In the drawn-in-full roster `AnimatePresence` decides
+   * (rows there from the start don't); in the virtualized one a row mounts each time it is scrolled
+   * to, so only a conversation that just arrived does.
+   */
+  enter?: boolean;
 }) {
   const shouldReduceMotion = useReducedMotion();
   // Whether this row is unread, as a boolean, for the same reason `Channel` computes `isOpen`
@@ -182,13 +225,19 @@ function ChannelRow({
     select: (params) =>
       isUnread(channel, (params as { channelId?: string }).channelId),
   });
+  // What it is stopped on the person for, from Needs you: said on the row, with an amber dot.
+  const waiting = useConversationWaiting(channel.id);
   return (
     <motion.div
       animate={{ opacity: 1, transform: "translateY(0px)" }}
-      initial={{
-        opacity: 0,
-        transform: shouldReduceMotion ? "none" : "translateY(-8px)",
-      }}
+      initial={
+        enter
+          ? {
+              opacity: 0,
+              transform: shouldReduceMotion ? "none" : "translateY(-8px)",
+            }
+          : false
+      }
       exit={{ opacity: 0 }}
       layout={animateOrder && !shouldReduceMotion ? "position" : false}
       transition={{ duration: ENTRANCE_SECONDS, ease: EASE_OUT }}
@@ -198,6 +247,7 @@ function ChannelRow({
         emphasis={emphasis}
         channelId={channel.id}
         participantIds={channel.agentIds}
+        shared={channel.shared === true}
         name={channel.name}
         summary={channel.summary ?? undefined}
         untitled={untitledLine(channel)}
@@ -208,9 +258,14 @@ function ChannelRow({
         }
         pinned={channel.pinned}
         canRename={channel.canRename ?? false}
+        task={channel.task === true}
         unread={unread}
+        routine={routineSpokeLast(channel)}
+        importedFrom={channel.importedFrom?.sourceName}
         // A turn running, work the conversation waits on (a hop, a routine), or a task it handed out.
         busy={isWorking(channel, delegating)}
+        status={workStatus(channel, delegating) ?? undefined}
+        waiting={waiting}
       />
     </motion.div>
   );
@@ -329,6 +384,47 @@ function SearchResults({
 }
 
 /**
+ * A group of the roster's rows under a small muted label, as Claude's sidebar lists Pinned and
+ * Recents. Each group animates its own rows: a pin moves a row from one group to the other.
+ */
+function RosterGroup({
+  label,
+  channels,
+  animateOrder,
+  emphasis,
+  view,
+  delegating,
+  children,
+}: {
+  label: string;
+  channels: ChannelSummary[];
+  animateOrder: boolean;
+  emphasis: MessageListEmphasis;
+  view: ConversationView;
+  delegating: readonly string[];
+  children?: ReactNode;
+}) {
+  return (
+    <SidebarGroup className="gap-px pt-0">
+      <SidebarGroupLabel className="px-2.5">{label}</SidebarGroupLabel>
+      <AnimatePresence initial={false}>
+        {channels.map((channel) => (
+          <ChannelRow
+            view={view}
+            emphasis={emphasis}
+            key={channel.id}
+            animateOrder={animateOrder}
+            channel={channel}
+            delegating={delegating}
+          />
+        ))}
+      </AnimatePresence>
+      {children}
+    </SidebarGroup>
+  );
+}
+
+/**
  * The Conversations section's panel: every conversation, pinned first and newest first after, with
  * a search over the whole history and New conversation at the top. Today's roster, moved beside the
  * strip and otherwise unchanged.
@@ -336,10 +432,48 @@ function SearchResults({
 export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
   const emphasis = useMessageListEmphasis();
   const [view] = useConversationView();
-  const channels = useInfiniteQuery(channelListQueryOptions());
+  /*
+   * The one place that keeps a bounded number of pages (`maxPages`): this roster draws a place for
+   * every page it lets go of and reads it again when scrolled back to (virtual-roster.tsx). Every
+   * other reader of the list asks without it, and so never lets go of the top.
+   */
+  const channels = useInfiniteQuery({
+    ...channelListQueryOptions(),
+    maxPages: CONVERSATION_MAX_PAGES,
+    select: rosterWindow,
+  });
+  const roster = channels.data;
+  const queryClient = useQueryClient();
+  /*
+   * Let go of the top and then closed (another skin, or a frame without this panel): the list is put
+   * back to its first page, so nothing that reads it as "newest first" (the command menu's Recent,
+   * a skin's own roster) finds it starting a thousand conversations down.
+   */
+  const heldTop = useRef(true);
+  heldTop.current = roster?.top ?? true;
+  useEffect(
+    () => () => {
+      if (!heldTop.current)
+        void queryClient.resetQueries({
+          queryKey: channelKeys.list(),
+          exact: true,
+        });
+    },
+    [queryClient],
+  );
   const delegating =
     useQuery(delegatingConversationsQueryOptions()).data ?? NONE_DELEGATING;
-  const [search, setSearch] = useState("");
+  /*
+   * The Chief of Staff's own conversation has its fixed row above the roster (`ChiefOfStaffRows`), so
+   * the roster leaves it out: one entry, not two. Known by its id, never its name, so a conversation
+   * of the person's own called "Chief of Staff" stays listed. Search still finds it.
+   */
+  const chiefConversation = useQuery({
+    ...chiefOfStaffQueryOptions(),
+    select: (answer) => answer.chiefOfStaff?.conversationId ?? null,
+  }).data;
+  // Kept above the sidebar, so a narrow window's sheet and back leave it as it was (lib/kept-state).
+  const [search, setSearch] = useKeptState("conversations.search", "");
   const debouncedSearch = useDebounced(search, SEARCH_DEBOUNCE_MS);
   const scrollRoot = useRef<HTMLDivElement>(null);
   const term = normalizeChannelSearch(search);
@@ -365,19 +499,49 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
     scrollRoot.current.scrollTop = rosterScroll.current;
     rosterScroll.current = null;
   }, [searching]);
-  const visibleChannels = pinnedFirst(channels.data ?? []);
-  const animateOrder = (channels.data?.length ?? 0) <= MAX_ANIMATED_ROWS;
+  const loaded = useMemo(() => {
+    const channels = roster?.channels ?? NO_CHANNELS;
+    return chiefConversation
+      ? channels.filter((channel) => channel.id !== chiefConversation)
+      : channels;
+  }, [roster?.channels, chiefConversation]);
+  const visibleChannels = pinnedFirst(loaded);
+  const pinned = visibleChannels.filter((channel) => channel.pinned);
+  const recents = visibleChannels.filter((channel) => !channel.pinned);
+  const animateOrder = loaded.length <= MAX_ANIMATED_ROWS;
+  /*
+   * DRAWN IN FULL WHILE SHORT, VIRTUALIZED ONCE LONG. Up to MAX_ANIMATED_ROWS rows the roster is
+   * drawn as it always was, so a conversation spoken in still glides to the top. Past that (a second
+   * page loaded), or with the top let go of, only the rows in sight are drawn (`VirtualRoster`).
+   */
+  const virtualized = roster !== undefined && (!roster.top || !animateOrder);
+  // How many were pinned when the top was last held, so their places stay when it is let go of.
+  const pinnedAtTop = useRef(0);
+  if (roster?.top) pinnedAtTop.current = pinned.length;
+  /*
+   * Which conversations were loaded when the roster last drew, so a row the virtualizer mounts as it
+   * scrolls into sight doesn't fade in as if it were new: only one that just arrived does.
+   */
+  const drawn = useRef<Set<string> | null>(null);
+  const before = drawn.current;
+  useEffect(() => {
+    drawn.current = new Set(loaded.map((channel) => channel.id));
+  }, [loaded]);
 
+  const rows = { animateOrder, emphasis, view, delegating };
   return (
     <SectionPanel
       // Folded away with the panel, so a keyboard never tabs into rows nobody can see.
-      className="group-data-[collapsible=icon]:hidden"
       hidden={hidden}
       title="Conversations"
       actions={
         // The sidebar's hover rather than `muted`, which is nearly the sidebar's own colour.
+        // Its keys from the shortcuts registry, so the button says what the keys do here: ⌘N in
+        // OpenBot Desktop on a Mac, and none in a browser, which keeps ⌘N for itself.
         <Button
           aria-label="New conversation"
+          aria-keyshortcuts={hotkeyAriaShortcuts(getHotkey("new-chat"))}
+          title={newConversationTitle()}
           className="hover:bg-foreground/5"
           size="icon"
           variant="ghost"
@@ -386,7 +550,8 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
               {...props}
               to="/channel/new"
               activeProps={{
-                className: "bg-foreground/5",
+                className:
+                  "bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent",
               }}
             />
           )}
@@ -399,20 +564,20 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
         <SidebarMenu>
           <SidebarGroup className="gap-px pt-0">
             <SidebarMenuItem>
-              <InputGroup className="bg-background text-sm rounded-lg h-9">
-                <InputGroupInput
-                  aria-label="Search conversations"
-                  aria-describedby={
-                    searching ? "conversation-search-scope" : undefined
-                  }
-                  onChange={(event) => changeSearch(event.target.value)}
-                  placeholder="Search…"
-                  value={search}
-                />
+              <SearchInput
+                aria-label="Search conversations"
+                aria-describedby={
+                  searching ? "conversation-search-scope" : undefined
+                }
+                className="bg-background text-sm rounded-lg h-9"
+                onChange={(event) => changeSearch(event.target.value)}
+                placeholder="Search…"
+                value={search}
+              >
                 <InputGroupAddon>
                   <IconSearch />
                 </InputGroupAddon>
-              </InputGroup>
+              </SearchInput>
             </SidebarMenuItem>
             {/*
              * What is searched, said while somebody types: names and the recent lines the rows
@@ -427,63 +592,88 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
                 {searchable ? SEARCH_SCOPE : SEARCH_HINT}
               </p>
             ) : null}
-            <div className="w-full h-2" />
-            {searching ? (
-              searchable ? (
-                <SearchResults
-                  view={view}
-                  emphasis={emphasis}
-                  delegating={delegating}
-                  settled={debouncedTerm === term}
-                  term={debouncedTerm}
-                />
-              ) : null
+          </SidebarGroup>
+          {searching ? null : <ChiefOfStaffRows view={view} />}
+        </SidebarMenu>
+        {searching ? (
+          searchable ? (
+            <SearchResults
+              view={view}
+              emphasis={emphasis}
+              delegating={delegating}
+              settled={debouncedTerm === term}
+              term={debouncedTerm}
+            />
+          ) : null
+        ) : (
+          <>
+            {/*
+             * TWO DIFFERENT NOTHINGS, AND SAYING THE WRONG ONE IS ALARMING. A roster nobody
+             * has used yet needs telling how to start; a search that matches nothing says so
+             * and quotes it back (see SearchResults). Told "you don't have channels yet" while
+             * holding a typo, a person reads their conversations as gone.
+             */}
+            {roster?.top && loaded.length === 0 ? (
+              <div className="py-4">
+                {/*
+                 * Narrow at the sides (`px-2`, where `Empty` has 24px), so the panel at its
+                 * floor still reads "No conversations yet" on one line, not a word a line.
+                 */}
+                <Empty className="border border-dashed min-h-[40dvh] px-2">
+                  <EmptyHeader>
+                    <EmptyTitle>No conversations yet</EmptyTitle>
+                    <EmptyDescription className="text-pretty">
+                      Start a conversation with a Bot and it shows up here.
+                    </EmptyDescription>
+                  </EmptyHeader>
+                </Empty>
+              </div>
+            ) : null}
+            {virtualized && roster ? (
+              <VirtualRoster
+                items={rosterItems(
+                  { ...roster, channels: loaded },
+                  pinnedAtTop.current,
+                  channels.hasNextPage,
+                  pinnedFirst,
+                )}
+                paging={channels}
+                renderMore={() => (
+                  <ChannelPagination
+                    query={channels}
+                    scrollRoot={scrollRoot}
+                    searching={false}
+                  />
+                )}
+                renderRow={(channel) => (
+                  <ChannelRow
+                    channel={channel}
+                    {...rows}
+                    animateOrder={false}
+                    enter={before !== null && !before.has(channel.id)}
+                  />
+                )}
+                scrollRoot={scrollRoot}
+                view={view}
+              />
             ) : (
               <>
-                {/*
-                 * TWO DIFFERENT NOTHINGS, AND SAYING THE WRONG ONE IS ALARMING. A roster nobody
-                 * has used yet needs telling how to start; a search that matches nothing says so
-                 * and quotes it back (see SearchResults). Told "you don't have channels yet" while
-                 * holding a typo, a person reads their conversations as gone.
-                 */}
-                {channels.data?.length === 0 ? (
-                  <div className="py-4">
-                    {/*
-                     * Narrow at the sides (`px-2`, where `Empty` has 24px), so the panel at its
-                     * floor still reads "No conversations yet" on one line, not a word a line.
-                     */}
-                    <Empty className="border border-dashed min-h-[40dvh] px-2">
-                      <EmptyHeader>
-                        <EmptyTitle>No conversations yet</EmptyTitle>
-                        <EmptyDescription className="text-pretty">
-                          Start a conversation with a Bot and it shows up here.
-                        </EmptyDescription>
-                      </EmptyHeader>
-                    </Empty>
-                  </div>
+                {pinned.length > 0 ? (
+                  <RosterGroup label="Pinned" channels={pinned} {...rows} />
                 ) : null}
-                <AnimatePresence initial={false}>
-                  {visibleChannels.map((channel) => (
-                    <ChannelRow
-                      view={view}
-                      emphasis={emphasis}
-                      key={channel.id}
-                      animateOrder={animateOrder}
-                      channel={channel}
-                      delegating={delegating}
+                {recents.length > 0 || channels.hasNextPage ? (
+                  <RosterGroup label="Recents" channels={recents} {...rows}>
+                    <ChannelPagination
+                      query={channels}
+                      scrollRoot={scrollRoot}
+                      searching={false}
                     />
-                  ))}
-                </AnimatePresence>
-                {/* Never searching here: a search unmounts the roster, this with it. */}
-                <ChannelPagination
-                  query={channels}
-                  scrollRoot={scrollRoot}
-                  searching={false}
-                />
+                  </RosterGroup>
+                ) : null}
               </>
             )}
-          </SidebarGroup>
-        </SidebarMenu>
+          </>
+        )}
       </SidebarContent>
     </SectionPanel>
   );

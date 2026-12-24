@@ -38,7 +38,7 @@ export function CheckExtractionTools() {
   useHumanInTheLoop({
     name: "review_check_extraction",
     description:
-      "Put extracted check fields in front of the person to review. Shows each check image beside editable fields. Nothing is written to a spreadsheet unless they approve. Call once after validate_check_extraction (or when flags need a human). For several checks, pass them all in one call — each becomes one row.",
+      "Put extracted check fields in front of the person to review. Shows each check image beside editable fields. Nothing is written to a spreadsheet unless they approve a batch without unresolved validation flags. Call once after validate_check_extraction (or when flags need a human). For several checks, pass them all in one call — each becomes one row.",
     parameters: reviewChecksSchema,
     render: CheckReviewRender,
   });

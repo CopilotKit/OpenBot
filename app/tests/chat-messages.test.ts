@@ -295,6 +295,7 @@ describe("toVisibleChatItems", () => {
         id: "call-1",
         toolCall,
         result: "42",
+        messageId: "assistant-2",
       },
     ]);
   });
@@ -344,15 +345,23 @@ describe("toVisibleChatItems", () => {
     ]);
   });
 
-  // Roles the transcript has nothing to draw for are still dropped rather than rendered empty.
-  test("drops a role it has nothing to show", () => {
-    const thinking: Message = {
+  // Reasoning with words is a status line among the steps (progress-lines-folded.test.tsx); with none,
+  // it is dropped rather than drawn empty.
+  test("reasoning is a status line, and dropped when it has nothing to show", () => {
+    const said: Message = {
       id: "reasoning-1",
       role: "reasoning",
-      content: "considering the grouping",
+      content: "Reading the grouping rules.",
     };
+    const kept: Message = { id: "reasoning-2", role: "reasoning", content: "" };
 
-    expect(toVisibleChatItems([thinking])).toEqual([]);
+    expect(toVisibleChatItems([said, kept])).toEqual([
+      {
+        kind: "progress",
+        id: "reasoning-1",
+        text: "Reading the grouping rules.",
+      },
+    ]);
   });
 
   test("drops a malformed live user turn instead of throwing", () => {
@@ -614,7 +623,7 @@ describe("toVisibleChatItems", () => {
       [],
       {},
       42,
-      [{ type: "text", text: "hi" }],
+      [null, { type: "image" }],
     ] as unknown[]) {
       const bad = {
         id: "assistant-bad",
@@ -624,6 +633,52 @@ describe("toVisibleChatItems", () => {
       expect(() => toVisibleChatItems([bad])).not.toThrow();
       expect(toVisibleChatItems([bad])).toEqual([]);
     }
+  });
+
+  /*
+   * A BOT'S MESSAGE WHOSE CONTENT IS PARTS IS DRAWN, NOT DROPPED. A picture ChatGPT drew, brought
+   * from there, is the Bot's words and the picture in one message; only string content used to be
+   * drawn, so both vanished. Its words are a reply's text, and its files a row of their own.
+   */
+  test("draws an assistant turn whose content is parts: its words, then its files", () => {
+    const drawn = {
+      id: "assistant-parts",
+      role: "assistant",
+      content: [
+        { type: "text", text: "Here it is." },
+        {
+          type: "image",
+          source: {
+            type: "url",
+            value: "/api/attachments/att-7",
+            mimeType: "image/png",
+          },
+          metadata: { filename: "otter.png" },
+        },
+      ],
+    } as unknown as Message;
+    expect(toVisibleChatItems([drawn])).toEqual([
+      {
+        kind: "text",
+        id: "assistant-parts",
+        role: "assistant",
+        text: "Here it is.",
+      },
+      {
+        kind: "files",
+        id: "assistant-parts:files",
+        attachments: [
+          {
+            id: "assistant-parts:1",
+            attachmentId: "att-7",
+            url: "/api/attachments/att-7",
+            filename: "otter.png",
+            mimeType: "image/png",
+            modality: "image",
+          },
+        ],
+      },
+    ]);
   });
 
   /*
@@ -760,6 +815,7 @@ describe("toVisibleChatItems", () => {
           function: { name: "search", arguments: "{}" },
         },
         result: "the answer",
+        messageId: "assistant-7",
       },
     ]);
   });
@@ -1043,7 +1099,7 @@ describe("toVisibleChatItems", () => {
   /*
    * THE GATE IS THE SOURCE URL, NOT `part.type`, WHICH IS THE RULE THE SERVER ALREADY APPLIES.
    *
-   * `attachmentIdFor` in `server/src/channels/attachment-parts.ts` reads the source and deliberately
+   * `attachmentIdFor` in the server reads the source and deliberately
    * never reads `part.type`, with the alternative spelled out in its comment: AG-UI's part union is
    * `text | image | audio | video | document | binary`, and a client writing its own content can
    * send any of the six naming one of our urls. The server therefore RESOLVES such a part — inlines
@@ -1113,7 +1169,7 @@ describe("toVisibleChatItems", () => {
 /*
  * THE MODALITY IS THE SERVER'S ANSWER ABOUT THE BYTES, NOT THE BROWSER'S GUESS ABOUT THE FILE.
  *
- * These are the client half of the defect `server/src/channels/attachment-parts.ts` was fixed for.
+ * These are the client half of the defect the server was fixed for.
  * The chain, verified against the installed SDK rather than assumed:
  *
  *   1. `useAttachments.processFiles` sets `type: getModalityFromMimeType(file.type)` on the

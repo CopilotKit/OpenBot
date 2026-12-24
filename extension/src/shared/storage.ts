@@ -83,6 +83,13 @@ export type RecorderNotice =
       reason?: "revoked" | "removed" | "organization";
     }
   | { kind: "policy-moved"; at: number; origin: string };
+/** "Let your Bots use this browser", turned on for one person on one OpenBot: another OpenBot (another scheme, host or
+ * port), or another person there, has none of it. */
+export type BotBrowserConsent = {
+  /** The connection's own `openbotUrl`, an origin. */
+  openbotUrl: string;
+  userId: string;
+};
 type LocalState = {
   /** Random per installed copy (each browser and profile has its own), written on install or first use (Decision 18). */
   installSecret?: string;
@@ -102,6 +109,36 @@ type LocalState = {
   securityFloor?: string;
   /** When the security floor was last read from its feed. */
   securityFloorCheckedAt?: number;
+  /** "Let your Bots use this browser": one entry for each OpenBot and person it was allowed for, on the Recorder's own
+   * page, the popup or the options page. With no entry, a Bot's task is answered declined, after asking the person
+   * (background/bot-browser). Older versions stored `on` or `off` for every OpenBot at once, which counts for
+   * none and is removed at the start. */
+  botBrowser?: BotBrowserConsent[];
+};
+/** One conversation whose Bot uses this browser (background/bot-browser/sessions.ts). */
+export type BotSession = {
+  sessionId: string;
+  botName: string;
+  /** The OpenBot the session's tasks came from: a session belongs to one connection. */
+  openbotUrl: string;
+  /** The tabs the Recorder opened for it, in the order it opened them. */
+  tabIds: number[];
+  /** Their tab group, once there is one. */
+  groupId?: number;
+  /** When the person pressed Stop (or closed its last tab): its tasks are answered stopped for a while after. */
+  stoppedAt?: number;
+  /** When the person pressed Don't allow on the consent page for it. */
+  declinedAt?: number;
+};
+/** The task waiting on the person's answer on the Recorder's own consent page (pages/allow). */
+export type BotConsentAsk = {
+  taskId: string;
+  botName: string;
+  openbotUrl: string;
+  /** The connection the task came over (`connectionKey`): only an answer given for it counts. */
+  connection: string;
+  site: string;
+  askedAt: number;
 };
 export type PendingConnect = {
   origin: string;
@@ -135,6 +172,15 @@ type SessionState = {
   /** The setup tab the install opened (setup.ts), so the launcher's connection can close it: a browser OpenBot opened
    * has its microphone granted already and is never shown a setup step. */
   setupTabId?: number;
+  /** The live recording's held steps as they are now (recording.ts): what a restarted service worker takes up. The copy
+   * in storage.local, written less often, is for after a browser quit. Absent while nothing is held. */
+  heldSteps?: HeldSteps;
+  /** The conversations whose Bot uses this browser now, or was stopped lately, by session id. */
+  botSessions?: Record<string, BotSession>;
+  /** The consent page's question, while it waits on the person. */
+  botConsent?: BotConsentAsk;
+  /** No Bot's task is asked for before this time (an OpenBot from before browser tasks is asked again much later). */
+  botPollAfter?: number;
 };
 const isString = (value: unknown): value is string => typeof value === "string";
 
@@ -215,6 +261,12 @@ function isHeldSteps(value: unknown): value is HeldSteps {
   );
 }
 
+function isBotBrowserConsent(value: unknown): value is BotBrowserConsent {
+  if (typeof value !== "object" || value === null) return false;
+  const consent = value as Record<string, unknown>;
+  return isString(consent.openbotUrl) && isString(consent.userId);
+}
+
 /** The recordings in storage.local are read through a shape check: one of another shape is left out (and goes with
  * the next write of the list), never handed to the code that sends recordings. */
 function checked<K extends keyof LocalState>(
@@ -230,6 +282,10 @@ function checked<K extends keyof LocalState>(
     return (isDrainRecord(value) ? value : undefined) as LocalState[K];
   if (key === "heldSteps")
     return (isHeldSteps(value) ? value : undefined) as LocalState[K];
+  if (key === "botBrowser")
+    return (
+      Array.isArray(value) ? value.filter(isBotBrowserConsent) : undefined
+    ) as LocalState[K];
   if (key === "narration")
     return (
       value === "on" || value === "off" ? value : undefined
@@ -257,7 +313,10 @@ export async function readSession<K extends keyof SessionState>(
   key: K,
 ): Promise<SessionState[K] | undefined> {
   const items = await chrome.storage.session.get(key);
-  return items[key] as SessionState[K] | undefined;
+  const value = items[key];
+  if (key === "heldSteps" && value !== undefined && !isHeldSteps(value))
+    return undefined;
+  return value as SessionState[K] | undefined;
 }
 export async function writeSession<K extends keyof SessionState>(
   key: K,

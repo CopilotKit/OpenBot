@@ -186,6 +186,12 @@ mod local_eval_ipc {
     /// A licence for local evaluation signed with a key made for this test, and the key's public
     /// half for the CLI to trust (`BAKED_LICENSE_KEYS_JSON`, the CLI's own harness seam).
     fn minted_licence(node: &Path) -> (String, String) {
+        minted_licence_ending(node, "2026-01-01T00:00:00.000Z", "2099-12-31T00:00:00.000Z")
+    }
+
+    /// `minted_licence`, issued and ending when it says: one that ended is how a dogfooding Mac
+    /// found its licence 30 days after setup.
+    fn minted_licence_ending(node: &Path, issued_at: &str, expires_at: &str) -> (String, String) {
         let script = format!(
             r#"
 const {{ generateKeyPairSync, sign }} = require("node:crypto");
@@ -195,7 +201,7 @@ const part = (value) => Buffer.from(JSON.stringify(value)).toString("base64url")
 const body = part({{ alg: "EdDSA", typ: "LIC", kid }}) + "." + part({{
   version: 1, license_id: "lic-local-update", key_id: kid, telemetry_id: "test",
   owner: {{ org_id: "{ORGANIZATION}", org_name: "Test organization", contact_email: "test@example.com" }},
-  issued_at: "2026-01-01T00:00:00.000Z", expires_at: "2099-12-31T00:00:00.000Z",
+  issued_at: "{issued_at}", expires_at: "{expires_at}",
   tier: "free", seat_limit: 0, features: {{}}, remove_branding: false, purpose: "local_evaluation",
 }});
 const token = body + "." + sign(null, Buffer.from(body), signing.privateKey).toString("base64url");
@@ -688,6 +694,7 @@ process.stdout.write(JSON.stringify({{ token, keys: JSON.stringify({{ [kid]: key
     - the machine removed, the stack's folder kept: setup fails (`local_command_failed`), the
       cluster is gone from OpenBot's own machine, and the stack is forgotten;
     - the folder deleted too: setup is refused (`unsupported_engine`), and the stack is forgotten.
+
     Forgotten means the CLI's own `local delete` completed: no record and no folder are left, so the
     next setup makes a new stack.
     */
@@ -942,6 +949,291 @@ process.stdout.write(JSON.stringify({{ token, keys: JSON.stringify({{ [kid]: key
         );
 
         let _ = std::fs::remove_file(&socket);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Every `.log` file under `folder`, at any depth.
+    fn logs_under(folder: &Path) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        let mut folders = vec![folder.to_path_buf()];
+        while let Some(folder) = folders.pop() {
+            let Ok(entries) = std::fs::read_dir(&folder) else { continue };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if path.extension().is_some_and(|extension| extension == "log") {
+                    found.push(path);
+                }
+            }
+        }
+        found
+    }
+
+    /**
+    A SIGN-IN WRITES NO EMAIL ADDRESS OR TOKEN TO ANY LOG.
+
+    Found in the 1.2.6 and 1.2.7 release gates on a fresh Windows install: line 1 of
+    `~/.copilotkit/cli.log` held the signed-in person's email in plain text, from the CLI's
+    `login.credentials-saved` line. That log is in the person's home folder, and they are asked to
+    send it.
+
+    The CLI this app pins signs in here exactly as the window asks it to
+    (`ACCOUNT_SIGN_IN_ARGUMENTS`), with a home folder of its own, against a stand-in for the sign-in
+    service on 127.0.0.1 that approves the code at once (the CLI's `--ops-api-url` and
+    `--ops-frontend-url`). Then every log under that home is read.
+    */
+    #[test]
+    fn a_sign_in_through_the_pinned_cli_writes_no_email_or_token_to_any_log() {
+        const EMAIL: &str = "dana.rivera@acme-robotics.io";
+        const TOKEN: &str = "cli_9f8e7d6c5b4a39281706f5e4d3c2b1a0ffee";
+        let entry = pinned_cli();
+        let node = on_path("node");
+        let root = crate::test_support::temp_root("sign-in-writes-no-email");
+        let home = root.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+
+        let user = serde_json::json!({
+            "id": "user_2xQ7rLmN4pK8sT1vW3yZ5aB6cD", "email": EMAIL, "name": "Dana Rivera",
+        });
+        let session = serde_json::json!({
+            "cliToken": TOKEN,
+            "user": user,
+            "organization": { "clerkOrgId": ORGANIZATION, "organizationName": "Test organization" },
+        })
+        .to_string();
+        let verified = serde_json::json!({
+            "user": user,
+            "organization": { "clerkOrgId": ORGANIZATION, "organizationName": "Test organization" },
+        })
+        .to_string();
+        let device = serde_json::json!({
+            "deviceCode": "A".repeat(43), "userCode": "WDJBMJHT", "expiresIn": 600, "interval": 1,
+        })
+        .to_string();
+        let ops = serve(move |path| match path {
+            "/api/cli/auth/device" => ("200 OK", device.clone()),
+            "/api/cli/auth/device/token" => ("200 OK", session.clone()),
+            path if path.starts_with("/api/cli/auth/verify") => ("200 OK", verified.clone()),
+            _ => ("404 Not Found", r#"{"error":{"code":"NOT_FOUND"}}"#.into()),
+        });
+        let ops = format!("http://127.0.0.1:{ops}");
+
+        let signed_in = std::process::Command::new(&node)
+            .arg(&entry)
+            .args(local_eval::ACCOUNT_SIGN_IN_ARGUMENTS)
+            .args(["--ops-api-url", &ops, "--ops-frontend-url", &ops])
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", &home)
+            .env("XDG_CONFIG_HOME", home.join(".config"))
+            .env("TMPDIR", &root)
+            // No browser is opened for the sign-in page.
+            .env("BROWSER", "none")
+            .env("COPILOTKIT_TELEMETRY_DISABLED", "1")
+            .output()
+            .expect("node should run the pinned CLI");
+        let stdout = String::from_utf8_lossy(&signed_in.stdout);
+        assert!(
+            signed_in.status.success() && stdout.contains(r#""type":"completed""#),
+            "the sign-in did not finish: {:?}\n{stdout}\n{}",
+            signed_in.status,
+            String::from_utf8_lossy(&signed_in.stderr)
+        );
+
+        let cli_log = std::fs::read_to_string(home.join(".copilotkit").join("cli.log"))
+            .expect("the sign-in should write cli.log");
+        assert!(cli_log.contains("login.credentials-saved"), "{cli_log}");
+        // The ids a failure is found by are kept.
+        assert!(cli_log.contains(ORGANIZATION), "{cli_log}");
+        let logs = logs_under(&root);
+        assert!(!logs.is_empty());
+        for log in logs {
+            let written = std::fs::read_to_string(&log).unwrap();
+            for secret in [EMAIL, TOKEN] {
+                assert!(
+                    !written.contains(secret),
+                    "{} holds {secret}:\n{written}",
+                    log.display()
+                );
+            }
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /**
+    A LICENCE THAT ENDED, WITH THE COPILOTKIT SIGN-IN THAT ENDED WITH IT.
+
+    A dogfooding Mac, 30 days after setup: the licence had ended, and Retry read it again forever.
+    The CLI sign-in Desktop made at setup lasts 30 days too (Ops `cli-session.service.ts`, fixed,
+    not sliding), so on the day the licence ends the sign-in has usually ended as well, and no
+    renewal is possible until the person signs in again. A Terminal `local renew` stopped there
+    with "Run `copilotkit login`", and the person gave up.
+
+    The real CLI this app pins, through the window's own renewal (`renew_licence`), over a stopped
+    stack whose licence ended and with no sign-in: `local status` says the licence expired, and
+    `local renew` answers `authentication_required`, which the window turns into Sign in, then
+    the agreement, then the renewal (LocalIntelligence.test.tsx). Nothing is asked of CopilotKit
+    and nothing saved is changed. With an agreement version accepted the answer is the same: the
+    sign-in comes first.
+    */
+    #[test]
+    fn an_ended_licence_with_an_ended_sign_in_asks_for_the_sign_in_first() {
+        if crate::test_support::isolated_process(
+            "tests::local_eval_ipc::an_ended_licence_with_an_ended_sign_in_asks_for_the_sign_in_first",
+        ) {
+            return;
+        }
+        let entry = pinned_cli();
+        let node = on_path("node");
+        let root = crate::test_support::temp_root("local-eval-licence-ended");
+        let home = root.join("home");
+        let bin = root.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(root.join("installation")).unwrap();
+
+        let api = serve(|_| ("503 Service Unavailable", "{}".into()));
+        let gateway = serve(|_| ("503 Service Unavailable", "{}".into()));
+        let dashboard = serve(|_| ("503 Service Unavailable", "{}".into()));
+        // The engine API, answering, with the stack's node stopped as Quit left it.
+        let engine_api = serve(move |path| {
+            let desktop = cfg!(target_os = "macos");
+            match path {
+                "/_ping" => ("200 OK", "OK".into()),
+                "/info" => ("200 OK", serde_json::json!({
+                    "NCPU": 8,
+                    "OperatingSystem": if desktop { "Docker Desktop" } else { "Ubuntu 24.04 LTS" },
+                    "OSType": "linux",
+                    "SecurityOptions": ["name=seccomp,profile=builtin"],
+                }).to_string()),
+                "/version" => ("200 OK", serde_json::json!({
+                    "Platform": { "Name": if desktop { "Docker Desktop 4.71.0 (210000)" } else { "Docker Engine - Community" } },
+                    "Os": "linux",
+                    "Components": [{ "Name": "Engine" }],
+                }).to_string()),
+                path if path == format!("/containers/k3d-{STACK}-server-0/json") => ("200 OK", serde_json::json!({
+                    "Id": "a".repeat(64),
+                    "Config": { "Labels": { "copilotkit.local-stack": STACK } },
+                    "State": { "Running": false, "StartedAt": "2026-11-09T22:41:39.000000000Z" },
+                }).to_string()),
+                _ => ("404 Not Found", r#"{"message":"page not found"}"#.into()),
+            }
+        });
+        // No engine command is part of a stopped stack's status or of a renewal refused for the
+        // sign-in: any the CLI runs fails, and says which.
+        let docker = bin.join("docker");
+        std::fs::write(
+            &docker,
+            "#!/bin/sh\necho \"docker $* is not part of this renewal\" >&2\nexit 1\n",
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        // The CLI's own record of the ready stack Desktop set up, and its licence, ended.
+        let configuration = if cfg!(target_os = "macos") {
+            home.join("Library/Preferences/copilotkit-config-nodejs")
+        } else {
+            home.join(".config/copilotkit-config-nodejs")
+        };
+        let record = serde_json::json!({
+            "id": STACK,
+            "appPaths": [root.join("installation")],
+            "release": release(INSTALLED, "41", "40"),
+            "ports": { "api": api, "dashboard": dashboard, "gateway": gateway, "kubernetes": 46443 },
+            "step": "ready",
+            "project": { "organizationId": ORGANIZATION, "projectId": "1", "projectSlug": "local-app" },
+        });
+        let stack_folder = configuration.join("local-evaluation").join(STACK);
+        std::fs::create_dir_all(&stack_folder).unwrap();
+        std::fs::write(
+            configuration.join("config.json"),
+            serde_json::json!({ "localStacks": { STACK: record } }).to_string(),
+        )
+        .unwrap();
+        let (token, keys) =
+            minted_licence_ending(&node, "2026-11-09T22:41:39.000Z", "2026-12-09T22:41:39.000Z");
+        let saved = serde_json::json!({ "licenseToken": token }).to_string();
+        std::fs::write(stack_folder.join("setup.json"), &saved).unwrap();
+
+        /*
+         * The CLI runs detached from this test's own process tree, as it is from a person's: it
+         * walks its parent processes for a coding agent and refuses an agreement accepted under
+         * one (Intelligence `services/coding-agent.ts`). OpenBot's parents are launchd and the app,
+         * but this test is often run by an agent, whose binary would be found above it. So the
+         * runtime is started by a shell that leaves at once, and launchd takes it over; the answer
+         * and the exit code come back through files.
+         */
+        let program = root.join("node");
+        std::fs::write(
+            &program,
+            format!(
+                r#"#!/bin/sh
+BAKED_LICENSE_KEYS_JSON='{keys}'
+export BAKED_LICENSE_KEYS_JSON
+ANSWER=$(mktemp -d)
+export ANSWER
+mkfifo "$ANSWER/done"
+( /bin/sh -c '"$0" "$@" >"$ANSWER/out" 2>"$ANSWER/err" </dev/null; echo $? >"$ANSWER/code"; echo >"$ANSWER/done"' '{}' "$@" & )
+read _ <"$ANSWER/done"
+cat "$ANSWER/out"
+cat "$ANSWER/err" >&2
+code=$(cat "$ANSWER/code")
+rm -rf "$ANSWER"
+exit "$code"
+"#,
+                node.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::env::set_var("OPENBOT_DEV_LOCAL_EVAL_PROGRAM", &program);
+        std::env::set_var("OPENBOT_DEV_LOCAL_EVAL_PROGRAM_SHA256", sha256(&program));
+        std::env::set_var("OPENBOT_DEV_LOCAL_EVAL_ENTRY", &entry);
+        std::env::set_var("OPENBOT_DEV_LOCAL_EVAL_ENTRY_SHA256", sha256(&entry));
+        std::env::set_var("OPENBOT_DEV_LOCAL_EVAL_INTELLIGENCE", INSTALLED);
+        // A home with no CopilotKit sign-in in it: the sign-in made at setup has ended.
+        std::env::set_var("HOME", &home);
+        std::env::set_var("XDG_CONFIG_HOME", home.join(".config"));
+        std::env::set_var(
+            "PATH",
+            std::env::join_paths(
+                std::iter::once(bin.clone()).chain(std::env::split_paths(
+                    &std::env::var_os("PATH").unwrap_or_default(),
+                )),
+            )
+            .unwrap(),
+        );
+        std::env::set_var("DOCKER_HOST", format!("tcp://127.0.0.1:{engine_api}"));
+        std::env::remove_var("DOCKER_CONTEXT");
+        std::env::set_var("DO_NOT_TRACK", "1");
+        std::env::set_var("COPILOTKIT_TELEMETRY_DISABLED", "1");
+        local_eval::use_engine(&engine::Address::new(engine::Engine::Docker, None));
+
+        let status = status_answer(&root.join("installation"));
+        assert_eq!(status["licence"], "expired", "{status}");
+        assert_eq!(status["licenceExpiresAt"], "2026-12-09T22:41:39.000Z");
+
+        let stack = local_eval::StackId::parse(STACK).unwrap();
+        let accepted = local_eval::EulaVersion::parse("developer-edition-2026-10-01-web").unwrap();
+        for (label, version) in [("on its own", None), ("accepted", Some(accepted))] {
+            let renewal = tauri::async_runtime::block_on(renew_licence(
+                root.join("installation"),
+                format!("renew-ended-{}", label.replace(' ', "-")),
+                stack.clone(),
+                version,
+            ))
+            .unwrap_or_else(|failure| panic!("{label}: renewal failed: {failure:?}"));
+            assert_eq!(renewal.outcome, local_eval::Outcome::Blocked, "{label}");
+            assert_eq!(
+                renewal.reason,
+                Some(local_eval::Reason::AuthenticationRequired),
+                "{label}"
+            );
+        }
+        // Nothing saved changed: the ended licence is still the one on record, and no renewal began.
+        assert_eq!(std::fs::read_to_string(stack_folder.join("setup.json")).unwrap(), saved);
+        assert!(!stack_folder.join("renewal.json").exists());
         std::fs::remove_dir_all(root).unwrap();
     }
 }

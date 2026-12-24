@@ -1,7 +1,15 @@
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  jest,
+  mock,
+  test,
+} from "bun:test";
 import { readFileSync } from "node:fs";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { GoAhead } from "./SetupProgress";
 
@@ -112,7 +120,7 @@ test("an engine short of disk says how to raise it, and Try again checks again",
     <CopilotKitAccount root="/tmp/account-engine" onDone={() => {}} />,
   );
   await screen.findByText(
-    "Docker Desktop doesn't have enough free disk space. OpenBot needs 40 GB free. Raise the disk limit in Docker Desktop > Settings > Resources, or free space in Docker, then Try again.",
+    "Docker Desktop doesn't have enough free disk space. OpenBot needs 15 GB free. Raise the disk limit in Docker Desktop > Settings > Resources, or free space in Docker, then Try again.",
   );
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() =>
@@ -150,7 +158,7 @@ test("a disk too short for OpenBot says what is free and what it needs", async (
     <CopilotKitAccount root="/tmp/account-windows-f" onDone={() => {}} />,
   );
   await screen.findByText(
-    "This computer has 13.2 GB of free space on drive C:, and OpenBot needs 40 GB. Free up some space, then Try again.",
+    "This computer has 13.2 GB of free space on drive C:, and OpenBot needs 15 GB. Free up some space, then Try again.",
   );
   expect(screen.queryByText(/out of disk space/)).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -310,6 +318,85 @@ test("while Install sets up the engine, the signed-in account step says so, then
 }, 15000);
 
 /**
+ * Macs ran the CLI's `onboard local-terms` up to 1,800 times an hour: this step asked every 2
+ * seconds for as long as no engine answered, with Install stopped and the window closed (it only
+ * hides) until OpenBot quit. Each ask is now further apart the longer the wait, at most 30 seconds,
+ * none while the page is hidden, one at once when it shows, and one at once when Install has the
+ * engine answering.
+ */
+test("waiting for an engine that never comes, the step asks less and less often, and never while hidden", async () => {
+  invokeHandler = alreadySignedIn(async ({ command }) => {
+    if (command === "local_eval_terms") return noEngine;
+    throw new Error(`unexpected ${command}`);
+  });
+  const asks = () =>
+    invokeCalls.filter((call) => call.command === "local_eval_terms").length;
+  /** What the step does over `ms` of the fake clock, a second at a time. */
+  const passes = async (ms: number) => {
+    for (let left = ms; left > 0; left -= 1_000)
+      await act(async () => {
+        jest.advanceTimersByTime(Math.min(1_000, left));
+      });
+  };
+  let visibility: DocumentVisibilityState = "visible";
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => visibility,
+  });
+  const turn = async (to: DocumentVisibilityState) => {
+    visibility = to;
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  };
+  const account = (engineSettled: boolean) => (
+    <CopilotKitAccount
+      root="/tmp/account-idle"
+      onDone={() => {}}
+      engineSettled={engineSettled}
+    />
+  );
+  jest.useFakeTimers();
+  try {
+    // Install stopped before the engine answered: nothing settles it, and the step waits.
+    const screen = render(account(false));
+    await passes(1_000);
+    expect(
+      screen.getByRole("heading", { name: "Setting up this computer" }),
+    ).toBeTruthy();
+    expect(asks()).toBe(1);
+
+    // Half an hour on screen: 2, 4, 8 and 16 seconds apart, then every 30. Every 2 seconds was 900.
+    await passes(30 * 60_000);
+    expect(asks()).toBeGreaterThan(50);
+    expect(asks()).toBeLessThanOrEqual(1 + 4 + 60);
+
+    // Closed (hidden) for an hour: nothing at all.
+    await turn("hidden");
+    const hidden = asks();
+    await passes(60 * 60_000);
+    expect(asks()).toBe(hidden);
+
+    // Shown again: one ask at once, then 2 seconds later, the gaps starting over.
+    await turn("visible");
+    await passes(100);
+    expect(asks()).toBe(hidden + 1);
+    await passes(2_000);
+    expect(asks()).toBe(hidden + 2);
+
+    // Install has the engine answering: asked at once, not at the end of the current gap.
+    await passes(3_000);
+    const before = asks();
+    screen.rerender(account(true));
+    await passes(100);
+    expect(asks()).toBe(before + 1);
+  } finally {
+    jest.useRealTimers();
+    visibility = "visible";
+  }
+});
+
+/**
  * macOS's password prompt comes only on Continue, said in a card on the Account step, and closing
  * it without a password is a decision: Install asks again, the step says why, and Try again works.
  */
@@ -348,7 +435,7 @@ test("the password prompt waits for Continue in the step, and a closed one is sa
 
   // Closed without a password: what that means, and Try again.
   const declined =
-    "OpenBot needs your password to install what it needs to run. It asks again in a moment, or choose Try again.";
+    "OpenBot needs your password to install what it needs to run. Choose Try again when you're ready.";
   screen.rerender(account({ line: declined, beforePrompt: false }));
   expect(
     screen.getByRole("region", { name: "Your password is needed" }),
@@ -527,7 +614,7 @@ test("the sign-in leads with OpenBot, while it waits and once stopped", async ()
   // conversations stay on this computer (the AI provider gets them).
   expect(
     screen.getByText(
-      "Signing in gets your free license key and sets up your apps. OpenBot keeps your conversations and files on this computer.",
+      "Signing in gets your free license key and sets up your connectors. OpenBot keeps your conversations and files on this computer.",
     ),
   ).toBeTruthy();
   expect(
@@ -598,7 +685,7 @@ test("the agreement groups its explanation, legal link and explicit Accept in th
 
 test("after Accept, the step says it is setting up your apps, not to sign in", async () => {
   // Seen on Windows: Accept was followed for two seconds by the sign-in heading and its
-  // sign-in lede, over "Connecting your apps…", for a person already signed in and agreed.
+  // sign-in lede, over "Preparing your connectors…", for a person already signed in and agreed.
   let connected!: () => void;
   invokeHandler = alreadySignedIn(async ({ command }) => {
     if (command === "local_eval_terms")
@@ -627,9 +714,9 @@ test("after Accept, the step says it is setting up your apps, not to sign in", a
   );
   await userEvent.click(await screen.findByRole("button", { name: "Accept" }));
   expect(
-    await screen.findByRole("heading", { name: "Setting up your apps" }),
+    await screen.findByRole("heading", { name: "Setting up your connectors" }),
   ).toBeTruthy();
-  expect(screen.getByText("Connecting your apps…")).toBeTruthy();
+  expect(screen.getByText("Preparing your connectors…")).toBeTruthy();
   expect(
     screen.queryByRole("heading", { name: "Get your free license key" }),
   ).toBeNull();

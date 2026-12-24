@@ -1,0 +1,677 @@
+# Bot Admin: who has which role on a Bot, and what each person may see of its conversations and
+# learning.
+#
+# One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
+# api/openapi.yaml, the file every client and check reads. See api/README.md.
+#
+# The access model every Bot Admin area builds on. A Bot has exactly one owner, and is shared with
+# people and teams as a User or a Bot admin. A person's role is the highest of every grant that
+# reaches them: their own, and each team they are in. Super admin is an admin of the organization.
+#
+# Bot Admin is offered only where getDeployment's `botAdmin` is true for the caller. Everywhere else
+# every operation here answers 403 BOT_ADMIN_OFF, and nothing about a Bot changes.
+paths:
+  /api/v2/organizations/{organizationId}/bots/{botId}/access:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './bots.yaml#/components/parameters/BotId'
+    get:
+      tags: [Bot access]
+      operationId: getBotAccess
+      summary: Read who has access to a Bot
+      description: >-
+        Return a Bot's owner, every person and team it is shared with and
+        their role (User or Bot admin), whether its conversations and its
+        learning are shared, and each person's own conversation level and
+        learning choices where they differ from the Bot's defaults. Its
+        owner, its Bot admins and the organization's admins can read it;
+        anybody else who can use the Bot is refused (BOT_ACCESS_FORBIDDEN),
+        and a Bot the caller can't see answers 404, exactly as one that
+        doesn't exist. Where Bot Admin isn't offered to the caller, 403
+        BOT_ADMIN_OFF.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [bots:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The Bot's access.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotAccess'
+              examples:
+                shared:
+                  $ref: '#/components/examples/BotAccessExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotAdminRefused'
+        '404':
+          $ref: './bots.yaml#/components/responses/BotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/access/grants/{principalType}/{principalId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './bots.yaml#/components/parameters/BotId'
+      - $ref: '#/components/parameters/BotAccessPrincipalType'
+      - $ref: '#/components/parameters/BotAccessPrincipalId'
+    put:
+      tags: [Bot access]
+      operationId: putBotAccessGrant
+      summary: Share a Bot with a person or a team, or change their role
+      description: >-
+        Give a member of the organization, or a team of it, a role on a Bot:
+        user (chat with it) or bot_admin (also change what it does and who
+        it's shared with). Giving a role somebody already has changes
+        nothing. A person's role is the highest of every grant that reaches
+        them, so taking a team's grant down never lowers what a person was
+        given directly. Its owner, its Bot admins and the organization's
+        admins can. The owner keeps full access and can't be given a role
+        (409 BOT_OWNER_LOCKED). A person who isn't a member of the
+        organization, or a team of another organization, is not found
+        (BOT_ACCESS_PRINCIPAL_NOT_FOUND), so a Bot is never shared outside
+        it. Recorded on the audit trail. Returns the Bot's access as it now
+        is.
+      security:
+        - webSession: []
+        - appOAuth: [bots:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotAccessGrantRequest'
+            examples:
+              botAdmin:
+                value:
+                  role: bot_admin
+      responses:
+        '200':
+          description: The Bot's access, as it now is.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotAccess'
+              examples:
+                shared:
+                  $ref: '#/components/examples/BotAccessExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotAdminRefused'
+        '404':
+          $ref: '#/components/responses/BotAccessNotFound'
+        '409':
+          $ref: '#/components/responses/BotAccessConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    delete:
+      tags: [Bot access]
+      operationId: deleteBotAccessGrant
+      summary: Stop sharing a Bot with a person or a team
+      description: >-
+        Take away the role a person or a team was given on a Bot. It ends at
+        once for everybody who had it only through this grant; a person keeps
+        whatever reaches them from elsewhere (their own grant, another team).
+        Its owner, its Bot admins and the organization's admins can. The
+        owner can't be taken off (409 BOT_OWNER_LOCKED). Taking away a grant
+        nobody gave changes nothing. Recorded on the audit trail. Returns the
+        Bot's access as it now is.
+      security:
+        - webSession: []
+        - appOAuth: [bots:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The Bot's access, as it now is.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotAccess'
+              examples:
+                shared:
+                  $ref: '#/components/examples/BotAccessExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotAdminRefused'
+        '404':
+          $ref: './bots.yaml#/components/responses/BotNotFound'
+        '409':
+          $ref: '#/components/responses/BotAccessConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/access/check:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './bots.yaml#/components/parameters/BotId'
+    get:
+      tags: [Bot access]
+      operationId: checkBotAccess
+      summary: Check someone's access to a Bot
+      description: >-
+        Say what one member of the organization may do with a Bot, and where
+        it comes from: their role (the highest of every grant that reaches
+        them, or null when the Bot isn't shared with them), each source
+        (owner, a team they are in, shared with them directly, or everyone in
+        the organization for a Bot open to all), their conversation level and
+        their learning choices. Its owner, its Bot admins and the
+        organization's admins can ask (BOT_ACCESS_FORBIDDEN otherwise).
+        Somebody who isn't a member of the organization is not found.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [bots:read]
+        - apiKey: []
+      parameters:
+        - name: userId
+          in: query
+          required: true
+          description: The person to check, by id.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: ^[A-Za-z0-9_-]+$
+          example: 2fn8w1c6y4tq7h0mbe3s
+      responses:
+        '200':
+          description: What that person may do with the Bot.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotAccessCheck'
+              examples:
+                throughTeam:
+                  value:
+                    userId: 2fn8w1c6y4tq7h0mbe3s
+                    role: bot_admin
+                    sources:
+                      - source: team_member
+                        role: user
+                        team:
+                          id: Tm4Qx8LpV2nWc7RbY1sKd0Ze
+                          name: Sales
+                      - source: shared_directly
+                        role: bot_admin
+                    conversationLevel: read_reply
+                    learning:
+                      teaches: true
+                      benefits: true
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotAdminRefused'
+        '404':
+          $ref: '#/components/responses/BotAccessNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+components:
+  parameters:
+    BotAccessPrincipalType:
+      name: principalType
+      in: path
+      required: true
+      description: Who the grant is for. user, a member of the organization; team, a team of it.
+      schema:
+        type: string
+        enum: [user, team]
+      example: team
+    BotAccessPrincipalId:
+      name: principalId
+      in: path
+      required: true
+      description: The person's or the team's id. Opaque.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: ^[A-Za-z0-9_-]+$
+      example: Tm4Qx8LpV2nWc7RbY1sKd0Ze
+  schemas:
+    BotAccessGrantRole:
+      type: string
+      description: >-
+        A role a person or a team is given on a Bot. user: chat with it.
+        bot_admin: also change what it does and who it's shared with. The
+        owner's role comes with owning it and is never given.
+      enum: [user, bot_admin]
+    BotAccessRole:
+      type: string
+      description: >-
+        A role on a Bot, as an answer: owner, bot_admin or user. A client
+        reads a value it doesn't know as user.
+      x-extensible-enum: [owner, bot_admin, user]
+    BotAccessPrincipalKind:
+      type: string
+      description: >-
+        Who a grant is for: user or team. A client reads a value it doesn't
+        know as user.
+      x-extensible-enum: [user, team]
+    BotAccessGrantSource:
+      type: string
+      description: >-
+        How a grant is given. direct: to a person by name. team: to a team, so
+        to everybody in it. A client reads a value it doesn't know as direct.
+      x-extensible-enum: [direct, team]
+    BotAccessSource:
+      type: string
+      description: >-
+        Where somebody's access to a Bot comes from. owner: it is theirs.
+        team_member: it is shared with a team they are in. shared_directly:
+        it is shared with them by name. everyone: the Bot is open to
+        everyone in the organization. A client reads a value it doesn't know
+        as shared_directly.
+      x-extensible-enum: [owner, team_member, shared_directly, everyone]
+    BotConversationLevel:
+      type: string
+      description: >-
+        What a person may do with other people's conversations with the Bot,
+        once its conversations are shared. none: nothing. read: read them.
+        read_reply: read them and reply in them. A chat its person marks
+        private is never shared, whatever the level. A client reads a value
+        it doesn't know as none.
+      x-extensible-enum: [none, read, read_reply]
+    BotLearningChoice:
+      type: object
+      description: >-
+        Whether a person teaches the Bot (what it learns from their
+        conversations is shared with the others) and benefits from it (it
+        uses what it learned from the others' conversations with them). The
+        two are independent.
+      required: [teaches, benefits]
+      properties:
+        teaches:
+          type: boolean
+        benefits:
+          type: boolean
+    BotAccessPrincipal:
+      type: object
+      description: A person or a team, as Bot access names them.
+      required: [type, id, name]
+      properties:
+        type:
+          $ref: '#/components/schemas/BotAccessPrincipalKind'
+        id:
+          type: string
+          description: The person's or the team's id.
+        name:
+          type: [string, 'null']
+          description: >-
+            What OpenBot calls them: a person's name, or a team's. Null for a
+            person who hasn't chosen one.
+        email:
+          type: string
+          description: A person's address. Absent for a team.
+        image:
+          type: [string, 'null']
+          description: A person's picture's address, when they have one. Absent for a team.
+        memberCount:
+          type: integer
+          minimum: 0
+          description: How many people are in a team. Absent for a person.
+    BotAccessOwner:
+      type: object
+      description: The person who owns a Bot. They always have full access to it.
+      required: [id, name, email, image]
+      properties:
+        id:
+          type: string
+          description: The person's id.
+        name:
+          type: [string, 'null']
+          description: What OpenBot calls them. Null until they choose.
+        email:
+          type: string
+          description: Their address.
+        image:
+          type: [string, 'null']
+          description: Their picture's address, when they have one.
+    BotAccessGrant:
+      type: object
+      description: A person or a team a Bot is shared with.
+      required: [principal, role, source, grantedBy, grantedAt]
+      properties:
+        principal:
+          $ref: '#/components/schemas/BotAccessPrincipal'
+        role:
+          $ref: '#/components/schemas/BotAccessRole'
+        source:
+          $ref: '#/components/schemas/BotAccessGrantSource'
+        grantedBy:
+          type: [string, 'null']
+          description: Who gave it, by id. Null when that person is gone.
+        grantedAt:
+          type: string
+          format: date-time
+          description: When it was given, or its role last changed.
+    BotAccessPersonLevel:
+      type: object
+      description: >-
+        A person's own conversation level and learning choices on a Bot,
+        where they differ from the Bot's defaults.
+      required: [userId, conversationLevel, learning]
+      properties:
+        userId:
+          type: string
+          description: The person's id.
+        conversationLevel:
+          $ref: '#/components/schemas/BotConversationLevel'
+        learning:
+          $ref: '#/components/schemas/BotLearningChoice'
+    BotAccess:
+      type: object
+      description: >-
+        Who has access to a Bot. A Bot is shared with at most 500 people and
+        teams, so the lists are whole.
+      required:
+        - botId
+        - owner
+        - grants
+        - openToEveryone
+        - shareConversations
+        - shareLearning
+        - defaultConversationLevel
+        - defaultLearning
+        - people
+      properties:
+        botId:
+          type: string
+          description: The Bot's id.
+        owner:
+          description: Its owner. Null for a Bot nobody owns, such as one OpenBot made for everyone.
+          oneOf:
+            - $ref: '#/components/schemas/BotAccessOwner'
+            - type: 'null'
+        grants:
+          type: array
+          maxItems: 500
+          description: The people and teams it is shared with, in the order they were added.
+          items:
+            $ref: '#/components/schemas/BotAccessGrant'
+        openToEveryone:
+          type: boolean
+          description: >-
+            Whether everyone in the organization can use it as a User, as a
+            Bot shared with everyone is. Grants still raise somebody to Bot
+            admin.
+        shareConversations:
+          type: boolean
+          description: >-
+            Whether people with access may see each other's conversations with
+            it, each as their conversation level says. Off for a new Bot.
+        shareLearning:
+          type: boolean
+          description: Whether what it learns is shared, as each person's learning choices say.
+        defaultConversationLevel:
+          $ref: '#/components/schemas/BotConversationLevel'
+        defaultLearning:
+          $ref: '#/components/schemas/BotLearningChoice'
+        people:
+          type: array
+          maxItems: 500
+          description: The people whose level or learning differs from the defaults.
+          items:
+            $ref: '#/components/schemas/BotAccessPersonLevel'
+    BotAccessCheck:
+      type: object
+      description: What one person may do with a Bot, and where it comes from.
+      required: [userId, role, sources, conversationLevel, learning]
+      properties:
+        userId:
+          type: string
+          description: The person checked.
+        role:
+          description: Their role, the highest of every grant that reaches them. Null when the Bot isn't shared with them.
+          oneOf:
+            - $ref: '#/components/schemas/BotAccessRole'
+            - type: 'null'
+        sources:
+          type: array
+          maxItems: 500
+          description: >-
+            Every place their access comes from, each with the role it gives:
+            owning it, each team of theirs it is shared with, being named
+            directly, and the Bot being open to everyone. Empty when the Bot
+            isn't shared with them.
+          items:
+            $ref: '#/components/schemas/BotAccessVia'
+        conversationLevel:
+          $ref: '#/components/schemas/BotConversationLevel'
+        learning:
+          $ref: '#/components/schemas/BotLearningChoice'
+    BotAccessVia:
+      type: object
+      description: One place somebody's access to a Bot comes from, and the role it gives them.
+      required: [source, role]
+      properties:
+        source:
+          $ref: '#/components/schemas/BotAccessSource'
+        role:
+          $ref: '#/components/schemas/BotAccessRole'
+        team:
+          type: object
+          description: >-
+            The team it is shared with, for team_member when it comes through
+            a team. Absent otherwise.
+          required: [id, name]
+          properties:
+            id:
+              type: string
+              description: The team's id.
+            name:
+              type: string
+              description: The team's name.
+    BotViewerAccess:
+      type: object
+      readOnly: true
+      description: >-
+        The caller's own role on a Bot and what they may do with it: the
+        server's verdict, from the same rule every route asks. A client
+        renders it and never recomputes it.
+      required: [role, canEdit, canDelete, canShare, canManageAccess, canTransferOwnership, canSeeAudit]
+      properties:
+        role:
+          description: The caller's role on the Bot, or null when only an organization admin's reach shows it to them.
+          oneOf:
+            - $ref: '#/components/schemas/BotAccessRole'
+            - type: 'null'
+        canEdit:
+          type: boolean
+          description: Whether the caller may change what the Bot does.
+        canDelete:
+          type: boolean
+          description: Whether the caller may delete the Bot.
+        canShare:
+          type: boolean
+          description: Whether the caller may share the Bot with people and teams.
+        canManageAccess:
+          type: boolean
+          description: Whether the caller may change roles and the conversation and learning sharing.
+        canTransferOwnership:
+          type: boolean
+          description: Whether the caller may give the Bot to someone else as its owner.
+        canSeeAudit:
+          type: boolean
+          description: Whether the caller may read the Bot's audit log and traces.
+    BotAccessGrantRequest:
+      type: object
+      additionalProperties: false
+      required: [role]
+      properties:
+        role:
+          $ref: '#/components/schemas/BotAccessGrantRole'
+  responses:
+    BotAdminRefused:
+      description: >-
+        Bot Admin isn't offered to the caller (BOT_ADMIN_OFF), or the caller
+        isn't the Bot's owner, one of its Bot admins or an admin of the
+        organization (BOT_ACCESS_FORBIDDEN), or holds no role here
+        (PERMISSION_DENIED), as Forbidden says.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            off:
+              value:
+                type: https://open.bot/errors/bot-admin-off
+                title: Bot Admin isn't available.
+                status: 403
+                detail: Bot Admin isn't available to you.
+                code: BOT_ADMIN_OFF
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            notAdmin:
+              value:
+                type: https://open.bot/errors/bot-access-forbidden
+                title: You can't change this Bot.
+                status: 403
+                detail: Only the Bot's owner, its Bot admins and your organization's admins can do that.
+                code: BOT_ACCESS_FORBIDDEN
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotAccessNotFound:
+      description: >-
+        The Bot doesn't exist or the caller can't see it (BOT_NOT_FOUND), or
+        the person or team named isn't in the organization
+        (BOT_ACCESS_PRINCIPAL_NOT_FOUND).
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            principal:
+              value:
+                type: https://open.bot/errors/bot-access-principal-not-found
+                title: Not found.
+                status: 404
+                detail: Couldn't find that person or team in your organization.
+                code: BOT_ACCESS_PRINCIPAL_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotAccessConflict:
+      description: >-
+        The owner keeps full access and can't be given a role or taken off
+        (BOT_OWNER_LOCKED), or the Idempotency-Key was used with another
+        request, as IdempotencyConflict says.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            owner:
+              value:
+                type: https://open.bot/errors/bot-owner-locked
+                title: The owner keeps full access.
+                status: 409
+                detail: The Bot's owner always has full access.
+                code: BOT_OWNER_LOCKED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+  examples:
+    BotAccessExample:
+      value:
+        botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+        owner:
+          id: 7hq2m4n8c1y6tq0be3s5
+          name: Maya Chen
+          email: maya@example.com
+          image: null
+        grants:
+          - principal:
+              type: team
+              id: Tm4Qx8LpV2nWc7RbY1sKd0Ze
+              name: Sales
+              memberCount: 12
+            role: user
+            source: team
+            grantedBy: 7hq2m4n8c1y6tq0be3s5
+            grantedAt: '2026-12-16T10:00:00Z'
+          - principal:
+              type: user
+              id: 2fn8w1c6y4tq7h0mbe3s
+              name: Omar Haddad
+              email: omar@example.com
+              image: null
+            role: bot_admin
+            source: direct
+            grantedBy: 7hq2m4n8c1y6tq0be3s5
+            grantedAt: '2026-12-16T10:05:00Z'
+        openToEveryone: false
+        shareConversations: false
+        shareLearning: true
+        defaultConversationLevel: read_reply
+        defaultLearning:
+          teaches: true
+          benefits: true
+        people: []

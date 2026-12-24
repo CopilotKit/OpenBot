@@ -2,10 +2,12 @@ import { describe, expect, test } from "bun:test";
 import {
   type CheckExtraction,
   checkField,
+  validateCheckBatch,
 } from "@openbot/shared/check-extraction";
 import {
   approvedChecksCsv,
   checkReviewAnswer,
+  checksReadyForApproval,
   describeValidation,
   wasApproved,
   wasDeclined,
@@ -44,6 +46,29 @@ describe("check review answers", () => {
     });
     expect(wasApproved(answer)).toBe(true);
     expect(wasDeclined(answer)).toBe(false);
+  });
+
+  test("blocks a mismatched amount even if the person tries to approve", () => {
+    const check = { ...sample(), amountNumeric: checkField("500.00", 1) };
+    expect(checksReadyForApproval(validateCheckBatch([check]))).toBe(false);
+    expect(() => approvedChecksCsv([check])).toThrow(/validation flags/);
+    expect(() =>
+      checkReviewAnswer.approved({ count: 1, csv: "unsafe", flagsRemaining: 1 }),
+    ).toThrow(/validation flags/);
+  });
+
+  test("blocks empty batches, duplicate check numbers, and low confidence", () => {
+    expect(checksReadyForApproval([])).toBe(false);
+    expect(() => approvedChecksCsv([])).toThrow(/validation flags/);
+    expect(() => approvedChecksCsv([sample(), sample()])).toThrow(/validation flags/);
+    const check = { ...sample(), payee: checkField("Acme Supplies LLC", 0.2) };
+    expect(() => approvedChecksCsv([check])).toThrow(/validation flags/);
+  });
+
+  test("allows a corrected and confirmed amount after revalidation", () => {
+    const check = { ...sample(), amountNumeric: checkField("50.00", 1) };
+    expect(checksReadyForApproval(validateCheckBatch([check]))).toBe(true);
+    expect(approvedChecksCsv([check]).csv).toContain("50.00");
   });
 
   test("validation report never includes the raw account number", () => {

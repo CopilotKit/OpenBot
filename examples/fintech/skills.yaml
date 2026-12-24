@@ -19,6 +19,8 @@
 #
 # Refs are `<serverId>/<toolName>`, the same form a grant is written in. `google-drive` and `notion`
 # are catalogue connectors; a server an administrator adds by URL uses the id it was given.
+# The same app through another connector (Composio's Google Drive, `GOOGLEDRIVE_FIND_FILE`) loads too:
+# every app tool named here needs an entry in shared/app-tool-aliases.ts, and a test holds it.
 skills:
   - slug: research-public-web
     title: Research the public web
@@ -274,7 +276,7 @@ skills:
 
       4. Call review_check_extraction once with the same fields (and imageUrl / sourceImage so the
          card can show each photo). Several checks go in one call — one row each after approval.
-         Nothing is written until they press Approve.
+         Nothing is written until they resolve all validation flags and press Approve.
 
       5. Only after approval, write the spreadsheet. Prefer the CSV the review card returned: save
          it with the computer and call computer_send_file so it arrives in the conversation. For

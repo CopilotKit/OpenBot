@@ -17,40 +17,117 @@ on:
       - ".github/workflows/**"
       - ".github/actions/**"
       - ".github/zizmor.yml"
+      - ".github/zizmor-requirements.txt"
+      - "scripts/zizmor.sh"
+      - "scripts/zizmor-online.sh"
   pull_request:
     paths:
       - ".github/workflows/**"
       - ".github/actions/**"
       - ".github/zizmor.yml"
-  schedule:
-    # Catch findings introduced by newly-published advisories even in a week when no workflow changed.
-    - cron: "0 9 * * 1"
+      - ".github/zizmor-requirements.txt"
+      - "scripts/zizmor.sh"
+      - "scripts/zizmor-online.sh"
+# An advisory published since an action was pinned: zizmor-advisories.yml audits every workflow
+# online each day.
 
+# A pull request's newer push cancels the run before it. Every commit on main keeps its own run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  # Only a newer push ends a pull request's run in progress; a reopen or a re-run on the same commit
+  # waits for it (scripts/workflow-concurrency.test.ts).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.run_attempt == '1' }}
 
 permissions:
   contents: read
 
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   zizmor:
     name: Static analysis (zizmor)
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
+      # To stop the pull request's checks at a failure (.github/actions/stop-on-failure).
+      actions: write
       contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The commit and its first parent: for a pull request its merge commit and the base it merges
+          # onto, for a push to main the commit before it. The `uses:` lines it added, for the online
+          # audits.
+          fetch-depth: 2
 
-      - name: Run zizmor
-        # `min-severity: low` blocks on the broadest set of findings without flagging
-        # hypothetical-only informational notes.
-        uses: zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76dd # v0.8.1
+      # zizmor itself, the way zizmor-action installs it (action.sh): the pinned wheel from PyPI,
+      # checked against its hashes (.github/zizmor-requirements.txt), unpacked, and run as it is. pip
+      # tries a download again itself, 5 times by default. Not the action: it runs zizmor once, so a
+      # refusal of GitHub's API fails the check, and it has no way to try again.
+      - name: Install zizmor
+        run: |
+          set -euo pipefail
+          read -r requirement _ < <(grep -m1 '^zizmor==' .github/zizmor-requirements.txt)
+          version="${requirement#zizmor==}"
+          dir="$RUNNER_TEMP/zizmor"
+          python3 -m pip download --quiet --no-input --disable-pip-version-check --only-binary=:all: \
+            --no-deps --require-hashes --dest "$dir" --requirement .github/zizmor-requirements.txt
+          python3 -m zipfile --extract "$dir/zizmor-$version-"*.whl "$dir/unpacked"
+          zizmor="$dir/unpacked/zizmor-$version.data/scripts/zizmor"
+          chmod +x "$zizmor"
+          echo "ZIZMOR=$zizmor" >> "$GITHUB_ENV"
+      # The `uses:` lines the online audits passed today (scripts/zizmor-online.sh), from the Actions
+      # cache (no REST request): a pull request's own and main's, or main's on a push. The key moves
+      # each UTC day and with zizmor's version, its configuration and the scripts that run it.
+      - name: Today's audited uses
+        id: audited
+        env:
+          TOOLS: ${{ hashFiles('.github/zizmor.yml', '.github/zizmor-requirements.txt', 'scripts/zizmor.sh', 'scripts/zizmor-online.sh') }}
+        run: echo "prefix=zizmor-online-$TOOLS-$(date -u +%Y-%m-%d)-" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          min-severity: low
-          advanced-security: false
-          config: .github/zizmor.yml
+          path: ${{ runner.temp }}/zizmor-audited
+          key: ${{ steps.audited.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ steps.audited.outputs.prefix }}
+      - name: Run zizmor
+        id: zizmor
+        # `min-severity: low` blocks on the broadest set of findings without flagging
+        # hypothetical-only informational notes. Through scripts/zizmor.sh, which fails on every
+        # finding and never on a refusal of GitHub's API (a 403 from /advisories, which zizmor does
+        # not try again). The job's own token authenticates the online audits, as zizmor's docs set
+        # it up (https://docs.zizmor.sh/integrations/): public advisories need no permission of their
+        # own.
+        #
+        # The online audits ask GitHub's REST API about each action and version a workflow uses
+        # (/advisories, once each: 21 for every workflow here), from the token's hour every workflow
+        # here shares, and zizmor keeps no answer from one run to the next
+        # (https://docs.zizmor.sh/usage/). So on a pull request and on a push to main they ask only
+        # about the `uses:` lines the commit added or changed that no run passed today
+        # (scripts/zizmor-online.sh): a new action or ref is checked before merge, and the same push
+        # again asks nothing. Every audit that needs no API runs on everything. The daily
+        # zizmor-advisories.yml audits everything online, for an advisory published since.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          ZIZMOR_AUDITED: ${{ runner.temp }}/zizmor-audited/uses
+        run: |
+          set -euo pipefail
+          args=(--min-severity low --config .github/zizmor.yml --no-progress)
+          bash scripts/zizmor.sh "${args[@]}" --no-online-audits .
+          bash scripts/zizmor-online.sh "$EVENT" "${args[@]}"
+      - if: steps.zizmor.outputs.save == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/zizmor-audited
+          key: ${{ steps.audited.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
+      # On a failure, stops the pull request's checks at once (.github/actions/stop-on-failure).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4

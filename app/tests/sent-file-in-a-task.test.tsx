@@ -23,6 +23,7 @@ import { setupServer } from "msw/node";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { attachmentAddress } from "@/lib/channels/attachments";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -126,7 +127,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 const call = (id: string, name: string, args: object) => ({
   id,

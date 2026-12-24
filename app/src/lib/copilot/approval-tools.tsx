@@ -12,12 +12,17 @@ import { InlineApproval } from "@/components/approvals/inline-approval";
 import { runComputerStep } from "@/lib/api/generated/approvals/approvals";
 import type { ComputerStepOutcome } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
-import { threadAsksEveryStepQueryOptions } from "@/lib/approvals";
+import {
+  approvalsWaiting,
+  threadAsksEveryStepQueryOptions,
+} from "@/lib/approvals";
 import { ClientError } from "@/lib/client";
-import { failedComputerCall } from "@/lib/computers/call";
+import { failedComputerCall, problemAsToday } from "@/lib/computers/call";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { useBotOfCall } from "./active-bot";
 import {
   frontendApprovalSnapshot,
+  frontendStepReference,
   WAITING_FOR_PERSON,
 } from "./approval-context";
 import { heldByServer } from "./server-owned-interrupts";
@@ -53,6 +58,45 @@ function pause(ms: number, signal?: AbortSignal): Promise<void> {
     }
     signal?.addEventListener("abort", done, { once: true });
   });
+}
+
+/** What the server answers a step by reference that it kept nothing of the run for. */
+const CONVERSATION_NEEDED = "COMPUTER_STEP_CONVERSATION_NEEDED";
+
+/**
+ * Whether this server takes a computer step by reference, as its `deployment` answer says. Read once
+ * for the app's life (the answer is configuration). Anything but a plain yes, the answer unread
+ * included, is no: the whole conversation is what every server takes.
+ */
+async function takesStepsByReference(queries: QueryClient): Promise<boolean> {
+  try {
+    // Not asked again on a failure: the step waits on this, and the whole conversation always works.
+    return (
+      (
+        await queries.fetchQuery({
+          ...deploymentCapabilitiesQueryOptions(),
+          retry: false,
+        })
+      ).computerStepsByReference === true
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a step sent by reference is to go again with the whole conversation: the server kept
+ * nothing of its run (a run another server carried), or didn't take the body at all (a server from
+ * before steps by reference, still serving beside one that offers them). A body it refused for what
+ * it says (a call not in the conversation) is refused again the same way, with nothing done either
+ * time.
+ */
+function needsWholeConversation(error: unknown): boolean {
+  return (
+    error instanceof ClientError &&
+    ((error.status === 409 && error.code === CONVERSATION_NEEDED) ||
+      (error.status === 400 && error.code === "VALIDATION_ERROR"))
+  );
 }
 
 /** What the Bot is told when a step in a conversation that asks first has nowhere to ask. */
@@ -187,8 +231,10 @@ export function useFrontendTool<T extends Record<string, unknown>>(
       if (!needsConversation(direct)) return direct;
     }
     let snapshot: ReturnType<typeof frontendApprovalSnapshot>;
+    let reference: ReturnType<typeof frontendStepReference>;
     try {
       snapshot = frontendApprovalSnapshot(context);
+      reference = frontendStepReference(context);
     } catch {
       /*
        * A surface with no observed conversation. The server still gates the action; it can
@@ -209,13 +255,24 @@ export function useFrontendTool<T extends Record<string, unknown>>(
      * starting where the command and what it printed should have been.
      */
     const startedAt = Date.now();
+    /*
+     * BY REFERENCE WHERE THE SERVER TAKES IT: the run and the call, not the conversation, every time
+     * this step is asked about (`frontendStepReference`). The whole conversation goes only where the
+     * server doesn't say it takes a step that way, and once, from then on, for a step it answers it
+     * kept nothing of the run for, or doesn't understand (a server being upgraded behind the one that
+     * said so): nothing was done, so sending it again cannot do it twice.
+     */
+    let byReference = await takesStepsByReference(queryClient);
     for (;;) {
       try {
         // The gate of the Bot whose run this is, which the person may have navigated away from.
         step = await runComputerStep(
           organizationId(),
           "me",
-          { botId: botOf(context.agent), conversation: snapshot },
+          {
+            botId: botOf(context.agent),
+            conversation: byReference ? reference : snapshot,
+          },
           { "Idempotency-Key": idempotencyKey() },
           { signal: context.signal, fallback: "That did not work." },
         );
@@ -223,10 +280,20 @@ export function useFrontendTool<T extends Record<string, unknown>>(
         // The same two answers callComputer gives when the request itself does not complete.
         if (error instanceof DOMException && error.name === "AbortError")
           return { ok: false, reason: "Stopped.", stopped: true };
+        if (byReference && needsWholeConversation(error)) {
+          byReference = false;
+          continue;
+        }
         // Answered, not thrown: a thrown handler ends the Bot's turn with nothing said (see
         // failedComputerCall), where a failed result lets it snapshot again or try another way.
+        // A computer that can't start is said as the final answer it is, as callComputer says it (`problemAsToday`).
         if (error instanceof ClientError)
-          return failedComputerCall(error.status, { error: error.message });
+          return failedComputerCall(
+            error.status,
+            error.code === "COMPUTER_CANT_START"
+              ? problemAsToday(error)
+              : { error: error.message },
+          );
         return {
           ok: false,
           reason: "The assistant's computer could not be reached.",
@@ -263,8 +330,8 @@ export function useFrontendTool<T extends Record<string, unknown>>(
       // Stop signals the SDK to discard this handler's unfinished result. The server owns
       // resume: the decision executes the action once and continues this conversation.
       copilotkit.stopAgent({ agent: context.agent });
-      // Draw the card now rather than on the inbox's next poll.
-      void queryClient.invalidateQueries({ queryKey: ["approvals"] });
+      // Draw the card now rather than on the server's hint.
+      void queryClient.invalidateQueries(approvalsWaiting);
       return WAITING_FOR_PERSON;
     }
     // The computer is held for a person: told to the Bot as the refusal it has always been.

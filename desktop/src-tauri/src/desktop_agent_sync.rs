@@ -1,0 +1,700 @@
+/*!
+Claude Code, Codex and Cursor kept in step with the OpenBot this app shows, on a schedule. The work
+is in `openbot_desktop_lib::agent_sync`; this is the wiring:
+
+- `view`: what Settings' Coding agents screen shows: which tools are on this computer (only
+  whether their folder is there), which the person turned on and what each brings, and how the last
+  sync went.
+- `ask`: the person's yes, in a native dialog the page can't draw, answer or put away. It names the
+  server and what goes there, and counts for that server only (`agent_sync::server_of`). Nothing of
+  a source is read or sent without it, checked before every request. Closing the dialog is a no. A
+  no is kept, and the page is refused from then on; only `chose`, the app's own menu, asks again.
+- `set`: a source turned on or off, or what it brings, as the page asks. On asks the person first,
+  when there is no yes for this server yet; then it syncs at once, and every hour. Off asks nothing.
+- `sync_now`: Sync now, for one source or every one that is on.
+- `start`: the schedule, on a thread of its own: it wakes every five minutes, or when Settings asks,
+  and syncs each source that is on and due. It sends to the OpenBot the window shows: the one on
+  this computer, with the install's token, or the one the app is connected to, as the person signed
+  in there and in the organization they work in. While neither is there it waits for the next turn.
+*/
+
+use crate::{desktop_connected, desktop_move};
+use openbot_desktop_lib::agent_sync::{self, upload, Choice, Homes, Saved, Source};
+use serde::Serialize;
+use std::collections::BTreeSet;
+use std::sync::{Condvar, Mutex};
+use std::time::{Duration, SystemTime};
+use tauri::Manager;
+use tauri_plugin_dialog::MessageDialogResult;
+#[cfg(not(test))]
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+/// The menu's item that asks the person, and the one that stops every sync.
+pub const SYNC_MENU_ID: &str = "sync-coding-agents";
+pub const STOP_MENU_ID: &str = "stop-coding-agents";
+
+const SEND: &str = "Send";
+#[cfg(not(test))]
+const DONT_SEND: &str = "Don't Send";
+
+/// What the page is told once the person said no.
+const DECLINED: &str =
+    "You chose not to send anything to this OpenBot. To change that, choose Sync \
+                        Coding Agents… in the app's menu.";
+
+/// How often the schedule looks for a source that is due.
+const TURN: Duration = Duration::from_secs(5 * 60);
+
+#[derive(Default)]
+pub struct State {
+    /// `agent-sync.json` is read and written under this, one change at a time.
+    file: Mutex<()>,
+    /// The sources syncing now, for the screen.
+    syncing: Mutex<BTreeSet<Source>>,
+    /// Set by Settings to wake the schedule before its next turn.
+    woken: Mutex<bool>,
+    wake: Condvar,
+    /// Held while the dialog is up: one at a time.
+    asking: Mutex<()>,
+    /// The servers said no to since launch, kept here too in case the file can't be.
+    declined: Mutex<BTreeSet<String>>,
+    /// How a test answers the dialog, in place of showing it (`show`).
+    #[cfg(test)]
+    answer_for_test: Mutex<Option<AnswerDialog>>,
+}
+
+#[cfg(test)]
+type AnswerDialog = Box<dyn FnMut(&str, &str) -> MessageDialogResult + Send>;
+
+/// One source, as the screen shows it.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceView {
+    pub id: &'static str,
+    pub name: &'static str,
+    /// The tool is on this computer.
+    pub found: bool,
+    pub on: bool,
+    pub conversations: bool,
+    pub setup: bool,
+    pub syncing: bool,
+    /// When the last sync finished, in milliseconds since 1970.
+    pub last_synced_at: Option<u64>,
+    pub last_error: Option<String>,
+    pub last_conversations: Option<u64>,
+    pub last_secrets_dropped: u32,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct View {
+    pub sources: Vec<SourceView>,
+    pub every_minutes: u64,
+    pub window_days: u64,
+}
+
+fn state<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<tauri::State<'_, State>> {
+    app.try_state::<State>()
+}
+
+fn read<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Saved {
+    desktop_connected::config_dir(app)
+        .map(|dir| Saved::read(&dir))
+        .unwrap_or_default()
+}
+
+/// The server a sync would go to now, without asking it or the engine anything.
+fn server<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
+    if let Some(address) = desktop_connected::connected_address(app) {
+        return agent_sync::server_of(&address);
+    }
+    let ports = crate::ports_for_shell(app).ok()?;
+    agent_sync::server_of(&format!("http://127.0.0.1:{}", ports.server))
+}
+
+/// The dialog's words for `server`.
+fn question(server: &str) -> (String, String) {
+    (
+        format!("Send your coding agent history to {server}?"),
+        format!(
+            "{server} would get, from this computer:\n\n\
+             • your conversations of the last {} days from Claude Code, Codex and Cursor\n\
+             • their instructions, memory, skills and app settings\n\n\
+             The app sends them now, and what is new every hour, until you turn it off. Keys or \
+             passwords shown in those conversations go along.\n\n\
+             Choose Send only if you trust this server with them.",
+            agent_sync::WINDOW.as_secs() / 86_400
+        ),
+    )
+}
+
+/// Only Send is a yes. Closed, the dialog answers Cancel, or on Linux its last button's label.
+fn said_yes(result: &MessageDialogResult) -> bool {
+    matches!(result, MessageDialogResult::Custom(label) if label == SEND)
+}
+
+/// Put the dialog on the screen and wait for its answer. Never on the main thread.
+#[cfg(not(test))]
+fn show<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    title: &str,
+    message: &str,
+) -> Result<MessageDialogResult, String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or("OpenBot has no window to ask you in.")?;
+    window.show().map_err(|error| error.to_string())?;
+    crate::focus(&window, "it asks before sending coding agent history");
+    // The first button is the default everywhere, and closing never answers with the second.
+    Ok(app
+        .dialog()
+        .message(message)
+        .title(title)
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::YesNoCancelCustom(
+            DONT_SEND.into(),
+            SEND.into(),
+            "Cancel".into(),
+        ))
+        .parent(&window)
+        .blocking_show_with_result())
+}
+
+#[cfg(test)]
+fn show<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    title: &str,
+    message: &str,
+) -> Result<MessageDialogResult, String> {
+    let state = state(app).ok_or("no state")?;
+    let mut answer = state.answer_for_test.lock().unwrap();
+    let answer = answer.as_mut().ok_or("the test answers no dialog")?;
+    Ok(answer(title, message))
+}
+
+#[cfg(test)]
+pub(crate) fn answer_for_test<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    answer: impl FnMut(&str, &str) -> MessageDialogResult + Send + 'static,
+) {
+    *state(app).unwrap().answer_for_test.lock().unwrap() = Some(Box::new(answer));
+}
+
+/// Ask the person whether `server` may be sent their coding agents' history, and keep the answer.
+/// Once they said no, only the menu (`from_menu`) asks again. An error is a sentence for the page.
+fn ask<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    server: &str,
+    from_menu: bool,
+) -> Result<(), String> {
+    let state = state(app).ok_or("OpenBot couldn't ask you.")?;
+    let dir = desktop_connected::config_dir(app).ok_or("OpenBot couldn't save this setting.")?;
+    let Ok(_asking) = state.asking.try_lock() else {
+        return Err("OpenBot is already asking you in the app.".into());
+    };
+    let declined = state.declined.lock().unwrap().contains(server)
+        || Saved::read(&dir).declined.contains(server);
+    if declined && !from_menu {
+        return Err(DECLINED.into());
+    }
+    let (title, message) = question(server);
+    let yes = said_yes(&show(app, &title, &message)?);
+    log::info!(
+        "[agent-sync] the person said {} to {server}",
+        if yes { "yes" } else { "no" }
+    );
+    {
+        let mut declined = state.declined.lock().unwrap();
+        if yes {
+            declined.remove(server);
+        } else {
+            declined.insert(server.to_owned());
+        }
+    }
+    {
+        let _file = state.file.lock().unwrap();
+        let mut saved = Saved::read(&dir);
+        if yes {
+            saved.allow(server);
+            for kept in saved.sources.values_mut() {
+                kept.last_synced_at = None;
+            }
+        } else {
+            saved.decline(server);
+        }
+        saved.write(&dir)?;
+    }
+    crate::refresh_menus(app);
+    if yes {
+        Ok(())
+    } else {
+        Err(DECLINED.into())
+    }
+}
+
+/// The menus' item: Stop while a source is on for a server the person said yes to, else Sync.
+pub fn menu_entry<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> (&'static str, &'static str) {
+    let saved = read(app);
+    let syncs = saved.allowed.keys().any(|server| {
+        Source::ALL
+            .into_iter()
+            .any(|source| saved.may_send(source, server))
+    });
+    if syncs {
+        (STOP_MENU_ID, "Stop Syncing Coding Agents")
+    } else {
+        (SYNC_MENU_ID, "Sync Coding Agents…")
+    }
+}
+
+/// `menu_entry`'s item chosen. Stop turns every source off and asks nothing. Sync asks, whatever
+/// was answered before; a yes turns on the coding agents found here when none is on.
+pub fn chose<R: tauri::Runtime>(app: &tauri::AppHandle<R>, item: &str) {
+    let app = app.clone();
+    let stop = item == STOP_MENU_ID;
+    // Off the main thread, which the dialog needs.
+    std::thread::spawn(move || {
+        let done = if stop {
+            stop_all(&app)
+        } else {
+            sync_from_menu(&app)
+        };
+        if let Err(said) = done {
+            log::info!("[agent-sync] from the menu: {said}");
+        }
+    });
+}
+
+fn stop_all<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(), String> {
+    change(app, |saved| {
+        for source in Source::ALL {
+            saved.turn_off(source);
+        }
+    })?;
+    log::info!("[agent-sync] every source off");
+    crate::refresh_menus(app);
+    Ok(())
+}
+
+fn sync_from_menu<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(), String> {
+    let server = server(app).ok_or("no OpenBot to sync with")?;
+    ask(app, &server, true)?;
+    let homes = Homes::of_this_computer().ok_or("no home folder")?;
+    change(app, |saved| {
+        if !Source::ALL.into_iter().any(|source| kept_on(saved, source)) {
+            for source in Source::ALL {
+                saved.source(source).on = agent_sync::found(source, &homes);
+            }
+        }
+    })?;
+    crate::refresh_menus(app);
+    wake(app);
+    Ok(())
+}
+
+/// One change to what is kept.
+fn change<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    make: impl FnOnce(&mut Saved),
+) -> Result<(), String> {
+    let dir = desktop_connected::config_dir(app).ok_or("OpenBot couldn't save this setting.")?;
+    let state = state(app).ok_or("OpenBot couldn't save this setting.")?;
+    let _file = state.file.lock().unwrap();
+    let mut saved = Saved::read(&dir);
+    make(&mut saved);
+    saved.write(&dir)
+}
+
+pub fn view<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> View {
+    let saved = read(app);
+    let server = server(app);
+    let homes = Homes::of_this_computer();
+    let syncing = state(app)
+        .map(|state| state.syncing.lock().unwrap().clone())
+        .unwrap_or_default();
+    View {
+        sources: Source::ALL
+            .into_iter()
+            .map(|source| {
+                let kept = saved.sources.get(&source).cloned().unwrap_or_default();
+                SourceView {
+                    id: source.id(),
+                    name: source.name(),
+                    found: homes
+                        .as_ref()
+                        .is_some_and(|homes| agent_sync::found(source, homes)),
+                    // On, and the person said yes to the server the window shows.
+                    on: server
+                        .as_ref()
+                        .is_some_and(|server| saved.may_send(source, server)),
+                    conversations: kept.choice.conversations,
+                    setup: kept.choice.setup,
+                    syncing: syncing.contains(&source),
+                    last_synced_at: kept.last_synced_at.map(|at| at * 1000),
+                    last_error: kept.last_error,
+                    last_conversations: kept.last_conversations,
+                    last_secrets_dropped: kept.last_secrets_dropped,
+                }
+            })
+            .collect(),
+        every_minutes: agent_sync::EVERY.as_secs() / 60,
+        window_days: agent_sync::WINDOW.as_secs() / 86_400,
+    }
+}
+
+/// Change a source's setting, as the page asks. Turning it on without a yes to this server, or
+/// choosing more for one that is on, asks the person first (`ask`), so never call it on the main
+/// thread; then it syncs at once.
+pub fn set<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    source: &str,
+    on: Option<bool>,
+    conversations: Option<bool>,
+    setup: Option<bool>,
+) -> Result<View, String> {
+    let source = Source::from_id(source).ok_or("OpenBot doesn't know that app.")?;
+    let before = read(app);
+    let kept = before.sources.get(&source).cloned().unwrap_or_default();
+    let choice = Choice {
+        conversations: conversations.unwrap_or(kept.choice.conversations),
+        setup: setup.unwrap_or(kept.choice.setup),
+    };
+    if !choice.conversations && !choice.setup {
+        return Err("Choose at least one thing to bring.".into());
+    }
+    let more = (choice.conversations && !kept.choice.conversations)
+        || (choice.setup && !kept.choice.setup);
+    let server = server(app);
+    let allowed = server
+        .as_ref()
+        .and_then(|server| before.allowed.get(server))
+        .is_some_and(|sources| sources.contains(&source));
+    let asks = match on {
+        Some(false) => false,
+        Some(true) => !allowed || (kept.on && more),
+        None => kept.on && allowed && more,
+    };
+    if asks {
+        let server = server.ok_or("OpenBot isn't running, so there is nowhere to send to.")?;
+        ask(app, &server, false)?;
+    }
+    let now_on = on.unwrap_or(kept.on) && (!kept.on || more);
+    change(app, |saved| {
+        if on == Some(false) {
+            saved.turn_off(source);
+        }
+        let kept = saved.source(source);
+        kept.on = on.unwrap_or(kept.on);
+        kept.choice = choice;
+        if now_on {
+            // Due at once: the first sync, or what was just chosen.
+            kept.last_synced_at = None;
+        }
+    })?;
+    log::info!(
+        "[agent-sync] {} {} (conversations {}, setup {})",
+        source.id(),
+        if kept_on(&read(app), source) {
+            "on"
+        } else {
+            "off"
+        },
+        choice.conversations,
+        choice.setup,
+    );
+    crate::refresh_menus(app);
+    if now_on || asks {
+        wake(app);
+    }
+    Ok(view(app))
+}
+
+fn kept_on(saved: &Saved, source: Source) -> bool {
+    saved.sources.get(&source).is_some_and(|kept| kept.on)
+}
+
+/// Sync now: `source`, or every source that is on.
+pub fn sync_now<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    source: Option<&str>,
+) -> Result<View, String> {
+    let only = match source {
+        Some(id) => Some(Source::from_id(id).ok_or("OpenBot doesn't know that app.")?),
+        None => None,
+    };
+    let dir = desktop_connected::config_dir(app).ok_or("OpenBot couldn't sync now.")?;
+    {
+        let state = state(app).ok_or("OpenBot couldn't sync now.")?;
+        let _file = state.file.lock().unwrap();
+        let mut saved = Saved::read(&dir);
+        for (source, kept) in saved.sources.iter_mut() {
+            if kept.on && only.is_none_or(|only| only == *source) {
+                kept.last_synced_at = None;
+            }
+        }
+        saved.write(&dir)?;
+    }
+    wake(app);
+    Ok(view(app))
+}
+
+/// Wake the schedule for the sources that are now due. They show as syncing from this moment, so
+/// the screen says so at once; the schedule's turn ends it either way.
+fn wake<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let saved = read(app);
+    let server = server(app);
+    let due: Vec<Source> = saved
+        .sources
+        .iter()
+        .filter(|(source, kept)| {
+            agent_sync::due(kept, SystemTime::now())
+                && server
+                    .as_ref()
+                    .is_some_and(|server| saved.may_send(**source, server))
+        })
+        .map(|(source, _)| *source)
+        .collect();
+    if let Some(state) = state(app) {
+        state.syncing.lock().unwrap().extend(due);
+        *state.woken.lock().unwrap() = true;
+        state.wake.notify_all();
+    }
+}
+
+/// The schedule, from launch until the app quits.
+pub fn start<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    app.manage(State::default());
+    let app = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("agent-sync".into())
+        .spawn(move || loop {
+            run_due(&app);
+            let Some(state) = state(&app) else {
+                return;
+            };
+            // Whatever was asked for and couldn't run this turn (OpenBot not running, signed out)
+            // isn't syncing; it stays due for the next.
+            state.syncing.lock().unwrap().clear();
+            let woken = state.woken.lock().unwrap();
+            let (mut woken, _) = state
+                .wake
+                .wait_timeout_while(woken, TURN, |woken| !*woken)
+                .unwrap();
+            *woken = false;
+        });
+    if let Err(error) = spawned {
+        log::warn!("[agent-sync] the schedule couldn't start: {error}");
+    }
+}
+
+/// Where a sync goes now: the OpenBot the window shows, and a name for it that changes when it
+/// does (its address and organization).
+fn destination<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<Option<(openbot_desktop_lib::move_to_cloud::Api, String)>, String> {
+    use openbot_desktop_lib::move_to_cloud::{their_own_organization, Api};
+    if let Some((address, signed_in)) = desktop_connected::signed_in_now(app) {
+        let organization = desktop_connected::chosen(app).organization_id;
+        let credentials = signed_in.credentials();
+        let api = match &organization {
+            Some(organization) => Api::at(&address, credentials, organization),
+            None => Api::open(&address, credentials, their_own_organization),
+        }?;
+        let name = format!("{address}#{}", api.organization());
+        return Ok(Some((api, name)));
+    }
+    if desktop_connected::connected_address(app).is_some() {
+        // Connected, and signed out there: nothing to send as.
+        return Ok(None);
+    }
+    match desktop_move::local_api(app) {
+        Ok(api) => Ok(Some((api, "this-computer".to_owned()))),
+        // Not running: the next turn tries again.
+        Err(_) => Ok(None),
+    }
+}
+
+/// Ask about a server a source is on for and the person hasn't answered for: another OpenBot than
+/// before, or a sync turned on before the app asked. Once, while they have the window in front of
+/// them.
+fn ask_about_a_new_server<R: tauri::Runtime>(app: &tauri::AppHandle<R>, homes: &Homes) {
+    let Some(server) = server(app) else {
+        return;
+    };
+    let saved = read(app);
+    let waiting = Source::ALL.into_iter().any(|source| {
+        kept_on(&saved, source)
+            && !saved.may_send(source, &server)
+            && agent_sync::found(source, homes)
+    });
+    if !waiting || saved.declined.contains(&server) {
+        return;
+    }
+    let seen = app
+        .get_webview_window("main")
+        .is_some_and(|window| window.is_visible().unwrap_or(false));
+    let there =
+        desktop_connected::connected_address(app).is_some() || desktop_move::local_api(app).is_ok();
+    if seen && there {
+        let _ = ask(app, &server, false);
+    }
+}
+
+/// Sync every source that is on, due and allowed, one after the other.
+pub(crate) fn run_due<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let Some(dir) = desktop_connected::config_dir(app) else {
+        return;
+    };
+    let Some(homes) = Homes::of_this_computer() else {
+        return;
+    };
+    ask_about_a_new_server(app, &homes);
+    let Some(server) = server(app) else {
+        return;
+    };
+    let now = SystemTime::now();
+    let due: Vec<Source> = {
+        let Some(state) = state(app) else {
+            return;
+        };
+        let _file = state.file.lock().unwrap();
+        let saved = Saved::read(&dir);
+        saved
+            .sources
+            .iter()
+            .filter(|(source, kept)| {
+                agent_sync::due(kept, now)
+                    && saved.may_send(**source, &server)
+                    && agent_sync::found(**source, &homes)
+            })
+            .map(|(source, _)| *source)
+            .collect()
+    };
+    if due.is_empty() {
+        return;
+    }
+    let (api, name) = match destination(app) {
+        Ok(Some(found)) => found,
+        Ok(None) => return,
+        Err(detail) => {
+            log::warn!("[agent-sync] couldn't open OpenBot's API: {detail}");
+            return;
+        }
+    };
+    // Where the requests really go, whatever the window shows by now.
+    let Some(server) = agent_sync::server_of(api.address()) else {
+        return;
+    };
+    for source in due {
+        let Some(state) = state(app) else {
+            return;
+        };
+        let mut kept = {
+            let _file = state.file.lock().unwrap();
+            Saved::read(&dir)
+                .sources
+                .get(&source)
+                .cloned()
+                .unwrap_or_default()
+        };
+        let started = kept.choice;
+        let allowed = || {
+            let saved = Saved::read(&dir);
+            saved.may_send(source, &server)
+                && saved.sources.get(&source).is_some_and(|kept| {
+                    (kept.choice.conversations || !started.conversations)
+                        && (kept.choice.setup || !started.setup)
+                })
+        };
+        if !allowed() {
+            continue;
+        }
+        state.syncing.lock().unwrap().insert(source);
+        let mut importer = upload::ImportApi::new(&api, &allowed);
+        let outcome = agent_sync::sync(
+            source,
+            &homes,
+            &mut kept,
+            &name,
+            &mut importer,
+            &allowed,
+            now,
+        );
+        state.syncing.lock().unwrap().remove(&source);
+        let _file = state.file.lock().unwrap();
+        let mut saved = Saved::read(&dir);
+        let latest = saved.source(source);
+        // What the person changed meanwhile stands; what the sync did is added to it.
+        latest.sent = kept.sent;
+        latest.destination = kept.destination;
+        match outcome {
+            Ok(synced) => {
+                log::info!(
+                    "[agent-sync] {}: {} files in {} uploads",
+                    source.id(),
+                    synced.files,
+                    synced.uploads
+                );
+                latest.last_synced_at = Some(agent_sync::seconds(SystemTime::now()));
+                latest.last_error = None;
+                if synced.uploads > 0 {
+                    latest.last_conversations = synced.conversations;
+                }
+                latest.last_secrets_dropped = synced.secrets_dropped;
+            }
+            Err(_) if !allowed() => {
+                log::info!("[agent-sync] {} stopped: turned off", source.id());
+            }
+            Err(said) => {
+                log::warn!("[agent-sync] {} didn't sync: {said}", source.id());
+                // Tried: the next try is at the next hour, and what wasn't sent goes then.
+                latest.last_synced_at = Some(agent_sync::seconds(SystemTime::now()));
+                latest.last_error = Some(said);
+            }
+        }
+        if let Err(error) = saved.write(&dir) {
+            log::warn!("[agent-sync] couldn't keep what the sync did: {error}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the person is asked says where everything goes, what goes, how often, and that keys
+    /// go along. Only Send is a yes: not a closed dialog, however the platform answers it.
+    #[test]
+    fn the_question_says_what_is_sent_and_only_send_is_a_yes() {
+        let (title, message) = question("https://openbot.example.com:8443");
+        for said in [&title, &message] {
+            assert!(said.contains("https://openbot.example.com:8443"), "{said}");
+        }
+        for said in [
+            "last 30 days",
+            "Claude Code, Codex and Cursor",
+            "instructions, memory, skills",
+            "every hour",
+            "Keys or passwords",
+        ] {
+            assert!(message.contains(said), "{said}: {message}");
+        }
+        assert!(said_yes(&MessageDialogResult::Custom("Send".into())));
+        for no in [
+            MessageDialogResult::Cancel,
+            MessageDialogResult::No,
+            MessageDialogResult::Yes,
+            MessageDialogResult::Ok,
+            MessageDialogResult::Custom("Cancel".into()),
+            MessageDialogResult::Custom("Don't Send".into()),
+        ] {
+            assert!(!said_yes(&no), "{no:?}");
+        }
+        // The dialog itself can't be shown in a test: Send is never the default (the first
+        // button), nor the last, which Linux answers with when the dialog is closed.
+        let source = include_str!("desktop_agent_sync.rs");
+        assert!(source.contains(
+            "YesNoCancelCustom(\n            DONT_SEND.into(),\n            SEND.into(),\n"
+        ));
+    }
+}

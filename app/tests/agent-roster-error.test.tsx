@@ -68,15 +68,15 @@ function failingQueryClient() {
  *
  * Combined with the always-failing `global.fetch` this file's `beforeEach` installs, mounting a
  * screen against this client reproduces a failed BACKGROUND refetch: TanStack Query's default
- * `refetchOnMount` fires a fetch immediately because `staleTime` is unset (0), that fetch hits the
- * mocked 500, and `isError` becomes true while `data` — per query-core's error action, which
- * spreads `...state` and never touches `data` — stays exactly this seeded roster. No fake timers or
- * queryFn stand-in are needed: seeding the cache and letting the real, already-mocked fetch fail is
- * the whole scaffold.
+ * `refetchOnMount` fires a fetch immediately because the roster was read longer ago than its
+ * `staleTime` (seeded as read at time 0), that fetch hits the mocked 500, and `isError` becomes true
+ * while `data` — per query-core's error action, which spreads `...state` and never touches `data` —
+ * stays exactly this seeded roster. No fake timers or queryFn stand-in are needed: seeding the cache
+ * and letting the real, already-mocked fetch fail is the whole scaffold.
  */
 function staleQueryClient(agents: AgentProfile[]) {
   const queryClient = failingQueryClient();
-  queryClient.setQueryData(agentKeys.list(false), agents);
+  queryClient.setQueryData(agentKeys.list(false), agents, { updatedAt: 0 });
   return queryClient;
 }
 
@@ -149,7 +149,7 @@ test("a failed roster on / reports the failure and explains the disabled compose
 
   expect(
     await view.findByText(
-      "Couldn't load the Bots shared with you.",
+      "Couldn't load the Bots shared with you. Try again in a moment.",
       {},
       HOME_FIND_TIMEOUT,
     ),
@@ -182,11 +182,12 @@ test("a failed REFETCH on / keeps the roster and does not disclaim the composer"
   expect(
     await view.findByText("Shared Agent", {}, HOME_FIND_TIMEOUT),
   ).toBeTruthy();
-  // Only renders while `fallback` is set, which the retained roster still supplies — the direct
-  // evidence that the composer is not the disabled, nothing-to-send-to state its alert describes.
+  // Names the default Bot only while `fallback` is set, which the retained roster still supplies —
+  // the direct evidence that the composer is not the disabled, nothing-to-send-to state its alert
+  // describes.
   expect(
     await view.findByText(
-      "OpenBot picks the right Bot.",
+      "Shared Agent answers.",
       { exact: false },
       HOME_FIND_TIMEOUT,
     ),
@@ -197,7 +198,9 @@ test("a failed REFETCH on / keeps the roster and does not disclaim the composer"
     ),
   ).toBeNull();
   expect(
-    view.queryByText("Couldn't load the Bots shared with you."),
+    view.queryByText(
+      "Couldn't load the Bots shared with you. Try again in a moment.",
+    ),
   ).toBeNull();
 });
 
@@ -224,7 +227,9 @@ test("a failed REFETCH on / with explore empty shows it as empty, not broken", a
     ),
   ).toBeTruthy();
   expect(
-    view.queryByText("Couldn't load the Bots shared with you."),
+    view.queryByText(
+      "Couldn't load the Bots shared with you. Try again in a moment.",
+    ),
   ).toBeNull();
   // `agents` loaded (it holds "Mine Agent"), so `fallback` falls back to it and the composer is
   // enabled — the alert claiming a load failure must not appear beside that working composer.
@@ -253,14 +258,16 @@ test("on the personal edition, an empty Explore Bots says nothing about sharing"
   // The composer has a Bot to send to: Home has drawn with the roster loaded.
   expect(
     await view.findByText(
-      "OpenBot picks the right Bot.",
+      "Mine Agent answers.",
       { exact: false },
       HOME_FIND_TIMEOUT,
     ),
   ).toBeTruthy();
   expect(view.queryByText("Nobody has shared a Bot with you yet.")).toBeNull();
   expect(
-    view.queryByText("Couldn't load the Bots shared with you."),
+    view.queryByText(
+      "Couldn't load the Bots shared with you. Try again in a moment.",
+    ),
   ).toBeNull();
   expect(view.queryByRole("heading", { name: "Explore Bots" })).toBeNull();
 });

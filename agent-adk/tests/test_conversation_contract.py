@@ -23,6 +23,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from harness_contract import (
+    check_prompt_cache_key,
     BOT,
     EARLIER_QUESTION,
     GRANTED_TOOLS,
@@ -30,6 +31,7 @@ from harness_contract import (
     STANDING_ROLE,
     anthropic_environment,
     check_gateway_keys,
+    check_pass_refresh,
     conversation,
     fake_provider,
     missing_from,
@@ -138,6 +140,11 @@ def test_a_run_calls_the_gateway_with_its_own_key(monkeypatch, wire):
         return importlib.reload(main).app
 
     check_gateway_keys(app_for, wire, token=TOKEN)
+    # A pass that runs out part way is renewed once and the call sent again.
+    check_pass_refresh(app_for, wire, token=TOKEN)
+    if wire == "openai":
+        # Every OpenAI call keyed by its thread, for OpenAI's prompt cache.
+        check_prompt_cache_key(app_for, token=TOKEN)
 
 
 @pytest.mark.parametrize("environment", [openai_environment, anthropic_environment])
@@ -275,6 +282,29 @@ def test_a_browser_system_row_reaches_the_model_as_conversation_not_instructions
     assert SKILL in _conversation_part(body), "a browser system row never reached the model"
     assert '\\"role\\": \\"system\\"' in _conversation_part(body), "the row was not labelled"
     assert NEWER_QUESTION in _conversation_part(body)
+
+
+def test_a_note_the_app_added_is_never_labelled_as_the_persons_message(monkeypatch):
+    """The run's context goes with the newest user message, the one the library sends. When that
+    is a note OpenBot added in the person's role (shared/app_note.py), it is labelled as OpenBot's:
+    labelled "The person's message", the model read the app's reminder as the person speaking."""
+    note = "CONTRACT_APP_NOTE_adk"
+
+    def with_note(messages):
+        messages += [
+            {"id": "openbot:run-context", "role": "system", "content": "It is Tuesday."},
+            {
+                "id": "openbot-send-back:progress:t1",
+                "role": "user",
+                "content": f"<system-reminder>\nSay a line. {note}\n</system-reminder>",
+            },
+        ]
+
+    body = _two_turns(monkeypatch, "app-note-thread", second=with_note)
+    sent = _conversation_part(body)
+    assert note in sent, "the note never reached the model"
+    assert "The person's message:\\n<system-reminder>" not in sent, "the note was labelled as the person's"
+    assert "OpenBot's note:\\n<system-reminder>" in sent
 
 
 def test_personal_memory_reaches_every_turn_as_data_not_instructions(monkeypatch):
@@ -573,16 +603,20 @@ def _replica(monkeypatch, base):
     return main.app, main.agent
 
 
+@pytest.mark.parametrize("trailing", ["nothing", "an app note"])
 @pytest.mark.parametrize("other", ["fresh", "warm", "restarted"])
-def test_a_tool_result_another_replica_brings_is_not_run_again(monkeypatch, other):
+def test_a_tool_result_another_replica_brings_is_not_run_again(monkeypatch, other, trailing):
     """The server runs a call and sends its result back in a new request, which may reach another replica.
 
     That replica never saw the call. It must continue from the result the thread already records,
     not answer the person's message again: answering again calls the tool again, and the server
     runs whatever the Bot calls, so the side effect happened twice. `fresh` never served the thread,
     `warm` answered its earlier turn, `restarted` is the replica that made the call, after a restart.
+
+    The server may add a note of its own after the result (a reminder to say a line,
+    shared/app_note.py). It is no new work from the person: the run still continues from the result.
     """
-    thread = f"replica-continuation-{other}"
+    thread = f"replica-continuation-{other}-{trailing.replace(' ', '-')}"
     with _tool_provider() as (base, bodies):
         app_a, _ = _replica(monkeypatch, base)
         app_b, _ = _replica(monkeypatch, base)
@@ -622,6 +656,14 @@ def test_a_tool_result_another_replica_brings_is_not_run_again(monkeypatch, othe
                     },
                     {"id": "tool-result", "role": "tool", "toolCallId": call["toolCallId"], "content": '{"value": 7}'},
                 ]
+                if trailing == "an app note":
+                    messages.append(
+                        {
+                            "id": "openbot-send-back:progress:t1",
+                            "role": "user",
+                            "content": "<system-reminder>\nSay a line about where you are.\n</system-reminder>",
+                        }
+                    )
                 if other == "restarted":
                     fresh_app, _ = _replica(monkeypatch, base)
                     target = httpx.AsyncClient(transport=transport(fresh_app), base_url="http://a2")

@@ -32,10 +32,37 @@ export const COMPUTER_STEP_TAKEN = "computer-step-taken";
  */
 export const CONVERSATION_WORK_TURN = "conversation-work-turn";
 
+/**
+ * The conversation events socket may send `dataChanged`: a hint that something the person sees
+ * outside their conversations changed. Without it, a socket is sent no `dataChanged`, because
+ * releases up to v0.0.7 read every message on that socket as a conversation's activity. The socket's
+ * alone: no REST answer reads it.
+ */
+export const DATA_CHANGED = "data-changed";
+
+/**
+ * The conversation events socket may send `artifactActivity`: what changed on an artifact the person
+ * has open (its comments, who else has it open, a page's shared data). Without it, a socket is sent
+ * none, since an older app would read one as a conversation's activity. The socket's alone.
+ */
+export const ARTIFACT_ACTIVITY = "artifact-activity";
+
+/**
+ * Shared conversations may be sent: a list holds them marked shared, one is read by its id as shared,
+ * and the conversation events socket says when one changes. Without it, one with two or more Bots is
+ * answered as the group conversation it would be and one with a single Bot is not listed or found,
+ * because releases before it tell a group from a one-to-one conversation by counting its Bots and run
+ * a one-to-one turn from the browser as the person. An app names it only once it draws them.
+ */
+export const SHARED_CONVERSATIONS = "shared-conversations";
+
 /** Every token this release knows, for a server reading a request. */
 export const KNOWN_CAPABILITIES: readonly string[] = [
   COMPUTER_STEP_TAKEN,
   CONVERSATION_WORK_TURN,
+  DATA_CHANGED,
+  ARTIFACT_ACTIVITY,
+  SHARED_CONVERSATIONS,
 ];
 
 /** The most tokens read from one value: a list longer than this is cut, never refused. */

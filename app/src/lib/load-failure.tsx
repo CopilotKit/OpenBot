@@ -20,19 +20,47 @@
  * move or a brief outage is neither: it is temporary, and OpenBot is already waiting it out. So the
  * server's sentence comes back as muted text (`data-held`), which wins over the red of the line the
  * screen drew it in. The screen's own sentence keeps the screen's own look.
+ *
+ * TOO MANY REQUESTS IS THE SAME KIND OF ANSWER. The server limits how much one person, key or
+ * organization asks of it at once, and over the limit answers 429 with a sentence and `Retry-After`.
+ * Nothing broke: the request is to be made again a little later. A read refused 429 is asked again by
+ * itself, quietly, and keeps what it showed (query-client.ts). Should a screen still have to say
+ * something, or a press be refused, it is this calm sentence, never "Couldn't load" in red.
  */
 import type { ReactNode } from "react";
+import { statusFill } from "@/components/ui/status-tint";
 import { ClientError } from "@/lib/client";
 import { cn } from "@/lib/utils";
 
+/** The status the server answers with when it is asked more than it takes from one person at once. */
+export const TOO_MANY_REQUESTS = 429;
+
 /**
- * The server's own sentence when `error` is a 503 that carries one and a `Retry-After`.
+ * What a person reads for a 429 that came without a sentence of its own (a proxy's). The server's own
+ * sentence is said when it sent one.
+ */
+export const BUSY = "OpenBot is busy right now. Try again in a moment.";
+
+/** How long a 429 that didn't say (`Retry-After`) is waited out before asking again. */
+const BUSY_WAIT_MS = 5_000;
+/** The soonest anything refused 429 is asked again, whatever `Retry-After` said: never back to back. */
+const BUSY_SOONEST_MS = 1_000;
+
+/** Whether `error` is the server saying it has been asked too much for now (429). */
+export function tooManyRequests(error: unknown): error is ClientError {
+  return error instanceof ClientError && error.status === TOO_MANY_REQUESTS;
+}
+
+/**
+ * The server's own sentence when `error` is a 503 that carries one and a `Retry-After`, or a 429
+ * (its sentence, or {@link BUSY} when it sent none).
  *
  * Or, when `error` was thrown because of one (its `cause`), the error's own longer sentence that
  * folds it in: "It's saved on the Routines page, but it didn't start. OpenBot is moving this
  * organization. Try again in a moment." is still OpenBot holding off, so it is drawn calmly too.
  */
 export function unavailableSaid(error: unknown): string | undefined {
+  if (tooManyRequests(error)) return error.said ?? BUSY;
   if (
     error instanceof ClientError &&
     error.status === 503 &&
@@ -87,7 +115,7 @@ export function FailureNotice({
         "rounded-md border px-3 py-2 text-sm",
         held
           ? "border-border bg-muted/40 text-muted-foreground"
-          : "border-destructive/40 bg-destructive/10",
+          : ["border-destructive/40", statusFill.destructive],
         className,
       )}
       data-held={held ? "" : undefined}
@@ -96,6 +124,38 @@ export function FailureNotice({
       {loadFailure(error, words)}
     </p>
   );
+}
+
+/** The refusal a support session gets for something support can never do. */
+export const SUPPORT_SESSION_REFUSED = "SUPPORT_SESSION_REFUSED";
+
+/** What that refusal says when the server sent no sentence of its own. */
+const SUPPORT_REFUSED_FALLBACK =
+  "A support session can't open conversations, credentials or traces, or change support access.";
+
+/**
+ * The server's own sentence when `error` is a support session refused something support can never
+ * do (403 SUPPORT_SESSION_REFUSED), or undefined for anything else.
+ *
+ * WHY HERE. Support staff in a support session meet this on any screen that reads what they can't
+ * see: a conversation, a credential, a trace. Each screen's own "Couldn't load…" would tell them
+ * something broke, and some screens drew nothing at all. So every screen's failure line, and the
+ * error page, says the server's reason in its place: one rule, not one fix per screen.
+ */
+export function supportRefusalSaid(error: unknown): string | undefined {
+  if (!(error instanceof ClientError) || error.code !== SUPPORT_SESSION_REFUSED)
+    return undefined;
+  return error.said ?? SUPPORT_REFUSED_FALLBACK;
+}
+
+/** The support refusal's sentence for the first of `failed` that is one, if any is. */
+function refusedSaid(failed: unknown | readonly unknown[]): string | undefined {
+  const errors: readonly unknown[] = Array.isArray(failed) ? failed : [failed];
+  for (const error of errors) {
+    const said = supportRefusalSaid(error);
+    if (said) return said;
+  }
+  return undefined;
 }
 
 /** The server's own sentence for the first of `failed` that is such a 503, if any is. */
@@ -109,14 +169,17 @@ function heldSaid(failed: unknown | readonly unknown[]): string | undefined {
 }
 
 /**
- * What a screen shows for a failed read: the server's own sentence for a 503 that carries one and a
- * `Retry-After`, drawn calm and muted, and `own` otherwise, in the screen's look. Given several reads,
- * the first such 503 speaks for them all.
+ * What a screen shows for a failed read: a support session's refusal in the server's words
+ * ({@link supportRefusalSaid}); the server's own sentence for a 503 that carries one and a
+ * `Retry-After`, drawn calm and muted; and `own` otherwise, in the screen's look. Given several reads,
+ * the first such refusal or 503 speaks for them all.
  */
 export function loadFailure(
   failed: unknown | readonly unknown[],
   own: string,
 ): ReactNode {
+  const refused = refusedSaid(failed);
+  if (refused !== undefined) return refused;
   const said = heldSaid(failed);
   return said === undefined ? (
     own
@@ -185,15 +248,18 @@ export function loadFailureText(
   failed: unknown | readonly unknown[],
   own: string,
 ): string {
-  return heldSaid(failed) ?? own;
+  return refusedSaid(failed) ?? heldSaid(failed) ?? own;
 }
 
 /**
  * How long to wait before asking again, when the refusal is a 503 that said (`Retry-After`): the
  * read is then asked again by itself after that long, each time it is refused, and not retried at
- * once before.
+ * once before. A 429 always says to wait: its `Retry-After`, a second at the soonest, or a few
+ * seconds when it didn't say (a refused run, whose headers the runtime's client drops).
  */
 export function askAgainAfterMs(error: unknown): number | undefined {
+  if (tooManyRequests(error))
+    return Math.max(error.retryAfterMs ?? BUSY_WAIT_MS, BUSY_SOONEST_MS);
   return error instanceof ClientError && error.status === 503
     ? error.retryAfterMs
     : undefined;

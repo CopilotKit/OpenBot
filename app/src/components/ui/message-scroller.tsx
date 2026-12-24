@@ -4,9 +4,9 @@ import {
   useMessageScrollerScrollable,
   useMessageScrollerVisibility,
 } from "@shadcn/react/message-scroller";
-import { IconArrowDown } from "@tabler/icons-react";
 import type * as React from "react";
 import { useCallback, useRef } from "react";
+import { IconArrowDown } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -32,14 +32,69 @@ function MessageScroller({
   );
 }
 
+/**
+ * THE VIEW'S BOTTOM EDGE STAYS ON WHAT IT SHOWED WHEN THE VIEW CHANGES HEIGHT.
+ *
+ * The view's height is what the column leaves it: a card that comes in over the composer (the
+ * offer to turn on notifications, the actions allowed in a conversation, a question's drawer, the
+ * star prompt), the composer growing a line, a phone's keyboard. Each takes its height off the
+ * bottom of the view, and the browser keeps the top where it was, so the last lines the person was
+ * reading went out of view under the card that had just come in: on a phone, the end of the Bot's
+ * answer sat under "Get notified". The scroller follows the end only while it is following, so a
+ * person reading even a few pixels back from the end, or a turn lifted to the top of the view, was
+ * left with it covered.
+ *
+ * So the view moves by what it lost (or gained) at the bottom, and whatever was at its bottom edge
+ * stays there, as an end-anchored chat list keeps its last message in place when the space around it
+ * changes. One mechanism for every card and every change of height, rather than one for each card.
+ * Read in a ResizeObserver, which runs after layout and before paint, so nothing is drawn under the
+ * card for a frame first.
+ *
+ * A VIEW THAT GREW AND STANDS AT THE END IS LEFT THERE. When the view gets taller at the end of the
+ * conversation (a notice above the box goes), the browser has already moved it up to keep the end in
+ * view, since it can't scroll past the end. Moved up again by what it gained, it stood that far short
+ * of the end: a long conversation opened 26 px short of its newest line in Safari, after a notice
+ * went as it opened (Chrome too, in the test).
+ */
+function keepTheBottomEdge(viewport: HTMLDivElement): () => void {
+  if (typeof ResizeObserver === "undefined") return () => {};
+  let height = viewport.clientHeight;
+  const observer = new ResizeObserver(() => {
+    const next = viewport.clientHeight;
+    const lost = height - next;
+    const was = height;
+    height = next;
+    // Not laid out before, or hidden now: there was no bottom edge to keep.
+    if (lost === 0 || was === 0 || next === 0) return;
+    const atEnd =
+      viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 1;
+    if (lost < 0 && atEnd) return;
+    viewport.scrollTop += lost;
+  });
+  observer.observe(viewport);
+  return () => observer.disconnect();
+}
+
 function MessageScrollerViewport({
   className,
   tabIndex,
+  ref,
   ...props
 }: React.ComponentProps<typeof MessageScrollerPrimitive.Viewport>) {
   // The primitive is always a tab stop so the keyboard can scroll it. One with nothing to scroll,
   // like a conversation that has not started, is a stop between the To: field and the composer.
   const scrollable = useMessageScrollerScrollable();
+  // Released on the call with `null`, as `MessageScrollerContent`'s is: see there.
+  const release = useRef<(() => void) | null>(null);
+  const viewport = useCallback(
+    (element: HTMLDivElement | null) => {
+      release.current?.();
+      release.current = element ? keepTheBottomEdge(element) : null;
+      if (typeof ref === "function") ref(element);
+      else if (ref) ref.current = element;
+    },
+    [ref],
+  );
   return (
     <MessageScrollerPrimitive.Viewport
       data-slot="message-scroller-viewport"
@@ -48,6 +103,7 @@ function MessageScrollerViewport({
         "size-full min-h-0 min-w-0 scroll-fade-b scrollbar-thin scrollbar-gutter-stable overflow-y-auto overscroll-contain contain-content data-autoscrolling:scrollbar-thumb-transparent data-autoscrolling:scrollbar-track-transparent",
         className,
       )}
+      ref={viewport}
       {...props}
     />
   );
@@ -86,6 +142,18 @@ function MessageScrollerViewport({
  * goes only as far as the reply reaches: once the reply outgrows the view, the question rises as the
  * reply needs the space, until it is where the lift would have put it, and from there the reply is
  * followed as after any lift. A conversation already taller than the view gets its room as before.
+ *
+ * THE ROOM IS THE TURN'S, AND MOVES WITH IT. Held as a fixed height, it outlived what it was made
+ * for: when the rows above the turn got shorter or went (a join that drew the thread again from its
+ * replay while the Bot was thinking, older rows drawn again in another shape), the conversation ended
+ * far above where the held height did, and a view at the end stood in empty room. The whole message
+ * area went blank while the Bot worked, for as long as the rows took to come back (found in
+ * dogfooding, 20 Dec 2026, on a turn that thought for minutes). So the room is held as how far it
+ * reaches below its turn, and follows the turn whenever a row changes size: wherever the turn is,
+ * the view at the end shows it at the top, as the lift put it. A turn that leaves the screen takes
+ * its room with it, and the view at the end shows the end of the conversation. This is what the
+ * browser's own scroll anchoring does for a view (www.w3.org/TR/css-scroll-anchoring-1): what the
+ * reader sees stays on screen when content above it changes, never the empty space it left.
  */
 function holdTheRoom(content: HTMLDivElement): () => void {
   const spacer = content.querySelector<HTMLElement>(
@@ -94,6 +162,24 @@ function holdTheRoom(content: HTMLDivElement): () => void {
   if (!spacer) return () => {};
   /** The turn the room was last decided for, and whether it gets any. */
   let decided: { turn: Element | null; room: boolean } | null = null;
+  /** The room held: the turn it is for, and how far it reaches below the turn's top. */
+  let room: { turn: Element; below: number } | null = null;
+  const topOf = (row: Element) =>
+    row.getBoundingClientRect().top - content.getBoundingClientRect().top;
+  const holdTo = (end: number) => {
+    const least = `max(100%, ${end}px)`;
+    if (content.style.minHeight !== least) content.style.minHeight = least;
+  };
+  /** The room put where its turn is now, or let go with a turn that has left. */
+  const follow = () => {
+    if (room === null) return;
+    if (room.turn.parentElement !== content) {
+      room = null;
+      content.style.minHeight = "";
+      return;
+    }
+    holdTo(topOf(room.turn) + room.below);
+  };
   const hold = () => {
     if (spacer.hidden) {
       decided = null;
@@ -111,14 +197,73 @@ function holdTheRoom(content: HTMLDivElement): () => void {
       spacer.getBoundingClientRect().bottom -
       content.getBoundingClientRect().top +
       (Number.parseFloat(getComputedStyle(content).paddingBottom) || 0);
-    content.style.minHeight = `max(100%, ${end}px)`;
+    room = turn ? { turn, below: end - topOf(turn) } : null;
+    holdTo(end);
   };
   const observer = new MutationObserver(hold);
   observer.observe(spacer, {
     attributes: true,
     attributeFilter: ["hidden", "style"],
   });
-  return () => observer.disconnect();
+  const stopFollowing = followRows(content, spacer, follow);
+  return () => {
+    observer.disconnect();
+    stopFollowing();
+  };
+}
+
+/**
+ * Calls `changed` after layout whenever a row of the conversation changes size, comes or goes: the
+ * content's own children and the rows of a `display: contents` block among them. Not the spacer,
+ * which the room is made of. Read in a ResizeObserver, after layout and before paint, so a view never
+ * shows a frame of empty room first.
+ */
+function followRows(
+  content: HTMLElement,
+  spacer: HTMLElement,
+  changed: () => void,
+): () => void {
+  if (typeof ResizeObserver === "undefined") return () => {};
+  const sizes = new ResizeObserver(changed);
+  const watched = new Set<Element>();
+  /** The rows: the content's children, and the children of a `display: contents` block. */
+  const rows = () => {
+    const now = new Set<Element>();
+    for (const child of content.children) {
+      if (child === spacer) continue;
+      now.add(child);
+      if (getComputedStyle(child).display === "contents")
+        for (const row of child.children) now.add(row);
+    }
+    return now;
+  };
+  const lists = new MutationObserver(() => watch());
+  const watch = () => {
+    const now = rows();
+    for (const row of watched)
+      if (!now.has(row)) {
+        sizes.unobserve(row);
+        watched.delete(row);
+      }
+    for (const row of now)
+      if (!watched.has(row)) {
+        sizes.observe(row);
+        watched.add(row);
+      }
+    // Rows come and go in the content and in its `display: contents` blocks.
+    lists.disconnect();
+    lists.observe(content, { childList: true });
+    for (const child of content.children)
+      if (child !== spacer && getComputedStyle(child).display === "contents")
+        lists.observe(child, { childList: true });
+    // A row that went changes no size of the rows still there: the room is followed for it here.
+    changed();
+  };
+  watch();
+  return () => {
+    sizes.disconnect();
+    lists.disconnect();
+  };
 }
 
 /** The newest row a turn can be lifted to: the scroller lifts the newest one it finds. */
@@ -229,7 +374,7 @@ function MessageScrollerButton({
       data-size={size}
       direction={direction}
       className={cn(
-        "absolute inset-s-1/2 -translate-x-1/2 border-border bg-background text-foreground transition-[translate,scale,opacity] duration-200 hover:bg-muted hover:text-foreground data-[active=false]:pointer-events-none data-[active=false]:scale-95 data-[active=false]:opacity-0 data-[active=false]:duration-400 data-[active=false]:ease-[cubic-bezier(0.7,0,0.84,0)] data-[active=true]:translate-y-0 data-[active=true]:scale-100 data-[active=true]:opacity-100 data-[active=true]:ease-[cubic-bezier(0.23,1,0.32,1)] data-[direction=end]:bottom-4 data-[direction=end]:data-[active=false]:translate-y-full data-[direction=start]:top-4 data-[direction=start]:data-[active=false]:-translate-y-full rtl:translate-x-1/2 data-[direction=start]:[&_svg]:rotate-180",
+        "absolute inset-s-1/2 -translate-x-1/2 border-border bg-background text-foreground transition-[translate,scale,opacity] duration-200 hover:bg-muted hover:text-foreground data-[active=false]:pointer-events-none data-[active=false]:scale-95 data-[active=false]:opacity-0 data-[active=false]:ease-[cubic-bezier(0.23,1,0.32,1)] data-[active=true]:translate-y-0 data-[active=true]:scale-100 data-[active=true]:opacity-100 data-[active=true]:ease-[cubic-bezier(0.23,1,0.32,1)] data-[direction=end]:bottom-4 data-[direction=end]:data-[active=false]:translate-y-full data-[direction=start]:top-4 data-[direction=start]:data-[active=false]:-translate-y-full rtl:translate-x-1/2 data-[direction=start]:[&_svg]:rotate-180",
         className,
       )}
       render={render ?? <Button variant={variant} size={size} />}

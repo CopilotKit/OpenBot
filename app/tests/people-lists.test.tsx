@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import {
   answer,
@@ -15,6 +17,8 @@ import {
   SUPPORT_NORDICS,
 } from "./people-lists-api";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Every list of people pages and searches the way Admin's People does, and a person is only ever
@@ -60,7 +64,7 @@ type Window = { width: number; height: number };
 const SARS = [SARAH.name, SARA.name, SARITA.name];
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "people-lists.fixture.tsx")],
     target: "browser",
     external: ["maplibre-gl"],
@@ -156,7 +160,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** One request the page sent to the API. */
 type Sent = { method: string; url: URL; body: unknown };
@@ -178,6 +182,9 @@ async function open(
     colorScheme: theme,
     reducedMotion: "reduce",
   });
+  // Closed once the test ends, however it ends: a wait that never comes true never reaches the
+  // test's own `finally`. A page already closed closes again quietly.
+  atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
   const sent: Sent[] = [];
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
@@ -251,17 +258,19 @@ async function rowTitles(where: Locator | Page): Promise<string[]> {
 }
 
 /**
- * Waits until `read` answers `expected`, then holds the test to it: what it answered last, if it
- * never did within 10 seconds.
+ * Waits until `read` answers `expected`. No deadline of its own: one that never does meets the
+ * test's own limit, which says what it answered last.
  */
 async function until<T>(read: () => T | Promise<T>, expected: T) {
-  const deadline = Date.now() + 10_000;
-  let last = await read();
-  while (!Bun.deepEquals(last, expected) && Date.now() < deadline) {
-    await Bun.sleep(100);
-    last = await read();
-  }
-  expect(last as unknown).toEqual(expected);
+  let last: T | undefined;
+  await waitUntil(
+    async () => {
+      last = await read();
+      return Bun.deepEquals(last, expected);
+    },
+    () => `${JSON.stringify(expected)}, answered last ${JSON.stringify(last)}`,
+    { every: 100 },
+  );
 }
 
 /** Waits until the rows drawn in `where` are `count`. */
@@ -305,7 +314,7 @@ const LISTS: PagedList[] = [
     total: 55,
     search: "Search members",
     found: SARS,
-    nothing: 'Nobody matches "zzz".',
+    nothing: 'Nobody matches "zzz". Clear the search to see them all.',
     ready: (page) => page.getByText(SARAH.name).first().waitFor(),
   },
   {
@@ -320,29 +329,30 @@ const LISTS: PagedList[] = [
       "sara.berg@northwind.example",
       "sarita.mendes@northwind.example",
     ],
-    nothing: 'No invitation matches "zzz".',
+    nothing: 'No invitation matches "zzz". Clear the search to see them all.',
     ready: (page) => page.getByText("aaron.blake@northwind.example").waitFor(),
   },
   {
     name: "teams",
-    path: "/teams",
+    path: "/settings/teams",
     rows: (page) => page,
     api: `${ORGANIZATION}/teams`,
     total: 58,
     search: "Search teams",
     found: ["Sarasota office", "Sarajevo desk", "Sarah's launch crew"],
-    nothing: 'No team matches "zzz".',
+    nothing: 'No team matches "zzz". Clear the search to see them all.',
     ready: (page) => page.getByText("Sales EMEA").first().waitFor(),
   },
   {
     name: "team-people",
-    path: `/teams/${SALES_EMEA}`,
+    path: `/settings/teams/${SALES_EMEA}`,
     rows: (page) => section(page, "People"),
     api: `${ORGANIZATION}/teams/${SALES_EMEA}/members`,
     total: 55,
     search: "Search people in this team",
     found: SARS,
-    nothing: 'Nobody in this team matches "zzz".',
+    nothing:
+      'Nobody in this team matches "zzz". Clear the search to see them all.',
     ready: (page) => page.getByText(SARAH.name).first().waitFor(),
   },
 ];
@@ -357,14 +367,14 @@ describe.skipIf(!asked)("lists of people page and search", () => {
 
         // The first page, and Show more because the server said there is another.
         await rowsAre(rows, 50);
-        expect(await more.count()).toBe(1);
+        await expectSettled(() => more.count()).toBe(1);
         await more.click();
         await rowsAre(rows, list.total);
         // The last page says so (nextCursor null), and the button goes.
         await until(() => more.count(), 0);
 
         // What is typed is sent to the server, which finds them anywhere in the name or address.
-        const box = page.getByRole("textbox", { name: list.search });
+        const box = page.getByRole("searchbox", { name: list.search });
         await box.fill("sar");
         await until(
           async () => (await rowTitles(rows)).sort(),
@@ -372,7 +382,7 @@ describe.skipIf(!asked)("lists of people page and search", () => {
         );
         expect(searchesOf(sent, list.api)).toContain("sar");
         // Three is one page: no Show more.
-        expect(await more.count()).toBe(0);
+        await expectSettled(() => more.count()).toBe(0);
 
         // Whatever the case.
         await box.fill("SAR");
@@ -411,7 +421,7 @@ type Picker = {
 const PICKERS: Picker[] = [
   {
     name: "a team's Add person",
-    path: `/teams/${SUPPORT_NORDICS}`,
+    path: `/settings/teams/${SUPPORT_NORDICS}`,
     ready: (page) => page.getByText(SARAH.name).first().waitFor(),
     openBox: async (page) => {
       await page.getByRole("button", { name: "Add person" }).first().click();
@@ -488,7 +498,9 @@ describe.skipIf(!asked)("a person is picked from the organization only", () => {
           /, (in this team|in this group|chosen)$/,
         );
         for (const outsider of OUTSIDERS)
-          expect(await page.getByText(outsider.name).count()).toBe(0);
+          await expectSettled(() => page.getByText(outsider.name).count()).toBe(
+            0,
+          );
 
         // Every search went to this organization's members (and, for a team, who of them is in it),
         // and nothing was asked of another organization or of everybody who uses OpenBot.
@@ -547,17 +559,17 @@ const LOOKS: {
   },
   {
     name: "teams-list",
-    path: "/teams",
+    path: "/settings/teams",
     ready: (page) => page.getByText("Sales EMEA").first().waitFor(),
   },
   {
     name: "team-people",
-    path: `/teams/${SALES_EMEA}`,
+    path: `/settings/teams/${SALES_EMEA}`,
     ready: (page) => page.getByText(SARAH.name).first().waitFor(),
   },
   {
     name: "team-typeahead",
-    path: `/teams/${SUPPORT_NORDICS}`,
+    path: `/settings/teams/${SUPPORT_NORDICS}`,
     ready: (page) => page.getByText(SARAH.name).first().waitFor(),
     act: async (page) => {
       await page.getByRole("button", { name: "Add person" }).first().click();
@@ -600,7 +612,7 @@ const LOOKS: {
   // The foot of a list, where Show more is, and a search's answer.
   {
     name: "teams-list-end",
-    path: "/teams",
+    path: "/settings/teams",
     ready: (page) => page.getByText("Sales EMEA").first().waitFor(),
     act: (page) =>
       page.evaluate(() => {
@@ -614,19 +626,19 @@ const LOOKS: {
     afterOnly: true,
     ready: (page) => page.getByText(SARAH.name).first().waitFor(),
     act: async (page) => {
-      await page.getByRole("textbox", { name: "Search members" }).fill("sar");
+      await page.getByRole("searchbox", { name: "Search members" }).fill("sar");
       await page.getByText(SARITA.name).waitFor();
       await rowsAre(section(page, "Members"), 3);
     },
   },
   {
     name: "team-people-no-match",
-    path: `/teams/${SALES_EMEA}`,
+    path: `/settings/teams/${SALES_EMEA}`,
     afterOnly: true,
     ready: (page) => page.getByText(SARAH.name).first().waitFor(),
     act: async (page) => {
       await page
-        .getByRole("textbox", { name: "Search people in this team" })
+        .getByRole("searchbox", { name: "Search people in this team" })
         .fill("zzz");
       await page.getByText("No matches", { exact: true }).waitFor();
     },

@@ -53,7 +53,8 @@ const send = (
   (globalThis as { chrome: { runtime: typeof chrome.runtime } }).chrome.runtime,
 ) as ((id: string, message: unknown) => unknown) | undefined;
 
-const absolute = (url: string) => new URL(url, location.href).href;
+// Against the document's base, as fetch() and XMLHttpRequest.open() resolve it: a <base href> moves it off the page's address.
+const absolute = (url: string) => new URL(url, document.baseURI).href;
 const isAbort = (error: unknown) =>
   typeof error === "object" &&
   error !== null &&
@@ -667,7 +668,7 @@ function wrapWebSocket(
   const nativeSend = proto.send;
   const wrappedSend = function (
     this: WebSocket,
-    data: string | ArrayBufferLike | Blob | ArrayBufferView,
+    data: Parameters<WebSocket["send"]>[0],
   ) {
     try {
       if (active() && typeof data === "string" && readers.has(this)) {

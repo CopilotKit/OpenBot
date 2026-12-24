@@ -1,0 +1,90 @@
+name: Main is green sweep
+
+# Runs "main is green" (main-is-green.yml) again on each open pull request into main whose last
+# answer no longer holds (scripts/main-is-green.ts sweep): main went red, or green again. Each time a
+# watched workflow's push run on main finishes, exactly WATCHED in scripts/main-is-green.ts
+# (scripts/main-is-green.test.ts); each time a watched status is decided on a commit (WATCHED_STATUSES:
+# `journeys on main`, the server's end-to-end journeys on a commit of main); and by hand.
+on:
+  workflow_run:
+    workflows: [CI, Desktop]
+    types: [completed]
+    branches: [main]
+  # Every commit status in the repository starts this, as GitHub has no filter for the event; the
+  # job runs only for a watched context that is decided, and the rest are skipped with no runner.
+  status:
+  workflow_dispatch:
+
+permissions: {}
+
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  sweep:
+    name: main is green sweep
+    # A pull request's run of CI or Desktop changes nothing on main, nor a status nobody watches.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository) ||
+      (github.event_name == 'status' && github.event.context == 'journeys on main' &&
+      (github.event.state == 'success' || github.event.state == 'failure'))
+    # One sweep at a time; a burst of finished runs leaves one waiting, which reads main as it is
+    # then. On the job, so a skipped run for a status nobody watches never takes the waiting place.
+    concurrency:
+      group: main-is-green-sweep
+      cancel-in-progress: false
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 10 # a few API reads, and one call per check to run again
+    permissions:
+      # To read main's runs and run a pull request's check again.
+      actions: write
+      contents: read
+      pull-requests: read
+      # To read the watched statuses on main's commits (WATCHED_STATUSES).
+      statuses: read
+    steps:
+      # The commit this file came from (main's head when the event fired), never `main`: main can
+      # move on before this step runs, and its scripts may import a file this list doesn't name
+      # (scripts/workflow-script-commit.test.ts).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
+        with: &sweep-checkout
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/main-is-green.ts
+            scripts/gh.ts
+            scripts/gh.sh
+          sparse-checkout-cone-mode: false
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *sweep-checkout
+      - uses: $/.github/actions/setup-bun
+      - name: Run again each check main's colour changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Low priority: under 30% of the token's hour left, it makes no call and warns, so the
+          # checks people wait on keep the rest (scripts/gh.sh).
+          GH_RESERVE_PERCENT: "30"
+          GH_RATE_LIMIT_MAX_WAIT: "0"
+        run: bun scripts/main-is-green.ts sweep

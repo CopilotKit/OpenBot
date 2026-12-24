@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * Too many Recorder connections were asked for at once.
+ * Too many Recorder connections were asked for at once. Or the caller is asking too fast for the limit every signed-in operation has (TooManyRequests), answered with RATE_LIMITED and Retry-After.
  */
 export type BrowserTooManyConnectionsResponse = Problem;

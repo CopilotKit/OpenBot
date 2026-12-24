@@ -161,7 +161,7 @@ test("on a company's own OpenBot, Identity providers reads as before", async () 
 
   expect(
     within(section(view, "Registered")).getByText(
-      "Google, Microsoft and Okta are set in the environment. They don't show here.",
+      "Google, Apple, Microsoft and Okta are set in the environment. They don't show here.",
     ),
   ).toBeTruthy();
   const signIn = section(view, "Sign-in");
@@ -172,7 +172,7 @@ test("on a company's own OpenBot, Identity providers reads as before", async () 
   ).toBeTruthy();
   expect(
     within(signIn).getByText(
-      "Members can also sign in with Google, Microsoft or Okta.",
+      "Members can also sign in with Google, Apple, Microsoft or Okta.",
     ),
   ).toBeTruthy();
   expect(
@@ -218,23 +218,23 @@ test("on a hosted OpenBot, the providers set up for all of OpenBot send nobody t
 
 test("on a hosted OpenBot, Apps never tells an organization admin to set a variable", () => {
   expect(moreAppsRow("composio", false, "team", true).description).toBe(
-    "Not set up yet. OpenBot by CopilotKit sets it up.",
+    "Connecting accounts isn't available on this OpenBot yet.",
   );
   expect(brokeredKeyMissing("composio", "team", "admin", true)).toBe(
-    "Connecting apps isn't set up yet, so this account can't be connected or disconnected here. OpenBot by CopilotKit sets it up. The app stays turned on, and its tool grants still stand.",
+    "Connecting accounts isn't available on this OpenBot yet. This account can't be connected or disconnected here. The connector stays turned on, and its tool grants still stand.",
   );
   expect(brokeredReach("composio", undefined, false, true).description).toBe(
-    "OpenBot holds one key for every app like this. Each person connects their own account, and a Bot sees only what that person can see. There is no token to paste.",
+    "OpenBot holds one key for every connector like this. Each person connects their own account, and a Bot sees only what that person can see. There is no token to paste.",
   );
 
   // A company's own OpenBot keeps naming the setting its admin sets.
   expect(moreAppsRow("composio", false).description).toBe(
-    "Not set up. Set COMPOSIO_API_KEY on this deployment to browse its apps.",
+    "Not set up. Set COMPOSIO_API_KEY on this deployment to browse its connectors.",
   );
   expect(brokeredKeyMissing("composio", "team", "admin")).toBe(
-    "Set COMPOSIO_API_KEY on this deployment. Until then, this account can't be connected or disconnected here. The app stays turned on, and its tool grants still stand.",
+    "Set COMPOSIO_API_KEY on this deployment. Until then, this account can't be connected or disconnected here. The connector stays turned on, and its tool grants still stand.",
   );
   expect(brokeredReach("composio").description).toBe(
-    "This deployment holds one key for every app like this. Each person connects their own account, and a Bot sees only what that person can see. There is no token to paste.",
+    "This deployment holds one key for every connector like this. Each person connects their own account, and a Bot sees only what that person can see. There is no token to paste.",
   );
 });

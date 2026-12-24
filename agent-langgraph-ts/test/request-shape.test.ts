@@ -75,7 +75,7 @@ test("OpenAI: Chat Completions with the chosen model, its effort, the tools and 
       (body.tools as { function: { name: string } }[]).map(
         (tool) => tool.function.name,
       ),
-      ["get_weather", "recall_earlier_results"],
+      ["get_weather"],
     );
     const messages = body.messages as { role: string; content: unknown }[];
     assert.equal(
@@ -199,7 +199,7 @@ for (const [where, extra] of [
         (body.tools as { function: { name: string } }[]).map(
           (tool) => tool.function.name,
         ),
-        ["get_weather", "recall_earlier_results"],
+        ["get_weather"],
       );
     } finally {
       await provider.close();
@@ -247,7 +247,7 @@ test("Anthropic: one top-level system prompt, output_config.effort, the tools", 
     assert.deepEqual(body.output_config, { effort: "medium" });
     assert.deepEqual(
       (body.tools as { name: string }[]).map((tool) => tool.name),
-      ["get_weather", "recall_earlier_results"],
+      ["get_weather"],
     );
     const system = JSON.stringify(body.system);
     assert.ok(
@@ -450,7 +450,10 @@ test("Gemini key: streamGenerateContent with the key, systemInstruction, thinkin
         conversation({
           tools: [WEATHER_TOOL],
           forwardedProps: {
-            openbotModel: { model: "gemini-3.1-pro", reasoningEffort: "high" },
+            openbotModel: {
+              model: "gemini-3.1-pro-preview",
+              reasoningEffort: "high",
+            },
           },
         }),
       );
@@ -459,7 +462,7 @@ test("Gemini key: streamGenerateContent with the key, systemInstruction, thinkin
     const { path, headers, body } = provider.requests[0]!;
     assert.match(
       path,
-      /^\/v1beta\/models\/gemini-3\.1-pro:streamGenerateContent\?alt=sse$/,
+      /^\/v1beta\/models\/gemini-3\.1-pro-preview:streamGenerateContent\?alt=sse$/,
     );
     assert.equal(headers["x-goog-api-key"], "AIza-test");
     assert.ok(
@@ -476,7 +479,7 @@ test("Gemini key: streamGenerateContent with the key, systemInstruction, thinkin
     ).flatMap((tool) => tool.functionDeclarations ?? []);
     assert.deepEqual(
       declarations.map((declaration) => declaration.name),
-      ["get_weather", "recall_earlier_results"],
+      ["get_weather"],
     );
     for (const marker of MARKERS)
       assert.ok(JSON.stringify(body).includes(marker), marker);
@@ -517,7 +520,7 @@ test("Gemini API key at Google's OpenAI-compatible address, as Desktop and Setti
       (body.tools as { function: { name: string } }[]).map(
         (tool) => tool.function.name,
       ),
-      ["get_weather", "recall_earlier_results"],
+      ["get_weather"],
     );
     for (const marker of MARKERS)
       assert.ok(JSON.stringify(body).includes(marker), marker);

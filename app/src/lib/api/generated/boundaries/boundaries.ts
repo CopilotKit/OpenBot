@@ -18,14 +18,20 @@ import type {
 } from "@tanstack/react-query";
 
 import type {
+  AddBoundaryRuleHeaders,
   AdminOnlyResponse,
   Boundaries,
+  BoundariesChange,
   BoundariesInput,
   BoundariesNotSavedResponse,
   BoundaryReplayReport,
   BoundaryReplayRequest,
+  BoundaryRuleChange,
+  BoundaryRuleNew,
+  BoundaryRuleNotFoundResponse,
   BoundaryTranslation,
-  ChangeDescription,
+  BoundaryTranslationRequest,
+  DeleteBoundaryRuleHeaders,
   IdempotencyConflictResponse,
   InvalidRequestResponse,
   ModelFailedResponse,
@@ -35,18 +41,55 @@ import type {
   ReplaceBoundariesHeaders,
   ReplayBoundariesHeaders,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   TranslateBoundaryHeaders,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
+  UpdateBoundariesHeaders,
+  UpdateBoundaryRuleHeaders,
 } from "../model";
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -85,7 +128,19 @@ export const getBoundaries = async (
 };
 
 export const getGetBoundariesQueryKey = (organizationId: string) => {
-  return [`/api/v2/organizations/${organizationId}/boundaries`] as const;
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/boundaries`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBoundaries>>,
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetBoundariesQueryOptions = <
@@ -94,6 +149,7 @@ export const getGetBoundariesQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -123,7 +179,13 @@ export const getGetBoundariesQueryOptions = <
     Awaited<ReturnType<typeof getBoundaries>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBoundaries>>,
+      TError
+    >;
+  };
 };
 
 export type GetBoundariesQueryResult = NonNullable<
@@ -133,15 +195,21 @@ export type GetBoundariesQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the boundaries in force: the mode, the deny rules, the allow rules, and each rule's name and description. Only an administrator may read them.
+ * @summary Read the boundaries
+ */
 export function useGetBoundaries<
   TData = Awaited<ReturnType<typeof getBoundaries>>,
   TError =
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -162,14 +230,23 @@ export function useGetBoundaries<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBoundaries>>,
+    TError
+  >;
 };
+/**
+ * Return the boundaries in force: the mode, the deny rules, the allow rules, and each rule's name and description. Only an administrator may read them.
+ * @summary Read the boundaries
+ */
 export function useGetBoundaries<
   TData = Awaited<ReturnType<typeof getBoundaries>>,
   TError =
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -190,38 +267,23 @@ export function useGetBoundaries<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetBoundaries<
-  TData = Awaited<ReturnType<typeof getBoundaries>>,
-  TError =
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getBoundaries>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBoundaries>>,
+    TError
+  >;
 };
 /**
+ * Return the boundaries in force: the mode, the deny rules, the allow rules, and each rule's name and description. Only an administrator may read them.
  * @summary Read the boundaries
  */
-
 export function useGetBoundaries<
   TData = Awaited<ReturnType<typeof getBoundaries>>,
   TError =
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -234,14 +296,53 @@ export function useGetBoundaries<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBoundaries>>,
+    TError
+  >;
+};
+/**
+ * Return the boundaries in force: the mode, the deny rules, the allow rules, and each rule's name and description. Only an administrator may read them.
+ * @summary Read the boundaries
+ */
+export function useGetBoundaries<
+  TData = Awaited<ReturnType<typeof getBoundaries>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBoundaries>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBoundaries>>,
+    TError
+  >;
 } {
   const queryOptions = getGetBoundariesQueryOptions(organizationId, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBoundaries>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -260,35 +361,14 @@ export const replaceBoundaries = async (
   headers: ReplaceBoundariesHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Boundaries> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<Boundaries>(getReplaceBoundariesUrl(organizationId), {
     ...options,
     method: "PUT",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(boundariesInput),
   });
 };
@@ -303,6 +383,7 @@ export const getReplaceBoundariesMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | BoundariesNotSavedResponse
     | UnexpectedErrorResponse,
@@ -352,6 +433,7 @@ export type ReplaceBoundariesMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | BoundariesNotSavedResponse
   | UnexpectedErrorResponse;
@@ -362,6 +444,7 @@ export type ReplaceBoundariesMutationVariables = {
 };
 
 /**
+ * Replace the boundaries whole: the mode and both lists of rules, in the order given. Every rule added must be one OpenBot can evaluate, so a rule with a mistake in it is refused and nothing is saved. The new boundaries apply to every Bot's next action. The audit trail records who changed them, the rules added and removed, and the sentence a rule was written from when it was described in English. Only an administrator may set them.
  * @summary Set the boundaries
  */
 export const useReplaceBoundaries = <
@@ -371,6 +454,7 @@ export const useReplaceBoundaries = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | BoundariesNotSavedResponse
     | UnexpectedErrorResponse,
@@ -394,6 +478,555 @@ export const useReplaceBoundaries = <
 > => {
   return useMutation(getReplaceBoundariesMutationOptions(options), queryClient);
 };
+export const getUpdateBoundariesUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/boundaries`;
+};
+
+/**
+ * Change what is sent and keep the rest: today, the mode. The rules are left exactly as they are, whoever changed them last, so switching Trial mode never writes back a rule list read before another administrator's change. To change the rules, add, change or remove one at a time. The audit trail records who changed it. Only an administrator may change it.
+ * @summary Change the boundaries' mode
+ */
+export const updateBoundaries = async (
+  organizationId: string,
+  boundariesChange: BoundariesChange,
+  headers: UpdateBoundariesHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<Boundaries> => {
+  return apiRequest<Boundaries>(getUpdateBoundariesUrl(organizationId), {
+    ...options,
+    method: "PATCH",
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
+    body: JSON.stringify(boundariesChange),
+  });
+};
+
+export const getUpdateBoundariesMutationKey = () =>
+  ["updateBoundaries"] as const;
+
+export const getUpdateBoundariesMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BoundariesNotSavedResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateBoundaries>>,
+    TError,
+    UpdateBoundariesMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateBoundaries>>,
+  TError,
+  UpdateBoundariesMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateBoundariesMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateBoundaries>>,
+    UpdateBoundariesMutationVariables
+  > = (props) => {
+    const { organizationId, data, headers } = props ?? {};
+
+    return updateBoundaries(organizationId, data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateBoundariesMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateBoundaries>>
+>;
+export type UpdateBoundariesMutationBody = BoundariesChange;
+export type UpdateBoundariesMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | OrganizationNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | BoundariesNotSavedResponse
+  | UnexpectedErrorResponse;
+export type UpdateBoundariesMutationVariables = {
+  organizationId: string;
+  data: BoundariesChange;
+  headers: UpdateBoundariesHeaders;
+};
+
+/**
+ * Change what is sent and keep the rest: today, the mode. The rules are left exactly as they are, whoever changed them last, so switching Trial mode never writes back a rule list read before another administrator's change. To change the rules, add, change or remove one at a time. The audit trail records who changed it. Only an administrator may change it.
+ * @summary Change the boundaries' mode
+ */
+export const useUpdateBoundaries = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BoundariesNotSavedResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateBoundaries>>,
+      TError,
+      UpdateBoundariesMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateBoundaries>>,
+  TError,
+  UpdateBoundariesMutationVariables,
+  TContext
+> => {
+  return useMutation(getUpdateBoundariesMutationOptions(options), queryClient);
+};
+export const getAddBoundaryRuleUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/boundaries/rules`;
+};
+
+/**
+ * Add one rule after the rules in force, and keep every other rule and the mode exactly as they are, whoever changed them last. The rule must be one OpenBot can evaluate, so a rule with a mistake in it is refused and nothing is saved. It applies to every Bot's next action. The audit trail records who added it, and the sentence it was written from when it was described in English. Only an administrator may add one.
+ * @summary Add a boundary rule
+ */
+export const addBoundaryRule = async (
+  organizationId: string,
+  boundaryRuleNew: BoundaryRuleNew,
+  headers: AddBoundaryRuleHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<Boundaries> => {
+  return apiRequest<Boundaries>(getAddBoundaryRuleUrl(organizationId), {
+    ...options,
+    method: "POST",
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
+    body: JSON.stringify(boundaryRuleNew),
+  });
+};
+
+export const getAddBoundaryRuleMutationKey = () => ["addBoundaryRule"] as const;
+
+export const getAddBoundaryRuleMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BoundariesNotSavedResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof addBoundaryRule>>,
+    TError,
+    AddBoundaryRuleMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof addBoundaryRule>>,
+  TError,
+  AddBoundaryRuleMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAddBoundaryRuleMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof addBoundaryRule>>,
+    AddBoundaryRuleMutationVariables
+  > = (props) => {
+    const { organizationId, data, headers } = props ?? {};
+
+    return addBoundaryRule(organizationId, data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AddBoundaryRuleMutationResult = NonNullable<
+  Awaited<ReturnType<typeof addBoundaryRule>>
+>;
+export type AddBoundaryRuleMutationBody = BoundaryRuleNew;
+export type AddBoundaryRuleMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | OrganizationNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | BoundariesNotSavedResponse
+  | UnexpectedErrorResponse;
+export type AddBoundaryRuleMutationVariables = {
+  organizationId: string;
+  data: BoundaryRuleNew;
+  headers: AddBoundaryRuleHeaders;
+};
+
+/**
+ * Add one rule after the rules in force, and keep every other rule and the mode exactly as they are, whoever changed them last. The rule must be one OpenBot can evaluate, so a rule with a mistake in it is refused and nothing is saved. It applies to every Bot's next action. The audit trail records who added it, and the sentence it was written from when it was described in English. Only an administrator may add one.
+ * @summary Add a boundary rule
+ */
+export const useAddBoundaryRule = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BoundariesNotSavedResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof addBoundaryRule>>,
+      TError,
+      AddBoundaryRuleMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof addBoundaryRule>>,
+  TError,
+  AddBoundaryRuleMutationVariables,
+  TContext
+> => {
+  return useMutation(getAddBoundaryRuleMutationOptions(options), queryClient);
+};
+export const getUpdateBoundaryRuleUrl = (
+  organizationId: string,
+  boundaryRuleId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/boundaries/rules/${encodeURIComponent(String(boundaryRuleId))}`;
+};
+
+/**
+ * Change the fields sent on one rule and keep the rest of it, its place, every other rule and the mode exactly as they are. At least one field is required. A new text must be one OpenBot can evaluate, so a rule with a mistake in it is refused and nothing is saved. The audit trail records who changed it. Only an administrator may change one.
+ * @summary Change a boundary rule
+ */
+export const updateBoundaryRule = async (
+  organizationId: string,
+  boundaryRuleId: string,
+  boundaryRuleChange: BoundaryRuleChange,
+  headers: UpdateBoundaryRuleHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<Boundaries> => {
+  return apiRequest<Boundaries>(
+    getUpdateBoundaryRuleUrl(organizationId, boundaryRuleId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
+      body: JSON.stringify(boundaryRuleChange),
+    },
+  );
+};
+
+export const getUpdateBoundaryRuleMutationKey = () =>
+  ["updateBoundaryRule"] as const;
+
+export const getUpdateBoundaryRuleMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | BoundaryRuleNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BoundariesNotSavedResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateBoundaryRule>>,
+    TError,
+    UpdateBoundaryRuleMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateBoundaryRule>>,
+  TError,
+  UpdateBoundaryRuleMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateBoundaryRuleMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateBoundaryRule>>,
+    UpdateBoundaryRuleMutationVariables
+  > = (props) => {
+    const { organizationId, boundaryRuleId, data, headers } = props ?? {};
+
+    return updateBoundaryRule(
+      organizationId,
+      boundaryRuleId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateBoundaryRuleMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateBoundaryRule>>
+>;
+export type UpdateBoundaryRuleMutationBody = BoundaryRuleChange;
+export type UpdateBoundaryRuleMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | BoundaryRuleNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | BoundariesNotSavedResponse
+  | UnexpectedErrorResponse;
+export type UpdateBoundaryRuleMutationVariables = {
+  organizationId: string;
+  boundaryRuleId: string;
+  data: BoundaryRuleChange;
+  headers: UpdateBoundaryRuleHeaders;
+};
+
+/**
+ * Change the fields sent on one rule and keep the rest of it, its place, every other rule and the mode exactly as they are. At least one field is required. A new text must be one OpenBot can evaluate, so a rule with a mistake in it is refused and nothing is saved. The audit trail records who changed it. Only an administrator may change one.
+ * @summary Change a boundary rule
+ */
+export const useUpdateBoundaryRule = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | BoundaryRuleNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BoundariesNotSavedResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateBoundaryRule>>,
+      TError,
+      UpdateBoundaryRuleMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateBoundaryRule>>,
+  TError,
+  UpdateBoundaryRuleMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getUpdateBoundaryRuleMutationOptions(options),
+    queryClient,
+  );
+};
+export const getDeleteBoundaryRuleUrl = (
+  organizationId: string,
+  boundaryRuleId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/boundaries/rules/${encodeURIComponent(String(boundaryRuleId))}`;
+};
+
+/**
+ * Remove one rule, and keep every other rule and the mode exactly as they are. Bots can do what it stopped from their next action. The audit trail records who removed it. Only an administrator may remove one.
+ * @summary Remove a boundary rule
+ */
+export const deleteBoundaryRule = async (
+  organizationId: string,
+  boundaryRuleId: string,
+  headers: DeleteBoundaryRuleHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<Boundaries> => {
+  return apiRequest<Boundaries>(
+    getDeleteBoundaryRuleUrl(organizationId, boundaryRuleId),
+    {
+      ...options,
+      method: "DELETE",
+      headers: getHeaders(headers, options?.headers),
+    },
+  );
+};
+
+export const getDeleteBoundaryRuleMutationKey = () =>
+  ["deleteBoundaryRule"] as const;
+
+export const getDeleteBoundaryRuleMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | BoundaryRuleNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BoundariesNotSavedResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteBoundaryRule>>,
+    TError,
+    DeleteBoundaryRuleMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteBoundaryRule>>,
+  TError,
+  DeleteBoundaryRuleMutationVariables,
+  TContext
+> => {
+  const mutationKey = getDeleteBoundaryRuleMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteBoundaryRule>>,
+    DeleteBoundaryRuleMutationVariables
+  > = (props) => {
+    const { organizationId, boundaryRuleId, headers } = props ?? {};
+
+    return deleteBoundaryRule(
+      organizationId,
+      boundaryRuleId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteBoundaryRuleMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteBoundaryRule>>
+>;
+
+export type DeleteBoundaryRuleMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | BoundaryRuleNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | BoundariesNotSavedResponse
+  | UnexpectedErrorResponse;
+export type DeleteBoundaryRuleMutationVariables = {
+  organizationId: string;
+  boundaryRuleId: string;
+  headers: DeleteBoundaryRuleHeaders;
+};
+
+/**
+ * Remove one rule, and keep every other rule and the mode exactly as they are. Bots can do what it stopped from their next action. The audit trail records who removed it. Only an administrator may remove one.
+ * @summary Remove a boundary rule
+ */
+export const useDeleteBoundaryRule = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | BoundaryRuleNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BoundariesNotSavedResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof deleteBoundaryRule>>,
+      TError,
+      DeleteBoundaryRuleMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof deleteBoundaryRule>>,
+  TError,
+  DeleteBoundaryRuleMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getDeleteBoundaryRuleMutationOptions(options),
+    queryClient,
+  );
+};
 export const getTranslateBoundaryUrl = (organizationId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/boundaries/translate`;
 };
@@ -404,42 +1037,21 @@ export const getTranslateBoundaryUrl = (organizationId: string) => {
  */
 export const translateBoundary = async (
   organizationId: string,
-  changeDescription: ChangeDescription,
+  boundaryTranslationRequest: BoundaryTranslationRequest,
   headers: TranslateBoundaryHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BoundaryTranslation> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BoundaryTranslation>(
     getTranslateBoundaryUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(changeDescription),
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
+      body: JSON.stringify(boundaryTranslationRequest),
     },
   );
 };
@@ -454,6 +1066,7 @@ export const getTranslateBoundaryMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -497,24 +1110,26 @@ export const getTranslateBoundaryMutationOptions = <
 export type TranslateBoundaryMutationResult = NonNullable<
   Awaited<ReturnType<typeof translateBoundary>>
 >;
-export type TranslateBoundaryMutationBody = ChangeDescription;
+export type TranslateBoundaryMutationBody = BoundaryTranslationRequest;
 export type TranslateBoundaryMutationError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ModelFailedResponse
   | ModelNotConfiguredResponse
   | UnexpectedErrorResponse;
 export type TranslateBoundaryMutationVariables = {
   organizationId: string;
-  data: ChangeDescription;
+  data: BoundaryTranslationRequest;
   headers: TranslateBoundaryHeaders;
 };
 
 /**
+ * Turn a description in English into one rule, written by the deployment's model and checked as a save would check it. A second call that never sees the description reads the rule back, so the explanation says what the rule does, not what was asked for. Nothing is saved. The audit trail records the description and what it became. Only an administrator may ask.
  * @summary Write a boundary rule from a description
  */
 export const useTranslateBoundary = <
@@ -524,6 +1139,7 @@ export const useTranslateBoundary = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -562,37 +1178,16 @@ export const replayBoundaries = async (
   headers: ReplayBoundariesHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BoundaryReplayReport> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BoundaryReplayReport>(
     getReplayBoundariesUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(boundaryReplayRequest),
     },
   );
@@ -608,6 +1203,7 @@ export const getReplayBoundariesMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | NoTrailToReplayResponse
     | UnexpectedErrorResponse,
@@ -657,6 +1253,7 @@ export type ReplayBoundariesMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | NoTrailToReplayResponse
   | UnexpectedErrorResponse;
@@ -667,6 +1264,7 @@ export type ReplayBoundariesMutationVariables = {
 };
 
 /**
+ * Say what a set of boundaries would have decided about the actions Bots took lately, on their computers and in apps, without saving it: each action it would refuse that was allowed, and the other way round, with the rule that decides it. Nothing is saved and nothing is recorded. Only an administrator may ask.
  * @summary Test boundaries against recent actions
  */
 export const useReplayBoundaries = <
@@ -676,6 +1274,7 @@ export const useReplayBoundaries = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | NoTrailToReplayResponse
     | UnexpectedErrorResponse,

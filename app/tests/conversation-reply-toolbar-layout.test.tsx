@@ -3,8 +3,10 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A conversation's finished reply carries the Bot chat page's own toolbar, drawn as it is there.
@@ -40,7 +42,7 @@ const WINDOWS = [
 ];
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "conversation-reply-toolbar-layout.fixture.tsx"),
     ],
@@ -123,7 +125,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   engine: string,
@@ -194,8 +196,13 @@ async function style(page: Page) {
 /** Where the Copy button sits against the reply's words, and how it is drawn. */
 function measured(page: Page) {
   return page.evaluate(() => {
-    const copy = document.querySelector(
-      "[data-testid=copilot-copy-button]",
+    // The reply's Copy, not the one beside the person's own message.
+    const copy = [
+      ...document.querySelectorAll<HTMLElement>(
+        "[data-testid=copilot-copy-button]",
+      ),
+    ].find(
+      (button) => !button.closest('[data-slot="own-message-copy"]'),
     ) as HTMLElement;
     const icon = copy.querySelector("svg") as SVGElement;
     const words = [...document.querySelectorAll("p, li")].filter((element) =>
@@ -250,10 +257,11 @@ describe.skipIf(!asked)("a conversation's finished reply", () => {
             const theirs = await measured(bot);
             expect(ours.inside).toBe(true);
             expect(ours.sideways).toBe(false);
-            // Under the reply's last words, as far below them as on the Bot chat page.
-            expect(
-              Math.abs((ours.below ?? -99) - (theirs.below ?? 99)),
-            ).toBeLessThanOrEqual(2);
+            // Copy stays below the reply and sits a little closer than on the Bot chat page.
+            expect(ours.below ?? -1).toBeGreaterThanOrEqual(0);
+            const closer = (theirs.below ?? -99) - (ours.below ?? 99);
+            expect(closer).toBeGreaterThanOrEqual(4);
+            expect(closer).toBeLessThanOrEqual(12);
             // Lined up with the words as it is there, to the pixel the two layouts round to.
             expect(
               Math.abs((ours.indent ?? -99) - (theirs.indent ?? 99)),

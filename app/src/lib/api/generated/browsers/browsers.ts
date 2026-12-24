@@ -19,6 +19,10 @@ import type {
 
 import type {
   BotBrowser,
+  BotBrowserConsole,
+  BotBrowserNetwork,
+  BotBrowserSignIns,
+  BotBrowserSignOutRequest,
   BotNotFoundResponse,
   BrowserConflictResponse,
   BrowserForbiddenResponse,
@@ -26,6 +30,8 @@ import type {
   BrowserNarrationRequest,
   BrowserNarrationTaken,
   BrowserNavigateRequest,
+  BrowserNetworkRequestDetail,
+  BrowserNetworkRequestNotFoundResponse,
   BrowserNotAnsweringResponse,
   BrowserRecordingRequest,
   BrowserRequestNotJsonResponse,
@@ -38,6 +44,9 @@ import type {
   ChangePersonBrowserTabsHeaders,
   ClearBotBrowserHeaders,
   ClearPersonBrowserHeaders,
+  GetBotBrowserNetworkRequestParams,
+  ListBotBrowserConsoleMessagesParams,
+  ListBotBrowserNetworkRequestsParams,
   NarrateInBotBrowserHeaders,
   NarrateInPersonBrowserHeaders,
   NavigateBotBrowserHeaders,
@@ -49,17 +58,53 @@ import type {
   PersonBrowserOpened,
   RecordInBotBrowserHeaders,
   RecordInPersonBrowserHeaders,
+  SignOutOfBotBrowserSiteHeaders,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -102,9 +147,21 @@ export const getGetBotBrowserQueryKey = (
   organizationId: string,
   botId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/computers/${botId}/browser`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBotBrowser>>,
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetBotBrowserQueryOptions = <
@@ -114,6 +171,7 @@ export const getGetBotBrowserQueryOptions = <
     | UnauthenticatedResponse
     | BrowserForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserNotAnsweringResponse
     | UnexpectedErrorResponse,
@@ -149,7 +207,13 @@ export const getGetBotBrowserQueryOptions = <
     Awaited<ReturnType<typeof getBotBrowser>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotBrowser>>,
+      TError
+    >;
+  };
 };
 
 export type GetBotBrowserQueryResult = NonNullable<
@@ -160,10 +224,15 @@ export type GetBotBrowserQueryError =
   | UnauthenticatedResponse
   | BrowserForbiddenResponse
   | BotNotFoundResponse
+  | TooManyRequestsResponse
   | BrowserUnfinishedResponse
   | BrowserNotAnsweringResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the browser on a Bot's computer as the caller sees it: whether it is open, its tabs, what the Recorder in it is doing, whether the caller holds control of it, and whether a recording running there is theirs. Of somebody else's recording it says only that one is running. Reading it never starts the computer or opens the browser.
+ * @summary Read a Bot's browser
+ */
 export function useGetBotBrowser<
   TData = Awaited<ReturnType<typeof getBotBrowser>>,
   TError =
@@ -171,6 +240,7 @@ export function useGetBotBrowser<
     | UnauthenticatedResponse
     | BrowserForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserNotAnsweringResponse
     | UnexpectedErrorResponse,
@@ -193,8 +263,16 @@ export function useGetBotBrowser<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotBrowser>>,
+    TError
+  >;
 };
+/**
+ * Return the browser on a Bot's computer as the caller sees it: whether it is open, its tabs, what the Recorder in it is doing, whether the caller holds control of it, and whether a recording running there is theirs. Of somebody else's recording it says only that one is running. Reading it never starts the computer or opens the browser.
+ * @summary Read a Bot's browser
+ */
 export function useGetBotBrowser<
   TData = Awaited<ReturnType<typeof getBotBrowser>>,
   TError =
@@ -202,6 +280,7 @@ export function useGetBotBrowser<
     | UnauthenticatedResponse
     | BrowserForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserNotAnsweringResponse
     | UnexpectedErrorResponse,
@@ -224,35 +303,16 @@ export function useGetBotBrowser<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetBotBrowser<
-  TData = Awaited<ReturnType<typeof getBotBrowser>>,
-  TError =
-    | BrowserInvalidRequestResponse
-    | UnauthenticatedResponse
-    | BrowserForbiddenResponse
-    | BotNotFoundResponse
-    | BrowserUnfinishedResponse
-    | BrowserNotAnsweringResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getBotBrowser>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotBrowser>>,
+    TError
+  >;
 };
 /**
+ * Return the browser on a Bot's computer as the caller sees it: whether it is open, its tabs, what the Recorder in it is doing, whether the caller holds control of it, and whether a recording running there is theirs. Of somebody else's recording it says only that one is running. Reading it never starts the computer or opens the browser.
  * @summary Read a Bot's browser
  */
-
 export function useGetBotBrowser<
   TData = Awaited<ReturnType<typeof getBotBrowser>>,
   TError =
@@ -260,6 +320,7 @@ export function useGetBotBrowser<
     | UnauthenticatedResponse
     | BrowserForbiddenResponse
     | BotNotFoundResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserNotAnsweringResponse
     | UnexpectedErrorResponse,
@@ -274,7 +335,43 @@ export function useGetBotBrowser<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotBrowser>>,
+    TError
+  >;
+};
+/**
+ * Return the browser on a Bot's computer as the caller sees it: whether it is open, its tabs, what the Recorder in it is doing, whether the caller holds control of it, and whether a recording running there is theirs. Of somebody else's recording it says only that one is running. Reading it never starts the computer or opens the browser.
+ * @summary Read a Bot's browser
+ */
+export function useGetBotBrowser<
+  TData = Awaited<ReturnType<typeof getBotBrowser>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBotBrowser>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotBrowser>>,
+    TError
+  >;
 } {
   const queryOptions = getGetBotBrowserQueryOptions(
     organizationId,
@@ -285,7 +382,13 @@ export function useGetBotBrowser<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotBrowser>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -308,37 +411,16 @@ export const changeBotBrowserTabs = async (
   headers: ChangeBotBrowserTabsHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotBrowser> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotBrowser>(
     getChangeBotBrowserTabsUrl(organizationId, botId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(browserTabsRequest),
     },
   );
@@ -356,6 +438,7 @@ export const getChangeBotBrowserTabsMutationOptions = <
     | BrowserConflictResponse
     | PayloadTooLargeResponse
     | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse
@@ -415,6 +498,7 @@ export type ChangeBotBrowserTabsMutationError =
   | BrowserConflictResponse
   | PayloadTooLargeResponse
   | BrowserRequestNotJsonResponse
+  | TooManyRequestsResponse
   | BrowserUnfinishedResponse
   | BrowserUnreachableResponse
   | BrowserUnavailableResponse
@@ -428,6 +512,7 @@ export type ChangeBotBrowserTabsMutationVariables = {
 };
 
 /**
+ * Open a new tab, switch to a tab or close one in a Bot's browser. Only the person holding control of the Bot's computer may; anybody else is refused with a conflict. Only web addresses open.
  * @summary Open, switch to or close a tab in a Bot's browser
  */
 export const useChangeBotBrowserTabs = <
@@ -439,6 +524,7 @@ export const useChangeBotBrowserTabs = <
     | BrowserConflictResponse
     | PayloadTooLargeResponse
     | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse
@@ -485,37 +571,16 @@ export const navigateBotBrowser = async (
   headers: NavigateBotBrowserHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotBrowser> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotBrowser>(
     getNavigateBotBrowserUrl(organizationId, botId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(browserNavigateRequest),
     },
   );
@@ -533,6 +598,7 @@ export const getNavigateBotBrowserMutationOptions = <
     | BrowserConflictResponse
     | PayloadTooLargeResponse
     | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse
@@ -592,6 +658,7 @@ export type NavigateBotBrowserMutationError =
   | BrowserConflictResponse
   | PayloadTooLargeResponse
   | BrowserRequestNotJsonResponse
+  | TooManyRequestsResponse
   | BrowserUnfinishedResponse
   | BrowserUnreachableResponse
   | BrowserUnavailableResponse
@@ -605,6 +672,7 @@ export type NavigateBotBrowserMutationVariables = {
 };
 
 /**
+ * Open an address in the tab the person is on in a Bot's browser, or go back, forward or reload. Only the person holding control of the Bot's computer may; anybody else is refused with a conflict. Only web addresses open.
  * @summary Go to an address in a Bot's browser
  */
 export const useNavigateBotBrowser = <
@@ -616,6 +684,7 @@ export const useNavigateBotBrowser = <
     | BrowserConflictResponse
     | PayloadTooLargeResponse
     | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse
@@ -662,37 +731,16 @@ export const recordInBotBrowser = async (
   headers: RecordInBotBrowserHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotBrowser> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotBrowser>(
     getRecordInBotBrowserUrl(organizationId, botId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(browserRecordingRequest),
     },
   );
@@ -784,6 +832,7 @@ export type RecordInBotBrowserMutationVariables = {
 };
 
 /**
+ * Start recording what the caller does in a Bot's browser, or stop their recording. Only the person is recorded, never the Bot: a start is for the person holding control, while nothing else records there, and the recording ends when control goes back to the Bot. Only the person who started a recording can stop it. Where Bots share one computer nothing can be recorded in a Bot's browser, and a start is refused. Whether the person narrates is not read here: a Bot's browser is narrated from the page.
  * @summary Start or stop recording in a Bot's browser
  */
 export const useRecordInBotBrowser = <
@@ -842,37 +891,16 @@ export const narrateInBotBrowser = async (
   headers: NarrateInBotBrowserHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BrowserNarrationTaken> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BrowserNarrationTaken>(
     getNarrateInBotBrowserUrl(organizationId, botId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(browserNarrationRequest),
     },
   );
@@ -890,6 +918,7 @@ export const getNarrateInBotBrowserMutationOptions = <
     | BrowserConflictResponse
     | PayloadTooLargeResponse
     | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse
@@ -949,6 +978,7 @@ export type NarrateInBotBrowserMutationError =
   | BrowserConflictResponse
   | PayloadTooLargeResponse
   | BrowserRequestNotJsonResponse
+  | TooManyRequestsResponse
   | BrowserUnfinishedResponse
   | BrowserUnreachableResponse
   | BrowserUnavailableResponse
@@ -962,6 +992,7 @@ export type NarrateInBotBrowserMutationVariables = {
 };
 
 /**
+ * Send one thing the caller said while recording in a Bot's browser: a finished phrase with when it started and ended, or that they began or stopped speaking. Times are the sender's clock; the server moves them onto its own from when the request arrived and sentAt. Only the person whose recording is running may.
  * @summary Add narration to a recording in a Bot's browser
  */
 export const useNarrateInBotBrowser = <
@@ -973,6 +1004,7 @@ export const useNarrateInBotBrowser = <
     | BrowserConflictResponse
     | PayloadTooLargeResponse
     | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse
@@ -1018,31 +1050,10 @@ export const clearBotBrowser = async (
   headers: ClearBotBrowserHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotBrowser> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotBrowser>(getClearBotBrowserUrl(organizationId, botId), {
     ...options,
     method: "POST",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -1055,6 +1066,7 @@ export const getClearBotBrowserMutationOptions = <
     | BrowserForbiddenResponse
     | BotNotFoundResponse
     | BrowserConflictResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse
@@ -1106,6 +1118,7 @@ export type ClearBotBrowserMutationError =
   | BrowserForbiddenResponse
   | BotNotFoundResponse
   | BrowserConflictResponse
+  | TooManyRequestsResponse
   | BrowserUnfinishedResponse
   | BrowserUnreachableResponse
   | BrowserUnavailableResponse
@@ -1118,6 +1131,7 @@ export type ClearBotBrowserMutationVariables = {
 };
 
 /**
+ * Wipe a Bot's browser: its cookies, saved passwords, history and site storage, which signs it out of everything. A recording running there ends first. The browser starts again, fresh, under the person holding control, who is the only one who may clear it. The audit trail records it.
  * @summary Clear a Bot's browser
  */
 export const useClearBotBrowser = <
@@ -1127,6 +1141,7 @@ export const useClearBotBrowser = <
     | BrowserForbiddenResponse
     | BotNotFoundResponse
     | BrowserConflictResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse
@@ -1152,6 +1167,1463 @@ export const useClearBotBrowser = <
 > => {
   return useMutation(getClearBotBrowserMutationOptions(options), queryClient);
 };
+export const getListBotBrowserSignInsUrl = (
+  organizationId: string,
+  botId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/browser/sign-ins`;
+};
+
+/**
+ * The sites the caller signed this Bot's browser in to through OpenBot's sign-in (signInRequests), newest first, with when. Only the caller's own: another person's sign-ins to the same Bot are never listed. Reading it never starts the computer or opens the browser. A sign-in is listed from the moment its request ends signed in, until the caller signs out of the site (signOutOfBotBrowserSite) or the browser is cleared or reset. Offered where botBrowserSignIns is true in getDeployment.
+ * @summary List the sites a Bot's browser is signed in to for you
+ */
+export const listBotBrowserSignIns = async (
+  organizationId: string,
+  botId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotBrowserSignIns> => {
+  return apiRequest<BotBrowserSignIns>(
+    getListBotBrowserSignInsUrl(organizationId, botId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListBotBrowserSignInsQueryKey = (
+  organizationId: string,
+  botId: string,
+) => {
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/computers/${botId}/browser/sign-ins`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | UnexpectedErrorResponse
+  >;
+};
+
+export const getListBotBrowserSignInsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+  TError =
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListBotBrowserSignInsQueryKey(organizationId, botId);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listBotBrowserSignIns>>
+  > = ({ signal }) =>
+    listBotBrowserSignIns(organizationId, botId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      botId !== null &&
+      botId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+      TError
+    >;
+  };
+};
+
+export type ListBotBrowserSignInsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listBotBrowserSignIns>>
+>;
+export type ListBotBrowserSignInsQueryError =
+  | UnauthenticatedResponse
+  | BrowserForbiddenResponse
+  | BotNotFoundResponse
+  | TooManyRequestsResponse
+  | UnexpectedErrorResponse;
+
+/**
+ * The sites the caller signed this Bot's browser in to through OpenBot's sign-in (signInRequests), newest first, with when. Only the caller's own: another person's sign-ins to the same Bot are never listed. Reading it never starts the computer or opens the browser. A sign-in is listed from the moment its request ends signed in, until the caller signs out of the site (signOutOfBotBrowserSite) or the browser is cleared or reset. Offered where botBrowserSignIns is true in getDeployment.
+ * @summary List the sites a Bot's browser is signed in to for you
+ */
+export function useListBotBrowserSignIns<
+  TData = Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+  TError =
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+          TError,
+          Awaited<ReturnType<typeof listBotBrowserSignIns>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+    TError
+  >;
+};
+/**
+ * The sites the caller signed this Bot's browser in to through OpenBot's sign-in (signInRequests), newest first, with when. Only the caller's own: another person's sign-ins to the same Bot are never listed. Reading it never starts the computer or opens the browser. A sign-in is listed from the moment its request ends signed in, until the caller signs out of the site (signOutOfBotBrowserSite) or the browser is cleared or reset. Offered where botBrowserSignIns is true in getDeployment.
+ * @summary List the sites a Bot's browser is signed in to for you
+ */
+export function useListBotBrowserSignIns<
+  TData = Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+  TError =
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+          TError,
+          Awaited<ReturnType<typeof listBotBrowserSignIns>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+    TError
+  >;
+};
+/**
+ * The sites the caller signed this Bot's browser in to through OpenBot's sign-in (signInRequests), newest first, with when. Only the caller's own: another person's sign-ins to the same Bot are never listed. Reading it never starts the computer or opens the browser. A sign-in is listed from the moment its request ends signed in, until the caller signs out of the site (signOutOfBotBrowserSite) or the browser is cleared or reset. Offered where botBrowserSignIns is true in getDeployment.
+ * @summary List the sites a Bot's browser is signed in to for you
+ */
+export function useListBotBrowserSignIns<
+  TData = Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+  TError =
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+    TError
+  >;
+};
+/**
+ * The sites the caller signed this Bot's browser in to through OpenBot's sign-in (signInRequests), newest first, with when. Only the caller's own: another person's sign-ins to the same Bot are never listed. Reading it never starts the computer or opens the browser. A sign-in is listed from the moment its request ends signed in, until the caller signs out of the site (signOutOfBotBrowserSite) or the browser is cleared or reset. Offered where botBrowserSignIns is true in getDeployment.
+ * @summary List the sites a Bot's browser is signed in to for you
+ */
+export function useListBotBrowserSignIns<
+  TData = Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+  TError =
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+    TError
+  >;
+} {
+  const queryOptions = getListBotBrowserSignInsQueryOptions(
+    organizationId,
+    botId,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotBrowserSignIns>>,
+      TError
+    >;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getSignOutOfBotBrowserSiteUrl = (
+  organizationId: string,
+  botId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/browser/sign-ins/sign-out`;
+};
+
+/**
+ * Sign this Bot's browser out of one site the caller signed it in to: the cookies of the site and of every address under it, and the site's storage, are wiped from the browser, and the site leaves the list. The caller needn't hold control. A computer that is not running is started to do it, since its sign-ins are kept while it is off. A site that is not on the caller's list is answered with the list as it is. The audit trail records it.
+ * @summary Sign a Bot's browser out of one site
+ */
+export const signOutOfBotBrowserSite = async (
+  organizationId: string,
+  botId: string,
+  botBrowserSignOutRequest: BotBrowserSignOutRequest,
+  headers: SignOutOfBotBrowserSiteHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotBrowserSignIns> => {
+  return apiRequest<BotBrowserSignIns>(
+    getSignOutOfBotBrowserSiteUrl(organizationId, botId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
+      body: JSON.stringify(botBrowserSignOutRequest),
+    },
+  );
+};
+
+export const getSignOutOfBotBrowserSiteMutationKey = () =>
+  ["signOutOfBotBrowserSite"] as const;
+
+export const getSignOutOfBotBrowserSiteMutationOptions = <
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | PayloadTooLargeResponse
+    | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof signOutOfBotBrowserSite>>,
+    TError,
+    SignOutOfBotBrowserSiteMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof signOutOfBotBrowserSite>>,
+  TError,
+  SignOutOfBotBrowserSiteMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSignOutOfBotBrowserSiteMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof signOutOfBotBrowserSite>>,
+    SignOutOfBotBrowserSiteMutationVariables
+  > = (props) => {
+    const { organizationId, botId, data, headers } = props ?? {};
+
+    return signOutOfBotBrowserSite(
+      organizationId,
+      botId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SignOutOfBotBrowserSiteMutationResult = NonNullable<
+  Awaited<ReturnType<typeof signOutOfBotBrowserSite>>
+>;
+export type SignOutOfBotBrowserSiteMutationBody = BotBrowserSignOutRequest;
+export type SignOutOfBotBrowserSiteMutationError =
+  | BrowserInvalidRequestResponse
+  | UnauthenticatedResponse
+  | BrowserForbiddenResponse
+  | BotNotFoundResponse
+  | PayloadTooLargeResponse
+  | BrowserRequestNotJsonResponse
+  | TooManyRequestsResponse
+  | BrowserUnfinishedResponse
+  | BrowserUnreachableResponse
+  | BrowserUnavailableResponse
+  | BrowserNotAnsweringResponse
+  | UnexpectedErrorResponse;
+export type SignOutOfBotBrowserSiteMutationVariables = {
+  organizationId: string;
+  botId: string;
+  data: BotBrowserSignOutRequest;
+  headers: SignOutOfBotBrowserSiteHeaders;
+};
+
+/**
+ * Sign this Bot's browser out of one site the caller signed it in to: the cookies of the site and of every address under it, and the site's storage, are wiped from the browser, and the site leaves the list. The caller needn't hold control. A computer that is not running is started to do it, since its sign-ins are kept while it is off. A site that is not on the caller's list is answered with the list as it is. The audit trail records it.
+ * @summary Sign a Bot's browser out of one site
+ */
+export const useSignOutOfBotBrowserSite = <
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | PayloadTooLargeResponse
+    | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof signOutOfBotBrowserSite>>,
+      TError,
+      SignOutOfBotBrowserSiteMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof signOutOfBotBrowserSite>>,
+  TError,
+  SignOutOfBotBrowserSiteMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getSignOutOfBotBrowserSiteMutationOptions(options),
+    queryClient,
+  );
+};
+export const getListBotBrowserConsoleMessagesUrl = (
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserConsoleMessagesParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/browser/console?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/browser/console`;
+};
+
+/**
+ * The last console messages and uncaught page errors of a Bot's browser, newest last: what its pages wrote to the console while the browser was open. The browser keeps the last 500 of each tab in memory only; clearing the browser or closing it drops them. Text is masked and cut to 2,048 characters. Anybody who may use the Bot may read it, without holding control. Reading it never starts the computer or opens the browser: a closed browser answers no messages. One answer, not a paged list: pass the last id read as `since` to read only what came after it. Offered where botBrowserLogs is true in getDeployment.
+ * @summary Read the console of a Bot's browser
+ */
+export const listBotBrowserConsoleMessages = async (
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserConsoleMessagesParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotBrowserConsole> => {
+  return apiRequest<BotBrowserConsole>(
+    getListBotBrowserConsoleMessagesUrl(organizationId, botId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListBotBrowserConsoleMessagesQueryKey = (
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserConsoleMessagesParams,
+) => {
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/computers/${botId}/browser/console`,
+    ...(params ? [params] : []),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse
+  >;
+};
+
+export const getListBotBrowserConsoleMessagesQueryOptions = <
+  TData = Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserConsoleMessagesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListBotBrowserConsoleMessagesQueryKey(organizationId, botId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>
+  > = ({ signal }) =>
+    listBotBrowserConsoleMessages(organizationId, botId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      botId !== null &&
+      botId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+      TError
+    >;
+  };
+};
+
+export type ListBotBrowserConsoleMessagesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>
+>;
+export type ListBotBrowserConsoleMessagesQueryError =
+  | BrowserInvalidRequestResponse
+  | UnauthenticatedResponse
+  | BrowserForbiddenResponse
+  | BotNotFoundResponse
+  | TooManyRequestsResponse
+  | BrowserUnfinishedResponse
+  | BrowserUnreachableResponse
+  | BrowserUnavailableResponse
+  | BrowserNotAnsweringResponse
+  | UnexpectedErrorResponse;
+
+/**
+ * The last console messages and uncaught page errors of a Bot's browser, newest last: what its pages wrote to the console while the browser was open. The browser keeps the last 500 of each tab in memory only; clearing the browser or closing it drops them. Text is masked and cut to 2,048 characters. Anybody who may use the Bot may read it, without holding control. Reading it never starts the computer or opens the browser: a closed browser answers no messages. One answer, not a paged list: pass the last id read as `since` to read only what came after it. Offered where botBrowserLogs is true in getDeployment.
+ * @summary Read the console of a Bot's browser
+ */
+export function useListBotBrowserConsoleMessages<
+  TData = Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params: undefined | ListBotBrowserConsoleMessagesParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+          TError,
+          Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+    TError
+  >;
+};
+/**
+ * The last console messages and uncaught page errors of a Bot's browser, newest last: what its pages wrote to the console while the browser was open. The browser keeps the last 500 of each tab in memory only; clearing the browser or closing it drops them. Text is masked and cut to 2,048 characters. Anybody who may use the Bot may read it, without holding control. Reading it never starts the computer or opens the browser: a closed browser answers no messages. One answer, not a paged list: pass the last id read as `since` to read only what came after it. Offered where botBrowserLogs is true in getDeployment.
+ * @summary Read the console of a Bot's browser
+ */
+export function useListBotBrowserConsoleMessages<
+  TData = Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserConsoleMessagesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+          TError,
+          Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+    TError
+  >;
+};
+/**
+ * The last console messages and uncaught page errors of a Bot's browser, newest last: what its pages wrote to the console while the browser was open. The browser keeps the last 500 of each tab in memory only; clearing the browser or closing it drops them. Text is masked and cut to 2,048 characters. Anybody who may use the Bot may read it, without holding control. Reading it never starts the computer or opens the browser: a closed browser answers no messages. One answer, not a paged list: pass the last id read as `since` to read only what came after it. Offered where botBrowserLogs is true in getDeployment.
+ * @summary Read the console of a Bot's browser
+ */
+export function useListBotBrowserConsoleMessages<
+  TData = Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserConsoleMessagesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+    TError
+  >;
+};
+/**
+ * The last console messages and uncaught page errors of a Bot's browser, newest last: what its pages wrote to the console while the browser was open. The browser keeps the last 500 of each tab in memory only; clearing the browser or closing it drops them. Text is masked and cut to 2,048 characters. Anybody who may use the Bot may read it, without holding control. Reading it never starts the computer or opens the browser: a closed browser answers no messages. One answer, not a paged list: pass the last id read as `since` to read only what came after it. Offered where botBrowserLogs is true in getDeployment.
+ * @summary Read the console of a Bot's browser
+ */
+export function useListBotBrowserConsoleMessages<
+  TData = Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserConsoleMessagesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+    TError
+  >;
+} {
+  const queryOptions = getListBotBrowserConsoleMessagesQueryOptions(
+    organizationId,
+    botId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+      TError
+    >;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getListBotBrowserNetworkRequestsUrl = (
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserNetworkRequestsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/browser/network?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/browser/network`;
+};
+
+/**
+ * The last network requests a Bot's browser made, newest last: each one's method, address, kind, status, size and time, or why it failed. The browser keeps the last 500 of each tab in memory only; clearing the browser or closing it drops them. Addresses are masked and cut to 2,048 characters. Anybody who may use the Bot may read it, without holding control. Reading it never starts the computer or opens the browser: a closed browser answers no requests. One answer, not a paged list: pass the last id read as `since` to read only what came after it. One request's headers and body: getBotBrowserNetworkRequest. Offered where botBrowserLogs is true in getDeployment.
+ * @summary Read the network requests of a Bot's browser
+ */
+export const listBotBrowserNetworkRequests = async (
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserNetworkRequestsParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotBrowserNetwork> => {
+  return apiRequest<BotBrowserNetwork>(
+    getListBotBrowserNetworkRequestsUrl(organizationId, botId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListBotBrowserNetworkRequestsQueryKey = (
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserNetworkRequestsParams,
+) => {
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/computers/${botId}/browser/network`,
+    ...(params ? [params] : []),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse
+  >;
+};
+
+export const getListBotBrowserNetworkRequestsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserNetworkRequestsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListBotBrowserNetworkRequestsQueryKey(organizationId, botId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>
+  > = ({ signal }) =>
+    listBotBrowserNetworkRequests(organizationId, botId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      botId !== null &&
+      botId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+      TError
+    >;
+  };
+};
+
+export type ListBotBrowserNetworkRequestsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>
+>;
+export type ListBotBrowserNetworkRequestsQueryError =
+  | BrowserInvalidRequestResponse
+  | UnauthenticatedResponse
+  | BrowserForbiddenResponse
+  | BotNotFoundResponse
+  | TooManyRequestsResponse
+  | BrowserUnfinishedResponse
+  | BrowserUnreachableResponse
+  | BrowserUnavailableResponse
+  | BrowserNotAnsweringResponse
+  | UnexpectedErrorResponse;
+
+/**
+ * The last network requests a Bot's browser made, newest last: each one's method, address, kind, status, size and time, or why it failed. The browser keeps the last 500 of each tab in memory only; clearing the browser or closing it drops them. Addresses are masked and cut to 2,048 characters. Anybody who may use the Bot may read it, without holding control. Reading it never starts the computer or opens the browser: a closed browser answers no requests. One answer, not a paged list: pass the last id read as `since` to read only what came after it. One request's headers and body: getBotBrowserNetworkRequest. Offered where botBrowserLogs is true in getDeployment.
+ * @summary Read the network requests of a Bot's browser
+ */
+export function useListBotBrowserNetworkRequests<
+  TData = Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params: undefined | ListBotBrowserNetworkRequestsParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+          TError,
+          Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+    TError
+  >;
+};
+/**
+ * The last network requests a Bot's browser made, newest last: each one's method, address, kind, status, size and time, or why it failed. The browser keeps the last 500 of each tab in memory only; clearing the browser or closing it drops them. Addresses are masked and cut to 2,048 characters. Anybody who may use the Bot may read it, without holding control. Reading it never starts the computer or opens the browser: a closed browser answers no requests. One answer, not a paged list: pass the last id read as `since` to read only what came after it. One request's headers and body: getBotBrowserNetworkRequest. Offered where botBrowserLogs is true in getDeployment.
+ * @summary Read the network requests of a Bot's browser
+ */
+export function useListBotBrowserNetworkRequests<
+  TData = Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserNetworkRequestsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+          TError,
+          Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+    TError
+  >;
+};
+/**
+ * The last network requests a Bot's browser made, newest last: each one's method, address, kind, status, size and time, or why it failed. The browser keeps the last 500 of each tab in memory only; clearing the browser or closing it drops them. Addresses are masked and cut to 2,048 characters. Anybody who may use the Bot may read it, without holding control. Reading it never starts the computer or opens the browser: a closed browser answers no requests. One answer, not a paged list: pass the last id read as `since` to read only what came after it. One request's headers and body: getBotBrowserNetworkRequest. Offered where botBrowserLogs is true in getDeployment.
+ * @summary Read the network requests of a Bot's browser
+ */
+export function useListBotBrowserNetworkRequests<
+  TData = Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserNetworkRequestsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+    TError
+  >;
+};
+/**
+ * The last network requests a Bot's browser made, newest last: each one's method, address, kind, status, size and time, or why it failed. The browser keeps the last 500 of each tab in memory only; clearing the browser or closing it drops them. Addresses are masked and cut to 2,048 characters. Anybody who may use the Bot may read it, without holding control. Reading it never starts the computer or opens the browser: a closed browser answers no requests. One answer, not a paged list: pass the last id read as `since` to read only what came after it. One request's headers and body: getBotBrowserNetworkRequest. Offered where botBrowserLogs is true in getDeployment.
+ * @summary Read the network requests of a Bot's browser
+ */
+export function useListBotBrowserNetworkRequests<
+  TData = Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserNetworkRequestsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+    TError
+  >;
+} {
+  const queryOptions = getListBotBrowserNetworkRequestsQueryOptions(
+    organizationId,
+    botId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+      TError
+    >;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getGetBotBrowserNetworkRequestUrl = (
+  organizationId: string,
+  botId: string,
+  requestId: string,
+  params?: GetBotBrowserNetworkRequestParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/browser/network/${encodeURIComponent(String(requestId))}?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/browser/network/${encodeURIComponent(String(requestId))}`;
+};
+
+/**
+ * One request a Bot's browser made, with its request and response headers and, when asked, the start of its response body. Headers that carry credentials (Cookie, Set-Cookie, Authorization, Proxy-Authorization and any other the masking rules treat as secret) are answered with the value "[redacted]". A body is read only for a text kind of answer (text, JSON, XML, JavaScript, CSS), masked and cut to its first 65,536 characters. Anybody who may use the Bot may read it, without holding control. A request that has fallen out of the browser's last 500, or that it never made, is not found. Offered where botBrowserLogs is true in getDeployment.
+ * @summary Read one network request of a Bot's browser
+ */
+export const getBotBrowserNetworkRequest = async (
+  organizationId: string,
+  botId: string,
+  requestId: string,
+  params?: GetBotBrowserNetworkRequestParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BrowserNetworkRequestDetail> => {
+  return apiRequest<BrowserNetworkRequestDetail>(
+    getGetBotBrowserNetworkRequestUrl(organizationId, botId, requestId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetBotBrowserNetworkRequestQueryKey = (
+  organizationId: string,
+  botId: string,
+  requestId: string,
+  params?: GetBotBrowserNetworkRequestParams,
+) => {
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/computers/${botId}/browser/network/${requestId}`,
+    ...(params ? [params] : []),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BrowserNetworkRequestNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse
+  >;
+};
+
+export const getGetBotBrowserNetworkRequestQueryOptions = <
+  TData = Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BrowserNetworkRequestNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  requestId: string,
+  params?: GetBotBrowserNetworkRequestParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetBotBrowserNetworkRequestQueryKey(
+      organizationId,
+      botId,
+      requestId,
+      params,
+    );
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>
+  > = ({ signal }) =>
+    getBotBrowserNetworkRequest(organizationId, botId, requestId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      botId !== null &&
+      botId !== undefined &&
+      requestId !== null &&
+      requestId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+      TError
+    >;
+  };
+};
+
+export type GetBotBrowserNetworkRequestQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>
+>;
+export type GetBotBrowserNetworkRequestQueryError =
+  | BrowserInvalidRequestResponse
+  | UnauthenticatedResponse
+  | BrowserForbiddenResponse
+  | BrowserNetworkRequestNotFoundResponse
+  | TooManyRequestsResponse
+  | BrowserUnfinishedResponse
+  | BrowserUnreachableResponse
+  | BrowserUnavailableResponse
+  | BrowserNotAnsweringResponse
+  | UnexpectedErrorResponse;
+
+/**
+ * One request a Bot's browser made, with its request and response headers and, when asked, the start of its response body. Headers that carry credentials (Cookie, Set-Cookie, Authorization, Proxy-Authorization and any other the masking rules treat as secret) are answered with the value "[redacted]". A body is read only for a text kind of answer (text, JSON, XML, JavaScript, CSS), masked and cut to its first 65,536 characters. Anybody who may use the Bot may read it, without holding control. A request that has fallen out of the browser's last 500, or that it never made, is not found. Offered where botBrowserLogs is true in getDeployment.
+ * @summary Read one network request of a Bot's browser
+ */
+export function useGetBotBrowserNetworkRequest<
+  TData = Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BrowserNetworkRequestNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  requestId: string,
+  params: undefined | GetBotBrowserNetworkRequestParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+          TError,
+          Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+    TError
+  >;
+};
+/**
+ * One request a Bot's browser made, with its request and response headers and, when asked, the start of its response body. Headers that carry credentials (Cookie, Set-Cookie, Authorization, Proxy-Authorization and any other the masking rules treat as secret) are answered with the value "[redacted]". A body is read only for a text kind of answer (text, JSON, XML, JavaScript, CSS), masked and cut to its first 65,536 characters. Anybody who may use the Bot may read it, without holding control. A request that has fallen out of the browser's last 500, or that it never made, is not found. Offered where botBrowserLogs is true in getDeployment.
+ * @summary Read one network request of a Bot's browser
+ */
+export function useGetBotBrowserNetworkRequest<
+  TData = Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BrowserNetworkRequestNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  requestId: string,
+  params?: GetBotBrowserNetworkRequestParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+          TError,
+          Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+    TError
+  >;
+};
+/**
+ * One request a Bot's browser made, with its request and response headers and, when asked, the start of its response body. Headers that carry credentials (Cookie, Set-Cookie, Authorization, Proxy-Authorization and any other the masking rules treat as secret) are answered with the value "[redacted]". A body is read only for a text kind of answer (text, JSON, XML, JavaScript, CSS), masked and cut to its first 65,536 characters. Anybody who may use the Bot may read it, without holding control. A request that has fallen out of the browser's last 500, or that it never made, is not found. Offered where botBrowserLogs is true in getDeployment.
+ * @summary Read one network request of a Bot's browser
+ */
+export function useGetBotBrowserNetworkRequest<
+  TData = Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BrowserNetworkRequestNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  requestId: string,
+  params?: GetBotBrowserNetworkRequestParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+    TError
+  >;
+};
+/**
+ * One request a Bot's browser made, with its request and response headers and, when asked, the start of its response body. Headers that carry credentials (Cookie, Set-Cookie, Authorization, Proxy-Authorization and any other the masking rules treat as secret) are answered with the value "[redacted]". A body is read only for a text kind of answer (text, JSON, XML, JavaScript, CSS), masked and cut to its first 65,536 characters. Anybody who may use the Bot may read it, without holding control. A request that has fallen out of the browser's last 500, or that it never made, is not found. Offered where botBrowserLogs is true in getDeployment.
+ * @summary Read one network request of a Bot's browser
+ */
+export function useGetBotBrowserNetworkRequest<
+  TData = Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BrowserNetworkRequestNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  requestId: string,
+  params?: GetBotBrowserNetworkRequestParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+    TError
+  >;
+} {
+  const queryOptions = getGetBotBrowserNetworkRequestQueryOptions(
+    organizationId,
+    botId,
+    requestId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+      TError
+    >;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getGetPersonBrowserUrl = (
   organizationId: string,
   personId: string,
@@ -1181,9 +2653,20 @@ export const getGetPersonBrowserQueryKey = (
   organizationId: string,
   personId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/browser`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getPersonBrowser>>,
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetPersonBrowserQueryOptions = <
@@ -1193,6 +2676,7 @@ export const getGetPersonBrowserQueryOptions = <
     | UnauthenticatedResponse
     | BrowserForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | UnexpectedErrorResponse,
 >(
@@ -1233,7 +2717,13 @@ export const getGetPersonBrowserQueryOptions = <
     Awaited<ReturnType<typeof getPersonBrowser>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getPersonBrowser>>,
+      TError
+    >;
+  };
 };
 
 export type GetPersonBrowserQueryResult = NonNullable<
@@ -1244,9 +2734,14 @@ export type GetPersonBrowserQueryError =
   | UnauthenticatedResponse
   | BrowserForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | BrowserUnfinishedResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the browser OpenBot runs for a person: whether this OpenBot can run one at all, where it shows, whether it is open, its tabs, what the Recorder in it is doing, and what any of the person's Recorders is recording. It is the person's alone: nobody else, an administrator included, may read it. Reading it never starts a computer or opens the browser.
+ * @summary Read a person's own browser
+ */
 export function useGetPersonBrowser<
   TData = Awaited<ReturnType<typeof getPersonBrowser>>,
   TError =
@@ -1254,6 +2749,7 @@ export function useGetPersonBrowser<
     | UnauthenticatedResponse
     | BrowserForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | UnexpectedErrorResponse,
 >(
@@ -1279,8 +2775,16 @@ export function useGetPersonBrowser<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonBrowser>>,
+    TError
+  >;
 };
+/**
+ * Return the browser OpenBot runs for a person: whether this OpenBot can run one at all, where it shows, whether it is open, its tabs, what the Recorder in it is doing, and what any of the person's Recorders is recording. It is the person's alone: nobody else, an administrator included, may read it. Reading it never starts a computer or opens the browser.
+ * @summary Read a person's own browser
+ */
 export function useGetPersonBrowser<
   TData = Awaited<ReturnType<typeof getPersonBrowser>>,
   TError =
@@ -1288,6 +2792,7 @@ export function useGetPersonBrowser<
     | UnauthenticatedResponse
     | BrowserForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | UnexpectedErrorResponse,
 >(
@@ -1313,38 +2818,16 @@ export function useGetPersonBrowser<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetPersonBrowser<
-  TData = Awaited<ReturnType<typeof getPersonBrowser>>,
-  TError =
-    | BrowserInvalidRequestResponse
-    | UnauthenticatedResponse
-    | BrowserForbiddenResponse
-    | OrganizationNotFoundResponse
-    | BrowserUnfinishedResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getPersonBrowser>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonBrowser>>,
+    TError
+  >;
 };
 /**
+ * Return the browser OpenBot runs for a person: whether this OpenBot can run one at all, where it shows, whether it is open, its tabs, what the Recorder in it is doing, and what any of the person's Recorders is recording. It is the person's alone: nobody else, an administrator included, may read it. Reading it never starts a computer or opens the browser.
  * @summary Read a person's own browser
  */
-
 export function useGetPersonBrowser<
   TData = Awaited<ReturnType<typeof getPersonBrowser>>,
   TError =
@@ -1352,6 +2835,7 @@ export function useGetPersonBrowser<
     | UnauthenticatedResponse
     | BrowserForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | UnexpectedErrorResponse,
 >(
@@ -1369,7 +2853,46 @@ export function useGetPersonBrowser<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonBrowser>>,
+    TError
+  >;
+};
+/**
+ * Return the browser OpenBot runs for a person: whether this OpenBot can run one at all, where it shows, whether it is open, its tabs, what the Recorder in it is doing, and what any of the person's Recorders is recording. It is the person's alone: nobody else, an administrator included, may read it. Reading it never starts a computer or opens the browser.
+ * @summary Read a person's own browser
+ */
+export function useGetPersonBrowser<
+  TData = Awaited<ReturnType<typeof getPersonBrowser>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getPersonBrowser>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonBrowser>>,
+    TError
+  >;
 } {
   const queryOptions = getGetPersonBrowserQueryOptions(
     organizationId,
@@ -1380,7 +2903,13 @@ export function useGetPersonBrowser<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getPersonBrowser>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1402,33 +2931,12 @@ export const openPersonBrowser = async (
   headers: OpenPersonBrowserHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<PersonBrowserOpened> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<PersonBrowserOpened>(
     getOpenPersonBrowserUrl(organizationId, personId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1508,6 +3016,7 @@ export type OpenPersonBrowserMutationVariables = {
 };
 
 /**
+ * Open the caller's browser, or bring it forward when it is already open, with the Recorder in it connected as them. On OpenBot Desktop it may instead bring the person's everyday Chrome or Edge forward, or open the Recorder's store page in it; the answer says which. Only the person themselves may.
  * @summary Open a person's own browser
  */
 export const useOpenPersonBrowser = <
@@ -1561,37 +3070,16 @@ export const changePersonBrowserTabs = async (
   headers: ChangePersonBrowserTabsHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<PersonBrowser> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<PersonBrowser>(
     getChangePersonBrowserTabsUrl(organizationId, personId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(browserTabsRequest),
     },
   );
@@ -1609,6 +3097,7 @@ export const getChangePersonBrowserTabsMutationOptions = <
     | BrowserConflictResponse
     | PayloadTooLargeResponse
     | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse
@@ -1668,6 +3157,7 @@ export type ChangePersonBrowserTabsMutationError =
   | BrowserConflictResponse
   | PayloadTooLargeResponse
   | BrowserRequestNotJsonResponse
+  | TooManyRequestsResponse
   | BrowserUnfinishedResponse
   | BrowserUnreachableResponse
   | BrowserUnavailableResponse
@@ -1681,6 +3171,7 @@ export type ChangePersonBrowserTabsMutationVariables = {
 };
 
 /**
+ * Open a new tab, switch to a tab or close one in the caller's browser. Only web addresses open. Only the person themselves may.
  * @summary Open, switch to or close a tab in a person's own browser
  */
 export const useChangePersonBrowserTabs = <
@@ -1692,6 +3183,7 @@ export const useChangePersonBrowserTabs = <
     | BrowserConflictResponse
     | PayloadTooLargeResponse
     | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse
@@ -1738,37 +3230,16 @@ export const navigatePersonBrowser = async (
   headers: NavigatePersonBrowserHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<PersonBrowser> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<PersonBrowser>(
     getNavigatePersonBrowserUrl(organizationId, personId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(browserNavigateRequest),
     },
   );
@@ -1786,6 +3257,7 @@ export const getNavigatePersonBrowserMutationOptions = <
     | BrowserConflictResponse
     | PayloadTooLargeResponse
     | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse
@@ -1845,6 +3317,7 @@ export type NavigatePersonBrowserMutationError =
   | BrowserConflictResponse
   | PayloadTooLargeResponse
   | BrowserRequestNotJsonResponse
+  | TooManyRequestsResponse
   | BrowserUnfinishedResponse
   | BrowserUnreachableResponse
   | BrowserUnavailableResponse
@@ -1858,6 +3331,7 @@ export type NavigatePersonBrowserMutationVariables = {
 };
 
 /**
+ * Open an address in the tab the caller is on in their browser, or go back, forward or reload. Only web addresses open. Only the person themselves may.
  * @summary Go to an address in a person's own browser
  */
 export const useNavigatePersonBrowser = <
@@ -1869,6 +3343,7 @@ export const useNavigatePersonBrowser = <
     | BrowserConflictResponse
     | PayloadTooLargeResponse
     | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse
@@ -1915,37 +3390,16 @@ export const recordInPersonBrowser = async (
   headers: RecordInPersonBrowserHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<PersonBrowser> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<PersonBrowser>(
     getRecordInPersonBrowserUrl(organizationId, personId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(browserRecordingRequest),
     },
   );
@@ -2037,6 +3491,7 @@ export type RecordInPersonBrowserMutationVariables = {
 };
 
 /**
+ * Start recording what the caller does in their browser, named for the task, or stop the recording. A start connects the Recorder again first when its connection has gone. Only the person themselves may.
  * @summary Start or stop recording in a person's own browser
  */
 export const useRecordInPersonBrowser = <
@@ -2095,37 +3550,16 @@ export const narrateInPersonBrowser = async (
   headers: NarrateInPersonBrowserHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BrowserNarrationTaken> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BrowserNarrationTaken>(
     getNarrateInPersonBrowserUrl(organizationId, personId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(browserNarrationRequest),
     },
   );
@@ -2143,6 +3577,7 @@ export const getNarrateInPersonBrowserMutationOptions = <
     | BrowserConflictResponse
     | PayloadTooLargeResponse
     | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse
@@ -2202,6 +3637,7 @@ export type NarrateInPersonBrowserMutationError =
   | BrowserConflictResponse
   | PayloadTooLargeResponse
   | BrowserRequestNotJsonResponse
+  | TooManyRequestsResponse
   | BrowserUnfinishedResponse
   | BrowserUnreachableResponse
   | BrowserUnavailableResponse
@@ -2215,6 +3651,7 @@ export type NarrateInPersonBrowserMutationVariables = {
 };
 
 /**
+ * Send one thing the caller said while recording in their browser: a finished phrase with when it started and ended, or that they began or stopped speaking. Times are the sender's clock; the server moves them onto its own from when the request arrived and sentAt. Only the person themselves may.
  * @summary Add narration to a recording in a person's own browser
  */
 export const useNarrateInPersonBrowser = <
@@ -2226,6 +3663,7 @@ export const useNarrateInPersonBrowser = <
     | BrowserConflictResponse
     | PayloadTooLargeResponse
     | BrowserRequestNotJsonResponse
+    | TooManyRequestsResponse
     | BrowserUnfinishedResponse
     | BrowserUnreachableResponse
     | BrowserUnavailableResponse
@@ -2271,33 +3709,12 @@ export const clearPersonBrowser = async (
   headers: ClearPersonBrowserHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<PersonBrowser> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<PersonBrowser>(
     getClearPersonBrowserUrl(organizationId, personId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -2382,6 +3799,7 @@ export type ClearPersonBrowserMutationVariables = {
 };
 
 /**
+ * Wipe the caller's browser: its cookies, saved passwords, history and site storage, which signs it out of everything, and ends the Recorder's connection there. One that was open opens again, fresh. The audit trail records it. Only the person themselves may.
  * @summary Clear a person's own browser
  */
 export const useClearPersonBrowser = <

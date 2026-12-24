@@ -1,0 +1,30 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "What is the project codename? Reply with the codename alone, in capitals.",
+        "model": "gpt-4o-mini",
+        "turnIndex": 18,
+        "hasToolResult": false
+      },
+      "response": {
+        "raw": {
+          "wire": "openai-chat",
+          "status": 400,
+          "json": {
+            "error": {
+              "message": "This model's maximum context length is 128000 tokens. However, your messages resulted in 144440 tokens. Please reduce the length of the messages.",
+              "type": "invalid_request_error",
+              "param": "messages",
+              "code": "context_length_exceeded"
+            }
+          }
+        }
+      },
+      "metadata": {
+        "systemHash": "09f20a57",
+        "requestHash": "52efae186940480e"
+      }
+    }
+  ]
+}

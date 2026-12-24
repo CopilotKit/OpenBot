@@ -14,6 +14,7 @@ import { attachmentAddress } from "@/lib/channels/attachments";
 import {
   approvedChecksCsv,
   checkReviewAnswer,
+  checksReadyForApproval,
   type ProposedCheck,
   wasApproved,
   wasDeclined,
@@ -108,10 +109,13 @@ export function CheckReviewCard({
 
   const validations = validateCheckBatch(working.map(fromEditable));
 
+  const canApprove = checksReadyForApproval(validations);
+
   const approve = async () => {
-    setSending("approve");
+    if (!canApprove || sending) return;
     const checks = working.map(fromEditable);
     const { csv, flagsRemaining } = approvedChecksCsv(checks);
+    setSending("approve");
     await answer(
       respond,
       checkReviewAnswer.approved({
@@ -131,9 +135,28 @@ export function CheckReviewCard({
     setEdits((prev) => {
       const base = prev ?? working;
       return base.map((row, i) =>
-        i === index ? { ...row, [key]: value } : row,
+        i === index
+          ? {
+              ...row,
+              [key]: value,
+              confidences: {
+                ...row.confidences,
+                [key]: 0,
+              },
+            }
+          : row,
       );
     });
+  };
+
+  const verifyField = (index: number, key: keyof EditableCheck) => {
+    setEdits((prev) =>
+      (prev ?? working).map((row, i) =>
+        i === index
+          ? { ...row, confidences: { ...row.confidences, [key]: 1 } }
+          : row,
+      ),
+    );
   };
 
   return (
@@ -176,9 +199,10 @@ export function CheckReviewCard({
                 <div className="grid gap-2">
                   {FIELD_LABELS.map(({ key, label }) => {
                     const confidence = check.confidences[key] ?? 1;
-                    const flagged =
-                      validation.flaggedFields.includes(key) ||
-                      confidence < LOW_CONFIDENCE;
+                    const flagged = validation.flaggedFields.includes(key);
+                    const needsConfirmation =
+                      confidence < LOW_CONFIDENCE &&
+                      String(check[key] ?? "").trim() !== "";
                     return (
                       <div className="grid gap-1" key={key}>
                         <Label
@@ -198,9 +222,20 @@ export function CheckReviewCard({
                           onChange={(event) =>
                             setField(index, key, event.target.value)
                           }
+                          disabled={Boolean(sending)}
                           autoComplete="off"
                           spellCheck={key === "payee" || key === "memo"}
                         />
+                        {needsConfirmation && (
+                          <Button
+                            disabled={Boolean(sending)}
+                            onClick={() => verifyField(index, key)}
+                            size="sm"
+                            variant="outline"
+                          >
+                            Confirm {label.toLowerCase()} from check
+                          </Button>
+                        )}
                       </div>
                     );
                   })}
@@ -211,6 +246,12 @@ export function CheckReviewCard({
         })}
       </ul>
 
+      {!canApprove && (
+        <p className="mt-4 text-sm text-warning" role="status">
+          Resolve all flagged fields before approving, or decline if they cannot
+          be verified.
+        </p>
+      )}
       <div className="mt-4 flex justify-end gap-2">
         <Button
           disabled={Boolean(sending)}
@@ -221,7 +262,7 @@ export function CheckReviewCard({
           {sending === "decline" ? "…" : "Don't write"}
         </Button>
         <Button
-          disabled={Boolean(sending)}
+          disabled={Boolean(sending) || !canApprove}
           onClick={() => void approve()}
           size="sm"
         >
@@ -256,7 +297,7 @@ function CheckImage({ src, alt }: { src: string | null; alt: string }) {
   return (
     <img
       alt={alt}
-      className="aspect-[2/1] w-full rounded-md border border-border object-cover bg-muted/40"
+      className="aspect-[2/1] w-full rounded-md border border-border object-contain bg-muted/40"
       src={address}
     />
   );

@@ -25,11 +25,10 @@ const DECLINED_MARKER = "Declined.";
 
 export const checkReviewAnswer = {
   approved: (input: { count: number; csv: string; flagsRemaining: number }) => {
-    const flagNote =
-      input.flagsRemaining > 0
-        ? ` ${input.flagsRemaining} row(s) still carry flags the person accepted on the card — name those flags when writing the sheet.`
-        : "";
-    return `${APPROVED_MARKER} ${input.count} check(s) confirmed. Write the spreadsheet next (CSV/xlsx via computer_send_file, or Google Sheets append when granted). Do not change amounts the person left alone.${flagNote}\n\nCSV:\n${input.csv}`;
+    if (input.count < 1 || input.flagsRemaining !== 0) {
+      throw new Error("Resolve all check validation flags before approval.");
+    }
+    return `${APPROVED_MARKER} ${input.count} check(s) confirmed. Write the spreadsheet next (CSV/xlsx via computer_send_file, or Google Sheets append when granted). Do not change amounts the person left alone.\n\nCSV:\n${input.csv}`;
   },
   declined: () =>
     `${DECLINED_MARKER} The person did not approve these checks. Ask what to change; do not write a spreadsheet.`,
@@ -101,24 +100,31 @@ export function describeValidation(checks: CheckExtraction[]): string {
 }
 
 function validationAdvice(results: CheckValidation[]): string {
-  if (results.every((r) => r.ok)) {
+  if (checksReadyForApproval(results)) {
     return "All checks validated. Call review_check_extraction so the person confirms before any spreadsheet write.";
   }
-  return "One or more checks have flags. Call review_check_extraction with the fields as read (do not invent missing amounts). The person can edit or decline on the card.";
+  return "One or more checks have flags. Call review_check_extraction with the fields as read (do not invent missing amounts). The person must resolve all flags or decline on the card.";
 }
 
-/** Build CSV for approved (possibly edited) checks. */
+/** A nonempty batch must pass every validation before it can be approved. */
+export function checksReadyForApproval(results: readonly CheckValidation[]): boolean {
+  return results.length > 0 && results.every((result) => result.ok);
+}
+
+/** Build CSV for approved (possibly edited) checks; never export unresolved flags. */
 export function approvedChecksCsv(
   checks: CheckExtraction[],
   approvedAt = new Date().toISOString(),
 ): { csv: string; flagsRemaining: number } {
   const results = validateCheckBatch(checks);
+  if (!checksReadyForApproval(results)) {
+    throw new Error("Resolve all check validation flags before approval.");
+  }
   const rows = checks.flatMap((check, i) => {
     const validation = results[i];
     return validation
       ? [checkToSpreadsheetRow(check, validation, { approvedAt })]
       : [];
   });
-  const flagsRemaining = results.filter((r) => r.flags.length > 0).length;
-  return { csv: checksToCsv(rows), flagsRemaining };
+  return { csv: checksToCsv(rows), flagsRemaining: 0 };
 }

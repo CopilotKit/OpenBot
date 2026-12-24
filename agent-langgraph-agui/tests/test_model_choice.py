@@ -55,11 +55,10 @@ def environment(monkeypatch):
     monkeypatch.setenv("MANAGED_AGENT_TOKEN", TOKEN)
     from langchain_openai.chat_models import _client_utils
 
-    # One pooled HTTP client per base URL, per process: never one from another test's loop.
-    _client_utils._cached_async_httpx_client.cache_clear()
+    # One pooled sync HTTP client per base URL, per process: never one from another test. (Each
+    # model builds its own async client since langchain-openai 1.8.2.)
     _client_utils._cached_sync_httpx_client.cache_clear()
     yield
-    _client_utils._cached_async_httpx_client.cache_clear()
     _client_utils._cached_sync_httpx_client.cache_clear()
 
 
@@ -317,6 +316,38 @@ async def test_the_servers_model_and_effort_reach_the_codex_backend(plan, choice
 
 
 @pytest.mark.asyncio
+async def test_a_plan_hands_each_steps_encrypted_reasoning_back_to_the_model_that_wrote_it(plan):
+    """A plan runs stateless (the backend refuses `store`), so a step's reasoning goes back only as
+    its encrypted content, asked for on every call (reasoning.py), as Codex itself does."""
+    sealed = json.dumps(
+        {
+            "format": "openbot.reasoning/1",
+            "family": "responses",
+            "model": "gpt-5.6-terra",
+            "parts": [{"type": "reasoning", "id": "rs_plan", "summary": [], "encrypted_content": "enc-plan"}],
+        }
+    )
+    body = run_body(model={"model": "gpt-5.6-terra"}, tools=("lookup",))
+    body["messages"] += [
+        {
+            "id": "a1",
+            "role": "assistant",
+            "content": "",
+            "encryptedValue": sealed,
+            "toolCalls": [{"id": "call_1", "type": "function", "function": {"name": "lookup", "arguments": "{}"}}],
+        },
+        {"id": "t1", "role": "tool", "toolCallId": "call_1", "content": "found"},
+    ]
+    finished(await run(body))
+
+    sent = plan.answers[0]["body"]
+    assert sent["store"] is False
+    assert "reasoning.encrypted_content" in sent["include"]
+    items = [item for item in sent["input"] if item.get("type") in ("reasoning", "function_call")]
+    assert [item.get("encrypted_content") or item.get("call_id") for item in items] == ["enc-plan", "call_1"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "choice",
     [{"model": 5}, {"model": "  "}, "gpt-5.6-terra", {"reasoningEffort": "high"}],
@@ -404,7 +435,7 @@ async def test_a_refusal_inside_the_streamed_answer_ends_the_run_with_a_terminal
     assert types[-1] == "RUN_ERROR", "every run ends with a terminal event"
     assert "RUN_FINISHED" not in types
     # The provider's words, marked as a refusal, so the server says it in words of its own
-    # (server/src/agents/provider-refusal.ts) and keeps these for its log.
+    # (the server) and keeps these for its log.
     assert events[-1]["code"] == "OPENBOT_MODEL_REFUSED"
     assert SCHEMA_REFUSAL in events[-1]["message"]
     # The tools went to the backend: this is the request the backend refused.
@@ -464,7 +495,8 @@ async def test_models_answers_the_plans_listing_in_the_servers_shape(plan, monke
         ],
     }
     [request] = plan.listings
-    assert request["query"] == {"client_version": "0.167.0"}
+    # The Codex release whose plan list carries GPT-6.3 Astra (it needs 0.177.0).
+    assert request["query"] == {"client_version": "0.177.3"}
     # The same credentials the plan's answers carry (`_ChatOpenAICodex._build_headers`).
     assert request["headers"]["authorization"] == "Bearer synthetic-access"
     assert request["headers"]["chatgpt-account-id"] == "synthetic-account"
@@ -603,7 +635,7 @@ async def test_openai_takes_a_chat_completions_model_with_reasoning_effort(monke
 @pytest.mark.asyncio
 @pytest.mark.parametrize("effort", ["high", None])
 async def test_a_compatible_endpoint_gets_reasoning_effort_on_chat_completions(monkeypatch, effort):
-    choice = {"model": "gemini-3.1-pro", **({"reasoningEffort": effort} if effort else {})}
+    choice = {"model": "gemini-3.1-pro-preview", **({"reasoningEffort": effort} if effort else {})}
     with fake_provider() as (base, bodies):
         monkeypatch.setenv("OPENAI_API_KEY", "synthetic-compatible-key")
         monkeypatch.setenv("OPENAI_BASE_URL", f"{base}/v1")
@@ -612,7 +644,7 @@ async def test_a_compatible_endpoint_gets_reasoning_effort_on_chat_completions(m
 
     [body] = bodies
     assert "messages" in body, "Chat Completions, which every compatible endpoint serves"
-    assert body["model"] == "gemini-3.1-pro"
+    assert body["model"] == "gemini-3.1-pro-preview"
     assert body.get("reasoning_effort") == effort
 
 
@@ -640,6 +672,29 @@ async def test_a_responses_model_behind_a_base_url_is_called_on_the_responses_ap
     assert [tool["name"] for tool in body["tools"]] == ["lookup"]
     assert body.get("reasoning") == ({"effort": effort} if effort else None)
     assert "reasoning_effort" not in body
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("effort", ["high", None])
+async def test_a_grok_model_on_an_xai_key_is_called_on_xais_responses_api_stateless(monkeypatch, effort):
+    # xAI lists Chat Completions as deprecated, and it has no field for a Grok model's encrypted
+    # reasoning (docs.grok.com, Troubleshooting reasoning, read 2026-12-11). xAI's row in the
+    # provider table says Responses, stateless: `store: false`, the reasoning asked back.
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-xai-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://api.x.ai/v1")
+    monkeypatch.setenv("BOT_PROVIDER", "openai")
+    choice = {"model": "grok-4.7", **({"reasoningEffort": effort} if effort else {})}
+    with openai_capture(monkeypatch) as captured:
+        finished(await run(run_body(model=choice, tools=["lookup"])))
+
+    [request] = captured
+    assert request["url"] == "https://api.x.ai/v1/responses"
+    assert request["body"]["model"] == "grok-4.7"
+    assert request["body"]["store"] is False
+    assert request["body"]["include"] == ["reasoning.encrypted_content"]
+    # The Bot's own effort, never lowered.
+    assert request["body"].get("reasoning") == ({"effort": effort} if effort else None)
+    assert "reasoning_effort" not in request["body"]
 
 
 @pytest.mark.asyncio
@@ -680,7 +735,7 @@ async def test_google_gets_its_thinking_level(monkeypatch, effort):
             {"content": {"parts": [{"text": "google proof"}], "role": "model"}, "finishReason": "STOP", "index": 0}
         ],
         "usageMetadata": {"promptTokenCount": 1, "candidatesTokenCount": 1, "totalTokenCount": 2},
-        "modelVersion": "gemini-3.1-pro",
+        "modelVersion": "gemini-3.1-pro-preview",
     }
 
     class Gemini(BaseHTTPRequestHandler):
@@ -705,7 +760,7 @@ async def test_google_gets_its_thinking_level(monkeypatch, effort):
     monkeypatch.setenv("BOT_PROVIDER", "google")
     monkeypatch.setenv("GOOGLE_API_KEY", "synthetic-google")
     monkeypatch.setenv("GOOGLE_GENERATIVE_AI_BASE_URL", f"http://127.0.0.1:{server.server_port}")
-    choice = {"model": "gemini-3.1-pro", **({"reasoningEffort": effort} if effort else {})}
+    choice = {"model": "gemini-3.1-pro-preview", **({"reasoningEffort": effort} if effort else {})}
     try:
         finished(await run(run_body(model=choice)))
     finally:
@@ -714,7 +769,7 @@ async def test_google_gets_its_thinking_level(monkeypatch, effort):
         thread.join()
 
     [request] = captured
-    assert "/models/gemini-3.1-pro:" in request["path"]
+    assert "/models/gemini-3.1-pro-preview:" in request["path"]
     thinking = request["body"].get("generationConfig", {}).get("thinkingConfig")
     if effort is None:
         assert thinking is None
@@ -723,7 +778,8 @@ async def test_google_gets_its_thinking_level(monkeypatch, effort):
         assert thinking in ({"thinkingLevel": "LOW"}, {"thinking_level": "LOW"})
 
 
-# A run the server retries itself is asked once. Any other run keeps the client's own retries.
+# A run the server retries itself is asked once. Any other run is asked again by this engine, and
+# never by the client's own retries as well (model_retries.py).
 
 
 @contextmanager
@@ -775,14 +831,14 @@ async def test_a_run_the_server_retries_itself_asks_the_model_once(monkeypatch, 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("send_once", [None, False, "true"])
-async def test_any_other_run_keeps_the_model_clients_own_retries(monkeypatch, send_once):
+async def test_any_other_run_asks_a_passing_rate_limit_again_ten_times(monkeypatch, send_once):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-synthetic")
     monkeypatch.setenv("BOT_PROVIDER", "openai")
     with rate_limited(monkeypatch) as calls:
         events = await run(run_body(model={"model": "gpt-5.5"}, send_once=send_once))
 
-    # The first call and the client's two retries.
-    assert len(calls) == 3
+    # The first call and the shared policy's ten tries for a passing 429; the client makes none.
+    assert len(calls) == 11
     assert [e["type"] for e in events if e["type"].startswith("RUN_")] == ["RUN_STARTED", "RUN_ERROR"]
 
 
@@ -810,7 +866,7 @@ async def test_without_a_server_choice_the_deployment_model_answers(monkeypatch)
         (" gpt-5.6-terra", True),
         ("\tgpt-6 ", True),
         ("claude-sonnet-4-5", False),
-        ("gemini-2.5-flash", False),
+        ("gemini-3.8-flash", False),
         ("gpt-5.6-luna", True),
         ("gpt-6-astra", True),
         ("gpt-6.1-sol", True),

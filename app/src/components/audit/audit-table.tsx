@@ -1,9 +1,3 @@
-import {
-  IconArrowDown,
-  IconArrowUp,
-  IconCirclePlus,
-  IconSearch,
-} from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import {
   type ColumnDef,
@@ -19,6 +13,7 @@ import {
 } from "@tanstack/react-table";
 import type * as React from "react";
 import { useMemo, useState } from "react";
+import { IconCirclePlus, IconSearch } from "@/components/icons";
 import { PageEmpty } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -36,6 +31,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  TableSortButton,
 } from "@/components/ui/table";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { type AuditOutcome, outcomeOf } from "@/lib/audit/outcome";
@@ -60,8 +56,10 @@ import {
 
 /**
  * The audit log as a table: newest first, sortable by time, searchable across everything a row
- * shows. Sorting and search act on the events already loaded; the saved views above it are what
- * ask the server for a different set.
+ * shows. Sorting and `query` act on the events already loaded; the saved views above it are what
+ * ask the server for a different set. Where the server searches the trail itself (`auditSearch`),
+ * the page asks it for the search too and gives this no `query`; where it narrows by the filter
+ * buttons (`auditFacets`), the page asks it for those and gives this `serverFacets`.
  */
 const features = tableFeatures({
   columnFilteringFeature,
@@ -92,21 +90,46 @@ const STACKED_ON_A_PHONE = new Set(["bot", "decision"]);
 
 const INITIAL_SORT: SortingState = [{ id: "when", desc: true }];
 
-const OUTCOME_LABEL: Record<AuditOutcome, string> = {
+/** A heading's `aria-sort`, for the column the rows are sorted by. */
+function ariaSort(sorted: false | "asc" | "desc") {
+  if (sorted === "asc") return "ascending";
+  if (sorted === "desc") return "descending";
+  return undefined;
+}
+
+/** How the Outcome filter and its column name each outcome. */
+export const OUTCOME_LABEL: Record<AuditOutcome, string> = {
   allowed: "Allowed",
   refused: "Blocked",
   "did-not-happen": "Did not happen",
 };
 
 /**
- * The columns a toolbar button narrows by, each matching any of the values ticked. Like search, they
- * act on the rows already loaded.
+ * The columns a toolbar button narrows by, each matching any of the values ticked. Where the server
+ * narrows by them (`auditFacets`), the page asks it and gives this `serverFacets`; otherwise, like an
+ * older server's search, they act on the rows already loaded.
  */
 const FACETS = [
   { id: "mark", title: "Outcome" },
   { id: "bot", title: "Bot" },
   { id: "startedBy", title: "Started by" },
 ] as const;
+
+export type FacetId = (typeof FACETS)[number]["id"];
+
+/** One value a filter button offers: what is asked for, and the words it is shown in. */
+export type FacetChoice = { value: string; label: string };
+
+/**
+ * A filter button whose choice the page asks the server for, so the table, its count and Export CSV
+ * all hold the same events. Its choices are every value the filter can name, not only those loaded,
+ * and carry no count: a count of the rows loaded would read as one of the whole trail.
+ */
+export type ServerFacet = {
+  options: FacetChoice[];
+  selected: string[];
+  onChange: (next: string[]) => void;
+};
 
 export function AuditTable({
   deploymentName = "this deployment",
@@ -116,6 +139,7 @@ export function AuditTable({
   nameFor,
   query,
   rowAction,
+  serverFacets,
   storedNames = false,
   toolbar,
 }: {
@@ -128,6 +152,8 @@ export function AuditTable({
   moreToLoad?: boolean;
   nameFor: NameFor;
   query: string;
+  /** The filter buttons the server narrows by, where it does; see {@link ServerFacet}. */
+  serverFacets?: Record<FacetId, ServerFacet>;
   /** Whether a row's What shows the trail's stored name on hover: Admin's, not a person's. */
   storedNames?: boolean;
   /** Drawn under a row's Decision: Admin's "Why?" on the rows a control decided. */
@@ -184,6 +210,17 @@ export function AuditTable({
       {toolbar({
         count: countLabel(rows.length, events.length, moreToLoad),
         filters: FACETS.map((facet) => {
+          const asked = serverFacets?.[facet.id];
+          if (asked)
+            return (
+              <Facet
+                key={facet.id}
+                onChange={asked.onChange}
+                options={asked.options}
+                selected={asked.selected}
+                title={facet.title}
+              />
+            );
           const column = table.getColumn(facet.id);
           const selected = (column?.getFilterValue() as string[]) ?? [];
           return (
@@ -201,79 +238,86 @@ export function AuditTable({
           );
         }),
       })}
-      <Table
-        containerClassName={rows.length > 0 ? "min-h-0 flex-1" : undefined}
-      >
-        <TableHeader>
-          {table.getHeaderGroups().map((group) => (
-            <TableRow className="hover:bg-transparent" key={group.id}>
-              {group.headers
-                .filter((header) => drawn(header.column.id))
-                .map((header) => (
-                  <TableHead
-                    className={cn(
-                      header.column.id === "mark" && "w-8 pr-0 pl-4",
-                    )}
-                    key={header.id}
-                  >
-                    {header.isPlaceholder ? null : (
-                      <table.FlexRender header={header} />
-                    )}
-                  </TableHead>
-                ))}
-            </TableRow>
-          ))}
-        </TableHeader>
-        <TableBody>
-          {rows.map((row) => {
-            const outcome = outcomeOf(row.original);
-            return (
-              <TableRow
-                className={OUTCOME_ROW[outcome]}
-                data-outcome={outcome}
-                key={row.id}
-              >
-                {row
-                  .getAllCells()
-                  .filter((cell) => drawn(cell.column.id))
-                  .map((cell) => (
-                    <TableCell
+      {/*
+       * Nothing at all to draw (a search or a view that matches no event): the page's empty state
+       * above says so, and a header with no rows under it read as a table still loading.
+       */}
+      {events.length === 0 ? null : (
+        <Table
+          containerClassName={rows.length > 0 ? "min-h-0 flex-1" : undefined}
+        >
+          <TableHeader>
+            {table.getHeaderGroups().map((group) => (
+              <TableRow key={group.id}>
+                {group.headers
+                  .filter((header) => drawn(header.column.id))
+                  .map((header) => (
+                    <TableHead
+                      aria-sort={ariaSort(header.column.getIsSorted())}
                       className={cn(
-                        cell.column.id === "mark" && "w-8 pr-0 pl-4",
-                        cell.column.id === "when" &&
-                          "whitespace-nowrap font-mono text-muted-foreground text-xs tabular-nums",
-                        // Room for a Bot's name and "Started by a person" on a line each; a longer
-                        // name wraps. Without it the column gave way to Decision's longer lines.
-                        cell.column.id === "bot" && "min-w-40",
-                        // Room for a reason line such as "Stopped by: Bots may not visit social
-                        // media sites" on a line or two. Without it the column got what What, whose
-                        // longest rows never wrap, left over: about 150px at 1280, and the rule's
-                        // name ran to three lines.
-                        cell.column.id === "decision" && "min-w-64",
+                        header.column.id === "mark" && "w-8 pr-0 pl-4",
                       )}
-                      data-column={cell.column.id}
-                      key={cell.id}
+                      key={header.id}
                     >
-                      <table.FlexRender cell={cell} />
-                    </TableCell>
+                      {header.isPlaceholder ? null : (
+                        <table.FlexRender header={header} />
+                      )}
+                    </TableHead>
                   ))}
               </TableRow>
-            );
-          })}
-          {footer && rows.length > 0 ? (
-            <TableRow className="hover:bg-transparent">
-              <TableCell
-                className="p-0"
-                colSpan={
-                  columns.filter((column) => drawn(column.id ?? "")).length
-                }
-              >
-                {footer}
-              </TableCell>
-            </TableRow>
-          ) : null}
-        </TableBody>
-      </Table>
+            ))}
+          </TableHeader>
+          <TableBody>
+            {rows.map((row) => {
+              const outcome = outcomeOf(row.original);
+              return (
+                <TableRow
+                  className={OUTCOME_ROW[outcome]}
+                  data-outcome={outcome}
+                  key={row.id}
+                >
+                  {row
+                    .getAllCells()
+                    .filter((cell) => drawn(cell.column.id))
+                    .map((cell) => (
+                      <TableCell
+                        className={cn(
+                          cell.column.id === "mark" && "w-8 pr-0 pl-4",
+                          cell.column.id === "when" &&
+                            "whitespace-nowrap font-mono text-muted-foreground text-xs tabular-nums",
+                          // Room for a Bot's name and "Started by a person" on a line each; a longer
+                          // name wraps. Without it the column gave way to Decision's longer lines.
+                          cell.column.id === "bot" && "min-w-40",
+                          // Room for a reason line such as "Stopped by: Bots may not visit social
+                          // media sites" on a line or two. Without it the column got what What, whose
+                          // longest rows never wrap, left over: about 150px at 1280, and the rule's
+                          // name ran to three lines.
+                          cell.column.id === "decision" && "min-w-64",
+                        )}
+                        data-column={cell.column.id}
+                        key={cell.id}
+                      >
+                        <table.FlexRender cell={cell} />
+                      </TableCell>
+                    ))}
+                </TableRow>
+              );
+            })}
+            {footer && rows.length > 0 ? (
+              <TableRow className="hover:bg-transparent">
+                <TableCell
+                  className="p-0"
+                  colSpan={
+                    columns.filter((column) => drawn(column.id ?? "")).length
+                  }
+                >
+                  {footer}
+                </TableCell>
+              </TableRow>
+            ) : null}
+          </TableBody>
+        </Table>
+      )}
       {events.length > 0 && rows.length === 0 ? (
         <div className="px-4">
           <PageEmpty icon={IconSearch} title="No matches">
@@ -299,18 +343,21 @@ function anyOf(
 function tally(
   events: AuditEvent[],
   valueFor: (event: AuditEvent) => string,
-): { value: string; count: number }[] {
+): (FacetChoice & { count: number })[] {
   const counts = new Map<string, number>();
   for (const event of events) {
     const value = valueFor(event);
     counts.set(value, (counts.get(value) ?? 0) + 1);
   }
   return [...counts]
-    .map(([value, count]) => ({ value, count }))
+    .map(([value, count]) => ({ value, label: value, count }))
     .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
 }
 
-/** A dashed button that opens a list of a column's values to tick, as in a data table's toolbar. */
+/**
+ * A dashed button that opens a list of a column's values to tick, as in a data table's toolbar. A
+ * value's count is shown where it has one: the rows loaded that hold it.
+ */
 function Facet({
   title,
   options,
@@ -318,10 +365,12 @@ function Facet({
   onChange,
 }: {
   title: string;
-  options: { value: string; count: number }[];
+  options: (FacetChoice & { count?: number })[];
   selected: string[];
   onChange: (next: string[]) => void;
 }) {
+  const labelOf = (value: string) =>
+    options.find((option) => option.value === value)?.label ?? value;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -334,7 +383,7 @@ function Facet({
         {selected.length > 0 ? (
           <span className="ml-1 rounded-sm bg-muted px-1 font-normal text-xs">
             {selected.length === 1
-              ? selected[0]
+              ? labelOf(selected[0] as string)
               : `${selected.length} selected`}
           </span>
         ) : null}
@@ -352,10 +401,12 @@ function Facet({
               )
             }
           >
-            <span className="truncate">{option.value}</span>
-            <span className="ml-auto text-muted-foreground text-xs tabular-nums">
-              {option.count}
-            </span>
+            <span className="truncate">{option.label}</span>
+            {option.count === undefined ? null : (
+              <span className="ml-auto text-muted-foreground text-xs tabular-nums">
+                {option.count}
+              </span>
+            )}
           </DropdownMenuCheckboxItem>
         ))}
         {selected.length > 0 ? (
@@ -423,21 +474,15 @@ function auditColumns(
       header: ({ column }) => {
         const sorted = column.getIsSorted();
         return (
-          <button
-            className="-mx-1 inline-flex items-center gap-1 rounded px-1 hover:text-foreground"
+          <TableSortButton
             onClick={column.getToggleSortingHandler()}
-            type="button"
+            sort={sorted === "asc" ? "ascending" : "descending"}
           >
             When
-            {sorted === "asc" ? (
-              <IconArrowUp className="size-3.5" />
-            ) : (
-              <IconArrowDown className="size-3.5" />
-            )}
             <span className="sr-only">
               {sorted === "asc" ? ", oldest first" : ", newest first"}
             </span>
-          </button>
+          </TableSortButton>
         );
       },
       cell: ({ row }) => <WhenCell event={row.original} />,

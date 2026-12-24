@@ -1,0 +1,74 @@
+{
+  "total_count": 1,
+  "jobs": [
+    {
+      "id": 149618182546,
+      "run_id": 48677174867,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "name": "cancel abandoned merge group runs",
+      "created_at": "2026-12-10T23:57:02Z",
+      "started_at": "2026-12-11T00:00:35Z",
+      "completed_at": "2026-12-11T00:00:45Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-12-11T00:00:35Z",
+          "completed_at": "2026-12-11T00:00:36Z"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-12-11T00:00:36Z",
+          "completed_at": "2026-12-11T00:00:39Z"
+        },
+        {
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-12-11T00:00:39Z",
+          "completed_at": "2026-12-11T00:00:40Z"
+        },
+        {
+          "name": "Cancel abandoned merge group runs",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-12-11T00:00:40Z",
+          "completed_at": "2026-12-11T00:00:42Z"
+        },
+        {
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-12-11T00:00:42Z",
+          "completed_at": "2026-12-11T00:00:42Z"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-12-11T00:00:42Z",
+          "completed_at": "2026-12-11T00:00:43Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9,
+          "started_at": "2026-12-11T00:00:43Z",
+          "completed_at": "2026-12-11T00:00:43Z"
+        }
+      ]
+    }
+  ]
+}

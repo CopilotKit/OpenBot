@@ -32,11 +32,12 @@ import { pathOf } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 
 /*
- * Delete on a Bot's page reads nothing about that Bot again. The page stays up for a moment after
- * the delete, while the list of Bots is read again, and in that moment it used to ask once more for
- * the Bot and what its rows show (its state with the person, its handoffs, its sharing), each of
- * which could only answer that the Bot is not found. Its computer is left out here: what reads a
- * deleted Bot's computer is held by bot-delete-stops-computer-reads.test.tsx.
+ * Delete on a Bot's page reads nothing about that Bot again. The page used to stay up after the
+ * delete while the list of Bots was read again, and in that moment it asked once more for the Bot
+ * and what its rows show (its state with the person, its handoffs, its sharing), each of which could
+ * only answer that the Bot is not found. It now goes back to Bots as the delete answers, while the
+ * list is read again behind it. Its computer is left out here: what reads a deleted Bot's computer
+ * is held by bot-delete-stops-computer-reads.test.tsx.
  */
 
 const originalFetch = globalThis.fetch;
@@ -198,19 +199,28 @@ test("a deleted Bot is never asked about again", async () => {
   await user.click(view.getByRole("button", { name: /^Delete/ }));
   const dialog = await view.findByRole("dialog", { name: "Delete Expenses?" });
   await user.click(within(dialog).getByRole("button", { name: "Delete" }));
-  // Through the list coming back without the Bot, and the page going back to Bots...
-  await waitFor(() => expect(seen.listBackAfterDelete).toBe(true), {
-    timeout: LIST_TAKES_MS + 3_000,
-  });
+  // The page going back to Bots...
   await waitFor(() => expect(router.state.location.pathname).toBe("/bots"), {
     timeout: 3_000,
   });
-  // ...and long enough after for a read started by the delete to have gone out.
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  /*
+   * ...and long enough after for a read started by the delete to have gone out, a list read again
+   * included. The Bot's page no longer holds the whole list of Bots (its Needs you board reads only
+   * the Bots on it), so a list read here is not certain; when one comes back, the page was already
+   * gone.
+   */
+  await new Promise((resolve) => setTimeout(resolve, LIST_TAKES_MS + 300));
 
   // The Bot is gone, so asking about it could only answer that it is not found.
   expect(seen.after).toEqual([]);
-  // Until the page went, it showed the Bot that was deleted, never that the Bot couldn't be opened.
-  expect(seen.pageAsListCameBack).toContain("Expenses");
-  expect(seen.pageAsListCameBack).not.toContain("Couldn't open this Bot");
+  /*
+   * The page went back to Bots as soon as the delete answered, not once the list had been read
+   * again (lib/in-background.ts), and it never said the Bot couldn't be opened.
+   */
+  if (seen.listBackAfterDelete) {
+    expect(seen.pageAsListCameBack).toContain("Bots");
+    expect(seen.pageAsListCameBack).not.toContain("Review receipts.");
+    expect(seen.pageAsListCameBack).not.toContain("Couldn't open this Bot");
+  }
+  expect(view.queryByText("Couldn't open this Bot")).toBeNull();
 }, 15_000);

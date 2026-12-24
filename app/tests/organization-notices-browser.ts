@@ -37,6 +37,7 @@ import {
 import { personBody } from "./accounts-api";
 import { conversationPage, problemBody } from "./conversations-api";
 import { still } from "./page-still";
+import { browserBuild } from "./browser-bundle";
 
 export const asked = process.env.OPENBOT_APP_BROWSER === "1";
 export const shots = process.env.OPENBOT_APP_SHOTS;
@@ -151,6 +152,34 @@ export class FakeServer {
     this.holdFromFirstRefusalMs = ms;
     this.movingUntil = Number.POSITIVE_INFINITY;
   }
+  /** Hold Northwind from now until `release`, however long the test takes to look at the hold. */
+  holdUntilReleased(): void {
+    this.holdFromFirstRefusalMs = undefined;
+    this.movingUntil = Number.POSITIVE_INFINITY;
+  }
+  /** End the hold: Northwind answers again from the next request. */
+  release(): void {
+    this.holdFromFirstRefusalMs = undefined;
+    this.movingUntil = 0;
+  }
+  /** How many requests the hold has refused, every address together. */
+  refusedInAll(): number {
+    let refused = 0;
+    for (const times of this.refusedForMove.values()) refused += times;
+    return refused;
+  }
+  /** Each wait for the hold's next refusal, called when it comes. */
+  private refusalWaiters: (() => void)[] = [];
+  /**
+   * Settles when the hold refuses its next request, from any address. Only that settles it: an app
+   * that stopped asking meets the test's own timeout, not a timer raced against the refusal
+   * (tests/real-clock-bounds.test.ts).
+   */
+  nextRefusal(): Promise<void> {
+    return new Promise((resolve) => {
+      this.refusalWaiters.push(resolve);
+    });
+  }
   /** How an address refuses somebody removed from Northwind; undefined while they are a member. */
   removed: "404" | "403" | undefined;
   /** Every organization the app asked the session to work in. */
@@ -159,6 +188,10 @@ export class FakeServer {
   refusedForMove = new Map<string, number>();
   /** Each list asked for, by organization and address, in order. */
   asked: string[] = [];
+  /** A Bot in Northwind that somebody shared with Dana by name, or none. */
+  sharedBot:
+    | ({ id: string; name: string } & Record<string, unknown>)
+    | undefined;
 
   answer(request: Request): Answer {
     const url = new URL(request.url());
@@ -203,6 +236,7 @@ export class FakeServer {
         this.holdFromFirstRefusalMs = undefined;
       }
       this.refusedForMove.set(rest, (this.refusedForMove.get(rest) ?? 0) + 1);
+      for (const waiter of this.refusalWaiters.splice(0)) waiter();
       return {
         status: 503,
         json: problemBody(503, this.holdSaid, "SERVICE_UNAVAILABLE"),
@@ -214,6 +248,23 @@ export class FakeServer {
       return this.notFound();
     if (method !== "GET") return this.notFound();
     this.asked.push(`${organization} ${rest}`);
+    /*
+     * One Bot, as the server answers it (agents/routes.ts): in the organization it is in, to somebody
+     * it is shared with, and as not found in every other, by the same rule.
+     */
+    const oneBot = rest.match(/^\/bots\/([^/]+)$/);
+    if (oneBot) {
+      const shared = this.sharedBot;
+      return shared &&
+        organization === NORTHWIND.id &&
+        decodeURIComponent(oneBot[1] ?? "") === shared.id
+        ? { status: 200, json: { bot: shared } }
+        : {
+            status: 404,
+            json: problemBody(404, "Couldn't find that Bot.", "NOT_FOUND"),
+            contentType: "application/problem+json",
+          };
+    }
     switch (rest) {
       case "/people/me":
         return {
@@ -421,6 +472,7 @@ const PREFERENCES = GetPreferencesResponse.parse({
   narration: null,
   skin: "openbot",
   proactive: "on",
+  modelPicker: null,
 });
 
 /** The vendored marks as data URIs, as Vite's `import.meta.glob` hands them to `@/lib/marks`. */
@@ -438,7 +490,7 @@ function marksModule(): string {
 }
 
 async function bundle(fixture: string): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, fixture)],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

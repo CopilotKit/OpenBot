@@ -793,6 +793,7 @@ mod live {
         let giving = gate.clone();
         let yes = std::thread::spawn(move || {
             while !giving.give() {
+                // exact-wait: a live test waits on its own consent gate.
                 std::thread::sleep(Duration::from_millis(50));
             }
         });

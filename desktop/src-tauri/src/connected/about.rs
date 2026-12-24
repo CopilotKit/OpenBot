@@ -41,8 +41,14 @@ pub struct About {
 /// How long one question waits at most, when the deadline leaves more.
 const EACH: Duration = Duration::from_secs(8);
 
-/// What `ask` needs of the sign-in: a current access token.
-pub type Token<'a> = &'a (dyn Fn() -> Result<String, String> + Sync);
+/// What `ask` needs of the sign-in: the headers that carry it now. A current access token
+/// (`bearer`), or the window's session cookie and its origin (`connected::window`).
+pub type Token<'a> = &'a (dyn Fn() -> Result<Vec<(&'static str, String)>, String> + Sync);
+
+/// An access token, as the headers `ask` sends.
+pub fn bearer(token: String) -> Vec<(&'static str, String)> {
+    vec![("authorization", format!("Bearer {token}"))]
+}
 
 /**
 Ask the OpenBot at `address` about itself, by `deadline`. `organization` is the one the app works in
@@ -95,12 +101,11 @@ pub fn ask(
         if left().is_zero() {
             return Err("no time was left to ask".to_owned());
         }
-        let bearer = token()?;
-        let answer = client(left())?
-            .get(format!("{base}{path}"))
-            .bearer_auth(bearer)
-            .send()
-            .map_err(|error| plain_error(&error))?;
+        let mut request = client(left())?.get(format!("{base}{path}"));
+        for (name, value) in token()? {
+            request = request.header(name, value);
+        }
+        let answer = request.send().map_err(|error| plain_error(&error))?;
         let status = answer.status().as_u16();
         let request_id = answer
             .headers()
@@ -267,7 +272,7 @@ mod tests {
     #[test]
     fn a_signed_in_app_learns_the_release_the_account_and_the_organization() {
         let (address, served) = openbot(4);
-        let token = || Ok("oba_test".to_owned());
+        let token = || Ok(bearer("oba_test".to_owned()));
         let about = ask(
             &address,
             None,
@@ -316,7 +321,7 @@ mod tests {
         let nobody = format!("http://{}", closed.local_addr().unwrap());
         drop(closed);
         let started = Instant::now();
-        let token = || Ok("oba_test".to_owned());
+        let token = || Ok(bearer("oba_test".to_owned()));
         let about = ask(
             &nobody,
             Some("org_team"),

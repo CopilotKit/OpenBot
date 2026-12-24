@@ -38,6 +38,7 @@ import type {
   TeamBotPage,
   TeamBotPublication,
   TeamBotResponse,
+  TooManyRequestsResponse,
   UnassignTeamBotHeaders,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
@@ -46,11 +47,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -108,10 +143,21 @@ export const getListTeamBotsQueryKey = (
   organizationId: string,
   params?: ListTeamBotsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/team-bots`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listTeamBots>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListTeamBotsQueryOptions = <
@@ -121,6 +167,7 @@ export const getListTeamBotsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -151,7 +198,13 @@ export const getListTeamBotsQueryOptions = <
     Awaited<ReturnType<typeof listTeamBots>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listTeamBots>>,
+      TError
+    >;
+  };
 };
 
 export type ListTeamBotsQueryResult = NonNullable<
@@ -162,9 +215,14 @@ export type ListTeamBotsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the published Bots the caller may use or manages: their own publications, the ones published to them by name, to a group or team they are in or to everyone in the organization, and the ones an administrator assigned them. An administrator sees every one. Who a Team Bot reaches (people, groups and assignments) is shown only to its owner and administrators. Ordered by name, then the Bot's id. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List Team Bots
+ */
 export function useListTeamBots<
   TData = Awaited<ReturnType<typeof listTeamBots>>,
   TError =
@@ -172,6 +230,7 @@ export function useListTeamBots<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -193,8 +252,12 @@ export function useListTeamBots<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTeamBots>>, TError>;
 };
+/**
+ * Return one page of the published Bots the caller may use or manages: their own publications, the ones published to them by name, to a group or team they are in or to everyone in the organization, and the ones an administrator assigned them. An administrator sees every one. Who a Team Bot reaches (people, groups and assignments) is shown only to its owner and administrators. Ordered by name, then the Bot's id. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List Team Bots
+ */
 export function useListTeamBots<
   TData = Awaited<ReturnType<typeof listTeamBots>>,
   TError =
@@ -202,6 +265,7 @@ export function useListTeamBots<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -223,34 +287,12 @@ export function useListTeamBots<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListTeamBots<
-  TData = Awaited<ReturnType<typeof listTeamBots>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListTeamBotsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listTeamBots>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTeamBots>>, TError>;
 };
 /**
+ * Return one page of the published Bots the caller may use or manages: their own publications, the ones published to them by name, to a group or team they are in or to everyone in the organization, and the ones an administrator assigned them. An administrator sees every one. Who a Team Bot reaches (people, groups and assignments) is shown only to its owner and administrators. Ordered by name, then the Bot's id. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List Team Bots
  */
-
 export function useListTeamBots<
   TData = Awaited<ReturnType<typeof listTeamBots>>,
   TError =
@@ -258,6 +300,7 @@ export function useListTeamBots<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -271,7 +314,34 @@ export function useListTeamBots<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTeamBots>>, TError>;
+};
+/**
+ * Return one page of the published Bots the caller may use or manages: their own publications, the ones published to them by name, to a group or team they are in or to everyone in the organization, and the ones an administrator assigned them. An administrator sees every one. Who a Team Bot reaches (people, groups and assignments) is shown only to its owner and administrators. Ordered by name, then the Bot's id. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List Team Bots
+ */
+export function useListTeamBots<
+  TData = Awaited<ReturnType<typeof listTeamBots>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListTeamBotsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listTeamBots>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTeamBots>>, TError>;
 } {
   const queryOptions = getListTeamBotsQueryOptions(
     organizationId,
@@ -282,7 +352,13 @@ export function useListTeamBots<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listTeamBots>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -310,9 +386,20 @@ export const getGetTeamBotQueryKey = (
   organizationId: string,
   botId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/team-bots/${botId}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getTeamBot>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | TeamBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetTeamBotQueryOptions = <
@@ -322,6 +409,7 @@ export const getGetTeamBotQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TeamBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -356,7 +444,9 @@ export const getGetTeamBotQueryOptions = <
     Awaited<ReturnType<typeof getTeamBot>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTeamBot>>, TError>;
+  };
 };
 
 export type GetTeamBotQueryResult = NonNullable<
@@ -367,9 +457,14 @@ export type GetTeamBotQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | TeamBotNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one published Bot the caller may use or manages. A Bot that is not published, or not published to the caller, is not found.
+ * @summary Read one Team Bot
+ */
 export function useGetTeamBot<
   TData = Awaited<ReturnType<typeof getTeamBot>>,
   TError =
@@ -377,6 +472,7 @@ export function useGetTeamBot<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TeamBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -398,8 +494,12 @@ export function useGetTeamBot<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTeamBot>>, TError>;
 };
+/**
+ * Return one published Bot the caller may use or manages. A Bot that is not published, or not published to the caller, is not found.
+ * @summary Read one Team Bot
+ */
 export function useGetTeamBot<
   TData = Awaited<ReturnType<typeof getTeamBot>>,
   TError =
@@ -407,6 +507,7 @@ export function useGetTeamBot<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TeamBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -428,34 +529,12 @@ export function useGetTeamBot<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetTeamBot<
-  TData = Awaited<ReturnType<typeof getTeamBot>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | TeamBotNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getTeamBot>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTeamBot>>, TError>;
 };
 /**
+ * Return one published Bot the caller may use or manages. A Bot that is not published, or not published to the caller, is not found.
  * @summary Read one Team Bot
  */
-
 export function useGetTeamBot<
   TData = Awaited<ReturnType<typeof getTeamBot>>,
   TError =
@@ -463,6 +542,7 @@ export function useGetTeamBot<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TeamBotNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -476,7 +556,34 @@ export function useGetTeamBot<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTeamBot>>, TError>;
+};
+/**
+ * Return one published Bot the caller may use or manages. A Bot that is not published, or not published to the caller, is not found.
+ * @summary Read one Team Bot
+ */
+export function useGetTeamBot<
+  TData = Awaited<ReturnType<typeof getTeamBot>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | TeamBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getTeamBot>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTeamBot>>, TError>;
 } {
   const queryOptions = getGetTeamBotQueryOptions(
     organizationId,
@@ -487,7 +594,9 @@ export function useGetTeamBot<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTeamBot>>, TError>;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -507,37 +616,16 @@ export const publishTeamBot = async (
   headers: PublishTeamBotHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<PublishedTeamBot> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<PublishedTeamBot>(
     getPublishTeamBotUrl(organizationId, botId),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(teamBotPublication),
     },
   );
@@ -552,6 +640,7 @@ export const getPublishTeamBotMutationOptions = <
     | TeamBotForbiddenResponse
     | TeamBotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -600,6 +689,7 @@ export type PublishTeamBotMutationError =
   | TeamBotForbiddenResponse
   | TeamBotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type PublishTeamBotMutationVariables = {
@@ -610,6 +700,7 @@ export type PublishTeamBotMutationVariables = {
 };
 
 /**
+ * Publish one of the caller's own Bots to everyone in the organization, or to named people, teams and directory groups, or change who it is published to. Each person's conversations with it are private to them; its owner can't read them. Needs the caller's Team Bots switch, and a Bot with a real name and a description, which is how the people it is published to tell it apart. Every person named must have signed in here. Publishing can widen who reaches the shared app accounts the Bot uses, and the answer says which an administrator still has to approve.
  * @summary Publish a Bot to everyone in the organization, or to some of them
  */
 export const usePublishTeamBot = <
@@ -619,6 +710,7 @@ export const usePublishTeamBot = <
     | TeamBotForbiddenResponse
     | TeamBotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -658,31 +750,10 @@ export const unpublishTeamBot = async (
   headers: UnpublishTeamBotHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getUnpublishTeamBotUrl(organizationId, botId), {
     ...options,
     method: "DELETE",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -696,6 +767,7 @@ export const getUnpublishTeamBotMutationOptions = <
     | ForbiddenResponse
     | TeamBotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -744,6 +816,7 @@ export type UnpublishTeamBotMutationError =
   | ForbiddenResponse
   | TeamBotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UnpublishTeamBotMutationVariables = {
@@ -753,6 +826,7 @@ export type UnpublishTeamBotMutationVariables = {
 };
 
 /**
+ * Stop publishing a Bot: the people it was published to can't use it until it is published again, and its assignments wait, doing nothing. Its owner or an administrator may unpublish it. Unpublishing a Bot that is not published changes nothing.
  * @summary Unpublish a Team Bot
  */
 export const useUnpublishTeamBot = <
@@ -762,6 +836,7 @@ export const useUnpublishTeamBot = <
     | ForbiddenResponse
     | TeamBotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -803,33 +878,12 @@ export const assignTeamBot = async (
   headers: AssignTeamBotHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<PublishedTeamBot> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<PublishedTeamBot>(
     getAssignTeamBotUrl(organizationId, botId, group),
     {
       ...options,
       method: "PUT",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -843,6 +897,7 @@ export const getAssignTeamBotMutationOptions = <
     | AdminOnlyResponse
     | TeamBotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -891,6 +946,7 @@ export type AssignTeamBotMutationError =
   | AdminOnlyResponse
   | TeamBotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type AssignTeamBotMutationVariables = {
@@ -901,6 +957,7 @@ export type AssignTeamBotMutationVariables = {
 };
 
 /**
+ * Put a published Bot in the Bots list of everybody in a directory group, or of everybody with *, where they can't hide it. Only an administrator may assign, and only a published Bot. Assigning it to a group it is assigned to changes nothing. The answer says what the wider reach means for the shared app accounts the Bot uses.
  * @summary Assign a Team Bot to a group
  */
 export const useAssignTeamBot = <
@@ -910,6 +967,7 @@ export const useAssignTeamBot = <
     | AdminOnlyResponse
     | TeamBotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -951,31 +1009,10 @@ export const unassignTeamBot = async (
   headers: UnassignTeamBotHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getUnassignTeamBotUrl(organizationId, botId, group), {
     ...options,
     method: "DELETE",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -988,6 +1025,7 @@ export const getUnassignTeamBotMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1042,6 +1080,7 @@ export type UnassignTeamBotMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UnassignTeamBotMutationVariables = {
@@ -1052,6 +1091,7 @@ export type UnassignTeamBotMutationVariables = {
 };
 
 /**
+ * Stop putting a Team Bot in a group's Bots lists. Only an administrator may do this. Removing an assignment that is not there changes nothing.
  * @summary Take a Team Bot's assignment away from a group
  */
 export const useUnassignTeamBot = <
@@ -1061,6 +1101,7 @@ export const useUnassignTeamBot = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1101,35 +1142,14 @@ export const answerTeamBotConsent = async (
   headers: AnswerTeamBotConsentHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getAnswerTeamBotConsentUrl(organizationId, botId), {
     ...options,
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(teamBotConsentAnswer),
   });
 };
@@ -1144,6 +1164,7 @@ export const getAnswerTeamBotConsentMutationOptions = <
     | ForbiddenResponse
     | TeamBotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1198,6 +1219,7 @@ export type AnswerTeamBotConsentMutationError =
   | ForbiddenResponse
   | TeamBotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type AnswerTeamBotConsentMutationVariables = {
@@ -1208,6 +1230,7 @@ export type AnswerTeamBotConsentMutationVariables = {
 };
 
 /**
+ * Record the caller's answer when a Team Bot somebody else published asks to use one of the caller's own app accounts: this once, always for this Bot, always for every Team Bot, or skip, which takes back an earlier answer for this Bot. It is the caller's own answer and binds nobody else. Allowing is only for an app the Bot uses, one it holds a tool of; any other app is refused with VALIDATION_ERROR. Skip is accepted for any app.
  * @summary Answer whether a Team Bot may use the caller's account
  */
 export const useAnswerTeamBotConsent = <
@@ -1217,6 +1240,7 @@ export const useAnswerTeamBotConsent = <
     | ForbiddenResponse
     | TeamBotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1259,33 +1283,12 @@ export const clearTeamBotConsents = async (
   headers: ClearTeamBotConsentsHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getClearTeamBotConsentsUrl(organizationId, personId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1300,6 +1303,7 @@ export const getClearTeamBotConsentsMutationOptions = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1353,6 +1357,7 @@ export type ClearTeamBotConsentsMutationError =
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ClearTeamBotConsentsMutationVariables = {
@@ -1362,6 +1367,7 @@ export type ClearTeamBotConsentsMutationVariables = {
 };
 
 /**
+ * Forget every answer the person gave a Team Bot about using their own app accounts, so each Team Bot asks again. It is the person's own: nobody else, an administrator included, may do it for them.
  * @summary Forget every answer a person gave Team Bots
  */
 export const useClearTeamBotConsents = <
@@ -1371,6 +1377,7 @@ export const useClearTeamBotConsents = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

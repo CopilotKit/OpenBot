@@ -89,7 +89,7 @@ const modelCases: ModelCase[] = [
       credentialPath: "api_key",
     },
   ]),
-  ...(["google", "xai"] as const).flatMap<ModelCase>((provider) =>
+  ...(["google", "xai", "cloudflare"] as const).flatMap<ModelCase>((provider) =>
     [false, true].map<ModelCase>((saved) => ({
       name: `${provider} ${saved ? "saved" : "new"} OAuth`,
       choice: { ...privateFields, provider, login: "oauth" as const, saved },

@@ -862,24 +862,96 @@ pub struct Fix {
 /// current WSL and its kernel, best effort: the inbox `wsl.exe` of older builds refuses
 /// `--no-distribution` (measured on Server 2022), and a kernel still missing after the restart is
 /// its own blocker, with its own fix.
+///
+/// Every fix script runs Windows' programs from `$system`, the system directory (`with_system`),
+/// and says which step failed by its exit code alone (`FIX_STEPS`); it writes no file.
 const ENABLE_WSL: &str = r#"$ErrorActionPreference = 'Continue'
-foreach ($feature in 'Microsoft-Windows-Subsystem-Linux', 'VirtualMachinePlatform') {
-  & dism.exe /online /enable-feature /featurename:$feature /all /norestart /quiet | Out-Null
-  if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) {
-    throw "dism.exe could not turn on $feature (exit $LASTEXITCODE)"
-  }
-}
-& wsl.exe --install --no-distribution | Out-Null
+& "$system\dism.exe" /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart /quiet | Out-Null
+if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) { exit 21 }
+& "$system\dism.exe" /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart /quiet | Out-Null
+if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) { exit 22 }
+& "$system\wsl.exe" --install --no-distribution | Out-Null
 exit 0"#;
 
 /// The WSL kernel, from GitHub where this WSL knows how, because the Store is often what a managed
 /// machine has switched off; the Store otherwise.
 const UPDATE_WSL: &str = r#"$ErrorActionPreference = 'Continue'
-& wsl.exe --update --web-download | Out-Null
+& "$system\wsl.exe" --update --web-download | Out-Null
 if ($LASTEXITCODE -eq 0) { exit 0 }
-& wsl.exe --update | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "wsl.exe --update failed (exit $LASTEXITCODE)" }
+& "$system\wsl.exe" --update | Out-Null
+if ($LASTEXITCODE -ne 0) { exit 31 }
 exit 0"#;
+
+/// The step a fix script's exit code names (`ENABLE_WSL`, `UPDATE_WSL`). Anything else that goes
+/// wrong in it exits 1.
+const FIX_STEPS: &[(i32, &str)] = &[
+    (
+        21,
+        "DISM could not turn on Microsoft-Windows-Subsystem-Linux",
+    ),
+    (22, "DISM could not turn on VirtualMachinePlatform"),
+    (31, "wsl.exe --update failed"),
+];
+
+/// Windows' system directory (`System32`), as `GetSystemDirectoryW` reports it. Not `PATH` and not
+/// `%SystemRoot%`, which can be set to anything.
+#[cfg(target_os = "windows")]
+pub(crate) fn system_dir() -> std::io::Result<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    let mut buffer = [0u16; 1024];
+    // SAFETY: the buffer is ours and its length is passed with it.
+    let length = unsafe {
+        ::windows::Win32::System::SystemInformation::GetSystemDirectoryW(Some(&mut buffer))
+    } as usize;
+    if length == 0 || length >= buffer.len() {
+        return Err(std::io::Error::other(
+            "Windows did not say where its system folder is",
+        ));
+    }
+    Ok(std::ffi::OsString::from_wide(&buffer[..length]).into())
+}
+
+/// Windows' own `program` (`powershell`, `dism`, `wsl`) under `system`, by full path.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(crate) fn system_program_in(system: &Path, program: &str) -> PathBuf {
+    match program {
+        "powershell" => system
+            .join("WindowsPowerShell")
+            .join("v1.0")
+            .join("powershell.exe"),
+        other => system.join(format!("{other}.exe")),
+    }
+}
+
+/// Windows PowerShell from the system directory, by full path, with no window. When Windows does
+/// not say where that is, the program is empty, so starting it fails: never a name looked up.
+pub(crate) fn system_powershell() -> std::process::Command {
+    #[cfg(target_os = "windows")]
+    {
+        match system_dir() {
+            Ok(system) => crate::quiet::command(system_program_in(&system, "powershell")),
+            Err(_) => crate::quiet::command(""),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        crate::quiet::command("powershell")
+    }
+}
+
+/// `path` as a PowerShell single-quoted string.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn quoted_path(path: &Path) -> String {
+    format!("'{}'", path.display().to_string().replace('\'', "''"))
+}
+
+/// A fix script with `$system` set to Windows' system directory, which it runs Windows' own
+/// programs from, by full path. PowerShell looks for a bare `dism.exe` on `PATH`, which can hold
+/// other folders first.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn with_system(script: &str, system: &Path) -> String {
+    format!("$system = {}\n{script}", quoted_path(system))
+}
 
 impl Blocker {
     /// How OpenBot clears this itself, or None when it cannot: firmware is not Windows's to change.
@@ -906,9 +978,133 @@ impl Blocker {
     }
 }
 
+/// For tests: `Process.Start` as it answers when the person says No to Windows' prompt, a
+/// `Win32Exception` with `ERROR_CANCELLED` and no inner exception, called from PowerShell as
+/// `PROCESS_START` is. Prefix the script with `SAYS_NO_TYPE` and pass `SAYS_NO` as `starting`.
+#[cfg(all(test, windows))]
+pub(crate) const SAYS_NO_TYPE: &str = "Add-Type -TypeDefinition 'namespace OpenBotTest { public static class Prompt { public static System.Diagnostics.Process Start(System.Diagnostics.ProcessStartInfo info) { throw new System.ComponentModel.Win32Exception(1223); } } }'\n";
+#[cfg(all(test, windows))]
+pub(crate) const SAYS_NO: &str = "[OpenBotTest.Prompt]::Start($start)";
+
+/// For tests: `Start-Process` as it answered a No on Windows Server 2022 (PowerShell 5.1.20348):
+/// an `InvalidOperationException`, HResult 0x80131509, no inner exception, no Win32 code.
+#[cfg(all(test, windows))]
+pub(crate) const START_PROCESS_SAID_NO: &str = "function Start-Process { throw [System.InvalidOperationException]::new('This command cannot be run due to the error: The operation was canceled by the user.') }\n";
+
+/// For tests: run `script` in Windows PowerShell with `envs`, and its exit code. Fails the test
+/// rather than hang when it runs past two minutes, as a prompt nobody answers would.
+#[cfg(all(test, windows))]
+pub(crate) fn powershell_exit_for_test(script: &str, envs: &[(&str, &str)]) -> Option<i32> {
+    let mut command = crate::quiet::command("powershell");
+    command
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-EncodedCommand",
+        ])
+        .arg(encoded(script))
+        .env_remove("PSModulePath");
+    for (name, value) in envs {
+        command.env(name, value);
+    }
+    let mut child = command.spawn().unwrap();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            return status.code();
+        }
+        if std::time::Instant::now() >= until {
+            let _ = child.kill();
+            panic!("the script ran past two minutes: a prompt nobody answered?");
+        }
+        // exact-wait: a test polls its own PowerShell child exiting.
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
 /// The exit code that means the person said no to the administrator prompt: `ERROR_CANCELLED`.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-const DECLINED: i32 = 1223;
+pub(crate) const DECLINED: i32 = 1223;
+
+/// What raises Windows' approval prompt in `runas_script`: .NET's `Process.Start` with the `runas`
+/// verb, which throws the `Win32Exception` itself, `ERROR_CANCELLED` on a No. PowerShell hands it
+/// on as the inner exception of a `MethodInvocationException`.
+///
+/// Not `Start-Process -Verb RunAs`, which wraps that same call: on Windows Server 2022 (PowerShell
+/// 5.1.20348) a No made it throw an `InvalidOperationException` (HResult 0x80131509) with no inner
+/// exception and no Win32 code, so only its words, in Windows' own language, said it was a No. The
+/// Docker update then opened Docker's installer and Windows asked a second time; the WSL fix said
+/// it hadn't finished.
+pub(crate) const PROCESS_START: &str = "[System.Diagnostics.Process]::Start($start)";
+
+/// A PowerShell script that raises Windows' approval prompt for `file` with `arguments` (each a
+/// PowerShell expression; `arguments` one command line, as `command_line` quotes it), waits for it
+/// and exits with its exit code: `DECLINED` when the person says no, whatever Windows' language.
+/// Any other failure is thrown, so PowerShell exits 1 and prints it. `starting` is the call that
+/// raises the prompt with the `ProcessStartInfo` in `$start`: `PROCESS_START`, or a test's.
+pub(crate) fn runas_script(file: &str, arguments: &str, hidden: bool, starting: &str) -> String {
+    let window = if hidden {
+        "\n  $start.WindowStyle = 'Hidden'"
+    } else {
+        ""
+    };
+    format!(
+        r#"$ErrorActionPreference = 'Stop'
+try {{
+  $start = New-Object System.Diagnostics.ProcessStartInfo
+  $start.FileName = {file}
+  $start.Arguments = {arguments}
+  $start.Verb = 'runas'
+  $start.UseShellExecute = $true{window}
+  $process = {starting}
+  $process.WaitForExit()
+  exit $process.ExitCode
+}} catch {{
+  $error_ = $_.Exception
+  while ($error_) {{ if ($error_.NativeErrorCode -eq {DECLINED}) {{ exit {DECLINED} }}; $error_ = $error_.InnerException }}
+  throw
+}}"#
+    )
+}
+
+/// `arguments` as one Windows command line, each quoted as Windows reads it back
+/// (`CommandLineToArgvW`): bare when it has no space, tab or quote, quoted otherwise, with the
+/// backslashes before a quote doubled.
+pub fn command_line(arguments: &[String]) -> String {
+    arguments
+        .iter()
+        .map(|argument| quote_argument(argument))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn quote_argument(argument: &str) -> String {
+    if !argument.is_empty() && !argument.contains([' ', '\t', '\n', '\u{b}', '"']) {
+        return argument.to_string();
+    }
+    let mut quoted = String::from("\"");
+    let mut backslashes = 0;
+    for c in argument.chars() {
+        match c {
+            '\\' => backslashes += 1,
+            '"' => {
+                quoted.push_str(&"\\".repeat(backslashes * 2 + 1));
+                quoted.push('"');
+                backslashes = 0;
+            }
+            _ => {
+                quoted.push_str(&"\\".repeat(backslashes));
+                quoted.push(c);
+                backslashes = 0;
+            }
+        }
+    }
+    quoted.push_str(&"\\".repeat(backslashes * 2));
+    quoted.push('"');
+    quoted
+}
 
 /// The script as PowerShell's `-EncodedCommand` takes it: UTF-16LE, base64. Nothing in it is
 /// quoted twice, which is what passing a script through `Start-Process` otherwise comes to.
@@ -919,25 +1115,27 @@ fn encoded(script: &str) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
-/// Run `script` elevated: Windows shows its prompt, the script runs hidden, and its error, if it
-/// has one, comes back through `log` because an elevated process cannot write to our pipes.
+/// Run `script` elevated: Windows shows its prompt, the script runs hidden, and what came of it
+/// comes back as its exit code alone (`FIX_STEPS`), because an elevated process cannot write to our
+/// pipes. The program started is Windows PowerShell from `system`, by full path.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn elevated_launcher(script: &str, log: &Path) -> String {
-    let log = log.display().to_string().replace('\'', "''");
-    let inner = format!(
-        "try {{\n{script}\n}} catch {{ $_ | Out-String | Set-Content -LiteralPath '{log}' -Encoding UTF8; exit 1 }}"
-    );
-    format!(
-        r#"$ErrorActionPreference = 'Stop'
-try {{
-  $process = Start-Process -FilePath powershell.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand','{}'
-  exit $process.ExitCode
-}} catch {{
-  $error_ = $_.Exception
-  while ($error_) {{ if ($error_.NativeErrorCode -eq {DECLINED}) {{ exit {DECLINED} }}; $error_ = $error_.InnerException }}
-  throw
-}}"#,
-        encoded(&inner)
+fn elevated_launcher(script: &str, system: &Path) -> String {
+    elevated_launcher_starting(script, system, PROCESS_START)
+}
+
+/// `elevated_launcher`, with `starting` raising the prompt (`runas_script`).
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn elevated_launcher_starting(script: &str, system: &Path, starting: &str) -> String {
+    let inner = format!("try {{\n{script}\n}} catch {{ exit 1 }}");
+    // Base64 has no quote or space in it, so the command line needs no quoting.
+    runas_script(
+        &quoted_path(&system_program_in(system, "powershell")),
+        &format!(
+            "'-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {}'",
+            encoded(&inner)
+        ),
+        true,
+        starting,
     )
 }
 
@@ -955,12 +1153,7 @@ pub enum Fixed {
 
 /// Turn the outcome of running a fix into what the screen says.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn fixed(
-    fix: Fix,
-    status: Option<i32>,
-    log: Option<String>,
-    stderr: &str,
-) -> Result<Fixed, Problem> {
+fn fixed(fix: Fix, status: Option<i32>, stderr: &str) -> Result<Fixed, Problem> {
     match status {
         Some(0) => Ok(if fix.restart {
             Fixed::RestartNeeded
@@ -972,29 +1165,35 @@ fn fixed(
         status => Err(Problem::with(
             "OpenBot could not set up Windows Subsystem for Linux. Try again, or run the commands \
              yourself.",
-            log.filter(|log| !log.trim().is_empty())
-                .unwrap_or_else(|| format!("exit {status:?}: {}", stderr.trim())),
+            match FIX_STEPS.iter().find(|(code, _)| Some(*code) == status) {
+                Some((code, step)) => format!("{step} (exit {code})"),
+                None => format!("exit {status:?}: {}", stderr.trim()),
+            },
         )),
     }
 }
 
-/// Run a blocker's fix and say what came of it. `scratch` holds the elevated script's error log.
+/// Run a blocker's fix and say what came of it. `scratch` holds the fix's error log, which this
+/// process writes.
 #[cfg(target_os = "windows")]
 pub fn run_fix(fix: Fix, scratch: &Path) -> Result<Fixed, Problem> {
-    std::fs::create_dir_all(scratch).map_err(|error| {
+    let failed = |error: std::io::Error| {
         Problem::with(
             "OpenBot could not set up Windows Subsystem for Linux.",
             error.to_string(),
         )
-    })?;
+    };
+    std::fs::create_dir_all(scratch).map_err(failed)?;
+    let system = system_dir().map_err(failed)?;
     let log = scratch.join("windows-fix-error.txt");
     let _ = std::fs::remove_file(&log);
+    let script = with_system(fix.script, &system);
     let script = if fix.elevated {
-        elevated_launcher(fix.script, &log)
+        elevated_launcher(&script, &system)
     } else {
-        fix.script.to_string()
+        script
     };
-    let output = crate::quiet::command("powershell")
+    let output = crate::quiet::command(system_program_in(&system, "powershell"))
         .args([
             "-NoProfile",
             "-NonInteractive",
@@ -1004,18 +1203,17 @@ pub fn run_fix(fix: Fix, scratch: &Path) -> Result<Fixed, Problem> {
         ])
         .arg(encoded(&script))
         .output()
-        .map_err(|error| {
-            Problem::with(
-                "OpenBot could not set up Windows Subsystem for Linux.",
-                error.to_string(),
-            )
-        })?;
-    fixed(
+        .map_err(failed)?;
+    let fixed = fixed(
         fix,
         output.status.code(),
-        std::fs::read_to_string(&log).ok(),
         &String::from_utf8_lossy(&output.stderr),
-    )
+    );
+    if let Err(problem) = &fixed {
+        // Best effort: the screen already says what went wrong.
+        let _ = std::fs::write(&log, problem.detail.as_deref().unwrap_or(&problem.said));
+    }
+    fixed
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -3143,13 +3341,30 @@ mod tests {
 
     #[test]
     fn the_elevated_launcher_asks_through_runas_and_reports_a_refusal() {
-        let launcher = elevated_launcher("exit 0", Path::new(r"C:\Users\o'brien\fix.txt"));
-        assert!(launcher.contains("-Verb RunAs"));
-        assert!(launcher.contains("-Wait -PassThru"));
+        let system = Path::new(r"C:\Windows\system32");
+        let launcher = elevated_launcher(&with_system("exit 0", system), system);
+        // Windows PowerShell by full path, not a name for ShellExecute to look up.
+        let powershell = quoted_path(&system_program_in(system, "powershell"));
+        #[cfg(windows)]
+        assert_eq!(
+            powershell,
+            r"'C:\Windows\system32\WindowsPowerShell\v1.0\powershell.exe'"
+        );
+        assert!(
+            launcher.contains(&format!("$start.FileName = {powershell}\n")),
+            "{launcher}"
+        );
+        assert!(launcher.contains("-NoProfile"), "{launcher}");
+        assert!(launcher.contains("$start.Verb = 'runas'"));
+        assert!(launcher.contains("$start.WindowStyle = 'Hidden'"));
+        assert!(launcher.contains("$process.WaitForExit()"));
+        assert!(launcher.contains("NativeErrorCode -eq 1223"));
         assert!(launcher.contains("exit 1223"));
-        // The log path is inside the encoded inner script, quoted for PowerShell there.
+        // Start-Process loses the code a No carries (`PROCESS_START`).
+        assert!(!launcher.contains("Start-Process"), "{launcher}");
+        // The inner script, encoded: it reports only through its exit code and writes no file.
         let encoded_inner = launcher
-            .split("'-EncodedCommand','")
+            .split("-EncodedCommand ")
             .nth(1)
             .and_then(|rest| rest.split('\'').next())
             .unwrap();
@@ -3162,7 +3377,184 @@ mod tests {
             .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
             .collect();
         let inner = String::from_utf16(&inner).unwrap();
-        assert!(inner.contains(r"'C:\Users\o''brien\fix.txt'"), "{inner}");
+        assert!(inner.contains("catch { exit 1 }"), "{inner}");
+        assert!(!inner.contains("Set-Content"), "{inner}");
+        assert!(!inner.contains("-LiteralPath"), "{inner}");
+        assert!(
+            inner.contains(&format!("$system = {}\n", quoted_path(system))),
+            "{inner}"
+        );
+    }
+
+    /// Every fix runs Windows' own programs from `$system`, by full path, says which step failed
+    /// by an exit code of its own, and writes no file.
+    #[test]
+    fn fix_scripts_run_windows_own_programs_and_report_each_step_by_its_exit_code() {
+        for (script, codes) in [(ENABLE_WSL, &[21, 22][..]), (UPDATE_WSL, &[31][..])] {
+            for line in script
+                .lines()
+                .filter(|line| line.trim_start().starts_with('&'))
+            {
+                assert!(line.trim_start().starts_with(r#"& "$system\"#), "{line}");
+            }
+            for code in codes {
+                assert!(script.contains(&format!("{{ exit {code} }}")), "{script}");
+                assert!(FIX_STEPS.iter().any(|(step, _)| step == code));
+            }
+            for writes in [
+                "Set-Content",
+                "Out-File",
+                "New-Item",
+                "Remove-Item",
+                "Add-Content",
+                ">",
+            ] {
+                assert!(!script.contains(writes), "{writes} in {script}");
+            }
+        }
+    }
+
+    /// The WSL fix's launcher, in real Windows PowerShell, answered No as Windows answers it. With
+    /// `Start-Process -Verb RunAs`, a No on Windows Server 2022 came as an `InvalidOperationException`
+    /// with no inner exception and no Win32 code, and the window said "That didn't finish". The
+    /// launcher now asks through `Process.Start`, whose No carries `ERROR_CANCELLED`.
+    #[test]
+    #[cfg(windows)]
+    fn the_elevated_launcher_exits_1223_on_a_no_as_windows_says_it() {
+        let script = format!(
+            "{SAYS_NO_TYPE}{}",
+            elevated_launcher_starting("exit 0", &system_dir().unwrap(), SAYS_NO)
+        );
+        assert_eq!(powershell_exit_for_test(&script, &[]), Some(DECLINED));
+    }
+
+    /// The real launcher on real Windows, with `Start-Process` answering No as it did on Windows
+    /// Server 2022: the launcher never asks through it. The runner's Windows asks nobody, so the
+    /// fix runs elevated, hidden, and its exit code comes back.
+    #[test]
+    #[cfg(windows)]
+    fn the_elevated_launcher_runs_the_fix_and_hands_back_its_exit_code() {
+        let system = system_dir().unwrap();
+        // A step's own exit code, and 1 for anything thrown, come back the same way.
+        for (script, code) in [("exit 5", 5), ("exit 21", 21), ("throw 'x'", 1)] {
+            let script = format!(
+                "{START_PROCESS_SAID_NO}{}",
+                elevated_launcher(script, &system)
+            );
+            assert_eq!(powershell_exit_for_test(&script, &[]), Some(code));
+        }
+    }
+
+    /// The WSL fix, run as `run_fix` runs it, with a folder that is first on `PATH` and is also
+    /// the working directory, holding stand-ins named `dism.exe`, `wsl.exe` and `powershell.exe`:
+    /// no stand-in runs, only Windows' own programs do. A fix that fails leaves only the log this
+    /// process writes, and the elevated part leaves no file in either folder.
+    #[test]
+    #[cfg(windows)]
+    fn a_fix_runs_windows_own_programs_not_ones_first_on_path() {
+        if crate::test_support::isolated_process(
+            "windows::tests::a_fix_runs_windows_own_programs_not_ones_first_on_path",
+        ) {
+            return;
+        }
+        // A program that leaves `<name>-outlived` beside itself when it runs as `<name>.exe`.
+        let stand_in = std::env::var_os("OPENBOT_TEST_FAKE_PROGRAM")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| crate::test_support::probe_cli("stand-in-program"));
+        let folder = temp_root("stand-in-path");
+        let scratch = temp_root("stand-in-scratch");
+        std::fs::create_dir_all(&folder).unwrap();
+        for name in ["dism.exe", "wsl.exe", "powershell.exe"] {
+            std::fs::copy(&stand_in, folder.join(name)).unwrap();
+        }
+        let mut path = folder.clone().into_os_string();
+        path.push(";");
+        path.push(std::env::var_os("PATH").unwrap_or_default());
+        // This test has its process to itself (`isolated_process`).
+        std::env::set_var("PATH", &path);
+        let before = std::env::current_dir().unwrap();
+        std::env::set_current_dir(&folder).unwrap();
+        let listing = |dir: &Path| -> Vec<String> {
+            let mut names: Vec<String> = std::fs::read_dir(dir)
+                .map(|entries| {
+                    entries
+                        .filter_map(|entry| Some(entry.ok()?.file_name().to_string_lossy().into()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            names.sort();
+            names
+        };
+        let fix = Blocker::WslAbsent.fix().unwrap();
+        // Both ways `run_fix` runs a script: directly, and through the runas launcher, which
+        // shows no prompt on a test machine (as `the_elevated_launcher_runs_the_fix...`).
+        let mut ran = Vec::new();
+        for elevated in [false, true] {
+            let fixed = run_fix(Fix { elevated, ..fix }, &scratch);
+            for name in ["dism", "wsl", "powershell"] {
+                let marker = folder.join(format!("{name}-outlived"));
+                if marker.exists() {
+                    ran.push(format!("{name} (elevated: {elevated})"));
+                    let _ = std::fs::remove_file(&marker);
+                }
+            }
+            println!("STAND_IN_FIRST elevated={elevated} fix={fixed:?}");
+        }
+        println!("STAND_IN_RAN={ran:?}");
+        // A fix that fails in its elevated part, with the stand-ins gone so that part does run:
+        // what is left in the folders afterwards.
+        for name in ["dism.exe", "wsl.exe", "powershell.exe"] {
+            std::fs::remove_file(folder.join(name)).unwrap();
+        }
+        let failing = Fix {
+            script: "throw 'the step failed'",
+            ..fix
+        };
+        let fixed = run_fix(failing, &scratch);
+        let log =
+            std::fs::read_to_string(scratch.join("windows-fix-error.txt")).unwrap_or_default();
+        let left = (listing(&scratch), listing(&folder));
+        println!(
+            "FAILED_FIX fix={fixed:?} log={log:?} scratch={:?} folder={:?}",
+            left.0, left.1
+        );
+        std::env::set_current_dir(before).unwrap();
+        let _ = std::fs::remove_dir_all(&folder);
+        let _ = std::fs::remove_dir_all(&scratch);
+        assert!(
+            ran.is_empty(),
+            "stand-ins first on PATH and in the working directory ran: {ran:?}"
+        );
+        // The only file is the log, written by this process with what it was told: exit 1.
+        assert_eq!(left.0, ["windows-fix-error.txt"]);
+        assert!(log.starts_with("exit Some(1)"), "{log}");
+        assert!(!log.contains("the step failed"), "{log}");
+        assert!(left.1.is_empty(), "{:?}", left.1);
+    }
+
+    #[test]
+    fn a_command_line_reads_back_as_the_arguments_it_was_made_from() {
+        let line = |arguments: &[&str]| {
+            command_line(
+                &arguments
+                    .iter()
+                    .map(|argument| argument.to_string())
+                    .collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(line(&["install", "--quiet"]), "install --quiet");
+        assert_eq!(
+            line(&["install", "--quiet", "--user"]),
+            "install --quiet --user"
+        );
+        assert_eq!(line(&[""]), "\"\"");
+        assert_eq!(
+            line(&[r"C:\Program Files\Docker"]),
+            r#""C:\Program Files\Docker""#
+        );
+        assert_eq!(line(&[r"C:\a b\"]), r#""C:\a b\\""#);
+        assert_eq!(line(&[r#"say "hi""#]), r#""say \"hi\"""#);
+        assert_eq!(line(&[r#"a\"b"#]), r#""a\\\"b""#);
     }
 
     #[test]
@@ -3173,23 +3565,52 @@ mod tests {
             restart: false,
             ..enable
         };
-        assert_eq!(fixed(enable, Some(0), None, ""), Ok(Fixed::RestartNeeded));
-        assert_eq!(fixed(no_restart, Some(0), None, ""), Ok(Fixed::Done));
+        assert_eq!(fixed(enable, Some(0), ""), Ok(Fixed::RestartNeeded));
+        assert_eq!(fixed(no_restart, Some(0), ""), Ok(Fixed::Done));
         // Saying no to the prompt is recoverable, not an error: the window asks again.
-        assert_eq!(fixed(enable, Some(DECLINED), None, ""), Ok(Fixed::Declined));
-        let failed = fixed(
-            enable,
-            Some(1),
-            Some("dism.exe could not turn on X".into()),
-            "",
-        )
-        .unwrap_err();
-        assert_eq!(
-            failed.detail.as_deref(),
-            Some("dism.exe could not turn on X")
-        );
-        let failed = fixed(enable, Some(1), None, "boom").unwrap_err();
+        assert_eq!(fixed(enable, Some(DECLINED), ""), Ok(Fixed::Declined));
+        // Each step's exit code names the step.
+        for (code, step) in [
+            (
+                21,
+                "DISM could not turn on Microsoft-Windows-Subsystem-Linux (exit 21)",
+            ),
+            (
+                22,
+                "DISM could not turn on VirtualMachinePlatform (exit 22)",
+            ),
+            (31, "wsl.exe --update failed (exit 31)"),
+        ] {
+            let failed = fixed(enable, Some(code), "").unwrap_err();
+            assert_eq!(failed.detail.as_deref(), Some(step));
+        }
+        let failed = fixed(enable, Some(1), "boom").unwrap_err();
         assert!(failed.detail.unwrap().contains("boom"));
+    }
+
+    /// The path builder: Windows PowerShell and the other tools by full path under the system
+    /// directory, and on Windows that directory is the one Windows reports.
+    #[test]
+    fn windows_own_programs_are_found_under_the_system_directory() {
+        let system = Path::new(r"C:\Windows\system32");
+        assert_eq!(
+            system_program_in(system, "powershell"),
+            system
+                .join("WindowsPowerShell")
+                .join("v1.0")
+                .join("powershell.exe")
+        );
+        assert_eq!(system_program_in(system, "dism"), system.join("dism.exe"));
+        assert_eq!(system_program_in(system, "wsl"), system.join("wsl.exe"));
+        #[cfg(windows)]
+        {
+            let system = system_dir().unwrap();
+            assert!(system.join("cmd.exe").is_file(), "{}", system.display());
+            assert_eq!(
+                PathBuf::from(system_powershell().get_program()),
+                system_program_in(&system, "powershell")
+            );
+        }
     }
 
     #[test]

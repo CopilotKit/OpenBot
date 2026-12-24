@@ -1,29 +1,26 @@
-import {
-  IconBook,
-  IconBrain,
-  IconChevronRight,
-  IconPlus,
-} from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { z } from "zod";
-import { NewBotSheet } from "@/components/agents/new-bot-sheet";
-import { BotRoster } from "@/components/bots/bot-roster";
+import { BotRoster, ROSTER_SECTIONS } from "@/components/bots/bot-roster";
+import { BotsNavigation } from "@/components/bots/bots-navigation";
+import { PageNewBotSheet } from "@/components/bots/page-new-bot-sheet";
+import { IconChevronRight } from "@/components/icons";
 import {
+  PageAddButton,
   PageRows,
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
-import { Button } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { botsPageSearch } from "@/lib/agents/form";
+import { botPagesQueryOptions } from "@/lib/agents/queries";
+import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
 import {
   deploymentCapabilitiesQueryOptions,
   useOffersMemory,
@@ -33,16 +30,14 @@ import {
   organizationHasOthersQueryOptions,
   useOrganizationAudience,
 } from "@/lib/organizations/queries";
-import { agentListQueryOptions } from "@/lib/agents/queries";
-import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
 import { loadFirstScreen } from "@/lib/route-data";
 
-/** Just longer than the sheet's 200ms exit, so it has finished sliding away before the page changes. */
-const SHEET_CLOSE_MS = 240;
-
-/** Creating a Bot is a search-parameter state, so the roster stays mounted and Back closes it. */
+/**
+ * Creating a Bot is a search-parameter state, so the roster stays mounted and Back closes it. A link
+ * with an agent's address opens it to connect that agent (`botsPageSearch`).
+ */
 export const Route = createFileRoute("/_authed/_app/bots/")({
-  validateSearch: z.object({ new: z.boolean().optional() }),
+  validateSearch: botsPageSearch,
   loader: async ({ context }) => {
     // A router built without the app's context, as some tests build, has nothing to warm.
     if (!context.queryClient) return;
@@ -57,8 +52,12 @@ export const Route = createFileRoute("/_authed/_app/bots/")({
     const organization = currentOrganizationId();
     await loadFirstScreen(context.queryClient, [
       deploymentCapabilitiesQueryOptions(),
-      agentListQueryOptions(),
-      agentListQueryOptions(true),
+      // The first page of each section the roster draws (components/bots/bot-roster.tsx).
+      botPagesQueryOptions(ROSTER_SECTIONS.pinned),
+      botPagesQueryOptions(ROSTER_SECTIONS.yours),
+      botPagesQueryOptions(ROSTER_SECTIONS.shared),
+      botPagesQueryOptions(ROSTER_SECTIONS.included),
+      botPagesQueryOptions({ hidden: true }),
       botAttentionQueryOptions(),
       ...(capabilities?.edition === "team" && organization !== undefined
         ? [organizationHasOthersQueryOptions(organization)]
@@ -69,7 +68,7 @@ export const Route = createFileRoute("/_authed/_app/bots/")({
 });
 
 function BotsPage() {
-  const { new: creating } = Route.useSearch();
+  const { new: creating, agentAddress } = Route.useSearch();
   const navigate = Route.useNavigate();
   const personal =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
@@ -78,16 +77,9 @@ function BotsPage() {
   return (
     <PageShell
       action={
-        <Button
-          render={(props) => (
-            <Link {...props} search={{ new: true }} to="/bots" />
-          )}
-          size="sm"
-          variant="ghost"
-        >
-          <IconPlus />
+        <PageAddButton link={{ search: { new: true }, to: "/bots" }}>
           New Bot
-        </Button>
+        </PageAddButton>
       }
       description={
         personal || alone
@@ -96,28 +88,13 @@ function BotsPage() {
       }
       title="Bots"
     >
+      <BotsNavigation templates={false} />
       <BotRoster />
       <WhatYourBotsLearn />
-      <NewBotSheet
-        onClose={() => void navigate({ search: {} })}
-        onCreated={(agentId) => {
-          /*
-           * Close first, then go. Navigating straight to the Bot unmounted this page with the sheet
-           * still on it, so it vanished instead of sliding away. Replacing the `?new` entry means Back
-           * from the new Bot lands on the roster, not on an empty sheet.
-           */
-          void navigate({ replace: true, search: {} });
-          window.setTimeout(
-            () =>
-              void navigate({
-                params: { agentId },
-                search: {},
-                to: "/bots/$agentId",
-              }),
-            SHEET_CLOSE_MS,
-          );
-        }}
-        open={creating === true}
+      <PageNewBotSheet
+        agentAddress={agentAddress}
+        onClose={(replace) => void navigate({ replace, search: {} })}
+        open={creating === true || agentAddress !== undefined}
       />
     </PageShell>
   );
@@ -136,9 +113,6 @@ function WhatYourBotsLearn() {
         {memory ? (
           <>
             <Item render={<Link to="/memory" />} size="sm">
-              <ItemMedia variant="icon">
-                <IconBrain />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Memory</ItemTitle>
                 <ItemDescription>
@@ -153,9 +127,6 @@ function WhatYourBotsLearn() {
           </>
         ) : null}
         <Item render={<Link to="/skills" />} size="sm">
-          <ItemMedia variant="icon">
-            <IconBook />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>Skills</ItemTitle>
             <ItemDescription>

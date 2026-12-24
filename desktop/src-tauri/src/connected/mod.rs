@@ -10,23 +10,35 @@ installation is started, read or written while the app is connected.
 - `choice`: which of the two the person chose, in `connection.json`.
 - `address`: a typed address made into one the app can use, and checked to be an OpenBot it can
   connect to.
+- `cloud`: OpenBot Cloud's names, and its staging copy's.
 - `sign_in`: the browser sign-in, the token exchange, refresh and sign-out.
 - `credentials`: the refresh token, in Keychain, Credential Manager or the Secret Service.
 - `relay`: the loopback HTTP server the window loads.
+- `window`: an OpenBot that supports it signs the window itself in, with its own session cookie on
+  its own origin, and the window loads that origin with no relay and no token of this app's.
 */
 
 pub mod about;
 pub mod address;
 pub mod choice;
+pub mod cloud;
 pub mod credentials;
 pub mod relay;
 pub mod sign_in;
+pub mod window;
 
 // The file's name ends in `_tests.rs` so the repository's scan of hand-written server addresses
 // (api/client-boundary.test.ts) reads it as the test stand-in it is.
 #[cfg(test)]
 #[path = "fake_openbot_tests.rs"]
 pub(crate) mod fake_openbot;
+
+#[cfg(test)]
+mod stay_signed_in_tests;
+
+#[cfg(test)]
+#[path = "window_e2e_tests.rs"]
+mod window_e2e;
 
 use crate::problem::Problem;
 
@@ -39,6 +51,9 @@ pub const CLIENT_ID: &str = "openbot-desktop-oauth";
 pub enum Kind {
     AddressInvalid,
     Unreachable,
+    /// That OpenBot answered, and is over its limit for now (429, `rate_limited`). Not
+    /// `Unreachable`, and never a sign-in that ended: the window offers Try again.
+    Busy,
     NotOpenBot,
     SinglePerson,
     TooOld,
@@ -48,6 +63,9 @@ pub enum Kind {
     AppTooOldSecurity,
     SignInCancelled,
     SignInFailed,
+    /// The window's page could not trade the browser's one-time code for its session: the code was
+    /// past its time, used, or not this sign-in's (`window`). Signing in again gets a new one.
+    SignInExpired,
     /// Signed in, and then the OpenBot refused the new sign-in on the app's screens (401 or 403).
     AccessRefused,
     SessionEnded,
@@ -59,6 +77,7 @@ impl Kind {
         match self {
             Kind::AddressInvalid => "address-invalid",
             Kind::Unreachable => "unreachable",
+            Kind::Busy => "busy",
             Kind::NotOpenBot => "not-openbot",
             Kind::SinglePerson => "single-person",
             Kind::TooOld => "too-old",
@@ -66,6 +85,7 @@ impl Kind {
             Kind::AppTooOldSecurity => crate::client_version::APP_TOO_OLD_SECURITY,
             Kind::SignInCancelled => "sign-in-cancelled",
             Kind::SignInFailed => "sign-in-failed",
+            Kind::SignInExpired => "sign-in-expired",
             Kind::AccessRefused => "access-refused",
             Kind::SessionEnded => "session-ended",
             Kind::CredentialStore => "credential-store",
@@ -80,6 +100,10 @@ impl Kind {
                 .into(),
             Kind::Unreachable => format!(
                 "OpenBot couldn't reach {host}. Check the address and your network, then try again."
+            ),
+            Kind::Busy => format!(
+                "The OpenBot at {host} is getting a lot of requests right now. Try again in a \
+                 moment."
             ),
             Kind::NotOpenBot => format!(
                 "There's no OpenBot at {host}. Check the address with whoever runs your OpenBot."
@@ -101,13 +125,20 @@ impl Kind {
             Kind::SignInFailed => format!(
                 "OpenBot couldn't sign you in at {host}. Try again, or ask whoever runs your OpenBot."
             ),
+            Kind::SignInExpired => {
+                format!("Your sign-in at {host} didn't go through. Sign in again to keep going.")
+            }
             Kind::AccessRefused => format!(
                 "You signed in, but the OpenBot at {host} didn't let this app in. Ask whoever runs \
                  it to give you access, then sign in again."
             ),
-            Kind::SessionEnded => {
-                format!("Your sign-in to {host} has ended. Sign in again to keep going.")
-            }
+            // Said only when that OpenBot refused the sign-in itself: never for a network that
+            // dropped, which keeps it. Why it refused is that OpenBot's to know, so the usual
+            // reasons are named.
+            Kind::SessionEnded => format!(
+                "The OpenBot at {host} ended your sign-in. You may have signed out somewhere \
+                 else, or an admin changed your access. Sign in again to keep going."
+            ),
             Kind::CredentialStore => if cfg!(windows) {
                 "OpenBot couldn't save your sign-in on this computer. Check Windows Credential \
                  Manager, then try again."
@@ -133,6 +164,7 @@ pub fn kind_of(problem: &Problem) -> Option<Kind> {
     [
         Kind::AddressInvalid,
         Kind::Unreachable,
+        Kind::Busy,
         Kind::NotOpenBot,
         Kind::SinglePerson,
         Kind::TooOld,
@@ -140,6 +172,7 @@ pub fn kind_of(problem: &Problem) -> Option<Kind> {
         Kind::AppTooOldSecurity,
         Kind::SignInCancelled,
         Kind::SignInFailed,
+        Kind::SignInExpired,
         Kind::AccessRefused,
         Kind::SessionEnded,
         Kind::CredentialStore,
@@ -222,7 +255,7 @@ mod tests {
         assert!(plain.get("kind").is_none());
         assert_eq!(
             Kind::SessionEnded.said("openbot.example.com"),
-            "Your sign-in to openbot.example.com has ended. Sign in again to keep going."
+            "The OpenBot at openbot.example.com ended your sign-in. You may have signed out somewhere else, or an admin changed your access. Sign in again to keep going."
         );
         assert_eq!(
             Kind::TooOld.said("127.0.0.1:4000"),

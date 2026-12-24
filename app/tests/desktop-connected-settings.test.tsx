@@ -28,6 +28,7 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import type { ComponentType } from "react";
+import { keepSignUpClick, keptSignUpClick } from "@/lib/auth/hosted";
 import { signOutMutationOptions } from "@/lib/auth/mutations";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import type { DesktopStatus } from "@/lib/desktop/queries";
@@ -219,7 +220,7 @@ test("Move to OpenBot Cloud says what happens first, then asks the desktop app t
     "Your Bots, conversations, memory, skills, routines and files move to your OpenBot Cloud account.",
   );
   expect(dialog.textContent).toContain(
-    "Apps connected with a key come across connected. You'll sign in to the rest again in OpenBot Cloud.",
+    "Connectors set up with a key stay connected. You’ll sign in to the other accounts again in OpenBot Cloud.",
   );
   expect(dialog.textContent).toContain(
     "Nothing is removed from this computer until everything has arrived and been checked.",
@@ -325,6 +326,26 @@ test("connected, a sign-in that stopped working goes back to the desktop app's s
   }).catch(() => undefined);
   expect(fetched).toContain("/api/v2/organizations/default/people/me");
   expect(asked).toContain("sign_out");
+});
+
+test("when the gate can't read whether this is OpenBot Cloud, it forgets a click an earlier landing kept, so the sign-in screen can't send it", async () => {
+  const origin = window.location.origin;
+  keepSignUpClick(origin, { ft_gclid: "Old" });
+  expect(keptSignUpClick(origin)).toEqual({ ft_gclid: "Old" });
+  const guard = AuthedRoute.options.beforeLoad as (input: {
+    context: { queryClient: QueryClient };
+    location: { pathname: string };
+  }) => Promise<void>;
+  // Every request here fails, the sign-in screen's answer included: the gate reads "not Cloud".
+  const thrown = await guard({
+    context: { queryClient: newQueryClient() },
+    location: { pathname: "/" },
+  }).then(
+    () => null,
+    (error) => error,
+  );
+  expect(JSON.stringify(thrown?.options ?? thrown)).toContain("/sign");
+  expect(keptSignUpClick(origin)).toBeUndefined();
 });
 
 test("in a browser, a visitor who is not signed in goes to the sign-in screen and no desktop app is asked", async () => {

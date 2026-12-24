@@ -1,18 +1,21 @@
 import {
+  notReadReason,
   type ResearchRole,
-  researchRoleOfTool,
+  researchRoleOfToolName,
 } from "@openbot/shared/research";
+import { withoutWebFetchNotes } from "@openbot/shared/web-fetch";
 import {
   asText,
   withoutOutcomeLine,
   withoutUntrustedEnvelope,
 } from "./tool-result";
 
-/** The research role of a call by its full `mcp__server__tool` name, or null when it plays none. */
+/**
+ * The research role of a call by the name it was made under (`mcp__server__tool`, or OpenBot's own
+ * `openbot_web_fetch`), or null when it plays none. One rule with the phone's (shared/research.ts).
+ */
 export function researchRoleOfCall(name: string): ResearchRole | null {
-  const [prefix, server, ...tool] = name.split("__");
-  if (prefix !== "mcp" || !server || !tool.length) return null;
-  return researchRoleOfTool(server, tool.join("__"));
+  return researchRoleOfToolName(name);
 }
 
 /** What a list of research results is, for a screen reader. */
@@ -48,8 +51,9 @@ export function readResearchSources(result: string): ResearchSource[] | null {
   // The server's line on what the call did ("Ran: read only, …") is for the model, as the envelope
   // is. Left on, the answer did not start with the provider's JSON, nothing was read out of it, and
   // an opened search showed the JSON itself.
-  const whole = withoutUntrustedEnvelope(
-    withoutOutcomeLine(asText(result)),
+  // And OpenBot's own page read's notes to the Bot (how much of a long page is left) are its too.
+  const whole = withoutWebFetchNotes(
+    withoutUntrustedEnvelope(withoutOutcomeLine(asText(result))),
   ).trim();
   const text = whole.replace(CUT_MARKER, "").trim();
   const cut = text !== whole;
@@ -68,7 +72,7 @@ export function readResearchSources(result: string): ResearchSource[] | null {
 }
 
 /**
- * What the server appends to a tool's answer it cut at its result cap (`server/src/plugins/mcp.ts`).
+ * What the server appends to a tool's answer it cut at its result cap (the server).
  *
  * A search's answer is usually past the cap, so the JSON stops part-way through a result and is not
  * JSON at all: parsed whole it fails and the step fell back to the raw text.
@@ -154,7 +158,8 @@ function entriesOf(value: unknown): unknown[] {
 
 function fromEntry(value: unknown): ResearchSource | null {
   const entry = recordOf(value);
-  if (!entry) return null;
+  // A page the app could not read (a not-found page, an entry under `errors`) is not a source.
+  if (!entry || notReadReason(entry)) return null;
   const metadata = recordOf(entry.metadata) ?? {};
   const url = text(
     entry.url,

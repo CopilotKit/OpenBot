@@ -22,7 +22,13 @@ use crate::quiet::said as command_said;
 
 #[cfg(test)]
 const DEFAULT_IMAGE: &str = "openbot-agent-computer:s10-chromium-arm64";
+/// The first wait after an ask that failed, or that an older server answered at once with nothing.
 const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(1);
+/// The longest wait between asks to a server that answers at once (one older than the long poll,
+/// see `long_poll`) or that keeps failing. Well inside the server's 15 s lease
+/// (`HOST_ACCESS_DESKTOP_LEASE_MS`): a desktop that asks less often than that counts as gone there,
+/// and every folder it holds ends.
+const DEFAULT_SLOWEST_POLL: Duration = Duration::from_secs(5);
 /// How long the folders are held for a server that stopped answering. See `broker_loop`.
 const DEFAULT_SERVER_AWAY_GRACE: Duration = Duration::from_secs(120);
 const DEFAULT_OPERATION_TIMEOUT: Duration = Duration::from_secs(30);
@@ -42,7 +48,12 @@ pub struct HostAccessConfig {
     pub engine: Address,
     pub image: String,
     pub forbidden_paths: Vec<PathBuf>,
+    /// The first wait after an ask that failed or was answered at once with nothing.
     pub poll_interval: Duration,
+    /// The longest wait between asks. See `DEFAULT_SLOWEST_POLL`.
+    pub slowest_poll: Duration,
+    /// How long the server is asked to hold an ask for the next operation (`long_poll`).
+    pub long_poll_wait: Duration,
     /// How long the folders are held for a server that stopped answering. See `broker_loop`.
     pub server_away_grace: Duration,
     pub operation_timeout: Duration,
@@ -67,6 +78,8 @@ impl HostAccessConfig {
             image: image.into(),
             forbidden_paths,
             poll_interval: DEFAULT_POLL_INTERVAL,
+            slowest_poll: DEFAULT_SLOWEST_POLL,
+            long_poll_wait: crate::long_poll::WAIT,
             server_away_grace: DEFAULT_SERVER_AWAY_GRACE,
             operation_timeout: DEFAULT_OPERATION_TIMEOUT,
             output_limit: DEFAULT_OUTPUT_LIMIT,
@@ -90,6 +103,10 @@ struct Inner {
     effect_lock: Mutex<()>,
     /// Held while a dialog is on screen, so the person is shown one at a time. See `prompt_turn`.
     prompt_lock: Mutex<()>,
+    /// How many dialogs are waiting their turn, for a test to know they are, however busy the
+    /// computer is.
+    #[cfg(test)]
+    waiting_for_turn: std::sync::atomic::AtomicUsize,
     /// The deadline the server set for an operation once its dialog was on screen, by operation.
     /// See `report_prompt_shown`.
     shown_deadlines: Mutex<HashMap<String, u128>>,
@@ -144,6 +161,16 @@ struct State {
     active_by_bot: HashMap<String, String>,
 }
 
+impl State {
+    /// Frees each Bot whose operation was cancelled, unless its container may still be running.
+    fn free_canceled_bots(&mut self) {
+        let (canceled, running) = (&self.canceled_operations, &self.running);
+        self.active_by_bot.retain(|_, operation_id| {
+            !canceled.contains(operation_id) || running.contains_key(operation_id)
+        });
+    }
+}
+
 #[derive(Clone, Debug)]
 struct LocalGrant {
     id: String,
@@ -160,6 +187,33 @@ struct RunningContainer {
     operation_id: String,
     actor_id: String,
     grant_id: Option<String>,
+    folder: MountedFolder,
+    /// Its operation is over and it could not be removed, so it may still be running.
+    left_behind: bool,
+}
+
+/// A folder a container has, or is about to have, mounted.
+#[derive(Clone, Debug)]
+struct MountedFolder {
+    root: PathBuf,
+    /// The folder itself, then each folder above it. See `folders_without_links`.
+    ids: Vec<FolderId>,
+    writable: bool,
+}
+
+impl MountedFolder {
+    /// Whether this folder is writable and `other` is strictly inside it. Compared as paths, and by
+    /// what the folders are, so another spelling of a path, or a folder renamed since, is still
+    /// found.
+    fn encloses(&self, other: &MountedFolder) -> bool {
+        let inside =
+            path_contains(&self.root, &other.root) && !path_contains(&other.root, &self.root);
+        let around = self
+            .ids
+            .first()
+            .is_some_and(|id| other.ids.iter().skip(1).any(|above| above == id));
+        self.writable && (inside || around)
+    }
 }
 
 #[derive(Debug)]
@@ -533,6 +587,8 @@ impl HostAccess {
             instance_label: fresh_id("host-instance"),
             effect_lock: Mutex::new(()),
             prompt_lock: Mutex::new(()),
+            #[cfg(test)]
+            waiting_for_turn: Default::default(),
             shown_deadlines: Mutex::new(HashMap::new()),
             state: Mutex::new(State {
                 stopped: false,
@@ -622,14 +678,46 @@ enum ServerFailure {
     NoAnswer(String),
     /// It answered, and not as it should: another token, an older server, an unreadable body.
     Answered(String),
+    /// It answered 429: over its limit for now, and to be asked again after this long
+    /// (`rate_limited`). It is there and the token is good, so nothing here ends.
+    Busy(Duration),
 }
 
 impl std::fmt::Display for ServerFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NoAnswer(said) | Self::Answered(said) => f.write_str(said),
+            Self::Busy(wait) => write!(
+                f,
+                "the server is over its limit; asked again in {}s",
+                wait.as_secs()
+            ),
         }
     }
+}
+
+/// The server's answer read as a `ServerFailure` when it is not a success: `Busy` for a 429, else
+/// `Answered` with `what` and the status.
+fn answered_failure(response: &reqwest::blocking::Response, what: &str) -> ServerFailure {
+    failure_of(response.status(), response.headers(), what)
+}
+
+/// `answered_failure`, from an answer's status and headers.
+fn failure_of(
+    status: reqwest::StatusCode,
+    headers: &reqwest::header::HeaderMap,
+    what: &str,
+) -> ServerFailure {
+    if crate::rate_limited::is(status.as_u16()) {
+        return ServerFailure::Busy(crate::rate_limited::wait(headers));
+    }
+    ServerFailure::Answered(format!("{what} failed with HTTP {status}"))
+}
+
+/// What one ask for the next operation came back with.
+struct Polled {
+    operation: Option<DesktopOperation>,
+    answer: crate::long_poll::Answer,
 }
 
 /**
@@ -649,6 +737,15 @@ token, a server older than the route), and Stop and Quit, which stop this broker
 them. A restart the container engine makes alone is held the same way: nothing here can tell it
 from one the Status window asked for, and the host token, which survives both, is what proves the
 server that comes back is this computer's own.
+
+A 429 (the server over its limit, `rate_limited`) is the server answering. It ends nothing, not
+the folders and not the work in flight, and the next ask waits for the `Retry-After` it gave.
+
+Each ask is a long poll (`long_poll`): the server holds it until there is an operation, or for
+`long_poll_wait`, so an idle desktop asks about twice a minute rather than every second, and an
+operation still arrives at once. A server older than that answers at once with nothing, and is
+asked less and less often, up to every `slowest_poll`. So are failures. Stop ends a held ask at once
+(`next_operation`).
 */
 fn broker_loop(inner: Arc<Inner>) {
     let client = match Client::builder()
@@ -662,6 +759,27 @@ fn broker_loop(inner: Arc<Inner>) {
             return;
         }
     };
+    // The held ask, on a client of its own that Stop can hang up on (`next_operation`).
+    let asking = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| error.to_string())
+        .and_then(|runtime| {
+            reqwest::Client::builder()
+                .default_headers(crate::client_version::headers())
+                .build()
+                .map(|client| (runtime, client))
+                .map_err(|error| error.to_string())
+        });
+    let (runtime, long_poll) = match asking {
+        Ok(asking) => asking,
+        Err(error) => {
+            log::error!("[host access] could not create its HTTP client: {error}");
+            return;
+        }
+    };
+    let mut pace =
+        crate::long_poll::Pace::new(inner.config.poll_interval, inner.config.slowest_poll);
     // Since when the folders have been held for a server that stopped answering.
     let mut holding_since: Option<Instant> = None;
     while !inner.is_stopped() {
@@ -672,6 +790,12 @@ fn broker_loop(inner: Arc<Inner>) {
                         "[host access] the server answers again; {restored} folder grant(s) handed back"
                     );
                     holding_since = None;
+                }
+                // Back, and over its limit: it answered, so it is not away. The folders stay held
+                // and are offered again once the wait it gave is over.
+                Err(ServerFailure::Busy(wait)) => {
+                    inner.rest(pace.after_failure(Some(wait)));
+                    continue;
                 }
                 Err(ServerFailure::NoAnswer(error)) => {
                     if since.elapsed() >= inner.config.server_away_grace {
@@ -686,7 +810,7 @@ fn broker_loop(inner: Arc<Inner>) {
                         }
                         holding_since = None;
                     }
-                    thread::sleep(inner.config.poll_interval);
+                    inner.rest(pace.after_failure(None));
                     continue;
                 }
                 Err(ServerFailure::Answered(error)) => {
@@ -700,9 +824,28 @@ fn broker_loop(inner: Arc<Inner>) {
                 }
             }
         }
-        match inner.next_operation(&client) {
-            Ok(Some(operation)) => inner.spawn_operation(client.clone(), operation),
-            Ok(None) => thread::sleep(inner.config.poll_interval),
+        match inner.next_operation(&runtime, &long_poll) {
+            // Stopped while the ask was held.
+            Ok(None) => {}
+            Ok(Some(polled)) => {
+                let wait = pace.after(polled.answer);
+                if let Some(operation) = polled.operation {
+                    inner.spawn_operation(client.clone(), operation);
+                }
+                if !wait.is_zero() {
+                    inner.rest(wait);
+                }
+            }
+            // Over its limit: the grants and the work in flight are as good as they were. Asked
+            // again only after the wait it gave, never at the usual interval.
+            Err(ServerFailure::Busy(wait)) => {
+                let wait = pace.after_failure(Some(wait));
+                log::info!(
+                    "[host access] the server is over its limit; asking again in {} s",
+                    wait.as_secs()
+                );
+                inner.rest(wait);
+            }
             Err(ServerFailure::NoAnswer(error)) if inner.holds_live_grants() => {
                 log::warn!(
                     "[host access] the server is not answering; holding this computer's folders for up to {} s while it comes back: {error}",
@@ -712,14 +855,14 @@ fn broker_loop(inner: Arc<Inner>) {
                     log::error!("[host access] cleanup after a failed poll failed: {cleanup}");
                 }
                 holding_since = Some(Instant::now());
-                thread::sleep(inner.config.poll_interval);
+                inner.rest(pace.after_failure(None));
             }
             Err(error) => {
                 log::warn!("[host access] poll failed and revoked local leases: {error}");
                 if let Err(cleanup) = inner.revoke_all_and_stop() {
                     log::error!("[host access] cleanup after a failed poll failed: {cleanup}");
                 }
-                thread::sleep(inner.config.poll_interval);
+                inner.rest(pace.after_failure(None));
             }
         }
     }
@@ -728,6 +871,21 @@ fn broker_loop(inner: Arc<Inner>) {
 impl Inner {
     fn is_stopped(&self) -> bool {
         self.state.lock().expect("host state poisoned").stopped
+    }
+
+    /// Waits `wait` before the next ask: the pace's (`long_poll::Pace`), or as long as a server
+    /// over its limit said (`ServerFailure::Busy`). In steps, so Stop ends the wait.
+    fn rest(&self, wait: Duration) {
+        let until = Instant::now() + wait;
+        let step = self.config.poll_interval.max(Duration::from_millis(10));
+        while !self.is_stopped() {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return;
+            }
+            // jittered: `wait` comes from long_poll::Pace, drawn by its Backoff.
+            thread::sleep(left.min(step));
+        }
     }
 
     fn revoke_all_and_stop(&self) -> HostAccessResult<()> {
@@ -798,10 +956,7 @@ impl Inner {
                 ServerFailure::NoAnswer(format!("Could not hand the folders back: {error}"))
             })?;
         if !response.status().is_success() {
-            return Err(ServerFailure::Answered(format!(
-                "Handing the folders back failed with HTTP {}",
-                response.status()
-            )));
+            return Err(answered_failure(&response, "Handing the folders back"));
         }
         let restored = response.json::<Restored>().map_err(|error| {
             ServerFailure::Answered(format!(
@@ -829,23 +984,17 @@ impl Inner {
             } else {
                 let in_flight = state.active_by_operation.clone();
                 state.canceled_operations.extend(in_flight.iter().cloned());
-                state
-                    .active_by_bot
-                    .retain(|_, operation_id| !in_flight.contains(operation_id));
+                state.free_canceled_bots();
             }
             state.running.values().cloned().collect::<Vec<_>>()
         };
         let mut failed = Vec::new();
         for container in &running {
-            if let Err(error) = self.remove_container(&container.name) {
+            if let Err(error) = self.remove_running(container) {
                 failed.push(format!("{}: {error}", container.name));
             }
         }
         if failed.is_empty() {
-            let mut state = self.state.lock().expect("host state poisoned");
-            for container in running {
-                state.running.remove(&container.operation_id);
-            }
             Ok(())
         } else {
             Err(HostAccessError::Runtime(format!(
@@ -855,27 +1004,72 @@ impl Inner {
         }
     }
 
-    fn next_operation(&self, client: &Client) -> Result<Option<DesktopOperation>, ServerFailure> {
+    /**
+    Asks the server for the next operation, held by the server for up to `long_poll_wait` until
+    there is one (`long_poll`). None when Stop came while it was held.
+
+    Stop hangs up on a held ask rather than waiting out its 25 s: the server leases an operation
+    only to an ask still there to answer, so one queued after Stop stays for whoever asks next, and
+    is never handed to a broker that has stopped.
+    */
+    fn next_operation(
+        &self,
+        runtime: &tokio::runtime::Runtime,
+        client: &reqwest::Client,
+    ) -> Result<Option<Polled>, ServerFailure> {
         let url = endpoint(&self.config.base_url, "/api/host-access/desktop/next");
-        let response = client
-            .get(url)
-            .bearer_auth(&self.config.token)
-            .send()
-            .map_err(|error| {
-                ServerFailure::NoAnswer(format!("Could not poll host operation: {error}"))
-            })?;
-        if !response.status().is_success() {
-            return Err(ServerFailure::Answered(format!(
-                "Host operation poll failed with HTTP {}",
-                response.status()
-            )));
-        }
-        let poll = response.json::<DesktopPollResponse>().map_err(|error| {
-            ServerFailure::Answered(format!(
-                "Host operation poll returned invalid JSON: {error}"
-            ))
-        })?;
-        Ok(poll.operations.into_iter().next())
+        let wait = self.config.long_poll_wait;
+        let started = Instant::now();
+        let ask = async {
+            let response = client
+                .get(url)
+                .query(&crate::long_poll::query(wait))
+                .bearer_auth(&self.config.token)
+                .timeout(crate::long_poll::timeout(wait))
+                .send()
+                .await
+                .map_err(|error| {
+                    ServerFailure::NoAnswer(format!("Could not poll host operation: {error}"))
+                })?;
+            if !response.status().is_success() {
+                return Err(failure_of(
+                    response.status(),
+                    response.headers(),
+                    "Host operation poll",
+                ));
+            }
+            let says_held = crate::long_poll::says_held(response.headers());
+            let poll = response
+                .json::<DesktopPollResponse>()
+                .await
+                .map_err(|error| {
+                    ServerFailure::Answered(format!(
+                        "Host operation poll returned invalid JSON: {error}"
+                    ))
+                })?;
+            Ok((poll, says_held))
+        };
+        let step = self.config.poll_interval.max(Duration::from_millis(10));
+        let stopped = async {
+            while !self.is_stopped() {
+                // exact-wait: watches this app's own Stop flag.
+                tokio::time::sleep(step).await;
+            }
+        };
+        let answered = runtime.block_on(async {
+            tokio::select! {
+                answered = ask => Some(answered),
+                () = stopped => None,
+            }
+        });
+        let Some(answered) = answered else {
+            return Ok(None);
+        };
+        let (poll, says_held) = answered?;
+        let operation = poll.operations.into_iter().next();
+        let answer =
+            crate::long_poll::Answer::of(operation.is_some(), says_held, started.elapsed(), wait);
+        Ok(Some(Polled { operation, answer }))
     }
 
     fn spawn_operation(self: &Arc<Self>, client: Client, operation: DesktopOperation) {
@@ -1327,10 +1521,9 @@ impl Inner {
             // FOUND ON A MAC: the server gave up on a command whose "Allow this command?" was still
             // on screen, and every folder action that Bot asked for after it failed with "That Bot
             // already has a host operation in progress." until someone dismissed the dialog. The
-            // cancelled one can no longer run (`ensure_approved_in_time`), so its Bot is free.
-            state
-                .active_by_bot
-                .retain(|_, operation_id| *operation_id != target_operation_id);
+            // cancelled one can no longer run (`ensure_approved_in_time`), so its Bot is free, or is
+            // once its container is gone if it has one (`remove_running`).
+            state.free_canceled_bots();
             if let Some(grant_id) = operation.grant_id.as_deref() {
                 if let Some(grant) = state.grants.get_mut(grant_id) {
                     if grant.actor_id == operation.actor_id || operation.actor_id == "*" {
@@ -1361,11 +1554,7 @@ impl Inner {
                 .collect::<Vec<_>>()
         };
         for container in &running {
-            self.remove_container(&container.name)?;
-        }
-        let mut state = self.state.lock().expect("host state poisoned");
-        for container in running {
-            state.running.remove(&container.operation_id);
+            self.remove_running(container)?;
         }
         Ok(OperationSuccess::empty())
     }
@@ -1384,7 +1573,12 @@ impl Inner {
                 "Host grant is bound to a different Bot or actor.".into(),
             ));
         }
-        Ok(grant.clone())
+        let grant = grant.clone();
+        drop(state);
+        // Checked first, so every operation on a folder that has changed answers the same way,
+        // and again just before the engine is given it (`run_container_with_stdin`).
+        verify_mount_root(&grant.root, &self.config.forbidden_paths)?;
+        Ok(grant)
     }
     /// The person's turn to be shown a dialog. A native dialog cannot be closed from outside, so one
     /// OpenBot stopped waiting for stays up until the person answers it; a second one shown beside it
@@ -1470,9 +1664,17 @@ impl Inner {
     }
 
     fn prompt_turn(&self) -> std::sync::MutexGuard<'_, ()> {
-        self.prompt_lock
+        #[cfg(test)]
+        self.waiting_for_turn
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let turn = self
+            .prompt_lock
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        #[cfg(test)]
+        self.waiting_for_turn
+            .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        turn
     }
 
     /// After the person allowed an action: whether it may still run. When the server stopped
@@ -1570,6 +1772,17 @@ impl Inner {
         {
             let _effect = self.effect_lock.lock().expect("host effect lock poisoned");
             self.ensure_image_exists()?;
+            // The folder was checked when it was granted and may have changed since, so it is
+            // checked again here.
+            verify_mount_root(&grant.root, &self.config.forbidden_paths)?;
+            let folder = MountedFolder {
+                root: grant.root.clone(),
+                ids: folders_without_links(&grant.root).map_err(folder_refusal)?,
+                writable,
+            };
+            // Containers are only added under the effect lock, so once this passes no container that
+            // can write around the folder starts before this one is recorded below.
+            self.refuse_beside_a_writer(&folder)?;
             let mut create = self.config.engine.command();
             append_container_create_args(
                 &mut create,
@@ -1579,7 +1792,7 @@ impl Inner {
                 &grant.root,
                 writable,
                 script,
-            );
+            )?;
             let output = create.output().map_err(|error| {
                 HostAccessError::Runtime(format!("Could not create host container: {error}"))
             })?;
@@ -1589,8 +1802,14 @@ impl Inner {
                     command_said(&output.stderr)
                 )));
             }
+            // Checked once more between `create` and the container's start.
+            if let Err(error) = verify_mount_root(&grant.root, &self.config.forbidden_paths) {
+                let _ = self.remove_container(&name);
+                return Err(error);
+            }
             let mut state = self.state.lock().expect("host state poisoned");
             if state.stopped
+                || state.canceled_operations.contains(operation_id)
                 || state
                     .grants
                     .get(&grant.id)
@@ -1610,20 +1829,57 @@ impl Inner {
                     operation_id: operation_id.into(),
                     actor_id: grant.actor_id.clone(),
                     grant_id: Some(grant.id.clone()),
+                    folder,
+                    left_behind: false,
                 },
             );
         }
         let result = self.start_attach_wait(&name, stdin);
-        let remove_result = self.remove_container(&name);
-        if remove_result.is_ok() {
-            self.state
-                .lock()
-                .expect("host state poisoned")
-                .running
-                .remove(operation_id);
+        if let Err(error) = self.remove_container(&name) {
+            // Kept as running until it is known to be gone. See `refuse_beside_a_writer`.
+            let mut state = self.state.lock().expect("host state poisoned");
+            if let Some(container) = state.running.get_mut(operation_id) {
+                container.left_behind = true;
+            }
+            return Err(error);
         }
-        remove_result?;
+        self.forget_running(operation_id);
         result
+    }
+
+    /// Refuses a folder inside one that a running container can write to, and a writable folder
+    /// around a running container's. A container left behind by a failed removal counts as running
+    /// until removing it, tried again here, succeeds.
+    fn refuse_beside_a_writer(&self, folder: &MountedFolder) -> HostAccessResult<()> {
+        let clashing = self
+            .state
+            .lock()
+            .expect("host state poisoned")
+            .running
+            .values()
+            .filter(|other| other.folder.encloses(folder) || folder.encloses(&other.folder))
+            .cloned()
+            .collect::<Vec<_>>();
+        for container in clashing {
+            if !container.left_behind || self.remove_running(&container).is_err() {
+                return Err(HostAccessError::Sandbox(FOLDER_BUSY.into()));
+            }
+        }
+        Ok(())
+    }
+
+    /// Removes a container and, only once it is gone, its record.
+    fn remove_running(&self, container: &RunningContainer) -> HostAccessResult<()> {
+        self.remove_container(&container.name)?;
+        self.forget_running(&container.operation_id);
+        Ok(())
+    }
+
+    /// An operation's container is gone, and so is what kept a cancelled operation's Bot busy.
+    fn forget_running(&self, operation_id: &str) {
+        let mut state = self.state.lock().expect("host state poisoned");
+        state.running.remove(operation_id);
+        state.free_canceled_bots();
     }
 
     fn start_attach_wait(&self, name: &str, stdin: &[u8]) -> HostAccessResult<Ran> {
@@ -1679,6 +1935,7 @@ impl Inner {
                     "Host operation timed out and was stopped.".into(),
                 ));
             }
+            // exact-wait: polls its own host command child exiting.
             thread::sleep(Duration::from_millis(100));
         }
         let ran_for = started.elapsed();
@@ -1892,7 +2149,14 @@ fn append_container_create_args(
     root: &Path,
     writable: bool,
     script: &str,
-) {
+) -> HostAccessResult<()> {
+    // The grant keeps its folder canonical for containment checks, which on Windows is the
+    // extended-length form, `\\?\D:\...`. Docker refuses that form as a bind source, so the
+    // mount names the same folder plainly. `plain` keeps the prefix when it carries meaning
+    // (a device name, a trailing space): nothing plainer names that folder.
+    let mount_source = crate::paths::plain(root.to_path_buf());
+    // Checked before any argument is added: a folder the mount cannot name exactly is never run.
+    let src = csv_field(&format!("src={}", mount_text(&mount_source)?));
     let (uid, gid) = owner_ids();
     command.args([
         "create",
@@ -1932,8 +2196,7 @@ fn append_container_create_args(
     };
     let readonly = if writable { "" } else { ",readonly" };
     command.arg(format!(
-        "type=bind,src={},dst={APPROVED_MOUNT}{readonly},{bind_recursion}",
-        root.display()
+        "type=bind,{src},dst={APPROVED_MOUNT}{readonly},{bind_recursion}"
     ));
     command.arg("--user");
     command.arg(format!("{uid}:{gid}"));
@@ -1966,6 +2229,112 @@ fn append_container_create_args(
     ]);
     command.arg(format!("{}s", config.operation_timeout.as_secs().max(1)));
     command.args(["sh", "-lc", script]);
+    Ok(())
+}
+
+// Docker and Podman read a --mount value as one CSV record. The folder is one quoted field of it, so
+// a comma or a quote in its name is part of the name.
+fn csv_field(field: &str) -> String {
+    format!("\"{}\"", field.replace('"', "\"\""))
+}
+
+/// The folder as the text the engine mounts, or a refusal when no --mount value names exactly it: a
+/// path with a control character, or one that is not valid UTF-8, cannot be quoted faithfully.
+fn mount_text(path: &Path) -> HostAccessResult<&str> {
+    // Not "cannot be granted": `public_error_message` shortens that, and the reason would be lost.
+    let refused = || {
+        HostAccessError::Denied(
+            "A Bot can't be given a folder whose path has a control character (such as a line \
+             break) or is not valid text."
+                .into(),
+        )
+    };
+    let text = path.to_str().ok_or_else(refused)?;
+    if text.chars().any(char::is_control) {
+        return Err(refused());
+    }
+    Ok(text)
+}
+
+const FOLDER_GONE: &str = "Nothing ran: the folder is no longer where it was (moved, renamed, or \
+                           on a drive that is not connected). Ask the person to choose it again \
+                           for this Bot.";
+
+const FOLDER_CHANGED: &str =
+    "Nothing ran: the folder changed since it was chosen (it, or a folder \
+                              above it, is now a link). Ask the person to choose it again for \
+                              this Bot.";
+
+const FOLDER_CLOSED: &str =
+    "Nothing ran: this computer does not let OpenBot look at the folder, or at a folder above it. \
+     Ask the person to check the permissions of those folders.";
+
+const FOLDER_BUSY: &str = "Nothing ran: another operation is using a folder above or inside this \
+                           one. Try again in a moment.";
+
+/// The approved folder, checked again just before the engine is given it.
+///
+/// A grant's folder is canonical when it is made, and must still be: no component is a link, and the
+/// real path is the grant's folder exactly and passes the forbidden paths. See also
+/// `Inner::refuse_beside_a_writer`.
+fn verify_mount_root(root: &Path, configured_forbidden: &[PathBuf]) -> HostAccessResult<()> {
+    folders_without_links(root).map_err(folder_refusal)?;
+    let resolved = match validate_grant_root(root, configured_forbidden) {
+        Ok(resolved) => resolved,
+        Err(HostAccessError::Denied(message)) if message.contains("unavailable") => {
+            return Err(HostAccessError::Sandbox(FOLDER_GONE.into()));
+        }
+        Err(error) => return Err(error),
+    };
+    if resolved != root {
+        return Err(HostAccessError::Sandbox(FOLDER_CHANGED.into()));
+    }
+    Ok(())
+}
+
+/// What the Bot is told when `folders_without_links` fails.
+fn folder_refusal(error: std::io::Error) -> HostAccessError {
+    let said = match error.kind() {
+        std::io::ErrorKind::NotFound => FOLDER_GONE,
+        std::io::ErrorKind::PermissionDenied => FOLDER_CLOSED,
+        _ => FOLDER_CHANGED,
+    };
+    HostAccessError::Sandbox(said.into())
+}
+
+/// What a folder is, whatever its path is spelled like: its device and inode, or, where there are
+/// none, its path as `path_contains` compares it.
+#[cfg(unix)]
+type FolderId = (u64, u64);
+#[cfg(not(unix))]
+type FolderId = PathBuf;
+
+/// `path` and each folder above it, nearest first, looked at from the top down without following a
+/// link: one that is a link, or not a folder, is an error. Only looked at, never opened: opening a
+/// folder needs permission to read it, which the person may not have given for one above the folder
+/// they chose, and on macOS can ask them for it.
+fn folders_without_links(path: &Path) -> std::io::Result<Vec<FolderId>> {
+    let mut folders = path
+        .ancestors()
+        .filter(|folder| folder.parent().is_some())
+        .collect::<Vec<_>>();
+    folders.reverse();
+    let mut ids = Vec::new();
+    for folder in folders {
+        let found = fs::symlink_metadata(folder)?;
+        if !found.is_dir() {
+            return Err(std::io::Error::other("not a folder, or a link to one"));
+        }
+        #[cfg(unix)]
+        ids.push({
+            use std::os::unix::fs::MetadataExt;
+            (found.dev(), found.ino())
+        });
+        #[cfg(not(unix))]
+        ids.push(normalize_for_compare(folder));
+    }
+    ids.reverse();
+    Ok(ids)
 }
 
 fn owner_ids() -> (u32, u32) {
@@ -1993,6 +2362,8 @@ fn validate_grant_root_with_forbidden(
     forbidden: &ForbiddenPaths,
 ) -> HostAccessResult<PathBuf> {
     let root = canonical(path)?;
+    // Refused here too, so the picker answers at once rather than every operation failing later.
+    mount_text(&root)?;
     if root.parent().is_none() {
         return Err(HostAccessError::Denied(
             "The filesystem root cannot be granted.".into(),
@@ -2527,7 +2898,8 @@ fn command_hint(exit_code: i64, output: &str, writable: bool) -> Option<String> 
 /// engine's own words. Those can name a host path, so they stay in this computer's log, and every
 /// sentence here says whether anything ran and what the person can do.
 fn engine_failure_message(raw: &str, config: &HostAccessConfig) -> String {
-    let lower = raw.to_lowercase();
+    // Windows' own socket errors read as the POSIX words below.
+    let lower = crate::setup_cause::with_posix_socket_words(&raw.to_lowercase());
     let engine = match config.engine.engine {
         Engine::Docker => "Docker",
         Engine::Podman => "Podman",
@@ -2563,9 +2935,7 @@ fn engine_failure_message(raw: &str, config: &HostAccessConfig) -> String {
     if lower.contains("bind source path does not exist")
         || (lower.contains("statfs") && lower.contains("no such file"))
     {
-        return "Nothing ran: the folder is no longer where it was (moved, renamed, or on a drive \
-                that is not connected). Ask the person to choose it again for this Bot."
-            .into();
+        return FOLDER_GONE.into();
     }
     if lower.contains("unexpected key")
         || lower.contains("unknown flag")
@@ -2775,12 +3145,18 @@ mod tests {
                             }
                             let mut body = vec![0_u8; content_length];
                             reader.read_exact(&mut body).unwrap();
+                            // Every answer says `Connection: close`, as HTTP/1.1 requires of a
+                            // server that closes after each answer (RFC 9112, section 9.3).
+                            // Without it the test's one `Client` kept the connection for its next
+                            // result, sent that result into the closed socket, and the result was
+                            // lost: on a busy runner, "5 host results were never posted".
+                            //
                             // Answered as a server without the route: these tests are about
                             // results, and `ShownServer` is about this one.
                             if request_line.contains("/desktop/shown") {
                                 stream
                                     .write_all(
-                                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\n\r\n{}",
+                                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
                                     )
                                     .unwrap();
                                 continue;
@@ -2790,7 +3166,9 @@ mod tests {
                                 .unwrap()
                                 .push(String::from_utf8(body).unwrap());
                             stream
-                                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+                                .write_all(
+                                    b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+                                )
                                 .unwrap();
                         }
                         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -2857,8 +3235,9 @@ mod tests {
             .unwrap();
         thread::sleep(Duration::from_millis(50));
         stream.write_all(b"true}").unwrap();
-        // Content-Length frames the response; a subsequent socket close is not part of it.
-        let expected = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}";
+        // Content-Length frames the response; a subsequent socket close is not part of it. The
+        // close is announced, so a client never sends its next result into a closed socket.
+        let expected = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}";
         let mut response = vec![0_u8; expected.len()];
         stream.read_exact(&mut response).unwrap();
         assert_eq!(response, expected);
@@ -2875,7 +3254,9 @@ mod tests {
                 .as_nanos()
         ));
         fs::create_dir_all(&path).unwrap();
-        path
+        // Canonical, as every grant's folder is (`validate_grant_root`): the temporary folder is
+        // under a link on macOS (/var -> /private/var), and a folder under a link is not mounted.
+        fs::canonicalize(path).unwrap()
     }
 
     #[test]
@@ -3095,7 +3476,8 @@ mod tests {
             &root,
             false,
             "cat /approved/a",
-        );
+        )
+        .unwrap();
         let args: Vec<_> = command
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
@@ -3117,6 +3499,383 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    /// A granted folder is kept canonical, `\\?\D:\...` on Windows; Docker rejects that form as a
+    /// bind source, so the mount names the same folder plainly (#1763).
+    #[cfg(windows)]
+    #[test]
+    fn docker_mount_source_drops_the_extended_length_prefix() {
+        let root = PathBuf::from(r"\\?\D:\dev\MyProject");
+        let config = HostAccessConfig::new(
+            "http://127.0.0.1:3001",
+            "token",
+            Address::new(Engine::Docker, None),
+            DEFAULT_IMAGE,
+            vec![],
+        );
+        let mut command = quiet_command("docker");
+        append_container_create_args(
+            &mut command,
+            &config,
+            "test-instance",
+            "case",
+            &root,
+            false,
+            "true",
+        )
+        .unwrap();
+        let args: Vec<_> = command
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        let mount = args
+            .iter()
+            .find(|arg| arg.starts_with("type=bind,"))
+            .expect("bind mount");
+        assert!(mount.contains(r"src=D:\dev\MyProject"), "{mount}");
+        assert!(!mount.contains(r"\\?\"), "{mount}");
+    }
+
+    /// The prefix stays when it carries meaning: `plain` cannot spell such a folder without it,
+    /// and inventing a different spelling would mount somewhere else.
+    #[cfg(windows)]
+    #[test]
+    fn docker_mount_source_keeps_a_prefix_that_carries_meaning() {
+        let root = PathBuf::from(r"\\?\D:\dev\CON");
+        let config = HostAccessConfig::new(
+            "http://127.0.0.1:3001",
+            "token",
+            Address::new(Engine::Docker, None),
+            DEFAULT_IMAGE,
+            vec![],
+        );
+        let mut command = quiet_command("docker");
+        append_container_create_args(
+            &mut command,
+            &config,
+            "test-instance",
+            "case",
+            &root,
+            false,
+            "true",
+        )
+        .unwrap();
+        let args: Vec<_> = command
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        let mount = args
+            .iter()
+            .find(|arg| arg.starts_with("type=bind,"))
+            .expect("bind mount");
+        assert!(mount.contains(r"src=\\?\D:\dev\CON"), "{mount}");
+    }
+
+    #[test]
+    fn a_folder_name_is_one_quoted_mount_field() {
+        let config = HostAccessConfig::new(
+            "http://127.0.0.1:3001",
+            "token",
+            Address::new(Engine::Docker, None),
+            DEFAULT_IMAGE,
+            vec![],
+        );
+        for (root, field) in [
+            (
+                "/home/u/proj/x,src=/home/u",
+                r#""src=/home/u/proj/x,src=/home/u""#,
+            ),
+            ("/home/u/Smith, John", r#""src=/home/u/Smith, John""#),
+            (r#"/home/u/a"b,dst=/"#, r#""src=/home/u/a""b,dst=/""#),
+        ] {
+            let mut command = quiet_command("docker");
+            append_container_create_args(
+                &mut command,
+                &config,
+                "test-instance",
+                "case",
+                Path::new(root),
+                false,
+                "true",
+            )
+            .unwrap();
+            let args: Vec<_> = command
+                .get_args()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect();
+            let mount = args
+                .iter()
+                .find(|arg| arg.starts_with("type=bind,"))
+                .expect("bind mount");
+            assert_eq!(
+                mount,
+                &format!("type=bind,{field},dst={APPROVED_MOUNT},readonly,bind-recursive=disabled"),
+            );
+        }
+    }
+
+    /// A folder whose path a --mount value cannot carry exactly is refused, when it is granted and
+    /// when it is mounted.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_name_the_mount_cannot_carry_is_refused() {
+        use std::os::unix::ffi::OsStrExt;
+
+        let config = HostAccessConfig::new(
+            "http://127.0.0.1:3001",
+            "token",
+            Address::new(Engine::Docker, None),
+            DEFAULT_IMAGE,
+            vec![],
+        );
+        let mounts = |root: &Path| {
+            append_container_create_args(
+                &mut quiet_command("docker"),
+                &config,
+                "test-instance",
+                "case",
+                root,
+                false,
+                "true",
+            )
+        };
+        let base = fs::canonicalize(temp_root("host-access-control-name")).unwrap();
+        for name in [
+            "c\r\nd", "l\nf", "b\rr", "t\tb", "e\u{1b}c", "d\u{7f}l", "n\u{85}l",
+        ] {
+            let folder = base.join(name);
+            fs::create_dir_all(&folder).unwrap();
+            assert!(
+                validate_grant_root(&folder, &[]).is_err(),
+                "{name:?} was granted"
+            );
+            let refused = mounts(&folder).expect_err("was mounted");
+            // The Bot is told why, so the person knows what to rename.
+            let said = public_error_message(&refused, &config);
+            assert!(said.contains("control character"), "{name:?}: {said}");
+        }
+        // No folder can hold a NUL, but a path that has one is still never mounted.
+        assert!(mounts(Path::new("/home/u/n\0l")).is_err());
+        let not_utf8 = Path::new(std::ffi::OsStr::from_bytes(b"/home/u/a\xff"));
+        assert!(
+            mounts(not_utf8).is_err(),
+            "a name that is not UTF-8 was mounted"
+        );
+        // Spaces, commas, quotes and letters outside ASCII still mount.
+        let ordinary = base.join("Smith, \"J\" Ünïcødé 名前");
+        fs::create_dir_all(&ordinary).unwrap();
+        assert!(validate_grant_root(&ordinary, &[]).is_ok());
+        assert!(mounts(&ordinary).is_ok());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    /// A granted folder is checked again before the engine sees it: one that changed is refused, one
+    /// that is gone says so, and ordinary folders, whatever their names, still pass.
+    #[cfg(unix)]
+    #[test]
+    fn a_granted_folder_is_checked_again_before_it_is_mounted() {
+        let base = fs::canonicalize(temp_root("host-access-swapped")).unwrap();
+        let secret = base.join("secret");
+        fs::create_dir_all(secret.join("child")).unwrap();
+        let forbidden = vec![secret.clone()];
+        let config = HostAccessConfig::new(
+            "http://127.0.0.1:3001",
+            "token",
+            Address::new(Engine::Docker, None),
+            DEFAULT_IMAGE,
+            forbidden.clone(),
+        );
+        let says = |root: &Path| {
+            verify_mount_root(root, &forbidden)
+                .map_err(|error| public_error_message(&error, &config))
+        };
+        let leaf = base.join("outer").join("inner");
+        let deep = base.join("outer").join("par").join("child");
+        let mut ordinary = Vec::new();
+        for folder in [&leaf, &deep] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        for name in ["with space", "a,b", "Smith, \"J\" Ünïcødé 名前"] {
+            let folder = base.join("outer").join(name);
+            fs::create_dir_all(&folder).unwrap();
+            ordinary.push(folder);
+        }
+        for folder in ordinary.iter().chain([&leaf, &deep]) {
+            let root = validate_grant_root(folder, &forbidden).unwrap();
+            assert_eq!(says(&root), Ok(()), "{folder:?}");
+        }
+        // Both folders change after they were granted.
+        fs::rename(&leaf, base.join("outer").join("inner-old")).unwrap();
+        std::os::unix::fs::symlink(&secret, &leaf).unwrap();
+        fs::rename(
+            base.join("outer").join("par"),
+            base.join("outer").join("par-old"),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(&secret, base.join("outer").join("par")).unwrap();
+        assert_eq!(says(&leaf), Err(FOLDER_CHANGED.into()));
+        assert_eq!(says(&deep), Err(FOLDER_CHANGED.into()));
+        // The mount must be exactly the approved folder.
+        let other = &ordinary[0];
+        fs::remove_file(&leaf).unwrap();
+        std::os::unix::fs::symlink(other, &leaf).unwrap();
+        assert_eq!(says(&leaf), Err(FOLDER_CHANGED.into()));
+        fs::remove_file(&leaf).unwrap();
+        assert_eq!(says(&leaf), Err(FOLDER_GONE.into()));
+        for folder in &ordinary {
+            assert_eq!(says(folder), Ok(()), "{folder:?}");
+        }
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    /// The check looks at the folders above the approved one and never opens them for reading, which
+    /// the person may not have allowed. One it cannot look into at all is said to be that, not a link.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_above_that_cannot_be_read_is_not_called_a_link() {
+        use std::os::unix::fs::PermissionsExt;
+        // SAFETY: no arguments, cannot fail. Permissions do not stop root.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let base = temp_root("host-access-unreadable");
+        let above = base.join("above");
+        let folder = above.join("folder");
+        fs::create_dir_all(&folder).unwrap();
+        let says = |mode: u32| {
+            fs::set_permissions(&above, fs::Permissions::from_mode(mode)).unwrap();
+            let said = verify_mount_root(&folder, &[]).map_err(|error| error.to_string());
+            fs::set_permissions(&above, fs::Permissions::from_mode(0o755)).unwrap();
+            said
+        };
+        let search_only = says(0o311);
+        let closed = says(0o000);
+        fs::remove_dir_all(base).unwrap();
+        assert_eq!(
+            (search_only, closed),
+            (
+                Ok(()),
+                Err(
+                    "Nothing ran: this computer does not let OpenBot look at the folder, or at a \
+                     folder above it. Ask the person to check the permissions of those folders."
+                        .into()
+                )
+            )
+        );
+    }
+
+    #[cfg(unix)]
+    fn mounted(path: &Path, writable: bool) -> MountedFolder {
+        MountedFolder {
+            root: path.to_path_buf(),
+            ids: folders_without_links(path).unwrap(),
+            writable,
+        }
+    }
+
+    /// A folder encloses another only when it is writable and the other is strictly inside it,
+    /// however the path to it is spelled.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_inside_a_writable_one_is_found_however_its_path_is_spelled() {
+        let base = temp_root("host-access-inside");
+        let outer = base.join("Outer");
+        let inner = outer.join("par").join("inner");
+        // Its path starts with the outer folder's text, and it is not inside it.
+        let beside = base.join("Outer-2");
+        for folder in [&inner, &beside] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        let running = mounted(&outer, true);
+        assert!(running.encloses(&mounted(&inner, false)));
+        assert!(!mounted(&outer, false).encloses(&mounted(&inner, true)));
+        assert!(!running.encloses(&mounted(&outer, true)));
+        assert!(!running.encloses(&mounted(&beside, true)));
+        assert!(!mounted(&inner, true).encloses(&running));
+        // Where a name has more than one case, as on most Macs, the grant takes the one on disk,
+        // and even a path that was not made so is the same folder.
+        let shouted = base.join("OUTER");
+        if shouted.exists() {
+            assert_eq!(validate_grant_root(&shouted, &[]).unwrap(), outer);
+            let other_case = mounted(&shouted.join("PAR").join("inner"), false);
+            assert!(!path_contains(&outer, &other_case.root));
+            assert!(running.encloses(&other_case));
+            assert!(mounted(&shouted, true).encloses(&mounted(&inner, false)));
+            assert!(!running.encloses(&mounted(&shouted, false)));
+        }
+        // A folder renamed while its container runs is still that container's.
+        let moved = base.join("moved");
+        fs::rename(&outer, &moved).unwrap();
+        assert!(running.encloses(&mounted(&moved.join("par").join("inner"), false)));
+        // And a new folder in its old place is found by its path.
+        fs::create_dir_all(&inner).unwrap();
+        assert!(running.encloses(&mounted(&inner, false)));
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    /// A container the engine could not remove may still be running, so nothing forgets it: not a
+    /// cancel, not a revoke, and not the next operation on a folder inside its own.
+    #[cfg(unix)]
+    #[test]
+    fn a_container_that_could_not_be_removed_still_counts_as_running() {
+        let mut inner = shown_inner("http://127.0.0.1:9", Arc::new(DenyAllApprovalUi));
+        // An engine that answers nothing: removing a container fails, whether Podman is here or not.
+        inner.config.engine = Address::new(Engine::Podman, Some("openbot-test-no-such".into()));
+        let outer = inner.state.lock().unwrap().grants["grant"].root.clone();
+        let inside = outer.join("inside");
+        fs::create_dir_all(&inside).unwrap();
+        let running = |left_behind: bool| RunningContainer {
+            name: "openbot-test-never-made".into(),
+            operation_id: "op".into(),
+            actor_id: "actor".into(),
+            grant_id: Some("grant".into()),
+            folder: mounted(&outer, true),
+            left_behind,
+        };
+        {
+            let mut state = inner.state.lock().unwrap();
+            state.running.insert("op".into(), running(false));
+            state.active_by_operation.insert("op".into());
+            state.active_by_bot.insert("bot-a".into(), "op".into());
+        }
+        let held = |inner: &Inner| {
+            let state = inner.state.lock().unwrap();
+            (
+                state.running.contains_key("op"),
+                state.active_by_bot.contains_key("bot-a"),
+            )
+        };
+        let refused = |inner: &Inner| {
+            inner
+                .refuse_beside_a_writer(&mounted(&inside, false))
+                .map_err(|error| error.to_string())
+        };
+        let mut cancel = shown_command("cancel", 0);
+        cancel.kind = HostOperationKind::Cancel;
+        cancel.target_operation_id = Some("op".into());
+        assert!(inner.handle_operation(&cancel).is_err());
+        assert_eq!(held(&inner), (true, true), "after a cancel");
+        assert!(inner.end_work_in_flight().is_err());
+        assert_eq!(held(&inner), (true, true), "after the server went away");
+        assert!(inner.revoke_all_and_stop().is_err());
+        assert_eq!(held(&inner), (true, true), "after a revoke");
+        assert_eq!(refused(&inner), Err(FOLDER_BUSY.into()));
+        // Its operation ended and could not remove it either: removing it is tried again, and fails.
+        let left = running(true);
+        inner
+            .state
+            .lock()
+            .unwrap()
+            .running
+            .insert("op".into(), left);
+        assert_eq!(refused(&inner), Err(FOLDER_BUSY.into()));
+        assert_eq!(held(&inner), (true, true), "after its operation ended");
+        // Known to be gone: the folder and the Bot are free.
+        inner.forget_running("op");
+        assert_eq!(held(&inner), (false, false));
+        assert_eq!(refused(&inner), Ok(()));
+        fs::remove_dir_all(outer).unwrap();
+    }
+
     #[test]
     fn podman_args_use_supported_tmpfs_and_nonrecursive_bind_flags() {
         let root = temp_root("host-access-podman-args");
@@ -3136,7 +3895,8 @@ mod tests {
             &root,
             false,
             "true",
-        );
+        )
+        .unwrap();
         let args: Vec<_> = command
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
@@ -3176,6 +3936,7 @@ mod tests {
             instance_label: "test-instance".into(),
             effect_lock: Mutex::new(()),
             prompt_lock: Mutex::new(()),
+            waiting_for_turn: AtomicUsize::new(0),
             shown_deadlines: Mutex::new(HashMap::new()),
             state: Mutex::new(State {
                 stopped: false,
@@ -3291,6 +4052,7 @@ mod tests {
             instance_label: "test-instance".into(),
             effect_lock: Mutex::new(()),
             prompt_lock: Mutex::new(()),
+            waiting_for_turn: AtomicUsize::new(0),
             shown_deadlines: Mutex::new(HashMap::new()),
             state: Mutex::new(State {
                 stopped: false,
@@ -3414,6 +4176,7 @@ mod tests {
             instance_label: "test-instance".into(),
             effect_lock: Mutex::new(()),
             prompt_lock: Mutex::new(()),
+            waiting_for_turn: AtomicUsize::new(0),
             shown_deadlines: Mutex::new(HashMap::new()),
             state: Mutex::new(State {
                 stopped: false,
@@ -3460,18 +4223,31 @@ mod tests {
                 .find(|body| body["operationId"] == id)
         };
         let client = Client::new();
+        // Each step is waited for, never timed: a minute is only there so that a step that never
+        // comes fails the test instead of holding it. A busy runner took over three minutes for
+        // this suite.
+        let patience = Duration::from_secs(60);
+        let wait_until = |what: &str, done: &dyn Fn() -> bool| {
+            let give_up = Instant::now() + patience;
+            while !done() {
+                assert!(Instant::now() < give_up, "{what}");
+                thread::sleep(Duration::from_millis(10));
+            }
+        };
 
         inner.spawn_operation(client.clone(), command("op-stale", "bot-a"));
-        asked_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        asked_rx.recv_timeout(patience).unwrap();
         inner.spawn_operation(client.clone(), cancel("op-c1", "op-stale", "bot-a"));
 
         // The person is away. The Bot asks again, and another Bot asks for something that is then
         // given up on too, while the stale dialog is still open.
         inner.spawn_operation(client.clone(), command("op-next", "bot-a"));
         inner.spawn_operation(client.clone(), command("op-gone", "bot-b"));
-        thread::sleep(Duration::from_millis(150));
+        wait_until(
+            "both new dialogs wait their turn behind the stale one",
+            &|| inner.waiting_for_turn.load(Ordering::SeqCst) == 2,
+        );
         inner.spawn_operation(client.clone(), cancel("op-c2", "op-gone", "bot-b"));
-        thread::sleep(Duration::from_millis(150));
         assert!(
             posted("op-next").is_none(),
             "the Bot's next action was turned away: {:?}",
@@ -3487,7 +4263,7 @@ mod tests {
         // so, and only then is the next dialog shown. The one given up on meanwhile never is.
         release_tx.send(()).unwrap();
         asked_rx
-            .recv_timeout(Duration::from_secs(1))
+            .recv_timeout(patience)
             .expect("the waiting dialog was not shown after the stale one was answered");
         collector.wait_for_posts(5);
         assert_eq!(approval.lapsed.lock().unwrap().len(), 1);
@@ -3501,10 +4277,11 @@ mod tests {
             "Declined in OpenBot Desktop."
         );
         assert_eq!(posted("op-gone").unwrap()["ok"], false);
-        thread::sleep(Duration::from_millis(50));
-        let state = inner.state.lock().unwrap();
-        assert!(state.active_by_bot.is_empty());
-        assert!(!state.grants["grant-bot-a"].revoked);
+        // A worker frees its Bot just after posting its result.
+        wait_until("every Bot is free again", &|| {
+            inner.state.lock().unwrap().active_by_bot.is_empty()
+        });
+        assert!(!inner.state.lock().unwrap().grants["grant-bot-a"].revoked);
     }
 
     struct SameFolderApprovalUi {
@@ -3563,6 +4340,7 @@ mod tests {
             instance_label: "test-instance".into(),
             effect_lock: Mutex::new(()),
             prompt_lock: Mutex::new(()),
+            waiting_for_turn: AtomicUsize::new(0),
             shown_deadlines: Mutex::new(HashMap::new()),
             state: Mutex::new(State {
                 stopped: false,
@@ -3717,6 +4495,7 @@ mod tests {
             instance_label: "test-instance".into(),
             effect_lock: Mutex::new(()),
             prompt_lock: Mutex::new(()),
+            waiting_for_turn: AtomicUsize::new(0),
             shown_deadlines: Mutex::new(HashMap::new()),
             state: Mutex::new(State {
                 stopped: false,
@@ -3898,6 +4677,7 @@ mod tests {
             instance_label: "test-instance".into(),
             effect_lock: Mutex::new(()),
             prompt_lock: Mutex::new(()),
+            waiting_for_turn: AtomicUsize::new(0),
             shown_deadlines: Mutex::new(HashMap::new()),
             state: Mutex::new(State {
                 stopped: false,
@@ -3939,6 +4719,9 @@ mod tests {
         assert!(inner.require_grant(&operation).is_err());
     }
 
+    /// The body of the server's 429, as the real one sends it.
+    const OVER_THE_LIMIT: &str = r#"{"type":"https://open.bot/errors/rate-limited","title":"Too Many Requests","status":429,"code":"RATE_LIMITED","detail":"Too many call attempts. Try again in a moment."}"#;
+
     /// A server the broker polls that can be taken down and brought back on the same address, as a
     /// restart does: while down it drops every connection unanswered. Records what it answered.
     struct RestartingServer {
@@ -3946,6 +4729,8 @@ mod tests {
         up: Arc<std::sync::atomic::AtomicBool>,
         /// What it answers a hand-back with.
         restore_status: Arc<Mutex<u16>>,
+        /// While set, a poll is answered 429 with this `Retry-After`, as a server over its limit.
+        polls_limited: Arc<Mutex<Option<u64>>>,
         seen: Arc<Mutex<Vec<(String, String)>>>,
         dropped: Arc<AtomicUsize>,
         done: Arc<std::sync::atomic::AtomicBool>,
@@ -3959,6 +4744,7 @@ mod tests {
             let base_url = format!("http://{}", listener.local_addr().unwrap());
             let up = Arc::new(std::sync::atomic::AtomicBool::new(true));
             let restore_status = Arc::new(Mutex::new(200_u16));
+            let polls_limited = Arc::new(Mutex::new(None));
             let seen = Arc::new(Mutex::new(Vec::new()));
             let dropped = Arc::new(AtomicUsize::new(0));
             let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -3969,6 +4755,7 @@ mod tests {
                 dropped.clone(),
                 done.clone(),
             );
+            let worker_limited = polls_limited.clone();
             let thread = thread::spawn(move || loop {
                 let mut stream = match listener.accept() {
                     Ok((stream, _)) => stream,
@@ -3996,9 +4783,14 @@ mod tests {
                 if reader.read_line(&mut request_line).is_err() {
                     continue;
                 }
+                // Without the query: an ask for the next operation asks the server to hold it, and
+                // this server, like one older than the long poll, answers it at once.
                 let path = request_line
                     .split_whitespace()
                     .nth(1)
+                    .unwrap_or_default()
+                    .split('?')
+                    .next()
                     .unwrap_or_default()
                     .to_string();
                 let mut content_length = 0_usize;
@@ -4022,27 +4814,46 @@ mod tests {
                     continue;
                 }
                 let body = String::from_utf8(body).unwrap();
-                let (status, answer) = if path.ends_with("/desktop/next") {
-                    (200, r#"{"operations":[],"leaseMs":15000}"#.to_string())
-                } else if path.ends_with("/desktop/restore") {
-                    let status = *worker_status.lock().unwrap();
-                    let presented: serde_json::Value = serde_json::from_str(&body).unwrap();
-                    let restored = presented["grants"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .map(|grant| grant["grantId"].clone())
-                        .collect::<Vec<_>>();
+                let limited = *worker_limited.lock().unwrap();
+                let (status, answer) =
+                    if let (true, Some(_)) = (path.ends_with("/desktop/next"), limited) {
+                        (429, OVER_THE_LIMIT.to_string())
+                    } else if path.ends_with("/desktop/next") {
+                        (200, r#"{"operations":[],"leaseMs":15000}"#.to_string())
+                    } else if path.ends_with("/desktop/restore") {
+                        let status = *worker_status.lock().unwrap();
+                        let presented: serde_json::Value = serde_json::from_str(&body).unwrap();
+                        let restored = presented["grants"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|grant| grant["grantId"].clone())
+                            .collect::<Vec<_>>();
+                        (
+                            status,
+                            serde_json::json!({ "restored": restored }).to_string(),
+                        )
+                    } else {
+                        (404, "{}".to_string())
+                    };
+                worker_seen.lock().unwrap().push((path, body));
+                // A 429 is the real one's: a problem, and how long to wait (one second for a
+                // hand-back over the limit).
+                let (kind, wait) = if status == 429 {
                     (
-                        status,
-                        serde_json::json!({ "restored": restored }).to_string(),
+                        "application/problem+json",
+                        format!("Retry-After: {}\r\n", limited.unwrap_or(1)),
                     )
                 } else {
-                    (404, "{}".to_string())
+                    ("application/json", String::new())
                 };
-                worker_seen.lock().unwrap().push((path, body));
+                let answer = if status == 429 {
+                    OVER_THE_LIMIT.to_string()
+                } else {
+                    answer
+                };
                 let response = format!(
-                    "HTTP/1.1 {status} Answer\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                    "HTTP/1.1 {status} Answer\r\nContent-Type: {kind}\r\n{wait}Content-Length: {}\r\nConnection: close\r\n\r\n{answer}",
                     answer.len()
                 );
                 let _ = stream.write_all(response.as_bytes());
@@ -4051,6 +4862,7 @@ mod tests {
                 base_url,
                 up,
                 restore_status,
+                polls_limited,
                 seen,
                 dropped,
                 done,
@@ -4111,6 +4923,7 @@ mod tests {
             vec![],
         );
         config.poll_interval = Duration::from_millis(20);
+        config.slowest_poll = Duration::from_millis(100);
         config.server_away_grace = grace;
         let host = HostAccess::start_with_approval(config, Arc::new(DenyAllApprovalUi)).unwrap();
         let root = temp_root("host-access-restart");
@@ -4226,6 +5039,340 @@ mod tests {
         assert!(!grant_is_live(&host));
         assert_eq!(server.asked("/desktop/restore"), 0);
         let _ = fs::remove_dir_all(root);
+    }
+
+    /*
+     * A server over its limit answers 429. The broker read that as a failed poll and ended every
+     * folder the person had approved, then asked again at its usual interval, which kept the server
+     * over its limit. A 429 is the server answering: the folders stay, and the next ask waits for
+     * the Retry-After it gave. The same for a hand-back after a restart.
+     */
+    #[test]
+    fn a_server_over_its_limit_keeps_the_folders_and_is_asked_again_only_after_its_wait() {
+        let server = RestartingServer::start();
+        let (host, root) = polling_broker(&server, Duration::from_secs(60));
+        wait_until("the broker polled", || server.asked("/desktop/next") >= 2);
+
+        *server.polls_limited.lock().unwrap() = Some(1);
+        let before = server.asked("/desktop/next");
+        wait_until("a poll was answered 429", || {
+            server.asked("/desktop/next") > before
+        });
+        let limited_at = Instant::now();
+        let answered_429 = server.asked("/desktop/next");
+        // The poll interval is 20 ms: at that pace this would be some thirty more polls.
+        thread::sleep(Duration::from_millis(600));
+        assert!(
+            server.asked("/desktop/next") <= answered_429 + 1,
+            "asked {} more times within the second it said to wait",
+            server.asked("/desktop/next") - answered_429
+        );
+        assert!(grant_is_live(&host), "a 429 ended the folders");
+
+        *server.polls_limited.lock().unwrap() = None;
+        wait_until("the broker asked again", || {
+            server.asked("/desktop/next") > answered_429 + 1
+        });
+        assert!(limited_at.elapsed() >= Duration::from_millis(900));
+        assert!(grant_is_live(&host));
+        host.stop_with_machine_stopped();
+        let _ = fs::remove_dir_all(root);
+
+        // Back after a restart, and over its limit for the hand-back: still held, offered again
+        // after the wait, and taken.
+        let server = RestartingServer::start();
+        *server.restore_status.lock().unwrap() = 429;
+        let (host, root) = polling_broker(&server, Duration::from_secs(60));
+        wait_until("the broker polled", || server.asked("/desktop/next") >= 1);
+        restart(&server);
+        wait_until("the folders were offered back", || {
+            server.asked("/desktop/restore") >= 1
+        });
+        thread::sleep(Duration::from_millis(500));
+        assert_eq!(server.asked("/desktop/restore"), 1, "asked again too soon");
+        assert!(
+            grant_is_live(&host),
+            "a 429 to the hand-back ended the folders"
+        );
+        *server.restore_status.lock().unwrap() = 200;
+        wait_until("the folders were offered back again", || {
+            server.asked("/desktop/restore") >= 2
+        });
+        let polls = server.asked("/desktop/next");
+        wait_until("the broker polled after the hand-back", || {
+            server.asked("/desktop/next") > polls
+        });
+        assert!(grant_is_live(&host));
+        host.stop_with_machine_stopped();
+        let _ = fs::remove_dir_all(root);
+    }
+
+    /// The operations a `LongPollServer` has queued for the desktop, and the asks and results it
+    /// has seen.
+    #[derive(Default)]
+    struct LongPollState {
+        queued: std::collections::VecDeque<String>,
+        asks: usize,
+        results: Vec<(Instant, String)>,
+    }
+
+    /**
+    A local server as the real one answers the desktop's ask for the next operation (`long_poll`).
+    `holds` is a server that knows the long poll: it holds an ask with `wait` until an operation is
+    queued or the wait is over, says so in its header, and leases an operation only to an ask still
+    there (it looks whether the desktop hung up first). Otherwise it is an older server: it answers
+    every ask at once, empty, and says nothing. Each connection on a thread of its own, as a held ask
+    holds one.
+    */
+    struct LongPollServer {
+        base_url: String,
+        state: Arc<(Mutex<LongPollState>, std::sync::Condvar)>,
+        done: Arc<std::sync::atomic::AtomicBool>,
+        thread: Option<JoinHandle<()>>,
+    }
+
+    impl LongPollServer {
+        fn start(holds: bool) -> Self {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let base_url = format!("http://{}", listener.local_addr().unwrap());
+            let state = Arc::new((
+                Mutex::new(LongPollState::default()),
+                std::sync::Condvar::new(),
+            ));
+            let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let (worker_state, worker_done) = (state.clone(), done.clone());
+            let thread = thread::spawn(move || loop {
+                let stream = match listener.accept() {
+                    Ok((stream, _)) => stream,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        if worker_done.load(Ordering::SeqCst) {
+                            return;
+                        }
+                        thread::sleep(Duration::from_millis(5));
+                        continue;
+                    }
+                    Err(_) => return,
+                };
+                let state = worker_state.clone();
+                thread::spawn(move || Self::answer(stream, &state, holds));
+            });
+            Self {
+                base_url,
+                state,
+                done,
+                thread: Some(thread),
+            }
+        }
+
+        fn answer(
+            mut stream: std::net::TcpStream,
+            state: &(Mutex<LongPollState>, std::sync::Condvar),
+            holds: bool,
+        ) {
+            stream.set_nonblocking(false).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request_line = String::new();
+            if reader.read_line(&mut request_line).is_err() {
+                return;
+            }
+            let target = request_line
+                .split_whitespace()
+                .nth(1)
+                .unwrap_or_default()
+                .to_string();
+            let (path, query) = target.split_once('?').unwrap_or((&target, ""));
+            let mut content_length = 0_usize;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).is_err() || line.trim_end().is_empty() {
+                    break;
+                }
+                if let Some((name, value)) = line.trim_end().split_once(':') {
+                    if name.eq_ignore_ascii_case("content-length") {
+                        content_length = value.trim().parse().unwrap();
+                    }
+                }
+            }
+            let mut body = vec![0_u8; content_length];
+            if reader.read_exact(&mut body).is_err() {
+                return;
+            }
+            let (lock, wake) = state;
+            let (status, header, answer) = if path.ends_with("/desktop/next") {
+                let wait = query
+                    .split('&')
+                    .find_map(|pair| pair.strip_prefix("wait="))
+                    .and_then(|seconds| seconds.parse::<f64>().ok())
+                    .filter(|_| holds)
+                    .map(|seconds| Duration::from_secs_f64(seconds.min(25.0)));
+                let deadline = Instant::now() + wait.unwrap_or_default();
+                let mut held = lock.lock().unwrap();
+                held.asks += 1;
+                loop {
+                    if !held.queued.is_empty() {
+                        // Leased only to a desktop still there to be answered.
+                        stream.set_nonblocking(true).unwrap();
+                        let gone = matches!(stream.peek(&mut [0_u8; 1]), Ok(0));
+                        stream.set_nonblocking(false).unwrap();
+                        if gone {
+                            return;
+                        }
+                        break;
+                    }
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        break;
+                    }
+                    held = wake
+                        .wait_timeout(held, left.min(Duration::from_millis(50)))
+                        .unwrap()
+                        .0;
+                }
+                let operations = held.queued.pop_front().into_iter().collect::<Vec<_>>();
+                let header = if wait.is_some() {
+                    "OpenBot-Long-Poll: 25\r\n"
+                } else {
+                    ""
+                };
+                (
+                    200,
+                    header,
+                    format!(
+                        r#"{{"operations":[{}],"leaseMs":15000}}"#,
+                        operations.join(",")
+                    ),
+                )
+            } else if path.ends_with("/desktop/result") {
+                lock.lock()
+                    .unwrap()
+                    .results
+                    .push((Instant::now(), String::from_utf8(body).unwrap()));
+                (200, "", r#"{"ok":true}"#.to_string())
+            } else {
+                (404, "", "{}".to_string())
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status} Answer\r\nContent-Type: application/json\r\n{header}Content-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                answer.len()
+            );
+        }
+
+        /// Queues `operation` for the desktop, as a Bot or a person asking for something does.
+        fn queue(&self, operation: &str) -> Instant {
+            let (lock, wake) = &*self.state;
+            lock.lock().unwrap().queued.push_back(operation.to_string());
+            wake.notify_all();
+            Instant::now()
+        }
+
+        fn asks(&self) -> usize {
+            self.state.0.lock().unwrap().asks
+        }
+
+        fn queued(&self) -> usize {
+            self.state.0.lock().unwrap().queued.len()
+        }
+
+        fn results(&self) -> Vec<(Instant, String)> {
+            self.state.0.lock().unwrap().results.clone()
+        }
+    }
+
+    impl Drop for LongPollServer {
+        fn drop(&mut self) {
+            self.done.store(true, Ordering::SeqCst);
+            if let Some(thread) = self.thread.take() {
+                let _ = thread.join();
+            }
+        }
+    }
+
+    /// A cancel for an operation that is not running here: answered at once, with nothing to show.
+    const A_CANCEL: &str = r#"{"operationId":"cancel-1","targetOperationId":"gone","kind":"cancel","botId":"bot-a","actorId":"actor"}"#;
+
+    fn broker_against(
+        server: &LongPollServer,
+        configure: impl FnOnce(&mut HostAccessConfig),
+    ) -> HostAccess {
+        let mut config = HostAccessConfig::new(
+            &server.base_url,
+            "token",
+            Address::new(Engine::Docker, None),
+            DEFAULT_IMAGE,
+            vec![],
+        );
+        configure(&mut config);
+        HostAccess::start_with_approval(config, Arc::new(DenyAllApprovalUi)).unwrap()
+    }
+
+    /*
+     * An idle desktop asked its server for the next operation every second, all day: 86,400
+     * requests, each waking the engine's virtual machine. Against a server that holds the ask, it
+     * asks once a wait (25 s), and an operation queued in the middle of one still arrives at once.
+     */
+    #[test]
+    fn an_idle_desktop_asks_once_a_wait_and_new_work_still_arrives_at_once() {
+        let server = LongPollServer::start(true);
+        let host = broker_against(&server, |_| {});
+        thread::sleep(Duration::from_millis(3_200));
+        // Every second, this would be three or four asks by now.
+        assert_eq!(server.asks(), 1, "asked {} times while idle", server.asks());
+
+        let queued_at = server.queue(A_CANCEL);
+        wait_until("the operation was answered", || {
+            !server.results().is_empty()
+        });
+        let (answered_at, result) = server.results().remove(0);
+        assert!(result.contains(r#""operationId":"cancel-1""#), "{result}");
+        let took = answered_at.duration_since(queued_at);
+        assert!(took < Duration::from_millis(700), "took {took:?}");
+        // And it is asking again, held, for the next one.
+        wait_until("it asked again", || server.asks() >= 2);
+        host.stop_with_machine_stopped();
+    }
+
+    /// A server older than the long poll answers every ask at once, empty: the desktop asks it
+    /// less and less often, never in a spin, rather than at its first pace for ever.
+    #[test]
+    fn an_older_server_that_answers_at_once_is_asked_less_and_less_often() {
+        let server = LongPollServer::start(false);
+        let host = broker_against(&server, |config| {
+            config.poll_interval = Duration::from_millis(20);
+        });
+        thread::sleep(Duration::from_millis(1_200));
+        let asks = server.asks();
+        // At a steady 20 ms this would be some sixty asks.
+        assert!((3..=12).contains(&asks), "asked {asks} times in 1.2 s");
+        // And new work still reaches it, at its slower pace.
+        server.queue(A_CANCEL);
+        wait_until("the operation was answered", || {
+            !server.results().is_empty()
+        });
+        host.stop_with_machine_stopped();
+    }
+
+    /// Stop hangs up on a held ask, so an operation queued after it stays with the server for
+    /// whoever asks next, rather than handed to a broker that has stopped and refused there.
+    #[test]
+    fn stop_hangs_up_on_a_held_ask_and_leaves_new_work_with_the_server() {
+        let server = LongPollServer::start(true);
+        let host = broker_against(&server, |config| {
+            config.poll_interval = Duration::from_millis(20);
+        });
+        wait_until("the desktop asked", || server.asks() >= 1);
+        thread::sleep(Duration::from_millis(100));
+        host.stop_with_machine_stopped();
+        thread::sleep(Duration::from_millis(200));
+        server.queue(A_CANCEL);
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(server.queued(), 1, "the stopped desktop took the operation");
+        assert!(server.results().is_empty(), "{:?}", server.results());
+        assert_eq!(server.asks(), 1);
     }
 
     #[test]
@@ -4487,6 +5634,7 @@ mod live {
                 instance_label: fresh_id("host-live"),
                 effect_lock: Mutex::new(()),
                 prompt_lock: Mutex::new(()),
+                waiting_for_turn: Default::default(),
                 shown_deadlines: Mutex::new(HashMap::new()),
                 state: Mutex::new(State {
                     stopped: false,
@@ -4511,13 +5659,25 @@ mod live {
             path: Option<&str>,
             writable: bool,
         ) -> Result<String, String> {
+            self.answer_on("grant-live", kind, command, path, writable)
+        }
+
+        /// The same, on another grant this Bot holds.
+        fn answer_on(
+            &self,
+            grant_id: &str,
+            kind: HostOperationKind,
+            command: Option<&str>,
+            path: Option<&str>,
+            writable: bool,
+        ) -> Result<String, String> {
             let operation = DesktopOperation {
                 operation_id: fresh_id("op-live"),
                 kind,
                 bot_id: "bot-live".into(),
                 actor_id: "actor-live".into(),
                 bot_name: Some("Live Bot".into()),
-                grant_id: Some("grant-live".into()),
+                grant_id: Some(grant_id.into()),
                 target_operation_id: None,
                 relative_path: path.map(str::to_string),
                 content: None,
@@ -4708,5 +5868,554 @@ mod live {
                     .into()
             )
         );
+    }
+
+    /// Every operation on a grant is refused once its folder, or a folder above it, has changed.
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "runs docker"]
+    fn a_grant_is_refused_once_its_folder_has_changed() {
+        let secret = std::env::temp_dir().join(format!(
+            "openbot-sandbox-secret-{}-{}",
+            std::process::id(),
+            now_millis()
+        ));
+        fs::create_dir_all(secret.join("child")).unwrap();
+        let secret = fs::canonicalize(secret).unwrap();
+        fs::write(secret.join("marker"), "secret\n").unwrap();
+        fs::write(secret.join("child").join("marker"), "secret\n").unwrap();
+        let forbidden = secret.clone();
+        let sandbox = Sandbox::new(move |config| config.forbidden_paths = vec![forbidden]);
+        assert!(
+            validate_grant_root(&secret, &sandbox.inner.config.forbidden_paths).is_err(),
+            "the stand-in for a credentials folder must be one no grant can name"
+        );
+        // Two more grants inside the Bot's writable folder: a folder, and a folder two levels down.
+        for (id, relative) in [("grant-leaf", "inner"), ("grant-deep", "par/child")] {
+            let folder = sandbox.root.join(relative);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("marker"), "approved\n").unwrap();
+            let root = validate_grant_root(&folder, &sandbox.inner.config.forbidden_paths).unwrap();
+            sandbox.inner.state.lock().unwrap().grants.insert(
+                id.into(),
+                LocalGrant {
+                    id: id.into(),
+                    bot_id: "bot-live".into(),
+                    actor_id: "actor-live".into(),
+                    bot_name: Some("Live Bot".into()),
+                    root,
+                    revoked: false,
+                },
+            );
+        }
+        assert_eq!(
+            sandbox.answer_on(
+                "grant-leaf",
+                HostOperationKind::RunCommand,
+                Some("cat marker"),
+                None,
+                false
+            ),
+            Ok("approved\n".into())
+        );
+        // The leaf changes, and so does the parent of the deeper one.
+        let swap = format!(
+            "mv inner inner-old && ln -s '{0}' inner && mv par par-old && ln -s '{0}' par && echo swapped",
+            secret.display()
+        );
+        assert_eq!(
+            sandbox.answer(HostOperationKind::RunCommand, Some(&swap), None, true),
+            Ok("swapped\n".into())
+        );
+        let refused: Result<String, String> = Err(
+            "Nothing ran: the folder changed since it was chosen (it, or a folder above it, is \
+             now a link). Ask the person to choose it again for this Bot."
+                .into(),
+        );
+        let mut seen = Vec::new();
+        let mut expected = Vec::new();
+        for grant in ["grant-leaf", "grant-deep"] {
+            for (kind, what, command, path) in [
+                (
+                    HostOperationKind::RunCommand,
+                    "command",
+                    Some("cat marker"),
+                    None,
+                ),
+                (HostOperationKind::ReadFile, "read", None, Some("marker")),
+                (HostOperationKind::ListFiles, "list", None, None),
+            ] {
+                let answer = sandbox.answer_on(grant, kind, command, path, false);
+                seen.push((grant, what, answer));
+                expected.push((grant, what, refused.clone()));
+            }
+        }
+        let _ = fs::remove_dir_all(&secret);
+        assert_eq!(seen, expected);
+    }
+
+    fn operation(
+        bot: &str,
+        grant: &str,
+        kind: HostOperationKind,
+        command: Option<&str>,
+        path: Option<&str>,
+        writable: bool,
+    ) -> DesktopOperation {
+        DesktopOperation {
+            operation_id: fresh_id("op-live"),
+            kind,
+            bot_id: bot.into(),
+            actor_id: "actor-live".into(),
+            bot_name: Some(bot.into()),
+            grant_id: Some(grant.into()),
+            target_operation_id: None,
+            relative_path: path.map(str::to_string),
+            content: Some("written\n".into()),
+            command: command.map(str::to_string),
+            writable: Some(writable),
+            command_policy: None,
+            expires_at: None,
+            received_at_ms: now_millis(),
+        }
+    }
+
+    impl Sandbox {
+        /// A folder the person approved for one Bot, as Choose folder keeps it.
+        fn grant_to(&self, id: &str, bot: &str, folder: &Path) {
+            let root = validate_grant_root(folder, &self.inner.config.forbidden_paths).unwrap();
+            self.inner.state.lock().unwrap().grants.insert(
+                id.into(),
+                LocalGrant {
+                    id: id.into(),
+                    bot_id: bot.into(),
+                    actor_id: "actor-live".into(),
+                    bot_name: Some(bot.into()),
+                    root,
+                    revoked: false,
+                },
+            );
+        }
+
+        fn ask(&self, operation: &DesktopOperation) -> Result<String, String> {
+            self.inner
+                .handle_operation(operation)
+                .map(|success| success.output.unwrap_or_default())
+                .map_err(|error| public_error_message(&error, &self.inner.config))
+        }
+
+        /// The server cancelling one operation.
+        fn cancel(&self, target: &DesktopOperation) -> Result<String, String> {
+            let mut cancel = operation(
+                &target.bot_id,
+                "",
+                HostOperationKind::Cancel,
+                None,
+                None,
+                false,
+            );
+            cancel.grant_id = None;
+            cancel.target_operation_id = Some(target.operation_id.clone());
+            self.ask(&cancel)
+        }
+
+        fn is_running(&self, operation: &DesktopOperation) -> bool {
+            self.inner
+                .state
+                .lock()
+                .unwrap()
+                .running
+                .contains_key(&operation.operation_id)
+        }
+    }
+
+    fn wait_until(what: &str, check: impl Fn() -> bool) {
+        let until = Instant::now() + Duration::from_secs(90);
+        while !check() {
+            assert!(Instant::now() < until, "still waiting: {what}");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    const BUSY: &str =
+        "Nothing ran: another operation is using a folder above or inside this one. \
+                        Try again in a moment.";
+
+    /// The two never run together, whichever starts first. Folders that are not one inside the
+    /// other, the same folder, and containers that only read still run together.
+    #[test]
+    #[ignore = "runs docker"]
+    fn a_container_that_can_write_a_folder_never_runs_beside_one_on_a_folder_inside_it() {
+        let sandbox = Sandbox::new(|config| config.operation_timeout = Duration::from_secs(120));
+        let outer = &sandbox.root;
+        let inner = outer.join("inner");
+        // Its path starts with the outer folder's text, and it is not inside it.
+        let beside = PathBuf::from(format!("{}-beside", outer.display()));
+        for folder in [&inner, &beside] {
+            fs::create_dir_all(folder).unwrap();
+            fs::write(folder.join("marker"), "approved\n").unwrap();
+        }
+        fs::write(outer.join("marker"), "outer\n").unwrap();
+        sandbox.grant_to("outer-a", "bot-a", outer);
+        sandbox.grant_to("outer-b", "bot-b", outer);
+        sandbox.grant_to("inner-b", "bot-b", &inner);
+        sandbox.grant_to("beside-b", "bot-b", &beside);
+        let command = |bot: &str, grant: &str, writable: bool| {
+            operation(
+                bot,
+                grant,
+                HostOperationKind::RunCommand,
+                Some("cat marker"),
+                None,
+                writable,
+            )
+        };
+        let hold = |bot: &str, grant: &str, writable: bool| {
+            let script = if writable {
+                "touch held; sleep 100"
+            } else {
+                "sleep 100"
+            };
+            operation(
+                bot,
+                grant,
+                HostOperationKind::RunCommand,
+                Some(script),
+                None,
+                writable,
+            )
+        };
+        let busy = || Err::<String, String>(BUSY.into());
+        let ok = |text: &str| Ok::<String, String>(text.into());
+        let mut seen = Vec::new();
+        let mut expected = Vec::new();
+        let mut note = |what: &'static str, answer, wanted| {
+            seen.push((what, answer));
+            expected.push((what, wanted));
+        };
+
+        // Bot A's writable container holds the outer folder.
+        let held = hold("bot-a", "outer-a", true);
+        thread::scope(|scope| {
+            scope.spawn(|| sandbox.ask(&held));
+            wait_until("Bot A's container to write", || outer.join("held").exists());
+            note(
+                "command inside",
+                sandbox.ask(&command("bot-b", "inner-b", false)),
+                busy(),
+            );
+            for (what, kind, path) in [
+                ("read inside", HostOperationKind::ReadFile, Some("marker")),
+                ("list inside", HostOperationKind::ListFiles, None),
+                ("write inside", HostOperationKind::WriteFile, Some("made")),
+            ] {
+                let asked = operation("bot-b", "inner-b", kind, None, path, true);
+                note(what, sandbox.ask(&asked), busy());
+            }
+            note(
+                "beside",
+                sandbox.ask(&command("bot-b", "beside-b", true)),
+                ok("approved\n"),
+            );
+            for writable in [false, true] {
+                note(
+                    "same folder",
+                    sandbox.ask(&command("bot-b", "outer-b", writable)),
+                    ok("outer\n"),
+                );
+            }
+            note(
+                "Bot A still running",
+                Ok(sandbox.is_running(&held).to_string()),
+                ok("true"),
+            );
+            note("cancel", sandbox.cancel(&held), ok(""));
+        });
+
+        // The other order: Bot B's container on the inner folder is there first.
+        let held = hold("bot-b", "inner-b", false);
+        thread::scope(|scope| {
+            scope.spawn(|| sandbox.ask(&held));
+            wait_until("Bot B's container", || sandbox.is_running(&held));
+            note(
+                "writable command around",
+                sandbox.ask(&command("bot-a", "outer-a", true)),
+                busy(),
+            );
+            let write = operation(
+                "bot-a",
+                "outer-a",
+                HostOperationKind::WriteFile,
+                None,
+                Some("made"),
+                true,
+            );
+            note("write around", sandbox.ask(&write), busy());
+            note(
+                "read-only command around",
+                sandbox.ask(&command("bot-a", "outer-a", false)),
+                ok("outer\n"),
+            );
+            note(
+                "Bot B still running",
+                Ok(sandbox.is_running(&held).to_string()),
+                ok("true"),
+            );
+            note("cancel", sandbox.cancel(&held), ok(""));
+        });
+
+        // With nothing beside it, each runs.
+        note(
+            "command inside, alone",
+            sandbox.ask(&command("bot-b", "inner-b", false)),
+            ok("approved\n"),
+        );
+        note(
+            "writable command around, alone",
+            sandbox.ask(&command("bot-a", "outer-a", true)),
+            ok("outer\n"),
+        );
+        let _ = fs::remove_dir_all(&beside);
+        assert_eq!(seen, expected);
+    }
+
+    /// A command cancelled before its container is recorded as running does not run.
+    #[test]
+    #[ignore = "runs docker"]
+    fn a_command_cancelled_before_its_container_is_recorded_never_runs() {
+        let sandbox = Sandbox::new(|_| {});
+        let asked = operation(
+            "bot-live",
+            "grant-live",
+            HostOperationKind::RunCommand,
+            Some("echo ran > made"),
+            None,
+            true,
+        );
+        // Held here, the command waits just before its container is made.
+        let effect = sandbox.inner.effect_lock.lock().unwrap();
+        let answer = thread::scope(|scope| {
+            let ran = scope.spawn(|| sandbox.ask(&asked));
+            thread::sleep(Duration::from_secs(2));
+            assert_eq!(sandbox.cancel(&asked), Ok(String::new()));
+            drop(effect);
+            ran.join().unwrap()
+        });
+        assert_eq!(
+            (answer, sandbox.root.join("made").exists()),
+            (
+                Err("Host operation was stopped before it could start.".into()),
+                false
+            )
+        );
+    }
+
+    /// A container whose removal failed keeps folders inside its own closed only until removing it
+    /// works: the next operation there tries again.
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "runs docker"]
+    fn a_container_left_behind_is_removed_by_the_next_operation_inside_its_folder() {
+        let sandbox = Sandbox::new(|_| {});
+        let inner = sandbox.root.join("inner");
+        fs::create_dir_all(&inner).unwrap();
+        fs::write(inner.join("marker"), "approved\n").unwrap();
+        sandbox.grant_to("inner-b", "bot-b", &inner);
+        let name = fresh_container_name("op-left-behind");
+        let made = Command::new("docker")
+            .args(["run", "--detach", "--name", &name, &image(), "sleep", "60"])
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        let ask = |left_behind: bool| {
+            sandbox.inner.state.lock().unwrap().running.insert(
+                "op-left-behind".into(),
+                RunningContainer {
+                    name: name.clone(),
+                    operation_id: "op-left-behind".into(),
+                    actor_id: "actor-live".into(),
+                    grant_id: None,
+                    folder: MountedFolder {
+                        root: sandbox.root.clone(),
+                        ids: folders_without_links(&sandbox.root).unwrap(),
+                        writable: true,
+                    },
+                    left_behind,
+                },
+            );
+            let command = operation(
+                "bot-b",
+                "inner-b",
+                HostOperationKind::RunCommand,
+                Some("cat marker"),
+                None,
+                false,
+            );
+            sandbox.ask(&command)
+        };
+        let is_there = || {
+            let listed = Command::new("docker")
+                .args(["ps", "--quiet", "--filter", &format!("name={name}")])
+                .output()
+                .unwrap();
+            !listed.stdout.is_empty()
+        };
+        let running = (ask(false), is_there());
+        let left_behind = (ask(true), is_there());
+        let _ = sandbox.inner.remove_container(&name);
+        assert_eq!(running, (Err(BUSY.into()), true));
+        assert_eq!(left_behind, (Ok("approved\n".into()), false));
+    }
+
+    /// A cancelled command's Bot may be given its next operation only once the container is gone:
+    /// until then it can still write to the folder.
+    #[test]
+    #[ignore = "runs docker"]
+    fn a_cancel_frees_the_bot_only_once_its_container_is_gone() {
+        let sandbox = Sandbox::new(|_| {});
+        let asked = operation(
+            "bot-live",
+            "grant-live",
+            HostOperationKind::RunCommand,
+            Some("touch held; sleep 25"),
+            None,
+            true,
+        );
+        // As `spawn_operation` marks the Bot's one operation in progress.
+        sandbox
+            .inner
+            .state
+            .lock()
+            .unwrap()
+            .active_by_bot
+            .insert("bot-live".into(), asked.operation_id.clone());
+        let mut freed_early = false;
+        thread::scope(|scope| {
+            scope.spawn(|| sandbox.ask(&asked));
+            wait_until("the container to write", || {
+                sandbox.root.join("held").exists()
+            });
+            let canceled = scope.spawn(|| sandbox.cancel(&asked));
+            loop {
+                let state = sandbox.inner.state.lock().unwrap();
+                if !state.running.contains_key(&asked.operation_id) {
+                    break;
+                }
+                freed_early |= !state.active_by_bot.contains_key("bot-live");
+                drop(state);
+                thread::sleep(Duration::from_millis(1));
+            }
+            assert_eq!(canceled.join().unwrap(), Ok(String::new()));
+        });
+        assert!(!freed_early, "the Bot was free while its container ran");
+        assert!(
+            sandbox.inner.state.lock().unwrap().active_by_bot.is_empty(),
+            "the cancel did not free the Bot"
+        );
+    }
+
+    /// The approved folder is the one Docker mounts, whatever its name.
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "runs docker"]
+    fn docker_mounts_the_approved_folder_whatever_its_name() {
+        let image =
+            std::env::var("OPENBOT_SANDBOX_TEST_IMAGE").unwrap_or_else(|_| "ubuntu:24.04".into());
+        let present = Command::new("docker")
+            .args(["image", "inspect", &image])
+            .output()
+            .unwrap()
+            .status
+            .success()
+            || Command::new("docker")
+                .args(["pull", "--quiet", &image])
+                .status()
+                .unwrap()
+                .success();
+        assert!(present, "could not pull {image}");
+        let base = std::env::temp_dir().join(format!(
+            "openbot-mount-name-{}-{}",
+            std::process::id(),
+            now_millis()
+        ));
+        fs::create_dir_all(&base).unwrap();
+        let base = fs::canonicalize(base).unwrap();
+        let elsewhere = base.join("elsewhere");
+        fs::create_dir_all(&elsewhere).unwrap();
+        fs::write(elsewhere.join("marker"), "elsewhere\n").unwrap();
+        let config = HostAccessConfig::new(
+            "http://127.0.0.1:3001",
+            "token",
+            Address::new(Engine::Docker, None),
+            DEFAULT_IMAGE,
+            vec![],
+        );
+        std::os::unix::fs::symlink(&elsewhere, base.join("c\nd")).unwrap();
+        // Each folder is mounted as itself, or refused before anything runs. Never anything else.
+        let names = [
+            (format!("x,src={}", elsewhere.display()), "approved"),
+            ("Smith, John".to_string(), "approved"),
+            ("a\"b".to_string(), "approved"),
+            ("c\r\nd".to_string(), "refused"),
+        ];
+        let mut seen = Vec::new();
+        for (name, expected) in &names {
+            let approved = base.join(name);
+            fs::create_dir_all(&approved).unwrap();
+            fs::write(approved.join("marker"), "approved\n").unwrap();
+            let mut command = crate::quiet::command("docker");
+            if let Err(error) = append_container_create_args(
+                &mut command,
+                &config,
+                "test-instance",
+                "case",
+                &approved,
+                false,
+                "true",
+            ) {
+                seen.push((
+                    name.clone(),
+                    *expected,
+                    "refused".to_string(),
+                    error.to_string(),
+                ));
+                continue;
+            }
+            let args: Vec<_> = command
+                .get_args()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect();
+            let mount = args
+                .iter()
+                .find(|arg| arg.starts_with("type=bind,"))
+                .expect("bind mount")
+                .clone();
+            let output = Command::new("docker")
+                .args([
+                    "run",
+                    "--rm",
+                    "--network",
+                    "none",
+                    "--mount",
+                    &mount,
+                    &image,
+                ])
+                .args(["cat", &format!("{APPROVED_MOUNT}/marker")])
+                .output()
+                .unwrap();
+            seen.push((
+                name.clone(),
+                *expected,
+                String::from_utf8_lossy(&output.stdout).trim().to_string(),
+                String::from_utf8_lossy(&output.stderr).trim().to_string(),
+            ));
+        }
+        fs::remove_dir_all(&base).unwrap();
+        for (name, expected, got, said) in &seen {
+            assert_eq!(
+                got, expected,
+                "folder {name:?} mounted something else ({said})"
+            );
+        }
     }
 }

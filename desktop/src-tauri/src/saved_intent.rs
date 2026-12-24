@@ -21,6 +21,7 @@ pub enum Category {
     CompatibleEndpointApiKey,
     GoogleOauth,
     XaiOauth,
+    CloudflareOauth,
 }
 
 // A closed enum intentionally cannot contain fields from the secret-bearing ChosenModel request.
@@ -34,6 +35,7 @@ pub enum ModelIntent {
     CompatibleEndpoint,
     GoogleOauth,
     XaiOauth,
+    CloudflareOauth,
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -108,6 +110,7 @@ impl SavedIntent {
         self.categories.remove(&Category::ChatGptPlan);
         self.categories.remove(&Category::GoogleOauth);
         self.categories.remove(&Category::XaiOauth);
+        self.categories.remove(&Category::CloudflareOauth);
         if matches!(credential, ModelCredential::ProviderOAuth { .. }) {
             self.categories.remove(&Category::OpenAiApiKey);
         }
@@ -131,6 +134,9 @@ impl SavedIntent {
                 if provider == "google" {
                     self.categories.insert(Category::GoogleOauth);
                     ModelIntent::GoogleOauth
+                } else if provider == "cloudflare" {
+                    self.categories.insert(Category::CloudflareOauth);
+                    ModelIntent::CloudflareOauth
                 } else {
                     self.categories.insert(Category::XaiOauth);
                     ModelIntent::XaiOauth
@@ -168,6 +174,9 @@ pub fn record_settled(root: &Path, intent: ModelIntent) -> Result<(), Problem> {
         }
         ModelIntent::XaiOauth => {
             record.categories.insert(Category::XaiOauth);
+        }
+        ModelIntent::CloudflareOauth => {
+            record.categories.insert(Category::CloudflareOauth);
         }
         _ => {}
     }
@@ -260,7 +269,11 @@ fn persist_configuration_with(
     remember(root, &scoped_secrets)?;
     crate::env::write_plan_store(root, credential).map_err(|error| {
         Problem::with(
-            "OpenBot could not save the model sign-in. Try Start again.",
+            if crate::env::is_sign_in_not_private(&error) {
+                crate::env::SIGN_IN_NOT_PRIVATE
+            } else {
+                "OpenBot could not save the model sign-in. Try Start again."
+            },
             error.to_string(),
         )
     })?;

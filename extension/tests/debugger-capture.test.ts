@@ -29,6 +29,7 @@ import {
   leakedSecrets,
   recordedText,
 } from "./support/recorded-text";
+import { until } from "./support/until";
 
 const EXTENSION_ID = "test";
 const OPENBOT = "https://openbot.example.test";
@@ -86,14 +87,6 @@ const fallback: PageFallback = {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const settle = () => sleep(20);
 // performance.now(), not Date.now(): the wall clock is pinned in these tests.
-async function until(check: () => boolean, label: string) {
-  const deadline = performance.now() + 3_000;
-  while (!check()) {
-    if (performance.now() > deadline)
-      throw new Error(`Timed out waiting: ${label}`);
-    await sleep(2);
-  }
-}
 const value = (event: CapturedEvent | undefined) =>
   (event?.value ?? {}) as unknown as Value;
 const commandsTo = (method: string) =>

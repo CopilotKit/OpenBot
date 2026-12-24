@@ -8,6 +8,7 @@ import type {
   ApprovalPreferences,
   ApprovalRuleChange,
   ApprovalRuleInput,
+  BotApprovalMode,
   ComputerStepOutcome,
   ComputerStepRequest,
   ConversationGrantPage,
@@ -17,15 +18,69 @@ import type {
   ListConversationGrantsParams,
   ListPersonApprovalRulesParams,
   ListQuestionsParams,
+  ListToolPermissionsParams,
   PersonApprovalRule,
   PersonApprovalRulePage,
   QuestionAnswer,
   QuestionPage,
   RespondToQuestionRequest,
+  SetToolPermissionRequest,
+  ToolPermission,
+  ToolPermissionPage,
+  UpdateApprovalModeRequest,
   UpdateApprovalPreferencesRequest,
+  UpdateBotApprovalModeRequest,
 } from "../model";
 
 import { apiRequest } from "../../request";
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
+
+const jsonRequestOptions = <Method extends string>(
+  method: Method,
+  body: unknown,
+  headers: globalThis.Parameters<typeof getHeaders>[number],
+) => ({
+  method,
+  headers: getHeaders({ "Content-Type": "application/json" }, headers),
+  body: JSON.stringify(body),
+});
 
 export const getListApprovalsUrl = (
   organizationId: string,
@@ -48,7 +103,7 @@ export const getListApprovalsUrl = (
 };
 
 /**
- * Return one page of the actions a person's Bots asked them about before running: the ones still waiting, and the recent ones already decided, newest first, up to the last hundred. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the actions a person's Bots asked them about before running, newest first: every one still waiting, however old, and the last hundred besides, decided or not. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's approvals
  */
 export const listApprovals = async (
@@ -75,7 +130,7 @@ export const getDecideApprovalUrl = (
 };
 
 /**
- * Answer one waiting action: allow it once, for the rest of its conversation, or always; deny it; or, for an action handed to the person, say they did it themselves. An allowed action runs once and its conversation carries on. Always allowing saves a rule of the person's own, which needs the Custom rules switch. An action the organization set to ask every time, or one a task started from a check-in asked about, takes allow_once or deny only. An approval already decided is refused. Recorded on the audit trail. Only the person themselves may decide it.
+ * Answer one waiting action: allow it once, for the rest of its conversation, or always; deny it; or, for an action handed to the person, say they did it themselves. An allowed action runs once and its conversation carries on. Always allowing saves a rule of the person's own, which needs the Custom rules switch. An action the organization set to ask every time, or one a task started from a check-in asked about, takes allow_once or deny only. A link the Bot found takes allow_once, deny, and, where its policy names a site, allow_conversation, which allows this link and later links to that same site in the conversation, not the whole tool; allow_always is refused for it. An approval already decided is refused. Recorded on the audit trail. Only the person themselves may decide it.
  * @summary Decide an approval
  */
 export const decideApproval = async (
@@ -85,37 +140,11 @@ export const decideApproval = async (
   decideApprovalRequest: DecideApprovalRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Approval> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<Approval>(
     getDecideApprovalUrl(organizationId, personId, approvalId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(decideApprovalRequest),
+      ...jsonRequestOptions("POST", decideApprovalRequest, options?.headers),
     },
   );
 };
@@ -141,7 +170,7 @@ export const getListQuestionsUrl = (
 };
 
 /**
- * Return one page of the questions a person's Bots asked them and still wait on, newest first, up to the last hundred. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the questions a person's Bots asked them and still wait on, newest first: every one, however many there are, a page at a time. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the questions a person's Bots asked
  */
 export const listQuestions = async (
@@ -178,37 +207,11 @@ export const respondToQuestion = async (
   respondToQuestionRequest: RespondToQuestionRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<QuestionAnswer> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<QuestionAnswer>(
     getRespondToQuestionUrl(organizationId, personId, questionId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(respondToQuestionRequest),
+      ...jsonRequestOptions("POST", respondToQuestionRequest, options?.headers),
     },
   );
 };
@@ -248,7 +251,7 @@ export const getGetApprovalPreferencesUrl = (
 };
 
 /**
- * Return what a person set for themselves about asking: whether their Bots ask before making changes, whether the reviewer decides what is safe, and commands on their own computer, with that last one as it applies after the organization's limit. A person who never chose reads the defaults. Only the person themselves may read them.
+ * Return what a person set for themselves about asking: whether their Bots ask before making changes, whether the reviewer decides what is safe, and commands on their own computer, with that last one as it applies after the organization's limit, and their approval mode as chosen and as it applies. A person who never chose reads the defaults. Only the person themselves may read them.
  * @summary Read a person's approval preferences
  */
 export const getApprovalPreferences = async (
@@ -282,37 +285,15 @@ export const updateApprovalPreferences = async (
   updateApprovalPreferencesRequest: UpdateApprovalPreferencesRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ApprovalPreferences> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ApprovalPreferences>(
     getUpdateApprovalPreferencesUrl(organizationId, personId),
     {
       ...options,
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(updateApprovalPreferencesRequest),
+      ...jsonRequestOptions(
+        "PATCH",
+        updateApprovalPreferencesRequest,
+        options?.headers,
+      ),
     },
   );
 };
@@ -373,37 +354,11 @@ export const createPersonApprovalRule = async (
   approvalRuleInput: ApprovalRuleInput,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<PersonApprovalRule> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<PersonApprovalRule>(
     getCreatePersonApprovalRuleUrl(organizationId, personId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(approvalRuleInput),
+      ...jsonRequestOptions("POST", approvalRuleInput, options?.headers),
     },
   );
 };
@@ -427,37 +382,11 @@ export const updatePersonApprovalRule = async (
   approvalRuleChange: ApprovalRuleChange,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<PersonApprovalRule> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<PersonApprovalRule>(
     getUpdatePersonApprovalRuleUrl(organizationId, personId, approvalRuleId),
     {
       ...options,
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(approvalRuleChange),
+      ...jsonRequestOptions("PATCH", approvalRuleChange, options?.headers),
     },
   );
 };
@@ -510,7 +439,7 @@ export const getListConversationGrantsUrl = (
 };
 
 /**
- * Return one page of the person's "Allow for this conversation" answers still in force, in every conversation, newest first, up to the last hundred. One ends when the person turns it off or deletes its conversation. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the person's "Allow for this conversation" answers still in force, newest first: every one, however many there are, in every conversation, or with conversationId in that one conversation. One ends when the person turns it off or deletes its conversation. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List what a person allowed for a conversation
  */
 export const listConversationGrants = async (
@@ -559,6 +488,75 @@ export const deleteConversationGrant = async (
   );
 };
 
+export const getListToolPermissionsUrl = (
+  organizationId: string,
+  personId: string,
+  params?: ListToolPermissionsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/tool-permissions?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/tool-permissions`;
+};
+
+/**
+ * Return one page of the app actions the person set a permission for, newest first: every one set to anything but needs_approval. Each holds for every one of the person's Bots. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's tool permissions
+ */
+export const listToolPermissions = async (
+  organizationId: string,
+  personId: string,
+  params?: ListToolPermissionsParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ToolPermissionPage> => {
+  return apiRequest<ToolPermissionPage>(
+    getListToolPermissionsUrl(organizationId, personId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getSetToolPermissionUrl = (
+  organizationId: string,
+  personId: string,
+  appId: string,
+  toolName: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/tool-permissions/${encodeURIComponent(String(appId))}/${encodeURIComponent(String(toolName))}`;
+};
+
+/**
+ * Set what happens when any of the person's Bots uses one action of an app: always_allow, needs_approval, always_ask or blocked (see ToolPermissionLevel). needs_approval removes what was set. An action the app no longer offers may still be set, and holds if it comes back. While the organization has switched people's own rules off, always_allow is kept but doesn't apply; always_ask and blocked still do. Where an administrator set the action for everybody (setOrganizationToolPermission), what the person sets is kept and the stricter of the two applies. Recorded on the audit trail. Needs the Custom rules switch. Only the person themselves may set it.
+ * @summary Set a person's permission for one app action
+ */
+export const setToolPermission = async (
+  organizationId: string,
+  personId: string,
+  appId: string,
+  toolName: string,
+  setToolPermissionRequest: SetToolPermissionRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ToolPermission> => {
+  return apiRequest<ToolPermission>(
+    getSetToolPermissionUrl(organizationId, personId, appId, toolName),
+    {
+      ...options,
+      ...jsonRequestOptions("PUT", setToolPermissionRequest, options?.headers),
+    },
+  );
+};
+
 export const getGetApprovalModeUrl = (
   organizationId: string,
   personId: string,
@@ -568,7 +566,7 @@ export const getGetApprovalModeUrl = (
 };
 
 /**
- * Say whether one of the person's conversations asks before every step, which the conversation of a task started from a check-in does, whatever the person's rules say. A client asks before it sends a Bot's look at a page straight to the computer. Anybody else's conversation, and one that does not exist, reads as one that does not. Only the person themselves may ask.
+ * Say whether one of the person's conversations asks before every step, which the conversation of a task started from a check-in does, whatever the person's rules say, and whether it skips approvals. A client asks before it sends a Bot's look at a page straight to the computer. Anybody else's conversation, and one that does not exist, reads as one that does not. Only the person themselves may ask.
  * @summary Read how a conversation asks
  */
 export const getApprovalMode = async (
@@ -586,6 +584,97 @@ export const getApprovalMode = async (
   );
 };
 
+export const getUpdateApprovalModeUrl = (
+  organizationId: string,
+  personId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/approval-modes/${encodeURIComponent(String(conversationId))}`;
+};
+
+/**
+ * Say whether the person's Bots run without asking in one of their conversations, or null to follow what the person set for the Bot. While it is on, sending, posting, sharing and every other change goes ahead with no card and no safety check. Deleting, payments, sign-in details and security settings still ask, as do a tool set to always ask, a rule that asks, a kind the organization closed and a change OpenBot asks about every time. A blocked tool stays blocked. The subagents a Bot starts there follow it. It holds from the next step, one already running included. Turning it on where the organization turned it off is refused with 403 CAPABILITY_REQUIRED, capability skipApprovals; a shared conversation, and a task started from a check-in, refuse it with 400. Turning it off always works. Recorded on the audit trail. Only the person themselves may change it.
+ * @summary Turn Skip approvals on or off for a conversation
+ */
+export const updateApprovalMode = async (
+  organizationId: string,
+  personId: string,
+  conversationId: string,
+  updateApprovalModeRequest: UpdateApprovalModeRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ApprovalMode> => {
+  return apiRequest<ApprovalMode>(
+    getUpdateApprovalModeUrl(organizationId, personId, conversationId),
+    {
+      ...options,
+      ...jsonRequestOptions(
+        "PATCH",
+        updateApprovalModeRequest,
+        options?.headers,
+      ),
+    },
+  );
+};
+
+export const getGetBotApprovalModeUrl = (
+  organizationId: string,
+  personId: string,
+  botId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/bot-approval-modes/${encodeURIComponent(String(botId))}`;
+};
+
+/**
+ * Say whether one Bot runs without asking in the person's own conversations with it. It is the person's own setting. A Bot somebody else owns has none: it reads as false, with unavailableReason not_owner. Only the person themselves may read it.
+ * @summary Read how a Bot asks a person
+ */
+export const getBotApprovalMode = async (
+  organizationId: string,
+  personId: string,
+  botId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotApprovalMode> => {
+  return apiRequest<BotApprovalMode>(
+    getGetBotApprovalModeUrl(organizationId, personId, botId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getUpdateBotApprovalModeUrl = (
+  organizationId: string,
+  personId: string,
+  botId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/bot-approval-modes/${encodeURIComponent(String(botId))}`;
+};
+
+/**
+ * Say whether one Bot runs without asking in the person's own conversations with it, as updateApprovalMode says for one conversation. A conversation with a choice of its own keeps it. It reaches only conversations the person has with the Bot in an OpenBot app: never a shared conversation, a routine, a proactive check, a task, a chat app such as Slack, or anybody else's work with the Bot. A Bot somebody else owns can't have it on, because its owner can change what it is told to do afterwards: turning it on is refused with 403 PERMISSION_DENIED, and one that was on stops when the Bot goes to another owner. A Bot nobody owns can have it on. Turning it on where the organization has it off is refused with 403 CAPABILITY_REQUIRED, capability skipApprovals. Turning it off always works. Recorded on the audit trail. Only the person themselves may change it.
+ * @summary Turn Skip approvals on or off for a Bot
+ */
+export const updateBotApprovalMode = async (
+  organizationId: string,
+  personId: string,
+  botId: string,
+  updateBotApprovalModeRequest: UpdateBotApprovalModeRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotApprovalMode> => {
+  return apiRequest<BotApprovalMode>(
+    getUpdateBotApprovalModeUrl(organizationId, personId, botId),
+    {
+      ...options,
+      ...jsonRequestOptions(
+        "PATCH",
+        updateBotApprovalModeRequest,
+        options?.headers,
+      ),
+    },
+  );
+};
+
 export const getRunComputerStepUrl = (
   organizationId: string,
   personId: string,
@@ -594,7 +683,7 @@ export const getRunComputerStepUrl = (
 };
 
 /**
- * Run one computer action a Bot called from the person's open conversation, through the same approval rules every other action goes through. The body names the Bot and carries the conversation with the unanswered call in it. The answer says what came of it: done, with what the computer answered; waiting, when the person must approve it first, and then the decision runs it once and carries the conversation on; held, when the computer is held for a person, with what to tell them; or taken, when the server already ran, or is running, this step (the same tool call in the same conversation), so it is not run a second time, with the first run's result once it has one. Only computer tools may be called this way, and the call must match an unanswered one in the conversation. Only the person themselves may take a step.
+ * Run one computer action a Bot called from the person's open conversation, through the same approval rules every other action goes through. The body names the Bot and carries the conversation with the unanswered call in it, or, where the deployment answer says computerStepsByReference, names only the run and the call: the server then reads the conversation from what it kept of that run as it ended, so a step in a long conversation sends a few hundred bytes, not the whole conversation, however often it is asked again. A step sent that way that the server kept nothing of (a run another server carried, or one that ended before it kept runs) is answered 409 with the code COMPUTER_STEP_CONVERSATION_NEEDED and nothing is done: send it again with the whole conversation. The answer says what came of it: done, with what the computer answered; waiting, when the person must approve it first, and then the decision runs it once and carries the conversation on; held, when the computer is held for a person, with what to tell them; or taken, when the server already ran, or is running, this step (the same tool call in the same conversation), so it is not run a second time, with the first run's result once it has one. Only computer tools may be called this way, and the call must match an unanswered one in the conversation. Only the person themselves may take a step.
  * @summary Take a step on a Bot's computer, asking first when it must
  */
 export const runComputerStep = async (
@@ -603,37 +692,11 @@ export const runComputerStep = async (
   computerStepRequest: ComputerStepRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ComputerStepOutcome> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ComputerStepOutcome>(
     getRunComputerStepUrl(organizationId, personId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(computerStepRequest),
+      ...jsonRequestOptions("POST", computerStepRequest, options?.headers),
     },
   );
 };
@@ -660,7 +723,7 @@ export const getListConversationApprovalsUrl = (
 };
 
 /**
- * Return one page of the actions a person's Bots asked them about in one of their conversations, however long ago: the ones still waiting and every one already decided, newest first. Unlike the person's whole list, which keeps only the last hundred, this reaches every approval the conversation has, so an old conversation can still show what the person answered. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them, and only the approvals they were asked: anybody else's conversation, and one that does not exist, reads as an empty list. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the actions a person's Bots asked them about in one of their conversations, however long ago: the ones still waiting and every one already decided, newest first. Unlike the person's whole list, which keeps what still waits and the last hundred, this reaches every approval the conversation has, so an old conversation can still show what the person answered. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them, and only the approvals they were asked: anybody else's conversation, and one that does not exist, reads as an empty list. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's approvals in one conversation
  */
 export const listConversationApprovals = async (

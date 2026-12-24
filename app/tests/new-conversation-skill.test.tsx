@@ -36,7 +36,7 @@ import { botComponentsPath, botComponentsResponse } from "./components-api";
  * BROWSER.
  *
  * A picked skill leaves the browser as `/<command>` at the start of the person's words, and the
- * server gives the Bot that skill's stored instructions (server/src/plugins/picked-skill.ts). The
+ * server gives the Bot that skill's stored instructions (the server). The
  * browser used to send the instructions as a system row of its own, which no Bot read as
  * instructions, and `/channel/new` once dropped even that for the first message of a new
  * conversation. The first message has to leave exactly as a later one does: command first, and no

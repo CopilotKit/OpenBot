@@ -1,4 +1,6 @@
+import { LINK_ORGANIZATION_PARAM } from "@openbot/shared/bot-link";
 import { desktopShell } from "@/lib/desktop/shell";
+import { currentOrganizationId } from "@/lib/organizations/current";
 
 /** A notification OpenBot raises, and the page of OpenBot a click on it opens. */
 export type Notice = {
@@ -27,6 +29,28 @@ export function inSight(): boolean {
 }
 
 /**
+ * `path` naming the organization the page works in as it raises the notice (`?organization=`), as
+ * the server names it on every web push and link: a click after the person moved to another of their
+ * organizations opens it in the one it is about (routes/_authed.tsx), never a page there that can't
+ * find it. A path that names one already keeps it.
+ */
+export function inItsOrganization(
+  path: string,
+  organization = currentOrganizationId(),
+): string {
+  if (organization === undefined) return path;
+  let url: URL;
+  try {
+    url = new URL(path, "http://openbot.invalid");
+  } catch {
+    return path;
+  }
+  if (url.searchParams.has(LINK_ORGANIZATION_PARAM)) return path;
+  url.searchParams.set(LINK_ORGANIZATION_PARAM, organization);
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+/**
  * Raises `notice`, if notifications may be shown (the caller asks `notificationsAllowed` first).
  *
  * IN OPENBOT DESKTOP the desktop app shows it (`notify`, desktop/src-tauri/src/notice.rs). On
@@ -35,7 +59,8 @@ export function inSight(): boolean {
  * toasts cannot carry. A desktop app from before that command shows it through the plugin, whose
  * script stands in for `Notification`, with the page in `extra.path`.
  */
-export function showNotice(notice: Notice): void {
+export function showNotice(raised: Notice): void {
+  const notice = { ...raised, path: inItsOrganization(raised.path) };
   const shell = desktopShell();
   if (!shell) {
     browserNotice(notice);

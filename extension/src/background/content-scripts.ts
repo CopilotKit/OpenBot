@@ -75,7 +75,15 @@ export function postToContentPorts(
   }
 }
 
-/** Tells the content scripts of these tabs to stop capturing. */
+/** What a frame no recording follows is told: capture nothing, show no mark, and close its port until it is injected
+ * again (messages.ts, content/port.ts). */
+export const IDLE_FRAME: BackgroundToContent = {
+  type: "background.capture",
+  active: false,
+  idle: true,
+};
+
+/** Tells the content scripts of these tabs to stop capturing, and to close their ports: the recording has stopped. */
 export async function stopRecordingScripts(tabIds: number[]): Promise<void> {
-  postToContentPorts(tabIds, { type: "background.capture", active: false });
+  postToContentPorts(tabIds, IDLE_FRAME);
 }

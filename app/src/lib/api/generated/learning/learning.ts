@@ -25,8 +25,18 @@ import type {
   ApprovePersonLearningProposalParams,
   ApproveSkillSharingHeaders,
   AutomaticLearningOffResponse,
+  BotAdminRefusedResponse,
+  BotLearned,
+  BotLearnedSkill,
+  BotLearnedSkillNameTakenResponse,
+  BotLearnedSkillNotFoundResponse,
+  BotLearnedUnavailableResponse,
+  BotNotFoundResponse,
   CreateAutomaticLearningSpaceHeaders,
   DeclineSkillSharingHeaders,
+  EditBotLearnedSkillHeaders,
+  EditBotLearnedSkillRequest,
+  ForgetBotLearnedSkillHeaders,
   GetLearningEvidenceParams,
   GetLearningOverviewParams,
   GetLearningProposalParams,
@@ -71,6 +81,7 @@ import type {
   ListPersonalLearningProposalsParams,
   ListPublishedSkillsParams,
   ListSkillSharingRequestsParams,
+  MoveBotLearnedSkillHeaders,
   OrganizationNotFoundResponse,
   PayloadTooLargeResponse,
   PersonForbiddenResponse,
@@ -79,8 +90,10 @@ import type {
   PersonLearningReview,
   PersonNotFoundResponse,
   PublishedSkillPage,
+  ReadRecordingTitlesHeaders,
   RecordingSkillPage,
   RecordingTitles,
+  RecordingTitlesRequest,
   RejectLearningProposalHeaders,
   RejectLearningProposalParams,
   RejectPersonLearningProposalHeaders,
@@ -99,6 +112,7 @@ import type {
   StartOrganizationLearningRunParams,
   StartPersonLearningRunHeaders,
   StartPersonLearningRunParams,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UpdateLearnedSkillHeaders,
@@ -111,11 +125,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -157,7 +205,20 @@ export const getLearningSettings = async (
 };
 
 export const getGetLearningSettingsQueryKey = (organizationId: string) => {
-  return [`/api/v2/organizations/${organizationId}/settings/learning`] as const;
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/settings/learning`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getLearningSettings>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetLearningSettingsQueryOptions = <
@@ -167,6 +228,7 @@ export const getGetLearningSettingsQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -201,7 +263,13 @@ export const getGetLearningSettingsQueryOptions = <
     Awaited<ReturnType<typeof getLearningSettings>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getLearningSettings>>,
+      TError
+    >;
+  };
 };
 
 export type GetLearningSettingsQueryResult = NonNullable<
@@ -212,9 +280,14 @@ export type GetLearningSettingsQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return whether Automatic learning is on, the Learning space every Bot learns into and each Bot's own, who reviews what people's recordings propose, and what OpenBot last found when it looked for the space it assigns by itself. Only an administrator may read them. A single-person OpenBot has no such settings: it answers not found.
+ * @summary Read the organization's Learning settings
+ */
 export function useGetLearningSettings<
   TData = Awaited<ReturnType<typeof getLearningSettings>>,
   TError =
@@ -222,6 +295,7 @@ export function useGetLearningSettings<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -246,8 +320,16 @@ export function useGetLearningSettings<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getLearningSettings>>,
+    TError
+  >;
 };
+/**
+ * Return whether Automatic learning is on, the Learning space every Bot learns into and each Bot's own, who reviews what people's recordings propose, and what OpenBot last found when it looked for the space it assigns by itself. Only an administrator may read them. A single-person OpenBot has no such settings: it answers not found.
+ * @summary Read the organization's Learning settings
+ */
 export function useGetLearningSettings<
   TData = Awaited<ReturnType<typeof getLearningSettings>>,
   TError =
@@ -255,6 +337,7 @@ export function useGetLearningSettings<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -279,37 +362,16 @@ export function useGetLearningSettings<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetLearningSettings<
-  TData = Awaited<ReturnType<typeof getLearningSettings>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getLearningSettings>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getLearningSettings>>,
+    TError
+  >;
 };
 /**
+ * Return whether Automatic learning is on, the Learning space every Bot learns into and each Bot's own, who reviews what people's recordings propose, and what OpenBot last found when it looked for the space it assigns by itself. Only an administrator may read them. A single-person OpenBot has no such settings: it answers not found.
  * @summary Read the organization's Learning settings
  */
-
 export function useGetLearningSettings<
   TData = Awaited<ReturnType<typeof getLearningSettings>>,
   TError =
@@ -317,6 +379,7 @@ export function useGetLearningSettings<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -333,7 +396,45 @@ export function useGetLearningSettings<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getLearningSettings>>,
+    TError
+  >;
+};
+/**
+ * Return whether Automatic learning is on, the Learning space every Bot learns into and each Bot's own, who reviews what people's recordings propose, and what OpenBot last found when it looked for the space it assigns by itself. Only an administrator may read them. A single-person OpenBot has no such settings: it answers not found.
+ * @summary Read the organization's Learning settings
+ */
+export function useGetLearningSettings<
+  TData = Awaited<ReturnType<typeof getLearningSettings>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getLearningSettings>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getLearningSettings>>,
+    TError
+  >;
 } {
   const queryOptions = getGetLearningSettingsQueryOptions(
     organizationId,
@@ -343,7 +444,13 @@ export function useGetLearningSettings<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getLearningSettings>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -353,7 +460,7 @@ export const getUpdateLearningSettingsUrl = (organizationId: string) => {
 };
 
 /**
- * Change the settings sent and keep the rest. bots replaces every Bot's own space at once. At least one is required. Only an administrator may change them. Recorded on the audit trail.
+ * Change the settings sent and keep the rest. bots replaces every Bot's own space at once; botChanges and botsToDefault change only the Bots they name. At least one is required. Only an administrator may change them. Recorded on the audit trail.
  * @summary Change the organization's Learning settings
  */
 export const updateLearningSettings = async (
@@ -362,37 +469,16 @@ export const updateLearningSettings = async (
   headers: UpdateLearningSettingsHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<LearningConfiguration> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<LearningConfiguration>(
     getUpdateLearningSettingsUrl(organizationId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateLearningSettingsRequest),
     },
   );
@@ -408,6 +494,7 @@ export const getUpdateLearningSettingsMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -461,6 +548,7 @@ export type UpdateLearningSettingsMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateLearningSettingsMutationVariables = {
@@ -470,6 +558,7 @@ export type UpdateLearningSettingsMutationVariables = {
 };
 
 /**
+ * Change the settings sent and keep the rest. bots replaces every Bot's own space at once; botChanges and botsToDefault change only the Bots they name. At least one is required. Only an administrator may change them. Recorded on the audit trail.
  * @summary Change the organization's Learning settings
  */
 export const useUpdateLearningSettings = <
@@ -479,6 +568,7 @@ export const useUpdateLearningSettings = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -517,33 +607,12 @@ export const createAutomaticLearningSpace = async (
   headers: CreateAutomaticLearningSpaceHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<LearningAutomaticResult> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<LearningAutomaticResult>(
     getCreateAutomaticLearningSpaceUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -558,6 +627,7 @@ export const getCreateAutomaticLearningSpaceMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | AutomaticLearningOffResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -610,6 +680,7 @@ export type CreateAutomaticLearningSpaceMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | AutomaticLearningOffResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateAutomaticLearningSpaceMutationVariables = {
@@ -618,6 +689,7 @@ export type CreateAutomaticLearningSpaceMutationVariables = {
 };
 
 /**
+ * Create, in the organization's backend, the Learning space OpenBot assigns when nobody chose one, with the credential this deployment holds for it, then assign it. Offered only where the settings say canCreate. Only an administrator may. Recorded on the audit trail.
  * @summary Create the Learning space OpenBot assigns by itself
  */
 export const useCreateAutomaticLearningSpace = <
@@ -627,6 +699,7 @@ export const useCreateAutomaticLearningSpace = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | AutomaticLearningOffResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -693,10 +766,23 @@ export const getGetLearningOverviewQueryKey = (
   organizationId: string,
   params?: GetLearningOverviewParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/settings/learning/overview`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getLearningOverview>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | LearningAdminOnlyResponse
+    | LearningSpaceNotFoundResponse
+    | LearningOffResponse
+    | LearningBusyResponse
+    | ServerErrorResponse
+    | LearningUnreachableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetLearningOverviewQueryOptions = <
@@ -745,7 +831,13 @@ export const getGetLearningOverviewQueryOptions = <
     Awaited<ReturnType<typeof getLearningOverview>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getLearningOverview>>,
+      TError
+    >;
+  };
 };
 
 export type GetLearningOverviewQueryResult = NonNullable<
@@ -762,6 +854,10 @@ export type GetLearningOverviewQueryError =
   | LearningUnreachableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return how Learning stands in the space every Bot learns into, or in one Bot's own: whether it is set up, how much waits for review, how many skills and insights it published, whether a run is going, links into the backend dashboard where there is one, and why Learning can't run on this machine's model where that is known. A backend with no dashboard can't count waiting conversations, published skills or insights: those are null then, and so is every link. Only an administrator may read it.
+ * @summary Read how Learning is going for a space
+ */
 export function useGetLearningOverview<
   TData = Awaited<ReturnType<typeof getLearningOverview>>,
   TError =
@@ -797,8 +893,16 @@ export function useGetLearningOverview<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getLearningOverview>>,
+    TError
+  >;
 };
+/**
+ * Return how Learning stands in the space every Bot learns into, or in one Bot's own: whether it is set up, how much waits for review, how many skills and insights it published, whether a run is going, links into the backend dashboard where there is one, and why Learning can't run on this machine's model where that is known. A backend with no dashboard can't count waiting conversations, published skills or insights: those are null then, and so is every link. Only an administrator may read it.
+ * @summary Read how Learning is going for a space
+ */
 export function useGetLearningOverview<
   TData = Awaited<ReturnType<typeof getLearningOverview>>,
   TError =
@@ -834,41 +938,16 @@ export function useGetLearningOverview<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetLearningOverview<
-  TData = Awaited<ReturnType<typeof getLearningOverview>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | LearningAdminOnlyResponse
-    | LearningSpaceNotFoundResponse
-    | LearningOffResponse
-    | LearningBusyResponse
-    | ServerErrorResponse
-    | LearningUnreachableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: GetLearningOverviewParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getLearningOverview>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getLearningOverview>>,
+    TError
+  >;
 };
 /**
+ * Return how Learning stands in the space every Bot learns into, or in one Bot's own: whether it is set up, how much waits for review, how many skills and insights it published, whether a run is going, links into the backend dashboard where there is one, and why Learning can't run on this machine's model where that is known. A backend with no dashboard can't count waiting conversations, published skills or insights: those are null then, and so is every link. Only an administrator may read it.
  * @summary Read how Learning is going for a space
  */
-
 export function useGetLearningOverview<
   TData = Awaited<ReturnType<typeof getLearningOverview>>,
   TError =
@@ -896,7 +975,48 @@ export function useGetLearningOverview<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getLearningOverview>>,
+    TError
+  >;
+};
+/**
+ * Return how Learning stands in the space every Bot learns into, or in one Bot's own: whether it is set up, how much waits for review, how many skills and insights it published, whether a run is going, links into the backend dashboard where there is one, and why Learning can't run on this machine's model where that is known. A backend with no dashboard can't count waiting conversations, published skills or insights: those are null then, and so is every link. Only an administrator may read it.
+ * @summary Read how Learning is going for a space
+ */
+export function useGetLearningOverview<
+  TData = Awaited<ReturnType<typeof getLearningOverview>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | LearningAdminOnlyResponse
+    | LearningSpaceNotFoundResponse
+    | LearningOffResponse
+    | LearningBusyResponse
+    | ServerErrorResponse
+    | LearningUnreachableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: GetLearningOverviewParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getLearningOverview>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getLearningOverview>>,
+    TError
+  >;
 } {
   const queryOptions = getGetLearningOverviewQueryOptions(
     organizationId,
@@ -907,7 +1027,13 @@ export function useGetLearningOverview<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getLearningOverview>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -953,10 +1079,22 @@ export const getListPublishedSkillsQueryKey = (
   organizationId: string,
   params?: ListPublishedSkillsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/settings/learning/skills`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listPublishedSkills>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | LearningUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListPublishedSkillsQueryOptions = <
@@ -966,6 +1104,7 @@ export const getListPublishedSkillsQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1003,7 +1142,13 @@ export const getListPublishedSkillsQueryOptions = <
     Awaited<ReturnType<typeof listPublishedSkills>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listPublishedSkills>>,
+      TError
+    >;
+  };
 };
 
 export type ListPublishedSkillsQueryResult = NonNullable<
@@ -1014,10 +1159,15 @@ export type ListPublishedSkillsQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | LearningUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the skills Learning published to the space every Bot learns into, or to one Bot's own, by name, as OpenBot delivers them to Bots. containerId is null, and the list empty, where no space is assigned. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the skills published to a space
+ */
 export function useListPublishedSkills<
   TData = Awaited<ReturnType<typeof listPublishedSkills>>,
   TError =
@@ -1025,6 +1175,7 @@ export function useListPublishedSkills<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1051,8 +1202,16 @@ export function useListPublishedSkills<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listPublishedSkills>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the skills Learning published to the space every Bot learns into, or to one Bot's own, by name, as OpenBot delivers them to Bots. containerId is null, and the list empty, where no space is assigned. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the skills published to a space
+ */
 export function useListPublishedSkills<
   TData = Awaited<ReturnType<typeof listPublishedSkills>>,
   TError =
@@ -1060,6 +1219,7 @@ export function useListPublishedSkills<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1086,39 +1246,16 @@ export function useListPublishedSkills<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListPublishedSkills<
-  TData = Awaited<ReturnType<typeof listPublishedSkills>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | LearningUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListPublishedSkillsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listPublishedSkills>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listPublishedSkills>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the skills Learning published to the space every Bot learns into, or to one Bot's own, by name, as OpenBot delivers them to Bots. containerId is null, and the list empty, where no space is assigned. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the skills published to a space
  */
-
 export function useListPublishedSkills<
   TData = Awaited<ReturnType<typeof listPublishedSkills>>,
   TError =
@@ -1126,6 +1263,7 @@ export function useListPublishedSkills<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1144,7 +1282,47 @@ export function useListPublishedSkills<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listPublishedSkills>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the skills Learning published to the space every Bot learns into, or to one Bot's own, by name, as OpenBot delivers them to Bots. containerId is null, and the list empty, where no space is assigned. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the skills published to a space
+ */
+export function useListPublishedSkills<
+  TData = Awaited<ReturnType<typeof listPublishedSkills>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | LearningUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListPublishedSkillsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listPublishedSkills>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listPublishedSkills>>,
+    TError
+  >;
 } {
   const queryOptions = getListPublishedSkillsQueryOptions(
     organizationId,
@@ -1155,7 +1333,13 @@ export function useListPublishedSkills<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listPublishedSkills>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1204,10 +1388,22 @@ export const getGetPublishedSkillQueryKey = (
   skillName: string,
   params?: GetPublishedSkillParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/settings/learning/skills/${skillName}`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getPublishedSkill>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | LearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | LearningUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetPublishedSkillQueryOptions = <
@@ -1217,6 +1413,7 @@ export const getGetPublishedSkillQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | LearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1262,7 +1459,13 @@ export const getGetPublishedSkillQueryOptions = <
     Awaited<ReturnType<typeof getPublishedSkill>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getPublishedSkill>>,
+      TError
+    >;
+  };
 };
 
 export type GetPublishedSkillQueryResult = NonNullable<
@@ -1273,10 +1476,15 @@ export type GetPublishedSkillQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | LearnedSkillNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | LearningUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one skill Learning published to the space every Bot learns into, or to one Bot's own, with its files. Only an administrator may read it.
+ * @summary Read a skill published to a space
+ */
 export function useGetPublishedSkill<
   TData = Awaited<ReturnType<typeof getPublishedSkill>>,
   TError =
@@ -1284,6 +1492,7 @@ export function useGetPublishedSkill<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | LearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1311,8 +1520,16 @@ export function useGetPublishedSkill<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPublishedSkill>>,
+    TError
+  >;
 };
+/**
+ * Return one skill Learning published to the space every Bot learns into, or to one Bot's own, with its files. Only an administrator may read it.
+ * @summary Read a skill published to a space
+ */
 export function useGetPublishedSkill<
   TData = Awaited<ReturnType<typeof getPublishedSkill>>,
   TError =
@@ -1320,6 +1537,7 @@ export function useGetPublishedSkill<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | LearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1347,40 +1565,16 @@ export function useGetPublishedSkill<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetPublishedSkill<
-  TData = Awaited<ReturnType<typeof getPublishedSkill>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | LearnedSkillNotFoundResponse
-    | ServerErrorResponse
-    | LearningUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  skillName: string,
-  params?: GetPublishedSkillParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getPublishedSkill>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPublishedSkill>>,
+    TError
+  >;
 };
 /**
+ * Return one skill Learning published to the space every Bot learns into, or to one Bot's own, with its files. Only an administrator may read it.
  * @summary Read a skill published to a space
  */
-
 export function useGetPublishedSkill<
   TData = Awaited<ReturnType<typeof getPublishedSkill>>,
   TError =
@@ -1388,6 +1582,7 @@ export function useGetPublishedSkill<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | LearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1407,7 +1602,48 @@ export function useGetPublishedSkill<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPublishedSkill>>,
+    TError
+  >;
+};
+/**
+ * Return one skill Learning published to the space every Bot learns into, or to one Bot's own, with its files. Only an administrator may read it.
+ * @summary Read a skill published to a space
+ */
+export function useGetPublishedSkill<
+  TData = Awaited<ReturnType<typeof getPublishedSkill>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | LearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | LearningUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  skillName: string,
+  params?: GetPublishedSkillParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getPublishedSkill>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPublishedSkill>>,
+    TError
+  >;
 } {
   const queryOptions = getGetPublishedSkillQueryOptions(
     organizationId,
@@ -1419,7 +1655,13 @@ export function useGetPublishedSkill<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getPublishedSkill>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1465,10 +1707,22 @@ export const getListPersonalLearningProposalsQueryKey = (
   organizationId: string,
   params?: ListPersonalLearningProposalsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/personal-learning-proposals`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listPersonalLearningProposals>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | LearningUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListPersonalLearningProposalsQueryOptions = <
@@ -1478,6 +1732,7 @@ export const getListPersonalLearningProposalsQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1518,7 +1773,13 @@ export const getListPersonalLearningProposalsQueryOptions = <
     Awaited<ReturnType<typeof listPersonalLearningProposals>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listPersonalLearningProposals>>,
+      TError
+    >;
+  };
 };
 
 export type ListPersonalLearningProposalsQueryResult = NonNullable<
@@ -1529,10 +1790,15 @@ export type ListPersonalLearningProposalsQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | LearningUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the people whose recordings Learning reads, each with their own Learning space and the proposals in it that wait for review. A person whose space could not be read has proposals null; one who never recorded has none. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what people's recordings proposed
+ */
 export function useListPersonalLearningProposals<
   TData = Awaited<ReturnType<typeof listPersonalLearningProposals>>,
   TError =
@@ -1540,6 +1806,7 @@ export function useListPersonalLearningProposals<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1566,8 +1833,16 @@ export function useListPersonalLearningProposals<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listPersonalLearningProposals>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the people whose recordings Learning reads, each with their own Learning space and the proposals in it that wait for review. A person whose space could not be read has proposals null; one who never recorded has none. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what people's recordings proposed
+ */
 export function useListPersonalLearningProposals<
   TData = Awaited<ReturnType<typeof listPersonalLearningProposals>>,
   TError =
@@ -1575,6 +1850,7 @@ export function useListPersonalLearningProposals<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1601,39 +1877,16 @@ export function useListPersonalLearningProposals<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListPersonalLearningProposals<
-  TData = Awaited<ReturnType<typeof listPersonalLearningProposals>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | LearningUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListPersonalLearningProposalsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listPersonalLearningProposals>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listPersonalLearningProposals>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the people whose recordings Learning reads, each with their own Learning space and the proposals in it that wait for review. A person whose space could not be read has proposals null; one who never recorded has none. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List what people's recordings proposed
  */
-
 export function useListPersonalLearningProposals<
   TData = Awaited<ReturnType<typeof listPersonalLearningProposals>>,
   TError =
@@ -1641,6 +1894,7 @@ export function useListPersonalLearningProposals<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1659,7 +1913,47 @@ export function useListPersonalLearningProposals<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listPersonalLearningProposals>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the people whose recordings Learning reads, each with their own Learning space and the proposals in it that wait for review. A person whose space could not be read has proposals null; one who never recorded has none. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what people's recordings proposed
+ */
+export function useListPersonalLearningProposals<
+  TData = Awaited<ReturnType<typeof listPersonalLearningProposals>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | LearningUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListPersonalLearningProposalsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listPersonalLearningProposals>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listPersonalLearningProposals>>,
+    TError
+  >;
 } {
   const queryOptions = getListPersonalLearningProposalsQueryOptions(
     organizationId,
@@ -1670,7 +1964,13 @@ export function useListPersonalLearningProposals<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listPersonalLearningProposals>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1704,9 +2004,21 @@ export const getGetBotLearningStatusQueryKey = (
   organizationId: string,
   botId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/learning-status`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBotLearningStatus>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | LearningUnreachableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetBotLearningStatusQueryOptions = <
@@ -1716,6 +2028,7 @@ export const getGetBotLearningStatusQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnreachableResponse
     | UnexpectedErrorResponse,
@@ -1757,7 +2070,13 @@ export const getGetBotLearningStatusQueryOptions = <
     Awaited<ReturnType<typeof getBotLearningStatus>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotLearningStatus>>,
+      TError
+    >;
+  };
 };
 
 export type GetBotLearningStatusQueryResult = NonNullable<
@@ -1768,10 +2087,15 @@ export type GetBotLearningStatusQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | LearningUnreachableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return whether a Bot learns into a space, which revision of that space's skills it last received, whether that is out of date, and why the last check failed. Only an administrator may read it.
+ * @summary Read how a Bot's learned skills reach it
+ */
 export function useGetBotLearningStatus<
   TData = Awaited<ReturnType<typeof getBotLearningStatus>>,
   TError =
@@ -1779,6 +2103,7 @@ export function useGetBotLearningStatus<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnreachableResponse
     | UnexpectedErrorResponse,
@@ -1805,8 +2130,16 @@ export function useGetBotLearningStatus<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotLearningStatus>>,
+    TError
+  >;
 };
+/**
+ * Return whether a Bot learns into a space, which revision of that space's skills it last received, whether that is out of date, and why the last check failed. Only an administrator may read it.
+ * @summary Read how a Bot's learned skills reach it
+ */
 export function useGetBotLearningStatus<
   TData = Awaited<ReturnType<typeof getBotLearningStatus>>,
   TError =
@@ -1814,6 +2147,7 @@ export function useGetBotLearningStatus<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnreachableResponse
     | UnexpectedErrorResponse,
@@ -1840,39 +2174,16 @@ export function useGetBotLearningStatus<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetBotLearningStatus<
-  TData = Awaited<ReturnType<typeof getBotLearningStatus>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | LearningUnreachableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getBotLearningStatus>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotLearningStatus>>,
+    TError
+  >;
 };
 /**
+ * Return whether a Bot learns into a space, which revision of that space's skills it last received, whether that is out of date, and why the last check failed. Only an administrator may read it.
  * @summary Read how a Bot's learned skills reach it
  */
-
 export function useGetBotLearningStatus<
   TData = Awaited<ReturnType<typeof getBotLearningStatus>>,
   TError =
@@ -1880,6 +2191,7 @@ export function useGetBotLearningStatus<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnreachableResponse
     | UnexpectedErrorResponse,
@@ -1898,7 +2210,47 @@ export function useGetBotLearningStatus<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotLearningStatus>>,
+    TError
+  >;
+};
+/**
+ * Return whether a Bot learns into a space, which revision of that space's skills it last received, whether that is out of date, and why the last check failed. Only an administrator may read it.
+ * @summary Read how a Bot's learned skills reach it
+ */
+export function useGetBotLearningStatus<
+  TData = Awaited<ReturnType<typeof getBotLearningStatus>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | LearningUnreachableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotLearningStatus>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotLearningStatus>>,
+    TError
+  >;
 } {
   const queryOptions = getGetBotLearningStatusQueryOptions(
     organizationId,
@@ -1909,7 +2261,13 @@ export function useGetBotLearningStatus<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotLearningStatus>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1955,10 +2313,21 @@ export const getListSkillSharingRequestsQueryKey = (
   organizationId: string,
   params?: ListSkillSharingRequestsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/skill-sharing-requests`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listSkillSharingRequests>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListSkillSharingRequestsQueryOptions = <
@@ -1968,6 +2337,7 @@ export const getListSkillSharingRequestsQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2007,7 +2377,13 @@ export const getListSkillSharingRequestsQueryOptions = <
     Awaited<ReturnType<typeof listSkillSharingRequests>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listSkillSharingRequests>>,
+      TError
+    >;
+  };
 };
 
 export type ListSkillSharingRequestsQueryResult = NonNullable<
@@ -2018,9 +2394,14 @@ export type ListSkillSharingRequestsQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the requests people made to open a skill they approved for themselves to every Bot, oldest first. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List requests to share a skill with every Bot
+ */
 export function useListSkillSharingRequests<
   TData = Awaited<ReturnType<typeof listSkillSharingRequests>>,
   TError =
@@ -2028,6 +2409,7 @@ export function useListSkillSharingRequests<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2053,8 +2435,16 @@ export function useListSkillSharingRequests<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listSkillSharingRequests>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the requests people made to open a skill they approved for themselves to every Bot, oldest first. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List requests to share a skill with every Bot
+ */
 export function useListSkillSharingRequests<
   TData = Awaited<ReturnType<typeof listSkillSharingRequests>>,
   TError =
@@ -2062,6 +2452,7 @@ export function useListSkillSharingRequests<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2087,38 +2478,16 @@ export function useListSkillSharingRequests<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListSkillSharingRequests<
-  TData = Awaited<ReturnType<typeof listSkillSharingRequests>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListSkillSharingRequestsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listSkillSharingRequests>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listSkillSharingRequests>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the requests people made to open a skill they approved for themselves to every Bot, oldest first. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List requests to share a skill with every Bot
  */
-
 export function useListSkillSharingRequests<
   TData = Awaited<ReturnType<typeof listSkillSharingRequests>>,
   TError =
@@ -2126,6 +2495,7 @@ export function useListSkillSharingRequests<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2143,7 +2513,46 @@ export function useListSkillSharingRequests<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listSkillSharingRequests>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the requests people made to open a skill they approved for themselves to every Bot, oldest first. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List requests to share a skill with every Bot
+ */
+export function useListSkillSharingRequests<
+  TData = Awaited<ReturnType<typeof listSkillSharingRequests>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListSkillSharingRequestsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listSkillSharingRequests>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listSkillSharingRequests>>,
+    TError
+  >;
 } {
   const queryOptions = getListSkillSharingRequestsQueryOptions(
     organizationId,
@@ -2154,7 +2563,13 @@ export function useListSkillSharingRequests<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listSkillSharingRequests>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2177,37 +2592,16 @@ export const approveSkillSharing = async (
   headers: ApproveSkillSharingHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<SkillSharingOutcome> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<SkillSharingOutcome>(
     getApproveSkillSharingUrl(organizationId, skillSharingRequestId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(skillSharingDecision),
     },
   );
@@ -2224,6 +2618,7 @@ export const getApproveSkillSharingMutationOptions = <
     | SharingRequestNotFoundResponse
     | SharingRequestChangedResponse
     | PayloadTooLargeResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2280,6 +2675,7 @@ export type ApproveSkillSharingMutationError =
   | SharingRequestNotFoundResponse
   | SharingRequestChangedResponse
   | PayloadTooLargeResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ApproveSkillSharingMutationVariables = {
@@ -2290,6 +2686,7 @@ export type ApproveSkillSharingMutationVariables = {
 };
 
 /**
+ * Approve a person's request to open a skill they approved for themselves to every Bot. requestedAt is the request as the administrator read it: a skill that changed since is refused, so the administrator reads it again. Only an administrator may. Recorded on the audit trail.
  * @summary Share a learned skill with every Bot
  */
 export const useApproveSkillSharing = <
@@ -2300,6 +2697,7 @@ export const useApproveSkillSharing = <
     | SharingRequestNotFoundResponse
     | SharingRequestChangedResponse
     | PayloadTooLargeResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2343,37 +2741,16 @@ export const declineSkillSharing = async (
   headers: DeclineSkillSharingHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<SkillSharingOutcome> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<SkillSharingOutcome>(
     getDeclineSkillSharingUrl(organizationId, skillSharingRequestId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(skillSharingDecision),
     },
   );
@@ -2390,6 +2767,7 @@ export const getDeclineSkillSharingMutationOptions = <
     | SharingRequestNotFoundResponse
     | SharingRequestChangedResponse
     | PayloadTooLargeResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2446,6 +2824,7 @@ export type DeclineSkillSharingMutationError =
   | SharingRequestNotFoundResponse
   | SharingRequestChangedResponse
   | PayloadTooLargeResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeclineSkillSharingMutationVariables = {
@@ -2456,6 +2835,7 @@ export type DeclineSkillSharingMutationVariables = {
 };
 
 /**
+ * Decline a person's request to open a skill to every Bot: it stays with their own Bots. requestedAt is the request as the administrator read it. Only an administrator may. Recorded on the audit trail.
  * @summary Keep a learned skill with its person's Bots
  */
 export const useDeclineSkillSharing = <
@@ -2466,6 +2846,7 @@ export const useDeclineSkillSharing = <
     | SharingRequestNotFoundResponse
     | SharingRequestChangedResponse
     | PayloadTooLargeResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2520,9 +2901,20 @@ export const getGetPersonLearningSettingsQueryKey = (
   organizationId: string,
   personId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/learning-settings`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getPersonLearningSettings>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | LearningOwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetPersonLearningSettingsQueryOptions = <
@@ -2532,6 +2924,7 @@ export const getGetPersonLearningSettingsQueryOptions = <
     | UnauthenticatedResponse
     | LearningOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2575,7 +2968,13 @@ export const getGetPersonLearningSettingsQueryOptions = <
     Awaited<ReturnType<typeof getPersonLearningSettings>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getPersonLearningSettings>>,
+      TError
+    >;
+  };
 };
 
 export type GetPersonLearningSettingsQueryResult = NonNullable<
@@ -2586,9 +2985,14 @@ export type GetPersonLearningSettingsQueryError =
   | UnauthenticatedResponse
   | LearningOwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return who else's Bots use the skills learned in a person's own Learning space, whether an administrator lets people open skills to every Bot, and the skills published in the person's spaces with what they chose for each. skills is null, and unavailable says why, when they could not be read. Only the person themselves may read it.
+ * @summary Read a person's Learning choices and skills
+ */
 export function useGetPersonLearningSettings<
   TData = Awaited<ReturnType<typeof getPersonLearningSettings>>,
   TError =
@@ -2596,6 +3000,7 @@ export function useGetPersonLearningSettings<
     | UnauthenticatedResponse
     | LearningOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2621,8 +3026,16 @@ export function useGetPersonLearningSettings<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonLearningSettings>>,
+    TError
+  >;
 };
+/**
+ * Return who else's Bots use the skills learned in a person's own Learning space, whether an administrator lets people open skills to every Bot, and the skills published in the person's spaces with what they chose for each. skills is null, and unavailable says why, when they could not be read. Only the person themselves may read it.
+ * @summary Read a person's Learning choices and skills
+ */
 export function useGetPersonLearningSettings<
   TData = Awaited<ReturnType<typeof getPersonLearningSettings>>,
   TError =
@@ -2630,6 +3043,7 @@ export function useGetPersonLearningSettings<
     | UnauthenticatedResponse
     | LearningOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2655,38 +3069,16 @@ export function useGetPersonLearningSettings<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetPersonLearningSettings<
-  TData = Awaited<ReturnType<typeof getPersonLearningSettings>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | LearningOwnOnlyResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getPersonLearningSettings>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonLearningSettings>>,
+    TError
+  >;
 };
 /**
+ * Return who else's Bots use the skills learned in a person's own Learning space, whether an administrator lets people open skills to every Bot, and the skills published in the person's spaces with what they chose for each. skills is null, and unavailable says why, when they could not be read. Only the person themselves may read it.
  * @summary Read a person's Learning choices and skills
  */
-
 export function useGetPersonLearningSettings<
   TData = Awaited<ReturnType<typeof getPersonLearningSettings>>,
   TError =
@@ -2694,6 +3086,7 @@ export function useGetPersonLearningSettings<
     | UnauthenticatedResponse
     | LearningOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2711,7 +3104,46 @@ export function useGetPersonLearningSettings<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonLearningSettings>>,
+    TError
+  >;
+};
+/**
+ * Return who else's Bots use the skills learned in a person's own Learning space, whether an administrator lets people open skills to every Bot, and the skills published in the person's spaces with what they chose for each. skills is null, and unavailable says why, when they could not be read. Only the person themselves may read it.
+ * @summary Read a person's Learning choices and skills
+ */
+export function useGetPersonLearningSettings<
+  TData = Awaited<ReturnType<typeof getPersonLearningSettings>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | LearningOwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getPersonLearningSettings>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonLearningSettings>>,
+    TError
+  >;
 } {
   const queryOptions = getGetPersonLearningSettingsQueryOptions(
     organizationId,
@@ -2722,7 +3154,13 @@ export function useGetPersonLearningSettings<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getPersonLearningSettings>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2745,37 +3183,16 @@ export const updatePersonLearningSettings = async (
   headers: UpdatePersonLearningSettingsHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<PersonLearningChoices> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<PersonLearningChoices>(
     getUpdatePersonLearningSettingsUrl(organizationId, personId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updatePersonLearningRequest),
     },
   );
@@ -2791,6 +3208,7 @@ export const getUpdatePersonLearningSettingsMutationOptions = <
     | SharingNotAllowedResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2846,6 +3264,7 @@ export type UpdatePersonLearningSettingsMutationError =
   | SharingNotAllowedResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdatePersonLearningSettingsMutationVariables = {
@@ -2856,6 +3275,7 @@ export type UpdatePersonLearningSettingsMutationVariables = {
 };
 
 /**
+ * Change who else's Bots use the skills learned in the person's own space, and, in a single-person OpenBot, whether proposals are approved without a review. Opening skills to every Bot waits for an administrator to allow it; closing them never does. At least one is required. Only the person themselves may change them. Recorded on the audit trail.
  * @summary Change a person's Learning choices
  */
 export const useUpdatePersonLearningSettings = <
@@ -2865,6 +3285,7 @@ export const useUpdatePersonLearningSettings = <
     | SharingNotAllowedResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2919,9 +3340,21 @@ export const getGetPersonLearningReviewQueryKey = (
   organizationId: string,
   personId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/learning-review`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getPersonLearningReview>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | LearningOwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | LearningUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetPersonLearningReviewQueryOptions = <
@@ -2931,6 +3364,7 @@ export const getGetPersonLearningReviewQueryOptions = <
     | UnauthenticatedResponse
     | LearningOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2975,7 +3409,13 @@ export const getGetPersonLearningReviewQueryOptions = <
     Awaited<ReturnType<typeof getPersonLearningReview>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getPersonLearningReview>>,
+      TError
+    >;
+  };
 };
 
 export type GetPersonLearningReviewQueryResult = NonNullable<
@@ -2986,10 +3426,15 @@ export type GetPersonLearningReviewQueryError =
   | UnauthenticatedResponse
   | LearningOwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | LearningUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return each Learning space the person reviews (always their own, which their recordings join, and in a single-person OpenBot the spaces its Bots learn into), with the proposals in it that wait for review and its latest run, and whether the person may decide on them themselves. In a single-person OpenBot with automatic approval on, reading it first approves what waits. Only the person themselves may read it.
+ * @summary Read what a person's Learning spaces proposed
+ */
 export function useGetPersonLearningReview<
   TData = Awaited<ReturnType<typeof getPersonLearningReview>>,
   TError =
@@ -2997,6 +3442,7 @@ export function useGetPersonLearningReview<
     | UnauthenticatedResponse
     | LearningOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3023,8 +3469,16 @@ export function useGetPersonLearningReview<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonLearningReview>>,
+    TError
+  >;
 };
+/**
+ * Return each Learning space the person reviews (always their own, which their recordings join, and in a single-person OpenBot the spaces its Bots learn into), with the proposals in it that wait for review and its latest run, and whether the person may decide on them themselves. In a single-person OpenBot with automatic approval on, reading it first approves what waits. Only the person themselves may read it.
+ * @summary Read what a person's Learning spaces proposed
+ */
 export function useGetPersonLearningReview<
   TData = Awaited<ReturnType<typeof getPersonLearningReview>>,
   TError =
@@ -3032,6 +3486,7 @@ export function useGetPersonLearningReview<
     | UnauthenticatedResponse
     | LearningOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3058,39 +3513,16 @@ export function useGetPersonLearningReview<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetPersonLearningReview<
-  TData = Awaited<ReturnType<typeof getPersonLearningReview>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | LearningOwnOnlyResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | LearningUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getPersonLearningReview>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonLearningReview>>,
+    TError
+  >;
 };
 /**
+ * Return each Learning space the person reviews (always their own, which their recordings join, and in a single-person OpenBot the spaces its Bots learn into), with the proposals in it that wait for review and its latest run, and whether the person may decide on them themselves. In a single-person OpenBot with automatic approval on, reading it first approves what waits. Only the person themselves may read it.
  * @summary Read what a person's Learning spaces proposed
  */
-
 export function useGetPersonLearningReview<
   TData = Awaited<ReturnType<typeof getPersonLearningReview>>,
   TError =
@@ -3098,6 +3530,7 @@ export function useGetPersonLearningReview<
     | UnauthenticatedResponse
     | LearningOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3116,7 +3549,47 @@ export function useGetPersonLearningReview<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonLearningReview>>,
+    TError
+  >;
+};
+/**
+ * Return each Learning space the person reviews (always their own, which their recordings join, and in a single-person OpenBot the spaces its Bots learn into), with the proposals in it that wait for review and its latest run, and whether the person may decide on them themselves. In a single-person OpenBot with automatic approval on, reading it first approves what waits. Only the person themselves may read it.
+ * @summary Read what a person's Learning spaces proposed
+ */
+export function useGetPersonLearningReview<
+  TData = Awaited<ReturnType<typeof getPersonLearningReview>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | LearningOwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | LearningUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getPersonLearningReview>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonLearningReview>>,
+    TError
+  >;
 } {
   const queryOptions = getGetPersonLearningReviewQueryOptions(
     organizationId,
@@ -3127,7 +3600,13 @@ export function useGetPersonLearningReview<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getPersonLearningReview>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3176,10 +3655,23 @@ export const getListPersonLearningProposalsQueryKey = (
   personId: string,
   params?: ListPersonLearningProposalsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/learning-proposals`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listPersonLearningProposals>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | LearningOwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | LearningUnreachableResponse
+    | LearningUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListPersonLearningProposalsQueryOptions = <
@@ -3189,6 +3681,7 @@ export const getListPersonLearningProposalsQueryOptions = <
     | UnauthenticatedResponse
     | LearningOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnreachableResponse
     | LearningUnavailableResponse
@@ -3235,7 +3728,13 @@ export const getListPersonLearningProposalsQueryOptions = <
     Awaited<ReturnType<typeof listPersonLearningProposals>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listPersonLearningProposals>>,
+      TError
+    >;
+  };
 };
 
 export type ListPersonLearningProposalsQueryResult = NonNullable<
@@ -3246,11 +3745,16 @@ export type ListPersonLearningProposalsQueryError =
   | UnauthenticatedResponse
   | LearningOwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | LearningUnreachableResponse
   | LearningUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the proposals in the person's own spaces made since a recording of theirs stopped whose evidence cites a recording of theirs by that title, newest first and a few at most, each with the Learning space it is in. Rejected proposals and removals are left out, and a recording that isn't theirs never matches. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the skills Learning proposed from one recording
+ */
 export function useListPersonLearningProposals<
   TData = Awaited<ReturnType<typeof listPersonLearningProposals>>,
   TError =
@@ -3258,6 +3762,7 @@ export function useListPersonLearningProposals<
     | UnauthenticatedResponse
     | LearningOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnreachableResponse
     | LearningUnavailableResponse
@@ -3286,8 +3791,16 @@ export function useListPersonLearningProposals<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listPersonLearningProposals>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the proposals in the person's own spaces made since a recording of theirs stopped whose evidence cites a recording of theirs by that title, newest first and a few at most, each with the Learning space it is in. Rejected proposals and removals are left out, and a recording that isn't theirs never matches. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the skills Learning proposed from one recording
+ */
 export function useListPersonLearningProposals<
   TData = Awaited<ReturnType<typeof listPersonLearningProposals>>,
   TError =
@@ -3295,6 +3808,7 @@ export function useListPersonLearningProposals<
     | UnauthenticatedResponse
     | LearningOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnreachableResponse
     | LearningUnavailableResponse
@@ -3323,41 +3837,16 @@ export function useListPersonLearningProposals<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListPersonLearningProposals<
-  TData = Awaited<ReturnType<typeof listPersonLearningProposals>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | LearningOwnOnlyResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | LearningUnreachableResponse
-    | LearningUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  params: ListPersonLearningProposalsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listPersonLearningProposals>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listPersonLearningProposals>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the proposals in the person's own spaces made since a recording of theirs stopped whose evidence cites a recording of theirs by that title, newest first and a few at most, each with the Learning space it is in. Rejected proposals and removals are left out, and a recording that isn't theirs never matches. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the skills Learning proposed from one recording
  */
-
 export function useListPersonLearningProposals<
   TData = Awaited<ReturnType<typeof listPersonLearningProposals>>,
   TError =
@@ -3365,6 +3854,7 @@ export function useListPersonLearningProposals<
     | UnauthenticatedResponse
     | LearningOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnreachableResponse
     | LearningUnavailableResponse
@@ -3385,7 +3875,49 @@ export function useListPersonLearningProposals<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listPersonLearningProposals>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the proposals in the person's own spaces made since a recording of theirs stopped whose evidence cites a recording of theirs by that title, newest first and a few at most, each with the Learning space it is in. Rejected proposals and removals are left out, and a recording that isn't theirs never matches. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the skills Learning proposed from one recording
+ */
+export function useListPersonLearningProposals<
+  TData = Awaited<ReturnType<typeof listPersonLearningProposals>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | LearningOwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | LearningUnreachableResponse
+    | LearningUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params: ListPersonLearningProposalsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listPersonLearningProposals>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listPersonLearningProposals>>,
+    TError
+  >;
 } {
   const queryOptions = getListPersonLearningProposalsQueryOptions(
     organizationId,
@@ -3397,7 +3929,13 @@ export function useListPersonLearningProposals<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listPersonLearningProposals>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3423,8 +3961,9 @@ export const getGetRecordingTitlesUrl = (
 };
 
 /**
- * Return the title of each recording named, by the id the backend gives it, so a proposal's evidence can name the recordings it was learned from. A recording that isn't the person's is left out. The person themselves or an administrator may read them.
- * @summary Read the titles of a person's recordings
+ * Deprecated: send the ids in a body with readRecordingTitles (POST /api/v2/organizations/{organizationId}/people/{personId}/recording-titles/read) instead, so no list of ids rides in the address. Return the title of each recording named, by the id the backend gives it, so a proposal's evidence can name the recordings it was learned from. A recording that isn't the person's is left out. The person themselves or an administrator may read them.
+ * @deprecated
+ * @summary Read the titles of a person's recordings (deprecated)
  */
 export const getRecordingTitles = async (
   organizationId: string,
@@ -3446,10 +3985,21 @@ export const getGetRecordingTitlesQueryKey = (
   personId: string,
   params?: GetRecordingTitlesParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/recording-titles`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getRecordingTitles>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | PersonForbiddenResponse
+    | PersonNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetRecordingTitlesQueryOptions = <
@@ -3459,6 +4009,7 @@ export const getGetRecordingTitlesQueryOptions = <
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3503,7 +4054,13 @@ export const getGetRecordingTitlesQueryOptions = <
     Awaited<ReturnType<typeof getRecordingTitles>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getRecordingTitles>>,
+      TError
+    >;
+  };
 };
 
 export type GetRecordingTitlesQueryResult = NonNullable<
@@ -3514,9 +4071,15 @@ export type GetRecordingTitlesQueryError =
   | UnauthenticatedResponse
   | PersonForbiddenResponse
   | PersonNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Deprecated: send the ids in a body with readRecordingTitles (POST /api/v2/organizations/{organizationId}/people/{personId}/recording-titles/read) instead, so no list of ids rides in the address. Return the title of each recording named, by the id the backend gives it, so a proposal's evidence can name the recordings it was learned from. A recording that isn't the person's is left out. The person themselves or an administrator may read them.
+ * @deprecated
+ * @summary Read the titles of a person's recordings (deprecated)
+ */
 export function useGetRecordingTitles<
   TData = Awaited<ReturnType<typeof getRecordingTitles>>,
   TError =
@@ -3524,6 +4087,7 @@ export function useGetRecordingTitles<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3550,8 +4114,17 @@ export function useGetRecordingTitles<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getRecordingTitles>>,
+    TError
+  >;
 };
+/**
+ * Deprecated: send the ids in a body with readRecordingTitles (POST /api/v2/organizations/{organizationId}/people/{personId}/recording-titles/read) instead, so no list of ids rides in the address. Return the title of each recording named, by the id the backend gives it, so a proposal's evidence can name the recordings it was learned from. A recording that isn't the person's is left out. The person themselves or an administrator may read them.
+ * @deprecated
+ * @summary Read the titles of a person's recordings (deprecated)
+ */
 export function useGetRecordingTitles<
   TData = Awaited<ReturnType<typeof getRecordingTitles>>,
   TError =
@@ -3559,6 +4132,7 @@ export function useGetRecordingTitles<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3585,39 +4159,17 @@ export function useGetRecordingTitles<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetRecordingTitles<
-  TData = Awaited<ReturnType<typeof getRecordingTitles>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | PersonForbiddenResponse
-    | PersonNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  params: GetRecordingTitlesParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getRecordingTitles>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getRecordingTitles>>,
+    TError
+  >;
 };
 /**
- * @summary Read the titles of a person's recordings
+ * Deprecated: send the ids in a body with readRecordingTitles (POST /api/v2/organizations/{organizationId}/people/{personId}/recording-titles/read) instead, so no list of ids rides in the address. Return the title of each recording named, by the id the backend gives it, so a proposal's evidence can name the recordings it was learned from. A recording that isn't the person's is left out. The person themselves or an administrator may read them.
+ * @deprecated
+ * @summary Read the titles of a person's recordings (deprecated)
  */
-
 export function useGetRecordingTitles<
   TData = Awaited<ReturnType<typeof getRecordingTitles>>,
   TError =
@@ -3625,6 +4177,7 @@ export function useGetRecordingTitles<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3643,7 +4196,48 @@ export function useGetRecordingTitles<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getRecordingTitles>>,
+    TError
+  >;
+};
+/**
+ * Deprecated: send the ids in a body with readRecordingTitles (POST /api/v2/organizations/{organizationId}/people/{personId}/recording-titles/read) instead, so no list of ids rides in the address. Return the title of each recording named, by the id the backend gives it, so a proposal's evidence can name the recordings it was learned from. A recording that isn't the person's is left out. The person themselves or an administrator may read them.
+ * @deprecated
+ * @summary Read the titles of a person's recordings (deprecated)
+ */
+export function useGetRecordingTitles<
+  TData = Awaited<ReturnType<typeof getRecordingTitles>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | PersonForbiddenResponse
+    | PersonNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params: GetRecordingTitlesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getRecordingTitles>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getRecordingTitles>>,
+    TError
+  >;
 } {
   const queryOptions = getGetRecordingTitlesQueryOptions(
     organizationId,
@@ -3655,11 +4249,162 @@ export function useGetRecordingTitles<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getRecordingTitles>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getReadRecordingTitlesUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/recording-titles/read`;
+};
+
+/**
+ * Return the title of each recording named, by the id the backend gives it, so a proposal's evidence can name the recordings it was learned from. The ids travel in the body, never the address. A recording that isn't the person's is left out. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the titles again. The person themselves or an administrator may read them.
+ * @summary Read the titles of a person's recordings, named in the body
+ */
+export const readRecordingTitles = async (
+  organizationId: string,
+  personId: string,
+  recordingTitlesRequest: RecordingTitlesRequest,
+  headers: ReadRecordingTitlesHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<RecordingTitles> => {
+  return apiRequest<RecordingTitles>(
+    getReadRecordingTitlesUrl(organizationId, personId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
+      body: JSON.stringify(recordingTitlesRequest),
+    },
+  );
+};
+
+export const getReadRecordingTitlesMutationKey = () =>
+  ["readRecordingTitles"] as const;
+
+export const getReadRecordingTitlesMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | PersonForbiddenResponse
+    | PersonNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof readRecordingTitles>>,
+    TError,
+    ReadRecordingTitlesMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof readRecordingTitles>>,
+  TError,
+  ReadRecordingTitlesMutationVariables,
+  TContext
+> => {
+  const mutationKey = getReadRecordingTitlesMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof readRecordingTitles>>,
+    ReadRecordingTitlesMutationVariables
+  > = (props) => {
+    const { organizationId, personId, data, headers } = props ?? {};
+
+    return readRecordingTitles(
+      organizationId,
+      personId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReadRecordingTitlesMutationResult = NonNullable<
+  Awaited<ReturnType<typeof readRecordingTitles>>
+>;
+export type ReadRecordingTitlesMutationBody = RecordingTitlesRequest;
+export type ReadRecordingTitlesMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | PersonForbiddenResponse
+  | PersonNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type ReadRecordingTitlesMutationVariables = {
+  organizationId: string;
+  personId: string;
+  data: RecordingTitlesRequest;
+  headers: ReadRecordingTitlesHeaders;
+};
+
+/**
+ * Return the title of each recording named, by the id the backend gives it, so a proposal's evidence can name the recordings it was learned from. The ids travel in the body, never the address. A recording that isn't the person's is left out. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the titles again. The person themselves or an administrator may read them.
+ * @summary Read the titles of a person's recordings, named in the body
+ */
+export const useReadRecordingTitles = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | PersonForbiddenResponse
+    | PersonNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof readRecordingTitles>>,
+      TError,
+      ReadRecordingTitlesMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof readRecordingTitles>>,
+  TError,
+  ReadRecordingTitlesMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getReadRecordingTitlesMutationOptions(options),
+    queryClient,
+  );
+};
 export const getGetLearnedSkillUrl = (
   organizationId: string,
   personId: string,
@@ -3692,9 +4437,21 @@ export const getGetLearnedSkillQueryKey = (
   personId: string,
   skillName: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/learned-skills/${skillName}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getLearnedSkill>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | PersonForbiddenResponse
+    | LearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | LearningUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetLearnedSkillQueryOptions = <
@@ -3704,6 +4461,7 @@ export const getGetLearnedSkillQueryOptions = <
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | LearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3751,7 +4509,13 @@ export const getGetLearnedSkillQueryOptions = <
     Awaited<ReturnType<typeof getLearnedSkill>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getLearnedSkill>>,
+      TError
+    >;
+  };
 };
 
 export type GetLearnedSkillQueryResult = NonNullable<
@@ -3762,10 +4526,15 @@ export type GetLearnedSkillQueryError =
   | UnauthenticatedResponse
   | PersonForbiddenResponse
   | LearnedSkillNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | LearningUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one skill published in a person's Learning spaces, with its files, and, for the person themselves, the recordings of theirs it was learned from where those can be read. The person themselves or an administrator may read it.
+ * @summary Read a skill learned in a person's spaces
+ */
 export function useGetLearnedSkill<
   TData = Awaited<ReturnType<typeof getLearnedSkill>>,
   TError =
@@ -3773,6 +4542,7 @@ export function useGetLearnedSkill<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | LearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3800,8 +4570,16 @@ export function useGetLearnedSkill<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getLearnedSkill>>,
+    TError
+  >;
 };
+/**
+ * Return one skill published in a person's Learning spaces, with its files, and, for the person themselves, the recordings of theirs it was learned from where those can be read. The person themselves or an administrator may read it.
+ * @summary Read a skill learned in a person's spaces
+ */
 export function useGetLearnedSkill<
   TData = Awaited<ReturnType<typeof getLearnedSkill>>,
   TError =
@@ -3809,6 +4587,7 @@ export function useGetLearnedSkill<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | LearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3836,40 +4615,16 @@ export function useGetLearnedSkill<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetLearnedSkill<
-  TData = Awaited<ReturnType<typeof getLearnedSkill>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | PersonForbiddenResponse
-    | LearnedSkillNotFoundResponse
-    | ServerErrorResponse
-    | LearningUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  skillName: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getLearnedSkill>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getLearnedSkill>>,
+    TError
+  >;
 };
 /**
+ * Return one skill published in a person's Learning spaces, with its files, and, for the person themselves, the recordings of theirs it was learned from where those can be read. The person themselves or an administrator may read it.
  * @summary Read a skill learned in a person's spaces
  */
-
 export function useGetLearnedSkill<
   TData = Awaited<ReturnType<typeof getLearnedSkill>>,
   TError =
@@ -3877,6 +4632,7 @@ export function useGetLearnedSkill<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | LearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3896,7 +4652,48 @@ export function useGetLearnedSkill<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getLearnedSkill>>,
+    TError
+  >;
+};
+/**
+ * Return one skill published in a person's Learning spaces, with its files, and, for the person themselves, the recordings of theirs it was learned from where those can be read. The person themselves or an administrator may read it.
+ * @summary Read a skill learned in a person's spaces
+ */
+export function useGetLearnedSkill<
+  TData = Awaited<ReturnType<typeof getLearnedSkill>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | PersonForbiddenResponse
+    | LearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | LearningUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  skillName: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getLearnedSkill>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getLearnedSkill>>,
+    TError
+  >;
 } {
   const queryOptions = getGetLearnedSkillQueryOptions(
     organizationId,
@@ -3908,7 +4705,13 @@ export function useGetLearnedSkill<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getLearnedSkill>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3933,37 +4736,16 @@ export const updateLearnedSkill = async (
   headers: UpdateLearnedSkillHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<LearnedSkillOpen> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<LearnedSkillOpen>(
     getUpdateLearnedSkillUrl(organizationId, personId, skillName),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateLearnedSkillRequest),
     },
   );
@@ -3979,6 +4761,7 @@ export const getUpdateLearnedSkillMutationOptions = <
     | SharingNotAllowedResponse
     | LearnedSkillNotFoundResponse
     | LearningOffForPersonResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -4035,6 +4818,7 @@ export type UpdateLearnedSkillMutationError =
   | SharingNotAllowedResponse
   | LearnedSkillNotFoundResponse
   | LearningOffForPersonResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | LearningUnavailableResponse
   | UnexpectedErrorResponse;
@@ -4047,6 +4831,7 @@ export type UpdateLearnedSkillMutationVariables = {
 };
 
 /**
+ * Open one of the person's learned skills to every Bot, where they choose skill by skill, or take it back to their own Bots. Opening waits for an administrator to allow sharing; closing never does, and accepts a skill that has since left their space. Only the person themselves may. Recorded on the audit trail.
  * @summary Open or close a learned skill to every Bot
  */
 export const useUpdateLearnedSkill = <
@@ -4056,6 +4841,7 @@ export const useUpdateLearnedSkill = <
     | SharingNotAllowedResponse
     | LearnedSkillNotFoundResponse
     | LearningOffForPersonResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LearningUnavailableResponse
     | UnexpectedErrorResponse,
@@ -4101,33 +4887,12 @@ export const requestSkillSharing = async (
   headers: RequestSkillSharingHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<SkillSharingOutcome> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<SkillSharingOutcome>(
     getRequestSkillSharingUrl(organizationId, personId, skillName),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -4142,6 +4907,7 @@ export const getRequestSkillSharingMutationOptions = <
     | SharingNotAllowedResponse
     | LearnedSkillNotFoundResponse
     | SharingNotNeededResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -4196,6 +4962,7 @@ export type RequestSkillSharingMutationError =
   | SharingNotAllowedResponse
   | LearnedSkillNotFoundResponse
   | SharingNotNeededResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RequestSkillSharingMutationVariables = {
@@ -4206,6 +4973,7 @@ export type RequestSkillSharingMutationVariables = {
 };
 
 /**
+ * Ask an administrator to open a skill the person approved for themselves to every Bot. A request already made, or already approved, is answered as it stands. A skill an administrator approved needs no request: its Open switch shares it. Not in a single-person OpenBot, and not while an administrator hasn't allowed sharing. Only the person themselves may ask. Recorded on the audit trail.
  * @summary Ask to share a learned skill with every Bot
  */
 export const useRequestSkillSharing = <
@@ -4215,6 +4983,7 @@ export const useRequestSkillSharing = <
     | SharingNotAllowedResponse
     | LearnedSkillNotFoundResponse
     | SharingNotNeededResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -4281,10 +5050,23 @@ export const getListLearningProposalsQueryKey = (
   organizationId: string,
   params?: ListLearningProposalsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/settings/learning/proposals`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listLearningProposals>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | LearningAdminOnlyResponse
+    | LearningSpaceNotFoundResponse
+    | LearningOffResponse
+    | LearningBusyResponse
+    | ServerErrorResponse
+    | LearningUnreachableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListLearningProposalsQueryOptions = <
@@ -4336,7 +5118,13 @@ export const getListLearningProposalsQueryOptions = <
     Awaited<ReturnType<typeof listLearningProposals>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listLearningProposals>>,
+      TError
+    >;
+  };
 };
 
 export type ListLearningProposalsQueryResult = NonNullable<
@@ -4353,6 +5141,10 @@ export type ListLearningProposalsQueryError =
   | LearningUnreachableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the skill changes Learning proposed in the space every Bot learns into, or in one Bot's own, newest first, reviewed ones included. The list is empty where no space is assigned. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what Learning proposed in a space
+ */
 export function useListLearningProposals<
   TData = Awaited<ReturnType<typeof listLearningProposals>>,
   TError =
@@ -4388,8 +5180,16 @@ export function useListLearningProposals<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listLearningProposals>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the skill changes Learning proposed in the space every Bot learns into, or in one Bot's own, newest first, reviewed ones included. The list is empty where no space is assigned. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what Learning proposed in a space
+ */
 export function useListLearningProposals<
   TData = Awaited<ReturnType<typeof listLearningProposals>>,
   TError =
@@ -4425,41 +5225,16 @@ export function useListLearningProposals<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListLearningProposals<
-  TData = Awaited<ReturnType<typeof listLearningProposals>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | LearningAdminOnlyResponse
-    | LearningSpaceNotFoundResponse
-    | LearningOffResponse
-    | LearningBusyResponse
-    | ServerErrorResponse
-    | LearningUnreachableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListLearningProposalsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listLearningProposals>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listLearningProposals>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the skill changes Learning proposed in the space every Bot learns into, or in one Bot's own, newest first, reviewed ones included. The list is empty where no space is assigned. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List what Learning proposed in a space
  */
-
 export function useListLearningProposals<
   TData = Awaited<ReturnType<typeof listLearningProposals>>,
   TError =
@@ -4487,7 +5262,48 @@ export function useListLearningProposals<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listLearningProposals>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the skill changes Learning proposed in the space every Bot learns into, or in one Bot's own, newest first, reviewed ones included. The list is empty where no space is assigned. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what Learning proposed in a space
+ */
+export function useListLearningProposals<
+  TData = Awaited<ReturnType<typeof listLearningProposals>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | LearningAdminOnlyResponse
+    | LearningSpaceNotFoundResponse
+    | LearningOffResponse
+    | LearningBusyResponse
+    | ServerErrorResponse
+    | LearningUnreachableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListLearningProposalsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listLearningProposals>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listLearningProposals>>,
+    TError
+  >;
 } {
   const queryOptions = getListLearningProposalsQueryOptions(
     organizationId,
@@ -4498,7 +5314,13 @@ export function useListLearningProposals<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listLearningProposals>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -4547,10 +5369,23 @@ export const getGetLearningProposalQueryKey = (
   proposalId: string,
   params?: GetLearningProposalParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/settings/learning/proposals/${proposalId}`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getLearningProposal>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | LearningAdminOnlyResponse
+    | LearningProposalNotFoundResponse
+    | LearningOffResponse
+    | LearningBusyResponse
+    | ServerErrorResponse
+    | LearningUnreachableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetLearningProposalQueryOptions = <
@@ -4607,7 +5442,13 @@ export const getGetLearningProposalQueryOptions = <
     Awaited<ReturnType<typeof getLearningProposal>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getLearningProposal>>,
+      TError
+    >;
+  };
 };
 
 export type GetLearningProposalQueryResult = NonNullable<
@@ -4624,6 +5465,10 @@ export type GetLearningProposalQueryError =
   | LearningUnreachableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one proposal in the space every Bot learns into, or in one Bot's own, with every file it would publish and the insights behind it. Read each insight's evidence with getLearningEvidence. Only an administrator may read it.
+ * @summary Read a proposal in a space
+ */
 export function useGetLearningProposal<
   TData = Awaited<ReturnType<typeof getLearningProposal>>,
   TError =
@@ -4660,8 +5505,16 @@ export function useGetLearningProposal<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getLearningProposal>>,
+    TError
+  >;
 };
+/**
+ * Return one proposal in the space every Bot learns into, or in one Bot's own, with every file it would publish and the insights behind it. Read each insight's evidence with getLearningEvidence. Only an administrator may read it.
+ * @summary Read a proposal in a space
+ */
 export function useGetLearningProposal<
   TData = Awaited<ReturnType<typeof getLearningProposal>>,
   TError =
@@ -4698,42 +5551,16 @@ export function useGetLearningProposal<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetLearningProposal<
-  TData = Awaited<ReturnType<typeof getLearningProposal>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | LearningAdminOnlyResponse
-    | LearningProposalNotFoundResponse
-    | LearningOffResponse
-    | LearningBusyResponse
-    | ServerErrorResponse
-    | LearningUnreachableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  proposalId: string,
-  params?: GetLearningProposalParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getLearningProposal>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getLearningProposal>>,
+    TError
+  >;
 };
 /**
+ * Return one proposal in the space every Bot learns into, or in one Bot's own, with every file it would publish and the insights behind it. Read each insight's evidence with getLearningEvidence. Only an administrator may read it.
  * @summary Read a proposal in a space
  */
-
 export function useGetLearningProposal<
   TData = Awaited<ReturnType<typeof getLearningProposal>>,
   TError =
@@ -4762,7 +5589,49 @@ export function useGetLearningProposal<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getLearningProposal>>,
+    TError
+  >;
+};
+/**
+ * Return one proposal in the space every Bot learns into, or in one Bot's own, with every file it would publish and the insights behind it. Read each insight's evidence with getLearningEvidence. Only an administrator may read it.
+ * @summary Read a proposal in a space
+ */
+export function useGetLearningProposal<
+  TData = Awaited<ReturnType<typeof getLearningProposal>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | LearningAdminOnlyResponse
+    | LearningProposalNotFoundResponse
+    | LearningOffResponse
+    | LearningBusyResponse
+    | ServerErrorResponse
+    | LearningUnreachableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  proposalId: string,
+  params?: GetLearningProposalParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getLearningProposal>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getLearningProposal>>,
+    TError
+  >;
 } {
   const queryOptions = getGetLearningProposalQueryOptions(
     organizationId,
@@ -4774,7 +5643,13 @@ export function useGetLearningProposal<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getLearningProposal>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -4810,33 +5685,12 @@ export const approveLearningProposal = async (
   params?: ApproveLearningProposalParams,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<LearningReview> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<LearningReview>(
     getApproveLearningProposalUrl(organizationId, proposalId, params),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -4919,6 +5773,7 @@ export type ApproveLearningProposalMutationVariables = {
 };
 
 /**
+ * Approve a proposal in the space every Bot learns into, or in one Bot's own, which publishes the skill change to every Bot that learns there. Approving it again answers the same review. Only an administrator may. Recorded on the audit trail.
  * @summary Approve a proposal in a space
  */
 export const useApproveLearningProposal = <
@@ -4986,33 +5841,12 @@ export const rejectLearningProposal = async (
   params?: RejectLearningProposalParams,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<LearningReview> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<LearningReview>(
     getRejectLearningProposalUrl(organizationId, proposalId, params),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -5095,6 +5929,7 @@ export type RejectLearningProposalMutationVariables = {
 };
 
 /**
+ * Reject a proposal in the space every Bot learns into, or in one Bot's own: nothing is published. Rejecting it again answers the same review; rejecting an approved one is refused. Only an administrator may. Recorded on the audit trail.
  * @summary Reject a proposal in a space
  */
 export const useRejectLearningProposal = <
@@ -5175,10 +6010,23 @@ export const getGetLearningEvidenceQueryKey = (
   insightId: string,
   params?: GetLearningEvidenceParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/settings/learning/insights/${insightId}/evidence`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getLearningEvidence>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | LearningAdminOnlyResponse
+    | LearningInsightNotFoundResponse
+    | LearningOffResponse
+    | LearningBusyResponse
+    | ServerErrorResponse
+    | LearningUnreachableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetLearningEvidenceQueryOptions = <
@@ -5235,7 +6083,13 @@ export const getGetLearningEvidenceQueryOptions = <
     Awaited<ReturnType<typeof getLearningEvidence>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getLearningEvidence>>,
+      TError
+    >;
+  };
 };
 
 export type GetLearningEvidenceQueryResult = NonNullable<
@@ -5252,6 +6106,10 @@ export type GetLearningEvidenceQueryError =
   | LearningUnreachableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the evidence behind one insight in the space every Bot learns into, or in one Bot's own: the messages it cites from conversations and the events it cites from recordings, each saying whether it can still be read. Only an administrator may read it.
+ * @summary Read what an insight in a space was learned from
+ */
 export function useGetLearningEvidence<
   TData = Awaited<ReturnType<typeof getLearningEvidence>>,
   TError =
@@ -5288,8 +6146,16 @@ export function useGetLearningEvidence<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getLearningEvidence>>,
+    TError
+  >;
 };
+/**
+ * Return the evidence behind one insight in the space every Bot learns into, or in one Bot's own: the messages it cites from conversations and the events it cites from recordings, each saying whether it can still be read. Only an administrator may read it.
+ * @summary Read what an insight in a space was learned from
+ */
 export function useGetLearningEvidence<
   TData = Awaited<ReturnType<typeof getLearningEvidence>>,
   TError =
@@ -5326,42 +6192,16 @@ export function useGetLearningEvidence<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetLearningEvidence<
-  TData = Awaited<ReturnType<typeof getLearningEvidence>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | LearningAdminOnlyResponse
-    | LearningInsightNotFoundResponse
-    | LearningOffResponse
-    | LearningBusyResponse
-    | ServerErrorResponse
-    | LearningUnreachableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  insightId: string,
-  params?: GetLearningEvidenceParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getLearningEvidence>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getLearningEvidence>>,
+    TError
+  >;
 };
 /**
+ * Return the evidence behind one insight in the space every Bot learns into, or in one Bot's own: the messages it cites from conversations and the events it cites from recordings, each saying whether it can still be read. Only an administrator may read it.
  * @summary Read what an insight in a space was learned from
  */
-
 export function useGetLearningEvidence<
   TData = Awaited<ReturnType<typeof getLearningEvidence>>,
   TError =
@@ -5390,7 +6230,49 @@ export function useGetLearningEvidence<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getLearningEvidence>>,
+    TError
+  >;
+};
+/**
+ * Return the evidence behind one insight in the space every Bot learns into, or in one Bot's own: the messages it cites from conversations and the events it cites from recordings, each saying whether it can still be read. Only an administrator may read it.
+ * @summary Read what an insight in a space was learned from
+ */
+export function useGetLearningEvidence<
+  TData = Awaited<ReturnType<typeof getLearningEvidence>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | LearningAdminOnlyResponse
+    | LearningInsightNotFoundResponse
+    | LearningOffResponse
+    | LearningBusyResponse
+    | ServerErrorResponse
+    | LearningUnreachableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  insightId: string,
+  params?: GetLearningEvidenceParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getLearningEvidence>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getLearningEvidence>>,
+    TError
+  >;
 } {
   const queryOptions = getGetLearningEvidenceQueryOptions(
     organizationId,
@@ -5402,7 +6284,13 @@ export function useGetLearningEvidence<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getLearningEvidence>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -5448,10 +6336,23 @@ export const getListOrganizationLearningRunsQueryKey = (
   organizationId: string,
   params?: ListOrganizationLearningRunsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/settings/learning/runs`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listOrganizationLearningRuns>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | LearningAdminOnlyResponse
+    | LearningSpaceNotFoundResponse
+    | LearningOffResponse
+    | LearningBusyResponse
+    | ServerErrorResponse
+    | LearningUnreachableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListOrganizationLearningRunsQueryOptions = <
@@ -5503,7 +6404,13 @@ export const getListOrganizationLearningRunsQueryOptions = <
     Awaited<ReturnType<typeof listOrganizationLearningRuns>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listOrganizationLearningRuns>>,
+      TError
+    >;
+  };
 };
 
 export type ListOrganizationLearningRunsQueryResult = NonNullable<
@@ -5520,6 +6427,10 @@ export type ListOrganizationLearningRunsQueryError =
   | LearningUnreachableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the runs over the space every Bot learns into, or over one Bot's own, newest first, each with why it stopped if it failed. The list is empty where no space is assigned. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List Learning's runs over a space
+ */
 export function useListOrganizationLearningRuns<
   TData = Awaited<ReturnType<typeof listOrganizationLearningRuns>>,
   TError =
@@ -5555,8 +6466,16 @@ export function useListOrganizationLearningRuns<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listOrganizationLearningRuns>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the runs over the space every Bot learns into, or over one Bot's own, newest first, each with why it stopped if it failed. The list is empty where no space is assigned. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List Learning's runs over a space
+ */
 export function useListOrganizationLearningRuns<
   TData = Awaited<ReturnType<typeof listOrganizationLearningRuns>>,
   TError =
@@ -5592,41 +6511,16 @@ export function useListOrganizationLearningRuns<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListOrganizationLearningRuns<
-  TData = Awaited<ReturnType<typeof listOrganizationLearningRuns>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | LearningAdminOnlyResponse
-    | LearningSpaceNotFoundResponse
-    | LearningOffResponse
-    | LearningBusyResponse
-    | ServerErrorResponse
-    | LearningUnreachableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListOrganizationLearningRunsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listOrganizationLearningRuns>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listOrganizationLearningRuns>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the runs over the space every Bot learns into, or over one Bot's own, newest first, each with why it stopped if it failed. The list is empty where no space is assigned. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List Learning's runs over a space
  */
-
 export function useListOrganizationLearningRuns<
   TData = Awaited<ReturnType<typeof listOrganizationLearningRuns>>,
   TError =
@@ -5654,7 +6548,48 @@ export function useListOrganizationLearningRuns<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listOrganizationLearningRuns>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the runs over the space every Bot learns into, or over one Bot's own, newest first, each with why it stopped if it failed. The list is empty where no space is assigned. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List Learning's runs over a space
+ */
+export function useListOrganizationLearningRuns<
+  TData = Awaited<ReturnType<typeof listOrganizationLearningRuns>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | LearningAdminOnlyResponse
+    | LearningSpaceNotFoundResponse
+    | LearningOffResponse
+    | LearningBusyResponse
+    | ServerErrorResponse
+    | LearningUnreachableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListOrganizationLearningRunsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listOrganizationLearningRuns>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listOrganizationLearningRuns>>,
+    TError
+  >;
 } {
   const queryOptions = getListOrganizationLearningRunsQueryOptions(
     organizationId,
@@ -5665,7 +6600,13 @@ export function useListOrganizationLearningRuns<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listOrganizationLearningRuns>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -5699,33 +6640,12 @@ export const startOrganizationLearningRun = async (
   params?: StartOrganizationLearningRunParams,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<LearningRun> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<LearningRun>(
     getStartOrganizationLearningRunUrl(organizationId, params),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -5806,6 +6726,7 @@ export type StartOrganizationLearningRunMutationVariables = {
 };
 
 /**
+ * Start Learning over the space every Bot learns into, or over one Bot's own, on every finished conversation not yet learned from. A run already going is answered instead of starting another. Only an administrator may. Recorded on the audit trail.
  * @summary Learn now in a space
  */
 export const useStartOrganizationLearningRun = <
@@ -5894,10 +6815,23 @@ export const getGetPersonLearningProposalQueryKey = (
   proposalId: string,
   params?: GetPersonLearningProposalParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/learning-proposals/${proposalId}`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getPersonLearningProposal>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | PersonForbiddenResponse
+    | LearningProposalNotFoundResponse
+    | LearningOffResponse
+    | LearningBusyResponse
+    | ServerErrorResponse
+    | LearningUnreachableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetPersonLearningProposalQueryOptions = <
@@ -5962,7 +6896,13 @@ export const getGetPersonLearningProposalQueryOptions = <
     Awaited<ReturnType<typeof getPersonLearningProposal>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getPersonLearningProposal>>,
+      TError
+    >;
+  };
 };
 
 export type GetPersonLearningProposalQueryResult = NonNullable<
@@ -5979,6 +6919,10 @@ export type GetPersonLearningProposalQueryError =
   | LearningUnreachableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one proposal in one of a person's own Learning spaces, with every file it would publish and the insights behind it. Read each insight's evidence with getPersonLearningEvidence. The person themselves or an administrator may read it.
+ * @summary Read a proposal in a person's space
+ */
 export function useGetPersonLearningProposal<
   TData = Awaited<ReturnType<typeof getPersonLearningProposal>>,
   TError =
@@ -6016,8 +6960,16 @@ export function useGetPersonLearningProposal<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonLearningProposal>>,
+    TError
+  >;
 };
+/**
+ * Return one proposal in one of a person's own Learning spaces, with every file it would publish and the insights behind it. Read each insight's evidence with getPersonLearningEvidence. The person themselves or an administrator may read it.
+ * @summary Read a proposal in a person's space
+ */
 export function useGetPersonLearningProposal<
   TData = Awaited<ReturnType<typeof getPersonLearningProposal>>,
   TError =
@@ -6055,43 +7007,16 @@ export function useGetPersonLearningProposal<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetPersonLearningProposal<
-  TData = Awaited<ReturnType<typeof getPersonLearningProposal>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | PersonForbiddenResponse
-    | LearningProposalNotFoundResponse
-    | LearningOffResponse
-    | LearningBusyResponse
-    | ServerErrorResponse
-    | LearningUnreachableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  proposalId: string,
-  params?: GetPersonLearningProposalParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getPersonLearningProposal>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonLearningProposal>>,
+    TError
+  >;
 };
 /**
+ * Return one proposal in one of a person's own Learning spaces, with every file it would publish and the insights behind it. Read each insight's evidence with getPersonLearningEvidence. The person themselves or an administrator may read it.
  * @summary Read a proposal in a person's space
  */
-
 export function useGetPersonLearningProposal<
   TData = Awaited<ReturnType<typeof getPersonLearningProposal>>,
   TError =
@@ -6121,7 +7046,50 @@ export function useGetPersonLearningProposal<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonLearningProposal>>,
+    TError
+  >;
+};
+/**
+ * Return one proposal in one of a person's own Learning spaces, with every file it would publish and the insights behind it. Read each insight's evidence with getPersonLearningEvidence. The person themselves or an administrator may read it.
+ * @summary Read a proposal in a person's space
+ */
+export function useGetPersonLearningProposal<
+  TData = Awaited<ReturnType<typeof getPersonLearningProposal>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | PersonForbiddenResponse
+    | LearningProposalNotFoundResponse
+    | LearningOffResponse
+    | LearningBusyResponse
+    | ServerErrorResponse
+    | LearningUnreachableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  proposalId: string,
+  params?: GetPersonLearningProposalParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getPersonLearningProposal>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonLearningProposal>>,
+    TError
+  >;
 } {
   const queryOptions = getGetPersonLearningProposalQueryOptions(
     organizationId,
@@ -6134,7 +7102,13 @@ export function useGetPersonLearningProposal<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getPersonLearningProposal>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -6172,27 +7146,6 @@ export const approvePersonLearningProposal = async (
   params?: ApprovePersonLearningProposalParams,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<LearningReview> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<LearningReview>(
     getApprovePersonLearningProposalUrl(
       organizationId,
@@ -6203,7 +7156,7 @@ export const approvePersonLearningProposal = async (
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -6291,6 +7244,7 @@ export type ApprovePersonLearningProposalMutationVariables = {
 };
 
 /**
+ * Approve a proposal in one of a person's own Learning spaces, which publishes it there. The person themselves may where they review their own (an administrator's choice, and always in a single-person OpenBot); an administrator may for anyone. A skill approved from a person's recordings is recorded as approved by whoever approved it, which decides who else's Bots may use it. Recorded on the audit trail.
  * @summary Approve a proposal in a person's space
  */
 export const useApprovePersonLearningProposal = <
@@ -6361,27 +7315,6 @@ export const rejectPersonLearningProposal = async (
   params?: RejectPersonLearningProposalParams,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<LearningReview> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<LearningReview>(
     getRejectPersonLearningProposalUrl(
       organizationId,
@@ -6392,7 +7325,7 @@ export const rejectPersonLearningProposal = async (
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -6478,6 +7411,7 @@ export type RejectPersonLearningProposalMutationVariables = {
 };
 
 /**
+ * Reject a proposal in one of a person's own Learning spaces: nothing is published. Who may is as for approving. Recorded on the audit trail.
  * @summary Reject a proposal in a person's space
  */
 export const useRejectPersonLearningProposal = <
@@ -6566,10 +7500,23 @@ export const getGetPersonLearningEvidenceQueryKey = (
   insightId: string,
   params?: GetPersonLearningEvidenceParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/learning-insights/${insightId}/evidence`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getPersonLearningEvidence>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | PersonForbiddenResponse
+    | LearningInsightNotFoundResponse
+    | LearningOffResponse
+    | LearningBusyResponse
+    | ServerErrorResponse
+    | LearningUnreachableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetPersonLearningEvidenceQueryOptions = <
@@ -6634,7 +7581,13 @@ export const getGetPersonLearningEvidenceQueryOptions = <
     Awaited<ReturnType<typeof getPersonLearningEvidence>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getPersonLearningEvidence>>,
+      TError
+    >;
+  };
 };
 
 export type GetPersonLearningEvidenceQueryResult = NonNullable<
@@ -6651,6 +7604,10 @@ export type GetPersonLearningEvidenceQueryError =
   | LearningUnreachableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the evidence behind one insight in one of a person's own Learning spaces: the messages it cites from conversations and the events it cites from recordings. The person themselves or an administrator may read it.
+ * @summary Read what an insight in a person's space was learned from
+ */
 export function useGetPersonLearningEvidence<
   TData = Awaited<ReturnType<typeof getPersonLearningEvidence>>,
   TError =
@@ -6688,8 +7645,16 @@ export function useGetPersonLearningEvidence<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonLearningEvidence>>,
+    TError
+  >;
 };
+/**
+ * Return the evidence behind one insight in one of a person's own Learning spaces: the messages it cites from conversations and the events it cites from recordings. The person themselves or an administrator may read it.
+ * @summary Read what an insight in a person's space was learned from
+ */
 export function useGetPersonLearningEvidence<
   TData = Awaited<ReturnType<typeof getPersonLearningEvidence>>,
   TError =
@@ -6727,43 +7692,16 @@ export function useGetPersonLearningEvidence<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetPersonLearningEvidence<
-  TData = Awaited<ReturnType<typeof getPersonLearningEvidence>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | PersonForbiddenResponse
-    | LearningInsightNotFoundResponse
-    | LearningOffResponse
-    | LearningBusyResponse
-    | ServerErrorResponse
-    | LearningUnreachableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  insightId: string,
-  params?: GetPersonLearningEvidenceParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getPersonLearningEvidence>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonLearningEvidence>>,
+    TError
+  >;
 };
 /**
+ * Return the evidence behind one insight in one of a person's own Learning spaces: the messages it cites from conversations and the events it cites from recordings. The person themselves or an administrator may read it.
  * @summary Read what an insight in a person's space was learned from
  */
-
 export function useGetPersonLearningEvidence<
   TData = Awaited<ReturnType<typeof getPersonLearningEvidence>>,
   TError =
@@ -6793,7 +7731,50 @@ export function useGetPersonLearningEvidence<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonLearningEvidence>>,
+    TError
+  >;
+};
+/**
+ * Return the evidence behind one insight in one of a person's own Learning spaces: the messages it cites from conversations and the events it cites from recordings. The person themselves or an administrator may read it.
+ * @summary Read what an insight in a person's space was learned from
+ */
+export function useGetPersonLearningEvidence<
+  TData = Awaited<ReturnType<typeof getPersonLearningEvidence>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | PersonForbiddenResponse
+    | LearningInsightNotFoundResponse
+    | LearningOffResponse
+    | LearningBusyResponse
+    | ServerErrorResponse
+    | LearningUnreachableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  insightId: string,
+  params?: GetPersonLearningEvidenceParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getPersonLearningEvidence>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonLearningEvidence>>,
+    TError
+  >;
 } {
   const queryOptions = getGetPersonLearningEvidenceQueryOptions(
     organizationId,
@@ -6806,7 +7787,13 @@ export function useGetPersonLearningEvidence<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getPersonLearningEvidence>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -6842,33 +7829,12 @@ export const startPersonLearningRun = async (
   params?: StartPersonLearningRunParams,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<LearningRun> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<LearningRun>(
     getStartPersonLearningRunUrl(organizationId, personId, params),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -6951,6 +7917,7 @@ export type StartPersonLearningRunMutationVariables = {
 };
 
 /**
+ * Start Learning over one of the person's own spaces. Only the person themselves may, and only where they review their own (an administrator's choice, and always in a single-person OpenBot). A run already going is answered instead of starting another. Recorded on the audit trail.
  * @summary Learn now in a person's space
  */
 export const useStartPersonLearningRun = <
@@ -6984,6 +7951,1052 @@ export const useStartPersonLearningRun = <
 > => {
   return useMutation(
     getStartPersonLearningRunMutationOptions(options),
+    queryClient,
+  );
+};
+export const getGetBotLearnedUrl = (organizationId: string, botId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/learned`;
+};
+
+/**
+ * Return the skills a Bot learned, as the `learned/` folder of its Instructions and skills: `global` holds the Bot's own learned skills, shared with everyone who benefits from Learning, and `personal` holds the caller's own learned skills, used only with them. Nobody is ever given another person's personal skills, administrators included. `global` is listed for whoever may change the Bot, and empty for anybody else. Only in Bot Admin; answers 403 `BOT_ADMIN_OFF` outside it.
+ * @summary List what a Bot learned
+ */
+export const getBotLearned = async (
+  organizationId: string,
+  botId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotLearned> => {
+  return apiRequest<BotLearned>(getGetBotLearnedUrl(organizationId, botId), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetBotLearnedQueryKey = (
+  organizationId: string,
+  botId: string,
+) => {
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/bots/${botId}/learned`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBotLearned>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
+};
+
+export const getGetBotLearnedQueryOptions = <
+  TData = Awaited<ReturnType<typeof getBotLearned>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBotLearned>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetBotLearnedQueryKey(organizationId, botId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getBotLearned>>> = ({
+    signal,
+  }) => getBotLearned(organizationId, botId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      botId !== null &&
+      botId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getBotLearned>>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotLearned>>,
+      TError
+    >;
+  };
+};
+
+export type GetBotLearnedQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getBotLearned>>
+>;
+export type GetBotLearnedQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | BotAdminRefusedResponse
+  | BotNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | BotLearnedUnavailableResponse
+  | UnexpectedErrorResponse;
+
+/**
+ * Return the skills a Bot learned, as the `learned/` folder of its Instructions and skills: `global` holds the Bot's own learned skills, shared with everyone who benefits from Learning, and `personal` holds the caller's own learned skills, used only with them. Nobody is ever given another person's personal skills, administrators included. `global` is listed for whoever may change the Bot, and empty for anybody else. Only in Bot Admin; answers 403 `BOT_ADMIN_OFF` outside it.
+ * @summary List what a Bot learned
+ */
+export function useGetBotLearned<
+  TData = Awaited<ReturnType<typeof getBotLearned>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBotLearned>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBotLearned>>,
+          TError,
+          Awaited<ReturnType<typeof getBotLearned>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotLearned>>,
+    TError
+  >;
+};
+/**
+ * Return the skills a Bot learned, as the `learned/` folder of its Instructions and skills: `global` holds the Bot's own learned skills, shared with everyone who benefits from Learning, and `personal` holds the caller's own learned skills, used only with them. Nobody is ever given another person's personal skills, administrators included. `global` is listed for whoever may change the Bot, and empty for anybody else. Only in Bot Admin; answers 403 `BOT_ADMIN_OFF` outside it.
+ * @summary List what a Bot learned
+ */
+export function useGetBotLearned<
+  TData = Awaited<ReturnType<typeof getBotLearned>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBotLearned>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBotLearned>>,
+          TError,
+          Awaited<ReturnType<typeof getBotLearned>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotLearned>>,
+    TError
+  >;
+};
+/**
+ * Return the skills a Bot learned, as the `learned/` folder of its Instructions and skills: `global` holds the Bot's own learned skills, shared with everyone who benefits from Learning, and `personal` holds the caller's own learned skills, used only with them. Nobody is ever given another person's personal skills, administrators included. `global` is listed for whoever may change the Bot, and empty for anybody else. Only in Bot Admin; answers 403 `BOT_ADMIN_OFF` outside it.
+ * @summary List what a Bot learned
+ */
+export function useGetBotLearned<
+  TData = Awaited<ReturnType<typeof getBotLearned>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBotLearned>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotLearned>>,
+    TError
+  >;
+};
+/**
+ * Return the skills a Bot learned, as the `learned/` folder of its Instructions and skills: `global` holds the Bot's own learned skills, shared with everyone who benefits from Learning, and `personal` holds the caller's own learned skills, used only with them. Nobody is ever given another person's personal skills, administrators included. `global` is listed for whoever may change the Bot, and empty for anybody else. Only in Bot Admin; answers 403 `BOT_ADMIN_OFF` outside it.
+ * @summary List what a Bot learned
+ */
+export function useGetBotLearned<
+  TData = Awaited<ReturnType<typeof getBotLearned>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBotLearned>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotLearned>>,
+    TError
+  >;
+} {
+  const queryOptions = getGetBotLearnedQueryOptions(
+    organizationId,
+    botId,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotLearned>>,
+      TError
+    >;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getGetBotLearnedSkillUrl = (
+  organizationId: string,
+  botId: string,
+  learnedScope: "global" | "personal",
+  skillName: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/learned/${encodeURIComponent(String(learnedScope))}/${encodeURIComponent(String(skillName))}`;
+};
+
+/**
+ * Return one learned skill of the Bot with the text of each file, SKILL.md first, and where it came from. A `global` skill is read by whoever may change the Bot; a `personal` one is always the caller's own, and only they can read it. Only in Bot Admin.
+ * @summary Read one learned skill with its files
+ */
+export const getBotLearnedSkill = async (
+  organizationId: string,
+  botId: string,
+  learnedScope: "global" | "personal",
+  skillName: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotLearnedSkill> => {
+  return apiRequest<BotLearnedSkill>(
+    getGetBotLearnedSkillUrl(organizationId, botId, learnedScope, skillName),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetBotLearnedSkillQueryKey = (
+  organizationId: string,
+  botId: string,
+  learnedScope: "global" | "personal",
+  skillName: string,
+) => {
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/bots/${botId}/learned/${learnedScope}/${skillName}`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBotLearnedSkill>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotLearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
+};
+
+export const getGetBotLearnedSkillQueryOptions = <
+  TData = Awaited<ReturnType<typeof getBotLearnedSkill>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotLearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  learnedScope: "global" | "personal",
+  skillName: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotLearnedSkill>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetBotLearnedSkillQueryKey(
+      organizationId,
+      botId,
+      learnedScope,
+      skillName,
+    );
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getBotLearnedSkill>>
+  > = ({ signal }) =>
+    getBotLearnedSkill(organizationId, botId, learnedScope, skillName, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      botId !== null &&
+      botId !== undefined &&
+      learnedScope !== null &&
+      learnedScope !== undefined &&
+      skillName !== null &&
+      skillName !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getBotLearnedSkill>>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotLearnedSkill>>,
+      TError
+    >;
+  };
+};
+
+export type GetBotLearnedSkillQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getBotLearnedSkill>>
+>;
+export type GetBotLearnedSkillQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | BotAdminRefusedResponse
+  | BotLearnedSkillNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | BotLearnedUnavailableResponse
+  | UnexpectedErrorResponse;
+
+/**
+ * Return one learned skill of the Bot with the text of each file, SKILL.md first, and where it came from. A `global` skill is read by whoever may change the Bot; a `personal` one is always the caller's own, and only they can read it. Only in Bot Admin.
+ * @summary Read one learned skill with its files
+ */
+export function useGetBotLearnedSkill<
+  TData = Awaited<ReturnType<typeof getBotLearnedSkill>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotLearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  learnedScope: "global" | "personal",
+  skillName: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotLearnedSkill>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBotLearnedSkill>>,
+          TError,
+          Awaited<ReturnType<typeof getBotLearnedSkill>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotLearnedSkill>>,
+    TError
+  >;
+};
+/**
+ * Return one learned skill of the Bot with the text of each file, SKILL.md first, and where it came from. A `global` skill is read by whoever may change the Bot; a `personal` one is always the caller's own, and only they can read it. Only in Bot Admin.
+ * @summary Read one learned skill with its files
+ */
+export function useGetBotLearnedSkill<
+  TData = Awaited<ReturnType<typeof getBotLearnedSkill>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotLearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  learnedScope: "global" | "personal",
+  skillName: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotLearnedSkill>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBotLearnedSkill>>,
+          TError,
+          Awaited<ReturnType<typeof getBotLearnedSkill>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotLearnedSkill>>,
+    TError
+  >;
+};
+/**
+ * Return one learned skill of the Bot with the text of each file, SKILL.md first, and where it came from. A `global` skill is read by whoever may change the Bot; a `personal` one is always the caller's own, and only they can read it. Only in Bot Admin.
+ * @summary Read one learned skill with its files
+ */
+export function useGetBotLearnedSkill<
+  TData = Awaited<ReturnType<typeof getBotLearnedSkill>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotLearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  learnedScope: "global" | "personal",
+  skillName: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotLearnedSkill>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotLearnedSkill>>,
+    TError
+  >;
+};
+/**
+ * Return one learned skill of the Bot with the text of each file, SKILL.md first, and where it came from. A `global` skill is read by whoever may change the Bot; a `personal` one is always the caller's own, and only they can read it. Only in Bot Admin.
+ * @summary Read one learned skill with its files
+ */
+export function useGetBotLearnedSkill<
+  TData = Awaited<ReturnType<typeof getBotLearnedSkill>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotLearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  learnedScope: "global" | "personal",
+  skillName: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotLearnedSkill>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotLearnedSkill>>,
+    TError
+  >;
+} {
+  const queryOptions = getGetBotLearnedSkillQueryOptions(
+    organizationId,
+    botId,
+    learnedScope,
+    skillName,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotLearnedSkill>>,
+      TError
+    >;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getEditBotLearnedSkillUrl = (
+  organizationId: string,
+  botId: string,
+  learnedScope: "global" | "personal",
+  skillName: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/learned/${encodeURIComponent(String(learnedScope))}/${encodeURIComponent(String(skillName))}`;
+};
+
+/**
+ * Replace the text of one or more of a learned skill's text files. OpenBot keeps the edit and sends the edited files to the Bot from its next conversation on; Learning's own copy is not changed. A `global` skill is edited by whoever may change the Bot; a `personal` one only by the person it belongs to. SKILL.md can't be emptied, and a binary file can't be edited. Recorded on the audit trail, without the text. Only in Bot Admin.
+ * @summary Edit a learned skill's files
+ */
+export const editBotLearnedSkill = async (
+  organizationId: string,
+  botId: string,
+  learnedScope: "global" | "personal",
+  skillName: string,
+  editBotLearnedSkillRequest: EditBotLearnedSkillRequest,
+  headers: EditBotLearnedSkillHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotLearnedSkill> => {
+  return apiRequest<BotLearnedSkill>(
+    getEditBotLearnedSkillUrl(organizationId, botId, learnedScope, skillName),
+    {
+      ...options,
+      method: "PATCH",
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
+      body: JSON.stringify(editBotLearnedSkillRequest),
+    },
+  );
+};
+
+export const getEditBotLearnedSkillMutationKey = () =>
+  ["editBotLearnedSkill"] as const;
+
+export const getEditBotLearnedSkillMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotLearnedSkillNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof editBotLearnedSkill>>,
+    TError,
+    EditBotLearnedSkillMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof editBotLearnedSkill>>,
+  TError,
+  EditBotLearnedSkillMutationVariables,
+  TContext
+> => {
+  const mutationKey = getEditBotLearnedSkillMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof editBotLearnedSkill>>,
+    EditBotLearnedSkillMutationVariables
+  > = (props) => {
+    const { organizationId, botId, learnedScope, skillName, data, headers } =
+      props ?? {};
+
+    return editBotLearnedSkill(
+      organizationId,
+      botId,
+      learnedScope,
+      skillName,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type EditBotLearnedSkillMutationResult = NonNullable<
+  Awaited<ReturnType<typeof editBotLearnedSkill>>
+>;
+export type EditBotLearnedSkillMutationBody = EditBotLearnedSkillRequest;
+export type EditBotLearnedSkillMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | BotAdminRefusedResponse
+  | BotLearnedSkillNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | BotLearnedUnavailableResponse
+  | UnexpectedErrorResponse;
+export type EditBotLearnedSkillMutationVariables = {
+  organizationId: string;
+  botId: string;
+  learnedScope: "global" | "personal";
+  skillName: string;
+  data: EditBotLearnedSkillRequest;
+  headers: EditBotLearnedSkillHeaders;
+};
+
+/**
+ * Replace the text of one or more of a learned skill's text files. OpenBot keeps the edit and sends the edited files to the Bot from its next conversation on; Learning's own copy is not changed. A `global` skill is edited by whoever may change the Bot; a `personal` one only by the person it belongs to. SKILL.md can't be emptied, and a binary file can't be edited. Recorded on the audit trail, without the text. Only in Bot Admin.
+ * @summary Edit a learned skill's files
+ */
+export const useEditBotLearnedSkill = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotLearnedSkillNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof editBotLearnedSkill>>,
+      TError,
+      EditBotLearnedSkillMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof editBotLearnedSkill>>,
+  TError,
+  EditBotLearnedSkillMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getEditBotLearnedSkillMutationOptions(options),
+    queryClient,
+  );
+};
+export const getForgetBotLearnedSkillUrl = (
+  organizationId: string,
+  botId: string,
+  learnedScope: "global" | "personal",
+  skillName: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/learned/${encodeURIComponent(String(learnedScope))}/${encodeURIComponent(String(skillName))}`;
+};
+
+/**
+ * Stop sending a learned skill to the Bot, from its next conversation on, and take it out of `learned/`. A skill Learning publishes again under the same name stays forgotten. A `global` skill is forgotten by whoever may change the Bot; a `personal` one only by the person it belongs to. Forgetting one already forgotten answers 204 again. Recorded on the audit trail. Only in Bot Admin.
+ * @summary Forget a learned skill
+ */
+export const forgetBotLearnedSkill = async (
+  organizationId: string,
+  botId: string,
+  learnedScope: "global" | "personal",
+  skillName: string,
+  headers: ForgetBotLearnedSkillHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  return apiRequest<void>(
+    getForgetBotLearnedSkillUrl(organizationId, botId, learnedScope, skillName),
+    {
+      ...options,
+      method: "DELETE",
+      headers: getHeaders(headers, options?.headers),
+    },
+  );
+};
+
+export const getForgetBotLearnedSkillMutationKey = () =>
+  ["forgetBotLearnedSkill"] as const;
+
+export const getForgetBotLearnedSkillMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotLearnedSkillNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof forgetBotLearnedSkill>>,
+    TError,
+    ForgetBotLearnedSkillMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof forgetBotLearnedSkill>>,
+  TError,
+  ForgetBotLearnedSkillMutationVariables,
+  TContext
+> => {
+  const mutationKey = getForgetBotLearnedSkillMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof forgetBotLearnedSkill>>,
+    ForgetBotLearnedSkillMutationVariables
+  > = (props) => {
+    const { organizationId, botId, learnedScope, skillName, headers } =
+      props ?? {};
+
+    return forgetBotLearnedSkill(
+      organizationId,
+      botId,
+      learnedScope,
+      skillName,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ForgetBotLearnedSkillMutationResult = NonNullable<
+  Awaited<ReturnType<typeof forgetBotLearnedSkill>>
+>;
+
+export type ForgetBotLearnedSkillMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | BotAdminRefusedResponse
+  | BotLearnedSkillNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | BotLearnedUnavailableResponse
+  | UnexpectedErrorResponse;
+export type ForgetBotLearnedSkillMutationVariables = {
+  organizationId: string;
+  botId: string;
+  learnedScope: "global" | "personal";
+  skillName: string;
+  headers: ForgetBotLearnedSkillHeaders;
+};
+
+/**
+ * Stop sending a learned skill to the Bot, from its next conversation on, and take it out of `learned/`. A skill Learning publishes again under the same name stays forgotten. A `global` skill is forgotten by whoever may change the Bot; a `personal` one only by the person it belongs to. Forgetting one already forgotten answers 204 again. Recorded on the audit trail. Only in Bot Admin.
+ * @summary Forget a learned skill
+ */
+export const useForgetBotLearnedSkill = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotLearnedSkillNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof forgetBotLearnedSkill>>,
+      TError,
+      ForgetBotLearnedSkillMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof forgetBotLearnedSkill>>,
+  TError,
+  ForgetBotLearnedSkillMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getForgetBotLearnedSkillMutationOptions(options),
+    queryClient,
+  );
+};
+export const getMoveBotLearnedSkillUrl = (
+  organizationId: string,
+  botId: string,
+  skillName: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/learned/global/${encodeURIComponent(String(skillName))}/move-to-determined`;
+};
+
+/**
+ * Make one of the Bot's own learned skills a skill people wrote: it is written into the Bot's `determined/` folder as it reaches the Bot now (OpenBot's edits included), as a skill only this Bot has, and the learned copy is forgotten, so the Bot gets it once. Both happen or neither does. From the Bot's next conversation on. Only whoever may change the Bot, and only a `global` skill. Recorded on the audit trail. Only in Bot Admin.
+ * @summary Move a learned skill to determined/
+ */
+export const moveBotLearnedSkill = async (
+  organizationId: string,
+  botId: string,
+  skillName: string,
+  headers: MoveBotLearnedSkillHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  return apiRequest<void>(
+    getMoveBotLearnedSkillUrl(organizationId, botId, skillName),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(headers, options?.headers),
+    },
+  );
+};
+
+export const getMoveBotLearnedSkillMutationKey = () =>
+  ["moveBotLearnedSkill"] as const;
+
+export const getMoveBotLearnedSkillMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotLearnedSkillNotFoundResponse
+    | BotLearnedSkillNameTakenResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof moveBotLearnedSkill>>,
+    TError,
+    MoveBotLearnedSkillMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof moveBotLearnedSkill>>,
+  TError,
+  MoveBotLearnedSkillMutationVariables,
+  TContext
+> => {
+  const mutationKey = getMoveBotLearnedSkillMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof moveBotLearnedSkill>>,
+    MoveBotLearnedSkillMutationVariables
+  > = (props) => {
+    const { organizationId, botId, skillName, headers } = props ?? {};
+
+    return moveBotLearnedSkill(
+      organizationId,
+      botId,
+      skillName,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type MoveBotLearnedSkillMutationResult = NonNullable<
+  Awaited<ReturnType<typeof moveBotLearnedSkill>>
+>;
+
+export type MoveBotLearnedSkillMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | BotAdminRefusedResponse
+  | BotLearnedSkillNotFoundResponse
+  | BotLearnedSkillNameTakenResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | BotLearnedUnavailableResponse
+  | UnexpectedErrorResponse;
+export type MoveBotLearnedSkillMutationVariables = {
+  organizationId: string;
+  botId: string;
+  skillName: string;
+  headers: MoveBotLearnedSkillHeaders;
+};
+
+/**
+ * Make one of the Bot's own learned skills a skill people wrote: it is written into the Bot's `determined/` folder as it reaches the Bot now (OpenBot's edits included), as a skill only this Bot has, and the learned copy is forgotten, so the Bot gets it once. Both happen or neither does. From the Bot's next conversation on. Only whoever may change the Bot, and only a `global` skill. Recorded on the audit trail. Only in Bot Admin.
+ * @summary Move a learned skill to determined/
+ */
+export const useMoveBotLearnedSkill = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotLearnedSkillNotFoundResponse
+    | BotLearnedSkillNameTakenResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof moveBotLearnedSkill>>,
+      TError,
+      MoveBotLearnedSkillMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof moveBotLearnedSkill>>,
+  TError,
+  MoveBotLearnedSkillMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getMoveBotLearnedSkillMutationOptions(options),
     queryClient,
   );
 };

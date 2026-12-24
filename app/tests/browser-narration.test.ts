@@ -354,6 +354,17 @@ describe("listening while a recording runs", () => {
     expect(s.recognitions).toHaveLength(2);
   });
 
+  test("each restart waits a random time under its ceiling, never less than half of it", async () => {
+    const s = await setup({ random: () => 0 });
+    s.current().onerror?.({ error: "network" });
+    s.current().onend?.();
+    // Drawn at the bottom: half the two seconds, so pages cut off together don't all ask again together.
+    s.advance(999);
+    expect(s.recognitions).toHaveLength(1);
+    s.advance(1);
+    expect(s.recognitions).toHaveLength(2);
+  });
+
   test("muting ends listening after the phrase being said; unmuting listens again", async () => {
     const s = await setup();
     const first = s.current();
@@ -518,7 +529,12 @@ class FakeRecognition implements Recognition {
  * answer it gives on a later turn): `onDevice` is what it can, every language by default; null for a browser with no
  * on-device recognition at all. */
 async function setup(
-  options: { onDevice?: OnDeviceModel | null; language?: string } = {},
+  options: {
+    onDevice?: OnDeviceModel | null;
+    language?: string;
+    /** The draw each restart's wait takes; 1 by default, the whole of its ceiling. */
+    random?: () => number;
+  } = {},
 ) {
   const time = fakeTimers();
   const recognitions: FakeRecognition[] = [];
@@ -549,6 +565,7 @@ async function setup(
       Recognition: onDevice ? withOnDevice(Chrome, onDevice) : Chrome,
       now: time.now,
       timers: time.timers,
+      random: options.random ?? (() => 1),
     },
   );
   await settle();

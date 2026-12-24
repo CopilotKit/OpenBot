@@ -3,7 +3,7 @@
  */
 
 /**
- * The AI provider OpenBot's Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given.
+ * The AI provider OpenBot's Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter, at its own address. litellm: a LiteLLM proxy, at the address given. bedrock: Amazon Bedrock, at its address in the AWS Region chosen. openai-compatible: any server that speaks OpenAI's API, at an address given.
  */
 export type AiConnectionProvider =
   (typeof AiConnectionProvider)[keyof typeof AiConnectionProvider];
@@ -13,7 +13,11 @@ export const AiConnectionProvider = {
   anthropic: "anthropic",
   google: "google",
   xai: "xai",
+  cloudflare: "cloudflare",
   trustedrouter: "trustedrouter",
   privatemode: "privatemode",
+  openrouter: "openrouter",
+  litellm: "litellm",
+  bedrock: "bedrock",
   "openai-compatible": "openai-compatible",
 } as const;

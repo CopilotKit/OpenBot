@@ -2,7 +2,7 @@
  * The Windows signing run's publish job, run as the workflow runs it, against a pretend `gh`
  * (scripts/release-fakes.ts).
  */
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import {
   mkdirSync,
   mkdtempSync,
@@ -18,6 +18,9 @@ import {
   fakeRepo,
   runScript,
 } from "../../scripts/release-fakes";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (571 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const root = join(import.meta.dir, "../..");
 const script = join(root, "desktop/scripts/publish-signed-windows.sh");
@@ -237,7 +240,7 @@ test("Windows signing that finishes after Mac signing makes the release Latest, 
     -1,
   );
   const promote = calls.indexOf(
-    "gh release edit v0.3.0 -R CopilotKit/OpenBot --latest",
+    "gh release edit v0.3.0 -R CopilotKit/OpenBot --draft=false --latest",
   );
   expect(feedUpload).toBeGreaterThan(0);
   expect(promote).toBeGreaterThan(feedUpload);

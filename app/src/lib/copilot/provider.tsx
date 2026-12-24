@@ -5,28 +5,45 @@ import {
 } from "@openbot/shared/person-time-zone";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useMemo } from "react";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { withClientName } from "@/lib/client";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { apiUrl } from "@/lib/embed/config";
 import {
   organizationHeaders,
   useCurrentOrganizationId,
 } from "@/lib/organizations/current";
 import { generativeUiProviderOptions } from "./a2ui";
 import { ActiveBotProvider } from "./active-bot";
+import { ArtifactCommentTools } from "./artifact-comment-tools";
+import { ArtifactTools } from "./artifact-tools";
 import { BotOffers } from "./bot-offer";
 import { BotTools } from "./bot-tools";
 import { CheckExtractionTools } from "./check-extraction-tools";
 import { CheckInOfferTool } from "./check-in-offer-tool";
 import { CodingTools } from "./coding-tools";
 import { ComputerTools } from "./computer-tools";
+import { DRAWN_CARDS_PROP, drawnCards, type OfferedHere } from "./drawn-cards";
 import { EscalationTool } from "./escalation-tool";
+import { FirstRunSourceProvider } from "./first-run-source";
 import { GalleryTools } from "./gallery-tools";
+import { GenerateImageTool } from "./generate-image-tool";
 import { GENERATIVE_UI_DESIGN_SKILL } from "./generative-ui";
 import { HandoffTool } from "./handoff-tool";
+import { LookCardTool } from "./look-card-tool";
+import { MemoryTools } from "./memory-tool";
+import { MorningBriefTool } from "./morning-brief-tool";
+import { NextStepTool } from "./next-step-tool";
 import { OrchestrationTools } from "./orchestration-tools";
+import { OwnBrowserTools } from "./own-browser-tools";
+import { PlanTool } from "./plan-tool";
+import { RunPausedTool } from "./run-paused-tool";
+import { SANDBOXED_FRAME_RENDERERS } from "./sandboxed-frame";
 import { SandboxedTools } from "./sandboxed-tools";
+import { SendFileTool } from "./send-file-tool";
 import { SignInTool } from "./sign-in-tool";
 import { SkillTools } from "./skill-tools";
+import { SurfaceLifecycle } from "./surface-lifecycle";
 
 /**
  * The CopilotKit client, wrapped once for the whole authenticated app.
@@ -44,7 +61,17 @@ import { SkillTools } from "./skill-tools";
  */
 export function CopilotProvider({ children }: { children: ReactNode }) {
   const { data: capabilities } = useQuery(deploymentCapabilitiesQueryOptions());
-  const properties = useMemo(() => runProperties(deviceTimeZone()), []);
+  /*
+   * Bot Admin's cards and the license's are declared only where the server offers them
+   * (`drawn-cards.ts`): everywhere else a run carries what it always carried. Each changes once at
+   * most, when its answer comes in; the license's is in before this is drawn (routes/_authed.tsx).
+   */
+  const botAdmin = useBotAdmin();
+  const licence = capabilities?.licenceStatus === true;
+  const properties = useMemo(
+    () => runProperties(deviceTimeZone(), { botAdmin, licence }),
+    [botAdmin, licence],
+  );
   /*
    * Every runtime request names the organization this tab is working in. The session works in one
    * organization for every tab, so a tab left in one after a switch in another wrote its message
@@ -61,11 +88,14 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
   return (
     <CopilotKitProvider
       enableInspector={false}
-      runtimeUrl="/api/copilotkit"
+      runtimeUrl={apiUrl("/api/copilotkit")}
       credentials="include"
       headers={headers}
       properties={properties}
       {...generativeUiProviderOptions(capabilities?.generativeUi)}
+      // A generated interface is drawn by OpenBot's own frame, which loads no picture from another
+      // host (sandboxed-frame.tsx). Ahead of the SDK's renderer, so it is the one used.
+      renderActivityMessages={SANDBOXED_FRAME_RENDERERS}
       /*
        * Passed only when this deployment actually has the capability, and this is the load-bearing
        * part rather than a tidiness. The SDK reads generative UI as on when EITHER the runtime says
@@ -84,6 +114,11 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
         ? { openGenerativeUI: { designSkill: GENERATIVE_UI_DESIGN_SKILL } }
         : {})}
     >
+      {/*
+        First, before anything can read a surface: one part of a drawn answer that the browser can't
+        show leaves the rest drawn and the surface open to a fix. See surface-lifecycle.ts.
+      */}
+      <SurfaceLifecycle />
       {/* Computer tools act on the Bot that made the call, which is usually the one on screen. */}
       <ActiveBotProvider>
         {/* Each run is offered its own Bot's tools, never the screen's; see bot-offer.ts. */}
@@ -99,10 +134,34 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
         <EscalationTool />
         {/* A Bot handing work into a task thread, reacting, or giving a thread's link. Server-run. */}
         <OrchestrationTools />
+        {/* A Bot making, changing, finding, exporting and sharing artifacts. Answered on the server. */}
+        <ArtifactTools />
         {/* A Bot offering a check-in on what the two of them just looked at. Runs on the server. */}
         <CheckInOfferTool />
+        {/* A Bot raising something for the person, with Work on it and Hide. Runs on the server. */}
+        <NextStepTool />
+        {/* The Chief of Staff's morning brief, said in its conversation by OpenBot. Server-run. */}
+        <MorningBriefTool />
+        <LookCardTool />
+        {/* A Bot saving to the person's memory, and their one press to confirm it. Server-run. */}
+        <MemoryTools />
+        {/* A Bot making a picture: its card, from the call and its stored answer. Runs on the server. */}
+        <GenerateImageTool />
+        {/* A Bot sending a file with its contents: the file's card, from its stored answer. Server-run. */}
+        <SendFileTool />
+        {/* A Bot working in the person's own signed-in browser: the page's card. Runs on the server. */}
+        <OwnBrowserTools />
+        {/* A Bot's checklist of a long job, open while it runs. Answered on the server. */}
+        <PlanTool />
+        {/* A Bot reading, answering and resolving comments on an artifact. Runs on the server. */}
+        <ArtifactCommentTools />
         {/* A coding harness Bot's own tools, which it runs itself: commands, diffs and its plan. */}
         <CodingTools />
+        {/*
+          A run nobody was watching, paused at its limit: Keep going or Stop here, answered as an
+          approval card is. Never offered to a Bot; OpenBot puts the call on the run.
+        */}
+        <RunPausedTool />
         {/* Gallery tools are registered once; their handlers ask about the Bot that made the call (see botOfCall). */}
         <GalleryTools />
         {/* Browser-authored components use the same component grants as the compiled gallery. */}
@@ -119,7 +178,8 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
           holds `extract-check-to-sheet`; see check-extraction-tools.tsx.
         */}
         <CheckExtractionTools />
-        {children}
+        {/* A new conversation's first run is built from this page's CopilotKit; see first-run.ts. */}
+        <FirstRunSourceProvider>{children}</FirstRunSourceProvider>
       </ActiveBotProvider>
     </CopilotKitProvider>
   );
@@ -127,9 +187,17 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
 
 /**
  * What every run this browser starts carries for the server, as its `forwardedProps`: the person's
- * IANA time zone, so a Bot's "today" and "9am" are theirs and not UTC. Nothing when the device cannot
- * say, and the server then gives the date in UTC. See `person-time-zone.ts`.
+ * IANA time zone, so a Bot's "today" and "9am" are theirs and not UTC (nothing when the device cannot
+ * say, and the server then gives the date in UTC; see `person-time-zone.ts`), and the cards this app
+ * draws, so a Bot is never told of a card the person can't see (`drawn-cards.ts`), Bot Admin's and
+ * the license's only where they are offered.
  */
-function runProperties(timeZone: string | undefined): Record<string, unknown> {
-  return timeZone ? { [PERSON_TIME_ZONE_PROP]: timeZone } : {};
+export function runProperties(
+  timeZone: string | undefined,
+  offered: OfferedHere,
+): Record<string, unknown> {
+  return {
+    ...(timeZone ? { [PERSON_TIME_ZONE_PROP]: timeZone } : {}),
+    [DRAWN_CARDS_PROP]: drawnCards(offered),
+  };
 }

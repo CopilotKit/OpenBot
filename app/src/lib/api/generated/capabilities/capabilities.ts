@@ -43,6 +43,7 @@ import type {
   SavedCapabilityChanges,
   ServerErrorResponse,
   StopPersonComputersHeaders,
+  TooManyRequestsResponse,
   TranslateCapabilityChangesHeaders,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
@@ -52,11 +53,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -117,10 +152,21 @@ export const getListCapabilitiesQueryKey = (
   organizationId: string,
   params?: ListCapabilitiesParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/capabilities`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listCapabilities>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListCapabilitiesQueryOptions = <
@@ -130,6 +176,7 @@ export const getListCapabilitiesQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -166,7 +213,13 @@ export const getListCapabilitiesQueryOptions = <
     Awaited<ReturnType<typeof listCapabilities>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listCapabilities>>,
+      TError
+    >;
+  };
 };
 
 export type ListCapabilitiesQueryResult = NonNullable<
@@ -177,9 +230,14 @@ export type ListCapabilitiesQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the switches that decide what people may do, each with its default and what the organization, each role and each directory group set it to. A person's own answer is the most specific one set: their group's, then their role's, then the organization's, then the default. Only an administrator may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the permission switches
+ */
 export function useListCapabilities<
   TData = Awaited<ReturnType<typeof listCapabilities>>,
   TError =
@@ -187,6 +245,7 @@ export function useListCapabilities<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -212,8 +271,16 @@ export function useListCapabilities<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listCapabilities>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the switches that decide what people may do, each with its default and what the organization, each role and each directory group set it to. A person's own answer is the most specific one set: their group's, then their role's, then the organization's, then the default. Only an administrator may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the permission switches
+ */
 export function useListCapabilities<
   TData = Awaited<ReturnType<typeof listCapabilities>>,
   TError =
@@ -221,6 +288,7 @@ export function useListCapabilities<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -246,38 +314,16 @@ export function useListCapabilities<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListCapabilities<
-  TData = Awaited<ReturnType<typeof listCapabilities>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListCapabilitiesParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listCapabilities>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listCapabilities>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the switches that decide what people may do, each with its default and what the organization, each role and each directory group set it to. A person's own answer is the most specific one set: their group's, then their role's, then the organization's, then the default. Only an administrator may read them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the permission switches
  */
-
 export function useListCapabilities<
   TData = Awaited<ReturnType<typeof listCapabilities>>,
   TError =
@@ -285,6 +331,7 @@ export function useListCapabilities<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -302,7 +349,46 @@ export function useListCapabilities<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listCapabilities>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the switches that decide what people may do, each with its default and what the organization, each role and each directory group set it to. A person's own answer is the most specific one set: their group's, then their role's, then the organization's, then the default. Only an administrator may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the permission switches
+ */
+export function useListCapabilities<
+  TData = Awaited<ReturnType<typeof listCapabilities>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListCapabilitiesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listCapabilities>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listCapabilities>>,
+    TError
+  >;
 } {
   const queryOptions = getListCapabilitiesQueryOptions(
     organizationId,
@@ -313,7 +399,13 @@ export function useListCapabilities<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listCapabilities>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -360,37 +452,16 @@ export const updateCapability = async (
   headers: UpdateCapabilityHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Capability> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<Capability>(
     getUpdateCapabilityUrl(organizationId, capabilityId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateCapabilityRequest),
     },
   );
@@ -406,6 +477,7 @@ export const getUpdateCapabilityMutationOptions = <
     | AdminOnlyResponse
     | CapabilityNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -460,6 +532,7 @@ export type UpdateCapabilityMutationError =
   | AdminOnlyResponse
   | CapabilityNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateCapabilityMutationVariables = {
@@ -482,6 +555,7 @@ export type UpdateCapabilityMutationVariables = {
 };
 
 /**
+ * Set the switch for the organization, a role or a directory group, or clear it with null so the level beneath decides. Only what is sent changes. Each change is recorded on the audit trail. Only an administrator may change a switch.
  * @summary Change a permission switch
  */
 export const useUpdateCapability = <
@@ -491,6 +565,7 @@ export const useUpdateCapability = <
     | AdminOnlyResponse
     | CapabilityNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -527,37 +602,16 @@ export const batchUpdateCapabilities = async (
   headers: BatchUpdateCapabilitiesHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<SavedCapabilityChanges> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<SavedCapabilityChanges>(
     getBatchUpdateCapabilitiesUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(capabilityChanges),
     },
   );
@@ -573,6 +627,7 @@ export const getBatchUpdateCapabilitiesMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -626,6 +681,7 @@ export type BatchUpdateCapabilitiesMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type BatchUpdateCapabilitiesMutationVariables = {
@@ -635,6 +691,7 @@ export type BatchUpdateCapabilitiesMutationVariables = {
 };
 
 /**
+ * Save up to 100 switch changes together, or none: a change the rule would ignore, such as a group nobody is in, refuses them all and says which. The audit trail records each change with what it was before and one id for the batch, and the sentence it was written from when it was described in English. Only an administrator may save them.
  * @summary Change several permission switches at once
  */
 export const useBatchUpdateCapabilities = <
@@ -644,6 +701,7 @@ export const useBatchUpdateCapabilities = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -683,37 +741,16 @@ export const translateCapabilityChanges = async (
   headers: TranslateCapabilityChangesHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<CapabilityTranslation> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<CapabilityTranslation>(
     getTranslateCapabilityChangesUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(changeDescription),
     },
   );
@@ -729,6 +766,7 @@ export const getTranslateCapabilityChangesMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -784,6 +822,7 @@ export type TranslateCapabilityChangesMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ModelFailedResponse
   | ModelNotConfiguredResponse
@@ -795,6 +834,7 @@ export type TranslateCapabilityChangesMutationVariables = {
 };
 
 /**
+ * Turn a description in English into switch changes, written by the deployment's model and checked against the rule. Nothing is saved: the answer is a proposal to preview and save. The audit trail records the description and what it became. Only an administrator may ask.
  * @summary Write switch changes from a description
  */
 export const useTranslateCapabilityChanges = <
@@ -804,6 +844,7 @@ export const useTranslateCapabilityChanges = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -845,37 +886,16 @@ export const previewCapabilityChanges = async (
   headers: PreviewCapabilityChangesHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<CapabilityPreview> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<CapabilityPreview>(
     getPreviewCapabilityChangesUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(capabilityChangesToPreview),
     },
   );
@@ -891,6 +911,7 @@ export const getPreviewCapabilityChangesMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -944,6 +965,7 @@ export type PreviewCapabilityChangesMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type PreviewCapabilityChangesMutationVariables = {
@@ -953,6 +975,7 @@ export type PreviewCapabilityChangesMutationVariables = {
 };
 
 /**
+ * Say what saving these changes would do, without saving them: who gains, loses or keeps each permission, and what the audit trail shows they did with one they would lose in the last 30 days. Only an administrator may ask.
  * @summary Preview switch changes
  */
 export const usePreviewCapabilityChanges = <
@@ -962,6 +985,7 @@ export const usePreviewCapabilityChanges = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1016,9 +1040,20 @@ export const getGetPersonCapabilitiesQueryKey = (
   organizationId: string,
   personId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/capabilities`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getPersonCapabilities>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | PersonForbiddenResponse
+    | PersonNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetPersonCapabilitiesQueryOptions = <
@@ -1028,6 +1063,7 @@ export const getGetPersonCapabilitiesQueryOptions = <
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1071,7 +1107,13 @@ export const getGetPersonCapabilitiesQueryOptions = <
     Awaited<ReturnType<typeof getPersonCapabilities>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getPersonCapabilities>>,
+      TError
+    >;
+  };
 };
 
 export type GetPersonCapabilitiesQueryResult = NonNullable<
@@ -1082,9 +1124,14 @@ export type GetPersonCapabilitiesQueryError =
   | UnauthenticatedResponse
   | PersonForbiddenResponse
   | PersonNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return each permission switch as it applies to one person, so the apps hide what they may not use. The caller reads their own, as me; an administrator of the organization reads any member's. enforced is false where this OpenBot keeps no switches and every default applies.
+ * @summary Read what a person may do
+ */
 export function useGetPersonCapabilities<
   TData = Awaited<ReturnType<typeof getPersonCapabilities>>,
   TError =
@@ -1092,6 +1139,7 @@ export function useGetPersonCapabilities<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1117,8 +1165,16 @@ export function useGetPersonCapabilities<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonCapabilities>>,
+    TError
+  >;
 };
+/**
+ * Return each permission switch as it applies to one person, so the apps hide what they may not use. The caller reads their own, as me; an administrator of the organization reads any member's. enforced is false where this OpenBot keeps no switches and every default applies.
+ * @summary Read what a person may do
+ */
 export function useGetPersonCapabilities<
   TData = Awaited<ReturnType<typeof getPersonCapabilities>>,
   TError =
@@ -1126,6 +1182,7 @@ export function useGetPersonCapabilities<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1151,38 +1208,16 @@ export function useGetPersonCapabilities<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetPersonCapabilities<
-  TData = Awaited<ReturnType<typeof getPersonCapabilities>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | PersonForbiddenResponse
-    | PersonNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getPersonCapabilities>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonCapabilities>>,
+    TError
+  >;
 };
 /**
+ * Return each permission switch as it applies to one person, so the apps hide what they may not use. The caller reads their own, as me; an administrator of the organization reads any member's. enforced is false where this OpenBot keeps no switches and every default applies.
  * @summary Read what a person may do
  */
-
 export function useGetPersonCapabilities<
   TData = Awaited<ReturnType<typeof getPersonCapabilities>>,
   TError =
@@ -1190,6 +1225,7 @@ export function useGetPersonCapabilities<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1207,7 +1243,46 @@ export function useGetPersonCapabilities<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonCapabilities>>,
+    TError
+  >;
+};
+/**
+ * Return each permission switch as it applies to one person, so the apps hide what they may not use. The caller reads their own, as me; an administrator of the organization reads any member's. enforced is false where this OpenBot keeps no switches and every default applies.
+ * @summary Read what a person may do
+ */
+export function useGetPersonCapabilities<
+  TData = Awaited<ReturnType<typeof getPersonCapabilities>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | PersonForbiddenResponse
+    | PersonNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getPersonCapabilities>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonCapabilities>>,
+    TError
+  >;
 } {
   const queryOptions = getGetPersonCapabilitiesQueryOptions(
     organizationId,
@@ -1218,7 +1293,13 @@ export function useGetPersonCapabilities<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getPersonCapabilities>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1240,33 +1321,12 @@ export const stopPersonComputers = async (
   headers: StopPersonComputersHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<PersonComputersStopped> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<PersonComputersStopped>(
     getStopPersonComputersUrl(organizationId, personId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1281,6 +1341,7 @@ export const getStopPersonComputersMutationOptions = <
     | AdminOnlyResponse
     | PersonNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1334,6 +1395,7 @@ export type StopPersonComputersMutationError =
   | AdminOnlyResponse
   | PersonNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type StopPersonComputersMutationVariables = {
@@ -1343,6 +1405,7 @@ export type StopPersonComputersMutationVariables = {
 };
 
 /**
+ * Stop the computers of the organization's Bots that one person owns, now, and record it on the audit trail. Their Bots start a computer again when they next need one. A person's own computer is stopped only from the organization `default`. A person who is not a member of the organization is not found (PERSON_NOT_FOUND). Only an administrator of the organization may do this.
  * @summary Stop a person's computers
  */
 export const useStopPersonComputers = <
@@ -1352,6 +1415,7 @@ export const useStopPersonComputers = <
     | AdminOnlyResponse
     | PersonNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

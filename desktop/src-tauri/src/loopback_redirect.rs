@@ -8,9 +8,14 @@ Cloud's server runs the sign-in (`sign_in_redirect`). The browser is sent to
 
 THE STATE DECIDES WHICH REQUEST IS THE ONE. A browser can come back more than once: a second tab, Back
 to the provider's page, a tab left over from an earlier attempt. A callback carrying another state
-gets a page saying its link is out of date, and the wait goes on. Only the request on the path whose
+gets a page saying its link is out of date, and the wait goes on. Only the GET on the path whose
 `state` matches, carrying `code` or `error`, ends it, and the caller answers that one: a redirect to
 the provider's own page, or OpenBot's.
+
+NOTHING ELSE THAT REACHES THE PORT CAN END IT. Any page or program can send a request here, so
+another path, another method or a request another site's page made is refused and the wait goes on.
+That includes the Codex CLI's `GET /cancel`, which asks whoever holds 1455 to let it go: nothing in it
+says who sent it. The person stops a sign-in in OpenBot.
 
 The code is never logged, kept or drawn on a page here. It is handed to the caller once.
 */
@@ -19,7 +24,7 @@ use std::io::{Read, Write};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 
-/// How long one connection is given to send its request line.
+/// How long one connection is given to send its request line and headers.
 const REQUEST_PATIENCE: Duration = Duration::from_secs(2);
 
 /// How often a wait looks for a connection, a cancel or its deadline.
@@ -33,8 +38,6 @@ pub struct Listener {
     listeners: Vec<TcpListener>,
     port: u16,
     path: &'static str,
-    /// The Codex CLI's convention: GET /cancel asks whoever holds a fixed callback port to let it go.
-    honours_cancel: bool,
 }
 
 /// What the redirect brought back.
@@ -49,9 +52,31 @@ pub enum Outcome {
 pub enum Ended {
     TimedOut,
     Cancelled,
-    /// Another program on this computer asked for the port back (`GET /cancel`).
-    PortWanted,
     Failed(String),
+}
+
+/// What a sign-in that was stopped is said.
+pub const STOPPED: &str = "The sign-in was stopped. Start it again.";
+/// What a sign-in nobody came back for is said.
+pub const TOOK_TOO_LONG: &str = "The sign-in took too long. Start it again.";
+/// What a sign-in this computer could not listen for is said.
+pub const COULDNT_LISTEN: &str =
+    "OpenBot couldn't wait for the sign-in on this computer. Try again.";
+
+/**
+What each way a wait ended is said.
+
+ONE WORDING FOR ONE THING. A page's sign-in (`sign_in_redirect`), a Claude plan's own
+(`claude_sign_in`) and a ChatGPT plan's own (`chatgpt_sign_in`) all wait for the same redirect and
+end the same ways, so they say the same thing about each ending. A sign-in that ended says which
+ending it was, rather than one sentence for all three.
+*/
+pub fn said_for(ended: &Ended) -> &'static str {
+    match ended {
+        Ended::Cancelled => STOPPED,
+        Ended::TimedOut => TOOK_TOO_LONG,
+        Ended::Failed(_) => COULDNT_LISTEN,
+    }
 }
 
 /// Why a fixed port couldn't be listened on.
@@ -95,7 +120,6 @@ impl Listener {
                 listeners,
                 port,
                 path,
-                honours_cancel: false,
             });
         }
         Err(last.unwrap_or_else(|| {
@@ -143,7 +167,6 @@ impl Listener {
             listeners,
             port,
             path,
-            honours_cancel: true,
         })
     }
 
@@ -161,8 +184,8 @@ impl Listener {
     Wait for the redirect whose `state` is `state`, until `patience` runs out or `cancelled` says so.
 
     Every other request is answered here and the wait goes on: another state gets a page saying its
-    link is out of date, anything else on this port a 404. The one that matches is handed back with
-    its connection still open, for the caller to answer once it knows how the sign-in went.
+    link is out of date, anything else on this port a plain refusal. The one that matches is handed
+    back with its connection still open, for the caller to answer once it knows how the sign-in went.
     */
     pub fn wait(
         &self,
@@ -202,14 +225,16 @@ impl Listener {
                 .find_map(|listener| match listener.accept() {
                     Ok((stream, _)) => Some(Ok(stream)),
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => None,
+                    // Whoever connected hung up before being accepted. The port is still ours.
+                    Err(error) if error.kind() == std::io::ErrorKind::ConnectionAborted => None,
                     Err(error) => Some(Err(error)),
                 });
             match accepted {
+                // exact-wait: polls this app's own loopback listeners for the browser.
                 None => std::thread::sleep(POLL),
                 Some(Err(error)) => return Err(Ended::Failed(error.to_string())),
                 Some(Ok(stream)) => match self.receive(stream, state) {
                     Received::Ours(outcome, query, reply) => return Ok((outcome, query, reply)),
-                    Received::PortWanted => return Err(Ended::PortWanted),
                     Received::Answered => {}
                 },
             }
@@ -217,21 +242,27 @@ impl Listener {
     }
 
     fn receive(&self, mut stream: TcpStream, state: &str) -> Received {
-        let Ok(line) = crate::provider_oauth::read_callback_request(&mut stream, REQUEST_PATIENCE)
+        let Ok(head) = crate::provider_oauth::read_callback_head(&mut stream, REQUEST_PATIENCE)
         else {
             return Received::Answered;
         };
-        let target = line.split_whitespace().nth(1).unwrap_or("/");
+        let mut request = head.lines().next().unwrap_or("").split_whitespace();
+        let method = request.next().unwrap_or("");
+        let target = request.next().unwrap_or("/");
         let Ok(parsed) = reqwest::Url::parse(&format!("http://localhost{target}")) else {
             Reply(stream).text("400 Bad Request", "");
             return Received::Answered;
         };
-        if self.honours_cancel && parsed.path() == "/cancel" {
-            Reply(stream).text("200 OK", "Login cancelled");
-            return Received::PortWanted;
-        }
         if parsed.path() != self.path {
             Reply(stream).text("404 Not Found", "");
+            return Received::Answered;
+        }
+        if method != "GET" {
+            Reply(stream).text("405 Method Not Allowed", "");
+            return Received::Answered;
+        }
+        if self.made_by_another_site(&head) {
+            Reply(stream).text("403 Forbidden", "");
             return Received::Answered;
         }
         let mut code = None;
@@ -266,11 +297,26 @@ impl Listener {
         };
         Received::Ours(outcome, query, Reply(stream))
     }
+
+    /// Whether a page of another site made this request, by its `Origin`. The provider's redirect is
+    /// a navigation and names none. `null` names no site, and a browser may put it on a navigation
+    /// that was redirected, so the state alone decides there.
+    fn made_by_another_site(&self, head: &str) -> bool {
+        head.lines()
+            .skip(1)
+            .filter_map(|line| line.split_once(':'))
+            .filter(|(name, _)| name.trim().eq_ignore_ascii_case("origin"))
+            .any(|(_, origin)| {
+                let origin = origin.trim();
+                origin != "null"
+                    && origin != format!("http://localhost:{}", self.port)
+                    && origin != format!("http://127.0.0.1:{}", self.port)
+            })
+    }
 }
 
 enum Received {
     Ours(Outcome, std::collections::BTreeMap<String, String>, Reply),
-    PortWanted,
     Answered,
 }
 
@@ -332,9 +378,9 @@ impl Reply {
         );
         let _ = stream.flush();
         /*
-         * Only the request line was read. Closing with the rest of the head unread resets the
-         * connection, and the browser shows a reset instead of the page. So say we're done writing
-         * and read what is left, briefly, before letting go.
+         * Only the request's head was read. Closing with a body unread resets the connection, and
+         * the browser shows a reset instead of the page. So say we're done writing and read what is
+         * left, briefly, before letting go.
          */
         let _ = stream.shutdown(std::net::Shutdown::Write);
         let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
@@ -349,6 +395,11 @@ pub(crate) mod tests {
 
     /// A browser arriving at `target` on the listener's port. Answers the whole reply.
     pub(crate) fn browser_get(port: u16, target: &str) -> String {
+        browser_request(port, "GET", target, "")
+    }
+
+    /// The same with another method, and `headers` of its own, each ending in CRLF.
+    fn browser_request(port: u16, method: &str, target: &str, headers: &str) -> String {
         let mut stream = TcpStream::connect_timeout(
             &SocketAddr::from(([127, 0, 0, 1], port)),
             Duration::from_secs(2),
@@ -359,7 +410,7 @@ pub(crate) mod tests {
             .unwrap();
         write!(
             stream,
-            "GET {target} HTTP/1.1\r\nHost: localhost:{port}\r\nUser-Agent: test\r\nAccept: text/html\r\n\r\n"
+            "{method} {target} HTTP/1.1\r\nHost: localhost:{port}\r\nUser-Agent: test\r\nAccept: text/html\r\n{headers}\r\n"
         )
         .unwrap();
         let mut reply = String::new();
@@ -399,6 +450,64 @@ pub(crate) mod tests {
         assert!(elsewhere.starts_with("HTTP/1.1 404"), "{elsewhere}");
         assert!(ours.starts_with("HTTP/1.1 200"), "{ours}");
         assert!(!ours.contains("ac.ours"), "a page must never echo a code");
+    }
+
+    /// Only the provider's redirect with this sign-in's own state ends the wait on a fixed port. Any
+    /// other request is refused and the sign-in goes on, then finishes on the real redirect.
+    #[test]
+    fn only_the_redirect_with_this_sign_ins_state_ends_the_wait() {
+        const OTHER_SITE: &str = "Origin: https://example.com\r\nSec-Fetch-Site: cross-site\r\n";
+        let _ports = crate::test_support::hold_ports();
+        let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let listener = Listener::on_port(port, "/auth/callback").unwrap();
+        let browser = std::thread::spawn(move || {
+            let refused = [
+                ("GET", "/cancel", ""),
+                ("GET", "/cancel", OTHER_SITE),
+                ("POST", "/cancel", OTHER_SITE),
+                ("GET", "/cancel?state=current", ""),
+                ("GET", "/auth/callback", ""),
+                ("GET", "/auth/callback?error=access_denied", ""),
+                ("GET", "/auth/callback?error=access_denied&state=other", ""),
+                ("GET", "/auth/callback?code=ac.other", ""),
+                ("GET", "/auth/callback?code=ac.other&state=", ""),
+                (
+                    "GET",
+                    "/auth/callback?code=ac.other&state=current",
+                    OTHER_SITE,
+                ),
+                ("POST", "/auth/callback?code=ac.other&state=current", ""),
+                ("OPTIONS", "/auth/callback?code=ac.other&state=current", ""),
+            ]
+            .map(|(method, target, headers)| {
+                (
+                    format!("{method} {target} {headers:?}"),
+                    browser_request(port, method, target, headers),
+                )
+            });
+            let ours = browser_get(port, "/auth/callback?code=ac.ours&state=current");
+            (refused, ours)
+        });
+        let (outcome, reply) = listener
+            .wait("current", Duration::from_secs(20), &|| false)
+            .unwrap_or_else(|ended| panic!("another request ended the sign-in: {ended:?}"));
+        assert_eq!(
+            outcome,
+            Outcome::Code {
+                code: "ac.ours".into(),
+                state: "current".into()
+            }
+        );
+        reply.page("200 OK", "Done", &["Close this tab."]);
+        let (refused, ours) = browser.join().unwrap();
+        for (request, reply) in refused {
+            assert!(reply.starts_with("HTTP/1.1 4"), "{request}: {reply}");
+        }
+        assert!(ours.starts_with("HTTP/1.1 200"), "{ours}");
     }
 
     /// Whether this computer has an IPv6 loopback to test against.
@@ -499,5 +608,25 @@ pub(crate) mod tests {
             .err();
         assert_eq!(ended, Some(Ended::Cancelled));
         assert!(began.elapsed() < Duration::from_secs(3));
+    }
+
+    /// Each way a wait ends is said for what it was: one wording for one ending, so a sign-in that
+    /// ended says which ending it was and not one sentence for all three.
+    #[test]
+    fn each_way_a_wait_ends_is_said_for_what_it_was() {
+        assert_eq!(said_for(&Ended::Cancelled), STOPPED);
+        assert_eq!(said_for(&Ended::TimedOut), TOOK_TOO_LONG);
+        assert_eq!(said_for(&Ended::Failed("no answer".into())), COULDNT_LISTEN);
+        // No two endings say the same thing.
+        let said = [
+            said_for(&Ended::Cancelled),
+            said_for(&Ended::TimedOut),
+            said_for(&Ended::Failed("".into())),
+        ];
+        for (index, one) in said.iter().enumerate() {
+            for other in said.iter().skip(index + 1) {
+                assert_ne!(one, other);
+            }
+        }
     }
 }

@@ -16,6 +16,12 @@ import {
 } from "vite";
 import { APP_PREFIX } from "./workbench/appContract";
 import { workbenchEnvValues } from "./workbench/buildEnv";
+import {
+  LIVE_SHOT_MAX_BYTES,
+  LIVE_SHOT_PATH,
+  parseLiveShot,
+  saveLiveShot,
+} from "./workbench/liveShotServer";
 import { noConfigRestart } from "./workbench/noConfigRestart";
 import {
   APP_PID_FILE,
@@ -188,6 +194,52 @@ function workbenchHome(): Plugin {
   };
 }
 
+// The viewer's Save screenshot posts the window's PNG and the page's report here, and gets back
+// where they were written: desktop/workbench-shots/, with the newest also at latest.png.
+function liveShots(): Plugin {
+  return {
+    name: "workbench-live-shots",
+    apply: "serve",
+    configureServer(server) {
+      server.middlewares.use(LIVE_SHOT_PATH, (req, res) => {
+        const answer = (status: number, body: unknown) => {
+          res.statusCode = status;
+          res.setHeader("content-type", "application/json");
+          res.end(JSON.stringify(body));
+        };
+        if (req.method !== "POST")
+          return answer(405, { said: "Send the screenshot with POST." });
+        const chunks: Buffer[] = [];
+        let size = 0;
+        req.on("data", (chunk: Buffer) => {
+          size += chunk.length;
+          if (size > LIVE_SHOT_MAX_BYTES) {
+            answer(413, { said: "The screenshot is too large to save." });
+            req.destroy();
+            return;
+          }
+          chunks.push(chunk);
+        });
+        req.on("end", () => {
+          if (res.writableEnded) return;
+          const shot = parseLiveShot(Buffer.concat(chunks).toString("utf8"));
+          if (typeof shot === "string") return answer(400, { said: shot });
+          try {
+            answer(
+              200,
+              saveLiveShot(join(desktopDir, "workbench-shots"), shot),
+            );
+          } catch (error) {
+            answer(500, {
+              said: `The workbench could not save the screenshot: ${(error as Error).message}`,
+            });
+          }
+        });
+      });
+    },
+  };
+}
+
 async function appAnswers(): Promise<boolean> {
   try {
     return (await fetch(APP_CLIENT_URL)).ok;
@@ -344,6 +396,7 @@ export default defineConfig(({ mode }) => ({
     workbenchHome(),
     appFrames(),
     appServer(),
+    liveShots(),
   ],
   root: desktopDir,
   // A dependency cache for each port: a second workbench (another port, the same checkout) never

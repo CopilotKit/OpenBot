@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -24,6 +24,9 @@ import {
   resolveCliSource,
   shasumFor,
 } from "./cli-bundle";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (12 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 // Every temp folder a test makes, removed after each test.
 const temps: string[] = [];
@@ -134,11 +137,22 @@ test("finds the installers' files in a real SHASUMS256.txt", () => {
   expect(shasumFor(realSums, "node-v26.13.0-darwin-arm64")).toBe("");
 });
 
+// The same lines from the real https://nodejs.org/dist/v26.15.1/SHASUMS256.txt: the Node that
+// intelligence-cli.json pins, the first 26.x with the fix for CVE-2026-143945 (JSON.parse).
+const pinnedSums = `5df57960919add7bec780732e352a1f4414a82a4ca0103935bfaabfa152d7f34  node-v26.15.1-arm64.msi
+61736b6519adcc3142aba5a7cffe0763cd750f96b58a27ea4c95f109d9fe6515  node-v26.15.1-darwin-arm64.tar.gz
+6c0bb15defe2f5ce840456c1fbb47a9e53a5783ae6a6da0014b73bb81f0d2d20  node-v26.15.1-darwin-arm64.tar.xz
+e03baed9ebdf74d98987bff133984d3546458ace517fe6669c6e995ff0c61a32  node-v26.15.1-darwin-x64.tar.gz
+149eaec8839d431e279706dd85edb1d3405571a1f70b40cea217ee6500929ba4  win-arm64/node.exe
+b1ace379282a421fdd144e7b4b6870bec23daba268f8919e3405b307d7c5500e  win-x64/node.exe
+caad0090dc3add94c06abd01e395e8ec0f1586c10071bda1f99480445d695f6f  win-x64/node.lib
+`;
+
 test("intelligence-cli.json pins the hashes nodejs.org lists", () => {
   const choice = JSON.parse(
     readFileSync(join(import.meta.dir, "..", "intelligence-cli.json"), "utf8"),
   );
-  expect(choice.node.version).toBe("26.13.0");
+  expect(choice.node.version).toBe("26.15.1");
   // Every installer that bundles the CLI: desktop-build.yml's Apple silicon and Windows ones, and
   // the signed Intel Mac one Desktop macOS signing builds.
   for (const [platform, arch] of [
@@ -147,7 +161,9 @@ test("intelligence-cli.json pins the hashes nodejs.org lists", () => {
     ["win32", "x64"],
   ] as const) {
     const asset = nodeAsset(platform, arch, choice.node.version);
-    expect(choice.node.sha256[asset.key]).toBe(shasumFor(realSums, asset.file));
+    expect(choice.node.sha256[asset.key]).toBe(
+      shasumFor(pinnedSums, asset.file),
+    );
   }
 });
 

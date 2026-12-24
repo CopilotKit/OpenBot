@@ -122,9 +122,10 @@ The script:
 1. pushes the branch to origin (never `main`, never forced), because a pinned app downloads its
    deployment from `https://github.com/CopilotKit/OpenBot/archive/<commit>.tar.gz`;
 2. starts a registry container, `openbot-local-registry`, on `127.0.0.1:5050`;
-3. builds `agent-claude-sdk` from the commit for linux/arm64 and pushes it there;
+3. builds `agent-claude-sdk` and `agent-langgraph-ts` (the default Bot) from the commit for
+   linux/arm64 and pushes them there;
 4. writes `container-images.json` with version `local-<first 12 characters of the commit>`: the
-   image it built by its local digest, the OpenBot images at the digest of the tag in
+   images it built by their local digest, the OpenBot images at the digest of the tag in
    `backend-images.env`, every other image at the latest release's digest;
 5. builds `OpenBot.app` pinned to that manifest, with the bundled CLI, ad-hoc signed.
 
@@ -147,7 +148,10 @@ Use a candidate to test what will become a release. The details are in
    upgrades from, its database transition, downtime and recovery. Publishing refuses a policy that
    names another version. Within one release, **Create release PR** moves only its `version`
    (`v0.3.0`, `v0.3.0-rc.1`, …).
-2. Make sure `CHANGELOG.md` has the release notes under `## Unreleased`.
+2. Make sure every pull request since the last release has its note under `## Changelog` in its
+   description, or `none` there: run **Create release PR** with `-f dry_run=true` and read the notes
+   it shows. To change one, edit that pull request's description; nobody edits `CHANGELOG.md`, which
+   the release writes. See [Where the notes come from](releasing.md#where-the-notes-come-from).
 3. Cut the first candidate from `main`:
 
    ```sh
@@ -356,8 +360,11 @@ results in the PR or the issue for the build.
 | A fixed download address gives the unsigned build | That platform's signing run was not approved, or failed. Approve it, or run it again from the release tag with `release-tag` set; its attach step replaces both names. |
 | A fixed download address gives an older release | `latest/download` follows the release marked Latest. A candidate or beta is never Latest, a stable release becomes Latest only once both signing runs have attached their installers, and a patch released while a newer release is out does not become Latest. |
 | Windows setup stops with a virtualization message | The machine cannot run WSL 2. Use an x64 PC or an x64 VM with nested virtualization. |
-| On Windows, OpenBot says the computer needs 40 GB free, but the install folder's drive has room | The Podman machine `openbot` is on another drive, usually C:, and the space check measures that drive. If the message shows **Move OpenBot's storage to F:**, select it. Every WSL distro stops for a moment, Docker Desktop included. If it does not, free space on C:. The log lines that start with `[engine move]` show each step of a move. |
+| Windows setup says a proxy running on this computer stops OpenBot from starting | A system proxy on `127.0.0.1` (Clash, a company agent) makes WSL print a warning that Podman 6.2.0 reads as the machine's state (#1861). Add `autoProxy=false` under `[wsl2]` in `%UserProfile%\.wslconfig`, run `wsl --shutdown` or restart Windows, then Retry. Podman 6.1.1, which OpenBot installs, and 6.2.1 or later are not affected. Don't switch WSL to mirrored networking for this: it stops the user-mode networking OpenBot's machine uses. |
+| Windows setup says Windows Subsystem for Linux needs an update | Run `wsl --update` in PowerShell, then open OpenBot again. |
+| Setup stops at the engine check where Docker Hub can't be reached | Each start of OpenBot's machine writes `/etc/containers/registries.conf.d/90-openbot-mirror.conf`, which sends Docker Hub and ghcr.io pulls by digest to OpenBot's copy first (#2461). Check the file is there with `podman machine ssh openbot cat /etc/containers/registries.conf.d/90-openbot-mirror.conf`; the log line `could not give openbot OpenBot's image mirrors` says why it isn't. |
+| On Windows, OpenBot says the computer needs more free space (15 GB for the backend, plus its downloads), but the install folder's drive has room | The Podman machine `openbot` is on another drive, usually C:, and the space check measures that drive. If the message shows **Move OpenBot's storage to F:**, select it. Every WSL distro stops for a moment, Docker Desktop included. If it does not, free space on C:. The log lines that start with `[engine move]` show each step of a move. |
 | Setup returns to Install after sign-in | The saved sign-in no longer works. Sign in again. |
 | A step shows **Retry** | Select it once. If it fails again, open **Technical details** and copy them into the issue. |
-| Apps cannot be connected, and `.env` has no `COMPOSIO_API_KEY` | The installation's Composio project may not be provisioned yet. Start OpenBot again: every Start retries until it has a key. See [Install and test](#3-install-and-test). |
+| Connectors cannot be connected, and `.env` has no `COMPOSIO_API_KEY` | The installation's Composio project may not be provisioned yet. Start OpenBot again: every Start retries until it has a key. See [Install and test](#3-install-and-test). |
 | `copilotkit local delete` says the CLI is busy | The reset script tries again for up to 90 seconds. If it still fails, quit OpenBot and run the reset again. |
