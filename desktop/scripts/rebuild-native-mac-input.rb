@@ -15,8 +15,9 @@
 #      sources for the native minimum, with only what the Computer uses (HVF, user networking,
 #      virtio, qcow2): pixman, libslirp and libintl link in statically, and GLib, PCRE2, zstd and
 #      libfdt (dtc always builds it shared) sit beside QEMU with install names that point there. The firmware comes from the same QEMU
-#      release. Its notices, provenance.json and SHA256SUMS are written anew; qemu-egress (built
-#      from this repository) and the policy markers are kept.
+#      release. Its notices, provenance.json and SHA256SUMS are written anew; qemu-egress is built
+#      from this repository's committed source (native_egress_build.rb, its commit recorded), never
+#      carried over from the input; the policy markers are kept.
 #   3. The new tree must pass the floor and Homebrew checks build-native-runtime.rb makes; then its
 #      manifest is written over the new bytes. Executable flags and every other file are kept.
 # Build tools may come from anywhere, Homebrew included (pkg-config); meson and ninja come from a
@@ -30,6 +31,7 @@ require "optparse"
 require "tmpdir"
 require_relative "native_runtime_inventory"
 require_relative "native_mac_macho"
+require_relative "native_egress_build"
 
 MAC_TARGET = "aarch64-apple-darwin"
 BUN_VERSION = "1.4.4"
@@ -103,9 +105,9 @@ FIRMWARE = {
 }.freeze
 COMPUTER = "computer-vm"
 QEMU_PROGRAMS = %w[qemu-system-aarch64 qemu-img].freeze
-# Kept as they are: built from this repository (qemu-egress) or written by the input's stager.
-COMPUTER_KEPT = %w[bin/qemu-egress guest-policy-runtime recorder-runtime base.qcow2].freeze
-EGRESS_ORIGIN = "desktop/native-vnext/qemu-egress in this repository (go build)"
+# Kept as they are: written by the input's stager. qemu-egress is not kept: it is built here from
+# this repository's source (native_egress_build.rb), so the carrier that ships is always this commit's.
+COMPUTER_KEPT = %w[guest-policy-runtime recorder-runtime base.qcow2].freeze
 LICENSE_FILE = /\A(?:COPYING|LICEN[CS]E|COPYRIGHT|README\.license)/i
 # QEMU's configure also needs tomli on the Xcode Python (3.9).
 BUILD_TOOLS = %w[meson==1.10.1 ninja==1.13.0 packaging==25.0 tomli==2.2.1].freeze
@@ -340,7 +342,7 @@ end
 def rebuild_computer(tree, prefix, sources_dir)
     computer = File.join(tree, COMPUTER)
     kept = COMPUTER_KEPT.to_h { |relative| [relative, File.join(computer, relative)] }.select { |_, path| File.file?(path) }
-    abort "The input has no #{COMPUTER}/bin/qemu-egress" unless kept.key?("bin/qemu-egress")
+    abort "The input has no #{COMPUTER}/bin/qemu-egress to replace" unless File.file?(File.join(computer, "bin/qemu-egress"))
     staged = File.join(tree, ".#{COMPUTER}-kept")
     FileUtils.mkdir_p(staged)
     kept.each_key { |relative| FileUtils.mkdir_p(File.dirname(File.join(staged, relative))) }
@@ -352,6 +354,8 @@ def rebuild_computer(tree, prefix, sources_dir)
     QEMU_PROGRAMS.each do |program|
         place_binary(File.join(prefix, "bin", program), File.join(computer, "bin", program), prefix, false)
     end
+    # The carrier, from this commit's source, never the input's old binary.
+    egress = NativeEgressBuild.build(File.join(computer, "bin/qemu-egress"))
     library_closure(prefix).each do |name, built|
         place_binary(built, File.join(computer, "lib", name), prefix, true)
     end
@@ -384,7 +388,7 @@ def rebuild_computer(tree, prefix, sources_dir)
 
     files = Dir.glob("{bin,lib}/*", base: computer).sort.to_h do |relative|
         origin = if relative == "bin/qemu-egress"
-            EGRESS_ORIGIN
+            egress.fetch("origin")
         elsif relative.start_with?("bin/")
             SOURCES.fetch("qemu").fetch(:url)
         else
@@ -398,6 +402,7 @@ def rebuild_computer(tree, prefix, sources_dir)
         "built_by" => "desktop/scripts/rebuild-native-mac-input.rb",
         "qemu_configure" => QEMU_CONFIGURE,
         "sources" => SOURCES.transform_values { |source| source.slice(:version, :url, :sha256).transform_keys(&:to_s) },
+        "qemu_egress" => egress,
         "files" => files,
         "firmware" => FIRMWARE.keys.to_h do |name|
             [name, { "origin" => SOURCES.fetch("qemu").fetch(:url),
