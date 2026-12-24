@@ -971,6 +971,30 @@ mod guest_relay_tests {
                     named("cookie"),
                     named("x-openbot-install-token")
                 );
+                // A socket asked for with `stream=echo` is taken (101), and every chunk the
+                // Recorder streams on it comes back with what the server saw.
+                let first = text.lines().next().unwrap_or_default();
+                if first.contains("stream=echo")
+                    && named("upgrade").eq_ignore_ascii_case("websocket")
+                {
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n",
+                    );
+                    loop {
+                        match stream.read(&mut chunk) {
+                            Ok(0) | Err(_) => return,
+                            Ok(read) => {
+                                let got = String::from_utf8_lossy(&chunk[..read]).into_owned();
+                                if stream
+                                    .write_all(format!("{seen};got={got}").as_bytes())
+                                    .is_err()
+                                {
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                }
                 let _ = stream.write_all(
                     format!(
                         "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{seen}",
@@ -1330,6 +1354,155 @@ mod guest_relay_tests {
         );
         for (what, answer) in &refused {
             assert_eq!(*answer, (403, None), "{what}");
+        }
+    }
+
+    /// What the Recorder in a real booted native guest has, as Regular's Recorder has it: the
+    /// guest's stock Computer holds 127.0.0.1:17648 (Start's readiness check refuses a guest that
+    /// does not), and from inside the guest that port reaches the server through the Recorder's
+    /// relay (guestfwd, this machine's relay socket, the held server child). The Recorder's own
+    /// operation reaches the server with its own bearer and nothing else; a recording's socket is
+    /// taken and a capture chunk streamed on it reaches the server and comes back; a request
+    /// without the Recorder's bearer, or the socket with a bearer, is refused.
+    ///
+    /// Needs an Apple Silicon Mac with HVF and network, and a native bundle
+    /// (OPENBOT_TEST_NATIVE_BUNDLE, as `bot_shell_has_ping_udp_and_the_app_relay`).
+    /// OPENBOT_TEST_RECORDER_OFF=1 starts the same guest with no Recorder (no relay, no guestfwd,
+    /// no guest listener): the proof's own RED, with no code changed.
+    #[test]
+    #[ignore = "requires a built native OpenBot bundle with this branch's guest and carrier"]
+    fn a_real_guest_reaches_the_server_through_the_recorders_relay_and_nothing_else() {
+        use sha2::Digest as _;
+        let bundle =
+            std::env::var_os("OPENBOT_TEST_NATIVE_BUNDLE").expect("set the real bundle path");
+        let off = std::env::var_os("OPENBOT_TEST_RECORDER_OFF").is_some();
+        let resources = std::path::PathBuf::from(bundle).join("Contents/Resources/native-vnext");
+        let manifest = std::fs::read(resources.join("manifest.json")).unwrap();
+        let profile = crate::native_vnext::Runtime::verify(
+            &resources,
+            &format!("{:x}", sha2::Sha256::digest(manifest)),
+            "embedded-postgres",
+        )
+        .unwrap();
+        let (root, bff) = launch_server();
+        let relay = RecorderRelay::start(bff.clone()).unwrap();
+        relay.endpoint().attach(&bff).unwrap();
+        let endpoint = relay.endpoint();
+        let installation = std::path::PathBuf::from(format!(
+            "/private/tmp/ob-rec-proof-{}",
+            rand::random::<u64>()
+        ));
+        {
+            use std::os::unix::fs::DirBuilderExt as _;
+            std::fs::DirBuilder::new()
+                .mode(0o700)
+                .create(&installation)
+                .unwrap();
+        }
+        let token = crate::native_intelligence::random_hex();
+        let mut computer = crate::native_computer_vm::ManagedComputer::launch(
+            &profile,
+            &installation,
+            &token,
+            (!off).then_some(&endpoint),
+        )
+        .unwrap();
+        println!(
+            "guest started (Recorder {})",
+            if off { "off" } else { "on" }
+        );
+        let extension = openbot_desktop_lib::recorder_install::extension_origin();
+        let extension = extension.trim_end_matches('/');
+        // Run in the guest by a Bot's shell: four requests to the guest's own 127.0.0.1:17648, each
+        // answered with its raw response.
+        let script = r#"const net = require("node:net");
+const ask = (request, chunk) => new Promise((done) => {
+  const socket = net.connect(17648, "127.0.0.1");
+  let answer = "";
+  let streamed = false;
+  const finish = () => { clearTimeout(timer); socket.destroy(); done(answer); };
+  const timer = setTimeout(finish, 20000);
+  socket.on("connect", () => socket.write(request));
+  socket.on("data", (data) => {
+    answer += data.toString();
+    if (chunk && !streamed && answer.startsWith("HTTP/1.1 101") && answer.includes("\r\n\r\n")) {
+      streamed = true;
+      socket.write(chunk);
+    } else if (chunk && streamed && answer.includes("got=" + chunk)) {
+      finish();
+    }
+  });
+  socket.on("end", finish);
+  socket.on("error", (error) => { answer = "error " + error.message; finish(); });
+});
+const head = (method, path, extra) => method + " " + path + " HTTP/1.1\r\nHost: 127.0.0.1:17648\r\nOrigin: ORIGIN\r\n" + extra + "Content-Length: 0\r\nConnection: close\r\n\r\n";
+const upgrade = "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n";
+const socketPath = "SOCKET?join_token=pass-1&vsn=2.0.0&stream=echo";
+console.log(JSON.stringify({
+  me: await ask(head("GET", "SELF", "Authorization: Bearer obr_fixture\r\nCookie: openbot_desktop_session=s\r\n")),
+  bare: await ask(head("GET", "SELF", "")),
+  stream: await ask(head("GET", socketPath, upgrade).replace("Connection: close\r\n", ""), "capture-chunk-1"),
+  bearerSocket: await ask(head("GET", socketPath, upgrade + "Authorization: Bearer obr_fixture\r\n").replace("Connection: close\r\n", "")),
+}));"#
+            .replace("ORIGIN", extension)
+            .replace("SOCKET", GUEST_SOCKET_PATH)
+            .replace("SELF", SELF_STATUS);
+        assert!(!script.contains('\''), "the script goes in single quotes");
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(180))
+            .build()
+            .unwrap();
+        let ran: serde_json::Value = client
+            .post(format!("{}/exec", computer.origin()))
+            .bearer_auth(&token)
+            .header("x-openbot-bot-id", "vm-recorder-fixture")
+            .json(&serde_json::json!({ "command": format!("bun -e '{script}'") }))
+            .send()
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .unwrap();
+        println!("recorder in the guest: {ran}");
+        computer.stop().unwrap();
+        drop(relay);
+        bff.lock().unwrap().stop().unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&installation);
+        assert_eq!(ran["exitCode"], 0, "{ran}");
+        let answers: serde_json::Value = serde_json::from_str(
+            ran["stdout"]
+                .as_str()
+                .unwrap()
+                .trim()
+                .lines()
+                .last()
+                .unwrap(),
+        )
+        .unwrap();
+        let answer = |name: &str| answers[name].as_str().unwrap().to_owned();
+        let status = |raw: &str| raw.split(' ').nth(1).unwrap_or_default().to_owned();
+        let body = |raw: &str| raw.split_once("\r\n\r\n").map(|(_, body)| body.to_owned());
+        // The Recorder's own operation: it reached the server with its bearer, and nothing else.
+        let me = answer("me");
+        assert_eq!(status(&me), "200", "{me}");
+        assert_eq!(
+            body(&me).as_deref(),
+            Some("authorization=Bearer obr_fixture;cookie=none;install=none"),
+            "{me}"
+        );
+        // The recording's socket: taken, and a streamed chunk reached the server with no credential.
+        let stream = answer("stream");
+        assert_eq!(status(&stream), "101", "{stream}");
+        assert!(
+            stream.ends_with("authorization=none;cookie=none;install=none;got=capture-chunk-1"),
+            "{stream}"
+        );
+        // Without the Recorder's bearer, or the socket with one: refused before the server.
+        for name in ["bare", "bearerSocket"] {
+            let refused = answer(name);
+            assert_eq!(status(&refused), "403", "{name}: {refused}");
         }
     }
 }
