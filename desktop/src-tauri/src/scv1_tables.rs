@@ -1555,6 +1555,37 @@ mod tests {
         );
     }
 
+    /// What the move doesn't bring, a credential only the earlier OpenBot knows behind each, is
+    /// named on the list to connect again whenever rows are there: never left unsaid, never a key.
+    #[test]
+    fn what_has_to_be_connected_again_is_named() {
+        let left = held(
+            "windows_computers=1\nwindows_computer_vms=1\nwindows_computer_machines=1\n\
+             windows_computer_enrollment_codes=1\nrecorder_connections=1\npersonal_ai_keys=2\n\
+             personal_ai_connections=1\npersonal_additional_ai_connections=1\n\
+             personal_ai_sign_ins=1\nimport_sync_connections=1\nai_connections=1\n\
+             organization_ai_sign_in_credentials=1\n",
+        )
+        .unwrap();
+        let said = to_reconnect(&left);
+        println!("{said:#?}");
+        assert_eq!(blocking(&left), Vec::<String>::new());
+        assert_eq!(
+            said.len(),
+            9,
+            "one line for the four Windows tables: {said:?}"
+        );
+        assert!(said.contains(&"your Windows computer".to_owned()));
+        assert!(said
+            .iter()
+            .any(|line| line.starts_with("your own AI connection")
+                && line.contains("this OpenBot's AI connection")));
+        assert_eq!(
+            to_reconnect(&held("personal_ai_keys=0\nwindows_computers=0\n").unwrap()),
+            Vec::<String>::new()
+        );
+    }
+
     #[test]
     fn what_left_is_held_to_what_the_check_shows_arrived() {
         let carried: HashMap<String, u64> = [

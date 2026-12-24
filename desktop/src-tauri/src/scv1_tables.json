@@ -47,8 +47,10 @@
       "said": "your Bots"
     },
     "ai_connections": {
-      "class": "desktop",
-      "why": "The AI connection the Bots run on. OpenBot Desktop carries it itself, before the move."
+      "class": "reconnect",
+      "said": "the AI connection you changed in Settings",
+      "person": "changed_by is not null",
+      "why": "The AI connection the Bots run on. OpenBot Desktop carries the one chosen in setup, with its keys and sign-in files, before the move; one changed in Settings since is named on the list to connect again."
     },
     "api_deprecated_use": {
       "class": "history",
@@ -504,8 +506,9 @@
       "why": "An organization's sync with ChatGPT Enterprise, set up by an administrator with an administrator's key: a team feature. What it brought in is carried."
     },
     "import_sync_connections": {
-      "class": "history",
-      "why": "An organization's sync with Claude or ChatGPT Enterprise, set up by an administrator with an administrator's key: a team feature. What it brought in is carried."
+      "class": "reconnect",
+      "said": "your ChatGPT or Claude sync",
+      "why": "A sync with Claude or ChatGPT Enterprise, set up with an administrator's key. What it brought in is carried (import_id_map); the sync itself is named on the list to connect again."
     },
     "intelligence_channel_mappings": {
       "class": "history",
@@ -658,8 +661,10 @@
       "why": "A sign-in, its token or its one-time code, issued by the earlier OpenBot and good only there. The person signs in to this OpenBot on their own."
     },
     "organization_ai_sign_in_credentials": {
-      "class": "desktop",
-      "why": "The AI sign-in the organization's Bots run on. OpenBot Desktop carries the AI connection itself, before the move."
+      "class": "reconnect",
+      "said": "the AI sign-in you made in Settings",
+      "person": "revoked_at is null",
+      "why": "A plan or provider sign-in made in Settings, sealed with the earlier OpenBot's key. Named on the list to connect again."
     },
     "organization_changes": {
       "class": "history",
@@ -690,20 +695,25 @@
       "said": "your settings"
     },
     "personal_additional_ai_connections": {
-      "class": "history",
-      "why": "A person's own AI connections beside the organization's, in a team OpenBot. OpenBot Desktop carries the AI connection the Bots run on, before the move."
+      "class": "reconnect",
+      "said": "your own other AI connections",
+      "why": "A person's own AI connections beside the organization's. Named on the list to connect again."
     },
     "personal_ai_connections": {
-      "class": "history",
-      "why": "A person's own AI connection ahead of the organization's, in a team OpenBot. OpenBot Desktop carries the AI connection the Bots run on, before the move."
+      "class": "reconnect",
+      "said": "your own AI connection (until you connect it again, your Bots run on this OpenBot's AI connection, which may be another account)",
+      "why": "The connection a person's runs used ahead of the organization's. Not carried: named on the list to connect again, saying the Bots run on this OpenBot's own connection until then."
     },
     "personal_ai_keys": {
-      "class": "history",
-      "why": "A person's own AI keys, in a team OpenBot. OpenBot Desktop carries the AI connection the Bots run on, before the move."
+      "class": "reconnect",
+      "said": "your own AI keys",
+      "person": "revoked_at is null",
+      "why": "A person's own AI keys, sealed with the earlier OpenBot's key. Named on the list to connect again."
     },
     "personal_ai_sign_ins": {
-      "class": "history",
-      "why": "A sign-in, its token or its one-time code, issued by the earlier OpenBot and good only there. The person signs in to this OpenBot on their own."
+      "class": "reconnect",
+      "said": "your own AI sign-ins",
+      "why": "A person's own AI provider sign-ins, good only on the earlier OpenBot. Named on the list to connect again."
     },
     "personal_memories": {
       "class": "exported",
@@ -732,7 +742,7 @@
     },
     "proactive_runs": {
       "class": "history",
-      "why": "Retired: folded into schedule_runs by migrations 0096 and 0145, which keep every id and stop the release unless every row arrived. The server no longer writes it, and schedule_runs is carried."
+      "why": "Retired: folded into schedule_runs by migrations 0096 and 0145. Run history: nothing in it is set by a person, and nothing reads it to decide what happens next."
     },
     "proactive_settings": {
       "class": "history",
@@ -767,8 +777,10 @@
       "why": "The OpenBot Recorder browser extension's link to the earlier OpenBot: its codes, passes, tasks and connections. The person connects the Recorder to this OpenBot."
     },
     "recorder_connections": {
-      "class": "history",
-      "why": "The OpenBot Recorder browser extension's link to the earlier OpenBot: its codes, passes, tasks and connections. The person connects the Recorder to this OpenBot."
+      "class": "reconnect",
+      "said": "the OpenBot Recorder in your browser",
+      "person": "revoked_at is null",
+      "why": "The OpenBot Recorder's link to the earlier OpenBot, by a credential only that OpenBot knows. Named on the list to connect again."
     },
     "recorder_trajectory_bindings": {
       "class": "history",
@@ -792,7 +804,7 @@
     },
     "responsibility_runs": {
       "class": "history",
-      "why": "Retired: folded into schedule_runs by migrations 0096 and 0145, which keep every id and stop the release unless every row arrived. The server no longer writes it, and schedule_runs is carried."
+      "why": "Retired: folded into schedule_runs by migrations 0096 and 0145. Run history: nothing in it is set by a person, and nothing reads it to decide what happens next."
     },
     "responsibility_source_bindings": {
       "class": "read-here",
@@ -812,7 +824,7 @@
     },
     "routine_runs": {
       "class": "history",
-      "why": "Retired: folded into schedule_runs by migrations 0096 and 0145, which keep every id and stop the release unless every row arrived. The server no longer writes it, and schedule_runs is carried."
+      "why": "Retired: folded into schedule_runs by migrations 0096 and 0145. Run history: nothing in it is set by a person, and nothing reads it to decide what happens next."
     },
     "routine_sweeps": {
       "class": "history",
@@ -1054,24 +1066,29 @@
       "why": "A browser's push subscription, bound to the earlier OpenBot's key. The move names it on the list to turn on again."
     },
     "windows_computer_enrollment_codes": {
-      "class": "history",
-      "why": "A Windows computer linked to the earlier OpenBot by a credential only that OpenBot knows, or the cloud machine made for it. It is connected again here."
+      "class": "reconnect",
+      "said": "your Windows computer",
+      "why": "A Windows computer linked to the earlier OpenBot by a credential only that OpenBot knows, or the cloud machine made for it. Named on the list to connect again."
     },
     "windows_computer_machines": {
-      "class": "history",
-      "why": "A Windows computer linked to the earlier OpenBot by a credential only that OpenBot knows, or the cloud machine made for it. It is connected again here."
+      "class": "reconnect",
+      "said": "your Windows computer",
+      "why": "A Windows computer linked to the earlier OpenBot by a credential only that OpenBot knows, or the cloud machine made for it. Named on the list to connect again."
     },
     "windows_computer_relay": {
       "class": "history",
       "why": "Runtime state of the running server: locks, presence, queues or caches, made again as this OpenBot runs."
     },
     "windows_computer_vms": {
-      "class": "history",
-      "why": "A Windows computer linked to the earlier OpenBot by a credential only that OpenBot knows, or the cloud machine made for it. It is connected again here."
+      "class": "reconnect",
+      "said": "your Windows computer",
+      "why": "A Windows computer linked to the earlier OpenBot by a credential only that OpenBot knows, or the cloud machine made for it. Named on the list to connect again."
     },
     "windows_computers": {
-      "class": "history",
-      "why": "A Windows computer linked to the earlier OpenBot by a credential only that OpenBot knows, or the cloud machine made for it. It is connected again here."
+      "class": "reconnect",
+      "said": "your Windows computer",
+      "person": "revoked_at is null",
+      "why": "A Windows computer linked to the earlier OpenBot by a credential only that OpenBot knows, or the cloud machine made for it. Named on the list to connect again."
     },
     "work_items": {
       "class": "exported",
