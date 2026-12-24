@@ -3086,6 +3086,103 @@ mod windows_tests {
         PathBuf::from(std::env::var_os(name).unwrap_or_else(|| panic!("set {name}")))
     }
 
+    /// A real AF_UNIX listener, as QEMU makes one for `-qmp unix:<path>,server=on`.
+    struct UnixListener(::windows::Win32::Networking::WinSock::SOCKET);
+
+    impl Drop for UnixListener {
+        fn drop(&mut self) {
+            let _ = unsafe { ::windows::Win32::Networking::WinSock::closesocket(self.0) };
+        }
+    }
+
+    fn bind_unix(path: &Path) -> io::Result<UnixListener> {
+        use ::windows::Win32::Networking::WinSock::{
+            bind, listen, WSAGetLastError, WSASocketW, ADDRESS_FAMILY, AF_UNIX, SOCKADDR,
+            SOCKADDR_UN, SOCK_STREAM, WSA_FLAG_NO_HANDLE_INHERIT,
+        };
+        let bytes = path.to_str().unwrap().as_bytes();
+        let mut address = SOCKADDR_UN {
+            sun_family: ADDRESS_FAMILY(AF_UNIX),
+            ..Default::default()
+        };
+        if bytes.len() >= address.sun_path.len() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("does not fit sun_path: {}", path.display()),
+            ));
+        }
+        for (slot, byte) in address.sun_path.iter_mut().zip(bytes) {
+            *slot = *byte as i8;
+        }
+        // std starts Winsock with its first socket.
+        drop(std::net::TcpListener::bind("127.0.0.1:0"));
+        let socket = unsafe {
+            WSASocketW(
+                i32::from(AF_UNIX),
+                SOCK_STREAM.0,
+                0,
+                None,
+                0,
+                WSA_FLAG_NO_HANDLE_INHERIT,
+            )
+        }
+        .map_err(io::Error::other)?;
+        let listener = UnixListener(socket);
+        let length = (std::mem::offset_of!(SOCKADDR_UN, sun_path) + bytes.len() + 1) as i32;
+        if unsafe {
+            bind(
+                socket,
+                (&address as *const SOCKADDR_UN).cast::<SOCKADDR>(),
+                length,
+            )
+        } != 0
+            || unsafe { listen(socket, 4) } != 0
+        {
+            return Err(io::Error::from_raw_os_error(unsafe { WSAGetLastError() }.0));
+        }
+        Ok(listener)
+    }
+
+    /// Regression (a Windows profile folder name over 28 bytes made the Computer's control socket
+    /// paths too long for AF_UNIX, so the Computer never started): under a 60-byte profile name,
+    /// the run folder Start makes takes a real AF_UNIX listener at each of its socket paths, the
+    /// longest hot-plugged one included, the owner reaches each, and the folder is the current
+    /// user's alone.
+    #[test]
+    fn windows_run_folder_takes_its_sockets_under_a_long_profile_name() {
+        let top = std::env::temp_dir().join(format!("ob-{}", Uuid::new_v4().simple()));
+        let name = "n".repeat(60);
+        let root = top
+            .join("Users")
+            .join(&name)
+            .join(r"AppData\Local\OpenBot\Self-Contained\personal");
+        fs::create_dir_all(&root).unwrap();
+        let scratch = Scratch::for_sockets(&root).unwrap();
+        let directory = plain(&scratch.0);
+        println!("WIN_RUN_FOLDER={}", directory.display());
+        assert!(native_vnext_process::owner_only(&directory).unwrap());
+        native_vnext_process::require_private_directory(&directory).unwrap();
+        let text = directory.to_string_lossy().into_owned();
+        windows_control_args(&text).unwrap();
+        for socket in [
+            WINDOWS_QMP_SOCKET,
+            WINDOWS_SHARE_SOCKET,
+            WINDOWS_PLUG_SOCKET_MAX,
+        ] {
+            let path = PathBuf::from(windows_socket_path(&text, socket).unwrap());
+            let listener = bind_unix(&path).unwrap();
+            windows_host::connect_unix(&path).unwrap();
+            println!(
+                "WIN_SOCKET_BOUND={} ({} bytes)",
+                path.display(),
+                path.as_os_str().len()
+            );
+            drop(listener);
+        }
+        drop(scratch);
+        let _ = fs::remove_dir_all(&top);
+    }
+
     /// The VM's control channels as Start builds them on Windows, against a real QEMU: the owner
     /// drives QMP, adds a share chardev and reaches every socket; another local user, run by the
     /// harness while this waits, must be refused (it writes `probe.done` beside `endpoints.txt`).
