@@ -121,6 +121,83 @@ pub(super) struct ManagedComputer {
     stopped: bool,
     /// One set per running guest, so every broker shares its one control connection and monitor.
     ports: Arc<ComputerPorts>,
+    /// The picked engine's settings disk and relay: taken by `stop` only once QEMU has ended.
+    engine: Option<EngineAttached>,
+}
+
+/// The picked engine, when it runs in the guest from its own image (every engine but LangGraph's).
+pub(super) struct EngineLaunch {
+    /// The image flattened to one tar (`native_engine_image::ensure_engine_tar`).
+    pub(super) tar: PathBuf,
+    /// The engine's port in the guest, from `shared/harnesses.json` (4200-4299).
+    pub(super) guest_port: u16,
+    /// This start's settings document for the guest (`native_engine_config`).
+    pub(super) document: zeroize::Zeroizing<Vec<u8>>,
+    /// The server's port on 127.0.0.1, which the engine's relay reaches.
+    pub(super) server_port: u16,
+}
+
+struct EngineAttached {
+    host_port: u16,
+    config: crate::native_engine_config::EngineConfig,
+    #[cfg(unix)]
+    _relay: crate::native_engine_relay::EngineRelay,
+}
+
+/// The engine's QEMU arguments and its two forwards on the primary network: the host's forward to
+/// the engine's port (on 127.0.0.1 only) and the guest's one way out, to the relay.
+fn attach_engine(
+    state: &Path,
+    scratch: &Path,
+    engine: EngineLaunch,
+) -> Result<(EngineAttached, Vec<String>, Vec<OsString>), Problem> {
+    if !(4200..=4299).contains(&engine.guest_port) {
+        return Err(problem("The engine's port is outside 4200-4299."));
+    }
+    if !fs::symlink_metadata(&engine.tar)
+        .map_err(problem)?
+        .file_type()
+        .is_file()
+    {
+        return Err(problem("The engine's image is not a file."));
+    }
+    #[cfg(windows)]
+    {
+        let _ = (state, scratch);
+        return Err(problem(
+            "This engine does not run in the Windows Computer yet.",
+        ));
+    }
+    #[cfg(unix)]
+    {
+        let config = crate::native_engine_config::EngineConfig::write(state, &engine.document)?;
+        let host_port = free_port()?;
+        let (relay, relay_forward) = crate::native_engine_relay::EngineRelay::start(
+            &scratch.join("engine-relay"),
+            engine.server_port,
+        )
+        .map_err(|error| problem(format!("Start the engine's relay: {error}")))?;
+        let mut args = vec![
+            "-drive".into(),
+            drive("if=none,id=engine,format=raw,readonly=on", &engine.tar)?,
+            "-device".into(),
+            "virtio-blk-pci,drive=engine,serial=openbot-engine-v1".into(),
+        ];
+        args.extend(config.drive_args()?);
+        let forwards = vec![
+            format!("hostfwd=tcp:127.0.0.1:{host_port}-:{}", engine.guest_port),
+            relay_forward,
+        ];
+        Ok((
+            EngineAttached {
+                host_port,
+                config,
+                _relay: relay,
+            },
+            forwards,
+            args,
+        ))
+    }
 }
 
 impl ManagedComputer {
@@ -135,6 +212,17 @@ impl ManagedComputer {
         Self::launch_on(None, profile, root, token, recorder)
     }
 
+    /// As `launch`, with the picked engine running in the guest from its own image (`engine`).
+    pub(super) fn launch_with_engine(
+        profile: &Runtime,
+        root: &Path,
+        token: &str,
+        recorder: Option<&RecorderEndpoint>,
+        engine: EngineLaunch,
+    ) -> Result<Self, Problem> {
+        Self::launch_inner(None, profile, root, token, recorder, Some(engine))
+    }
+
     /// As `launch`, with the parts store of `native` (tests) in place of this build's.
     pub(super) fn launch_on(
         native: Option<&NativeHost>,
@@ -142,6 +230,17 @@ impl ManagedComputer {
         root: &Path,
         token: &str,
         recorder: Option<&RecorderEndpoint>,
+    ) -> Result<Self, Problem> {
+        Self::launch_inner(native, profile, root, token, recorder, None)
+    }
+
+    fn launch_inner(
+        native: Option<&NativeHost>,
+        profile: &Runtime,
+        root: &Path,
+        token: &str,
+        recorder: Option<&RecorderEndpoint>,
+        engine: Option<EngineLaunch>,
     ) -> Result<Self, Problem> {
         // The setup window's step: the image downloaded, checked and installed (`Part::Guest`).
         native_part_progress::step(Step::ComputerParts);
@@ -203,8 +302,6 @@ impl ManagedComputer {
         if !safe_directory(&state).map_err(problem)? {
             return Err(problem("Unsafe managed Computer state directory."));
         }
-        // An engine's settings a crashed start left behind go before anything else starts.
-        crate::native_engine_config::EngineConfig::sweep(&state)?;
         let base = prepare_base(&state, &source, &base_digest)?;
         // A delivered guest gets its own root overlay per verified image, and keeps the stock
         // workspace and browser profiles on a separate data disk that outlives the image.
@@ -287,11 +384,21 @@ impl ManagedComputer {
             }
             scratch.seed(token, &instance, guest_recorder.is_some(), governed)?;
         }
+        // The engine's settings disk, its relay to the server and its host forward. Declared before
+        // the QEMU child, so a failed start ends QEMU before the settings file goes.
+        let engine = engine
+            .map(|engine| attach_engine(&state, &scratch.0, engine))
+            .transpose()?;
         let port = free_port()?;
-        let network = primary_network(
-            port,
-            guest_recorder.as_ref().map(|(_, forward)| forward.as_str()),
-        );
+        let mut extras: Vec<&str> = Vec::new();
+        if let Some((_, forward)) = &guest_recorder {
+            extras.push(forward);
+        }
+        if let Some((_, forwards, _)) = &engine {
+            extras.extend(forwards.iter().map(String::as_str));
+        }
+        let extras = extras.join(",");
+        let network = primary_network(port, (!extras.is_empty()).then_some(extras.as_str()));
         let mut args: Vec<OsString> = host::MACHINE.into_iter().map(OsString::from).collect();
         args.extend(
             [
@@ -364,6 +471,9 @@ impl ManagedComputer {
                 "-device".into(),
                 format!("virtio-blk-pci,drive=data,serial={serial}").into(),
             ]);
+        }
+        if let Some((_, _, engine_args)) = &engine {
+            args.extend(engine_args.iter().cloned());
         }
         if let Some((_carrier, readiness)) = &pending_egress {
             #[cfg(unix)]
@@ -513,6 +623,7 @@ impl ManagedComputer {
             scratch,
             stopped: false,
             ports,
+            engine: engine.map(|(attached, _, _)| attached),
         };
         {
             let mut child = managed
@@ -565,6 +676,7 @@ impl ManagedComputer {
                 .sync_all()
                 .map_err(problem)?;
         }
+        managed.settle_engine_config(&state)?;
         managed.listener = Some(ComputerListener::start(Arc::clone(&managed.child))?);
         if let Some((mut carrier, verified)) = egress {
             carrier
@@ -573,6 +685,48 @@ impl ManagedComputer {
             managed.egress = Some(Mutex::new(carrier));
         }
         Ok(managed)
+    }
+
+    /// This QEMU is up and holds the Computer's disks, so no earlier QEMU of this state is alive:
+    /// the settings files earlier starts left behind go now (a failure is logged, never blocks the
+    /// start). This start's own goes too on macOS, once QEMU's monitor shows it holds the file
+    /// read-only; on Windows it goes when QEMU has ended (`stop`).
+    fn settle_engine_config(&mut self, state: &Path) -> Result<(), Problem> {
+        if let Some(engine) = &mut self.engine {
+            let path = engine.config.path().to_path_buf();
+            let mut child = self
+                .child
+                .lock()
+                .map_err(|_| problem("Computer ownership was interrupted."))?;
+            let drives = open_monitor(&self.scratch.0, &mut child)
+                .and_then(|mut monitor| monitor.command("query-block", json!({})))
+                .map_err(|error| problem(format!("Read the guest monitor's disks: {error}")))?;
+            if !holds_read_only(&drives, "enginecfg", &path) {
+                return Err(problem("QEMU does not hold the engine's settings disk."));
+            }
+            #[cfg(unix)]
+            engine.config.release_after_open()?;
+        }
+        let keep = self
+            .engine
+            .as_ref()
+            .filter(|_| cfg!(windows))
+            .map(|engine| engine.config.path().to_path_buf());
+        if let Err(error) = crate::native_engine_config::EngineConfig::sweep(state, keep.as_deref())
+        {
+            log::warn!(
+                "[engine] an earlier start's settings file was not removed: {}",
+                error.detail.unwrap_or(error.said)
+            );
+        }
+        Ok(())
+    }
+
+    /// Where the host reaches the picked engine: its forward on 127.0.0.1.
+    pub(super) fn engine_origin(&self) -> Option<String> {
+        self.engine
+            .as_ref()
+            .map(|engine| format!("http://127.0.0.1:{}", engine.host_port))
     }
 
     pub(super) fn origin(&self) -> String {
@@ -645,6 +799,8 @@ impl ManagedComputer {
                 log::warn!("[stop] the managed Computer required an immediate stop");
             }
         }
+        // QEMU has ended: the engine's settings file and relay go now, never before.
+        self.engine.take();
         self.stopped = true;
         Ok(())
     }
@@ -652,8 +808,25 @@ impl ManagedComputer {
 
 impl Drop for ManagedComputer {
     fn drop(&mut self) {
-        let _ = self.stop();
+        if self.stop().is_err() {
+            // QEMU may still run: its settings file stays for the next start's sweep.
+            if let Some(engine) = self.engine.take() {
+                std::mem::forget(engine.config);
+            }
+        }
     }
+}
+
+/// Whether QEMU's `query-block` answer shows drive `id` inserted, read-only, from `file`.
+fn holds_read_only(drives: &serde_json::Value, id: &str, file: &Path) -> bool {
+    let file = plain(file);
+    drives.as_array().is_some_and(|drives| {
+        drives.iter().any(|drive| {
+            drive["device"] == id
+                && drive["inserted"]["ro"] == true
+                && drive["inserted"]["file"].as_str() == file.to_str()
+        })
+    })
 }
 
 fn drive(options: &str, file: &Path) -> Result<OsString, Problem> {
@@ -1600,7 +1773,8 @@ pub(super) fn power_down_fixture_guest(monitor: &Path) {
 ///
 /// `restrict=on` is what refuses a call from inside the guest to a forwarded port by way of
 /// slirp's host address (10.0.2.2), which would come back in as the host's forward; the guest's
-/// own rules (qemu-guest/engine-prepare.py) refuse it again. `extra` is the Recorder's guestfwd.
+/// own rules (qemu-guest/engine-prepare.py) refuse it again. `extra` is the Recorder's guestfwd and
+/// the engine's host forward and relay (`attach_engine`).
 fn primary_network(port: u16, extra: Option<&str>) -> String {
     let mut network =
         format!("user,id=network,restrict=on,ipv6=off,hostfwd=tcp:127.0.0.1:{port}-:4100");
@@ -1642,6 +1816,91 @@ fn the_primary_network_is_restricted_and_forwards_on_loopback_only() {
             );
         }
     }
+}
+
+/// An engine's Start: its image and its settings attach read-only by the serials the guest finds
+/// them by, its host forward goes through the primary network on loopback alone, and its one way
+/// out is the relay's socket in this run's scratch folder.
+#[cfg(unix)]
+#[test]
+fn an_engine_attaches_read_only_and_forwards_on_loopback_and_to_its_relay_only() {
+    let state = std::env::temp_dir().join(format!("ob-engine-state-{}", uuid::Uuid::new_v4().simple()));
+    create_private(&state, false).unwrap();
+    let scratch = Path::new("/private/tmp").join(format!("ob-vm-{}", uuid::Uuid::new_v4().simple()));
+    fs::create_dir(&scratch).unwrap();
+    let tar = state.join("engine.tar");
+    fs::write(&tar, [0u8; 512]).unwrap();
+    let launch = || EngineLaunch {
+        tar: tar.clone(),
+        guest_port: 4202,
+        document: zeroize::Zeroizing::new(br#"{"version":1}"#.to_vec()),
+        server_port: 3999,
+    };
+    let (attached, forwards, args) = attach_engine(&state, &scratch, launch()).unwrap();
+    let args: Vec<String> = args.iter().map(|arg| arg.to_string_lossy().into_owned()).collect();
+    let config = attached.config.path().to_str().unwrap().to_owned();
+    assert_eq!(
+        args,
+        [
+            "-drive".to_owned(),
+            format!("if=none,id=engine,format=raw,readonly=on,file={}", tar.display()),
+            "-device".into(),
+            "virtio-blk-pci,drive=engine,serial=openbot-engine-v1".into(),
+            "-drive".into(),
+            format!("if=none,id=enginecfg,format=raw,readonly=on,file={config}"),
+            "-device".into(),
+            "virtio-blk-pci,drive=enginecfg,serial=openbot-engcfg-v1".into(),
+        ]
+    );
+    let network = primary_network(45202, Some(&forwards.join(",")));
+    let options: Vec<&str> = network.split(',').collect();
+    let host: Vec<&&str> = options.iter().filter(|option| option.starts_with("hostfwd=")).collect();
+    assert_eq!(host.len(), 2, "{network}");
+    for forward in host {
+        assert!(forward.starts_with("hostfwd=tcp:127.0.0.1:"), "{forward} listens beyond loopback");
+    }
+    assert!(network.contains(&format!("-:4202")), "{network}");
+    let guest: Vec<&&str> = options.iter().filter(|option| option.starts_with("guestfwd=")).collect();
+    assert_eq!(
+        guest,
+        [&format!(
+            "guestfwd=tcp:10.0.2.100:3001-cmd:/usr/bin/nc -U {}/engine-relay",
+            scratch.display()
+        )
+        .as_str()]
+    );
+    // The relay answers on its socket, owner-only.
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let socket = fs::metadata(scratch.join("engine-relay")).unwrap();
+        assert_eq!(socket.permissions().mode() & 0o777, 0o600);
+    }
+    // Outside the engines' range, or no image: nothing is attached, and no settings file is left.
+    let mut outside = launch();
+    outside.guest_port = 4100;
+    assert!(attach_engine(&state, &scratch, outside).is_err());
+    let mut missing = launch();
+    missing.tar = state.join("absent.tar");
+    assert!(attach_engine(&state, &scratch, missing).is_err());
+    drop(attached);
+    assert_eq!(fs::read_dir(state.join("engine-config")).unwrap().count(), 0);
+}
+
+/// QEMU holds the settings disk only when its monitor lists that very file, read-only.
+#[test]
+fn the_settings_disk_counts_as_held_only_read_only_and_by_its_own_file() {
+    let file = Path::new("/state/engine-config/a.img");
+    let held = json!([
+        {"device": "primary", "inserted": {"file": "/state/root.qcow2", "ro": false}},
+        {"device": "enginecfg", "inserted": {"file": "/state/engine-config/a.img", "ro": true}},
+    ]);
+    assert!(holds_read_only(&held, "enginecfg", file));
+    let writable = json!([{"device": "enginecfg", "inserted": {"file": "/state/engine-config/a.img", "ro": false}}]);
+    assert!(!holds_read_only(&writable, "enginecfg", file));
+    let other = json!([{"device": "enginecfg", "inserted": {"file": "/state/engine-config/b.img", "ro": true}}]);
+    assert!(!holds_read_only(&other, "enginecfg", file));
+    let ejected = json!([{"device": "enginecfg"}]);
+    assert!(!holds_read_only(&ejected, "enginecfg", file));
 }
 
 /// Regression (guest timed out in 5 of 6 Starts): the egress NIC sat in the PCI slot whose

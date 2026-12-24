@@ -66,8 +66,9 @@ fn problem(detail: impl std::fmt::Display) -> Problem {
 }
 
 impl EngineConfig {
-    /// Remove every config a crashed start left behind. Run before each start writes its own.
-    pub(super) fn sweep(state: &Path) -> Result<(), Problem> {
+    /// Remove every config a crashed start left behind, all but `keep` (this start's). Run once
+    /// this start's QEMU holds the Computer's disks, so no earlier QEMU of this state is alive.
+    pub(super) fn sweep(state: &Path, keep: Option<&Path>) -> Result<(), Problem> {
         let folder = state.join(FOLDER);
         let entries = match fs::read_dir(&folder) {
             Ok(entries) => entries,
@@ -76,6 +77,9 @@ impl EngineConfig {
         };
         for entry in entries {
             let entry = entry.map_err(problem)?;
+            if keep == Some(entry.path().as_path()) {
+                continue;
+            }
             match fs::remove_file(entry.path()) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => {
                     return Err(problem(error))
@@ -241,8 +245,10 @@ mod tests {
         // A crash: no drop ever runs.
         std::mem::forget(config);
         assert!(path.exists());
-        EngineConfig::sweep(&state).unwrap();
+        let next = EngineConfig::write(&state, DOCUMENT).unwrap();
+        EngineConfig::sweep(&state, Some(next.path())).unwrap();
         assert!(!path.exists(), "a crashed start's settings file survived the next start");
+        assert!(next.path().exists(), "the sweep removed this start's own settings");
     }
 
     #[cfg(unix)]
