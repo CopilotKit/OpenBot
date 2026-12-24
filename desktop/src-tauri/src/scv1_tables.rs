@@ -2278,7 +2278,7 @@ mod tests {
             &url,
             "insert into users (id, email) values ('scv1t-d1-ada', 'ada-d1@example.test'); \
              insert into agents (id, name, type, configuration) values ('scv1t-d1-everyday', \
-             'Everyday', 'built-in', '{}'), ('scv1t-d1-mine', 'Mine', 'built-in', '{}'); insert \
+             'Everyday', 'built_in', '{}'), ('scv1t-d1-mine', 'Mine', 'built_in', '{}'); insert \
              into agent_profiles (agent_id, owner_user_id, title, role_description, avatar_seed, \
              visibility) values ('scv1t-d1-everyday', null, 'Everyday', '', 'e', 'private'), \
              ('scv1t-d1-mine', 'scv1t-d1-ada', 'Mine', '', 'm', 'private'); insert into channels \
@@ -2327,7 +2327,7 @@ mod tests {
             &url,
             "insert into users (id, email) values ('scv1t-d1-ada', 'ada-d1@example.test'), \
              ('scv1t-d1-bob', 'bob-d1@example.test'); insert into agents (id, name, type, \
-             configuration) values ('scv1t-d1-bobs', 'Bob''s', 'built-in', '{}'); insert into \
+             configuration) values ('scv1t-d1-bobs', 'Bob''s', 'built_in', '{}'); insert into \
              agent_profiles (agent_id, owner_user_id, title, role_description, avatar_seed, \
              visibility) values ('scv1t-d1-bobs', 'scv1t-d1-bob', 'Bob''s', '', 'b', 'private'); \
              insert into chief_of_staff_instructions (id, owner_user_id, version, text, source) \
