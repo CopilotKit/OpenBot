@@ -21,6 +21,7 @@ import type {
   LearningRun,
   LearningSpace,
 } from "@/lib/api/generated/model";
+import { NO_ANSWER } from "@/lib/client";
 import {
   type PersonalReview,
   personalLearningQueryOptions,
@@ -657,6 +658,65 @@ test("automatic approval shows off only once the server saved it, and stays on w
   await waitFor(() =>
     expect(approve().getAttribute("aria-checked")).toBe("false"),
   );
+});
+
+test("automatic approval stays as it was and says so when the server doesn't answer", async () => {
+  review = { ...body(true), autoApprove: true };
+  const inner = global.fetch;
+  const timeout = AbortSignal.timeout;
+  let silent = true;
+  let asked = 0;
+  global.fetch = Object.assign(
+    async (path: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      if (init?.method !== "PATCH") return inner(path, init);
+      asked += 1;
+      // The network failed: no answer at all.
+      if (!silent) throw new TypeError("Failed to fetch");
+      // The server never answers. Like a real fetch, it gives up only when its caller does.
+      return new Promise<Response>((_, reject) => {
+        const signal = init.signal;
+        if (signal?.aborted) reject(signal.reason);
+        signal?.addEventListener("abort", () => reject(signal.reason), {
+          once: true,
+        });
+      });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  // The app's own time limit, run out quickly so the test doesn't wait it out.
+  AbortSignal.timeout = () => timeout.call(AbortSignal, 50);
+  try {
+    const view = draw();
+    const approve = () =>
+      view.getByRole("switch", { name: "Approve new skills automatically" });
+    await view.findByRole("switch", {
+      name: "Approve new skills automatically",
+    });
+
+    // The server never answers: dimmed and still on while it waits, then within the time limit
+    // still on, free again, and said.
+    fireEvent.click(approve());
+    await waitFor(() => expect(asked).toBe(1));
+    expect(approve().getAttribute("aria-checked")).toBe("true");
+    expect(approve().hasAttribute("data-disabled")).toBe(true);
+    const unanswered = await view.findByRole("alert");
+    expect(unanswered.textContent).toBe(NO_ANSWER);
+    expect(approve().getAttribute("aria-checked")).toBe("true");
+    expect(approve().hasAttribute("data-disabled")).toBe(false);
+
+    // The network failed: still on, free to press again, and said.
+    silent = false;
+    fireEvent.click(approve());
+    await waitFor(() => expect(asked).toBe(2));
+    await waitFor(() =>
+      expect(approve().hasAttribute("data-disabled")).toBe(false),
+    );
+    const lost = await view.findByRole("alert");
+    expect(lost.textContent).toBe(NO_ANSWER);
+    expect(approve().getAttribute("aria-checked")).toBe("true");
+  } finally {
+    AbortSignal.timeout = timeout;
+  }
 });
 
 test("review instructions appear when a proposal needs a decision", async () => {
