@@ -93,9 +93,11 @@ def guest_policy_dropin(recorder_ports, split_data)
         # every install after it found no package. Regular's supervisor grants the same
         # (supervisor/src/docker.ts, PACKAGE_CAPABILITIES). The empty line drops the unit's own,
         # longer list. The Computer itself, as pwuser, holds none. No NoNewPrivileges: it would
-        # stop sudo.
+        # stop sudo. CAP_NET_RAW, as Regular's compose gives agent-computer (`cap_add: NET_RAW`),
+        # so a `ping` a Bot installs works: its file capability, or the setuid bit dpkg falls back
+        # to, takes only what this set allows.
         "CapabilityBoundingSet=",
-        "CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_FSETID CAP_SETUID CAP_SETGID CAP_AUDIT_WRITE"
+        "CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_FSETID CAP_SETUID CAP_SETGID CAP_AUDIT_WRITE CAP_NET_RAW"
     ])
     if split_data
         lines << "BindPaths=/run/openbot-vnext-guest-data/data/workspace:/workspace"
@@ -154,6 +156,7 @@ Dir.mktmpdir(".openbot-guest-", File.dirname(output)) do |temporary|
     install(root, "#{ASSET_DIR}/guest-ready", File.binread(reporter), mode: 0o755)
     install(root, "#{ASSET_DIR}/guest-policy.bpf.o", File.binread(object))
     install(root, "#{ASSET_DIR}/stock-computer.sha256", "#{stock_sha256}  #{GUEST_ROOT}/app/bin/openbot-computer\n")
+    # The Computer's own resolver keeps TCP; a Bot's `dig` or `nslookup` asks the same server over UDP.
     install(root, "#{ASSET_DIR}/resolv.conf", "nameserver 192.0.2.1\noptions use-vc timeout:2 attempts:1\n")
     install(root, "#{ASSET_DIR}/uplink.nft", File.binread(File.join(__dir__, "uplink.nft")))
     install(root, "/etc/systemd/network/10-openbot-egress.link", File.binread(File.join(__dir__, "uplink.link")))

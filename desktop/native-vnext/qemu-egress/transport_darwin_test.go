@@ -68,6 +68,21 @@ func TestMacDestinationFloor(t *testing.T) {
 	}
 }
 
+// The Mac's own unprivileged echo, to a destination named in OPENBOT_QEMU_CARRIER_PING.
+func TestSystemPingLive(t *testing.T) {
+	target, ok := os.LookupEnv("OPENBOT_QEMU_CARRIER_PING")
+	if !ok {
+		t.Skip("requires a reachable echo destination")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), echoTimeout)
+	defer cancel()
+	data := []byte("openbot-echo")
+	reply, err := systemPing(ctx, netip.MustParseAddr(target), data)
+	if err != nil || string(reply) != string(data) {
+		t.Fatalf("echo to %s: %q, %v", target, reply, err)
+	}
+}
+
 func TestCarrierFixture(t *testing.T) {
 	good, ok := os.LookupEnv("OPENBOT_QEMU_CARRIER_GOOD")
 	if !ok {
