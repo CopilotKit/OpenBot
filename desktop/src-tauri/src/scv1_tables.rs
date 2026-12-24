@@ -21,8 +21,8 @@ Every table that isn't `exported` or `read-here` says `why` its rows aren't carr
 `person`, where given, says which rows a person made, so a default OpenBot wrote at setup (a
 component the build made, the Chief of Staff made at setup) doesn't keep scv1 forever while a
 person's own change does. Where scv1's database lacks a column the condition reads, every row counts.
-A table read here whose question reads every row the condition counts (`READ_WHOLE`) is held to
-that count too: a row the question didn't read keeps scv1.
+A table read here is held to that count too (`read_whole`, by `counted`): its question reads only
+the person's rows, and a row it left out for whose it is keeps scv1, named.
 
 FAIL CLOSED. A table scv1's database has and the list doesn't name keeps scv1 too, as "other things".
 A table that is carried keeps scv1 unless the check shows every row that left arrived: the rows the
@@ -94,8 +94,25 @@ pub fn tables() -> &'static BTreeMap<String, Entry> {
 /// SQL's words in a `person` condition, which aren't columns.
 const SQL_WORDS: &[&str] = &[
     "and", "or", "not", "is", "null", "distinct", "from", "like", "in", "coalesce", "true",
-    "false", "select", "where",
+    "false", "select", "where", "max", "group", "by",
 ];
+
+/**
+Which rows of a `read-here` table its question (`rows_query`) reads for someone, where that is
+narrower than the list's `person`: by what the row is, never by whose it is. `held` counts these,
+so a row the question leaves out only for whose it is keeps scv1 (`not_read`).
+*/
+fn counted(table: &str) -> Option<&str> {
+    match table {
+        // The newest version of each person's instructions, when they wrote it.
+        "chief_of_staff_instructions" => Some(
+            "source = 'edited' and (owner_user_id, version) in (select owner_user_id, \
+             max(version) from chief_of_staff_instructions group by owner_user_id)",
+        ),
+        "artifact_grants" => Some("revoked_at is null"),
+        _ => tables().get(table)?.person.as_deref(),
+    }
+}
 
 /// The columns of its own table a `person` condition reads: its plain words outside quotes, less
 /// SQL's words, the names of tables and the columns named after one (`table.column`): a condition
@@ -150,8 +167,8 @@ every row.
 pub fn held_query() -> String {
     let conditions: Vec<String> = tables()
         .iter()
-        .filter_map(|(table, entry)| {
-            let condition = entry.person.as_deref()?;
+        .filter_map(|(table, _)| {
+            let condition = counted(table)?;
             let columns = columns_of(condition)
                 .iter()
                 .map(|column| literal(column))
@@ -353,20 +370,29 @@ pub fn others(answer: Result<&str, &str>, person: Option<&str>) -> Option<&'stat
 
 /**
 The `read-here` tables whose every row a person made must leave, not only arrive: the rows `held`
-counts by the list's condition against the rows that left. A rule read for nobody is still a rule.
+counts (`counted`) against the rows that left. Each question reads only the person's rows; a row it
+leaves out for whose it is (a Bot of someone else's, a conversation they aren't in) is still in
+the earlier OpenBot, so it keeps it, named. A rule read for nobody is still a rule. All of them but
+the two holding secrets: a row there whose secret the key can't open is left out and named to sign
+in to again (`scv1_secrets`).
 */
-pub const READ_WHOLE: &[&str] = &["approval_rules"];
+pub fn read_whole() -> Vec<&'static str> {
+    read_here()
+        .into_iter()
+        .filter(|table| crate::scv1_secrets::secret_columns(table).is_empty())
+        .collect()
+}
 
-/// Of `READ_WHOLE`, each table more of whose rows `held` counts than left, by the window's words.
+/// Of `read_whole`, each table more of whose rows `held` counts than left, by the window's words.
 fn not_read(held: &BTreeMap<String, u64>, carried: &HashMap<String, u64>) -> Vec<String> {
     let mut said = Vec::new();
-    for table in READ_WHOLE {
-        let there = held.get(*table).copied().unwrap_or(0);
-        let left = carried.get(*table).copied().unwrap_or(0);
+    for table in read_whole() {
+        let there = held.get(table).copied().unwrap_or(0);
+        let left = carried.get(table).copied().unwrap_or(0);
         if there > left {
             log::info!("[scv1 move] {table}: {there} there, {left} left");
             let words = tables()
-                .get(*table)
+                .get(table)
                 .and_then(|entry| entry.said.as_deref())
                 .unwrap_or(OTHER);
             add(&mut said, words);
@@ -432,7 +458,7 @@ pub fn not_arrived(carried: &HashMap<String, u64>, verification: &Verification) 
 /**
 THE ONE DECISION. What keeps scv1 on this computer once the check matched, by the window's words:
 what its database holds that no move carries (`blocking`, from `held`, asked as the move began), what
-of a `READ_WHOLE` table it holds that didn't leave (`not_read`), and what of every carried table's rows
+of a `read_whole` table it holds that didn't leave (`not_read`), and what of every carried table's rows
 that left the check doesn't show arrived (`not_arrived`). Empty, and scv1 may be removed. `carried` is
 None when what left couldn't be read: that keeps it.
 */
@@ -492,9 +518,9 @@ pub fn holders(
             for table in short {
                 add(&mut holders, table);
             }
-            for table in READ_WHOLE {
+            for table in read_whole() {
                 if !not_read(
-                    &BTreeMap::from([(table.to_string(), held.get(*table).copied().unwrap_or(0))]),
+                    &BTreeMap::from([(table.to_string(), held.get(table).copied().unwrap_or(0))]),
                     carried,
                 )
                 .is_empty()
@@ -1122,7 +1148,12 @@ pub fn rows_query(table: &str, person: &str) -> Result<String, String> {
         return Err("the export names its person oddly".to_owned());
     }
     let person = literal(person);
-    let own_bots = format!("select agent_id from agent_profiles where owner_user_id = {person}");
+    // Their own Bots, and the Bots with no owner: a personal OpenBot's everyday Bot has none, and
+    // what the person kept for it is theirs. A row of another person's Bot keeps scv1 (`not_read`).
+    let own_bots = format!(
+        "select agent_id from agent_profiles where owner_user_id = {person} or owner_user_id is \
+         null"
+    );
     let owner = format!("r.owner_user_id = {person}");
     let mut select = "to_jsonb(r)".to_owned();
     let mut from = format!("{table} r");
@@ -1626,10 +1657,16 @@ mod tests {
         ]
         .into_iter()
         .collect();
+        let mut carried = carried;
+        carried.insert("artifact_policies".to_owned(), 1);
         let holders = holders(
             &held,
             Some(&carried),
-            &verified(&[("rows:agents", 2), ("rows:approval_rules", 1)]),
+            &verified(&[
+                ("rows:agents", 2),
+                ("rows:approval_rules", 1),
+                ("rows:artifact_policies", 1),
+            ]),
         );
         assert_eq!(
             holders,
@@ -2303,7 +2340,10 @@ mod tests {
             "bot_browser_sign_ins",
             "bot_switch_offs",
         ] {
-            assert_eq!(carried[table], 1, "{table} read for the person: {carried:?}");
+            assert_eq!(
+                carried[table], 1,
+                "{table} read for the person: {carried:?}"
+            );
         }
         let held = held(&ask(&url, &held_query(), true)).unwrap();
         let kept = keeps(&held, Some(&carried), &all_arrived(&carried));
@@ -2360,8 +2400,14 @@ mod tests {
             "{kept:?}"
         );
         assert!(kept.contains(&"group conversations".to_owned()), "{kept:?}");
-        assert!(holding.contains(&"memory_sources".to_owned()), "{holding:?}");
-        assert!(holding.contains(&"group_messages".to_owned()), "{holding:?}");
+        assert!(
+            holding.contains(&"memory_sources".to_owned()),
+            "{holding:?}"
+        );
+        assert!(
+            holding.contains(&"group_messages".to_owned()),
+            "{holding:?}"
+        );
     }
 
     /// `psql` on `url` with `args`, as its answer or what it said when it refused.
