@@ -32,6 +32,10 @@ type launcherControl struct {
 	Folders []string `json:"folders,omitempty"`
 	// With Owner: the only OpenBot ports the guest may reach through the relay (at most four).
 	Ports []uint16 `json:"ports,omitempty"`
+	// With Owner, on Windows: Desktop's own guest relays (token_relay.go), each a guest port at the
+	// alias, its loopback port and its token. Named and valid, the carrier says RELAYS before
+	// LINKED; named and not valid, it stops, so the Start fails.
+	Relays []tokenRelayRoute `json:"relays,omitempty"`
 }
 
 func main() {
@@ -118,6 +122,19 @@ func readControl(ctx context.Context, control io.Reader, expected chan<- int, li
 			if message.Owner > 1 && message.Owner == os.Getppid() {
 				if relay, ok := newHostRelay(message.Owner, message.Folders, message.Ports); ok {
 					hostRelayOn.Store(relay)
+				}
+			}
+			if len(message.Relays) > 0 {
+				if message.Owner < 2 || message.Owner != os.Getppid() {
+					return fmt.Errorf("guest relays named by a process other than the launching Desktop")
+				}
+				relays, err := newTokenRelays(message.Owner, message.Relays)
+				if err != nil {
+					return err
+				}
+				tokenRelaysOn.Store(relays)
+				if _, err := fmt.Fprintln(out, relayAcknowledgement); err != nil {
+					return fmt.Errorf("signal guest relays: %w", err)
 				}
 			}
 			select {

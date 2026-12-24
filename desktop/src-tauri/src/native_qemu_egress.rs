@@ -37,6 +37,8 @@ const READY: &[u8; 6] = b"READY\n";
 const READY_PORT: usize = b"READY 00000\n".len();
 const LINKED: &[u8; 7] = b"LINKED\n";
 const ADMITTED: &[u8; 9] = b"ADMITTED\n";
+/// The carrier took Desktop's guest relays (`carry_guest_relays`), before `LINKED`.
+const RELAYS: &[u8; 7] = b"RELAYS\n";
 const START_TIMEOUT: Duration = Duration::from_secs(5);
 const ADMIT_TIMEOUT: Duration = Duration::from_secs(5);
 const STOP_TIMEOUT: Duration = Duration::from_secs(2);
@@ -56,6 +58,7 @@ pub(super) struct EgressCarrier {
     linked: bool,
     admitted: bool,
     host_ports: Vec<u16>,
+    guest_relays: Vec<crate::native_intelligence::recorder::CarrierRoute>,
 }
 
 /// OpenBot's own folders, as the system names them: the app (its bundle on a Mac, its folder on
@@ -153,6 +156,7 @@ impl EgressCarrier {
             linked: false,
             admitted: false,
             host_ports: Vec::new(),
+            guest_relays: Vec::new(),
         };
         carrier.control = carrier.child.stdin.take();
         carrier.read_control(READY, Instant::now() + START_TIMEOUT)?;
@@ -221,6 +225,7 @@ impl EgressCarrier {
             linked: false,
             admitted: false,
             host_ports: Vec::new(),
+            guest_relays: Vec::new(),
         };
         let ready = carrier
             .output
@@ -281,8 +286,54 @@ impl EgressCarrier {
                 message["ports"] = self.host_ports.clone().into();
             }
         }
-        self.send(&format!("{message}\n"))?;
+        // Desktop's guest relays (`carry_guest_relays`): each guest port at the alias goes to its
+        // own loopback port alone, with its token first (qemu-egress token_relay.go).
+        if !self.guest_relays.is_empty() {
+            message["owner"] = std::process::id().into();
+            message["relays"] = self
+                .guest_relays
+                .iter()
+                .map(|route| {
+                    serde_json::json!({
+                        "port": route.port,
+                        "target": route.target,
+                        "token": route.token.as_str(),
+                    })
+                })
+                .collect::<Vec<_>>()
+                .into();
+        }
+        let line = zeroize::Zeroizing::new(format!("{message}\n"));
+        drop(message);
+        self.send(&line)?;
         self.qemu_pid = Some(pid);
+        if !self.guest_relays.is_empty() {
+            // Without them the guest's Recorder and engine can't reach Desktop: the Start fails.
+            self.read_control(RELAYS, Instant::now() + START_TIMEOUT)
+                .map_err(|error| {
+                    io::Error::new(
+                        error.kind(),
+                        format!("The QEMU carrier did not take the guest's Recorder and engine relays: {error}"),
+                    )
+                })?;
+        }
+        Ok(())
+    }
+
+    /// Desktop's own relays for the guest (at most four: the Recorder's, the picked engine's),
+    /// carried from the alias to their loopback ports. Set before `expect_owned_qemu`, which then
+    /// fails unless the carrier acknowledges them.
+    pub(super) fn carry_guest_relays(
+        &mut self,
+        routes: Vec<crate::native_intelligence::recorder::CarrierRoute>,
+    ) -> io::Result<()> {
+        if routes.len() > 4 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "More than four guest relays for the QEMU carrier.",
+            ));
+        }
+        self.guest_relays = routes;
         Ok(())
     }
 
@@ -579,5 +630,91 @@ mod folder_tests {
             );
         }
         let _ = std::fs::remove_dir_all(&base);
+    }
+}
+
+/// Desktop's guest relays on the carrier's control pipe: the Start goes on only once the carrier
+/// says it took them. Run on unix, where the carrier's control is the same pipe protocol.
+#[cfg(all(test, unix))]
+mod guest_relay_tests {
+    use super::*;
+    use crate::native_intelligence::recorder::{bridge_token, CarrierRoute};
+    use std::os::unix::fs::PermissionsExt as _;
+
+    fn private_directory() -> std::path::PathBuf {
+        let directory = Path::new("/tmp")
+            .canonicalize()
+            .unwrap()
+            .join(format!("ob-carrier-{}", uuid::Uuid::new_v4().simple()));
+        fs::create_dir(&directory).unwrap();
+        fs::set_permissions(&directory, fs::Permissions::from_mode(0o700)).unwrap();
+        directory
+    }
+
+    /// A carrier that starts as the real one does, reads its `expect`, and never says RELAYS (an
+    /// older carrier, or one that refused the relays without stopping).
+    fn silent_carrier(directory: &Path) -> std::path::PathBuf {
+        let script = directory.join("silent-carrier");
+        fs::write(
+            &script,
+            "#!/usr/bin/env python3\nimport os, socket, sys\nlistener = socket.socket(socket.AF_UNIX)\nlistener.bind(\"carrier.sock\")\nos.chmod(\"carrier.sock\", 0o600)\nlistener.listen(1)\nsys.stdout.write(\"READY\\n\")\nsys.stdout.flush()\nsys.stdin.read()\n",
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+        script
+    }
+
+    fn recorder_route() -> CarrierRoute {
+        CarrierRoute {
+            port: 17648,
+            target: 40000,
+            token: bridge_token(),
+        }
+    }
+
+    #[test]
+    fn a_carrier_that_does_not_take_the_guest_relays_fails_the_start() {
+        let directory = private_directory();
+        let script = silent_carrier(&directory);
+        let mut carrier = EgressCarrier::launch(&script, &directory).unwrap();
+        carrier.carry_guest_relays(vec![recorder_route()]).unwrap();
+        let started = Instant::now();
+        let error = carrier
+            .expect_owned_qemu(4242)
+            .expect_err("the Start went on without the carrier's RELAYS");
+        assert!(
+            error.to_string().contains("Recorder and engine relays"),
+            "{error}"
+        );
+        assert!(started.elapsed() < START_TIMEOUT + Duration::from_secs(2));
+        // No relays asked for (the Mac): nothing more is read, as before.
+        let other = private_directory();
+        let mut plain = EgressCarrier::launch(&silent_carrier(&other), &other).unwrap();
+        plain.expect_owned_qemu(4242).unwrap();
+        assert!(carrier
+            .carry_guest_relays(vec![recorder_route(); 5])
+            .is_err());
+    }
+
+    /// The real carrier (`OPENBOT_TEST_QEMU_EGRESS`, a `go build` of desktop/native-vnext/qemu-egress)
+    /// takes valid relays from its own parent, and stops on invalid ones.
+    #[test]
+    fn the_real_carrier_takes_the_guest_relays_or_stops() {
+        let Some(executable) = std::env::var_os("OPENBOT_TEST_QEMU_EGRESS") else {
+            eprintln!("OPENBOT_TEST_QEMU_EGRESS is not set: the real carrier is not tested here");
+            return;
+        };
+        let executable = Path::new(&executable).canonicalize().unwrap();
+        let directory = private_directory();
+        let mut carrier = EgressCarrier::launch(&executable, &directory).unwrap();
+        carrier.carry_guest_relays(vec![recorder_route()]).unwrap();
+        carrier.expect_owned_qemu(4242).unwrap();
+        carrier.stop().unwrap();
+        let directory = private_directory();
+        let mut refused = EgressCarrier::launch(&executable, &directory).unwrap();
+        let mut bad = recorder_route();
+        bad.token = zeroize::Zeroizing::new("not a token".into());
+        refused.carry_guest_relays(vec![bad]).unwrap();
+        assert!(refused.expect_owned_qemu(4242).is_err());
     }
 }

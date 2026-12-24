@@ -81,7 +81,10 @@ pub(crate) struct GuestRecorderRelay {
 
 impl GuestRecorderRelay {
     #[cfg(unix)]
-    pub(crate) fn start(endpoint: &RecorderEndpoint, path: &Path) -> io::Result<(Self, String)> {
+    pub(crate) fn start(
+        endpoint: &RecorderEndpoint,
+        path: &Path,
+    ) -> io::Result<(Self, GuestForward)> {
         let socket = path.to_str().ok_or(io::ErrorKind::InvalidInput)?;
         // QEMU invokes the forwarding helper through a shell. Permit only the
         // characters of the owned temporary directory and fixed socket name.
@@ -106,39 +109,29 @@ impl GuestRecorderRelay {
         runtime.spawn(serve_guest(listener, endpoint.clone()));
         Ok((
             Self { _runtime: runtime },
-            format!("guestfwd=tcp:{GUEST_ADDRESS}:{GUEST_PORT}-cmd:/usr/bin/nc -U {socket}"),
+            GuestForward::Netdev(format!(
+                "guestfwd=tcp:{GUEST_ADDRESS}:{GUEST_PORT}-cmd:/usr/bin/nc -U {socket}"
+            )),
         ))
     }
 
     /**
-    Windows: QEMU runs the forward's command for each guest connection with the connection as its
-    standard input and output (libslirp `fork_exec`, through GLib's spawn; Windows has no `nc -U`).
-    The command is this Desktop executable as a bridge (`guest_bridge`): it dials the relay's loopback
-    port and proves itself with the per-run token, which it reads from a private file in the run's
-    own directory beside `path`, so the token is never on a command line. Every other connection to
-    the port is closed unanswered.
+    Windows: QEMU's guestfwd `cmd:` can't start a helper there (libslirp hands GLib's spawn helper a
+    Winsock socket where it wants a C runtime descriptor), so the guest reaches this relay through the
+    governed carrier (qemu-egress `token_relay.go`): the guest's Computer relays its 17648 to the
+    carrier's alias, and the carrier connects to this loopback port and sends the per-start token
+    first. The token goes to the carrier on its private control pipe, never to the guest, a file or a
+    command line. Every connection without it is closed unanswered.
     */
     #[cfg(windows)]
-    pub(crate) fn start(endpoint: &RecorderEndpoint, path: &Path) -> io::Result<(Self, String)> {
-        let directory = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
-        let token_file = directory.join(BRIDGE_TOKEN_FILE);
+    pub(crate) fn start(
+        endpoint: &RecorderEndpoint,
+        _path: &Path,
+    ) -> io::Result<(Self, GuestForward)> {
         let token = bridge_token();
-        crate::native_lifecycle::private_record(&token_file)
-            .map_err(|problem| io::Error::other(problem.said))
-            .and_then(|mut file| {
-                use std::io::Write as _;
-                file.write_all(token.as_bytes())?;
-                file.sync_all()
-            })?;
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         listener.set_nonblocking(true)?;
-        let port = listener.local_addr()?.port();
-        let executable = crate::native_computer_vm::plain(&std::env::current_exe()?);
-        let forward = bridge_forward(
-            &executable,
-            port,
-            &crate::native_computer_vm::plain(&token_file),
-        )?;
+        let target = listener.local_addr()?.port();
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .enable_all()
@@ -147,21 +140,48 @@ impl GuestRecorderRelay {
             let _runtime = runtime.enter();
             tokio::net::TcpListener::from_std(listener)?
         };
+        let forward = GuestForward::Carrier(CarrierRoute {
+            port: GUEST_PORT,
+            target,
+            token: token.clone(),
+        });
         runtime.spawn(serve_bridged_guest(listener, endpoint.clone(), token));
         Ok((Self { _runtime: runtime }, forward))
     }
 
+    /// The guest Computer's relay of its own 17648: to slirp's forward on the Mac, and to the
+    /// carrier's alias on Windows (`start`).
     pub(crate) fn seed_relay() -> String {
-        format!("{GUEST_PORT}={GUEST_ADDRESS}:{GUEST_PORT}")
+        if cfg!(windows) {
+            format!("{GUEST_PORT}={CARRIER_ALIAS}:{GUEST_PORT}")
+        } else {
+            format!("{GUEST_PORT}={GUEST_ADDRESS}:{GUEST_PORT}")
+        }
     }
 }
 
-/// The argument that makes this executable the Windows guest bridge (`guest_bridge`).
-pub(crate) const BRIDGE_FLAG: &str = "--openbot-recorder-guest-bridge";
-/// The token's file, in the run's private directory.
-#[cfg_attr(not(windows), allow(dead_code))]
-const BRIDGE_TOKEN_FILE: &str = "recorder-bridge-token";
-/// A token is 64 lowercase hex digits, sent as the first line of each bridged connection.
+/// The carrier's address for this computer in the guest (qemu-egress `hostAliasV4`).
+const CARRIER_ALIAS: &str = "198.51.100.254";
+
+/// How the guest reaches one of Desktop's guest relays: QEMU's guestfwd on the primary network
+/// (the Mac), or a route the governed carrier takes (Windows).
+pub(crate) enum GuestForward {
+    #[cfg_attr(windows, allow(dead_code))]
+    Netdev(String),
+    #[cfg_attr(unix, allow(dead_code))]
+    Carrier(CarrierRoute),
+}
+
+/// A guest port at the carrier's alias, the loopback port it goes to, and the token the carrier
+/// sends there first (qemu-egress `tokenRelayRoute`).
+#[derive(Clone)]
+pub(crate) struct CarrierRoute {
+    pub(crate) port: u16,
+    pub(crate) target: u16,
+    pub(crate) token: zeroize::Zeroizing<String>,
+}
+
+/// A token is 64 lowercase hex digits, sent as the first line of each carried connection.
 const BRIDGE_TOKEN_LENGTH: usize = 64;
 
 pub(crate) fn bridge_token() -> zeroize::Zeroizing<String> {
@@ -171,38 +191,6 @@ pub(crate) fn bridge_token() -> zeroize::Zeroizing<String> {
             .map(|byte| format!("{byte:02x}"))
             .collect(),
     )
-}
-
-/**
-The `guestfwd` QEMU is given on Windows: `executable` run as the bridge to `port`, with the token read
-from `token_file`. libslirp splits the command as a shell would (`g_shell_parse_argv`), so each path
-is quoted; a path with a quote, or with a comma (which ends a QEMU option), is refused.
-*/
-#[cfg_attr(not(windows), allow(dead_code))]
-fn bridge_forward(executable: &Path, port: u16, token_file: &Path) -> io::Result<String> {
-    bridge_forward_to(GUEST_PORT, executable, port, token_file)
-}
-
-/// As `bridge_forward`, for the guest's `10.0.2.100:<guest_port>`: one bridge for every relay
-/// (the Recorder's, the picked engine's).
-pub(crate) fn bridge_forward_to(
-    guest_port: u16,
-    executable: &Path,
-    port: u16,
-    token_file: &Path,
-) -> io::Result<String> {
-    let quoted = |path: &Path| {
-        let path = path.to_str().ok_or(io::ErrorKind::InvalidInput)?;
-        if path.is_empty() || path.contains(['"', ',']) || path.chars().any(char::is_control) {
-            return Err(io::Error::from(io::ErrorKind::InvalidInput));
-        }
-        Ok(format!("\"{path}\""))
-    };
-    Ok(format!(
-        "guestfwd=tcp:{GUEST_ADDRESS}:{guest_port}-cmd:{} {BRIDGE_FLAG} {port} {}",
-        quoted(executable)?,
-        quoted(token_file)?
-    ))
 }
 
 /// Whether a bridged connection opens with `token` and a newline, read within the handshake's time.
@@ -249,71 +237,6 @@ async fn serve_bridged_guest(
             drop(slot);
         });
     }
-}
-
-/**
-The Windows guest bridge, run by QEMU for one guest connection (`GuestRecorderRelay::start`): dial the
-relay at `127.0.0.1:<port>`, send the token from the file named, then carry the connection's bytes
-both ways between standard input and output and the relay until either side ends. Returns the
-process exit code. Arguments: the port, then the token's file.
-*/
-pub(crate) fn guest_bridge(args: &[OsString]) -> i32 {
-    let (Some(port), Some(token_file)) = (
-        args.first()
-            .and_then(|port| port.to_str())
-            .and_then(|port| port.parse::<u16>().ok()),
-        args.get(1),
-    ) else {
-        eprintln!("[recorder-bridge] expected a port and a token file");
-        return 2;
-    };
-    match bridge(
-        port,
-        Path::new(token_file),
-        io::stdin().lock(),
-        io::stdout(),
-    ) {
-        Ok(()) => 0,
-        Err(error) => {
-            eprintln!("[recorder-bridge] {error}");
-            1
-        }
-    }
-}
-
-pub(crate) fn bridge(
-    port: u16,
-    token_file: &Path,
-    mut input: impl io::Read,
-    mut output: impl io::Write + Send + 'static,
-) -> io::Result<()> {
-    use std::io::{Read as _, Write as _};
-    let token = zeroize::Zeroizing::new(std::fs::read_to_string(token_file)?);
-    if token.len() != BRIDGE_TOKEN_LENGTH {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "bad bridge token",
-        ));
-    }
-    let mut relay = std::net::TcpStream::connect((Ipv4Addr::LOCALHOST, port))?;
-    relay.write_all(token.as_bytes())?;
-    relay.write_all(b"\n")?;
-    let mut from_relay = relay.try_clone()?;
-    let back = std::thread::spawn(move || -> io::Result<()> {
-        let mut buffer = [0u8; 16 * 1024];
-        loop {
-            let read = from_relay.read(&mut buffer)?;
-            if read == 0 {
-                return Ok(());
-            }
-            output.write_all(&buffer[..read])?;
-            output.flush()?;
-        }
-    });
-    io::copy(&mut input, &mut relay)?;
-    let _ = relay.shutdown(std::net::Shutdown::Write);
-    back.join()
-        .map_err(|_| io::Error::other("the bridge's reader stopped"))?
 }
 
 type RelayBody = UnsyncBoxBody<Bytes, hyper::Error>;
@@ -793,12 +716,10 @@ fn empty(status: StatusCode) -> Response<Empty<Bytes>> {
     response
 }
 
-/// The Windows guest relay's bridge and its token gate, run here on loopback as on Windows: the
-/// transport is the same TCP, only QEMU's spawning of the bridge is Windows'.
+/// The Windows guest relay's token gate and where the guest is sent to it, run here as on Windows.
 #[cfg(test)]
 mod windows_relay_tests {
     use super::*;
-    use std::io::{Read as _, Write as _};
 
     #[test]
     fn the_recorders_socket_takes_each_id_the_host_allows_and_no_other() {
@@ -822,66 +743,16 @@ mod windows_relay_tests {
         assert_eq!(seen, [true, true, false, false, false]);
     }
 
-    struct Shared(Arc<Mutex<Vec<u8>>>);
-
-    impl io::Write for Shared {
-        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(bytes);
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-
-    fn token_file(token: &str) -> std::path::PathBuf {
-        let path = std::env::temp_dir().join(format!(
-            "openbot-bridge-token-{}",
-            uuid::Uuid::new_v4().simple()
-        ));
-        std::fs::write(&path, token).unwrap();
-        path
-    }
-
+    /// Windows: the guest Computer relays its 17648 to the carrier's alias, never to slirp's
+    /// 10.0.2.100 (whose guestfwd can't start there); the Mac keeps slirp's.
     #[test]
-    fn the_bridge_carries_a_guest_connection_to_the_relay_behind_the_token() {
-        let token = bridge_token();
-        let file = token_file(&token);
-        let relay = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let port = relay.local_addr().unwrap().port();
-        let expected = token.to_string();
-        let server = std::thread::spawn(move || {
-            let (stream, _) = relay.accept().unwrap();
-            stream.set_nonblocking(true).unwrap();
-            let runtime = tokio::runtime::Runtime::new().unwrap();
-            let stream = runtime.block_on(async {
-                let mut stream = TcpStream::from_std(stream).unwrap();
-                assert!(bridge_admitted(&mut stream, &expected).await);
-                stream
-            });
-            let mut stream = stream.into_std().unwrap();
-            stream.set_nonblocking(false).unwrap();
-            let mut request = [0u8; 18];
-            stream.read_exact(&mut request).unwrap();
-            assert_eq!(&request, b"GET /me HTTP/1.1\r\n");
-            stream
-                .write_all(b"HTTP/1.1 204 No Content\r\n\r\n")
-                .unwrap();
-        });
-        let output = Arc::new(Mutex::new(Vec::new()));
-        bridge(
-            port,
-            &file,
-            io::Cursor::new(b"GET /me HTTP/1.1\r\n".to_vec()),
-            Shared(output.clone()),
-        )
-        .unwrap();
-        server.join().unwrap();
-        assert_eq!(
-            output.lock().unwrap().as_slice(),
-            b"HTTP/1.1 204 No Content\r\n\r\n"
-        );
-        std::fs::remove_file(file).unwrap();
+    fn the_guests_recorder_relay_goes_where_this_host_carries_it() {
+        let expected = if cfg!(windows) {
+            "17648=198.51.100.254:17648"
+        } else {
+            "17648=10.0.2.100:17648"
+        };
+        assert_eq!(GuestRecorderRelay::seed_relay(), expected);
     }
 
     #[test]
@@ -902,26 +773,6 @@ mod windows_relay_tests {
             assert!(!bridge_admitted(&mut request.as_bytes(), &token).await);
             assert!(!bridge_admitted(&mut token.as_bytes(), &token).await);
         });
-    }
-
-    #[test]
-    fn the_forward_quotes_its_paths_and_refuses_one_qemu_would_split() {
-        let forward = bridge_forward(
-            Path::new(r"C:\Users\A Person\AppData\Local\OpenBot\OpenBot.exe"),
-            51234,
-            Path::new(r"C:\Users\A Person\AppData\Local\OpenBot\run\recorder-bridge-token"),
-        )
-        .unwrap();
-        assert_eq!(
-            forward,
-            r#"guestfwd=tcp:10.0.2.100:17648-cmd:"C:\Users\A Person\AppData\Local\OpenBot\OpenBot.exe" --openbot-recorder-guest-bridge 51234 "C:\Users\A Person\AppData\Local\OpenBot\run\recorder-bridge-token""#
-        );
-        for bad in [r"C:\a,b\OpenBot.exe", "C:\\a\"b\\OpenBot.exe", ""] {
-            assert!(
-                bridge_forward(Path::new(bad), 1, Path::new(r"C:\t")).is_err(),
-                "{bad}"
-            );
-        }
     }
 }
 

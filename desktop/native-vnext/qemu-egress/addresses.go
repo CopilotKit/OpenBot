@@ -202,6 +202,10 @@ func dialThisMacHolding(ctx context.Context, relay *hostRelay, port uint16) (*ne
 
 func literalDial(ctx context.Context, target netip.AddrPort) (net.Conn, error) {
 	if target.Addr() == hostAliasV4 {
+		// Desktop's own relays first: a listed port goes to its own loopback port alone.
+		if relays, route, ok := tokenRelayRouteFor(target.Port()); ok {
+			return dialTokenRelay(ctx, relays, route)
+		}
 		return dialThisMac(ctx, target.Port())
 	}
 	local, err := net.InterfaceAddrs()

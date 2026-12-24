@@ -301,15 +301,40 @@ mod tests {
         let mut said = [0; 26];
         qemu.read_exact(&mut said).unwrap();
         assert_eq!(&said, b"openbot-app-ports v1 3010\n");
-        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    /// A test's private folder, removed when dropped. It sits in `/private/tmp`, as the
+    /// Computer's own run folder does: a socket under a normal Mac's `TMPDIR` would pass the
+    /// 104-byte limit on a Unix socket's path.
+    #[cfg(unix)]
+    struct ScratchDirectory(PathBuf);
+
+    #[cfg(unix)]
+    impl std::ops::Deref for ScratchDirectory {
+        type Target = Path;
+
+        fn deref(&self) -> &Path {
+            &self.0
+        }
     }
 
     #[cfg(unix)]
-    fn scratch_directory() -> PathBuf {
+    impl Drop for ScratchDirectory {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[cfg(unix)]
+    fn scratch_directory() -> ScratchDirectory {
+        use std::os::unix::fs::DirBuilderExt as _;
         let directory =
-            std::env::temp_dir().join(format!("ob-relays-{}", uuid::Uuid::new_v4().simple()));
-        std::fs::create_dir_all(&directory).unwrap();
-        directory
+            Path::new("/private/tmp").join(format!("ob-relays-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&directory)
+            .unwrap();
+        ScratchDirectory(directory)
     }
 
     /// The seed's script, run by a real `sh` against a fake serial port and `bpftool`: a good line
@@ -398,6 +423,5 @@ mod tests {
         ] {
             assert_eq!(start(bad), (None, None), "{bad:?} was relayed");
         }
-        std::fs::remove_dir_all(&root).unwrap();
     }
 }
