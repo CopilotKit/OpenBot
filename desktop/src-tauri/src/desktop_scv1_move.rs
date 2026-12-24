@@ -1808,12 +1808,9 @@ mod tests {
         stays_said(&scv1_tables::blocking(&scv1_tables::held(answer).unwrap()))
     }
 
-    /// A row in any table no move carries stops the move before anything moves, and the window
-    /// names it in one sentence, beside Retry; a carried table, a table with no rows, or one only
-    /// system history fills keeps nothing. The list names every table of the earlier OpenBot's
-    /// database. Learning moves now (learned skills, what the person changed in them, the skills
-    /// they opened to every Bot), and no table on the list stops it: only a table the list doesn't
-    /// name does.
+    /// Every table the list names is carried or system history: Learning, shared artifacts and
+    /// the rest move. Only a table the list doesn't name, with a row in it, stops the move before
+    /// anything moves, named in one sentence beside Retry. A table with no rows stops nothing.
     #[test]
     fn what_cant_move_yet_is_named_in_one_sentence() {
         // Learning and shared artifacts move: nothing is kept for them.
@@ -1836,12 +1833,13 @@ mod tests {
         assert_eq!(stays_sentence(&every_table), None);
         // A table the list doesn't name, with a row in it, is what can't move yet.
         assert_eq!(
-            stays_sentence("agents=2\na_table_this_version_does_not_know=1\n").as_deref(),
+            stays_sentence("agents=2\na_table_no_list_names=1\n").as_deref(),
             Some(
                 "Some things couldn't be moved yet: other things it holds that this version \
                  can't move yet. Nothing was deleted. Select Retry to try again."
             )
         );
+        assert_eq!(stays_sentence("agents=2\na_table_no_list_names=0\n"), None);
         // Carried, or system history: nothing is kept for them.
         assert_eq!(
             stays_sentence(
