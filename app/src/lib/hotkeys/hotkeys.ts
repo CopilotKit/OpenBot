@@ -108,6 +108,13 @@ export const HOTKEYS = [
     combo: { key: "b", mod: true },
   },
   {
+    id: "toggle-navigation-rail",
+    label: "Show or hide the navigation rail",
+    description:
+      "Hide the section icons in the main workspace on a wide window. Press again to bring them back.",
+    combo: { key: "b", mod: true, alt: true },
+  },
+  {
     id: "keyboard-shortcuts",
     label: "Keyboard shortcuts",
     description: "Open this list from anywhere in OpenBot.",

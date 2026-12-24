@@ -147,7 +147,9 @@ function SidebarProvider({
       // another script the B key writes "и" or "β", and only its `code` still says B.
       if (
         keyOf(event) === SIDEBAR_KEYBOARD_SHORTCUT &&
-        (event.metaKey || event.ctrlKey)
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        !event.shiftKey
       ) {
         event.preventDefault();
         setInstant(true);

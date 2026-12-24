@@ -307,3 +307,59 @@ describe.skipIf(!asked)("every section's name on the strip", () => {
             }
           }, 30_000);
 });
+
+describe.skipIf(!asked)("the main navigation rail can be hidden", () => {
+  for (const engine of engines)
+    test(`hides and restores the rail independently of the sidebar in ${engine}`, async () => {
+      const page = await open(engine, WIDE, "light", 1);
+      try {
+        const sidebar = page.locator('[data-slot="sidebar"][data-state]');
+        const gap = sidebar.locator('[data-slot="sidebar-gap"]');
+        const sidebarKey = await page.evaluate(() =>
+          /Mac|iPhone|iPad/.test(navigator.platform) ? "Meta" : "Control",
+        );
+        await page.keyboard.press(`${sidebarKey}+b`);
+        await expectSettled(() => sidebar.getAttribute("data-state")).toBe(
+          "collapsed",
+        );
+        await expectSettled(() => sections(page).count()).toBe(1);
+        await style(page);
+        const before = await gap.evaluate(
+          (element) => element.getBoundingClientRect().width,
+        );
+        expect(before).toBeGreaterThan(0);
+        if (shots) {
+          mkdirSync(shots, { recursive: true });
+          await page.screenshot({
+            path: join(shots, `rail-${engine}-before.png`),
+          });
+        }
+        await page.keyboard.press(`${sidebarKey}+Alt+b`);
+        await expectSettled(() => sections(page).count()).toBe(0);
+        // The shortcut does not reopen the panel; the gap really disappears.
+        await expectSettled(() => sidebar.getAttribute("data-state")).toBe(
+          "collapsed",
+        );
+        await style(page);
+        await expectSettled(() =>
+          gap.evaluate((element) => element.getBoundingClientRect().width),
+        ).toBe(0);
+        if (shots) {
+          await page.screenshot({
+            path: join(shots, `rail-${engine}-hidden.png`),
+          });
+        }
+        await page.keyboard.press(`${sidebarKey}+Alt+b`);
+        await expectSettled(() => sections(page).count()).toBe(1);
+        await expectSettled(() => sidebar.getAttribute("data-state")).toBe(
+          "collapsed",
+        );
+        await style(page);
+        await expectSettled(() =>
+          gap.evaluate((element) => element.getBoundingClientRect().width),
+        ).toBe(before);
+      } finally {
+        await page.close();
+      }
+    });
+});

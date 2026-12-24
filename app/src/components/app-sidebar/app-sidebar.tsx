@@ -1,6 +1,6 @@
 import type * as React from "react";
 import { useState } from "react";
-import { RailSidebar } from "@/components/layout/rail-sidebar";
+import { AppRailSidebar } from "@/components/layout/rail-sidebar";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { KeptStateProvider } from "@/lib/kept-state";
 import { useOpenSection } from "@/lib/sections";
@@ -23,12 +23,12 @@ export {
  *
  * Two sidebars inside one, the sidebar library's own way of drawing an icon strip beside a panel.
  * Hiding the panel (⌘B, the edge, a section with no panel) collapses this one down to the strip;
- * the strip never moves. In a narrow window the sheet carries both. The panel is the open section's:
- * Bots' on the Bots section, Conversations' everywhere else.
+ * the strip stays unless the person hides it separately. In a narrow window the sheet carries both.
+ * The panel is the open section's: Bots' on the Bots section, Conversations' everywhere else.
  */
 export function AppSidebar({
   ...props
-}: Omit<React.ComponentProps<typeof RailSidebar>, "rail">) {
+}: Omit<React.ComponentProps<typeof AppRailSidebar>, "rail">) {
   const { section } = useOpenSection();
   /*
    * Both panels stay mounted once shown, the one not open out of sight: going back to a panel finds
@@ -48,10 +48,10 @@ export function AppSidebar({
    */
   return (
     <KeptStateProvider>
-      <RailSidebar rail={<SectionStrip />} {...props}>
+      <AppRailSidebar rail={<SectionStrip />} {...props}>
         <ConversationsPanel hidden={bots} />
         {botsShown ? <BotsPanel hidden={!bots} /> : null}
-      </RailSidebar>
+      </AppRailSidebar>
     </KeptStateProvider>
   );
 }
