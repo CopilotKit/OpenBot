@@ -71,10 +71,34 @@ const SETTINGS: [&str; 2] = [".env", crate::saved_intent::FILE];
 /// Where `SETTINGS` wait, inside `PREVIOUS`.
 const SETTINGS_KEPT: &str = "settings";
 
-/// Lines of `.env` the database's own password lives in. An upgrade's Start may have given the
-/// database a password of its own (`stack::database_password`), so these keep what the file says
-/// now when the rest of it goes back.
-const DATABASE_SETTINGS: [&str; 2] = ["POSTGRES_PASSWORD", "DATABASE_URL"];
+/// Lines of `.env` the database is reached with: its own password and its port. An upgrade's Start
+/// may have given the database a password of its own (`stack::database_password`), so these keep
+/// what the file says now when the rest of it goes back.
+const DATABASE_SETTINGS: [&str; 3] = ["POSTGRES_PASSWORD", "DATABASE_URL", "POSTGRES_PORT"];
+
+/// The lines of `.env` as it is `now` that stay when the saved copy goes back: the database's, and
+/// every setting the saved copy does not name at all, such as a secret the new version's Start
+/// minted. Put back without it, the next upgrade would mint a different one.
+fn lines_kept_now(now: &str, saved: &str) -> std::collections::BTreeMap<String, String> {
+    let named = |text: &str| -> Vec<(String, String)> {
+        text.lines()
+            .map(str::trim)
+            .filter(|line| !line.starts_with('#'))
+            .filter_map(|line| line.split_once('='))
+            .map(|(key, value)| (key.trim().to_string(), value.trim().to_string()))
+            .filter(|(key, _)| !key.is_empty())
+            .collect()
+    };
+    let in_saved: std::collections::BTreeSet<String> =
+        named(saved).into_iter().map(|(key, _)| key).collect();
+    named(now)
+        .into_iter()
+        .filter(|(key, value)| {
+            (DATABASE_SETTINGS.contains(&key.as_str()) && !value.is_empty())
+                || !in_saved.contains(key)
+        })
+        .collect()
+}
 
 /// The release this app runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -651,16 +675,20 @@ fn put_settings_back(root: &Path) -> Result<(), String> {
             continue;
         };
         let target = root.join(name);
-        let database = if name == ".env" {
-            crate::env::read_already_set(&target, &DATABASE_SETTINGS)
-                .map_err(|error| format!("could not read {name}: {error}"))?
+        let kept = if name == ".env" {
+            let now = match std::fs::read_to_string(&target) {
+                Ok(text) => text,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+                Err(error) => return Err(format!("could not read {name}: {error}")),
+            };
+            lines_kept_now(&now, &String::from_utf8_lossy(&bytes))
         } else {
             Default::default()
         };
         crate::env::write_private_file(&target, &bytes)
             .map_err(|error| format!("could not put {name} back: {error}"))?;
-        if !database.is_empty() {
-            crate::env::write(&target, &database, &Default::default())
+        if !kept.is_empty() {
+            crate::env::write(&target, &kept, &Default::default())
                 .map_err(|error| format!("could not put {name} back: {error}"))?;
         }
     }
@@ -1473,12 +1501,15 @@ mod tests {
     }
 
     /// The new version's Start writes the settings before it fails: an endpoint emptied, the saved
-    /// choices rewritten, and the database given its own password. Undone, the version put back
-    /// starts with the settings it had, and the database's password as it is now.
+    /// choices rewritten, the database given its own password and port, and a secret minted that
+    /// the previous version never had. Undone, the version put back starts with the settings it
+    /// had, the database's password and port as they are now, and the new secret kept, so the next
+    /// update finds the one it minted.
     #[test]
     fn an_update_undone_puts_back_the_settings_its_start_rewrote() {
         let (root, steps) = installation();
-        let env_before = "OPENAI_BASE_URL=http://127.0.0.1:4010/v1\nBOT_MODEL=gpt-4o\n";
+        let env_before =
+            "OPENAI_BASE_URL=http://127.0.0.1:4010/v1\nBOT_MODEL=gpt-4o\nPOSTGRES_PORT=5432\n";
         let saved_before = r#"{"version":1,"categories":["intelligence","compatible-endpoint-api-key"],"model":"compatible-endpoint","compatible_endpoint":"http://127.0.0.1:4010/v1"}"#;
         std::fs::write(root.join(".env"), env_before).unwrap();
         std::fs::write(root.join(crate::saved_intent::FILE), saved_before).unwrap();
@@ -1503,7 +1534,8 @@ mod tests {
                     let root = &self.0.root;
                     std::fs::write(
                         root.join(".env"),
-                        "OPENAI_BASE_URL=\nBOT_MODEL=gpt-4o\nPOSTGRES_PASSWORD=minted\n",
+                        "OPENAI_BASE_URL=\nBOT_MODEL=gpt-4o\nPOSTGRES_PASSWORD=minted\n\
+                         POSTGRES_PORT=55432\nCOMPUTER_TOKEN=minted-by-the-new-version\n",
                     )
                     .unwrap();
                     std::fs::write(
@@ -1525,12 +1557,20 @@ mod tests {
         assert!(matches!(run(&root, &mut failing), Ran::Kept { .. }));
         let env = crate::env::read_already_set(
             &root.join(".env"),
-            &["OPENAI_BASE_URL", "BOT_MODEL", "POSTGRES_PASSWORD"],
+            &[
+                "OPENAI_BASE_URL",
+                "BOT_MODEL",
+                "POSTGRES_PASSWORD",
+                "POSTGRES_PORT",
+                "COMPUTER_TOKEN",
+            ],
         )
         .unwrap();
         assert_eq!(env["OPENAI_BASE_URL"], "http://127.0.0.1:4010/v1");
         assert_eq!(env["BOT_MODEL"], "gpt-4o");
         assert_eq!(env["POSTGRES_PASSWORD"], "minted");
+        assert_eq!(env["POSTGRES_PORT"], "55432");
+        assert_eq!(env["COMPUTER_TOKEN"], "minted-by-the-new-version");
         assert_eq!(
             std::fs::read_to_string(root.join(crate::saved_intent::FILE)).unwrap(),
             saved_before
