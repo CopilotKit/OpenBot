@@ -1,4 +1,7 @@
 {
-  "_about": "Publishers whose Authenticode signature a PE file in the Windows runtime's input may already carry. native-part-publish.yml (runtime-windows-sign) refuses any such file whose signature is not Valid, has no timestamp, or is from a publisher not listed here (desktop/scripts/verify-runtime-pe.ps1). Add a publisher, by the signer's simple name, in a reviewed pull request.",
-  "publishers": []
+  "_about": "Publishers whose Authenticode signature a PE file in the Windows runtime's input may already carry. native-part-publish.yml (runtime-windows-sign) refuses any such file whose signature is not Valid, has no timestamp, or is from a publisher not listed here (desktop/scripts/verify-runtime-pe.ps1). Add a publisher, by the signer's simple name, in a reviewed pull request. Built from native-runtime-pe-inventory.export-tools.json (desktop/scripts/native-runtime-pe-inventory.rb over the Windows export tools staged from their pinned downloads): the files there that are signed and timestamped. The bundled Windows input (openbot.exe, PostgreSQL, QEMU and the rest) has not been built yet: its publishers get listed here, from the same lister over its output, when that input is first built.",
+  "publishers": [
+    "Microsoft Windows Software Compatibility Publisher",
+    "Python Software Foundation"
+  ]
 }
