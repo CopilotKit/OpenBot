@@ -2,7 +2,8 @@
 //! guest's `openbot-engcfg-v1` disk (`qemu-guest/engine-prepare.py` reads it).
 //!
 //! It carries the run's tokens, so it lives only as long as it must:
-//! - written owner-only (0600; on Windows the private folder's owner-only DACL), read back first;
+//! - created owner-only (0600; on Windows the private folder's owner-only DACL) and read back as
+//!   such while still empty, before any byte of it is written;
 //! - on macOS removed as soon as QEMU holds it open (`release_after_open`), QEMU keeps its handle;
 //! - otherwise removed when it is dropped: after stop, and on a failed start's way out;
 //! - and every file a crash left behind is swept at the next start (`sweep`).
@@ -87,6 +88,15 @@ impl EngineConfig {
 
     /// Write this start's config, NUL-padded to whole blocks, owner-only, and read that back.
     pub(super) fn write(state: &Path, document: &[u8]) -> Result<Self, Problem> {
+        Self::write_checked(state, document, owner_only)
+    }
+
+    /// `write`, with the owner-only read-back `check` (a test gives its own).
+    fn write_checked(
+        state: &Path,
+        document: &[u8],
+        check: impl Fn(&Path) -> Result<bool, Problem>,
+    ) -> Result<Self, Problem> {
         if document.is_empty() || document.len() >= LIMIT || document.contains(&0) {
             return Err(problem("The engine's settings are empty, too long or hold a NUL."));
         }
@@ -96,14 +106,14 @@ impl EngineConfig {
         // From here a failure drops `config`, and with it the file.
         let config = Self { path };
         let mut file = private_record(&config.path)?;
+        // Proved owner-only while it is still empty: no token is ever in a file others can read.
+        if !check(&config.path)? {
+            return Err(problem("The engine's settings file is not owner-only."));
+        }
         let padding = BLOCK - document.len() % BLOCK;
         file.write_all(document).map_err(problem)?;
         file.write_all(&vec![0; padding]).map_err(problem)?;
         file.sync_all().map_err(problem)?;
-        drop(file);
-        if !owner_only(&config.path)? {
-            return Err(problem("The engine's settings file is not owner-only."));
-        }
         Ok(config)
     }
 
@@ -193,6 +203,21 @@ mod tests {
         // Stop: `ManagedComputer` drops its config once QEMU has ended.
         drop(config);
         assert!(!path.exists(), "the settings file outlived the stop");
+    }
+
+    #[test]
+    fn no_token_is_written_before_the_file_is_proved_owner_only() {
+        let state = state();
+        let seen = std::cell::Cell::new(None);
+        // A read-back that refuses, as it would for a file others can read: by then not one byte
+        // of the settings may be in it.
+        let refused = EngineConfig::write_checked(&state, DOCUMENT, |path| {
+            seen.set(Some(fs::metadata(path).map_err(problem)?.len()));
+            Ok(false)
+        });
+        assert!(refused.is_err());
+        assert_eq!(seen.get(), Some(0), "the settings were written before the owner-only check");
+        assert_eq!(fs::read_dir(state.join(FOLDER)).unwrap().count(), 0);
     }
 
     #[test]
