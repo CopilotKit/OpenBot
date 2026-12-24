@@ -1,12 +1,21 @@
 import { describe, expect, test, setDefaultTimeout } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import {
   type ApiPull,
   type CollectDeps,
   collectNotes,
   firstPrerelease,
   isReleaseSystemPull,
+  liveCollectDeps,
   NOTES_MODULE,
   previousStableTag,
 } from "./release-collect-notes";
@@ -312,6 +321,157 @@ describe("where the notes start", () => {
       changelog: "## Unreleased\n",
     });
   });
+});
+
+/**
+ * Merge commits only (24 Dec 2026: squash merging is off on every repository). A release PR lands on
+ * release/X.Y as a merge commit, and the merge back lands on main as one, so the previous tag is now
+ * in main's history, and so are the release branch's commits and every pull request's own commits.
+ * The notes must still be exactly what main took since the previous release: nothing twice, and
+ * nothing from a pull request's branch. Built in a real git repository, with the pull requests
+ * GitHub would associate with each commit.
+ */
+describe("with merge commits", () => {
+  const BOT = "copilotkit-ci[bot]";
+
+  function history(bring: "one parent" | "main as second parent") {
+    const dir = mkdtempSync(join(tmpdir(), "notes-merge-"));
+    const git = (...args: string[]) => {
+      const result = spawnSync(
+        "git",
+        [
+          "-c",
+          "user.name=t",
+          "-c",
+          "user.email=t@example.com",
+          "-c",
+          "commit.gpgsign=false",
+          "-c",
+          "tag.gpgsign=false",
+          ...args,
+        ],
+        { cwd: dir, encoding: "utf8" },
+      );
+      if (result.status !== 0)
+        throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
+      return result.stdout.trim();
+    };
+    const write = (path: string, text: string) => {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    };
+    const commit = (path: string, text: string, message: string) => {
+      write(path, text);
+      git("add", "-A");
+      git("commit", "-q", "-m", message);
+      return git("rev-parse", "HEAD");
+    };
+    const pulls: Record<string, ApiPull[]> = {};
+    const pull = (
+      number: number,
+      ref: string,
+      merge: string,
+      login = "someone",
+    ): ApiPull => ({
+      number,
+      title: `#${number}`,
+      html_url: `https://github.com/${REPOSITORY}/pull/${number}`,
+      body: "## Changelog\n\nnone",
+      user: { login },
+      head: { ref, repo: { full_name: REPOSITORY } },
+      merged_at: `2026-12-${String(number % 28).padStart(2, "0")}T00:00:00Z`,
+      merge_commit_sha: merge,
+    });
+    // A pull request merged into `base` as a merge commit, its own commit `path` on its branch.
+    // GitHub associates the pull request with both commits, as its API does.
+    const merged = (
+      number: number,
+      base: string,
+      branch: string,
+      path: string,
+      login?: string,
+    ) => {
+      git("checkout", "-q", "-b", branch, base);
+      const own = commit(path, String(number), `change ${number}`);
+      git("checkout", "-q", base);
+      git(
+        "merge",
+        "-q",
+        "--no-ff",
+        "-m",
+        `Merge pull request #${number}`,
+        branch,
+      );
+      const sha = git("rev-parse", "HEAD");
+      const record = pull(number, branch, sha, login);
+      pulls[sha] = [record];
+      pulls[own] = [record];
+      return sha;
+    };
+
+    git("init", "-q", "-b", "main");
+    commit(NOTES_MODULE, "", "start");
+    merged(1, "main", "feature/1", "one.txt");
+    // 1.3.0, cut from main and merged onto its release branch.
+    git("branch", "release/1.3");
+    merged(100, "release/1.3", "release/publish/v1.3.0", "CHANGELOG.md", BOT);
+    git("tag", "v1.3.0");
+    // main takes #2; 1.3.1 brings main's tree at #2 into the branch as one commit.
+    git("checkout", "-q", "main");
+    const two = merged(2, "main", "feature/2", "two.txt");
+    const tip = git("rev-parse", "release/1.3");
+    const parents =
+      bring === "one parent" ? ["-p", tip] : ["-p", tip, "-p", two];
+    const brought = git(
+      "commit-tree",
+      `${two}^{tree}`,
+      ...parents,
+      "-m",
+      `Bring main at ${two} into release/1.3 for v1.3.1`,
+    );
+    git("update-ref", "refs/heads/release/1.3", brought, tip);
+    git("checkout", "-q", "release/1.3");
+    merged(101, "release/1.3", "release/publish/v1.3.1", "CHANGELOG.md", BOT);
+    git("tag", "v1.3.1");
+    // main takes #4, then the merge back of 1.3.1 lands as a merge commit, then main takes #5.
+    git("checkout", "-q", "main");
+    merged(4, "main", "feature/4", "four.txt");
+    git("branch", "merge-back/v1.3.1", "v1.3.1");
+    git(
+      "merge",
+      "-q",
+      "--no-ff",
+      "-m",
+      "Merge pull request #102",
+      "merge-back/v1.3.1",
+    );
+    const back = git("rev-parse", "HEAD");
+    pulls[back] = [pull(102, "merge-back/v1.3.1", back, BOT)];
+    const head = merged(5, "main", "feature/5", "five.txt");
+    return { dir, head, pulls };
+  }
+
+  for (const bring of ["one parent", "main as second parent"] as const) {
+    test(`a patch after a merged-back release ships only what main took since, its Bring commit with ${bring}`, () => {
+      const { dir, head, pulls } = history(bring);
+      try {
+        const collected = collectNotes("1.3.2", head, REPOSITORY, {
+          ...liveCollectDeps(dir, REPOSITORY),
+          pullsOf: (sha) => structuredClone(pulls[sha] ?? []),
+        });
+        expect(collected.previousTag).toBe("v1.3.1");
+        // #2 shipped in 1.3.1; #4 and #5 are new. The merge back is the release's own.
+        expect(collected.none.map((pull) => pull.number)).toEqual([4, 5]);
+        expect(collected.notes).toEqual([]);
+        expect(collected.problems).toEqual([]);
+        expect(collected.skipped.map((pull) => pull.number)).toEqual([102]);
+        // A pull request's own commits are not commits main took without one.
+        expect(collected.withoutPull).toEqual([]);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
 });
 
 describe("the release system's own pull requests", () => {
