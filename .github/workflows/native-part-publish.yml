@@ -217,6 +217,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the input's carrier commit, for the carrier check
       # The approved input: the run, artifact and stage spec pin committed for this target in
       # desktop/native-runtime-inputs.json, which only a reviewed change to main can set (a repository
       # variable can be changed by anyone with write access). The run must be that file's workflow,
@@ -318,6 +319,13 @@ jobs:
           ensure
               FileUtils.remove_entry_secure(root) if $!
           end
+      # The input's network carrier was built at the commit its computer-vm/provenance.json
+      # records: refused unless that commit's qemu-egress source is this release commit's.
+      - name: The input's network carrier is built from this commit's source
+        env:
+          INPUT: ${{ steps.native_input.outputs.input }}
+        run: |
+          ruby desktop/scripts/check-mac-input-carrier.rb --repo . --input "$INPUT" --release-commit "$GITHUB_SHA"
       # The export's tools, from pinned, hashed downloads: Playwright's Chromium headless shell and
       # playwright-core, and a relocatable CPython with Regular's Office packages.
       - name: Stage the export tools
