@@ -142,6 +142,132 @@ class Unpacking(unittest.TestCase):
             engine.check_disk(self.disk, hashlib.sha256(b"another").hexdigest(), len(raw))
 
 
+def layers(*members_per_layer):
+    """One combined tar as the host writes it: each image layer begins with the layer marker."""
+    combined = []
+    for members in members_per_layer:
+        combined.append((entry(".wh..wh..layer"), b""))
+        combined.extend(members)
+    return tar_bytes(combined)
+
+
+class Whiteouts(unittest.TestCase):
+    """OCI whiteouts across the layers of one combined tar (image-spec, layer.md)."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.disk = os.path.join(self.folder, "engine.tar")
+        self.root = os.path.join(self.folder, "root")
+
+    def unpack(self, raw):
+        with open(self.disk, "wb") as handle:
+            handle.write(raw)
+        engine.unpack(self.disk, len(raw), self.root)
+
+    def path(self, name):
+        return os.path.join(self.root, name)
+
+    def test_a_whiteout_removes_what_a_lower_layer_put_there(self):
+        self.unpack(
+            layers(
+                [
+                    (entry("app/", tarfile.DIRTYPE, 0o755), None),
+                    (entry("app/gone.py"), b"x"),
+                    (entry("app/kept.py"), b"x"),
+                    (entry("app/cache/", tarfile.DIRTYPE, 0o755), None),
+                    (entry("app/cache/one"), b"x"),
+                ],
+                [(entry("app/.wh.gone.py"), b""), (entry("app/.wh.cache"), b"")],
+            )
+        )
+        self.assertFalse(os.path.lexists(self.path("app/gone.py")))
+        self.assertFalse(os.path.lexists(self.path("app/cache")))
+        self.assertTrue(os.path.isfile(self.path("app/kept.py")))
+        self.assertFalse(os.path.lexists(self.path("app/.wh.gone.py")))
+        self.assertFalse(os.path.lexists(self.path(".wh..wh..layer")))
+
+    def test_an_opaque_folder_keeps_only_its_own_layer(self):
+        self.unpack(
+            layers(
+                [
+                    (entry("app/", tarfile.DIRTYPE, 0o755), None),
+                    (entry("app/site/", tarfile.DIRTYPE, 0o755), None),
+                    (entry("app/site/old.py"), b"x"),
+                ],
+                # The marker after one of its own layer's files: that file stays.
+                [
+                    (entry("app/site/", tarfile.DIRTYPE, 0o755), None),
+                    (entry("app/site/new.py"), b"x"),
+                    (entry("app/site/.wh..wh..opq"), b""),
+                ],
+            )
+        )
+        self.assertEqual(sorted(os.listdir(self.path("app/site"))), ["new.py"])
+
+    def test_a_file_whited_out_comes_back_when_a_higher_layer_adds_it(self):
+        self.unpack(
+            layers(
+                [(entry("app/main.py"), b"one")],
+                [(entry("app/.wh.main.py"), b"")],
+                [(entry("app/main.py"), b"three")],
+            )
+        )
+        with open(self.path("app/main.py"), "rb") as handle:
+            self.assertEqual(handle.read(), b"three")
+
+    def test_a_higher_layer_replaces_a_link_rather_than_writing_through_it(self):
+        self.unpack(
+            layers(
+                [
+                    (entry("app/real.conf"), b"lower"),
+                    (entry("app/the.conf", tarfile.SYMTYPE, linkname="real.conf"), None),
+                ],
+                [(entry("app/the.conf"), b"higher")],
+            )
+        )
+        self.assertFalse(os.path.islink(self.path("app/the.conf")))
+        with open(self.path("app/real.conf"), "rb") as handle:
+            self.assertEqual(handle.read(), b"lower")
+        with open(self.path("app/the.conf"), "rb") as handle:
+            self.assertEqual(handle.read(), b"higher")
+
+    def test_a_whiteout_through_a_link_that_leads_outside_is_refused(self):
+        outside = tempfile.mkdtemp()
+        victim = os.path.join(outside, "victim")
+        with open(victim, "wb") as handle:
+            handle.write(b"keep")
+        with self.assertRaises(engine.Refused):
+            self.unpack(
+                layers(
+                    [(entry("etc", tarfile.SYMTYPE, linkname=outside), None)],
+                    [(entry("etc/.wh.victim"), b"")],
+                )
+            )
+        self.assertTrue(os.path.exists(victim))
+
+    def test_an_opaque_marker_through_a_link_that_leads_outside_is_refused(self):
+        outside = tempfile.mkdtemp()
+        victim = os.path.join(outside, "victim")
+        with open(victim, "wb") as handle:
+            handle.write(b"keep")
+        with self.assertRaises(engine.Refused):
+            self.unpack(
+                layers(
+                    [(entry("etc", tarfile.SYMTYPE, linkname=outside), None)],
+                    [(entry("etc/.wh..wh..opq"), b"")],
+                )
+            )
+        self.assertTrue(os.path.exists(victim))
+
+    def test_a_whiteout_of_dot_or_dot_dot_is_refused(self):
+        for name in ("app/.wh..", "app/.wh...", "app/.wh."):
+            with self.subTest(name=name):
+                root = tempfile.mkdtemp()
+                self.root = os.path.join(root, "root")
+                with self.assertRaises(engine.Refused):
+                    self.unpack(layers([(entry("app/x"), b"x")], [(entry(name), b"")]))
+
+
 class Config(unittest.TestCase):
     def config(self, **changes):
         config = {
