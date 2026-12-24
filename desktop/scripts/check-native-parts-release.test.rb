@@ -28,6 +28,8 @@ SRC_TAURI = File.expand_path("../src-tauri", __dir__)
 MAC_STABLE = File.join(SRC_TAURI, "native-parts-policy.stable.json")
 WINDOWS_STABLE = File.join(SRC_TAURI, "native-parts-policy.windows.stable.json")
 ORIGIN = "https://downloads.copilotkit.ai"
+# The native parts public key the stable policies commit (raw Ed25519, base64).
+RELEASE_PUBLIC_KEY = "Hu6C42xW2wbR8vfMdi0UEj94aP8MnCa4aUP9PCm9aJA="
 # A bucket's own host name, in another account: a public host name, but not the release's.
 FOREIGN = "https://openbot-parts.s3.amazonaws.com"
 QEMU_IMG = ENV.fetch("QEMU_IMG", "qemu-img")
@@ -314,17 +316,22 @@ Dir.mktmpdir("check-native-parts-release-test-") do |work|
             "A stable policy with nothing committed")
         refused.call(gate.call(keyed.call, env: { "CI" => "true" }), /refused when CI is set/, "--committed-dir under CI")
 
-        # The committed stable policies, as they are: refused for their key alone, nothing downloaded.
+        refused.call(gate.call(keyed.call("keys" => ["REPLACE_WITH_OPENBOT_NATIVE_PARTS_PUBLIC_KEY"]), *local),
+            /still holds the key placeholder/, "A policy with the key placeholder")
+        # The committed stable policies hold the release key, and only it. Against another release key
+        # (this test's), each is refused for that alone, nothing downloaded.
         [MAC_STABLE, WINDOWS_STABLE].each do |file|
+            assert(JSON.parse(File.read(file)).fetch("keys") == [RELEASE_PUBLIC_KEY],
+                "#{File.basename(file)} does not hold exactly the release key")
             text, ok = gate.call(File.read(file), key: public_key, as_committed: File.read(file))
             reasons = text.lines.grep(/\AREFUSED/)
-            assert(!ok && reasons.size == 2 && text.include?("still holds the key placeholder") &&
-                text.include?("not exactly the release key") && text.include?("nothing was downloaded"),
-                "#{File.basename(file)} was not refused for its key placeholder alone:\n#{text}")
+            assert(!ok && reasons.size == 1 && text.include?("not exactly the release key") &&
+                text.include?("nothing was downloaded"),
+                "#{File.basename(file)} was not refused for its key alone:\n#{text}")
         end
-        # The committed Mac stable policy with the release key in place of the placeholder, and nothing
+        # The committed Mac stable policy with this test's key in place of the release key, and nothing
         # else changed, passes against the release origin's stable channel.
-        released = File.read(MAC_STABLE).sub("REPLACE_WITH_OPENBOT_NATIVE_PARTS_PUBLIC_KEY", public_key)
+        released = File.read(MAC_STABLE).sub(RELEASE_PUBLIC_KEY, public_key)
         text, ok = gate.call(released, *local)
         assert(ok && text.include?("Release gate: PASSED (aarch64-apple-darwin, channel stable)"),
             "The committed stable policy with its release key was refused:\n#{text}")

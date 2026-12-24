@@ -4,7 +4,7 @@
   "provider": "embedded-postgres",
   "host_target": "x86_64-pc-windows-msvc",
   "channel": "stable",
-  "keys": ["REPLACE_WITH_OPENBOT_NATIVE_PARTS_PUBLIC_KEY"],
+  "keys": ["Hu6C42xW2wbR8vfMdi0UEj94aP8MnCa4aUP9PCm9aJA="],
   "origins": ["https://downloads.copilotkit.ai"],
   "descriptors": {
     "runtime": "https://downloads.copilotkit.ai/native/runtime/x86_64-pc-windows-msvc/stable/descriptor.json",
