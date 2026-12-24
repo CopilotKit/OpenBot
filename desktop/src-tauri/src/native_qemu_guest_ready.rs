@@ -79,8 +79,12 @@ impl GuestReadiness {
         qemu_pid: u32,
         deadline: Instant,
         recorder_ports: &[u16],
+        relay_ports: &[u16],
     ) -> io::Result<VerifiedGuest> {
-        if !(2..=i32::MAX as u32).contains(&qemu_pid) || recorder_ports.contains(&0) {
+        if !(2..=i32::MAX as u32).contains(&qemu_pid)
+            || recorder_ports.contains(&0)
+            || relay_ports.contains(&0)
+        {
             return Err(invalid("Invalid managed guest readiness inputs."));
         }
         let (stream, peer) = loop {
@@ -101,7 +105,7 @@ impl GuestReadiness {
         )
         .map_err(|_| denied("Guest readiness did not come from the owned QEMU child."))?;
         stream.set_nonblocking(false)?;
-        challenge(stream, qemu_pid, deadline, recorder_ports)
+        challenge(stream, qemu_pid, deadline, recorder_ports, relay_ports)
     }
 }
 
@@ -158,8 +162,12 @@ impl GuestReadiness {
         qemu_pid: u32,
         deadline: Instant,
         recorder_ports: &[u16],
+        relay_ports: &[u16],
     ) -> io::Result<VerifiedGuest> {
-        if !(2..=i32::MAX as u32).contains(&qemu_pid) || recorder_ports.contains(&0) {
+        if !(2..=i32::MAX as u32).contains(&qemu_pid)
+            || recorder_ports.contains(&0)
+            || relay_ports.contains(&0)
+        {
             return Err(invalid("Invalid managed guest readiness inputs."));
         }
         let stream = loop {
@@ -179,7 +187,7 @@ impl GuestReadiness {
             ));
         }
         stream.set_nonblocking(false)?;
-        challenge(stream, qemu_pid, deadline, recorder_ports)
+        challenge(stream, qemu_pid, deadline, recorder_ports, relay_ports)
     }
 }
 
@@ -188,6 +196,7 @@ fn challenge(
     qemu_pid: u32,
     deadline: Instant,
     recorder_ports: &[u16],
+    relay_ports: &[u16],
 ) -> io::Result<VerifiedGuest> {
     let mut reader = BufReader::new(stream);
     let mut request_budget = REQUEST.len() + 1;
@@ -206,7 +215,7 @@ fn challenge(
     for _ in 0..8 {
         report.push(read_line(&mut reader, deadline, &mut budget)?);
     }
-    verify_report(&report, &challenge, recorder_ports)?;
+    verify_report(&report, &challenge, recorder_ports, relay_ports)?;
     remaining(deadline)?;
     Ok(VerifiedGuest {
         pid: qemu_pid,
@@ -353,7 +362,12 @@ impl<K, V> BpfEntry<K, V> {
     }
 }
 
-fn verify_report(report: &[String], challenge: &str, recorder_ports: &[u16]) -> io::Result<()> {
+fn verify_report(
+    report: &[String],
+    challenge: &str,
+    recorder_ports: &[u16],
+    relay_ports: &[u16],
+) -> io::Result<()> {
     let [header, first, second, third, hooks, owner, listeners, end] = report else {
         return Err(invalid("Incomplete guest readiness frame."));
     };
@@ -409,7 +423,7 @@ fn verify_report(report: &[String], challenge: &str, recorder_ports: &[u16]) -> 
             "Guest policy owner does not match the active stock Computer.",
         ));
     }
-    verify_listeners(listeners, &owner.value, recorder_ports)
+    verify_listeners(listeners, &owner.value, recorder_ports, relay_ports)
 }
 
 fn verify_hooks(line: &str) -> io::Result<()> {
@@ -437,7 +451,14 @@ fn verify_hooks(line: &str) -> io::Result<()> {
     Ok(())
 }
 
-fn verify_listeners(line: &str, owner: &Identity, recorder_ports: &[u16]) -> io::Result<()> {
+/// `recorder_ports` must each be held. `relay_ports`, the app relays' (`app_relays`), may be: the
+/// guest opens them only when it read its port list, and they are never counted as proxies.
+fn verify_listeners(
+    line: &str,
+    owner: &Identity,
+    recorder_ports: &[u16],
+    relay_ports: &[u16],
+) -> io::Result<()> {
     let listeners: Vec<BpfEntry<Identity, u64>> = json(line, "Invalid guest listener map.")?;
     let mut endpoints = BTreeSet::new();
     let mut cookies = BTreeSet::new();
@@ -460,6 +481,8 @@ fn verify_listeners(line: &str, owner: &Identity, recorder_ports: &[u16]) -> io:
         }
         if recorder_ports.contains(&port) {
             observed_recorder_ports.insert(port);
+        } else if relay_ports.contains(&port) {
+            // An app relay the stock Computer opened: accepted, optional.
         } else {
             if key.endpoint >= V6_ENDPOINT || !PROXY_PORTS.contains(&port) {
                 return Err(denied("Unexpected stock Computer listener endpoint."));
@@ -496,6 +519,72 @@ fn denied(explanation: &'static str) -> io::Error {
 }
 
 #[cfg(test)]
+mod listener_tests {
+    use super::*;
+
+    const OWNER: Identity = Identity {
+        tgid: 812,
+        endpoint: 0,
+        started: 99,
+    };
+
+    /// The listener map as guest-ready.c reports it: the two proxies, then `extra` endpoints.
+    fn map(extra: &[u32]) -> String {
+        let mut entries = Vec::new();
+        for (cookie, endpoint) in [41000, 41001].iter().chain(extra).enumerate() {
+            entries.push(serde_json::json!({
+                "key": {"tgid": OWNER.tgid, "endpoint": endpoint, "started": OWNER.started},
+                "value": cookie + 1,
+            }));
+        }
+        serde_json::Value::from(entries).to_string()
+    }
+
+    /// Regression: a working app relay made the Start fail. The stock Computer's listener on the
+    /// relayed app port, IPv4 or IPv6, is accepted, and a relay it hasn't opened is fine too.
+    #[test]
+    fn a_relayed_app_port_listener_is_accepted_and_optional() {
+        verify_listeners(&map(&[3010]), &OWNER, &[], &[3010]).unwrap();
+        verify_listeners(&map(&[V6_ENDPOINT | 3010]), &OWNER, &[], &[3010]).unwrap();
+        verify_listeners(&map(&[]), &OWNER, &[], &[3010]).unwrap();
+    }
+
+    /// A port nobody named stays refused, whether or not a relay was named.
+    #[test]
+    fn a_listener_nobody_named_is_refused() {
+        for relays in [&[][..], &[3010][..]] {
+            let refused = verify_listeners(&map(&[3011]), &OWNER, &[], relays).unwrap_err();
+            assert_eq!(
+                refused.to_string(),
+                "Unexpected stock Computer listener endpoint."
+            );
+            // In the proxies' range, a third listener is one too many.
+            let third = verify_listeners(&map(&[45000]), &OWNER, &[], relays).unwrap_err();
+            assert_eq!(
+                third.to_string(),
+                "The stock Computer has not registered both dynamic proxy listeners."
+            );
+        }
+    }
+
+    /// A relay port in the proxies' range is the relay's, never counted as a proxy: the two proxies
+    /// are still both required.
+    #[test]
+    fn a_relay_port_in_the_proxy_range_is_not_a_proxy() {
+        verify_listeners(&map(&[45000]), &OWNER, &[], &[45000]).unwrap();
+        let entries = serde_json::json!([
+            {"key": {"tgid": OWNER.tgid, "endpoint": 41000, "started": OWNER.started}, "value": 1},
+            {"key": {"tgid": OWNER.tgid, "endpoint": 45000, "started": OWNER.started}, "value": 2},
+        ]);
+        let one_proxy = verify_listeners(&entries.to_string(), &OWNER, &[], &[45000]).unwrap_err();
+        assert_eq!(
+            one_proxy.to_string(),
+            "The stock Computer has not registered both dynamic proxy listeners."
+        );
+    }
+}
+
+#[cfg(test)]
 #[cfg(unix)]
 mod tests {
     use super::*;
@@ -524,7 +613,12 @@ mod tests {
             .unwrap();
         let mut guest = FixtureGuest(child);
         let report = ready
-            .verify(guest.0.id(), Instant::now() + Duration::from_secs(140), &[])
+            .verify(
+                guest.0.id(),
+                Instant::now() + Duration::from_secs(140),
+                &[],
+                &[],
+            )
             .unwrap();
         assert_eq!(report.pid(), guest.0.id());
         assert!(guest.0.try_wait().unwrap().is_none());
@@ -583,7 +677,7 @@ mod tests {
         let (first, guest) = boot(&directory, &command);
         println!("Verified active stock Computer, required hooks, timed owner, and dynamic listeners from owned QEMU.");
         let port = crate::native_intelligence::recorder::GUEST_PORT;
-        let missing = verify_report(&first.report, &first.challenge, &[port]).unwrap_err();
+        let missing = verify_report(&first.report, &first.challenge, &[port], &[]).unwrap_err();
         assert_eq!(missing.kind(), io::ErrorKind::PermissionDenied);
         assert_eq!(
             missing.to_string(),
@@ -593,13 +687,14 @@ mod tests {
 
         let (second, guest) = boot(&directory, &command);
         assert_ne!(first.challenge, second.challenge);
-        let stale = verify_report(&first.report, &second.challenge, &[]).unwrap_err();
+        let stale = verify_report(&first.report, &second.challenge, &[], &[]).unwrap_err();
         assert_eq!(stale.kind(), io::ErrorKind::PermissionDenied);
         assert_eq!(
             stale.to_string(),
             "Guest readiness did not echo the fresh challenge."
         );
-        let incomplete = verify_report(&second.report[..7], &second.challenge, &[]).unwrap_err();
+        let incomplete =
+            verify_report(&second.report[..7], &second.challenge, &[], &[]).unwrap_err();
         assert_eq!(incomplete.kind(), io::ErrorKind::InvalidData);
         println!("Verified a fresh challenge on the same guest disk after reboot. The first report was refused offline against the new challenge.");
         stop(&directory, guest);

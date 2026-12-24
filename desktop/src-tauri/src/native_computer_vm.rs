@@ -509,8 +509,8 @@ impl ManagedComputer {
             timeout: boot_limit(boot_seed),
             log: Some(&log),
         };
-        // The loopback port the stock Computer must hold: the Recorder's. The app relays are not
-        // required: a guest that never reads its list starts without them.
+        // The loopback port the stock Computer must hold: the Recorder's. The app relays' ports
+        // are allowed, not required: a guest that never reads its list starts without them.
         let recorder_ports: Vec<u16> = guest_recorder.iter().map(|_| GUEST_PORT).collect();
         let (child, egress) = if let Some((mut carrier, readiness)) = pending_egress {
             let (child, verified) =
@@ -524,7 +524,7 @@ impl ManagedComputer {
                             log::warn!("[guest] the Bot's browser has no app relay: {error}");
                         }
                     }
-                    readiness.verify(pid, deadline, &recorder_ports)
+                    readiness.verify(pid, deadline, &recorder_ports, &relays)
                 })
                 .map_err(|error| problem(format!("Verify governed QEMU guest: {error}")))?;
             (child, Some((carrier, verified)))
