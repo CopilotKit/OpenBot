@@ -765,7 +765,9 @@ jobs:
     name: Release guest against its server (${{ inputs.host_target == 'x86_64-pc-windows-msvc' && 'amd64' || 'arm64' }})
     needs: check
     if: inputs.part == 'guest' && inputs.mode == 'publish' && github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
-    runs-on: ${{ inputs.host_target == 'x86_64-pc-windows-msvc' && 'depot-ubuntu-24.04-16' || 'depot-ubuntu-24.04-arm-16' }}
+    # Linux, on the guest's own architecture (named by the Mac target, so this is never read as a
+    # Windows runner).
+    runs-on: ${{ inputs.host_target == 'aarch64-apple-darwin' && 'depot-ubuntu-24.04-arm-16' || 'depot-ubuntu-24.04-16' }}
     timeout-minutes: 60
     permissions:
       contents: read

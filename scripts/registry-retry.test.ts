@@ -144,9 +144,12 @@ describe("every workflow and action", () => {
     "%s: every registry command goes through registry-retry.sh",
     (file) => {
       const text = readFileSync(join(root, file), "utf8");
+      // One command per line, its shell continuations joined.
       for (const step of stepsOf(text))
-        for (const line of (step.run ?? "").split("\n")) {
+        for (const line of (step.run ?? "").replace(/\\\n/g, " ").split("\n")) {
           if (!REGISTRY_COMMAND.test(line) || /^\s*#/.test(line)) continue;
+          // An apt package list names the tool; installing it reads no registry.
+          if (/\bapt-get install\b/.test(line)) continue;
           // Loopback registries in dry runs and local tests are not ghcr.io.
           if (/127\.0\.0\.1|localhost/.test(line)) continue;
           expect(

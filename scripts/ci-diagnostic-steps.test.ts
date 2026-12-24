@@ -165,6 +165,8 @@ const REQUIRED: Record<string, string> = {
     "the signed, notarized runtime archive it signs a descriptor for",
   ".github/workflows/native-part-publish.yml | sign | actions/download-artifact guest-image-${{ env.GUEST_ARCH }}":
     "the pinned guest image it signs a descriptor for",
+  ".github/workflows/native-part-publish.yml | guest-test | actions/download-artifact guest-image-${{ env.GUEST_ARCH }}":
+    "the guest image it tests against the last published server before it is signed",
   ".github/workflows/native-part-publish.yml | publish | actions/download-artifact native-${{ inputs.part }}-${{ inputs.host_target }}-${{ inputs.channel }}-${{ inputs.sequence }}":
     "the signed part and descriptors it publishes",
   ".github/workflows/native-part-publish.yml | desktop-feed | Download the native signing run's updater archive":

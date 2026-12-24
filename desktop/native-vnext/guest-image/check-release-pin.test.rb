@@ -29,6 +29,7 @@ Dir.mktmpdir("release-pin") do |root|
     FileUtils.mkdir_p([guest_image, qemu_guest])
     FileUtils.cp(File.join(GUEST_IMAGE, "check-release-pin.rb"), guest_image)
     FileUtils.cp(File.join(GUEST_IMAGE, "build-image.rb"), guest_image)
+    FileUtils.cp(File.join(GUEST_IMAGE, "unit_programs.rb"), guest_image)
     FileUtils.cp(File.join(GUEST_IMAGE, "../qemu-guest/build.rb"), qemu_guest)
     recipe = JSON.parse(File.read(File.join(GUEST_IMAGE, "recipe.json")))
     write_recipe = lambda do |pin|

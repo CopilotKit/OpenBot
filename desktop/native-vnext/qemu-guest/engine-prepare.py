@@ -8,7 +8,9 @@ what the tar is and how to run it, with this start's tokens. This program:
 - `prepare`: checks the whole tar against the sha256 and size the config names before reading any of it
   as a tar; unpacks it into a new root-owned folder, refusing absolute paths, `..`, device files and
   links that lead outside, and dropping setuid, setgid and file capabilities; renames that folder to
-  the digest; binds it read-only, nosuid and nodev at `/run/openbot-engine/root`; and writes the
+  the digest; refuses a root without `/usr/bin/env` or the command's program (the image build
+  cannot check this root, which is filled here); binds it read-only, nosuid and nodev at
+  `/run/openbot-engine/root`; and writes the
   engine's environment (a fixed list of names, no line break, quote or backslash in any value) to a
   0600 file.
 - `settle`: once the engine answers its health route, removes the folders of earlier digests.
@@ -332,6 +334,67 @@ def write_environment(config):
     os.rename(partial, ENV_FILE)
 
 
+# What openbot-engine.service runs in the root: ExecStart=/usr/bin/env $OPENBOT_ENGINE_COMMAND. The
+# image build cannot see this root (it is filled here), so this step checks it instead.
+LAUNCHER = "/usr/bin/env"
+# systemd's PATH for a unit, which env searches when the image names none.
+DEFAULT_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+
+def resolve_in(root, path):
+    """`path` as the engine sees it with `root` as its /: every link, of a folder or of the file,
+    followed inside that root (an absolute link starts again at the root), never outside it."""
+    pending = [part for part in path.split("/") if part]
+    resolved = []
+    hops = 0
+    while pending:
+        part = pending.pop(0)
+        if part == ".":
+            continue
+        if part == "..":
+            if resolved:
+                resolved.pop()
+            continue
+        full = os.path.join(root, *resolved, part)
+        if os.path.islink(full):
+            hops += 1
+            if hops > 40:
+                return None
+            target = os.readlink(full)
+            if target.startswith("/"):
+                resolved = []
+            pending = [p for p in target.split("/") if p] + pending
+            continue
+        resolved.append(part)
+    return os.path.join(root, *resolved)
+
+
+def runnable_in(root, path):
+    full = resolve_in(root, path)
+    if full is None:
+        return False
+    # Every link is already followed, so this reads the file itself, inside the root.
+    try:
+        info = os.lstat(full)
+    except OSError:
+        return False
+    return stat.S_ISREG(info.st_mode) and bool(info.st_mode & 0o111)
+
+
+def check_programs(root, config):
+    """Refuse a root the engine's unit cannot start in: its launcher, then its command's program."""
+    if not runnable_in(root, LAUNCHER):
+        raise Refused(f"the engine's root has no {LAUNCHER} to start its command")
+    program = config["command"][0]
+    if program.startswith("/"):
+        candidates = [program]
+    else:
+        path = config["env"].get("PATH") or DEFAULT_PATH
+        candidates = [posixpath.join(folder, program) for folder in path.split(":") if folder.startswith("/")]
+    if not any(runnable_in(root, candidate) for candidate in candidates):
+        raise Refused(f"the engine's command {program} is not a program in its root")
+
+
 def bind_read_only(source):
     os.makedirs(ROOT, mode=0o700, exist_ok=True)
     subprocess.run(["umount", "-l", ROOT], check=False, capture_output=True)
@@ -365,6 +428,8 @@ def prepare():
             os.rename(staging, final)
         finally:
             shutil.rmtree(staging, ignore_errors=True)
+    # Before anything names this root: a root the unit cannot start in stops the start here.
+    check_programs(final, config)
     bind_read_only(final)
     if config.get("relay") == CARRIED:
         place_engine_in_its_slice()

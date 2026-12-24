@@ -21,6 +21,10 @@ HOST_SHARE_FEATURE = "openbot-vnext.host-share"
 # The engine units with an [Install] section; engine-prepare and engine-settle start through them.
 ENGINE_UNITS = %w[openbot-engine-rules.service openbot-engine.service].freeze
 ENGINE_TMPFILES = "/usr/lib/tmpfiles.d/openbot-engine.conf"
+# The roots a unit runs in that another unit fills at run time (engine.service's RootDirectory=).
+ENGINE_RUNTIME_ROOTS = {
+    "openbot-engine.service" => { "root" => "/run/openbot-engine/root", "preparedBy" => "openbot-engine-prepare.service" }
+}.freeze
 BPFT = "/usr/sbin/bpftool"
 PINS = '/sys/fs/bpf/openbot-vnext/${INVOCATION_ID}'
 HOOKS = {
@@ -203,6 +207,10 @@ Dir.mktmpdir(".openbot-guest-", File.dirname(output)) do |temporary|
         manifest["features"] = [HOST_SHARE_FEATURE]
         manifest["enableUnits"] = [HOST_SHARE_SERVICE, *ENGINE_UNITS]
         manifest["tmpfiles"] = [ENGINE_TMPFILES]
+        # The engine's root is empty in the image: openbot-engine-prepare.service fills it at each
+        # start and refuses to finish when the engine's programs are not in it. The image build
+        # checks that unit for this one instead of the root's programs (guest-image/unit_programs.rb).
+        manifest["runtimeRoots"] = ENGINE_RUNTIME_ROOTS
     end
     install(root, "#{ASSET_DIR}/manifest.json", JSON.pretty_generate(manifest) + "\n")
     File.rename(root, output)

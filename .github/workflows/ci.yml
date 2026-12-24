@@ -534,6 +534,10 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq ruby ruby-webrick zstd qemu-utils
           ruby scripts/run-ruby-tests.rb
+      # The guest's engine-prepare.py refusals on real tars, with the Ruby guest tests above
+      # (unit_programs.test.rb among them): Ubuntu 24.04's python3 is the 3.12 the guest runs.
+      - name: The guest's engine-prepare tests
+        run: python3 -I desktop/native-vnext/qemu-guest/engine-prepare-test.py
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:

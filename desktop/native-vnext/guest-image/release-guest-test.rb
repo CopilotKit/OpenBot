@@ -150,7 +150,8 @@ end
 check.("the server names engine images", !engines.empty?, engines.keys.join(", "))
 archives = engines.map do |name, value|
     archive = File.join(work, "#{name}.tar")
-    out, status = Open3.capture2e("skopeo", "copy", "--override-arch", arch,
+    # Retried as registry-retry.sh retries a registry command: a registry's passing 5xx is not a red.
+    out, status = Open3.capture2e("skopeo", "copy", "--retry-times", "4", "--override-arch", arch,
         "docker://#{value.fetch('reference')}", "docker-archive:#{archive}")
     check.("pull #{name} by its digest", status.success?, status.success? ? "" : out.lines.last.to_s.strip)
     archive

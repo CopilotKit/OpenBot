@@ -255,7 +255,7 @@ jobs:
       # (scripts/check-runner-tools.sh; scripts/runner-tools.test.ts keeps the list whole).
       - name: Check the runner image's tools
         shell: bash
-        run: bash scripts/check-runner-tools.sh bash git az rustup rustc cargo gh 7z cygpath curl sha256sum cut mktemp uname jq
+        run: bash scripts/check-runner-tools.sh bash git az rustup rustc cargo gh 7z cygpath curl sha256sum cut mktemp uname jq grep
       - name: Check signing configuration
         run: |
           foreach ($name in @('AZURE_CLIENT_ID', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID', 'AZURE_KEY_VAULT_URL', 'CODE_SIGNING_CERT_NAME')) {

@@ -30,6 +30,7 @@ require "optparse"
 require "stringio"
 require "time"
 require "zlib"
+require_relative "unit_programs"
 
 HERE = __dir__
 REPO = File.expand_path("../../..", HERE)
@@ -236,26 +237,9 @@ run("systemd-sysusers", "--root=#{ROOT}")
 units = ["openbot-managed-computer.service", *overlay.fetch("enableUnits", [])]
 run("systemctl", "--root=#{ROOT}", "enable", *units)
 
-# Every absolute program an OpenBot unit runs must exist in the image.
-unit_files = Dir.glob(File.join(ROOT, "etc/systemd/system/{openbot*,openbot-managed-computer.service.d/*}")).select { |p| File.file?(p) }
-unit_root = lambda do |unit|
-    main = unit.end_with?(".d/" + File.basename(unit)) ? unit.sub(%r{\.d/[^/]+\z}, "") : unit
-    directory = File.file?(main) ? File.read(main)[/^RootDirectory=(.+)$/, 1] : nil
-    directory ? File.join(ROOT, directory) : ROOT
-end
-unit_files.each do |unit|
-    File.readlines(unit).grep(/\AExec[A-Za-z]*=/).each do |line|
-        command = line.split("=", 2).last
-        prefix = command[/\A[-+@!:|]*/]
-        program = command.delete_prefix(prefix).split.first
-        next unless program&.start_with?("/")
-        # "+" runs on the guest itself; otherwise a unit with RootDirectory= runs inside that root.
-        base = prefix.include?("+") ? ROOT : unit_root.(unit)
-        resolved = File.join(base, program)
-        resolved = File.join(base, File.readlink(resolved)) while File.symlink?(resolved) && File.readlink(resolved).start_with?("/")
-        abort "#{File.basename(unit)} runs #{program}, which the image does not have." unless File.exist?(resolved)
-    end
-end
+# Every absolute program an OpenBot unit runs must exist in the image (unit_programs.rb).
+unit_problems = UnitPrograms.problems(ROOT)
+abort unit_problems.first unless unit_problems.empty?
 abort "No bpftool for #{KVER}." unless File.executable?(File.join(ROOT, "usr/lib/linux-tools", KVER, "bpftool"))
 
 # 5. Base configuration and cleanup.

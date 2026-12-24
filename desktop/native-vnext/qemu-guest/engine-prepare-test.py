@@ -300,6 +300,8 @@ class Flush(unittest.TestCase):
             ), mock.patch.object(
                 engine, "write_environment"
             ), mock.patch.object(
+                engine, "check_programs"
+            ), mock.patch.object(
                 engine.os, "sync", side_effect=lambda: calls.append(("sync", None))
             ), mock.patch.object(
                 engine.os, "rename", side_effect=rename
@@ -314,6 +316,93 @@ class Flush(unittest.TestCase):
         self.assertIn("sync", kinds, "the unpacked root was never flushed")
         self.assertLess(kinds.index("unpack"), kinds.index("sync"))
         self.assertLess(kinds.index("sync"), calls.index(("rename", final)))
+
+
+class Programs(unittest.TestCase):
+    """The image build cannot see the engine's root, so `prepare` refuses a filled root the unit
+    (ExecStart=/usr/bin/env $OPENBOT_ENGINE_COMMAND) cannot start in, before it binds or names it."""
+
+    BASE = [
+        (entry("usr/", tarfile.DIRTYPE, 0o755), None),
+        (entry("usr/bin/", tarfile.DIRTYPE, 0o755), None),
+        (entry("usr/local/", tarfile.DIRTYPE, 0o755), None),
+        (entry("usr/local/bin/", tarfile.DIRTYPE, 0o755), None),
+        (entry("app/", tarfile.DIRTYPE, 0o755), None),
+    ]
+    ENV = (entry("usr/bin/env", mode=0o755), b"\x7fELF")
+    NODE = (entry("usr/local/bin/node", mode=0o755), b"\x7fELF")
+
+    def prepare(self, members, command=("node", "/app/main.js"), env=None):
+        folder = tempfile.mkdtemp()
+        raw = tar_bytes(self.BASE + list(members))
+        disk = os.path.join(folder, "engine.tar")
+        with open(disk, "wb") as handle:
+            handle.write(raw)
+        config = {
+            "tar": {"sha256": hashlib.sha256(raw).hexdigest(), "size": len(raw)},
+            "command": list(command),
+            "env": env if env is not None else {"PATH": "/usr/local/bin:/usr/bin"},
+        }
+        saved = {name: getattr(engine, name) for name in ("STORE", "RUN", "ENV_FILE", "CURRENT", "DISK")}
+        engine.STORE = os.path.join(folder, "store")
+        engine.RUN = os.path.join(folder, "run")
+        engine.ENV_FILE = os.path.join(engine.RUN, "env")
+        engine.CURRENT = os.path.join(engine.RUN, "digest")
+        engine.DISK = disk
+        try:
+            with mock.patch.object(engine, "read_config", return_value=config), mock.patch.object(
+                engine, "bind_read_only"
+            ) as bind, mock.patch.object(engine, "write_environment") as write:
+                try:
+                    engine.prepare()
+                    return None, bind.called, write.called
+                except engine.Refused as error:
+                    return str(error), bind.called, write.called
+        finally:
+            for name, value in saved.items():
+                setattr(engine, name, value)
+
+    def test_a_root_with_env_and_the_command_on_its_path_is_prepared(self):
+        refused, bound, written = self.prepare([self.ENV, self.NODE])
+        self.assertIsNone(refused)
+        self.assertTrue(bound and written)
+
+    def test_a_root_without_usr_bin_env_is_refused_before_it_is_bound(self):
+        refused, bound, written = self.prepare([self.NODE])
+        self.assertIn("/usr/bin/env", refused)
+        self.assertFalse(bound or written)
+
+    def test_a_command_missing_from_the_root_is_refused(self):
+        refused, bound, _ = self.prepare([self.ENV])
+        self.assertIn("node is not a program in its root", refused)
+        self.assertFalse(bound)
+
+    def test_an_absolute_command_must_be_in_the_root(self):
+        refused, _, _ = self.prepare([self.ENV, self.NODE], command=("/opt/engine/run",))
+        self.assertIn("/opt/engine/run is not a program", refused)
+        self.assertIsNone(self.prepare([self.ENV, self.NODE], command=("/usr/local/bin/node",))[0])
+
+    def test_a_file_that_is_not_executable_is_refused(self):
+        refused, _, _ = self.prepare([self.ENV, (entry("usr/local/bin/node", mode=0o644), b"x")])
+        self.assertIn("node is not a program", refused)
+
+    def test_links_resolve_inside_the_root_only(self):
+        # An absolute link, a folder link included, starts again at the engine's root: here it
+        # names nothing in the root, whatever the host has at that path.
+        host = (entry("usr/local/bin/node", tarfile.SYMTYPE, linkname="/bin/sh"), None)
+        refused, _, _ = self.prepare([self.ENV, host])
+        self.assertIn("node is not a program", refused)
+        inside = [
+            self.ENV,
+            (entry("opt/", tarfile.DIRTYPE, 0o755), None),
+            (entry("opt/node-22/", tarfile.DIRTYPE, 0o755), None),
+            (entry("opt/node-22/node", mode=0o755), b"\x7fELF"),
+            (entry("usr/local/bin/node", tarfile.SYMTYPE, linkname="/opt/node-22/node"), None),
+        ]
+        self.assertIsNone(self.prepare(inside)[0])
+
+    def test_with_no_path_in_the_image_the_units_own_path_is_searched(self):
+        self.assertIsNone(self.prepare([self.ENV, self.NODE], env={})[0])
 
 
 class Config(unittest.TestCase):
