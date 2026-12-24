@@ -21987,7 +21987,18 @@ mod tests {
     }
 
     fn persist_endpoint_fixture(root: &Path, credential: &openbot_env::ModelCredential) {
-        let settings = openbot_env::compose(
+        let settings = endpoint_fixture_settings(credential);
+        let (public, secrets) = openbot_desktop_lib::vault::split(settings);
+        openbot_desktop_lib::saved_intent::persist_configuration(
+            root, &public, &secrets, &secrets, credential,
+        )
+        .unwrap();
+    }
+
+    fn endpoint_fixture_settings(
+        credential: &openbot_env::ModelCredential,
+    ) -> std::collections::BTreeMap<String, String> {
+        openbot_env::compose(
             &openbot_env::Intelligence {
                 api_url: "https://api.example.test".into(),
                 gateway_ws_url: "wss://api.example.test".into(),
@@ -22007,12 +22018,116 @@ mod tests {
             &[],
             None,
             &Default::default(),
+        )
+    }
+
+    /// The endpoint the server keeps, as Start resumes it: no address and no key.
+    fn kept_by_server(credential: &openbot_env::ModelCredential) -> bool {
+        matches!(
+            credential,
+            openbot_env::ModelCredential::Compatible { base_url, api_key, .. }
+                if base_url.is_empty() && api_key.is_empty()
+        )
+    }
+
+    /// What the window sends Start for the installation as `already_configured` reads it back.
+    fn reopened_choice(root: &Path) -> ChosenModel {
+        let configured = already_configured_for_root(root.to_string_lossy().into_owned());
+        let mut reopened = compatible_choice(
+            configured.values.get("OPENAI_BASE_URL").map(String::as_str),
+            configured.values.get("BOT_MODEL").map(String::as_str),
         );
-        let (public, secrets) = openbot_desktop_lib::vault::split(settings);
-        openbot_desktop_lib::saved_intent::persist_configuration(
-            root, &public, &secrets, &secrets, credential,
+        reopened.saved = configured.saved.model_api_keys.compatible;
+        reopened
+    }
+
+    /// A compatible endpoint set in Desktop's setup, then changed in OpenBot's Settings: the server
+    /// keeps the new address and key, and Desktop's files keep the first. Every Desktop Start from
+    /// there resumes the one the server keeps, and its settings step leaves Desktop's endpoint, key
+    /// and binding as they were, so the Start after it resumes too.
+    #[test]
+    fn an_endpoint_changed_in_settings_resumes_on_every_start_and_keeps_desktops_endpoint() {
+        use openbot_desktop_lib::saved_intent::{ModelIntent, SavedIntent};
+        let root = temp_root("compatible-changed-in-settings");
+        std::fs::create_dir_all(&root).unwrap();
+        // Desktop's setup: the first endpoint, with its key.
+        let first = "http://127.0.0.1:4010/v1";
+        let mut chosen = compatible_choice(Some(first), Some("gpt-4o"));
+        chosen.api_key = Some("synthetic-endpoint-key".into());
+        let credential = chosen.into_credential(&root).unwrap();
+        persist_endpoint_fixture(&root, &credential);
+        // OpenBot's Settings: what `ai_connection::settle` records.
+        std::fs::write(
+            root.join(openbot_desktop_lib::ai_connection::SETTLED_FILE),
+            r#"{"provider":"openai-compatible","login":"endpoint","model":"gpt-4o","endpointHost":"10.246.232.180:4010"}"#,
         )
         .unwrap();
+        openbot_desktop_lib::saved_intent::record_settled(&root, ModelIntent::CompatibleEndpoint)
+            .unwrap();
+        let saved_file = || {
+            serde_json::from_slice::<serde_json::Value>(
+                &std::fs::read(root.join(".openbot-saved.json")).unwrap(),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            saved_file(),
+            serde_json::json!({
+                "version": 1,
+                "categories": ["intelligence", "compatible-endpoint-api-key"],
+                "model": "compatible-endpoint",
+                "compatible_endpoint": first,
+            })
+        );
+
+        for start in 1..=2 {
+            let reopened = reopened_choice(&root);
+            assert_eq!(reopened.saved, Some(true), "start {start}");
+            let kept = reopened
+                .into_credential_with(&root, |_, _| {
+                    panic!("the endpoint the server keeps reads no key")
+                })
+                .unwrap_or_else(|problem| panic!("start {start}: {}", problem.said));
+            assert!(kept_by_server(&kept), "start {start}: {kept:?}");
+            // The settings step, as Start writes it.
+            persist_start_environment(&root, endpoint_fixture_settings(&kept), &kept).unwrap();
+            let env = std::fs::read_to_string(root.join(".env")).unwrap();
+            assert!(
+                env.lines()
+                    .any(|line| line == format!("OPENAI_BASE_URL={first}")),
+                "start {start}: {env}"
+            );
+            assert_eq!(saved_file()["compatible_endpoint"], first, "start {start}");
+            assert!(SavedIntent::read(&root).has_compatible_key_for(first));
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A compatible endpoint chosen only in OpenBot's Settings: Desktop's `.env` has the model and
+    /// no address, and Start resumes the endpoint the server keeps.
+    #[test]
+    fn an_endpoint_set_only_in_settings_is_saved_for_start() {
+        use openbot_desktop_lib::saved_intent::ModelIntent;
+        let root = temp_root("compatible-only-in-settings");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join(".env"), "BOT_MODEL=gpt-4o\n").unwrap();
+        std::fs::write(
+            root.join(openbot_desktop_lib::ai_connection::SETTLED_FILE),
+            r#"{"provider":"openai-compatible","login":"endpoint","model":"gpt-4o","endpointHost":"10.246.232.37:4010"}"#,
+        )
+        .unwrap();
+        openbot_desktop_lib::saved_intent::record_settled(&root, ModelIntent::CompatibleEndpoint)
+            .unwrap();
+        let reopened = reopened_choice(&root);
+        assert_eq!(reopened.base_url, None);
+        assert_eq!(reopened.saved, Some(true));
+        let kept = reopened
+            .into_credential_with(&root, |_, _| {
+                panic!("the endpoint the server keeps reads no key")
+            })
+            .unwrap_or_else(|problem| panic!("{}", problem.said));
+        assert!(kept_by_server(&kept), "{kept:?}");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
