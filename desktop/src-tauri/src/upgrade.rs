@@ -1420,6 +1420,73 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    /// The new version's Start writes the settings before it fails: an endpoint emptied, the saved
+    /// choices rewritten, and the database given its own password. Undone, the version put back
+    /// starts with the settings it had, and the database's password as it is now.
+    #[test]
+    fn an_update_undone_puts_back_the_settings_its_start_rewrote() {
+        let (root, steps) = installation();
+        let env_before = "OPENAI_BASE_URL=http://127.0.0.1:4010/v1\nBOT_MODEL=gpt-4o\n";
+        let saved_before = r#"{"version":1,"categories":["intelligence","compatible-endpoint-api-key"],"model":"compatible-endpoint","compatible_endpoint":"http://127.0.0.1:4010/v1"}"#;
+        std::fs::write(root.join(".env"), env_before).unwrap();
+        std::fs::write(root.join(crate::saved_intent::FILE), saved_before).unwrap();
+        struct RewritesThenFails(Recorded, bool);
+        impl Steps for RewritesThenFails {
+            fn stop(&mut self) -> Result<(), Problem> {
+                self.0.stop()
+            }
+            fn back_up(&mut self, to: &Path) -> Result<(), Problem> {
+                self.0.back_up(to)
+            }
+            fn lay_out(&mut self) -> Result<(), Problem> {
+                self.0.lay_out()
+            }
+            fn install(&mut self) -> Result<(), Problem> {
+                self.0.install()
+            }
+            fn start(&mut self) -> Result<(), Problem> {
+                self.0.start()?;
+                if !self.1 {
+                    self.1 = true;
+                    let root = &self.0.root;
+                    std::fs::write(
+                        root.join(".env"),
+                        "OPENAI_BASE_URL=\nBOT_MODEL=gpt-4o\nPOSTGRES_PASSWORD=minted\n",
+                    )
+                    .unwrap();
+                    std::fs::write(
+                        root.join(crate::saved_intent::FILE),
+                        r#"{"version":1,"categories":["intelligence"],"model":"compatible-endpoint","compatible_endpoint":null}"#,
+                    )
+                    .unwrap();
+                    return Err(Problem::plain(
+                        "Enter a valid http:// or https:// address for your model endpoint.",
+                    ));
+                }
+                Ok(())
+            }
+            fn restore(&mut self, from: &Path) -> Result<(), Problem> {
+                self.0.restore(from)
+            }
+        }
+        let mut failing = RewritesThenFails(steps, false);
+        assert!(matches!(run(&root, &mut failing), Ran::Kept { .. }));
+        let env = crate::env::read_already_set(
+            &root.join(".env"),
+            &["OPENAI_BASE_URL", "BOT_MODEL", "POSTGRES_PASSWORD"],
+        )
+        .unwrap();
+        assert_eq!(env["OPENAI_BASE_URL"], "http://127.0.0.1:4010/v1");
+        assert_eq!(env["BOT_MODEL"], "gpt-4o");
+        assert_eq!(env["POSTGRES_PASSWORD"], "minted");
+        assert_eq!(
+            std::fs::read_to_string(root.join(crate::saved_intent::FILE)).unwrap(),
+            saved_before
+        );
+        assert!(!root.join(PREVIOUS).exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn a_failed_backup_changes_nothing_and_starts_the_previous_version() {
         let (root, mut steps) = installation();
