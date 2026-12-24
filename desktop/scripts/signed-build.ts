@@ -84,6 +84,7 @@ const NATIVE_WINDOWS_OVERLAY = "src-tauri/tauri.native-vnext-windows.conf.json";
 /** The parts policy a native build compiles in (build.rs `native_parts_policy`), and its pin. */
 const NATIVE_POLICY = "OPENBOT_NATIVE_PARTS_POLICY";
 const NATIVE_POLICY_PIN = "OPENBOT_NATIVE_PARTS_POLICY_SHA256";
+const PROOF_BUILD = "OPENBOT_NATIVE_PROOF_BUILD";
 const NATIVE_TARGET = "aarch64-apple-darwin";
 const NATIVE_WINDOWS_TARGET = "x86_64-pc-windows-msvc";
 const NATIVE_PROVIDER = "embedded-postgres";
@@ -153,6 +154,13 @@ export function nativeBuild(
   arch: Arch,
   env: Record<string, string | undefined>,
 ): NativeBuild | undefined {
+  // A proof build is a local proof feed's (build.rs `native_parts_policy`), never shipped: a
+  // signed build that is named as one fails here, set to any value.
+  if (env[PROOF_BUILD] !== undefined) {
+    throw new Error(
+      `A signed build is never a proof build: unset ${PROOF_BUILD}.`,
+    );
+  }
   const policy = env[NATIVE_POLICY];
   const pin = env[NATIVE_POLICY_PIN];
   if (!policy && !pin) return;
@@ -174,7 +182,13 @@ export function nativeBuild(
       "The native parts policy differs from its approved SHA-256.",
     );
   }
-  const hostTarget = parseJson(bytes.toString("utf8"), path).host_target;
+  const document = parseJson(bytes.toString("utf8"), path);
+  if ("proof_root_ca" in document) {
+    throw new Error(
+      "A signed build is never a proof build: its parts policy carries a proof root.",
+    );
+  }
+  const hostTarget = document.host_target;
   if (hostTarget !== target) {
     throw new Error(
       `The native parts policy is for ${String(hostTarget)}, not ${target}.`,
@@ -577,7 +591,7 @@ export function buildEnv(
   const dropped = [
     NATIVE_POLICY,
     NATIVE_POLICY_PIN,
-    "OPENBOT_NATIVE_PROOF_BUILD",
+    PROOF_BUILD,
     ...plan.unset,
   ];
   const env: Record<string, string> = {};

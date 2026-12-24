@@ -200,6 +200,43 @@ test("a signed build never inherits the proof-build flag", () => {
   expect(nativeEnv).not.toHaveProperty("OPENBOT_NATIVE_PROOF_BUILD");
 });
 
+// A proof build is never shipped: a signed build named as one, or given a proof parts policy (one
+// with a proof root), fails before anything is built.
+test("a signed build fails on the proof-build flag or a proof parts policy", () => {
+  for (const value of ["1", "0", ""]) {
+    expect(() =>
+      nativeBuild("darwin", "arm64", {
+        PATH: "/bin",
+        OPENBOT_NATIVE_PROOF_BUILD: value,
+      }),
+    ).toThrow(/never a proof build/);
+    expect(() =>
+      nativeBuild("win32", "x64", {
+        ...policyEnvFor(WINDOWS_CI_POLICY),
+        OPENBOT_NATIVE_PROOF_BUILD: value,
+      }),
+    ).toThrow(/never a proof build/);
+  }
+  const dir = mkdtempSync(join(tmpdir(), "signed-build-proof-"));
+  temps.push(dir);
+  const path = join(dir, "native-parts-policy.proof.json");
+  const proof = `${JSON.stringify({
+    ...JSON.parse(real(MAC_CI_POLICY)),
+    proof_root_ca: "-----BEGIN CERTIFICATE-----\n",
+  })}\n`;
+  writeFileSync(path, proof);
+  expect(() =>
+    nativeBuild("darwin", "arm64", {
+      [policyEnv]: path,
+      [policyPinEnv]: sha256(proof),
+    }),
+  ).toThrow(/never a proof build/);
+  // The checked-in policies are not proof policies.
+  expect(
+    nativeBuild("darwin", "arm64", policyEnvFor(MAC_CI_POLICY)),
+  ).toBeDefined();
+});
+
 // The native installer is the app and its compiled policy. Before, it also carried the backend
 // runtime, `native-vnext/` (1.67 GB), which made a 652 MB DMG.
 test("the native Mac build compiles in its parts policy, carries no native-vnext, and updates from the native feed", () => {
