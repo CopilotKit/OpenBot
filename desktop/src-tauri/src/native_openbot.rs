@@ -213,7 +213,10 @@ impl OpenBot {
         let picked = match (&guest_server, &computer.engine_origin) {
             (Some(server), Some(origin)) => server.environment(origin),
             (Some(server), None) => {
-                return Err(engine_problem(&server.name, "The Computer did not start it."))
+                return Err(engine_problem(
+                    &server.name,
+                    "The Computer did not start it.",
+                ))
             }
             (None, _) => Vec::new(),
         };
@@ -725,7 +728,10 @@ fn byo_harness(root: &Path, own_ports: &[u16]) -> Result<Option<ByoHarness>, Pro
     let file = serde_json::from_slice::<ai_connection::PickedHarnessFile>(&bytes)
         .map_err(|error| unreadable(error.to_string()))?;
     if file.source == "installed" && ai_connection::NativePickedHarness::known(&file).is_none() {
-        return Err(engine_problem(&file.name, "This release does not install it."));
+        return Err(engine_problem(
+            &file.name,
+            "This release does not install it.",
+        ));
     }
     if file.source != "byo" {
         return Ok(None);
@@ -1244,7 +1250,10 @@ fn engine_status(address: &str, path: &str) -> std::io::Result<u16> {
     stream.read_exact(&mut head)?;
     std::str::from_utf8(&head)
         .ok()
-        .and_then(|line| line.strip_prefix("HTTP/1.1 ").or(line.strip_prefix("HTTP/1.0 ")))
+        .and_then(|line| {
+            line.strip_prefix("HTTP/1.1 ")
+                .or(line.strip_prefix("HTTP/1.0 "))
+        })
         .and_then(|code| code.get(..3)?.parse().ok())
         .ok_or_else(|| Error::new(ErrorKind::InvalidData, "not an HTTP answer"))
 }
@@ -1300,11 +1309,13 @@ fn guest_engine_from(
         return Ok(None);
     }
     let (Some(key), Some(port)) = (row.image.clone(), row.port) else {
-        return Err(engine_problem(name, "This release publishes no image for it."));
+        return Err(engine_problem(
+            name,
+            "This release publishes no image for it.",
+        ));
     };
-    let pin = pin.ok_or_else(|| {
-        engine_problem(name, "This build names no engine images to run it from.")
-    })?;
+    let pin = pin
+        .ok_or_else(|| engine_problem(name, "This build names no engine images to run it from."))?;
     let images: openbot_desktop_lib::deployment::Images =
         serde_json::from_str(pin.images).map_err(|error| engine_problem(name, error))?;
     let image = images
@@ -1332,7 +1343,9 @@ fn guest_engine_from(
             gateway: &secrets.gateway,
             tools: &secrets.tools,
         },
-        model.iter().map(|(name, value)| (name.as_str(), value.as_str())),
+        model
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str())),
     )
     .map_err(|error| engine_problem(name, error.detail.clone().unwrap_or(error.said.clone())))?;
     Ok(Some(GuestEngine {
@@ -1385,7 +1398,11 @@ impl GuestServer {
             pair("PICKED_HARNESS_IMAGE", &self.image),
             pair(
                 "PICKED_HARNESS_KIND",
-                if mastra { "remote-mastra" } else { "remote-ag-ui" },
+                if mastra {
+                    "remote-mastra"
+                } else {
+                    "remote-ag-ui"
+                },
             ),
         ];
         if mastra {
@@ -2000,18 +2017,33 @@ mod guest_engine_tests {
         assert_eq!(env["ANTHROPIC_API_KEY"], &**secrets.gateway);
         assert_eq!(env["MANAGED_AGENT_TOKEN"], &**secrets.managed);
         assert_eq!(env["AGENT_TOOL_TOKEN"], &**secrets.tools);
-        assert_eq!(env["OPENAI_BASE_URL"], "http://10.0.2.100:3001/api/model-provider/v1");
-        assert_eq!(env["OPENBOT_TOOL_URL"], "http://10.0.2.100:3001/api/agent-tools/call");
+        assert_eq!(
+            env["OPENAI_BASE_URL"],
+            "http://10.0.2.100:3001/api/model-provider/v1"
+        );
+        assert_eq!(
+            env["OPENBOT_TOOL_URL"],
+            "http://10.0.2.100:3001/api/agent-tools/call"
+        );
         assert_eq!(env["BOT_MODEL"], "claude-sonnet-5-5");
         assert_eq!(env["PORT"], "4202");
         assert_eq!(env["PATH"], "/usr/local/bin:/usr/bin");
         for absent in ["GPG_KEY", "PYTHON_VERSION", "CLAUDE_CODE_OAUTH_TOKEN"] {
-            assert!(!env.contains_key(absent), "{absent} reached the engine's settings");
+            assert!(
+                !env.contains_key(absent),
+                "{absent} reached the engine's settings"
+            );
         }
         let text = String::from_utf8(engine.launch.document.to_vec()).unwrap();
-        assert!(!text.contains("the-persons-own"), "a provider key reached the guest: {text}");
+        assert!(
+            !text.contains("the-persons-own"),
+            "a provider key reached the guest: {text}"
+        );
         assert_eq!(settings["tar"]["sha256"], "b6".repeat(32));
-        assert_eq!(settings["command"], serde_json::json!(["uvicorn", "server:app"]));
+        assert_eq!(
+            settings["command"],
+            serde_json::json!(["uvicorn", "server:app"])
+        );
         let (_, server) = engine.split();
         assert_eq!(
             server.environment("http://127.0.0.1:52011"),
@@ -2065,15 +2097,30 @@ mod guest_engine_tests {
     fn an_engine_that_fails_its_health_check_stops_the_start_and_nothing_is_swept() {
         let origin = engine_answering(503);
         let swept = std::cell::Cell::new(false);
-        let refused = confirm_engine("CrewAI", &origin, Some("/health"), Duration::from_secs(2), || {
-            swept.set(true);
-            Ok(())
-        })
+        let refused = confirm_engine(
+            "CrewAI",
+            &origin,
+            Some("/health"),
+            Duration::from_secs(2),
+            || {
+                swept.set(true);
+                Ok(())
+            },
+        )
         .err()
         .unwrap();
-        assert_eq!(refused.said, "The Bot engine you picked, CrewAI, could not start.");
-        assert_eq!(refused.detail.as_deref(), Some("Its health check answered 503."));
-        assert!(!swept.get(), "images were swept for an engine that never answered");
+        assert_eq!(
+            refused.said,
+            "The Bot engine you picked, CrewAI, could not start."
+        );
+        assert_eq!(
+            refused.detail.as_deref(),
+            Some("Its health check answered 503.")
+        );
+        assert!(
+            !swept.get(),
+            "images were swept for an engine that never answered"
+        );
     }
 
     /// Once the engine answers its health check, the other engines' images are swept.
@@ -2081,10 +2128,16 @@ mod guest_engine_tests {
     fn an_engine_that_answers_its_health_check_is_confirmed_and_then_swept() {
         let origin = engine_answering(200);
         let swept = std::cell::Cell::new(false);
-        confirm_engine("CrewAI", &origin, Some("/health"), Duration::from_secs(2), || {
-            swept.set(true);
-            Ok(())
-        })
+        confirm_engine(
+            "CrewAI",
+            &origin,
+            Some("/health"),
+            Duration::from_secs(2),
+            || {
+                swept.set(true);
+                Ok(())
+            },
+        )
         .unwrap();
         assert!(swept.get());
     }
@@ -2138,9 +2191,11 @@ mod guest_engine_tests {
             "http://0.0.0.0:47001",
         ] {
             let root = byo_root(refused);
-            let problem = byo_harness(&root, &[47_001, 45_215]).err().unwrap_or_else(|| {
-                panic!("{refused} was taken");
-            });
+            let problem = byo_harness(&root, &[47_001, 45_215])
+                .err()
+                .unwrap_or_else(|| {
+                    panic!("{refused} was taken");
+                });
             assert_eq!(
                 problem.said,
                 "The Bot engine you picked, An agent you already run, could not start."
@@ -2152,22 +2207,39 @@ mod guest_engine_tests {
     /// no engine this release installs stops the Start: the Bot never quietly runs on the default.
     #[test]
     fn a_pick_that_is_there_but_cannot_be_read_stops_the_start() {
-        let missing = std::env::temp_dir().join(format!("ob-pick-{}", uuid::Uuid::new_v4().simple()));
+        let missing =
+            std::env::temp_dir().join(format!("ob-pick-{}", uuid::Uuid::new_v4().simple()));
         fs::create_dir_all(&missing).unwrap();
-        assert_eq!(byo_harness(&missing, &[]).unwrap(), None, "no file is no pick");
-        for broken in ["", "{", "[]", r#"{"source":"installed","name":"No Such Engine"}"#] {
+        assert_eq!(
+            byo_harness(&missing, &[]).unwrap(),
+            None,
+            "no file is no pick"
+        );
+        for broken in [
+            "",
+            "{",
+            "[]",
+            r#"{"source":"installed","name":"No Such Engine"}"#,
+        ] {
             let root = byo_root("https://agent.example");
             fs::write(root.join(ai_connection::PICKED_HARNESS_FILE), broken).unwrap();
             let refused = byo_harness(&root, &[]).err().unwrap_or_else(|| {
                 panic!("a pick file reading {broken:?} was taken as no pick");
             });
-            assert!(refused.said.starts_with("The Bot engine you picked"), "{}", refused.said);
+            assert!(
+                refused.said.starts_with("The Bot engine you picked"),
+                "{}",
+                refused.said
+            );
         }
         let unreadable = byo_root("https://agent.example");
         let file = unreadable.join(ai_connection::PICKED_HARNESS_FILE);
         fs::remove_file(&file).unwrap();
         fs::create_dir(&file).unwrap();
-        assert!(byo_harness(&unreadable, &[]).is_err(), "an unreadable pick was taken as no pick");
+        assert!(
+            byo_harness(&unreadable, &[]).is_err(),
+            "an unreadable pick was taken as no pick"
+        );
     }
 
     /// The gateway token, and every token of this start, stays away from a byo Bot: no guest engine
@@ -2176,11 +2248,16 @@ mod guest_engine_tests {
     fn no_token_of_this_start_goes_to_a_byo_address() {
         let root = byo_root("https://agent.example/agui");
         let secrets = EngineSecrets::new(45215);
-        assert!(guest_engine(&root, &secrets, &model(), 47_001).unwrap().is_none());
+        assert!(guest_engine(&root, &secrets, &model(), 47_001)
+            .unwrap()
+            .is_none());
         for (_, value) in picked_harness_environment(&root) {
             let value = value.to_string_lossy().into_owned();
             for token in [&secrets.gateway, &secrets.managed, &secrets.tools] {
-                assert!(!value.contains(token.as_str()), "a token went with the byo Bot");
+                assert!(
+                    !value.contains(token.as_str()),
+                    "a token went with the byo Bot"
+                );
             }
         }
     }
@@ -2199,7 +2276,9 @@ mod guest_engine_tests {
             .collect();
         assert_eq!(carrying, vec!["PICKED_HARNESS_URL".to_string()]);
         let secrets = EngineSecrets::new(45215);
-        assert!(guest_engine(&root, &secrets, &model(), 47_001).unwrap().is_none());
+        assert!(guest_engine(&root, &secrets, &model(), 47_001)
+            .unwrap()
+            .is_none());
         let connection_settings = ai_connection::connection_settings(&root);
         assert!(connection_settings
             .values()
@@ -2212,15 +2291,28 @@ mod guest_engine_tests {
     fn an_engine_that_cannot_be_had_stops_the_start_with_its_name() {
         let secrets = EngineSecrets::new(45215);
         let pin = pin();
-        let refused = guest_engine_from("CrewAI", Some(&pin), unreachable, &secrets, &model(), 47_001)
-            .err()
-            .unwrap();
-        assert_eq!(refused.said, "The Bot engine you picked, CrewAI, could not start.");
+        let refused = guest_engine_from(
+            "CrewAI",
+            Some(&pin),
+            unreachable,
+            &secrets,
+            &model(),
+            47_001,
+        )
+        .err()
+        .unwrap();
+        assert_eq!(
+            refused.said,
+            "The Bot engine you picked, CrewAI, could not start."
+        );
         assert_eq!(refused.detail.as_deref(), Some("ghcr.io answered 503"));
         let unpinned = guest_engine_from("CrewAI", None, pulled, &secrets, &model(), 47_001)
             .err()
             .unwrap();
-        assert_eq!(unpinned.said, "The Bot engine you picked, CrewAI, could not start.");
+        assert_eq!(
+            unpinned.said,
+            "The Bot engine you picked, CrewAI, could not start."
+        );
     }
 
     /// Without its tokens the engine is not started: no settings fall back to anything else.
@@ -2229,7 +2321,9 @@ mod guest_engine_tests {
         let mut secrets = EngineSecrets::new(45215);
         secrets.gateway = Zeroizing::new(String::new());
         let pin = pin();
-        assert!(guest_engine_from("CrewAI", Some(&pin), pulled, &secrets, &model(), 47_001).is_err());
+        assert!(
+            guest_engine_from("CrewAI", Some(&pin), pulled, &secrets, &model(), 47_001).is_err()
+        );
     }
 
     /// LangGraph (TypeScript) runs beside the server, as before: nothing goes in the guest.
@@ -2242,8 +2336,10 @@ mod guest_engine_tests {
             .find(|row| row.id == "langgraph-ts")
             .unwrap()
             .name;
-        assert!(guest_engine_from(&name, Some(&pin), unreachable, &secrets, &model(), 47_001)
-            .unwrap()
-            .is_none());
+        assert!(
+            guest_engine_from(&name, Some(&pin), unreachable, &secrets, &model(), 47_001)
+                .unwrap()
+                .is_none()
+        );
     }
 }

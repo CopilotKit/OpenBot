@@ -144,8 +144,8 @@ Dir.mktmpdir("native-app-commit-test-") do |work|
             end
         end
 
-        # The served proof build: its app came from an older commit whose app/ differs from the
-        # release's. With the arguments the publish workflow passed before, nothing compared it.
+        # An app built from an older commit whose app/ differs from the release's. The app's commit
+        # must equal the release's commit, so a publish with no release commit given is refused.
         stale = { "app_commit" => commits.fetch(:old_app) }
         refuses.call("a runtime published without a release commit to compare its app with", stale,
             /--release-commit/, [])

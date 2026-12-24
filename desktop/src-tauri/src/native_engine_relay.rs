@@ -12,13 +12,13 @@ use bytes::Bytes;
 use http_body_util::{combinators::UnsyncBoxBody, BodyExt, Empty};
 use hyper::{body::Incoming, header, HeaderMap, Request, Response, StatusCode};
 use hyper_util::rt::{TokioIo, TokioTimer};
+use std::{convert::Infallible, io, sync::Arc, time::Duration};
 #[cfg(unix)]
 use std::{
     fs,
     os::unix::{fs::PermissionsExt, net::UnixListener},
     path::Path,
 };
-use std::{convert::Infallible, io, sync::Arc, time::Duration};
 use tokio::{net::TcpStream, sync::Semaphore, time::timeout};
 
 /// Where the engine finds the server, as `server:3001` in Regular.
@@ -118,7 +118,9 @@ impl EngineRelay {
 /// no empty segment, and no absolute form.
 fn passes(path: &str) -> bool {
     let plain = !path.contains("//")
-        && !path.split('/').any(|segment| segment == "." || segment == "..")
+        && !path
+            .split('/')
+            .any(|segment| segment == "." || segment == "..")
         && !path.contains('%')
         && !path.contains('\\');
     plain && (path == TOOLS || (path.starts_with(GATEWAY) && path.len() > GATEWAY.len()))
@@ -213,9 +215,15 @@ fn kept(headers: &HeaderMap) -> HeaderMap {
         let name_text = name.as_str();
         let hop = named.iter().any(|hop| hop == name_text)
             || matches!(
-            name_text,
-            "connection" | "keep-alive" | "proxy-connection" | "te" | "trailer" | "upgrade" | "host"
-        );
+                name_text,
+                "connection"
+                    | "keep-alive"
+                    | "proxy-connection"
+                    | "te"
+                    | "trailer"
+                    | "upgrade"
+                    | "host"
+            );
         let origin = name_text.starts_with("x-forwarded-")
             || name_text == "forwarded"
             || name_text == "x-real-ip";
@@ -337,8 +345,7 @@ mod tests {
             Path::new("/private/tmp").join(format!("ob-vm-{}", uuid::Uuid::new_v4().simple()));
         fs::create_dir(&folder).unwrap();
         let socket = folder.join("engine-relay");
-        let (relay, forward) =
-            EngineRelay::start(&socket, port).unwrap();
+        let (relay, forward) = EngineRelay::start(&socket, port).unwrap();
         (relay, forward, socket)
     }
 
@@ -359,8 +366,12 @@ mod tests {
     fn the_gateway_and_the_tool_endpoint_reach_the_server_and_nothing_else_does() {
         let (port, seen) = server();
         let (_relay, forward, socket) = relay_for(port);
-        assert!(forward.starts_with("guestfwd=tcp:10.0.2.100:3001-cmd:/usr/bin/nc -U /private/tmp/ob-vm-"));
-        for path in ["/api/model-provider/v1/chat/completions", "/api/agent-tools/call"] {
+        assert!(forward
+            .starts_with("guestfwd=tcp:10.0.2.100:3001-cmd:/usr/bin/nc -U /private/tmp/ob-vm-"));
+        for path in [
+            "/api/model-provider/v1/chat/completions",
+            "/api/agent-tools/call",
+        ] {
             let answer = ask(
                 &socket,
                 &format!("POST {path} HTTP/1.1\r\nhost: 10.0.2.100:3001\r\nx-forwarded-for: 1.2.3.4\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}"),
@@ -379,15 +390,25 @@ mod tests {
         ] {
             let answer = ask(
                 &socket,
-                &format!("GET {path} HTTP/1.1\r\nhost: 10.0.2.100:3001\r\nconnection: close\r\n\r\n"),
+                &format!(
+                    "GET {path} HTTP/1.1\r\nhost: 10.0.2.100:3001\r\nconnection: close\r\n\r\n"
+                ),
             );
             assert!(answer.starts_with("HTTP/1.1 403"), "{path}: {answer}");
         }
         let seen = seen.lock().unwrap();
         assert_eq!(seen.len(), 2, "the server saw a refused request: {seen:?}");
         for request in seen.iter() {
-            assert!(!request.to_ascii_lowercase().contains("x-forwarded-for"), "{request}");
-            assert!(request.to_ascii_lowercase().contains(&format!("host: 127.0.0.1:{port}")), "{request}");
+            assert!(
+                !request.to_ascii_lowercase().contains("x-forwarded-for"),
+                "{request}"
+            );
+            assert!(
+                request
+                    .to_ascii_lowercase()
+                    .contains(&format!("host: 127.0.0.1:{port}")),
+                "{request}"
+            );
         }
     }
 
@@ -417,7 +438,9 @@ mod tests {
             let (mut stream, _) = listener.accept().unwrap();
             let mut buffer = [0u8; 4096];
             let _ = stream.read(&mut buffer);
-            stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
             // Never answers; reads until the relay closes its side.
             let closed = matches!(stream.read(&mut buffer), Ok(0));
             let _ = ended.send(closed);

@@ -20,7 +20,11 @@
  *   412 counts as "already published".
  */
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { createHash, generateKeyPairSync, sign as signBytes } from "node:crypto";
+import {
+  createHash,
+  generateKeyPairSync,
+  sign as signBytes,
+} from "node:crypto";
 import {
   copyFileSync,
   existsSync,
@@ -164,20 +168,23 @@ describe("republish signs again only our own objects, under a committed retired 
       `#!/bin/bash\nout=""\nwhile [ $# -gt 1 ]; do [ "$1" = --output ] && out="$2"; shift; done\necho "$1" >> "${join(at, "fetched")}"\ncp "${join(at, "descriptor.json")}" "$out"\n`,
       { mode: 0o755 },
     );
-    const proc = Bun.spawnSync(["bash", "-eo", "pipefail", "-c", step?.run ?? "exit 9"], {
-      cwd: at,
-      env: {
-        ...process.env,
-        PATH: `${bin}:${process.env.PATH}`,
-        CI: "true",
-        DOWNLOADS_ORIGIN: origin,
-        PART: "runtime",
-        HOST_TARGET: target,
-        REPUBLISH_FROM: from,
-        REPUBLISH_PUBLIC_KEY: key,
-        RUNNER_TEMP: at,
+    const proc = Bun.spawnSync(
+      ["bash", "-eo", "pipefail", "-c", step?.run ?? "exit 9"],
+      {
+        cwd: at,
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          CI: "true",
+          DOWNLOADS_ORIGIN: origin,
+          PART: "runtime",
+          HOST_TARGET: target,
+          REPUBLISH_FROM: from,
+          REPUBLISH_PUBLIC_KEY: key,
+          RUNNER_TEMP: at,
+        },
       },
-    });
+    );
     const fetched = existsSync(join(at, "fetched"))
       ? readFileSync(join(at, "fetched"), "utf8").trim().split("\n")
       : [];
@@ -201,12 +208,17 @@ describe("republish signs again only our own objects, under a committed retired 
       const result = republish(from, retired);
       expect(result.ok, from).toBe(false);
       expect(result.fetched, from).toEqual([]);
-      expect(result.err, from).toContain("is not a runtime aarch64-apple-darwin descriptor");
+      expect(result.err, from).toContain(
+        "is not a runtime aarch64-apple-darwin descriptor",
+      );
     }
   });
 
   test("a key nobody committed is refused before anything is fetched", () => {
-    const result = republish(descriptorUrl, Buffer.alloc(32, 9).toString("base64"));
+    const result = republish(
+      descriptorUrl,
+      Buffer.alloc(32, 9).toString("base64"),
+    );
     expect(result.ok).toBe(false);
     expect(result.fetched).toEqual([]);
     expect(result.err).toContain("not a retired key committed");
@@ -220,12 +232,17 @@ describe("republish signs again only our own objects, under a committed retired 
     );
     expect(result.ok).toBe(false);
     expect(result.fetched).toEqual([descriptorUrl]);
-    expect(result.err).toContain("is not a runtime aarch64-apple-darwin object");
+    expect(result.err).toContain(
+      "is not a runtime aarch64-apple-darwin object",
+    );
   });
 
   test("the repository commits no retired key yet, so republish refuses every key today", () => {
     const committed = JSON.parse(
-      readFileSync(join(root, "desktop/src-tauri/native-parts-republish-keys.json"), "utf8"),
+      readFileSync(
+        join(root, "desktop/src-tauri/native-parts-republish-keys.json"),
+        "utf8",
+      ),
     ) as { keys: unknown };
     expect(committed.keys).toEqual([]);
   });
@@ -269,73 +286,112 @@ describe("a Windows runtime is signed before its manifest is written", () => {
     for (const at of temps) rmSync(at, { recursive: true, force: true });
   });
   const powershell = (script: string, env: Record<string, string>) => {
-    const proc = Bun.spawnSync([pwsh ?? "pwsh", "-NoProfile", "-NonInteractive", "-Command", script], {
-      cwd: root,
-      env: { ...process.env, ...env },
-    });
-    return { ok: proc.exitCode === 0, out: proc.stdout.toString() + proc.stderr.toString() };
+    const proc = Bun.spawnSync(
+      [pwsh ?? "pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
+      {
+        cwd: root,
+        env: { ...process.env, ...env },
+      },
+    );
+    return {
+      ok: proc.exitCode === 0,
+      out: proc.stdout.toString() + proc.stderr.toString(),
+    };
   };
 
-  test("a file the input already carries signed is refused unless Valid, timestamped and committed by its SHA-256 and signer", () => {
-    if (!pwsh) {
-      console.log("SKIP PowerShell is not installed");
-      return;
-    }
-    const check = jobs["runtime-windows-sign"]?.steps ?? [];
-    const names = check.map((step) => step.name);
-    // Before anything is signed.
-    expect(names.indexOf("Check the PE files the input already carries signed")).toBeGreaterThan(-1);
-    expect(names.indexOf("Check the PE files the input already carries signed")).toBeLessThan(
-      names.indexOf("Sign and verify each PE file"),
-    );
-    expect(runOf("runtime-windows-sign", "Check the PE files the input already carries signed")).toContain(
-      "desktop/native-runtime-pe-publishers.json",
-    );
-    // The committed list is format 2: each file by its path, its SHA-256 and its signer certificate.
-    const committed = JSON.parse(readFileSync(join(root, "desktop/native-runtime-pe-publishers.json"), "utf8"));
-    expect(committed.format).toBe(2);
-    expect(committed).not.toHaveProperty("publishers");
-    for (const [path, entry] of Object.entries(committed.files as Record<string, Record<string, unknown>>)) {
-      expect(path).toMatch(/^[^\\]+$/);
-      expect(entry.sha256).toMatch(/^[0-9a-f]{64}$/);
-      expect(entry.signer).toMatchObject({
-        subject: expect.stringContaining("CN="),
-        issuer: expect.stringContaining("CN="),
-        serial: expect.stringMatching(/^[0-9A-F]+$/),
-        certificate_sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
-      });
-    }
-    const at = mkdtempSync(join(tmpdir(), "runtime-pe-"));
-    temps.push(at);
-    mkdirSync(join(at, "lib"));
-    const names = ["lib/good.dll", "foreign.exe", "unlisted.exe", "changed.exe", "untimed.exe", "invalid.exe", "policy.exe"];
-    for (const name of names) writeFileSync(join(at, name), name);
-    const tools = mkdtempSync(join(tmpdir(), "runtime-pe-tools-"));
-    temps.push(tools);
-    const signtool = join(tools, "signtool.ps1");
-    writeFileSync(signtool, "if ($args[-1] -like '*policy.exe') { exit 1 }\nexit 0\n");
-    const vendor = {
-      subject: "CN=Python Software Foundation, O=Python Software Foundation, C=US",
-      issuer: "CN=Some CA, O=Some CA, C=US",
-      serial: "0A1B",
-      certificate_sha256: "ab".repeat(32),
-    };
-    const sha = (text: string) => createHash("sha256").update(text).digest("hex");
-    // Every file but unlisted.exe is listed; changed.exe with other bytes' SHA-256.
-    const list = {
-      format: 2,
-      files: Object.fromEntries(
-        names
-          .filter((name) => name !== "unlisted.exe")
-          .map((name) => [name, { sha256: sha(name === "changed.exe" ? "other bytes" : name), signer: vendor }]),
-      ),
-    };
-    const listFile = join(tools, "publishers.json");
-    writeFileSync(listFile, JSON.stringify(list));
-    // Get-AuthenticodeSignature, by file name: status, signer subject and whether it is timestamped.
-    // unlisted.exe and changed.exe are Valid and signed by the listed vendor's own certificate: a
-    // listed publisher alone must not let them through.
-    const stand = `
+  test(
+    "a file the input already carries signed is refused unless Valid, timestamped and committed by its SHA-256 and signer",
+    () => {
+      if (!pwsh) {
+        console.log("SKIP PowerShell is not installed");
+        return;
+      }
+      const check = jobs["runtime-windows-sign"]?.steps ?? [];
+      const names = check.map((step) => step.name);
+      // Before anything is signed.
+      expect(
+        names.indexOf("Check the PE files the input already carries signed"),
+      ).toBeGreaterThan(-1);
+      expect(
+        names.indexOf("Check the PE files the input already carries signed"),
+      ).toBeLessThan(names.indexOf("Sign and verify each PE file"));
+      expect(
+        runOf(
+          "runtime-windows-sign",
+          "Check the PE files the input already carries signed",
+        ),
+      ).toContain("desktop/native-runtime-pe-publishers.json");
+      // The committed list is format 2: each file by its path, its SHA-256 and its signer certificate.
+      const committed = JSON.parse(
+        readFileSync(
+          join(root, "desktop/native-runtime-pe-publishers.json"),
+          "utf8",
+        ),
+      );
+      expect(committed.format).toBe(2);
+      expect(committed).not.toHaveProperty("publishers");
+      for (const [path, entry] of Object.entries(
+        committed.files as Record<string, Record<string, unknown>>,
+      )) {
+        expect(path).toMatch(/^[^\\]+$/);
+        expect(entry.sha256).toMatch(/^[0-9a-f]{64}$/);
+        expect(entry.signer).toMatchObject({
+          subject: expect.stringContaining("CN="),
+          issuer: expect.stringContaining("CN="),
+          serial: expect.stringMatching(/^[0-9A-F]+$/),
+          certificate_sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+        });
+      }
+      const at = mkdtempSync(join(tmpdir(), "runtime-pe-"));
+      temps.push(at);
+      mkdirSync(join(at, "lib"));
+      const peFiles = [
+        "lib/good.dll",
+        "foreign.exe",
+        "unlisted.exe",
+        "changed.exe",
+        "untimed.exe",
+        "invalid.exe",
+        "policy.exe",
+      ];
+      for (const name of peFiles) writeFileSync(join(at, name), name);
+      const tools = mkdtempSync(join(tmpdir(), "runtime-pe-tools-"));
+      temps.push(tools);
+      const signtool = join(tools, "signtool.ps1");
+      writeFileSync(
+        signtool,
+        "if ($args[-1] -like '*policy.exe') { exit 1 }\nexit 0\n",
+      );
+      const vendor = {
+        subject:
+          "CN=Python Software Foundation, O=Python Software Foundation, C=US",
+        issuer: "CN=Some CA, O=Some CA, C=US",
+        serial: "0A1B",
+        certificate_sha256: "ab".repeat(32),
+      };
+      const sha = (text: string) =>
+        createHash("sha256").update(text).digest("hex");
+      // Every file but unlisted.exe is listed; changed.exe with other bytes' SHA-256.
+      const list = {
+        format: 2,
+        files: Object.fromEntries(
+          peFiles
+            .filter((name) => name !== "unlisted.exe")
+            .map((name) => [
+              name,
+              {
+                sha256: sha(name === "changed.exe" ? "other bytes" : name),
+                signer: vendor,
+              },
+            ]),
+        ),
+      };
+      const listFile = join(tools, "publishers.json");
+      writeFileSync(listFile, JSON.stringify(list));
+      // Get-AuthenticodeSignature, by file name: status, signer subject and whether it is timestamped.
+      // unlisted.exe and changed.exe are Valid and signed by the listed vendor's own certificate: a
+      // listed publisher alone must not let them through.
+      const stand = `
       function Get-AuthenticodeSignature([string]$LiteralPath) {
         $vendor = '${vendor.subject}'
         $table = @{
@@ -355,91 +411,137 @@ describe("a Windows runtime is signed before its manifest is written", () => {
         [pscustomobject]@{ Status = $row[0]; StatusMessage = 'stood in'; SignerCertificate = $signer
           TimeStamperCertificate = $(if ($row[2]) { 'timestamp' } else { $null }) }
       }`;
-    const run = (by: string) =>
-      powershell(`${stand}\n& ./desktop/scripts/verify-runtime-pe.ps1 -Root '${at}' ${by} -SignToolPath '${signtool}'`, {});
-    const refused = run(`-Allowed '${listFile}'`);
-    expect(refused.ok).toBe(false);
-    expect(refused.out).toContain("foreign.exe: signer subject 'CN=Someone Else' is not the listed");
-    expect(refused.out).toContain(`unlisted.exe: not in ${listFile}`);
-    expect(refused.out).toContain(`changed.exe: SHA-256 ${sha("changed.exe")} is not the listed ${sha("other bytes")}`);
-    expect(refused.out).toContain("untimed.exe: the signature has no timestamp");
-    expect(refused.out).toContain("invalid.exe: the signature is HashMismatch");
-    expect(refused.out).toContain("policy.exe: SignTool verification failed");
-    expect(refused.out).not.toContain("good.dll");
-    expect(refused.out).toContain("6 problems in 7 PE files");
-    // By name (the files the job signed itself): nobody given refuses even a good signature.
-    const none = run("-Publisher @()");
-    expect(none.ok).toBe(false);
-    expect(none.out).toContain("lib/good.dll: signed by 'Python Software Foundation', not one of");
-    // Only the good one left: a listed file that is not among the signed ones (missing, or it
-    // arrived unsigned and would get our certificate) is refused.
-    for (const name of names.slice(1)) rmSync(join(at, name));
-    const missing = run(`-Allowed '${listFile}'`);
-    expect(missing.ok).toBe(false);
-    expect(missing.out).toContain(`foreign.exe: listed in ${listFile} but not among the signed files`);
-    expect(missing.out).not.toContain("lib/good.dll");
-    // Listing only the good one: passes, by its listing and by its signer's name.
-    const onlyGood = join(tools, "only-good.json");
-    writeFileSync(onlyGood, JSON.stringify({ format: 2, files: { "lib/good.dll": list.files["lib/good.dll"] } }));
-    const passed = run(`-Allowed '${onlyGood}'`);
-    expect(passed.out).toContain("Checked 1 PE files");
-    expect(passed.ok).toBe(true);
-    expect(run("-Publisher 'Python Software Foundation'").ok).toBe(true);
-    // An empty signed folder is refused with -Allowed, whatever the list.
-    rmSync(join(at, "lib/good.dll"));
-    const empty = run(`-Allowed '${onlyGood}'`);
-    expect(empty.ok).toBe(false);
-    expect(empty.out).toContain("No PE files under");
-    expect(run("-Publisher 'Python Software Foundation'").ok).toBe(true);
-  }, POWERSHELL_TIMEOUT);
+      const run = (by: string) =>
+        powershell(
+          `${stand}\n& ./desktop/scripts/verify-runtime-pe.ps1 -Root '${at}' ${by} -SignToolPath '${signtool}'`,
+          {},
+        );
+      const refused = run(`-Allowed '${listFile}'`);
+      expect(refused.ok).toBe(false);
+      expect(refused.out).toContain(
+        "foreign.exe: signer subject 'CN=Someone Else' is not the listed",
+      );
+      expect(refused.out).toContain(`unlisted.exe: not in ${listFile}`);
+      expect(refused.out).toContain(
+        `changed.exe: SHA-256 ${sha("changed.exe")} is not the listed ${sha("other bytes")}`,
+      );
+      expect(refused.out).toContain(
+        "untimed.exe: the signature has no timestamp",
+      );
+      expect(refused.out).toContain(
+        "invalid.exe: the signature is HashMismatch",
+      );
+      expect(refused.out).toContain("policy.exe: SignTool verification failed");
+      expect(refused.out).not.toContain("good.dll");
+      expect(refused.out).toContain("6 problems in 7 PE files");
+      // By name (the files the job signed itself): nobody given refuses even a good signature.
+      const none = run("-Publisher @()");
+      expect(none.ok).toBe(false);
+      expect(none.out).toContain(
+        "lib/good.dll: signed by 'Python Software Foundation', not one of",
+      );
+      // Only the good one left: a listed file that is not among the signed ones (missing, or it
+      // arrived unsigned and would get our certificate) is refused.
+      for (const name of peFiles.slice(1)) rmSync(join(at, name));
+      const missing = run(`-Allowed '${listFile}'`);
+      expect(missing.ok).toBe(false);
+      expect(missing.out).toContain(
+        `foreign.exe: listed in ${listFile} but not among the signed files`,
+      );
+      expect(missing.out).not.toContain("lib/good.dll");
+      // Listing only the good one: passes, by its listing and by its signer's name.
+      const onlyGood = join(tools, "only-good.json");
+      writeFileSync(
+        onlyGood,
+        JSON.stringify({
+          format: 2,
+          files: { "lib/good.dll": list.files["lib/good.dll"] },
+        }),
+      );
+      const passed = run(`-Allowed '${onlyGood}'`);
+      expect(passed.out).toContain("Checked 1 PE files");
+      expect(passed.ok).toBe(true);
+      expect(run("-Publisher 'Python Software Foundation'").ok).toBe(true);
+      // An empty signed folder is refused with -Allowed, whatever the list.
+      rmSync(join(at, "lib/good.dll"));
+      const empty = run(`-Allowed '${onlyGood}'`);
+      expect(empty.ok).toBe(false);
+      expect(empty.out).toContain("No PE files under");
+      expect(run("-Publisher 'Python Software Foundation'").ok).toBe(true);
+    },
+    POWERSHELL_TIMEOUT,
+  );
 
-  test("the signing job signs nothing unless every file is the one stage 1 recorded", () => {
-    if (!pwsh) {
-      console.log("SKIP PowerShell is not installed");
-      return;
-    }
-    const step = runOf("runtime-windows-sign", "Check the PE files are the ones stage 1 handed out");
-    const record = runOf("runtime-windows-stage", "Record the handed-out PE files' SHA-256");
-    expect(jobs["runtime-windows-stage"]).toHaveProperty("outputs.pe_sha256", "${{ steps.pe.outputs.sha256 }}");
-    const at = mkdtempSync(join(tmpdir(), "runtime-pe-hashes-"));
-    temps.push(at);
-    for (const [name, bytes] of [
-      ["pe/unsigned/openbot/bin/openbot.exe", "ours"],
-      ["pe/signed/python/python.exe", "theirs"],
-    ]) {
-      mkdirSync(join(at, dirname(name)), { recursive: true });
-      writeFileSync(join(at, name), bytes);
-    }
-    // Stage 1's record, by its own step.
-    const output = join(at, "github-output");
-    writeFileSync(output, "");
-    writeFileSync(join(at, "record.rb"), record);
-    const made = Bun.spawnSync(["ruby", join(at, "record.rb")], {
-      env: { ...process.env, RUNNER_TEMP: at, GITHUB_OUTPUT: output },
-    });
-    expect(made.exitCode).toBe(0);
-    const recorded = /^sha256=(.*)$/m.exec(readFileSync(output, "utf8"))?.[1] ?? "";
-    // The signing job's copy of the artifact.
-    const copy = (bytes: Record<string, string>) => {
-      const temp = mkdtempSync(join(at, "runner-"));
-      for (const [name, value] of Object.entries(bytes)) {
-        mkdirSync(join(temp, "runtime-pe", dirname(name)), { recursive: true });
-        writeFileSync(join(temp, "runtime-pe", name), value);
+  test(
+    "the signing job signs nothing unless every file is the one stage 1 recorded",
+    () => {
+      if (!pwsh) {
+        console.log("SKIP PowerShell is not installed");
+        return;
       }
-      return powershell(step, { RUNNER_TEMP: temp, PE_SHA256: recorded });
-    };
-    const same = { "unsigned/openbot/bin/openbot.exe": "ours", "signed/python/python.exe": "theirs" };
-    expect(copy(same).ok).toBe(true);
-    const changed = copy({ ...same, "unsigned/openbot/bin/openbot.exe": "other code" });
-    expect(changed.ok).toBe(false);
-    expect(changed.out).toContain("unsigned/openbot/bin/openbot.exe");
-    const extra = copy({ ...same, "unsigned/extra.exe": "more" });
-    expect(extra.ok).toBe(false);
-    expect(extra.out).toContain("unsigned/extra.exe");
-    const missing = copy({ "unsigned/openbot/bin/openbot.exe": "ours" });
-    expect(missing.ok).toBe(false);
-    expect(missing.out).toContain("signed/python/python.exe");
-  }, POWERSHELL_TIMEOUT);
+      const step = runOf(
+        "runtime-windows-sign",
+        "Check the PE files are the ones stage 1 handed out",
+      );
+      const record = runOf(
+        "runtime-windows-stage",
+        "Record the handed-out PE files' SHA-256",
+      );
+      expect(jobs["runtime-windows-stage"]).toHaveProperty(
+        "outputs.pe_sha256",
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: the workflow's own expression, unexpanded.
+        "${{ steps.pe.outputs.sha256 }}",
+      );
+      const at = mkdtempSync(join(tmpdir(), "runtime-pe-hashes-"));
+      temps.push(at);
+      for (const [name, bytes] of [
+        ["pe/unsigned/openbot/bin/openbot.exe", "ours"],
+        ["pe/signed/python/python.exe", "theirs"],
+      ]) {
+        mkdirSync(join(at, dirname(name)), { recursive: true });
+        writeFileSync(join(at, name), bytes);
+      }
+      // Stage 1's record, by its own step.
+      const output = join(at, "github-output");
+      writeFileSync(output, "");
+      writeFileSync(join(at, "record.rb"), record);
+      const made = Bun.spawnSync(["ruby", join(at, "record.rb")], {
+        env: { ...process.env, RUNNER_TEMP: at, GITHUB_OUTPUT: output },
+      });
+      expect(made.exitCode).toBe(0);
+      const recorded =
+        /^sha256=(.*)$/m.exec(readFileSync(output, "utf8"))?.[1] ?? "";
+      // The signing job's copy of the artifact.
+      const copy = (bytes: Record<string, string>) => {
+        const temp = mkdtempSync(join(at, "runner-"));
+        for (const [name, value] of Object.entries(bytes)) {
+          mkdirSync(join(temp, "runtime-pe", dirname(name)), {
+            recursive: true,
+          });
+          writeFileSync(join(temp, "runtime-pe", name), value);
+        }
+        return powershell(step, { RUNNER_TEMP: temp, PE_SHA256: recorded });
+      };
+      const same = {
+        "unsigned/openbot/bin/openbot.exe": "ours",
+        "signed/python/python.exe": "theirs",
+      };
+      expect(copy(same).ok).toBe(true);
+      const changed = copy({
+        ...same,
+        "unsigned/openbot/bin/openbot.exe": "other code",
+      });
+      expect(changed.ok).toBe(false);
+      expect(changed.out).toContain("unsigned/openbot/bin/openbot.exe");
+      const extra = copy({ ...same, "unsigned/extra.exe": "more" });
+      expect(extra.ok).toBe(false);
+      expect(extra.out).toContain("unsigned/extra.exe");
+      const missing = copy({ "unsigned/openbot/bin/openbot.exe": "ours" });
+      expect(missing.ok).toBe(false);
+      expect(missing.out).toContain("signed/python/python.exe");
+    },
+    POWERSHELL_TIMEOUT,
+  );
 
   test("the descriptor is signed only for a runtime signed for its platform", () => {
     const signStep = runOf("sign", "Sign");
@@ -448,9 +550,9 @@ describe("a Windows runtime is signed before its manifest is written", () => {
   });
 
   test("a Windows runtime is no longer refused at the check", () => {
-    expect(runOf("check", "The inputs this part and mode need are given")).not.toContain(
-      "cannot be published yet",
-    );
+    expect(
+      runOf("check", "The inputs this part and mode need are given"),
+    ).not.toContain("cannot be published yet");
   });
 });
 
@@ -2009,15 +2111,11 @@ describe("the native runtime's app commit checks", () => {
     "desktop/scripts/native-app-commit.test.rb",
     "desktop/scripts/build-native-runtime.test.rb",
   ]) {
-    test(
-      `${file} passes`,
-      () => {
-        const proc = Bun.spawnSync(["ruby", join(root, file)], { cwd: root });
-        const output = `${proc.stdout.toString()}${proc.stderr.toString()}`;
-        expect(output).not.toContain("FAIL");
-        expect(proc.exitCode).toBe(0);
-      },
-      180_000,
-    );
+    test(`${file} passes`, () => {
+      const proc = Bun.spawnSync(["ruby", join(root, file)], { cwd: root });
+      const output = `${proc.stdout.toString()}${proc.stderr.toString()}`;
+      expect(output).not.toContain("FAIL");
+      expect(proc.exitCode).toBe(0);
+    }, 180_000);
   }
 });

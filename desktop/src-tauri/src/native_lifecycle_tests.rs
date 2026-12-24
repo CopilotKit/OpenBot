@@ -239,8 +239,8 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
             openbot_desktop_lib::ai_connection::write_picked_harness_file(directory, &settings)
                 .unwrap();
             if let Some(cache) = std::env::var_os("OPENBOT_TEST_NATIVE_ENGINE_CACHE") {
-                let into = openbot_desktop_lib::native_dirs::data_under_home(&home)
-                    .join("engine-images");
+                let into =
+                    openbot_desktop_lib::native_dirs::data_under_home(&home).join("engine-images");
                 fs::create_dir_all(&into).unwrap();
                 for entry in fs::read_dir(cache).unwrap() {
                     let from = entry.unwrap().path();
@@ -253,7 +253,9 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         }
         let engine_configs = || -> Vec<PathBuf> {
             fn walk(at: &Path, found: &mut Vec<PathBuf>) {
-                let Ok(entries) = fs::read_dir(at) else { return };
+                let Ok(entries) = fs::read_dir(at) else {
+                    return;
+                };
                 for entry in entries.flatten() {
                     let path = entry.path();
                     if path.is_dir() {
@@ -309,7 +311,10 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
                 );
                 println!("picked engine refused, as the person sees it: {refused}");
                 #[cfg(unix)]
-                assert!(live_fixture_children().is_empty(), "a refused Start left QEMU running");
+                assert!(
+                    live_fixture_children().is_empty(),
+                    "a refused Start left QEMU running"
+                );
                 assert_eq!(engine_configs(), Vec::<PathBuf>::new());
                 assert!(intelligence_status().is_err());
                 return;
@@ -397,7 +402,11 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         .unwrap();
         assert_eq!(stopped["readiness"], "stopped");
         if pick.is_some() {
-            assert_eq!(engine_configs(), Vec::<PathBuf>::new(), "a settings file outlived Stop");
+            assert_eq!(
+                engine_configs(),
+                Vec::<PathBuf>::new(),
+                "a settings file outlived Stop"
+            );
             println!("after Stop no engine settings file is left under the test HOME");
         }
         if let Some((client, app_url, cookie)) = &front {
@@ -837,7 +846,10 @@ fn prove_native_picked_turn(client: &reqwest::blocking::Client, origin: &tauri::
         .unwrap();
     let status = response.status();
     let text = response.text().unwrap();
-    assert_eq!(status, 200, "the picked engine's Bot refused the turn: {text}");
+    assert_eq!(
+        status, 200,
+        "the picked engine's Bot refused the turn: {text}"
+    );
     let events: Vec<serde_json::Value> = text
         .lines()
         .filter_map(|line| line.strip_prefix("data: "))
@@ -852,7 +864,10 @@ fn prove_native_picked_turn(client: &reqwest::blocking::Client, origin: &tauri::
         .filter(|event| event["type"] == "TEXT_MESSAGE_CONTENT")
         .filter_map(|event| event["delta"].as_str())
         .collect();
-    assert!(!answer.is_empty(), "the picked engine streamed no answer: {text}");
+    assert!(
+        !answer.is_empty(),
+        "the picked engine streamed no answer: {text}"
+    );
     assert!(events.iter().any(|event| event["type"] == "RUN_FINISHED"));
     println!("the moved Bot answered on its picked engine: {answer:?}");
 }

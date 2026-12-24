@@ -142,8 +142,7 @@ struct EngineAttached {
 
 /// How this host's guest reaches the engine's relay: a Unix socket in the run's scratch folder on
 /// the Mac; on Windows the Recorder's guest bridge, to a token-checked loopback port.
-type RelayStart =
-    fn(&Path, u16) -> io::Result<(crate::native_engine_relay::EngineRelay, String)>;
+type RelayStart = fn(&Path, u16) -> io::Result<(crate::native_engine_relay::EngineRelay, String)>;
 
 #[cfg(unix)]
 const ENGINE_RELAY: RelayStart = |scratch, server_port| {
@@ -1889,9 +1888,11 @@ fn the_primary_network_is_restricted_and_forwards_on_loopback_only() {
 #[cfg(unix)]
 #[test]
 fn an_engine_attaches_read_only_and_forwards_on_loopback_and_to_its_relay_only() {
-    let state = std::env::temp_dir().join(format!("ob-engine-state-{}", uuid::Uuid::new_v4().simple()));
+    let state =
+        std::env::temp_dir().join(format!("ob-engine-state-{}", uuid::Uuid::new_v4().simple()));
     create_private(&state, false).unwrap();
-    let scratch = Path::new("/private/tmp").join(format!("ob-vm-{}", uuid::Uuid::new_v4().simple()));
+    let scratch =
+        Path::new("/private/tmp").join(format!("ob-vm-{}", uuid::Uuid::new_v4().simple()));
     fs::create_dir(&scratch).unwrap();
     let tar = state.join("engine.tar");
     fs::write(&tar, [0u8; 512]).unwrap();
@@ -1903,13 +1904,19 @@ fn an_engine_attaches_read_only_and_forwards_on_loopback_and_to_its_relay_only()
     };
     let (attached, forwards, args) =
         attach_engine(&state, &scratch, launch(), ENGINE_RELAY).unwrap();
-    let args: Vec<String> = args.iter().map(|arg| arg.to_string_lossy().into_owned()).collect();
+    let args: Vec<String> = args
+        .iter()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
     let config = attached.config.path().to_str().unwrap().to_owned();
     assert_eq!(
         args,
         [
             "-drive".to_owned(),
-            format!("if=none,id=engine,format=raw,readonly=on,file={}", tar.display()),
+            format!(
+                "if=none,id=engine,format=raw,readonly=on,file={}",
+                tar.display()
+            ),
             "-device".into(),
             "virtio-blk-pci,drive=engine,serial=openbot-engine-v1".into(),
             "-drive".into(),
@@ -1920,13 +1927,22 @@ fn an_engine_attaches_read_only_and_forwards_on_loopback_and_to_its_relay_only()
     );
     let network = primary_network(45202, Some(&forwards.join(",")));
     let options: Vec<&str> = network.split(',').collect();
-    let host: Vec<&&str> = options.iter().filter(|option| option.starts_with("hostfwd=")).collect();
+    let host: Vec<&&str> = options
+        .iter()
+        .filter(|option| option.starts_with("hostfwd="))
+        .collect();
     assert_eq!(host.len(), 2, "{network}");
     for forward in host {
-        assert!(forward.starts_with("hostfwd=tcp:127.0.0.1:"), "{forward} listens beyond loopback");
+        assert!(
+            forward.starts_with("hostfwd=tcp:127.0.0.1:"),
+            "{forward} listens beyond loopback"
+        );
     }
     assert!(network.contains(&format!("-:4202")), "{network}");
-    let guest: Vec<&&str> = options.iter().filter(|option| option.starts_with("guestfwd=")).collect();
+    let guest: Vec<&&str> = options
+        .iter()
+        .filter(|option| option.starts_with("guestfwd="))
+        .collect();
     assert_eq!(
         guest,
         [&format!(
@@ -1949,7 +1965,10 @@ fn an_engine_attaches_read_only_and_forwards_on_loopback_and_to_its_relay_only()
     missing.tar = state.join("absent.tar");
     assert!(attach_engine(&state, &scratch, missing, ENGINE_RELAY).is_err());
     drop(attached);
-    assert_eq!(fs::read_dir(state.join("engine-config")).unwrap().count(), 0);
+    assert_eq!(
+        fs::read_dir(state.join("engine-config")).unwrap().count(),
+        0
+    );
 }
 
 /// QEMU holds the settings disk only when its monitor lists that very file, read-only.
@@ -2079,9 +2098,15 @@ fn bot_shell_has_ping_udp_and_the_app_relay() {
     });
     let installation = Scratch::new().unwrap();
     let token = random_hex();
-    let mut computer =
-        ManagedComputer::launch_relaying(&profile, &installation.0, &token, None, &[app_port], None)
-            .unwrap();
+    let mut computer = ManagedComputer::launch_relaying(
+        &profile,
+        &installation.0,
+        &token,
+        None,
+        &[app_port],
+        None,
+    )
+    .unwrap();
     let client = reqwest::blocking::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(180))

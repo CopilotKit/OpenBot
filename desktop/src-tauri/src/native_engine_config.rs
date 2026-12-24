@@ -77,7 +77,8 @@ pub(super) fn document<'a>(
     tokens: &RunTokens<'_>,
     model: impl IntoIterator<Item = (&'a str, &'a str)>,
 ) -> Result<zeroize::Zeroizing<Vec<u8>>, Problem> {
-    let token = |value: &str| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit());
+    let token =
+        |value: &str| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit());
     if !token(tokens.managed) || !token(tokens.gateway) || !token(tokens.tools) {
         return Err(problem("This start has no engine tokens."));
     }
@@ -181,7 +182,9 @@ impl EngineConfig {
         check: impl Fn(&Path) -> Result<bool, Problem>,
     ) -> Result<Self, Problem> {
         if document.is_empty() || document.len() >= LIMIT || document.contains(&0) {
-            return Err(problem("The engine's settings are empty, too long or hold a NUL."));
+            return Err(problem(
+                "The engine's settings are empty, too long or hold a NUL.",
+            ));
         }
         let folder = state.join(FOLDER);
         create_private(&folder, true)?;
@@ -281,7 +284,10 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
-            assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(
+                fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
         }
         // Stop: `ManagedComputer` drops its config once QEMU has ended.
         drop(config);
@@ -299,7 +305,11 @@ mod tests {
             Ok(false)
         });
         assert!(refused.is_err());
-        assert_eq!(seen.get(), Some(0), "the settings were written before the owner-only check");
+        assert_eq!(
+            seen.get(),
+            Some(0),
+            "the settings were written before the owner-only check"
+        );
         assert_eq!(fs::read_dir(state.join(FOLDER)).unwrap().count(), 0);
     }
 
@@ -313,7 +323,10 @@ mod tests {
             Err(problem("the guest never became ready"))
         };
         assert!(start().is_err());
-        assert!(!seen.unwrap().exists(), "the settings file outlived a failed start");
+        assert!(
+            !seen.unwrap().exists(),
+            "the settings file outlived a failed start"
+        );
     }
 
     #[test]
@@ -326,8 +339,14 @@ mod tests {
         assert!(path.exists());
         let next = EngineConfig::write(&state, DOCUMENT).unwrap();
         EngineConfig::sweep(&state, Some(next.path())).unwrap();
-        assert!(!path.exists(), "a crashed start's settings file survived the next start");
-        assert!(next.path().exists(), "the sweep removed this start's own settings");
+        assert!(
+            !path.exists(),
+            "a crashed start's settings file survived the next start"
+        );
+        assert!(
+            next.path().exists(),
+            "the sweep removed this start's own settings"
+        );
     }
 
     #[cfg(unix)]
@@ -338,7 +357,10 @@ mod tests {
         let mut config = EngineConfig::write(&state, DOCUMENT).unwrap();
         let mut held = fs::File::open(config.path()).unwrap();
         config.release_after_open().unwrap();
-        assert!(!config.path().exists(), "the settings file stayed on disk while QEMU held it");
+        assert!(
+            !config.path().exists(),
+            "the settings file stayed on disk while QEMU held it"
+        );
         let mut read = Vec::new();
         held.read_to_end(&mut read).unwrap();
         assert!(read.starts_with(DOCUMENT));
@@ -357,10 +379,17 @@ mod tests {
         ];
         let kept = engine_env(offered);
         let names: Vec<&str> = kept.iter().map(|(name, _)| name.as_str()).collect();
-        for refused in ["CLAUDE_CODE_OAUTH_TOKEN", "CHATGPT_AUTH_FILE", "NATIVE_OPENBOT_COMPUTER_TOKEN"] {
+        for refused in [
+            "CLAUDE_CODE_OAUTH_TOKEN",
+            "CHATGPT_AUTH_FILE",
+            "NATIVE_OPENBOT_COMPUTER_TOKEN",
+        ] {
             assert!(!names.contains(&refused), "{refused} reached the engine");
         }
-        assert_eq!(names, ["MANAGED_AGENT_TOKEN", "OPENAI_API_KEY", "OPENAI_BASE_URL"]);
+        assert_eq!(
+            names,
+            ["MANAGED_AGENT_TOKEN", "OPENAI_API_KEY", "OPENAI_BASE_URL"]
+        );
     }
 
     #[test]
@@ -368,6 +397,11 @@ mod tests {
         let state = state();
         assert!(EngineConfig::write(&state, b"{\0}").is_err());
         assert!(EngineConfig::write(&state, &vec![b' '; LIMIT]).is_err());
-        assert_eq!(fs::read_dir(state.join(FOLDER)).map(|dir| dir.count()).unwrap_or(0), 0);
+        assert_eq!(
+            fs::read_dir(state.join(FOLDER))
+                .map(|dir| dir.count())
+                .unwrap_or(0),
+            0
+        );
     }
 }

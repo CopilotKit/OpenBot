@@ -104,9 +104,9 @@ module NativeAppBuild
         [paths, nil]
     end
 
-    # nil when `app_commit` is the release commit, or nothing the app is built from (build_inputs, at
-    # either commit) differs between them (the rule the Regular route applies to the backend's openbot
-    # pin, widened to the app's workspace packages and lockfile); otherwise why not.
+    # The app's commit must be the release commit, or a commit where nothing the app is built from
+    # (build_inputs: app/, its workspace packages and the lockfile, at either commit) differs from it.
+    # nil when it is; otherwise why not.
     def commit_problem(repo, app_commit, release_commit)
         return "The runtime manifest has no app_commit" unless COMMIT.match?(app_commit.to_s)
         return "The release commit must be a full 40-digit commit, not #{release_commit.inspect}" unless
