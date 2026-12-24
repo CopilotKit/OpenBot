@@ -120,6 +120,117 @@ describe("the parts signing key never runs a branch's code", () => {
   });
 });
 
+// Republish signs, with the parts key, an object somebody else's key signed before. It takes only
+// our own descriptor and object, under a retired key committed in the repository: an address and a
+// key typed into the dispatch alone would have the pipeline sign a runtime it never built. Run
+// through the sign job's own step, with curl standing in for the network.
+describe("republish signs again only our own objects, under a committed retired key", () => {
+  const step = jobs.sign?.steps?.find(
+    (entry) => entry.name === "Download the object to republish",
+  );
+  const origin = "https://downloads.copilotkit.ai";
+  const target = "aarch64-apple-darwin";
+  const descriptorUrl = `${origin}/native/runtime/${target}/stable/descriptors/3.json`;
+  const objectUrl = `${origin}/native/runtime/${target}/objects/${"a".repeat(64)}.tar.zst`;
+  const retired = Buffer.alloc(32, 7).toString("base64");
+  const temps: string[] = [];
+  afterAll(() => {
+    for (const at of temps) rmSync(at, { recursive: true, force: true });
+  });
+
+  const republish = (from: string, key: string, asset = objectUrl) => {
+    const at = mkdtempSync(join(tmpdir(), "republish-"));
+    temps.push(at);
+    mkdirSync(join(at, "desktop/scripts"), { recursive: true });
+    mkdirSync(join(at, "desktop/src-tauri"), { recursive: true });
+    for (const file of ["check-republish-source.rb", "native_parts_format.rb"])
+      copyFileSync(
+        join(root, "desktop/scripts", file),
+        join(at, "desktop/scripts", file),
+      );
+    writeFileSync(
+      join(at, "desktop/src-tauri/native-parts-republish-keys.json"),
+      JSON.stringify({ keys: [retired] }),
+    );
+    const payload = Buffer.from(
+      JSON.stringify({ asset: { uri: asset } }),
+    ).toString("base64");
+    writeFileSync(join(at, "descriptor.json"), JSON.stringify({ payload }));
+    const bin = join(at, "bin");
+    mkdirSync(bin);
+    // curl: the last argument is the URL; it is logged, and --output gets the descriptor's bytes.
+    writeFileSync(
+      join(bin, "curl"),
+      `#!/bin/bash\nout=""\nwhile [ $# -gt 1 ]; do [ "$1" = --output ] && out="$2"; shift; done\necho "$1" >> "${join(at, "fetched")}"\ncp "${join(at, "descriptor.json")}" "$out"\n`,
+      { mode: 0o755 },
+    );
+    const proc = Bun.spawnSync(["bash", "-eo", "pipefail", "-c", step?.run ?? "exit 9"], {
+      cwd: at,
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        CI: "true",
+        DOWNLOADS_ORIGIN: origin,
+        PART: "runtime",
+        HOST_TARGET: target,
+        REPUBLISH_FROM: from,
+        REPUBLISH_PUBLIC_KEY: key,
+        RUNNER_TEMP: at,
+      },
+    });
+    const fetched = existsSync(join(at, "fetched"))
+      ? readFileSync(join(at, "fetched"), "utf8").trim().split("\n")
+      : [];
+    return { ok: proc.exitCode === 0, err: proc.stderr.toString(), fetched };
+  };
+
+  test("our own descriptor under a committed key: the descriptor, then its object", () => {
+    const result = republish(descriptorUrl, retired);
+    expect(result.err).toBe("");
+    expect(result.ok).toBe(true);
+    expect(result.fetched).toEqual([descriptorUrl, objectUrl]);
+  });
+
+  test("another host, or another part's path, is refused before anything is fetched", () => {
+    for (const from of [
+      "https://x.s3.amazonaws.com/native/runtime/aarch64-apple-darwin/stable/descriptor.json",
+      "https://downloads.copilotkit.ai.example.com/native/runtime/aarch64-apple-darwin/stable/descriptor.json",
+      `${origin}/native/guest/${target}/stable/descriptor.json`,
+      `${origin}/native/runtime/${target}/stable/../../../other.json`,
+    ]) {
+      const result = republish(from, retired);
+      expect(result.ok, from).toBe(false);
+      expect(result.fetched, from).toEqual([]);
+      expect(result.err, from).toContain("is not a runtime aarch64-apple-darwin descriptor");
+    }
+  });
+
+  test("a key nobody committed is refused before anything is fetched", () => {
+    const result = republish(descriptorUrl, Buffer.alloc(32, 9).toString("base64"));
+    expect(result.ok).toBe(false);
+    expect(result.fetched).toEqual([]);
+    expect(result.err).toContain("not a retired key committed");
+  });
+
+  test("a descriptor whose object is on another host is refused before the object is fetched", () => {
+    const result = republish(
+      descriptorUrl,
+      retired,
+      `https://x.s3.amazonaws.com/native/runtime/${target}/objects/${"a".repeat(64)}.tar.zst`,
+    );
+    expect(result.ok).toBe(false);
+    expect(result.fetched).toEqual([descriptorUrl]);
+    expect(result.err).toContain("is not a runtime aarch64-apple-darwin object");
+  });
+
+  test("the repository commits no retired key yet, so republish refuses every key today", () => {
+    const committed = JSON.parse(
+      readFileSync(join(root, "desktop/src-tauri/native-parts-republish-keys.json"), "utf8"),
+    ) as { keys: unknown };
+    expect(committed.keys).toEqual([]);
+  });
+});
+
 // A Windows runtime's manifest, and so the descriptor's pin, names its Authenticode-signed bytes:
 // signed between two builds of the same input (build-native-runtime.rb; its own refusals are in
 // build-native-runtime.test.rb), never after the manifest is written.

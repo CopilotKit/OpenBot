@@ -754,12 +754,16 @@ jobs:
       - name: Download the object to republish
         if: inputs.mode == 'republish'
         run: |
+          # Only our own descriptor and object, published under a retired key committed in
+          # desktop/src-tauri/native-parts-republish-keys.json: never an address or key typed in alone.
+          source_check=(ruby desktop/scripts/check-republish-source.rb --origin "$DOWNLOADS_ORIGIN" --part "$PART"
+            --host-target "$HOST_TARGET" --public-key "$REPUBLISH_PUBLIC_KEY")
+          "${source_check[@]}" --descriptor-url "$REPUBLISH_FROM"
           # not cached: the descriptor and object being signed again, read fresh for this one run
           curl --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 300 --connect-timeout 20 \
             --fail --silent --show-error --proto '=https' \
             --output "$RUNNER_TEMP/republish-from.json" "$REPUBLISH_FROM"
-          asset=$(ruby -rjson -rbase64 -e 'puts JSON.parse(Base64.strict_decode64(JSON.parse(File.read(ARGV[0])).fetch("payload"))).fetch("asset").fetch("uri")' "$RUNNER_TEMP/republish-from.json")
-          [[ "$asset" == https://* ]] || { echo "The descriptor's asset is not HTTPS" >&2; exit 1; }
+          asset=$("${source_check[@]}" --descriptor "$RUNNER_TEMP/republish-from.json")
           # not cached: the published object being signed again, read fresh for this one run
           curl --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 600 --connect-timeout 20 \
             --fail --silent --show-error --proto '=https' \
