@@ -41,6 +41,9 @@ import {
   MoveToCloud,
   moveOffered,
 } from "./MoveToCloud";
+import { NativeEvaluationAccount } from "./NativeEvaluationAccount";
+import { NativeStartSteps, nativeStartBegins } from "./NativePartProgress";
+import { REGULAR } from "./nativeBuild";
 import { PausePodman, PodmanGoAhead } from "./PodmanGoAhead";
 import {
   asProblem,
@@ -58,6 +61,14 @@ import {
   ProviderPicker,
   recordedModel,
 } from "./ProviderPicker";
+import {
+  type Scv1Carried,
+  Scv1Carry,
+  Scv1MoveRun,
+  type Scv1Pending,
+  scv1Choice,
+  scv1Pending,
+} from "./Scv1Move";
 import { Lockup, Sections, SetupRail } from "./Sections";
 import { SetupPage } from "./SetupPage";
 import {
@@ -100,6 +111,7 @@ type AlreadyConfigured = {
   /** Reported only for an installation with a local Intelligence stack recorded. */
   launch?: { harness: HarnessChoice | null } | null;
   installation?: { harness: HarnessChoice | null } | null;
+  nativeMacFreshSetup?: boolean;
   autoStart?: boolean;
   /** The local evaluation's checkpoint, when this installation has one. */
   localEval?: {
@@ -265,6 +277,26 @@ function waitToReopen(
   });
 }
 
+/** Where setup on this computer is: the folder chosen for it, or the default. */
+function setupRoot(): Promise<string> {
+  return Promise.all([
+    invoke<string | null>("selected_root").catch((error: unknown) => {
+      // Older shells may not implement this read. A profile refusal from this shell must stop
+      // setup rather than send the renderer to its default installation.
+      if (error && typeof error === "object" && "said" in error) throw error;
+      return null;
+    }),
+    invoke<string>("default_root"),
+  ]).then(([selected, fallback]) => selected || fallback);
+}
+
+/** What a previous run already wrote under `root`, or null when the shell can't say. */
+function alreadyConfigured(root: string): Promise<AlreadyConfigured | null> {
+  return invoke<AlreadyConfigured>("already_configured", {
+    root: root.trim(),
+  }).catch(() => null);
+}
+
 /**
  * Asks where OpenBot runs before anything else. On this computer, setup carries on exactly as it
  * did (`LocalSetup`). Connected to an OpenBot that runs elsewhere, none of that is mounted, so
@@ -285,6 +317,25 @@ function Setup() {
   const alive = useRef(true);
   // Stop reconnecting: ends the wait, and the next go is not made.
   const stopReconnecting = useRef<(() => void) | null>(null);
+  // Away from a saved connection with this computer picked: the setup its Continue starts may be
+  // native Mac's, which asks for less disk. Read only once this computer is picked; null until the
+  // read lands, so the screen shows no disk figure rather than a wrong one.
+  const [nativeMacFreshSetup, setNativeMacFreshSetup] = useState<
+    boolean | null
+  >(null);
+  const readNativeMacFreshSetup = useCallback(() => {
+    void setupRoot()
+      .then(alreadyConfigured)
+      .then((configured) => configured?.nativeMacFreshSetup === true)
+      .catch((error) => {
+        // The shell refused the read: say the stock figure.
+        console.warn("setup_root", error);
+        return false;
+      })
+      .then((native) => {
+        if (alive.current) setNativeMacFreshSetup(native);
+      });
+  }, []);
   useEffect(() => {
     alive.current = true;
     if (!asked.current) {
@@ -348,6 +399,8 @@ function Setup() {
           onConnect={() => {}}
           // This computer's radio only picks it: its Continue switches (`use_this_computer`).
           switchesConnection
+          onThisComputerPicked={readNativeMacFreshSetup}
+          nativeMacFreshSetup={nativeMacFreshSetup}
           // The saved choice goes back to this computer, then setup carries on as a first run.
           onThisComputer={async () => {
             await invoke("use_this_computer");
@@ -422,6 +475,35 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
   const [blockerFailure, setBlockerFailure] = useState<Problem | null>(null);
   const [instruction, setInstruction] = useState("");
   const [root, setRoot] = useState("");
+  const [nativeMacFreshSetup, setNativeMacFreshSetup] = useState(false);
+  const [nativeAccountRoot, setNativeAccountRoot] = useState<string | null>(
+    null,
+  );
+  const nativeAccount = nativeAccountRoot !== null;
+  const [nativeLaunch, setNativeLaunch] = useState<
+    | { at: "starting" }
+    | { at: "ready"; openProblem?: Problem }
+    | { at: "failed"; problem: Problem }
+    | null
+  >(null);
+  const nativeStartInFlight = useRef(false);
+  const nativeStartAskedFromStatus = useRef(false);
+  /*
+   * The OpenBot installed before (Docker or Podman), moved here by the first launch that finds it,
+   * with no question (`Scv1Move`): its licence and AI carried over once this one is prepared, then
+   * Start on its AI, then the move. Null once there is none, or it is done.
+   */
+  const [scv1, setScv1] = useState<Scv1Pending | null>(null);
+  const [scv1Carried, setScv1Carried] = useState<Scv1Carried | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void scv1Pending().then((found) => {
+      if (alive) setScv1(found);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [localStack, setLocalStack] = useState<string | null>(null);
   const [localConnected, setLocalConnected] = useState(false);
   // A relaunch found a connected stack it may start.
@@ -794,15 +876,9 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
         return found;
       })
       .catch(() => null);
-    Promise.all([
-      invoke<string | null>("selected_root").catch(() => null),
-      invoke<string>("default_root"),
-      restartOwed,
-      interruptedRun,
-    ])
-      .then(async ([selected, fallback, owed, interrupted]) => {
+    Promise.all([setupRoot(), restartOwed, interruptedRun])
+      .then(async ([found, owed, interrupted]) => {
         if (!active) return;
-        const found = selected || fallback;
         setRoot(found);
         /*
          * Arrive filled in when a previous run already wrote these.
@@ -811,11 +887,9 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
          * a dotfile in a text editor — the exact thing this product exists not to require. Their own
          * file, read back to them on their own machine.
          */
-        const configured = await invoke<AlreadyConfigured>(
-          "already_configured",
-          { root: found.trim() },
-        ).catch(() => null);
+        const configured = await alreadyConfigured(found);
         if (!active) return;
+        setNativeMacFreshSetup(configured?.nativeMacFreshSetup === true);
         if (configured) {
           setAlreadyHeld({ ...configured.values, saved: configured.saved });
         }
@@ -876,6 +950,8 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           setPreparation({ key, status: "complete" });
           if (configured?.localEval) {
             setModel(resumedModel);
+            // A native build starts what it set up through its own Start (`startNative`).
+            if (!REGULAR) setNativeAccountRoot(found);
             if (configured.launch) savedLaunch.current = key;
             setStep(resumedModel && !changeAiConnection ? "connect" : "model");
           }
@@ -891,6 +967,16 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
             () => false,
           )
         ) {
+          // Up, with a move from the earlier OpenBot not finished: that goes on first.
+          const unfinishedMove = await scv1Pending();
+          if (!active) return;
+          if (unfinishedMove) {
+            setScv1(unfinishedMove);
+            setNativeAccountRoot(found);
+            setStep("connect");
+            setNativeLaunch({ at: "ready" });
+            return;
+          }
           // Already up from a previous window: show it, rather than a screen about it.
           try {
             await handOver();
@@ -907,6 +993,30 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           }
           setRunning(true);
           return;
+        }
+        /*
+         * Not running, with a move from the earlier OpenBot begun at an earlier launch (quit or
+         * killed part-way): straight back into it, before any setup screen. Its licence and AI were
+         * carried already, so the carry only names the connection again; the AI step then starts
+         * on it, and the move screen runs the move again, with Retry or Start fresh if it fails.
+         */
+        const resumedMove = await scv1Pending();
+        if (!active) return;
+        if (resumedMove?.resumes) {
+          const carried = await invoke<Scv1Carried>("scv1_move_carry", {
+            root: resumedMove.root,
+          }).catch((error) => {
+            console.warn("scv1_move_carry", error);
+            return null;
+          });
+          if (!active) return;
+          if (carried && scv1Choice(carried)) {
+            setScv1(resumedMove);
+            setScv1Carried(carried);
+            setNativeAccountRoot(found);
+            setStep("model");
+            return;
+          }
         }
         /*
          * Set up and started here before, and able to start again: the move to OpenBot Cloud, when
@@ -1079,7 +1189,8 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
    * longer works is refused at Start, which sends the person to the AI screen for it.
    */
   async function installLocally(again = false) {
-    setStep("install");
+    // A native build installs behind its account step, which says how the install is going.
+    setStep(REGULAR ? "install" : "account");
     if (!(await beginLocalInstall())) return;
     // The person was waiting on the install, and what comes next is theirs: the AI screen, or
     // Start carrying on. In front, wherever they went while it installed.
@@ -1221,6 +1332,55 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
     }
   }
 
+  async function startNative(choice: ModelChoice) {
+    if (nativeAccountRoot === null || nativeStartInFlight.current) return;
+    nativeStartInFlight.current = true;
+    try {
+      if (nativeAccountRoot !== root.trim()) {
+        setNativeLaunch({
+          at: "failed",
+          problem: {
+            said: "OpenBot could not verify the selected native installation.",
+          },
+        });
+        return;
+      }
+      setNativeLaunch({ at: "starting" });
+      // Start says its first step as soon as it is asked: heard from here, not once its screen draws.
+      nativeStartBegins();
+      await invoke<void>("start_stack", {
+        root: nativeAccountRoot,
+        // The normal IPC requires these fields. The native launcher verifies its own endpoints.
+        apiUrl: "",
+        gatewayWsUrl: "",
+        model: choice,
+        harness: null,
+      });
+      setNativeLaunch({ at: "ready" });
+    } catch (error) {
+      setNativeLaunch({ at: "failed", problem: asProblem(error) });
+    } finally {
+      nativeStartInFlight.current = false;
+      if (nativeStartAskedFromStatus.current) {
+        nativeStartAskedFromStatus.current = false;
+        tellStatusWindowStartIsOver(true);
+      }
+    }
+  }
+
+  async function openNativeWhenReady() {
+    if (nativeLaunch?.at !== "ready" || showing) return;
+    setShowing(true);
+    setNativeLaunch({ at: "ready" });
+    try {
+      await leaveFor(() => invoke<void>("show_openbot"));
+    } catch (error) {
+      setNativeLaunch({ at: "ready", openProblem: asProblem(error) });
+    } finally {
+      setShowing(false);
+    }
+  }
+
   /*
    * Start fresh after the backend was lost installs OpenBot's own software first, on the screen the
    * person is on, before setup and Start carry on. On box I the backend went with OpenBot's machine,
@@ -1331,6 +1491,12 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
         setRecoveryFailure(null);
         setStep("connect");
         setRefreshIntelligence(false);
+        // A native build starts again as it started first: its AI step, then its own Start.
+        if (!REGULAR) {
+          setNativeAccountRoot(root.trim());
+          setNativeLaunch(null);
+          setStep("model");
+        }
       }
     } finally {
       setBusy(false);
@@ -1456,7 +1622,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
    * interrupted, or a connected one on relaunch with auto-start on. Never after Stop OpenBot. And a
    * Start that waited for the install it asked for, which is carrying on, not starting anew.
    */
-  const localAuto =
+  const autoStart =
     !checkingResume &&
     !running &&
     !choosing &&
@@ -1469,10 +1635,23 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
         (returningToInstallation
           ? !refreshIntelligence && localAutoStart
           : !interruptedAtLaunch.current)));
+  const localAuto = REGULAR && !nativeAccount && autoStart;
   // biome-ignore lint/correctness/useExhaustiveDependencies: when it turns on, or a Start resumes.
   useEffect(() => {
     if (localAuto) local.start();
   }, [localAuto, resumingStart]);
+  // A native build relaunched over what it set up starts the same way, through its own Start. A
+  // first run starts from its AI step's choice (`onChoose`), not from here as well.
+  const nativeAuto =
+    !REGULAR &&
+    nativeAccount &&
+    nativeLaunch === null &&
+    returningToInstallation &&
+    autoStart;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: when it turns on.
+  useEffect(() => {
+    if (nativeAuto && model) void startNative(model);
+  }, [nativeAuto]);
 
   /*
    * Start in the Status window once OpenBot has stopped (`start_openbot_from_status`): this
@@ -1523,13 +1702,32 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
   useEffect(() => {
     if (!startAsked) return;
     setStartAsked(false);
-    if (startOnOffer) {
+    if (nativeAccount) {
+      if (nativeStartInFlight.current) {
+        nativeStartAskedFromStatus.current = true;
+        return;
+      }
+      // The Status window offers Start only once the services have stopped, so a ready screen is
+      // out of date: it starts them again, as a failed one does.
+      if (
+        startOnOffer &&
+        (nativeLaunch?.at === "failed" ||
+          (nativeLaunch?.at === "ready" && !showing)) &&
+        model
+      ) {
+        nativeStartAskedFromStatus.current = true;
+        void startNative(model);
+        return;
+      }
+      tellStatusWindowStartIsOver(true);
+      return;
+    } else if (startOnOffer) {
       startedForStatus.current = true;
       local.start();
-    } else {
-      // Spent: the Status window, saying Starting OpenBot…, is told no start is coming.
-      tellStatusWindowStartIsOver();
+      return;
     }
+    // Spent: the Status window, saying Starting OpenBot…, is told no start is coming.
+    tellStatusWindowStartIsOver();
   }, [startAsked]);
   useEffect(() => {
     if (!startedForStatus.current) return;
@@ -1543,11 +1741,12 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
 
   // The person closed macOS's password prompt: whichever screen they are on says so, with Try
   // again, and Install waits for it. See `install::GoAhead`.
-  const goAhead = goAheadNow(steps);
+  // A native build runs no Podman machine, so it never asks.
+  const goAhead = REGULAR ? goAheadNow(steps) : null;
   // On a Mac whose own Podman OpenBot can't use: the offer to pause it while OpenBot runs, on
   // whichever screen the person is on, with the button that says yes. See `own_machine`.
-  const pauseOffer = pauseOfferNow(steps);
-  const pauseCard = pauseOffer && (
+  const pauseOffer = REGULAR ? pauseOfferNow(steps) : null;
+  const pauseCard = REGULAR && pauseOffer && (
     <PausePodman key={pauseOffer} offer={pauseOffer} />
   );
 
@@ -1617,6 +1816,24 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
     });
   }, [installAskedFor, checkingResume, running, root]);
 
+  // The earlier OpenBot's AI, carried over: Start on it at the AI step, with nothing to ask, as a
+  // choice made there starts it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the AI step comes up.
+  useEffect(() => {
+    if (!scv1 || !nativeAccount || step !== "model" || nativeLaunch) return;
+    const choice = scv1Choice(scv1Carried);
+    if (!choice) return;
+    const recorded = invoke("record_ai_connection_chosen", {
+      root: root.trim(),
+    }).catch((error) => console.warn("record_ai_connection_chosen", error));
+    chosenModel.current = choice;
+    setModel(choice);
+    // The native Start screen while the choice is recorded, as the AI step's own choice shows it.
+    setNativeLaunch({ at: "starting" });
+    setStep("connect");
+    void recorded.then(() => startNative(choice));
+  }, [scv1, nativeAccount, step, scv1Carried]);
+
   // Quit outranks every screen: the app is closing, whatever was on it.
   const quitting = useQuitStatus(false);
   if (quitting) return <ShuttingDown status={quitting} />;
@@ -1683,6 +1900,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           onThisComputer={() => setChoosing("this-computer")}
           saved={{ address }}
           resumes
+          nativeMacFreshSetup={nativeMacFreshSetup}
           onInstall={() => setChoosing(null)}
         />
       </main>
@@ -1698,6 +1916,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           onConnect={() => setStep("connect_openbot")}
           onThisComputer={() => setStep("welcome")}
           saved={{ address }}
+          nativeMacFreshSetup={nativeMacFreshSetup}
           startDownloads={startEarlyDownloads}
           onInstall={() => void chooseThisComputer()}
           failure={displayedFailure && <Failure problem={displayedFailure} />}
@@ -1706,7 +1925,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
     );
   }
 
-  if (!running && step === "install") {
+  if (REGULAR && !running && step === "install") {
     const installRows = plainInstallSteps(
       steps,
       busy,
@@ -1793,7 +2012,8 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
    * screen, with the version accepted here.
    */
   if (!running && step === "account") {
-    return (
+    // A native shell always answers with its own licence step, so a native build never shows this.
+    const legacyAccount = REGULAR && (
       <main>
         <CopilotKitAccount
           root={root.trim()}
@@ -1852,6 +2072,33 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
         />
       </main>
     );
+    const nativeContinue = () => {
+      setNativeAccountRoot(root.trim());
+      setSteps([]);
+      setStep("model");
+    };
+    // The earlier OpenBot's licence and AI come over before the account step, which then passes
+    // by itself; until this one is prepared, there is nowhere to put them.
+    if (scv1 && !scv1Carried && preparation?.status !== "failed") {
+      return preparation?.status === "complete" ? (
+        <Scv1Carry root={scv1.root} onDone={setScv1Carried} />
+      ) : (
+        <SetupPage heading="Bringing over your earlier OpenBot">
+          <SetupProgress steps={steps} />
+        </SetupPage>
+      );
+    }
+    // Native Self-Contained signs in for its evaluation licence as Regular does.
+    return (
+      <NativeEvaluationAccount
+        root={root.trim()}
+        preparation={preparation?.status}
+        failure={displayedFailure}
+        onRetry={() => void beginLocalInstall()}
+        onContinue={nativeContinue}
+        legacy={legacyAccount}
+      />
+    );
   }
 
   if (!running && step === "model") {
@@ -1863,12 +2110,14 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           chosen={model}
           returning={returningToInstallation}
           busy={busy}
+          // Regular's local Intelligence, which a native build has not got.
           status={
-            returningToInstallation ? (
+            REGULAR &&
+            (returningToInstallation ? (
               <LocalStatus sequence={local} />
             ) : (
               <LocalStatus sequence={local} download={false} />
-            )
+            ))
           }
           background={
             returningToInstallation ? undefined : (
@@ -1886,24 +2135,36 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
             setSteps([]);
             setModel(choice);
             setRecoveryFailure(problem);
-            setStep("install");
+            setStep(REGULAR ? "install" : "account");
           }}
           onChoose={(choice) => {
             recordSetupEvent(modelChoiceEvent(choice));
             // A choice made here wins over one made in the app since: OpenBot's server imports it
-            // at its next start. Recording it changes nothing about this Start, so a failure is
-            // only logged. Not for the endpoint set in OpenBot's Settings, resumed with no address:
-            // that is the app's own choice, kept by the server, and nothing new was chosen here.
+            // at its next start, native or not. Recording it changes nothing else about this
+            // Start, so a failure is only logged. Not for the endpoint set in OpenBot's Settings,
+            // resumed with no address: that is the app's own choice, kept by the server, and
+            // nothing new was chosen here.
             const keptEndpoint =
               choice.provider === "openai-compatible" &&
               choice.saved === true &&
               !choice.baseUrl?.trim();
-            if (!keptEndpoint) {
-              invoke("record_ai_connection_chosen", {
-                root: root.trim(),
-              }).catch((error) =>
-                console.warn("record_ai_connection_chosen", error),
-              );
+            const recorded: Promise<unknown> = keptEndpoint
+              ? Promise.resolve()
+              : invoke("record_ai_connection_chosen", {
+                  root: root.trim(),
+                }).catch((error) =>
+                  console.warn("record_ai_connection_chosen", error),
+                );
+            if (nativeAccount) {
+              chosenModel.current = choice;
+              setModel(choice);
+              // Native starts its server at once, so it starts once the choice is recorded. Its
+              // Start screen shows meanwhile: without it, Regular's connect screen did, with
+              // Regular's own actions, for as long as the record took.
+              setNativeLaunch({ at: "starting" });
+              setStep("connect");
+              void recorded.then(() => startNative(choice));
+              return;
             }
             chosenModel.current = choice;
             setModel(choice);
@@ -1931,6 +2192,83 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           }}
         />
       </main>
+    );
+  }
+
+  if (
+    nativeAccount &&
+    step === "connect" &&
+    nativeLaunch?.at === "ready" &&
+    scv1
+  )
+    return (
+      <Scv1MoveRun
+        root={scv1.root}
+        starting={steps}
+        onDone={() => {
+          setSteps([]);
+          setScv1(null);
+        }}
+        onStartFresh={() => {
+          setSteps([]);
+          setScv1(null);
+        }}
+      />
+    );
+  if (nativeAccount && step === "connect" && nativeLaunch) {
+    return (
+      <SetupPage
+        heading="Finishing setup"
+        footer={
+          <>
+            <UsageDataChoice />
+            {nativeLaunch.at === "ready" && (
+              <div className="row">
+                <button
+                  type="button"
+                  onClick={openNativeWhenReady}
+                  disabled={showing}
+                >
+                  Open OpenBot
+                </button>
+              </div>
+            )}
+          </>
+        }
+      >
+        {nativeLaunch.at === "starting" && (
+          <NativeStartSteps waiting="Starting the local services…" />
+        )}
+        {nativeLaunch.at === "ready" && (
+          <>
+            <StatusLine working={false}>
+              OpenBot’s local services are running.
+            </StatusLine>
+            {nativeLaunch.openProblem && (
+              <InlineFailure problem={nativeLaunch.openProblem} />
+            )}
+          </>
+        )}
+        {nativeLaunch.at === "failed" && (
+          <>
+            <InlineFailure problem={nativeLaunch.problem} />
+            <div className="row">
+              {model && (
+                <button type="button" onClick={() => void startNative(model)}>
+                  Retry
+                </button>
+              )}
+              <button
+                type="button"
+                className="quiet"
+                onClick={() => setStep("model")}
+              >
+                Back
+              </button>
+            </div>
+          </>
+        )}
+      </SetupPage>
     );
   }
 
@@ -1988,7 +2326,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
       ? startFailed(local, recoveryFailure)
       : null;
 
-  if (starting && returning && !refreshIntelligence) {
+  if (REGULAR && starting && returning && !refreshIntelligence) {
     // A Start that moves the installation to this app's release is an update, and says so:
     // "Starting OpenBot" over "Updating OpenBot..." read as if nothing were updated. It says why
     // the real update stages replace setup navigation while the operation runs.
@@ -2207,7 +2545,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
    * and valid. While a CLI call runs, Cancel is the only control; leaving is offered only once
    * nothing runs. Once OpenBot is up, it says so and offers Open OpenBot (`readyToOpen`).
    */
-  if (starting) {
+  if (REGULAR && starting) {
     return (
       <main>
         <SetupRail>{!returning && <Sections at="Start" />}</SetupRail>
@@ -2316,6 +2654,62 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           </footer>
         </div>
       </main>
+    );
+  }
+
+  /*
+   * A native build that is not running and is not on one of its own screens: about to start by
+   * itself (`nativeAuto`), or stopped. Stopped, it says why when something stopped it, and offers
+   * its own Start, as Regular's stopped screen does, or the way back to setting it up.
+   */
+  if (starting) {
+    if (nativeAuto) {
+      return (
+        <SetupPage heading="Starting OpenBot">
+          <NativeStartSteps waiting="Starting the local services…" />
+        </SetupPage>
+      );
+    }
+    const canStart = nativeAccount && model !== null && modelCanStart();
+    return (
+      <SetupPage
+        heading={
+          displayedFailure ? "OpenBot didn't start" : "OpenBot is stopped"
+        }
+      >
+        {displayedFailure && <Failure problem={displayedFailure} />}
+        <div className="row">
+          {canStart && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setFailure(null);
+                setRecoveryFailure(null);
+                setStep("connect");
+                if (model) void startNative(model);
+              }}
+            >
+              Start OpenBot
+            </button>
+          )}
+          <button
+            type="button"
+            className="quiet"
+            disabled={busy}
+            onClick={() => {
+              setFailure(null);
+              setRecoveryFailure(null);
+              if (installationReady) {
+                setNativeAccountRoot(root.trim());
+                setStep("model");
+              } else setStep("welcome");
+            }}
+          >
+            {installationReady ? "Change AI connection" : "Back"}
+          </button>
+        </div>
+      </SetupPage>
     );
   }
 

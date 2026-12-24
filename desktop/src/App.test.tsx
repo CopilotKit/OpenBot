@@ -68,6 +68,9 @@ const answerNotes: unknown[] = [];
 
 mock.module("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: unknown) => {
+    // These setup fixtures model the existing container-backed app.
+    if (command === "native_operator_license_status")
+      return Promise.resolve(null);
     // Asked every second while a CLI call runs: not a step of the sequence.
     if (command === "local_eval_steps") return Promise.resolve(localSteps);
     // What the window tells the log when an answer reaches it: not a step either.
@@ -2489,9 +2492,13 @@ test("asked from Settings to choose where OpenBot runs, the first screen opens o
   await userEvent.click(selfContained);
   expect(selfContained).toHaveProperty("checked", true);
   await new Promise((resolve) => setTimeout(resolve, 30));
+  // Only read, for what this computer needs: whether its setup would be native Mac's.
   expect(asked().map((call) => call.command)).toEqual([
     "connection",
     "take_connection_notice",
+    "selected_root",
+    "default_root",
+    "already_configured",
   ]);
   expect(setupEvents()).toEqual([
     { event: { kind: "step_viewed", step: "connect_openbot" } },
@@ -2500,8 +2507,8 @@ test("asked from Settings to choose where OpenBot runs, the first screen opens o
   await userEvent.click(view.getByRole("button", { name: "Continue" }));
   await view.findByRole("button", { name: "Install" });
   const commands = asked().map((call) => call.command);
-  expect(commands.indexOf("use_this_computer")).toBe(2);
-  expect(commands).toContain("already_configured");
+  expect(commands.indexOf("use_this_computer")).toBe(5);
+  expect(commands.lastIndexOf("already_configured")).toBeGreaterThan(5);
   // The window then says the first screen of the setup this computer starts, as the shell's own
   // IPC test of `use_this_computer` takes it to.
   expect(setupEvents()).toEqual([
@@ -9523,6 +9530,26 @@ test("same-process setup remount prefers the retained selected root", async () =
   ).toEqual([{ command: "already_configured", args: { root: rootB } }]);
   expect(installationCalls()[0].args).toMatchObject({ root: rootB });
   expect(getStartStackPayload().root).toBe(rootB);
+});
+
+test("a native profile refusal cannot open the default installation", async () => {
+  const root = "/tmp/openbot-native/embedded-postgres";
+  setupRootConfiguration(root, async () => {
+    throw new Error("the default installation must not be read after refusal");
+  });
+  const setupHandler = invokeHandler;
+  const reason = "OpenBot cannot use this native installation folder.";
+  invokeHandler = async (command, args) => {
+    if (command === "selected_root") throw { said: reason, detail: null };
+    return setupHandler(command, args);
+  };
+
+  const view = await renderApp();
+  await view.findByText(reason);
+  expect(
+    invokeCalls.some((call) => call.command === "already_configured"),
+  ).toBe(false);
+  expect(installationCalls()).toHaveLength(0);
 });
 
 test.each([

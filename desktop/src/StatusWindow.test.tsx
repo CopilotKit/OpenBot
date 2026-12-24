@@ -743,6 +743,34 @@ test("Start says Starting OpenBot… until the start is over, whichever way it w
   expect(view.queryByText("Starting OpenBot…")).toBeNull();
 });
 
+test("an unrelated status refresh does not end a pending native Start", async () => {
+  const nativeStopped = {
+    ...stopped,
+    native: true,
+    engine: null,
+    intelligenceStack: null,
+  };
+  invokeHandler = answers({ desktop_status: nativeStopped });
+  const view = render(<StatusWindow readEveryMs={60_000} />);
+  const app = await view.findByRole("region", { name: "App" });
+  const reads = statusReads().length;
+  await userEvent.click(within(app).getByRole("button", { name: "Start" }));
+  await waitFor(() => expect(statusReads().length).toBeGreaterThan(reads));
+  await act(async () => said("status:refresh"));
+  await settled();
+  expect(appRow(view)).toEqual({
+    state: "Starting",
+    buttons: [{ name: "Start", disabled: true }],
+  });
+  await act(async () => said("status:native-start-ended"));
+  await waitFor(() =>
+    expect(appRow(view)).toEqual({
+      state: "Stopped",
+      buttons: [{ name: "Start", disabled: false }],
+    }),
+  );
+});
+
 /** Refresh reads everything, memory and the services' readiness: it says so while it does. */
 test("Refresh says Refreshing… while it reads, and Refresh again once it has", async () => {
   invokeHandler = answers();

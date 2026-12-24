@@ -2510,6 +2510,73 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * A native part coming in (`NativePartProgress`): its steps, the current one in words, and the
+ * download bar's track and type under it.
+ */
+.native-part {
+  display: grid;
+  gap: 8px;
+}
+
+.native-part-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+
+.native-part-steps li[aria-current="step"] {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.native-part-steps li.done::before {
+  content: "✓ ";
+}
+
+.native-part-label {
+  margin: 0;
+  color: var(--text-primary);
+}
+
+/*
+ * Native Start's steps (`NativeStartSteps`): the rows the other setup steps draw, with a part's
+ * download, check and install, and its bar, under its row's name (`Progress.more`).
+ */
+.native-start .steps {
+  margin-top: 12px;
+}
+
+.step-more {
+  grid-column: 2 / -1;
+  margin-top: 4px;
+}
+
+.step-more .native-part-label {
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+
+.step-more .native-part .downloads {
+  grid-column: auto;
+  margin-top: 0;
+}
+
+.native-part .downloads {
+  display: grid;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
 /* The Status window: one card per part, each with its memory and its actions. */
 .status-part {
   border: 1px solid var(--border);

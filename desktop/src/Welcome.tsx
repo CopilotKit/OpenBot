@@ -66,19 +66,23 @@ const BUSINESS_CHOICES: readonly {
 /**
  * The least a computer needs to run every part of OpenBot itself.
  *
- * From the installer's own checks: the engine needs 4 CPUs, and the backend 15 GiB of free disk
- * and the 5% of the engine's disk it keeps free, about 18 GiB on Docker Desktop's 64 GB disk, with
- * OpenBot's own downloads beside it (`local_eval::MIN_ENGINE_CPUS`, `STACK_DISK_BYTES`,
- * `needed_in_engine`). Said as 20 GB. It was 40 GB, the CLI's figure until 19 November 2026.
+ * From the installer's own checks: the engine needs 4 CPUs (`local_eval::MIN_ENGINE_CPUS`).
  * OpenBot's own machine takes 6 to
  * 8 GiB of memory while 4 GiB is kept for the computer itself (`machine_size.rs`). Memory is said as
  * 16 GB, room for that plus the person's own apps, as decided with David on 13 Nov 2026.
+ *
+ * Disk is not in this list: it depends on the setup, so `SelfContained` adds it once known. Stock
+ * setups say 20 GB: the backend's 15 GiB plus the 5% of the engine's disk it keeps free, about
+ * 18 GiB on Docker Desktop's 64 GB disk, with OpenBot's own downloads beside it
+ * (`STACK_DISK_BYTES`, `needed_in_engine`); it was 40 GB, the CLI's figure until 19 November 2026.
+ * A native Mac's first setup says 10 GB, because its package no longer carries the Computer image
+ * (downloaded on first Start; about 1.84 GB in December 2026). An already-prepared native install
+ * shows the stock figure. The 10 GB comes from the bundled clean-setup peak.
  */
-export const SELF_CONTAINED_NEEDS = [
+const SELF_CONTAINED_NEEDS = [
   "A Mac or a 64-bit Windows PC",
   "16 GB of memory or more",
   "4 CPU cores or more",
-  "20 GB of free disk space",
 ] as const;
 
 /** Where OpenBot runs: on this computer, or at an address this app connects to. */
@@ -135,11 +139,15 @@ export function Welcome({
   onThisComputer,
   saved,
   resumes = false,
+  nativeMacFreshSetup = false,
   startDownloads,
   onInstall,
   failure,
   switchesConnection = false,
+  onThisComputerPicked,
 }: {
+  /** With `switchesConnection`: this computer's radio was picked, before its Continue. */
+  onThisComputerPicked?: () => void;
   hosting: Hosting;
   /**
    * Going back to this computer switches away from a saved connection (`use_this_computer`): it
@@ -154,6 +162,8 @@ export function Welcome({
    * install or download first.
    */
   resumes?: boolean;
+  /** Setup here would be native Mac's, which needs less disk. Null: not known yet, so no figure. */
+  nativeMacFreshSetup?: boolean | null;
   /** Connecting to the OpenBot a company already runs was picked. */
   onConnect: () => void;
   /** This computer was picked again. May fail, when a saved connection has to be switched first. */
@@ -246,6 +256,7 @@ export function Welcome({
     if (switchesConnection) {
       setThisComputerPicked(true);
       setSwitching(false);
+      onThisComputerPicked?.();
     } else void connecting.leave();
   };
   // Back from the address: the choices again, with what the screen first picks picked.
@@ -467,6 +478,7 @@ export function Welcome({
               )
             }
             resumes
+            nativeMacFreshSetup={nativeMacFreshSetup}
           />
         ) : (
           <SelfContained
@@ -474,6 +486,7 @@ export function Welcome({
             onInstall={onInstall}
             failure={failure}
             resumes={resumes}
+            nativeMacFreshSetup={nativeMacFreshSetup}
           />
         )}
       </div>
@@ -487,12 +500,14 @@ function SelfContained({
   onInstall,
   failure,
   resumes,
+  nativeMacFreshSetup = false,
   busy = false,
 }: {
   startDownloads?: () => Promise<void>;
   onInstall: () => void;
   failure?: ReactNode;
   resumes: boolean;
+  nativeMacFreshSetup?: boolean | null;
   /** Continue is under way: pressed once. */
   busy?: boolean;
 }) {
@@ -509,6 +524,13 @@ function SelfContained({
           {SELF_CONTAINED_NEEDS.map((need) => (
             <li key={need}>{need}</li>
           ))}
+          {nativeMacFreshSetup !== null && (
+            <li>
+              {nativeMacFreshSetup
+                ? "10 GB of free disk space for setup"
+                : "20 GB of free disk space"}
+            </li>
+          )}
         </ul>
       </section>
       {resumes ? (
