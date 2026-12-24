@@ -20,6 +20,11 @@ GATE = File.join(__dir__, "check-native-parts-release.rb")
 PUBLISHER = File.join(__dir__, "publish-native-part.rb")
 TARGET = "aarch64-apple-darwin"
 ORIGIN = "https://downloads.example.test"
+# The committed stable policies, and the origin they name.
+SRC_TAURI = File.expand_path("../src-tauri", __dir__)
+MAC_STABLE = File.join(SRC_TAURI, "native-parts-policy.stable.json")
+WINDOWS_STABLE = File.join(SRC_TAURI, "native-parts-policy.windows.stable.json")
+RELEASE_ORIGIN = "https://downloads.copilotkit.ai"
 QEMU_IMG = ENV.fetch("QEMU_IMG", "qemu-img")
 
 def assert(condition, message)
@@ -131,18 +136,44 @@ Dir.mktmpdir("check-native-parts-release-test-") do |work|
     run!(RbConfig.ruby, PUBLISHER, "--part", "guest", "--image", image, "--host-target", TARGET, "--qemu-img", QEMU_IMG,
         "--firmware", "c" * 64, "--boot-policy", "stock-qemu-egress-v1", "--data-layout", "split-data-v1",
         *common.call("mismatch"))
+    # The release origin's stable channel, in a feed of its own, for the committed stable policy.
+    release_feed = FileUtils.mkdir_p(File.join(work, "release-feed")).first
+    release_common = ["--channel", "stable", "--sequence", "1", "--minimum-eligible-sequence", "1",
+        "--origin", RELEASE_ORIGIN, "--launcher", "1", "--key", key, "--root", release_feed]
+    run!(RbConfig.ruby, PUBLISHER, "--part", "runtime", "--receipt", receipt, "--database-layout", "pg18-v1",
+        *release_common)
+    run!(RbConfig.ruby, PUBLISHER, "--part", "guest", "--image", image, "--host-target", TARGET, "--qemu-img", QEMU_IMG,
+        "--runtime-receipt", receipt, "--data-layout", "split-data-v1", *release_common)
 
-    port = TCPServer.open("127.0.0.1", 0) { |probe| probe.addr[1] }
-    server = WEBrick::HTTPServer.new(BindAddress: "127.0.0.1", Port: port, SSLEnable: true,
-        SSLCertificate: server_cert, SSLPrivateKey: server_key, DocumentRoot: feed,
-        Logger: WEBrick::Log.new(File::NULL), AccessLog: [])
-    thread = Thread.new { server.start }
+    serve = lambda do |root|
+        port = TCPServer.open("127.0.0.1", 0) { |probe| probe.addr[1] }
+        server = WEBrick::HTTPServer.new(BindAddress: "127.0.0.1", Port: port, SSLEnable: true,
+            SSLCertificate: server_cert, SSLPrivateKey: server_key, DocumentRoot: root,
+            Logger: WEBrick::Log.new(File::NULL), AccessLog: [])
+        [port, server, Thread.new { server.start }]
+    end
+    port, server, thread = serve.call(feed)
+    release_port, release_server, release_thread = serve.call(release_feed)
     begin
         local = ["--connect-to", "#{ORIGIN}=https://127.0.0.1:#{port}", "--ca-file", ca_file]
-        gate = lambda do |document, *extra, env: {}|
-            path = File.join(work, "policy-#{Digest::SHA256.hexdigest(JSON.generate(document))[0, 12]}.json")
-            File.write(path, document.is_a?(String) ? document : JSON.pretty_generate(document))
-            output, error, status = Open3.capture3({ "CI" => nil }.merge(env), RbConfig.ruby, GATE, "--policy", path, *extra)
+        release_local = ["--connect-to", "#{RELEASE_ORIGIN}=https://127.0.0.1:#{release_port}", "--ca-file", ca_file]
+        committed = FileUtils.mkdir_p(File.join(work, "committed")).first
+        # Each policy is run as the committed stable policy of its target unless `committed:` says
+        # otherwise (the bytes to commit, or nil for none), and against the release key unless `key:`
+        # names another.
+        gate = lambda do |document, *extra, env: {}, key: public_key, as_committed: :same|
+            bytes = document.is_a?(String) ? document : JSON.pretty_generate(document)
+            path = File.join(work, "policy-#{Digest::SHA256.hexdigest(bytes)[0, 12]}.json")
+            File.write(path, bytes)
+            FileUtils.rm_f(Dir.glob(File.join(committed, "*")))
+            stable = as_committed == :same ? bytes : as_committed
+            if stable
+                %w[native-parts-policy.stable.json native-parts-policy.windows.stable.json].each do |name|
+                    File.write(File.join(committed, name), stable)
+                end
+            end
+            output, error, status = Open3.capture3({ "CI" => nil }.merge(env), RbConfig.ruby, GATE, "--policy", path,
+                "--expect-public-key", key, "--committed-dir", committed, *extra)
             [output + error, status.success?]
         end
         refused = lambda do |(text, ok), pattern, what|
@@ -182,8 +213,8 @@ Dir.mktmpdir("check-native-parts-release-test-") do |work|
         refused.call(gate.call(for_channel("beta", "keys" => [public_key]), *local), /HTTP 404: no descriptor is published on beta/,
             "A channel with nothing published")
         # Signed by a key the policy does not list.
-        refused.call(gate.call(keyed.call("keys" => [other_public_key]), *local), /no key in the policy signed it/,
-            "A policy with another key")
+        refused.call(gate.call(keyed.call("keys" => [other_public_key]), *local, key: other_public_key),
+            /no key in the policy signed it/, "A policy with another key")
         # Compatibility: another database layout, a newer launcher the descriptors do not need is fine,
         # a higher policy minimum, and a guest that does not match the runtime.
         refused.call(gate.call(keyed.call("capabilities" => { "launcher" => 1, "database_layout" => "pg17-v1",
@@ -199,9 +230,40 @@ Dir.mktmpdir("check-native-parts-release-test-") do |work|
         # Without the test-only CA, the local feed's certificate is not trusted.
         text, ok = gate.call(keyed.call, "--connect-to", "#{ORIGIN}=https://127.0.0.1:#{port}")
         refused.call([text, ok], /could not be fetched \(OpenSSL::SSL::SSLError/, "A feed whose certificate is not trusted")
+
+        # The release key. With the variable empty nothing passes, nor with a policy key it does not
+        # name: a proof key, a test key, or the release key beside another.
+        proof_key = make_key(File.join(work, "proof.pem"))
+        refused.call(gate.call(keyed.call, *local, key: ""), /no release key was given/, "An empty key variable")
+        refused.call(gate.call(keyed.call("keys" => [proof_key]), *local), /not exactly the release key/,
+            "A stable policy with a proof key")
+        refused.call(gate.call(keyed.call("keys" => [public_key, proof_key]), *local), /not exactly the release key/,
+            "A stable policy with a proof key beside the release key")
+        # A stable CI policy, and a stable policy that is not the committed one.
+        refused.call(gate.call(keyed.call("ci_no_keys" => true), *local), /ci_no_keys/, "A stable CI policy")
+        refused.call(gate.call(keyed.call, *local, as_committed: JSON.pretty_generate(keyed.call("minimum_guest_sequence" => 2))),
+            /must be the committed native-parts-policy.stable.json/, "A stable policy that is not the committed one")
+        refused.call(gate.call(keyed.call, *local, as_committed: nil), /no committed stable policy|must be the committed/,
+            "A stable policy with nothing committed")
+        refused.call(gate.call(keyed.call, env: { "CI" => "true" }), /refused when CI is set/, "--committed-dir under CI")
+
+        # The committed stable policies, as they are: refused for their key alone, nothing downloaded.
+        [MAC_STABLE, WINDOWS_STABLE].each do |file|
+            text, ok = gate.call(File.read(file), key: public_key, as_committed: File.read(file))
+            reasons = text.lines.grep(/\AREFUSED/)
+            assert(!ok && reasons.size == 2 && text.include?("still holds the key placeholder") &&
+                text.include?("not exactly the release key") && text.include?("nothing was downloaded"),
+                "#{File.basename(file)} was not refused for its key placeholder alone:\n#{text}")
+        end
+        # The committed Mac stable policy with the release key in place of the placeholder, and nothing
+        # else changed, passes against the release origin's stable channel.
+        released = File.read(MAC_STABLE).sub("REPLACE_WITH_OPENBOT_NATIVE_PARTS_PUBLIC_KEY", public_key)
+        text, ok = gate.call(released, *release_local)
+        assert(ok && text.include?("Release gate: PASSED (aarch64-apple-darwin, channel stable)"),
+            "The committed stable policy with its release key was refused:\n#{text}")
     ensure
-        server.shutdown
-        thread.join
+        [server, release_server].each(&:shutdown)
+        [thread, release_thread].each(&:join)
     end
 end
 
