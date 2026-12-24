@@ -222,6 +222,7 @@ OptionParser.new do |opts|
     opts.on("--sources DIR") { |value| options[:sources] = value }
     opts.on("--cache DIR") { |value| options[:cache] = value }
     opts.on("--out DIR") { |value| options[:out] = value }
+    opts.on("--pgvector DIR") { |value| options[:pgvector] = value }
 end.parse!
 %i[sources cache out].each { |key| abort "--#{key} is required" unless options[key] }
 abort "Run this on Linux x64" unless RUBY_PLATFORM.start_with?("x86_64-linux")
@@ -337,6 +338,35 @@ Dir.mktmpdir(".windows-input-", out) do |work|
         abort "The PostgreSQL binaries have no #{program}" unless records.key?("database/bin/#{program}")
     end
     abort "postgres.exe is not PostgreSQL 18.7" unless File.binread(File.join(pgsql, "bin/postgres.exe")).include?("18.7")
+    # pgvector, which EDB's binaries lack: build-native-windows-pgvector.rb's output (--pgvector),
+    # built on Windows against this same EDB archive, checked against the same pins here.
+    if options[:pgvector] && !records.key?("database/lib/vector.dll")
+        built = File.realpath(options[:pgvector])
+        record = JSON.parse(File.read(File.join(built, "pgvector-build.json")))
+        %w[pgvector postgresql].each do |name|
+            abort "--pgvector was built from another #{name} (#{record.dig(name, 'digest')})" unless
+                record.dig(name, "digest") == WINDOWS_SOURCES.dig(name, :digest)
+        end
+        record.fetch("files").each do |relative, sha256|
+            abort "--pgvector #{relative} is not the file its record names" unless
+                Digest::SHA256.file(File.join(built, relative)).hexdigest == sha256
+        end
+        imports = pe_imports(File.join(built, "vector.dll"))
+        loaded = imports - %w[postgres.exe kernel32.dll]
+        missing = loaded.reject { |dll| dll.start_with?("api-ms-win-crt-") || records.key?("database/bin/#{dll}") ||
+                                         Dir.children(File.join(pgsql, "bin")).map(&:downcase).include?(dll) }
+        abort "vector.dll loads #{missing.join(', ')}, which the PostgreSQL binaries do not carry" unless missing.empty?
+        vector_source = "pgvector #{record.dig('pgvector', 'version')} (#{record.dig('pgvector', 'url')}), " \
+            "built by build-native-windows-pgvector.rb with #{record['compiler']}"
+        put.call("database/lib/vector.dll", from: File.join(built, "vector.dll"), executable: false, source: vector_source)
+        put.call("database/share/extension/vector.control", from: File.join(built, "vector.control"), executable: false,
+            source: vector_source)
+        record.fetch("files").each_key.select { |relative| relative.start_with?("sql/") }.sort.each do |relative|
+            put.call("database/share/extension/#{File.basename(relative)}", from: File.join(built, relative), executable: false,
+                source: vector_source)
+        end
+        receipt["upstream"]["pgvector"] = record.fetch("pgvector")
+    end
     EXTENSIONS.each do |extension|
         present = records.key?("database/lib/#{extension}.dll") && records.key?("database/share/extension/#{extension}.control")
         next say("database: #{extension} present") if present

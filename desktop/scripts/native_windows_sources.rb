@@ -85,6 +85,14 @@ WINDOWS_SOURCES = {
         sums: "https://github.com/rustfs/rustfs/releases/download/1.0.7/SHA256SUMS",
         member: "rustfs.exe",
     },
+    # pgvector 0.8.7, the Mac runtime's (desktop/scripts/native_database_record.rb): its tag
+    # archive, by the same pin. GitHub publishes no sums for a tag archive, so the pin is the check.
+    "pgvector" => {
+        url: "https://github.com/pgvector/pgvector/archive/refs/tags/v0.8.7.tar.gz",
+        kind: :sha256,
+        digest: "cac0b10c360f05b2d521200105ba3697e773d4cd3731f5a915a7e37ebe0bea85",
+        sums: nil,
+    },
 }.freeze
 
 def source_digest(path, kind)
@@ -118,9 +126,13 @@ def fetch_pinned(cache, name, pin = WINDOWS_SOURCES.fetch(name))
         curl(pin.fetch(:url), "#{path}.part")
         File.rename("#{path}.part", path)
     end
-    sums = "#{path}.published-sums"
-    curl(pin.fetch(:sums), sums)
-    published = published_digest(File.read(sums), file)
+    # A pin with no publisher's sums (sums: nil) is checked against the pin alone.
+    published = pin.fetch(:digest)
+    if pin.fetch(:sums)
+        sums = "#{path}.published-sums"
+        curl(pin.fetch(:sums), sums)
+        published = published_digest(File.read(sums), file)
+    end
     actual = source_digest(path, pin.fetch(:kind))
     unless actual == pin.fetch(:digest)
         FileUtils.rm_f(path)
