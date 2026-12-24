@@ -33,6 +33,8 @@ ENTITLEMENTS = File.join(__dir__, "native-runtime-entitlements")
 MAC_TARGET = "aarch64-apple-darwin"
 WINDOWS_TARGET = "x86_64-pc-windows-msvc"
 GUEST_POLICY_MARKER = "computer-vm/guest-policy-runtime"
+RECORDER_MARKER = "computer-vm/recorder-runtime"
+RECORDER_PROFILE = "recorder-vnext-trajectory-v1\n"
 ARCHIVE = "runtime.tar.zst"
 # An optional label file, so builds of the same input (proof runtimes N and N+1) differ in their
 # manifest digest.
@@ -240,6 +242,17 @@ Dir.mktmpdir(".build-native-runtime-", output) do |work|
         File.chmod(executable ? 0o755 : 0o644, destination)
         records = records.merge(relative => {
             "sha256" => Digest::SHA256.file(destination).hexdigest, "executable" => executable,
+        })
+    end
+    # The Recorder's profile, which Desktop launches the native Recorder by (`native_intelligence`):
+    # a Mac input carries it already; a Windows one is given it here, so Windows has the Recorder.
+    if target == WINDOWS_TARGET && !records.key?(RECORDER_MARKER)
+        destination = File.join(tree, RECORDER_MARKER)
+        FileUtils.mkdir_p(File.dirname(destination))
+        File.binwrite(destination, RECORDER_PROFILE)
+        File.chmod(0o644, destination)
+        records = records.merge(RECORDER_MARKER => {
+            "sha256" => Digest::SHA256.file(destination).hexdigest, "executable" => false,
         })
     end
     Dir.glob("**/", base: tree).each { |relative| File.chmod(0o755, File.join(tree, relative)) }

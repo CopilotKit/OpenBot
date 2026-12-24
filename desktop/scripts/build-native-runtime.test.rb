@@ -316,6 +316,10 @@ Dir.mktmpdir("openbot-native-runtime-test-") do |root|
     assert(status.success?, "Expected an unsigned Windows runtime: #{stderr}")
     tree = File.join(output, "runtime")
     manifest = JSON.parse(File.binread(File.join(tree, "manifest.json")))
+    # The Recorder's profile is added, so Windows launches the native Recorder as the Mac does.
+    recorder = "computer-vm/recorder-runtime"
+    assert(File.binread(File.join(tree, recorder)) == "recorder-vnext-trajectory-v1\n", "The Windows runtime has no Recorder profile")
+    records = records.merge(recorder => { "sha256" => digest(File.join(tree, recorder)), "executable" => false })
     assert(manifest.fetch("files") == records.sort.to_h, "An unsigned Windows runtime changed its records")
     receipt = JSON.parse(File.binread(File.join(output, "receipt.json")))
     assert(receipt.fetch("signing") == "none" && receipt.fetch("signed_mach_o").zero? &&

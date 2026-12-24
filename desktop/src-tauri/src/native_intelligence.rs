@@ -1,45 +1,10 @@
 //! The verified Self-Contained adapter owns only its direct PostgreSQL and Intelligence children.
 
-#[cfg(unix)]
 #[path = "native_recorder.rs"]
 pub(super) mod recorder;
 #[cfg(windows)]
 #[path = "native_intelligence_windows.rs"]
 mod windows;
-
-/// The native Recorder relay is Mac-only: a Windows Start never launches it.
-#[cfg(windows)]
-pub(super) mod recorder {
-    pub(crate) use crate::native_computer_vm::RecorderEndpoint;
-    use openbot_desktop_lib::native_vnext_process::OwnedChild;
-    use std::{
-        ffi::OsString,
-        io,
-        sync::{Arc, Mutex},
-    };
-
-    impl RecorderEndpoint {
-        pub(crate) fn environment(&self) -> [(OsString, OsString); 2] {
-            match *self {}
-        }
-
-        pub(crate) fn attach(&self, _: &Arc<Mutex<OwnedChild>>) -> io::Result<()> {
-            match *self {}
-        }
-    }
-
-    pub(in crate::native_intelligence) enum RecorderRelay {}
-
-    impl RecorderRelay {
-        pub(in crate::native_intelligence) fn start(_: Arc<Mutex<OwnedChild>>) -> io::Result<Self> {
-            Err(io::ErrorKind::Unsupported.into())
-        }
-
-        pub(in crate::native_intelligence) fn endpoint(&self) -> RecorderEndpoint {
-            match *self {}
-        }
-    }
-}
 
 #[cfg(unix)]
 pub(super) const BUN: &str = "intelligence/bin/bun";
@@ -414,7 +379,7 @@ impl Intelligence {
         root: &Path,
         credential: &ModelCredential,
     ) -> Result<Self, Problem> {
-        if cfg!(unix) && runtime.declares_resource("computer-vm/recorder-runtime")? {
+        if runtime.declares_resource("computer-vm/recorder-runtime")? {
             return Self::launch_with_recorder(host, runtime, root, credential);
         }
         Self::launch_selected(host, runtime, root, false, credential)
