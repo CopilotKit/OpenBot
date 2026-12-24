@@ -8131,6 +8131,70 @@ test("Settings' Change AI connection opens setup at the AI screen and starts wit
 });
 
 /*
+ * A compatible endpoint set in Desktop's setup (A), then changed in OpenBot's Settings (B). The AI
+ * screen shows B, by the host Settings recorded, and nothing of A: the address field is empty, and
+ * Continue resumes B, which the server keeps, sending no address and no key. It records no new
+ * choice, so the server never takes A back over B.
+ */
+test("the AI screen after a Settings change shows that endpoint, and Continue sends nothing of the old one", async () => {
+  setupConnectedLocalStack(
+    "/tmp/settings-endpoint-continue",
+    localStatus("ready", "valid"),
+    {
+      autoStart: false,
+      values: { BOT_MODEL: "gpt-4o" },
+      saved: {
+        model: "compatible-endpoint",
+        modelApiKeys: { compatible: true },
+        modelSessions: {},
+        keptEndpointHost: "10.246.235.20:4011",
+      },
+    },
+  );
+  const previous = invokeHandler;
+  let asked = true;
+  invokeHandler = async (command, args) => {
+    if (command === "take_ai_connection_change") {
+      const answer = asked;
+      asked = false;
+      return answer;
+    }
+    if (command === "providers") {
+      return [
+        {
+          id: "openai-compatible",
+          name: "OpenAI-compatible",
+          summary: "Use your own endpoint.",
+          logins: ["endpoint"],
+          mark: null,
+          caution: null,
+        },
+      ];
+    }
+    return previous(command, args);
+  };
+  const view = await renderApp();
+  const baseUrl = (await view.findByLabelText("Base URL")) as HTMLInputElement;
+  expect(baseUrl.value).toBe("");
+  expect(
+    view.getByText(/Using the endpoint at 10\.246\.235\.20:4011/),
+  ).toBeTruthy();
+  await userEvent.click(view.getByRole("button", { name: "Continue" }));
+  await waitFor(() =>
+    expect(invokeCalls).toContainEqual({ command: "show_openbot" }),
+  );
+  expect(getStartStackPayload().model).toEqual({
+    provider: "openai-compatible",
+    login: "endpoint",
+    model: "gpt-4o",
+    saved: true,
+  });
+  expect(
+    invokeCalls.some((call) => call.command === "record_ai_connection_chosen"),
+  ).toBe(false);
+});
+
+/*
  * A relaunch resumes the connection it recorded and chooses nothing: the server keeps whichever
  * connection was last changed in the app.
  */
