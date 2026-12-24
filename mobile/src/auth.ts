@@ -446,6 +446,14 @@ export const authClient = {
   refreshAfterRefusal,
   signOut,
   /**
+   * Ask OpenBot again who is signed in on this phone, as the app comes back to the front (./away.ts). True once it has
+   * answered: a sign-in ended elsewhere is over here by then. False when it couldn't be reached.
+   */
+  async askWhoIsSignedIn(): Promise<boolean> {
+    await readSession();
+    return state.error === null;
+  },
+  /**
    * Forget this phone's sign-in without telling OpenBot, which has already ended it: what follows a request to
    * delete the account, which signs the person out everywhere.
    */
