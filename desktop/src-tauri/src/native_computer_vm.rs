@@ -286,12 +286,10 @@ impl ManagedComputer {
             scratch.seed(token, &instance, guest_recorder.is_some(), governed)?;
         }
         let port = free_port()?;
-        let mut network =
-            format!("user,id=network,restrict=on,ipv6=off,hostfwd=tcp:127.0.0.1:{port}-:4100");
-        if let Some((_, forward)) = &guest_recorder {
-            network.push(',');
-            network.push_str(forward);
-        }
+        let network = primary_network(
+            port,
+            guest_recorder.as_ref().map(|(_, forward)| forward.as_str()),
+        );
         let mut args: Vec<OsString> = host::MACHINE.into_iter().map(OsString::from).collect();
         args.extend(
             [
@@ -1593,6 +1591,55 @@ pub(super) fn power_down_fixture_guest(monitor: &Path) {
         .unwrap()
         .command("system_powerdown", json!({}))
         .unwrap();
+}
+
+/// The guest's primary network: QEMU's user network with `restrict=on`, so the guest opens nothing
+/// on the host but the guestfwd relays it is given, and every host forward on loopback alone.
+///
+/// `restrict=on` is what refuses a call from inside the guest to a forwarded port by way of
+/// slirp's host address (10.0.2.2), which would come back in as the host's forward; the guest's
+/// own rules (qemu-guest/engine-prepare.py) refuse it again. `extra` is the Recorder's guestfwd.
+fn primary_network(port: u16, extra: Option<&str>) -> String {
+    let mut network =
+        format!("user,id=network,restrict=on,ipv6=off,hostfwd=tcp:127.0.0.1:{port}-:4100");
+    if let Some(forward) = extra {
+        network.push(',');
+        network.push_str(forward);
+    }
+    network
+}
+
+/// Security condition (the 10.0.2.2 loop): fails when `restrict=on` leaves the QEMU arguments, or a
+/// host forward listens anywhere but loopback.
+#[test]
+fn the_primary_network_is_restricted_and_forwards_on_loopback_only() {
+    for extra in [
+        None,
+        Some("guestfwd=tcp:10.0.2.100:17648-cmd:/usr/bin/nc -U /tmp/recorder-sock"),
+    ] {
+        let network = primary_network(45202, extra);
+        let options: Vec<&str> = network.split(',').collect();
+        assert_eq!(options.first(), Some(&"user"), "{network}");
+        assert_eq!(
+            options
+                .iter()
+                .filter(|option| option.starts_with("restrict="))
+                .collect::<Vec<_>>(),
+            [&"restrict=on"],
+            "{network}"
+        );
+        let forwards: Vec<&&str> = options
+            .iter()
+            .filter(|option| option.starts_with("hostfwd="))
+            .collect();
+        assert!(!forwards.is_empty(), "{network}");
+        for forward in forwards {
+            assert!(
+                forward.starts_with("hostfwd=tcp:127.0.0.1:"),
+                "{forward} listens beyond loopback"
+            );
+        }
+    }
 }
 
 /// Regression (guest timed out in 5 of 6 Starts): the egress NIC sat in the PCI slot whose
