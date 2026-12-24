@@ -974,6 +974,10 @@
       "class": "history",
       "why": "Support access given to CopilotKit staff, for a limited time: the deployment's own."
     },
+    "suspended_members": {
+      "class": "history",
+      "why": "Other people and how the organization is run: invitations, membership and roles. The move runs only when the earlier OpenBot has one person (scv1_tables::others), and this OpenBot has its own organization."
+    },
     "team_bot_assignments": {
       "class": "history",
       "why": "A team feature for sharing with other people or publishing to them. The move runs only when the earlier OpenBot has one person, and the personal edition has no team."
