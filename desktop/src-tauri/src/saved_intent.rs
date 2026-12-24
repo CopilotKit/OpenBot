@@ -94,8 +94,11 @@ impl SavedIntent {
         }
         // Compatible endpoints share the legacy OPENAI_API_KEY slot, but that key was not
         // established for the OpenAI provider. Keep its recorded hint out of that provider's UI.
-        self.categories.remove(&Category::CompatibleEndpointApiKey);
-        self.compatible_endpoint = None;
+        // An endpoint OpenBot's server keeps writes no key or address, so the one bound here stays.
+        if !credential.is_kept_compatible() {
+            self.categories.remove(&Category::CompatibleEndpointApiKey);
+            self.compatible_endpoint = None;
+        }
         if let ModelCredential::Compatible {
             base_url, api_key, ..
         } = credential
@@ -255,6 +258,8 @@ fn persist_configuration_with(
                 Problem::plain("OpenBot could not prepare the endpoint key for saving.")
             })?,
         ),
+        // Kept by OpenBot's server: the endpoint's stored key and its binding stay as they are.
+        _ if credential.is_kept_compatible() => None,
         _ if SavedIntent::read(root)
             .categories
             .contains(&Category::CompatibleEndpointApiKey) =>

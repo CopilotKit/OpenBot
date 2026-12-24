@@ -1286,9 +1286,12 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
       return choice.login === "oauth" && Boolean(choice.model?.trim());
     }
     if (choice.provider === "openai-compatible") {
+      // A saved endpoint with no address is one set in OpenBot's Settings: the server keeps its
+      // address and key, and Start resumes it. An address given must still be one.
+      const baseUrl = choice.baseUrl?.trim() ?? "";
       return (
         choice.login === "endpoint" &&
-        isHttpEndpointUrl(choice.baseUrl ?? "") &&
+        (baseUrl === "" || isHttpEndpointUrl(baseUrl)) &&
         Boolean(choice.model?.trim())
       );
     }

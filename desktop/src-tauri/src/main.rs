@@ -12577,10 +12577,14 @@ fn already_configured_for_root(root: String) -> AlreadyConfigured {
             model_api_keys: SavedModelApiKeys {
                 openai: api_key("OPENAI_API_KEY", Category::OpenAiApiKey),
                 anthropic: api_key("ANTHROPIC_API_KEY", Category::AnthropicApiKey),
-                compatible: values
+                // Saved too when it was last set in OpenBot's Settings: the server keeps its address
+                // and key, and Start resumes it with neither (`ChosenModel::into_credential_with`).
+                compatible: (values
                     .get("OPENAI_BASE_URL")
                     .is_some_and(|url| intent.has_compatible_key_for(url))
-                    .then_some(true),
+                    || openbot_desktop_lib::ai_connection::Settled::read(&root)
+                        .is_some_and(|kept| kept.names("openai-compatible", "endpoint")))
+                .then_some(true),
             },
             model_sessions: SavedModelSessions {
                 // Known either way, from the token store the sign-in wrote: Start reads that file

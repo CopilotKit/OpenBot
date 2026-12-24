@@ -931,6 +931,23 @@ pub fn compose(
             env.insert("BOT_PROVIDER".into(), "openai".into());
             env.insert("BOT_MODEL".into(), model.clone());
         }
+        ModelCredential::Compatible { model: name, .. }
+            if model.credential.is_kept_compatible() =>
+        {
+            /*
+             * Kept by OpenBot's server, with no address given: the endpoint's address, key and
+             * container address are left as `write` finds them, never emptied, so a later Start
+             * still finds the endpoint saved.
+             */
+            for key in [
+                "OPENAI_API_KEY",
+                "OPENAI_BASE_URL",
+                "OPENAI_CONTAINER_BASE_URL",
+            ] {
+                env.remove(key);
+            }
+            insert_if_given(&mut env, "BOT_MODEL", name);
+        }
         ModelCredential::Compatible {
             base_url,
             container_base_url,
@@ -1435,6 +1452,18 @@ pub enum ModelCredential {
         api_key: String,
         model: String,
     },
+}
+
+impl ModelCredential {
+    /**
+    A compatible endpoint that OpenBot's server keeps: the one last set in OpenBot's Settings, which
+    Start resumes with no address (`ChosenModel::into_credential_with`). Start writes nothing of it,
+    so the address, key and endpoint binding Desktop already holds stay as they are, and the next
+    Start can still resume it. Any other compatible choice always has an address.
+    */
+    pub fn is_kept_compatible(&self) -> bool {
+        matches!(self, ModelCredential::Compatible { base_url, .. } if base_url.trim().is_empty())
+    }
 }
 
 /// What is sent as the key when the endpoint named needs none.
