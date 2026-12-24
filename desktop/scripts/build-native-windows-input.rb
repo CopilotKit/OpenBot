@@ -11,7 +11,8 @@
 #   database/      PostgreSQL 18.7, EDB's official Windows x64 binaries: bin/, lib/ (the server's
 #                  modules, pg_trgm and pg_stat_statements with them) and share/.
 #   computer-vm/   QEMU 10.2.0 for Windows (qemu.weilnetz.de): qemu-system-x86_64.exe and qemu-img.exe
-#                  with the DLLs they load, the x86_64 UEFI firmware; qemu-egress.exe built from this
+#                  (their expired Authenticode signature removed, by pinned SHA-256: the signing job
+#                  signs them) with the DLLs they load, the x86_64 UEFI firmware; qemu-egress.exe built from this
 #                  repository (go build); the guest policy marker. No guest: the Windows input
 #                  carries none (staging fetches it).
 #   intelligence/  as the Intelligence part (scripts/native-bundle/build-intelligence-part.rb in
@@ -409,8 +410,17 @@ Dir.mktmpdir(".windows-input-", out) do |work|
     qemu_closure = dll_closure(qemu, QEMU_PROGRAMS)
     abort "QEMU loads no libslirp: no user networking" unless qemu_closure.any? { |name| name.downcase.start_with?("libslirp") }
     qemu_closure.each do |name|
-        put.call("computer-vm/bin/#{name}", from: File.join(qemu, name), executable: name.downcase.end_with?(".exe"),
-            source: "#{qemu_source}: #{name}")
+        if QEMU_SIGNATURE_STRIP.key?(name)
+            # Signed with an expired certificate: the signature removed, the signing job signs it.
+            put.call("computer-vm/bin/#{name}", bytes: strip_pinned_signature(name, File.binread(File.join(qemu, name))),
+                executable: true, source: "#{qemu_source}: #{name}, its expired Authenticode signature removed")
+        else
+            put.call("computer-vm/bin/#{name}", from: File.join(qemu, name), executable: name.downcase.end_with?(".exe"),
+                source: "#{qemu_source}: #{name}")
+        end
+    end
+    QEMU_SIGNATURE_STRIP.each_key do |name|
+        abort "QEMU's #{name} is not in its closure, so its signature was not removed" unless qemu_closure.include?(name)
     end
     FIRMWARE.each do |name|
         plain = File.join(qemu, "share", name)

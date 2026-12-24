@@ -12,7 +12,7 @@
 #      file that carries no Authenticode signature into DIR, and every one that already carries one
 #      into DIR2, each at its path in the runtime. A job with no keys runs this.
 #   2. The signing job (windows-signing) checks each file in DIR2 is validly signed, timestamped and
-#      from a committed publisher, then signs exactly the files in DIR and checks each the same way,
+#      committed by its SHA-256 and signer (native-runtime-pe-publishers.json), then signs exactly the files in DIR and checks each the same way,
 #      with the Windows Desktop's own publisher.
 #   3. --sign authenticode --presigned DIR: build again, and put each signed file in place of its
 #      unsigned one before the manifest is written. The signed set must be exactly the unsigned PE
@@ -382,7 +382,7 @@ Dir.mktmpdir(".build-native-runtime-", output) do |work|
             FileUtils.cp(File.join(tree, relative), destination)
         end
         # The PE files that already carry a signature, as they are: the signing job checks each is
-        # valid, timestamped and from a committed publisher. A certificate table alone proves nothing.
+        # valid, timestamped and committed by its SHA-256 and signer. A certificate table alone proves nothing.
         if export_signed_pe
             pe_files(tree, signed: true).each do |relative|
                 destination = File.join(work, "export-signed-pe", relative)

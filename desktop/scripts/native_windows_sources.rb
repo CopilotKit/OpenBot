@@ -95,6 +95,44 @@ WINDOWS_SOURCES = {
     },
 }.freeze
 
+# QEMU's two programs, by their SHA-256 in the pinned installer, whose Authenticode signature the
+# build removes: Universität Mannheim's certificate (serial 0095EB7D257BB35708CB8F7809AF8B8BEE,
+# valid to 9 Dec 2023) had expired when they were signed and timestamped (24 Dec 2025). With it
+# removed they are unsigned, like QEMU's other files, and the signing job signs them with the
+# Windows Desktop's own certificate; their program bytes are unchanged (build-native-runtime.rb's
+# pe_program gives the same bytes for the file and for it stripped). No other file is stripped.
+QEMU_SIGNATURE_STRIP = {
+    "qemu-system-x86_64.exe" => "b1b09bd47b3cd1e69705cebec2d7575491f6122eaffcfdf20131f9c7656cd166",
+    "qemu-img.exe" => "b10ced7cf0668148a6e6770cdec1e00e3d7c9760c4c110100ef7380118f9f782",
+}.freeze
+
+# BYTES (the file NAME) with its Authenticode signature removed: the Certificate Table, which must
+# end the file, cut off, and its data directory entry and the checksum zeroed. Stops the build
+# unless NAME is in PINS with exactly these bytes' SHA-256.
+def strip_pinned_signature(name, bytes, pins = QEMU_SIGNATURE_STRIP)
+    pin = pins[name]
+    abort "#{name}: no pinned signature removal for it" unless pin
+    actual = Digest::SHA256.hexdigest(bytes)
+    abort "#{name}: SHA-256 #{actual} is not the pinned #{pin}; its signature is not removed" unless actual == pin
+    abort "#{name} is not a PE file" unless bytes.bytesize >= 0x40 && bytes.byteslice(0, 2) == "MZ"
+    header = bytes.unpack1("V", offset: 0x3c)
+    abort "#{name} is not a PE file" unless bytes.byteslice(header, 4) == "PE\0\0".b
+    optional = header + 24
+    directories = case bytes.unpack1("v", offset: optional)
+    when 0x10b then optional + 96
+    when 0x20b then optional + 112
+    else abort "#{name} has an unknown optional header"
+    end
+    entry = directories + 4 * 8
+    offset, length = bytes.unpack("VV", offset: entry)
+    abort "#{name} carries no Authenticode signature" if offset.zero? || length.zero?
+    abort "#{name}: its Certificate Table is not at its end" unless offset + length == bytes.bytesize
+    stripped = bytes.byteslice(0, offset).b
+    stripped[entry, 8] = ("\0" * 8).b
+    stripped[optional + 64, 4] = "\0\0\0\0".b
+    stripped
+end
+
 def source_digest(path, kind)
     (kind == :sha512 ? Digest::SHA512 : Digest::SHA256).file(path).hexdigest
 end
