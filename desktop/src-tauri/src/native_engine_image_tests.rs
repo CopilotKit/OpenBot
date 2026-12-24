@@ -541,6 +541,63 @@ fn an_image_past_a_limit_is_refused() {
     }
 }
 
+#[test]
+fn after_a_start_only_tars_the_image_list_names_stay_and_partials_go_when_no_pull_runs() {
+    let cache = cache();
+    fs::create_dir_all(cache.join("a-folder")).unwrap();
+    let (crewai, mastra, gone) = ("c".repeat(64), "d".repeat(64), "e".repeat(64));
+    let images = serde_json::json!({
+        "version": "v0.0.0",
+        "images": {
+            "agent-crewai": { "reference": format!("ghcr.io/{REPOSITORY}@sha256:{crewai}") },
+            "agent-mastra": {
+                "reference": format!("ghcr.io/copilotkit/openbot-agent-mastra@sha256:{mastra}")
+            },
+            "server": { "reference": format!("ghcr.io/copilotkit/openbot@sha256:{gone}") },
+        },
+    })
+    .to_string();
+    for hex in [&crewai, &mastra, &gone] {
+        fs::write(cache.join(format!("{hex}.tar")), b"tar").unwrap();
+        fs::write(cache.join(format!("{hex}.json")), b"{}").unwrap();
+    }
+    for other in [".partial-1.tar", ".partial-2.json", "notes.txt"] {
+        fs::write(cache.join(other), b"x").unwrap();
+    }
+    let sorted = |cache: &Path| {
+        let mut names = held(cache);
+        names.sort();
+        names
+    };
+    sweep_in(&cache, &images).unwrap();
+    let mut kept = vec![
+        format!("{crewai}.json"),
+        format!("{crewai}.tar"),
+        format!("{mastra}.json"),
+        format!("{mastra}.tar"),
+        "a-folder".to_string(),
+        "notes.txt".to_string(),
+    ];
+    kept.sort();
+    assert_eq!(sorted(&cache), kept);
+
+    // While a pull runs, its partial file stays; once it ended, the next sweep removes it.
+    let pulling = Pulling::start(&cache);
+    fs::write(cache.join(".partial-3.tar"), b"x").unwrap();
+    sweep_in(&cache, &images).unwrap();
+    assert!(
+        cache.join(".partial-3.tar").exists(),
+        "a running pull's file was removed"
+    );
+    drop(pulling);
+    sweep_in(&cache, &images).unwrap();
+    assert_eq!(sorted(&cache), kept);
+
+    // A list that cannot be read removes nothing.
+    assert!(sweep_in(&cache, "not a list").is_err());
+    assert_eq!(sorted(&cache), kept);
+}
+
 /// The real thing: `OPENBOT_ENGINE_IMAGE_LIVE_LIST` names a release's `container-images.json`
 /// (what a pinned build compiles in), `OPENBOT_ENGINE_IMAGE_LIVE_DIR` an empty folder to pull into.
 #[test]
