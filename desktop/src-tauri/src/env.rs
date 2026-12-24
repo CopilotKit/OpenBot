@@ -935,16 +935,19 @@ pub fn compose(
             if model.credential.is_kept_compatible() =>
         {
             /*
-             * Kept by OpenBot's server, with no address given: the endpoint's address, key and
-             * container address are left as `write` finds them, never emptied, so a later Start
-             * still finds the endpoint saved.
+             * Kept by OpenBot's server, with no address given: the endpoint now in use is the one
+             * set in OpenBot's Settings, which only the server holds. An address and key still here
+             * are an earlier endpoint's, one the person moved away from, so they are emptied (the
+             * key leaves the credential store too: `vault::remember_all`). Nothing can send to that
+             * endpoint again, and Desktop's AI screen never offers its address as the current one.
+             * The Bots reach models through the server's gateway either way (`ai_connection`).
              */
             for key in [
                 "OPENAI_API_KEY",
                 "OPENAI_BASE_URL",
                 "OPENAI_CONTAINER_BASE_URL",
             ] {
-                env.remove(key);
+                env.insert(key.into(), String::new());
             }
             insert_if_given(&mut env, "BOT_MODEL", name);
         }
@@ -1457,9 +1460,9 @@ pub enum ModelCredential {
 impl ModelCredential {
     /**
     A compatible endpoint that OpenBot's server keeps: the one last set in OpenBot's Settings, which
-    Start resumes with no address (`ChosenModel::into_credential_with`). Start writes nothing of it,
-    so the address, key and endpoint binding Desktop already holds stay as they are, and the next
-    Start can still resume it. Any other compatible choice always has an address.
+    Start resumes with no address (`ChosenModel::into_credential_with`). Start empties the address
+    and key Desktop holds from an earlier endpoint, and the next Start resumes this one again from
+    what Settings recorded (`ai_connection::Settled`). Any other compatible choice has an address.
     */
     pub fn is_kept_compatible(&self) -> bool {
         matches!(self, ModelCredential::Compatible { base_url, .. } if base_url.trim().is_empty())

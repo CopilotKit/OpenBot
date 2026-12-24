@@ -353,6 +353,10 @@ struct SavedModelSessions {
 #[serde(rename_all = "camelCase")]
 struct SavedConfiguration {
     model_api_keys: SavedModelApiKeys,
+    /// The host of a compatible endpoint last set in OpenBot's Settings, which the server keeps: the
+    /// AI screen names it, since only the server holds the whole address and its key.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kept_endpoint_host: Option<String>,
     model_sessions: SavedModelSessions,
     model: Option<openbot_desktop_lib::saved_intent::ModelIntent>,
     /// A ChatGPT sign-in an earlier version saved, which has to be done again
@@ -12547,6 +12551,23 @@ fn already_configured_for_root(root: String) -> AlreadyConfigured {
     };
     let claude_plan = values.remove("CLAUDE_CODE_OAUTH_TOKEN").is_some();
     /*
+     * A compatible endpoint last set in OpenBot's Settings, which only the server holds. An address
+     * and key still in the file are an earlier endpoint's, one the person moved away from: never
+     * offered as the current one, so a Continue on the AI screen cannot send anything to it. The
+     * screen names the host Settings recorded instead (`kept_endpoint_host`).
+     */
+    let kept_endpoint = openbot_desktop_lib::ai_connection::Settled::read(&root)
+        .filter(|kept| kept.names("openai-compatible", "endpoint"));
+    if kept_endpoint.is_some() {
+        for key in [
+            "OPENAI_API_KEY",
+            "OPENAI_BASE_URL",
+            "OPENAI_CONTAINER_BASE_URL",
+        ] {
+            values.remove(key);
+        }
+    }
+    /*
      * A provider's API key, known either way: in the `.env`, or in the vault (read for the file's
      * presence alone) when the choice recorded beside it says it is that provider's. A compatible
      * endpoint keeps its key in the same OPENAI_API_KEY slot and takes the OpenAI record away, so
@@ -12582,10 +12603,10 @@ fn already_configured_for_root(root: String) -> AlreadyConfigured {
                 compatible: (values
                     .get("OPENAI_BASE_URL")
                     .is_some_and(|url| intent.has_compatible_key_for(url))
-                    || openbot_desktop_lib::ai_connection::Settled::read(&root)
-                        .is_some_and(|kept| kept.names("openai-compatible", "endpoint")))
+                    || kept_endpoint.is_some())
                 .then_some(true),
             },
+            kept_endpoint_host: kept_endpoint.and_then(|kept| kept.endpoint_host),
             model_sessions: SavedModelSessions {
                 // Known either way, from the token store the sign-in wrote: Start reads that file
                 // and nothing else, and a choice recorded without it is not a saved sign-in.
@@ -21986,12 +22007,14 @@ mod tests {
     }
 
     /// A compatible endpoint set in Desktop's setup, then changed in OpenBot's Settings: the server
-    /// keeps the new address and key, and Desktop's files keep the first. Every Desktop Start from
-    /// there resumes the one the server keeps, and its settings step leaves Desktop's endpoint, key
-    /// and binding as they were, so the Start after it resumes too.
+    /// keeps the new address and key, and Desktop's files still hold the first. The AI screen never
+    /// offers the first as the current endpoint: it names the host Settings recorded, and Continue
+    /// resumes the one the server keeps. Every Start from there resumes it, and its settings step
+    /// empties the first endpoint's address and takes its key out of the store, so nothing is ever
+    /// sent there again.
     #[test]
-    fn an_endpoint_changed_in_settings_resumes_on_every_start_and_keeps_desktops_endpoint() {
-        use openbot_desktop_lib::saved_intent::{ModelIntent, SavedIntent};
+    fn an_endpoint_changed_in_settings_resumes_on_every_start_and_never_offers_the_old_one() {
+        use openbot_desktop_lib::saved_intent::{ModelIntent, SavedIntent, COMPATIBLE_CREDENTIAL};
         let root = temp_root("compatible-changed-in-settings");
         std::fs::create_dir_all(&root).unwrap();
         // Desktop's setup: the first endpoint, with its key.
@@ -22023,9 +22046,29 @@ mod tests {
                 "compatible_endpoint": first,
             })
         );
+        assert!(openbot_desktop_lib::vault::stored(
+            &root,
+            COMPATIBLE_CREDENTIAL
+        ));
 
         for start in 1..=2 {
+            // The AI screen, as it opens: nothing of the first endpoint, and the host now in use.
+            let configured = already_configured_for_root(root.to_string_lossy().into_owned());
+            for key in [
+                "OPENAI_BASE_URL",
+                "OPENAI_CONTAINER_BASE_URL",
+                "OPENAI_API_KEY",
+            ] {
+                assert!(!configured.values.contains_key(key), "start {start}: {key}");
+            }
+            assert_eq!(
+                configured.saved.kept_endpoint_host.as_deref(),
+                Some("10.246.232.180:4010"),
+                "start {start}"
+            );
+            // Continue on it.
             let reopened = reopened_choice(&root);
+            assert_eq!(reopened.base_url, None, "start {start}");
             assert_eq!(reopened.saved, Some(true), "start {start}");
             let kept = reopened
                 .into_credential_with(&root, |_, _| {
@@ -22036,13 +22079,26 @@ mod tests {
             // The settings step, as Start writes it.
             persist_start_environment(&root, endpoint_fixture_settings(&kept), &kept).unwrap();
             let env = std::fs::read_to_string(root.join(".env")).unwrap();
+            assert!(!env.contains(first), "start {start}: {env}");
             assert!(
-                env.lines()
-                    .any(|line| line == format!("OPENAI_BASE_URL={first}")),
+                !env.contains("synthetic-endpoint-key"),
                 "start {start}: {env}"
             );
-            assert_eq!(saved_file()["compatible_endpoint"], first, "start {start}");
-            assert!(SavedIntent::read(&root).has_compatible_key_for(first));
+            assert!(
+                saved_file()["compatible_endpoint"].is_null(),
+                "start {start}"
+            );
+            assert_eq!(
+                saved_file()["model"],
+                "compatible-endpoint",
+                "start {start}"
+            );
+            assert!(!SavedIntent::read(&root).has_compatible_key_for(first));
+            assert!(!openbot_desktop_lib::vault::stored(
+                &root,
+                COMPATIBLE_CREDENTIAL
+            ));
+            assert!(!openbot_desktop_lib::vault::stored(&root, "OPENAI_API_KEY"));
         }
         std::fs::remove_dir_all(root).unwrap();
     }
