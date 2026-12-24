@@ -1272,6 +1272,24 @@ OpenBot keeps no password of its own. To change your password, change it on the 
 get into OpenBot, or ask whoever runs your company's accounts. A website login you saved for your
 Bots is another thing: it's in your Vault.
 
+## Suspend a member, or sign them out of their devices
+
+Admins do both under **Admin**, **People**, on the person's row.
+
+- **Suspend** pauses someone's access to the organization at once: in the browser, on the phone, in
+  OpenBot Desktop and the command line, and with their API keys. Their runs stop and nothing
+  scheduled runs for them. Nothing of theirs is deleted: their role, teams, connected accounts, Bots,
+  conversations and files stay. Signing in again, or your company's directory, doesn't bring them
+  back. They see that their access is paused, and to ask an admin.
+- **Reactivate**, on the same row, gives it all back. Their scheduled work runs again.
+- **Sign out** ends their browsers, phone app, OpenBot Desktop and command line on their next
+  request, for a lost phone, say. They can sign in again. Their API keys keep working.
+
+You can't suspend yourself or somebody named in `INITIAL_ADMIN_EMAILS`, and only an owner can suspend
+an owner. Someone who is in other organizations keeps their access to those, and stays signed in
+there. To take someone out for good, use **Remove**, which also disconnects the accounts they
+connected.
+
 ## Delete your account
 
 Settings → General → **Delete account**, at the bottom, in the team edition. It deletes your account

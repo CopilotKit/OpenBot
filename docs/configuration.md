@@ -1001,6 +1001,9 @@ SAML and OpenID Connect providers are not configured here. They are registered w
 runs, under Admin → Identity providers, and routed by email domain.
 
 Signing in through an organization's provider makes the person a member of that organization.
+Somebody an admin suspended (Admin → People → **Suspend**, `suspendPerson`) has no access to the
+organization until an admin presses **Reactivate** (`reactivatePerson`): neither signing in again nor
+the directory ends a suspension.
 Somebody the organization removed (Admin → People → **Remove**, `revokePersonAccess`, or its SCIM
 directory) is not made a member again by signing in through its provider: they stay removed until an
 admin presses **Restore** (`restorePersonAccess`), they accept a new invitation, or, for a removal
