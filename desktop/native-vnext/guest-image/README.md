@@ -61,15 +61,36 @@ The output directory holds the image and its `SHA256SUMS`. It also holds the rec
   and the network limits and in-guest seal all present.
 - `compare-images.rb OLD NEW` lists what differs between two images: the OpenBot layers, enabled
   units, accounts and packages.
-- `check-release-pin.rb [RECEIPT]` fails unless the Computer is the current OpenBot release.
+- `check-release-pin.rb --branch-kind main|release [RECEIPT]` fails unless the Computer is the
+  published vX.Y.Z release the recipe names, at the commit and digest the recipe pins. With `main`,
+  `backend-images.env` names `main` or that release, and the release is not older than the latest
+  published one. With `release`, or no kind, `backend-images.env` names the release's own vX.Y.Z,
+  and the recipe's release is not newer than it. `check-release-pin.test.rb` covers both.
 
 ## Release
 
 `.github/workflows/guest-image.yml` builds both images from main, in the protected `guest-image`
 environment, so a second person approves each build. It fails when the snapshot is more than 30 days
-old, or when the Computer is not the current OpenBot release. `pinned.json` pins the sha256 of the
-image to ship. `native-part-publish.yml` publishes a guest only from a successful run of that workflow
-(`guest_run_id`). The image, its receipt and `pinned.json` must agree.
+old, or when the Computer is not the release the recipe names. `pinned.json` pins the sha256 of the
+image to ship and the Computer release it was built from. `native-part-publish.yml` publishes a guest
+only from a successful run of that workflow (`guest_run_id`). The image, its receipt and `pinned.json`
+must agree. A Desktop release's gate (`desktop/scripts/check-native-parts-release.rb`) refuses a channel
+guest that `pinned.json` does not pin, or one whose Computer is not the release `recipe.json` names.
+
+Release vN's GitHub release is published only after its signed Desktop (`publish-release.yml`), so
+vN's Desktop ships a guest built from an earlier published release. In order:
+
+1. On main, pin the latest published release in `recipe.json` `stockComputer` (version, commit,
+   index and per-architecture digests, `openbot-computer` sha256) and the same sha256 in
+   `../qemu-guest/build.rb`.
+2. Run `guest-image.yml` on main. Its check refuses a Computer older than the latest published release.
+3. Copy each receipt's `sha256`, `manifestSha256` and `stockComputer.release` into `pinned.json`.
+4. Publish the guest with `native-part-publish.yml` from that run.
+5. Cut release vN from main, so its branch carries that recipe and `pinned.json`. The release PR
+   pins vN in `backend-images.env`.
+6. The signing workflows check the recipe's release (published, no newer than vN) and the channel's
+   guest against `pinned.json`, then build and sign vN's Desktop; the signing run publishes vN.
+7. After vN is published, repeat from step 1 with vN for the next release.
 
 With every release, raise `minimum_runtime_sequence` and `minimum_guest_sequence` in
 `desktop/src-tauri/native-parts-policy.stable.json` and `native-parts-policy.windows.stable.json` to

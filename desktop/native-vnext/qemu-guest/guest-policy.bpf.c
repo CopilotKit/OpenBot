@@ -399,10 +399,9 @@ static INLINE int connection4(struct sock_addr *address, u32 ip, u32 port)
     /* The explicit Recorder relay is forwarded on the restricted first NIC. */
     if (ip == recorder_ip && port == recorder_network_port)
         return is_recorder_port(port) && route_owned_connection(address, 0);
-    /* Any other TCP from the Computer's unit, the stock Computer's or a Bot's shell's (`sudo
-     * openbot-apt`, a `curl --noproxy`), leaves through the private uplink. The firewall takes only
-     * the Computer's slice onto the uplink, and the carrier holds it to its address floor. A Bot's
-     * shell is kept off the addresses in shell_refused4.
+    /* TCP from the Computer's unit leaves through the private uplink. The firewall admits only the
+     * Computer's slice, and the carrier applies its address floor. A Bot's shell is kept off the
+     * addresses in shell_refused4.
      */
     if (!owner_connecting() && shell_refused4(ip, port))
         return 0;

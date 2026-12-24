@@ -15,8 +15,9 @@ import (
 	"time"
 )
 
-// FOUND ON WINDOWS: QEMU's guestfwd `cmd:` never starts a helper there, so the guest's Recorder and
-// engine relays reach Desktop through the carrier instead (token_relay.go).
+// The guest's Recorder and engine relays reach Desktop through the carrier (token_relay.go): these
+// tests show each listed port reaches only Desktop's own listener, with its token first, and that
+// the relays and the person's services have separate pools.
 
 const testToken = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 

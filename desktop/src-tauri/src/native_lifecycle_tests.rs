@@ -896,9 +896,7 @@ fn prove_native_picked_turn(client: &reqwest::blocking::Client, origin: &tauri::
         .filter(|event| event["type"] == "TEXT_MESSAGE_CONTENT")
         .filter_map(|event| event["delta"].as_str())
         .collect();
-    // An engine that asks its model without streaming (CrewAI: aimock's journal had
-    // `POST /v1/responses status=200 stream=(absent)`) sends its answer whole, as the assistant
-    // message of its last MESSAGES_SNAPSHOT, and no TEXT_MESSAGE_CONTENT. AG-UI allows either.
+    // An engine that doesn't stream sends its answer in its last MESSAGES_SNAPSHOT.
     let answer = if streamed.is_empty() {
         events
             .iter()

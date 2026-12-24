@@ -429,6 +429,18 @@ test("a native build whose policy is the CI no-keys policy is not published: a r
     expect(named, path).toBeGreaterThanOrEqual(0);
     expect(gated, path).toBe(named + 1);
     expect(build, path).toBeGreaterThan(gated);
+    // The recipe's Computer is the release's own, by the release check, before the build.
+    const pinned = steps.findIndex((step) =>
+      (step.run ?? "").includes("guest-image/check-release-pin.rb"),
+    );
+    expect(steps[pinned]?.if, path).toBe(
+      "steps.native.outputs.release == 'true'",
+    );
+    expect(steps[pinned]?.run?.trim(), path).toBe(
+      "ruby desktop/native-vnext/guest-image/check-release-pin.rb --branch-kind release",
+    );
+    expect(pinned, path).toBeGreaterThan(gated);
+    expect(build, path).toBeGreaterThan(pinned);
     // A qualification build compiles in the CI policy, which the gate refuses; a release build
     // compiles in the committed stable one, chosen only inside the release branch of the step.
     const run = native?.run ?? "";

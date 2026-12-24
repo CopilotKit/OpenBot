@@ -62,11 +62,15 @@ OptionParser.new do |parser|
     parser.on("--write-locks") { options[:write_locks] = true }
 end.parse!
 abort "usage: --arch arm64|amd64 --overlay DIR --out NEW_DIR" unless options.values_at(:arch, :overlay, :out).all?
-abort "Run as root." unless Process.euid.zero?
-abort "The output directory must be new." if File.exist?(options[:out])
 
 recipe_file = File.join(HERE, "recipe.json")
 recipe = JSON.parse(File.read(recipe_file))
+# The Computer is a released one, baked by the recipe's own digests (step 3), never a moving tag
+# such as `main`, and never the tag in backend-images.env.
+release = recipe.dig("stockComputer", "release").to_s
+abort "The recipe's stockComputer.release #{release.inspect} is not a vX.Y.Z release." unless release.match?(/\Av\d+\.\d+\.\d+\z/)
+abort "Run as root." unless Process.euid.zero?
+abort "The output directory must be new." if File.exist?(options[:out])
 ARCH = options[:arch]
 target = recipe.fetch("architectures").fetch(ARCH)
 host_arch = capture("dpkg", "--print-architecture").strip

@@ -195,7 +195,20 @@ Dir.mktmpdir("check-native-parts-release-test-") do |work|
         # Each policy is run as the committed stable policy of its target unless `committed:` says
         # otherwise (the bytes to commit, or nil for none), and against the release key unless `key:`
         # names another.
-        gate = lambda do |document, *extra, env: {}, key: public_key, as_committed: :same|
+        # The guest pins and the recipe: by default, the test feed's guest pinned as built from v1.3.3,
+        # the Computer the recipe names. `pins: nil` reads the repository's own files.
+        image_sha256 = Digest::SHA256.file(image).hexdigest
+        write_pins = lambda do |sha256: image_sha256, computer: "v1.3.3", recipe: "v1.3.3"|
+            pins = File.join(work, "pins-#{Digest::SHA256.hexdigest([sha256, computer, recipe].join)[0, 12]}")
+            FileUtils.mkdir_p(pins)
+            File.write(File.join(pins, "pinned.json"),
+                JSON.generate({ "arm64" => { "sha256" => sha256, "stockComputerRelease" => computer } }))
+            File.write(File.join(pins, "recipe.json"), JSON.generate({ "stockComputer" => { "release" => recipe } }))
+            ["--guest-pins", File.join(pins, "pinned.json"), "--guest-recipe", File.join(pins, "recipe.json")]
+        end
+        release_pins = write_pins.call
+        gate = lambda do |document, *extra, env: {}, key: public_key, as_committed: :same, pins: release_pins|
+            extra = (pins || []) + extra
             bytes = document.is_a?(String) ? document : JSON.pretty_generate(document)
             path = File.join(work, "policy-#{Digest::SHA256.hexdigest(bytes)[0, 12]}.json")
             File.write(path, bytes)
@@ -215,6 +228,24 @@ Dir.mktmpdir("check-native-parts-release-test-") do |work|
             assert(text.match?(pattern), "#{what} was refused for another reason:\n#{text}")
         end
         keyed = ->(overrides = {}) { policy({ "keys" => [public_key] }.merge(overrides)) }
+
+        # A release ships the guest pinned on its branch, built from the Computer its recipe names.
+        # With the repository's own pins, the test feed's guest is not one pinned.json pins: refused.
+        refused.call(gate.call(keyed.call, *local, pins: nil), /guest: the channel's guest [0-9a-f]{64} is not the one pinned\.json pins/,
+            "A guest the repository does not pin")
+        refused.call(gate.call(keyed.call, *local, pins: write_pins.call(computer: "v1.3.2")),
+            /guest: its Computer is "v1\.3\.2", recipe\.json names v1\.3\.3/, "A guest built from another Computer than the recipe's")
+        refused.call(gate.call(keyed.call, *local, pins: write_pins.call(sha256: "d" * 64)),
+            /guest: the channel's guest [0-9a-f]{64} is not the one pinned\.json pins/, "A guest pinned.json does not pin")
+        refused.call(gate.call(keyed.call, *local, pins: write_pins.call(computer: "main", recipe: "main")),
+            /recipe\.json names the Computer "main", not a vX\.Y\.Z release/, "A recipe that names main")
+        refused.call(gate.call(keyed.call, *local, env: { "CI" => "true" }, pins: write_pins.call),
+            /refused when CI is set/, "--guest-pins under CI")
+        # An earlier release's Computer, pinned and named by the recipe, passes: release vN's own
+        # GitHub release is published only after its signed Desktop.
+        text, ok = gate.call(keyed.call, *local, pins: write_pins.call(computer: "v1.3.2", recipe: "v1.3.2"))
+        assert(ok && text.include?("guest: #{image_sha256} is pinned.json's, built from Computer v1.3.2"),
+            "The pinned guest of an earlier release was refused:\n#{text}")
 
         # A release-shaped policy whose channel serves both parts, signed by its key: passes.
         text, ok = gate.call(keyed.call, *local)

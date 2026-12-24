@@ -799,10 +799,11 @@ jobs:
             problems << "the receipt is from run #{receipt.dig("workflowRun", "runId")}" unless receipt.dig("workflowRun", "runId") == run_id.to_i
             problems << "pinned.json pins #{pinned["sha256"]}" unless pinned["sha256"] == actual
             problems << "pinned.json pins manifest #{pinned["manifestSha256"]}, the receipt has #{receipt["manifestSha256"]}" unless pinned["manifestSha256"] == receipt["manifestSha256"]
+            problems << "pinned.json pins Computer #{pinned["stockComputerRelease"].inspect}, the receipt has #{receipt.dig("stockComputer", "release").inspect}" unless pinned["stockComputerRelease"] == receipt.dig("stockComputer", "release")
             abort "::error::Refusing to publish this guest: #{problems.join("; ")}" unless problems.empty?
             puts "guest-#{arch}.qcow2 #{actual}: run #{run_id}, receipt and pinned.json agree"
           ' "$RUNNER_TEMP/guest-run" "$GUEST_ARCH" "$GUEST_RUN_ID" desktop/native-vnext/guest-image/pinned.json
-          ruby desktop/native-vnext/guest-image/check-release-pin.rb "$RUNNER_TEMP/guest-run/guest-$GUEST_ARCH.receipt.json"
+          ruby desktop/native-vnext/guest-image/check-release-pin.rb --branch-kind main "$RUNNER_TEMP/guest-run/guest-$GUEST_ARCH.receipt.json"
           ruby desktop/native-vnext/guest-image/check-recipe-sum.rb "$RUNNER_TEMP/guest-run/guest-$GUEST_ARCH.receipt.json"
           mv "$RUNNER_TEMP/guest-run/guest-$GUEST_ARCH.qcow2" "$RUNNER_TEMP/guest.qcow2"
       # A guest boots with the channel's runtime: its firmware and boot policy are that runtime's

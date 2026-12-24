@@ -22,7 +22,8 @@ import (
 // - Every listener on the loopback port must be the launching Desktop's own process: a port taken by
 //   anyone else is refused, and the token never leaves.
 // - The relays have their own pool, apart from the person's services, and each connection is its own
-//   flow, so a slow one holds only its own slot.
+//   flow, so a slow one holds only its own slot. The carrier's session limit (transport.go) keeps
+//   the same room for them, apart from the guest's other connections.
 //
 // Desktop names them on `expect` (`relays`); the carrier says RELAYS before LINKED once it took
 // them, so a Desktop that asked for them and never reads the line fails its Start.

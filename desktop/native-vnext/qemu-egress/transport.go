@@ -65,8 +65,15 @@ func serve(ctx context.Context, link net.Conn, admission <-chan struct{}, up ups
 		return err
 	}
 	open := sessions{ctx: ctx}
-	limits := make(chan struct{}, maxSessions)
-	forwarder := tcp.NewForwarder(network, 0, maxSessions, func(request *tcp.ForwarderRequest) {
+	// Desktop's own relays (token_relay.go) have room of their own at this limit, so the guest's
+	// other connections can't fill it and cut the engine off from its relays.
+	general := make(chan struct{}, maxSessions)
+	relays := make(chan struct{}, maxRelayConnections)
+	forwarder := tcp.NewForwarder(network, 0, maxSessions+maxRelayConnections, func(request *tcp.ForwarderRequest) {
+		limits := general
+		if relaySession(request.ID()) {
+			limits = relays
+		}
 		select {
 		case limits <- struct{}{}:
 			defer func() { <-limits }()
@@ -111,6 +118,16 @@ func serve(ctx context.Context, link net.Conn, admission <-chan struct{}, up ups
 	network.Wait()
 	writeErr := <-writeResult
 	return errors.Join(linkError(readErr), linkError(writeErr))
+}
+
+// relaySession: a guest connection to the alias at a port Desktop named a relay for.
+func relaySession(tuple stack.TransportEndpointID) bool {
+	destination, ok := netip.AddrFromSlice(tuple.LocalAddress.AsSlice())
+	if !ok || destination != hostAliasV4 {
+		return false
+	}
+	_, _, named := tokenRelayRouteFor(tuple.LocalPort)
+	return named
 }
 
 func linkError(err error) error {

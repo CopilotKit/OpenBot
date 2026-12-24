@@ -2111,6 +2111,7 @@ describe("the native runtime's app commit checks", () => {
     "desktop/scripts/native-app-commit.test.rb",
     "desktop/scripts/build-native-runtime.test.rb",
     "desktop/native-vnext/guest-image/check-recipe-sum.test.rb",
+    "desktop/native-vnext/guest-image/check-release-pin.test.rb",
   ]) {
     test(`${file} passes`, () => {
       const proc = Bun.spawnSync(["ruby", join(root, file)], { cwd: root });

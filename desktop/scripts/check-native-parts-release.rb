@@ -35,7 +35,11 @@
 #   - its sequence is below the policy's minimum, or its compatibility is not this Desktop's: a newer
 #     launcher, another database layout, another guest data layout, or a guest whose firmware and boot
 #     policy are not what the runtime provides;
-#   - its asset is not served at the length it names (HEAD).
+#   - its asset is not served at the length it names (HEAD);
+#   - for the guest: its asset is not the image desktop/native-vnext/guest-image/pinned.json pins for
+#     the host target's architecture, or that image's Computer (stockComputerRelease, from its build
+#     receipt) is not a vX.Y.Z tag or not the release guest-image/recipe.json names. The release
+#     build's check-release-pin.rb holds that release to a published one, no newer than the release.
 #
 # Exit 0: every check passed. Exit 1: refused; every reason is printed.
 #
@@ -43,6 +47,8 @@
 #   --connect-to ORIGIN=BASE  send requests for ORIGIN to BASE (an HTTPS origin), same path
 #   --ca-file PEM             trust this root instead of the system's
 #   --committed-dir DIR       read the committed stable policies from DIR instead of src-tauri/
+#   --guest-pins PATH         read the guest pins from PATH instead of guest-image/pinned.json
+#   --guest-recipe PATH       read the guest recipe from PATH instead of guest-image/recipe.json
 require "base64"
 require "digest"
 require "ipaddr"
@@ -69,6 +75,11 @@ STABLE_POLICIES = {
 KEY_PLACEHOLDER = "REPLACE_WITH_"
 # The one origin a release's parts are served from (downloads-sync.yml, native-part-publish.yml).
 RELEASE_ORIGIN = "https://downloads.copilotkit.ai"
+# The guest images a release may ship, with the Computer release each was built from, and the
+# recipe that names that release.
+GUEST_PINS = File.expand_path("../native-vnext/guest-image/pinned.json", __dir__)
+GUEST_RECIPE = File.expand_path("../native-vnext/guest-image/recipe.json", __dir__)
+GUEST_ARCH = { "aarch64-apple-darwin" => "arm64", "x86_64-pc-windows-msvc" => "amd64" }.freeze
 
 options = { connect_to: {} }
 parser = OptionParser.new do |opts|
@@ -82,6 +93,8 @@ parser = OptionParser.new do |opts|
         options[:connect_to][from] = to
     end
     opts.on("--ca-file PATH") { |value| options[:ca_file] = value }
+    opts.on("--guest-pins PATH") { |value| options[:guest_pins] = value }
+    opts.on("--guest-recipe PATH") { |value| options[:guest_recipe] = value }
 end
 begin
     parser.parse!(ARGV)
@@ -90,8 +103,10 @@ rescue OptionParser::ParseError => error
 end
 abort "Unexpected arguments: #{ARGV.join(' ')}\n#{parser.banner}" unless ARGV.empty?
 abort parser.banner unless options[:policy]
-if ENV["CI"].to_s != "" && (!options[:connect_to].empty? || options[:ca_file] || options[:committed_dir])
-    abort "--connect-to, --ca-file and --committed-dir are for local tests only; they are refused when CI is set"
+if ENV["CI"].to_s != "" && (!options[:connect_to].empty? || options[:ca_file] || options[:committed_dir] ||
+                            options[:guest_pins] || options[:guest_recipe])
+    abort "--connect-to, --ca-file, --committed-dir, --guest-pins and --guest-recipe are for local tests only; " \
+          "they are refused when CI is set"
 end
 
 def say(status, text)
@@ -306,6 +321,24 @@ def verify_descriptor(body, part, host_target, channel, keys)
     [nil, unsigned ? "no key in the policy signed it" : reasons.reject { |reason| reason.include?("not signed") }.first]
 end
 
+# The channel's guest must be the image pinned.json pins for this architecture, built from the
+# Computer release recipe.json names.
+def guest_release_problem(sha256, host_target, options)
+    pin = JSON.parse(File.read(options[:guest_pins] || GUEST_PINS))[GUEST_ARCH.fetch(host_target, "")]
+    release = JSON.parse(File.read(options[:guest_recipe] || GUEST_RECIPE)).dig("stockComputer", "release").to_s
+    return ["recipe.json names the Computer #{release.inspect}, not a vX.Y.Z release"] unless release.match?(/\Av\d+\.\d+\.\d+\z/)
+    return ["pinned.json pins no guest for #{host_target}"] unless pin.is_a?(Hash)
+    problems = []
+    problems << "the channel's guest #{sha256} is not the one pinned.json pins (#{pin['sha256']})" unless pin["sha256"] == sha256
+    unless pin["stockComputerRelease"] == release
+        problems << "its Computer is #{pin['stockComputerRelease'].inspect}, recipe.json names #{release}"
+    end
+    say("OK", "guest: #{sha256} is pinned.json's, built from Computer #{release}") if problems.empty?
+    problems
+rescue SystemCallError, JSON::ParserError => error
+    ["the guest pins or recipe cannot be read (#{error.class}: #{error.message.lines.first.to_s.strip})"]
+end
+
 failures = []
 failed = ->(text) { failures << text; say("FAIL", text) }
 runtime_provides = nil
@@ -373,6 +406,7 @@ NativePartsFormat::PARTS.each do |part|
                 "#{compatibility['boot_policy']}; the published runtime provides #{runtime_provides['firmware']} " \
                 "and #{runtime_provides['boot_policy']}")
         end
+        guest_release_problem(asset.fetch("sha256"), host_target, options).each { |problem| failed.call("guest: #{problem}") }
     end
 
     head = begin

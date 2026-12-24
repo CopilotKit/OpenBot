@@ -183,13 +183,14 @@ engine](using-openbot.md#set-up-openbot-desktop-with-no-container-engine).
   Settings → Computer nor the Status window shows **Software OpenBot runs on**, because native runs
   on no container engine, and Copy diagnostics leaves out the engine. About says
   **OpenBot (Self-Contained)** once the installation is prepared.
-- **Network policy in the Computer.** The person's network policy applies to a Bot's TCP, through
-  the Computer's filter. It does not apply to UDP, DNS or ping: a Bot can send those out without
-  root, also under **deny all** or an allowlist. A process that gets root or `CAP_NET_RAW` in the
-  guest could also get around the TCP filter with a raw socket (see
-  [Architecture](architecture.md)). The guest
-  reaches only the addresses it needs: Desktop's carrier keeps guest packets from this computer's
-  own addresses, its networks' broadcast addresses and cloud metadata addresses.
+- **Network policy in the Computer.** The person's network policy applies to the programs in the
+  Computer that use its proxy settings: they go through the Computer's filter. A program that
+  doesn't use them, such as apt, connects directly, by TCP, UDP or ping, also under **deny all** or
+  an allowlist (see [Architecture](architecture.md)). The carrier's address floor applies to all
+  traffic from the guest: Desktop's carrier keeps it from this computer's own addresses, its
+  networks' broadcast addresses and cloud metadata addresses. A Bot reaches the person's own
+  services on this computer at `host.docker.internal`; OpenBot's own services there stay refused,
+  apart from the app ports Desktop names for that launch.
 - **First-Start Computer download.** The installer does not carry the Computer image. The first
   Start downloads and verifies the signed image (`GuestCache::select` → `acquire_candidate`)
   under the startup lock. Stop and Quit end the download (`stop_guest_download`). The next Start

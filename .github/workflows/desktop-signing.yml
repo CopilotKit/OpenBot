@@ -385,6 +385,8 @@ jobs:
       # loopback or IP origin, a channel with nothing published, a CI policy (`ci_no_keys`), a stable
       # policy that is not the committed one, and keys that are not exactly the repository's parts
       # public key (OPENBOT_NATIVE_PARTS_PUBLIC_KEY; empty refuses). A qualification build is not gated.
+      # It also refuses a channel guest that guest-image/pinned.json does not pin, or one built from
+      # another Computer than the release guest-image/recipe.json names.
       - name: Native parts release gate
         if: steps.native.outputs.release == 'true'
         shell: bash
@@ -392,6 +394,13 @@ jobs:
           POLICY: ${{ steps.native.outputs.policy }}
           RELEASE_KEY: ${{ vars.OPENBOT_NATIVE_PARTS_PUBLIC_KEY }}
         run: ruby desktop/scripts/check-native-parts-release.rb --policy "$POLICY" --expect-public-key "$RELEASE_KEY"
+      # The recipe's Computer is a published release, no newer than this one (check-release-pin.rb).
+      - name: The guest's Computer is a published release
+        if: steps.native.outputs.release == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ruby desktop/native-vnext/guest-image/check-release-pin.rb --branch-kind release
       - name: Build and sign
         id: build
         env:

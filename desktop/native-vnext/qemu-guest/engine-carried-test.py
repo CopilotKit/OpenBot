@@ -188,8 +188,7 @@ def move_into(cgroup, user):
     return answer
 
 
-# A hand-made TCP SYN on the carrier's card through a packet socket (CAP_NET_RAW), which netfilter's
-# output hooks never see: an observation of what the rules can't stop, not a check they pass.
+# Records how a packet socket behaves on the carrier's card; informational.
 PACKET_SYN = """
 import os, socket, struct, sys
 cgroup, destination_mac = sys.argv[1], bytes.fromhex(sys.argv[2].replace(":", ""))
