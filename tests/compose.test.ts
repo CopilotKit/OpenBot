@@ -1984,6 +1984,21 @@ test("runs no ChatGPT plan engine of its own: the server reads the sign-in from 
   expect(none.OPENBOT_CHATGPT_SIGN_IN_FILE ?? "").toBe("");
 });
 
+/*
+ * Which computer the mounted sign-in files are on, as OpenBot Desktop hands Compose it at Start: on
+ * Windows the mount shows them as 0777, so the server tests their mode only when it is not told
+ * `windows` (issue 4383). Started by hand, nothing is said and the test holds.
+ */
+test("the server is told which computer its mounted sign-in files are on", () => {
+  const windows = runEveryProfileConfig({
+    ...desktopGateway,
+    OPENBOT_HOST_OS: "windows",
+  }).services.server.environment;
+  expect(windows.OPENBOT_HOST_OS).toBe("windows");
+  const byHand = runEveryProfileConfig({}).services.server.environment;
+  expect(byHand.OPENBOT_HOST_OS ?? "").toBe("");
+});
+
 /**
  * A ChatGPT plan set in `.env` (CHATGPT_AUTH_FILE) names its token store inside the LangGraph
  * harness's container. The server serves that plan through its model gateway itself, so it must

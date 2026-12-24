@@ -364,11 +364,13 @@ jobs:
 
       # A stable patch on a release branch that exists already takes everything on main up to the
       # commit it is cut from: one commit on top of the branch whose tree is exactly that commit's,
-      # so the release is what main's CI tested. Not a merge: the merge back to main is squashed, so
-      # main does not hold the branch's history, and a merge conflicts wherever main changed a file
-      # again after a fix was cherry-picked. Every fix lands on main first and the previous release's
-      # merge back brought its version to main, so main's tree holds everything the branch does. The
-      # branch only moves forward (no force), so its history stays.
+      # so the release is what main's CI tested. Not a merge of main's changes, which conflicts
+      # wherever main changed a file again after a fix was cherry-picked: every fix lands on main
+      # first and the previous release's merge back brought its version to main, so main's tree
+      # holds everything the branch does. Its parents are the branch's tip, first, and that commit
+      # of main: the branch's first parents stay its own line, and main's history is in the
+      # branch's, so the merge back, a merge commit, parts from main there and brings only the
+      # release's own changes. The branch only moves forward (no force), so its history stays.
       - name: Bring main into the release branch
         if: steps.prepare.outputs.update_branch != '' && !inputs.dry_run
         env:
@@ -386,7 +388,7 @@ jobs:
             echo "$BRANCH already holds main's tree at $SHA."
             exit 0
           fi
-          commit="$(bash scripts/gh.sh api "$repo/git/commits" -f "tree=$tree" -f "parents[]=$tip" \
+          commit="$(bash scripts/gh.sh api "$repo/git/commits" -f "tree=$tree" -f "parents[]=$tip" -f "parents[]=$SHA" \
             -f "message=Bring main at $SHA into $BRANCH for $VERSION" --jq .sha)"
           bash scripts/gh.sh api -X PATCH "$repo/git/refs/$ref" -f "sha=$commit" -F force=false >/dev/null
           echo "$BRANCH now holds main's tree at $SHA, as $commit."

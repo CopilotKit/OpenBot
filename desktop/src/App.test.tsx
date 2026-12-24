@@ -5210,6 +5210,40 @@ test("relaunch starts a connected local stack that reports ready and valid", asy
   expect(view.getByRole("button", { name: "Start OpenBot" })).toBeTruthy();
 });
 
+/**
+ * A compatible endpoint last set in OpenBot's Settings: the server keeps its address and key, so
+ * Desktop has a model and no address. Seen on Windows: reopening asked Start for the endpoint as an
+ * unsaved one with no address, and it failed with "Enter a valid http:// or https:// address for
+ * your model endpoint." It is resumed as the saved endpoint the server keeps.
+ */
+test("relaunch resumes a compatible endpoint set in OpenBot's Settings", async () => {
+  setupConnectedLocalStack(
+    "/tmp/local-eval-settings-endpoint",
+    localStatus("ready", "valid"),
+    {
+      values: { BOT_MODEL: "gpt-4o" },
+      saved: {
+        model: "compatible-endpoint",
+        modelApiKeys: { compatible: true },
+        modelSessions: {},
+      },
+    },
+  );
+  const view = await renderApp();
+  await view.findByRole("heading", { name: "OpenBot is running" });
+  expect(localSequence()).toEqual([
+    "run_local_eval",
+    "start_stack",
+    "show_openbot",
+  ]);
+  expect(getStartStackPayload().model).toEqual({
+    provider: "openai-compatible",
+    login: "endpoint",
+    model: "gpt-4o",
+    saved: true,
+  });
+});
+
 const DOCKER_DID_NOT_START = {
   said: "Docker Desktop didn't start. Open it and finish anything it shows, then try again.",
 };
@@ -8094,6 +8128,70 @@ test("Settings' Change AI connection opens setup at the AI screen and starts wit
       args: { root: "/tmp/settings-change-ai-connection" },
     },
   ]);
+});
+
+/*
+ * A compatible endpoint set in Desktop's setup (A), then changed in OpenBot's Settings (B). The AI
+ * screen shows B, by the host Settings recorded, and nothing of A: the address field is empty, and
+ * Continue resumes B, which the server keeps, sending no address and no key. It records no new
+ * choice, so the server never takes A back over B.
+ */
+test("the AI screen after a Settings change shows that endpoint, and Continue sends nothing of the old one", async () => {
+  setupConnectedLocalStack(
+    "/tmp/settings-endpoint-continue",
+    localStatus("ready", "valid"),
+    {
+      autoStart: false,
+      values: { BOT_MODEL: "gpt-4o" },
+      saved: {
+        model: "compatible-endpoint",
+        modelApiKeys: { compatible: true },
+        modelSessions: {},
+        keptEndpointHost: "10.246.235.20:4011",
+      },
+    },
+  );
+  const previous = invokeHandler;
+  let asked = true;
+  invokeHandler = async (command, args) => {
+    if (command === "take_ai_connection_change") {
+      const answer = asked;
+      asked = false;
+      return answer;
+    }
+    if (command === "providers") {
+      return [
+        {
+          id: "openai-compatible",
+          name: "OpenAI-compatible",
+          summary: "Use your own endpoint.",
+          logins: ["endpoint"],
+          mark: null,
+          caution: null,
+        },
+      ];
+    }
+    return previous(command, args);
+  };
+  const view = await renderApp();
+  const baseUrl = (await view.findByLabelText("Base URL")) as HTMLInputElement;
+  expect(baseUrl.value).toBe("");
+  expect(
+    view.getByText(/Using the endpoint at 10\.246\.235\.20:4011/),
+  ).toBeTruthy();
+  await userEvent.click(view.getByRole("button", { name: "Continue" }));
+  await waitFor(() =>
+    expect(invokeCalls).toContainEqual({ command: "show_openbot" }),
+  );
+  expect(getStartStackPayload().model).toEqual({
+    provider: "openai-compatible",
+    login: "endpoint",
+    model: "gpt-4o",
+    saved: true,
+  });
+  expect(
+    invokeCalls.some((call) => call.command === "record_ai_connection_chosen"),
+  ).toBe(false);
 });
 
 /*
