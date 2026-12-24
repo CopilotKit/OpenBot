@@ -252,9 +252,140 @@ describe("a Windows runtime is signed before its manifest is written", () => {
   test("the signing job signs each file with the Windows Desktop's certificate and checks it is Valid", () => {
     const sign = runOf("runtime-windows-sign", "Sign and verify each PE file");
     expect(sign).toContain("desktop/scripts/sign-windows.ps1");
-    expect(sign).toContain("Get-AuthenticodeSignature");
-    expect(sign).toContain("-ne 'Valid'");
+    // Valid, timestamped, and the Windows Desktop's own publisher.
+    expect(sign).toContain(
+      "& desktop/scripts/verify-runtime-pe.ps1 -Root $root -Publisher 'Tawkit, Inc.'",
+    );
   });
+
+  // Run with PowerShell, the signing job's shell, wherever it is installed (the signing job's own
+  // Windows calls are stood in for: Get-AuthenticodeSignature answers from a table, and SignTool
+  // from a script that fails for the files named in it).
+  const pwsh = Bun.which("pwsh");
+  // A cold PowerShell start can take half a minute.
+  const POWERSHELL_TIMEOUT = 180_000;
+  const temps: string[] = [];
+  afterAll(() => {
+    for (const at of temps) rmSync(at, { recursive: true, force: true });
+  });
+  const powershell = (script: string, env: Record<string, string>) => {
+    const proc = Bun.spawnSync([pwsh ?? "pwsh", "-NoProfile", "-NonInteractive", "-Command", script], {
+      cwd: root,
+      env: { ...process.env, ...env },
+    });
+    return { ok: proc.exitCode === 0, out: proc.stdout.toString() + proc.stderr.toString() };
+  };
+
+  test("a file the input already carries signed is refused unless Valid, timestamped and from a committed publisher", () => {
+    if (!pwsh) {
+      console.log("SKIP PowerShell is not installed");
+      return;
+    }
+    const check = jobs["runtime-windows-sign"]?.steps ?? [];
+    const names = check.map((step) => step.name);
+    // Before anything is signed.
+    expect(names.indexOf("Check the PE files the input already carries signed")).toBeGreaterThan(-1);
+    expect(names.indexOf("Check the PE files the input already carries signed")).toBeLessThan(
+      names.indexOf("Sign and verify each PE file"),
+    );
+    expect(runOf("runtime-windows-sign", "Check the PE files the input already carries signed")).toContain(
+      "desktop/native-runtime-pe-publishers.json",
+    );
+    const at = mkdtempSync(join(tmpdir(), "runtime-pe-"));
+    temps.push(at);
+    for (const name of ["good.exe", "foreign.exe", "untimed.exe", "invalid.exe", "policy.exe"])
+      writeFileSync(join(at, name), name);
+    const tools = mkdtempSync(join(tmpdir(), "runtime-pe-tools-"));
+    temps.push(tools);
+    const signtool = join(tools, "signtool.ps1");
+    writeFileSync(signtool, "if ($args[-1] -like '*policy.exe') { exit 1 }\nexit 0\n");
+    // Get-AuthenticodeSignature, by file name: status, signer and whether it is timestamped.
+    const stand = `
+      function Get-AuthenticodeSignature([string]$LiteralPath) {
+        $table = @{
+          'good.exe' = @('Valid', 'Python Software Foundation', $true)
+          'foreign.exe' = @('Valid', 'Someone Else', $true)
+          'untimed.exe' = @('Valid', 'Python Software Foundation', $false)
+          'invalid.exe' = @('HashMismatch', 'Python Software Foundation', $true)
+          'policy.exe' = @('Valid', 'Python Software Foundation', $true)
+        }
+        $row = $table[[System.IO.Path]::GetFileName($LiteralPath)]
+        $signer = [pscustomobject]@{ Name = $row[1] }
+        $signer | Add-Member -MemberType ScriptMethod -Name GetNameInfo -Value { param($type, $issuer) $this.Name }
+        [pscustomobject]@{ Status = $row[0]; StatusMessage = 'stood in'; SignerCertificate = $signer
+          TimeStamperCertificate = $(if ($row[2]) { 'timestamp' } else { $null }) }
+      }`;
+    const run = (publishers: string) =>
+      powershell(
+        `${stand}\n& ./desktop/scripts/verify-runtime-pe.ps1 -Root '${at}' -Publisher ${publishers} -SignToolPath '${signtool}'`,
+        {},
+      );
+    const refused = run("'Python Software Foundation'");
+    expect(refused.ok).toBe(false);
+    expect(refused.out).toContain("foreign.exe: signed by 'Someone Else'");
+    expect(refused.out).toContain("untimed.exe: the signature has no timestamp");
+    expect(refused.out).toContain("invalid.exe: the signature is HashMismatch");
+    expect(refused.out).toContain("policy.exe: SignTool verification failed");
+    expect(refused.out).not.toContain("good.exe");
+    expect(refused.out).toContain("4 of 5 PE files");
+    // Nobody listed: even a good signature is refused.
+    const none = run("@()");
+    expect(none.ok).toBe(false);
+    expect(none.out).toContain("good.exe: signed by 'Python Software Foundation', not one of");
+    // Only the good one: passes.
+    for (const name of ["foreign.exe", "untimed.exe", "invalid.exe", "policy.exe"]) rmSync(join(at, name));
+    const passed = run("'Python Software Foundation'");
+    expect(passed.out).toContain("Checked 1 PE files");
+    expect(passed.ok).toBe(true);
+  }, POWERSHELL_TIMEOUT);
+
+  test("the signing job signs nothing unless every file is the one stage 1 recorded", () => {
+    if (!pwsh) {
+      console.log("SKIP PowerShell is not installed");
+      return;
+    }
+    const step = runOf("runtime-windows-sign", "Check the PE files are the ones stage 1 handed out");
+    const record = runOf("runtime-windows-stage", "Record the handed-out PE files' SHA-256");
+    expect(jobs["runtime-windows-stage"]).toHaveProperty("outputs.pe_sha256", "${{ steps.pe.outputs.sha256 }}");
+    const at = mkdtempSync(join(tmpdir(), "runtime-pe-hashes-"));
+    temps.push(at);
+    for (const [name, bytes] of [
+      ["pe/unsigned/openbot/bin/openbot.exe", "ours"],
+      ["pe/signed/python/python.exe", "theirs"],
+    ]) {
+      mkdirSync(join(at, dirname(name)), { recursive: true });
+      writeFileSync(join(at, name), bytes);
+    }
+    // Stage 1's record, by its own step.
+    const output = join(at, "github-output");
+    writeFileSync(output, "");
+    writeFileSync(join(at, "record.rb"), record);
+    const made = Bun.spawnSync(["ruby", join(at, "record.rb")], {
+      env: { ...process.env, RUNNER_TEMP: at, GITHUB_OUTPUT: output },
+    });
+    expect(made.exitCode).toBe(0);
+    const recorded = /^sha256=(.*)$/m.exec(readFileSync(output, "utf8"))?.[1] ?? "";
+    // The signing job's copy of the artifact.
+    const copy = (bytes: Record<string, string>) => {
+      const temp = mkdtempSync(join(at, "runner-"));
+      for (const [name, value] of Object.entries(bytes)) {
+        mkdirSync(join(temp, "runtime-pe", dirname(name)), { recursive: true });
+        writeFileSync(join(temp, "runtime-pe", name), value);
+      }
+      return powershell(step, { RUNNER_TEMP: temp, PE_SHA256: recorded });
+    };
+    const same = { "unsigned/openbot/bin/openbot.exe": "ours", "signed/python/python.exe": "theirs" };
+    expect(copy(same).ok).toBe(true);
+    const changed = copy({ ...same, "unsigned/openbot/bin/openbot.exe": "other code" });
+    expect(changed.ok).toBe(false);
+    expect(changed.out).toContain("unsigned/openbot/bin/openbot.exe");
+    const extra = copy({ ...same, "unsigned/extra.exe": "more" });
+    expect(extra.ok).toBe(false);
+    expect(extra.out).toContain("unsigned/extra.exe");
+    const missing = copy({ "unsigned/openbot/bin/openbot.exe": "ours" });
+    expect(missing.ok).toBe(false);
+    expect(missing.out).toContain("signed/python/python.exe");
+  }, POWERSHELL_TIMEOUT);
 
   test("the descriptor is signed only for a runtime signed for its platform", () => {
     const signStep = runOf("sign", "Sign");

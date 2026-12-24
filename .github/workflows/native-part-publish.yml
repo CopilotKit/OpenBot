@@ -372,9 +372,9 @@ jobs:
 
   # A Windows runtime is Authenticode-signed before its manifest is written, so the manifest and the
   # descriptor's pin over it name the signed bytes (build-native-runtime.rb, two builds of one
-  # input). Stage 1 builds it unsigned and hands out its unsigned PE files; it holds no key.
-  # Every PE file is covered, so helpers added to the Windows input (such as the gspawn helpers the
-  # guest forwarding needs) are signed with the rest, with no change here.
+  # input). Stage 1 builds it unsigned and hands out its PE files: the unsigned ones to sign, and the
+  # ones the input already carries signed, to check. It holds no key. Every PE file is either signed
+  # or checked, so helpers added to the Windows input later are handled with no change here.
   runtime-windows-stage:
     name: Build the Windows runtime unsigned, for its PE files
     needs: check
@@ -385,6 +385,9 @@ jobs:
     permissions:
       contents: read
       actions: read # the approved native input artifact
+    outputs:
+      # Each handed-out file's SHA-256, which the signing job checks before it signs anything.
+      pe_sha256: ${{ steps.pe.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -473,11 +476,28 @@ jobs:
           command -v zstd >/dev/null || { echo "::error::zstd is not on the runner" >&2; exit 1; }
           ruby desktop/scripts/build-native-runtime.rb --input "$INPUT" --manifest-sha256 "$PIN" \
             --target x86_64-pc-windows-msvc --export-tools "$RUNNER_TEMP/export-tools" \
-            --sign none --export-pe "$RUNNER_TEMP/unsigned-pe" --out "$RUNNER_TEMP/runtime-unsigned"
+            --sign none --export-pe "$RUNNER_TEMP/pe/unsigned" --export-signed-pe "$RUNNER_TEMP/pe/signed" \
+            --out "$RUNNER_TEMP/runtime-unsigned"
+      - name: Record the handed-out PE files' SHA-256
+        id: pe
+        shell: ruby {0}
+        run: |
+          require "digest"
+          require "find"
+          require "json"
+          root = File.join(ENV.fetch("RUNNER_TEMP"), "pe")
+          hashes = {}
+          Find.find(root) do |path|
+              next unless File.file?(path)
+              hashes[path.delete_prefix("#{root}/")] = Digest::SHA256.file(path).hexdigest.upcase
+          end
+          abort "No PE file was handed out" if hashes.empty?
+          File.open(ENV.fetch("GITHUB_OUTPUT"), "a") { |file| file.puts("sha256=#{JSON.generate(hashes.sort.to_h)}") }
+          puts "#{hashes.size} PE files handed out"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-runtime-unsigned-pe-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/unsigned-pe
+          path: ${{ runner.temp }}/pe
           if-no-files-found: error
           retention-days: 1
       - &remove-native-input
@@ -491,8 +511,11 @@ jobs:
           FileUtils.remove_entry_secure(ENV.fetch("NATIVE_INPUT_ROOT"))
 
   # Stage 2: the Windows Desktop's own Authenticode certificate (Azure Key Vault), in the
-  # windows-signing environment, signs each file and checks it is Valid. This job only signs: it
-  # runs none of the files, and it never holds the parts key.
+  # windows-signing environment, signs each unsigned file. Before it signs anything, every handed-out
+  # file must be the one stage 1 recorded, and every file the input already carries signed must be
+  # Valid, timestamped and from a publisher committed in desktop/native-runtime-pe-publishers.json.
+  # After, each file it signed must be Valid, timestamped and the Windows Desktop's own publisher.
+  # This job only signs: it runs none of the files, and it never holds the parts key.
   runtime-windows-sign:
     name: Sign the Windows runtime's PE files (Authenticode)
     needs: [check, runtime-windows-stage]
@@ -517,12 +540,15 @@ jobs:
       CODE_SIGNING_CERT_NAME: ${{ vars.CODE_SIGNING_CERT_NAME }}
       WINDOWS_SIGNING: keyvault
       AZURE_CORE_OUTPUT: none
+      PE_SHA256: ${{ needs.runtime-windows-stage.outputs.pe_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: |
             desktop/scripts/sign-windows.ps1
+            desktop/scripts/verify-runtime-pe.ps1
+            desktop/native-runtime-pe-publishers.json
             scripts/check-runner-tools.sh
           sparse-checkout-cone-mode: false
       # Every tool this job runs that the runner image could lack (scripts/runner-tools.test.ts).
@@ -569,24 +595,41 @@ jobs:
         with:
           name: native-runtime-unsigned-pe-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/runtime-pe
-      - name: Sign and verify each PE file
+      - name: Check the PE files are the ones stage 1 handed out
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'runtime-pe'
+          $expected = $env:PE_SHA256 | ConvertFrom-Json -AsHashtable
+          if ($null -eq $expected -or $expected.Count -eq 0) { throw 'Stage 1 recorded no PE file.' }
+          $found = @{}
+          foreach ($file in @(Get-ChildItem -LiteralPath $root -Recurse -File)) {
+            $name = [System.IO.Path]::GetRelativePath($root, $file.FullName).Replace('\', '/')
+            $found[$name] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+          }
+          $names = @(@($expected.Keys) + @($found.Keys) | Sort-Object -Unique)
+          $wrong = @($names | Where-Object { $expected[$_] -cne $found[$_] })
+          if ($wrong.Count -gt 0) { throw "Not the PE files stage 1 handed out: $($wrong -join ', ')" }
+          Write-Host "$($found.Count) PE files are the ones stage 1 handed out"
+      - name: Check the PE files the input already carries signed
+        run: |
+          $publishers = @((Get-Content -Raw desktop/native-runtime-pe-publishers.json | ConvertFrom-Json).publishers)
+          & desktop/scripts/verify-runtime-pe.ps1 -Root (Join-Path $env:RUNNER_TEMP 'runtime-pe/signed') -Publisher $publishers
+      - name: Sign and verify each PE file
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'runtime-pe/unsigned'
           $files = @(Get-ChildItem -LiteralPath $root -Recurse -File)
           if ($files.Count -eq 0) { throw 'The unsigned PE artifact holds no file.' }
           foreach ($file in $files) {
             & pwsh -NoProfile -File desktop/scripts/sign-windows.ps1 -Path $file.FullName
             if ($LASTEXITCODE -ne 0) { throw "Signing failed for $($file.FullName)." }
-            $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
-            if ($signature.Status -ne 'Valid') {
-              throw "$($file.FullName) is not validly signed after signing: $($signature.Status) $($signature.StatusMessage)"
-            }
           }
+          # Valid, timestamped, and the Windows Desktop's own publisher, as verify-windows-signatures.ps1
+          # checks the Desktop's own files.
+          & desktop/scripts/verify-runtime-pe.ps1 -Root $root -Publisher 'Tawkit, Inc.'
           Write-Host "Signed and verified $($files.Count) PE files"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-runtime-signed-pe-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/runtime-pe
+          path: ${{ runner.temp }}/runtime-pe/unsigned
           if-no-files-found: error
           retention-days: 1
 

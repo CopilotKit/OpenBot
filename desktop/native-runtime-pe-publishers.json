@@ -1,0 +1,4 @@
+{
+  "_about": "Publishers whose Authenticode signature a PE file in the Windows runtime's input may already carry. native-part-publish.yml (runtime-windows-sign) refuses any such file whose signature is not Valid, has no timestamp, or is from a publisher not listed here (desktop/scripts/verify-runtime-pe.ps1). Add a publisher, by the signer's simple name, in a reviewed pull request.",
+  "publishers": []
+}
