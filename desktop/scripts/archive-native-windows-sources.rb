@@ -26,7 +26,7 @@ REQUIRES = {
         "47b8d86552f606443f751f7ec67e8dc9ea15c8a7" => "the LangGraph engine under native, and a moved Bot keeps its engine",
         "b7ee2250b9f11efc1113649e0b04b295430e7439" => "the server settings native's server is started with",
         "55d4c965f7ded33bcbbb938dff37a76ffbb05617" => "the 1.3.3 server",
-        "08c9116c73efd6275cec46622ee5351f3cadf118" => "the navigation-only switch native's server is started with",
+        "d6be394ff76a62f2a950aead8469f246f796e4ef" => "native's server as merged: the navigation-only switch it is started with, and the move from the earlier OpenBot with its import",
     },
     "intelligence" => {
         "44426353c4fc7a8c0b0bd2748b77a198ae2e9af2" => "Intelligence PR 3458: the Learning agent's folder made at each start",
