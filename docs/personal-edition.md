@@ -79,6 +79,8 @@ reaches your computer as `host.docker.internal`, in the Self-Contained setup as 
 Podman. Through that name, Self-Contained refuses every port OpenBot itself listens on (its server,
 the engine, the Platform, the database, the computers' own ports, and any of these left running by
 an earlier start), except the app's port, which the computer's browser opens as in the other setups.
+A service of yours that runs under another account of the computer (for example a database with a
+user of its own) is not reachable that way.
 
 An installation from an earlier OpenBot Desktop, which ran the team edition, becomes the personal
 edition on its next Start. Its Bots and conversations stay in the database. The team edition's
