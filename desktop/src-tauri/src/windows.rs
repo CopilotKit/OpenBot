@@ -1009,14 +1009,13 @@ pub struct Fix {
 /// `--no-distribution` (measured on Server 2022), and a kernel still missing after the restart is
 /// its own blocker, with its own fix.
 ///
-/// Every fix script runs Windows' programs from `$system`, the system directory (`with_system`).
+/// Every fix script runs Windows' programs from `$system`, the system directory (`with_system`),
+/// and says which step failed by its exit code alone (`FIX_STEPS`); it writes no file.
 const ENABLE_WSL: &str = r#"$ErrorActionPreference = 'Continue'
-foreach ($feature in 'Microsoft-Windows-Subsystem-Linux', 'VirtualMachinePlatform') {
-  & "$system\dism.exe" /online /enable-feature /featurename:$feature /all /norestart /quiet | Out-Null
-  if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) {
-    throw "dism.exe could not turn on $feature (exit $LASTEXITCODE)"
-  }
-}
+& "$system\dism.exe" /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart /quiet | Out-Null
+if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) { exit 21 }
+& "$system\dism.exe" /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart /quiet | Out-Null
+if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) { exit 22 }
 & "$system\wsl.exe" --install --no-distribution | Out-Null
 exit 0"#;
 
@@ -1026,8 +1025,20 @@ const UPDATE_WSL: &str = r#"$ErrorActionPreference = 'Continue'
 & "$system\wsl.exe" --update --web-download | Out-Null
 if ($LASTEXITCODE -eq 0) { exit 0 }
 & "$system\wsl.exe" --update | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "wsl.exe --update failed (exit $LASTEXITCODE)" }
+if ($LASTEXITCODE -ne 0) { exit 31 }
 exit 0"#;
+
+/// The step a fix script's exit code names (`ENABLE_WSL`, `UPDATE_WSL`, `ENABLE_WHPX`). Any other
+/// failure exits 1.
+const FIX_STEPS: &[(i32, &str)] = &[
+    (
+        21,
+        "DISM could not turn on Microsoft-Windows-Subsystem-Linux",
+    ),
+    (22, "DISM could not turn on VirtualMachinePlatform"),
+    (31, "wsl.exe --update failed"),
+    (41, "DISM could not turn on HypervisorPlatform"),
+];
 
 impl Fix {
     /// What this fix sets up, as its failure names it.
@@ -1044,9 +1055,7 @@ impl Fix {
 /// is "done, restart needed". Nothing about WSL.
 const ENABLE_WHPX: &str = r#"$ErrorActionPreference = 'Continue'
 & "$system\dism.exe" /online /enable-feature /featurename:HypervisorPlatform /all /norestart /quiet | Out-Null
-if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) {
-  throw "dism.exe could not turn on HypervisorPlatform (exit $LASTEXITCODE)"
-}
+if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) { exit 41 }
 exit 0"#;
 
 impl Blocker {
@@ -1230,21 +1239,18 @@ fn with_system(script: &str, system: &Path) -> String {
     format!("$system = {}\n{script}", quoted_path(system))
 }
 
-/// Run `script` elevated: Windows shows its prompt, the script runs hidden, and its error, if it
-/// has one, comes back through `log` because an elevated process cannot write to our pipes.
-/// The program started is Windows PowerShell from `system`, by full path.
+/// Run `script` elevated: Windows shows its prompt, the script runs hidden, and what came of it
+/// comes back as its exit code alone (`FIX_STEPS`), because an elevated process cannot write to our
+/// pipes. The program started is Windows PowerShell from `system`, by full path.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn elevated_launcher(script: &str, log: &Path, system: &Path) -> String {
-    elevated_launcher_starting(script, log, system, PROCESS_START)
+fn elevated_launcher(script: &str, system: &Path) -> String {
+    elevated_launcher_starting(script, system, PROCESS_START)
 }
 
 /// `elevated_launcher`, with `starting` raising the prompt (`runas_script`).
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn elevated_launcher_starting(script: &str, log: &Path, system: &Path, starting: &str) -> String {
-    let log = log.display().to_string().replace('\'', "''");
-    let inner = format!(
-        "try {{\n{script}\n}} catch {{ $_ | Out-String | Set-Content -LiteralPath '{log}' -Encoding UTF8; exit 1 }}"
-    );
+fn elevated_launcher_starting(script: &str, system: &Path, starting: &str) -> String {
+    let inner = format!("try {{\n{script}\n}} catch {{ exit 1 }}");
     let powershell = crate::quiet::system_program_in(system, "powershell".as_ref())
         .expect("powershell is one of Windows' own programs");
     // Base64 has no quote or space in it, so the command line needs no quoting.
@@ -1273,12 +1279,7 @@ pub enum Fixed {
 
 /// Turn the outcome of running a fix into what the screen says.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn fixed(
-    fix: Fix,
-    status: Option<i32>,
-    log: Option<String>,
-    stderr: &str,
-) -> Result<Fixed, Problem> {
+fn fixed(fix: Fix, status: Option<i32>, stderr: &str) -> Result<Fixed, Problem> {
     match status {
         Some(0) => Ok(if fix.restart {
             Fixed::RestartNeeded
@@ -1292,13 +1293,16 @@ fn fixed(
                 "OpenBot could not set up {}. Try again, or run the commands yourself.",
                 fix.sets_up()
             ),
-            log.filter(|log| !log.trim().is_empty())
-                .unwrap_or_else(|| format!("exit {status:?}: {}", stderr.trim())),
+            match FIX_STEPS.iter().find(|(code, _)| Some(*code) == status) {
+                Some((code, step)) => format!("{step} (exit {code})"),
+                None => format!("exit {status:?}: {}", stderr.trim()),
+            },
         )),
     }
 }
 
-/// Run a blocker's fix and say what came of it. `scratch` holds the elevated script's error log.
+/// Run a blocker's fix and say what came of it. `scratch` holds the fix's error log, which this
+/// process writes.
 #[cfg(target_os = "windows")]
 pub fn run_fix(fix: Fix, scratch: &Path) -> Result<Fixed, Problem> {
     let failed = |error: std::io::Error| {
@@ -1317,7 +1321,7 @@ pub fn run_fix(fix: Fix, scratch: &Path) -> Result<Fixed, Problem> {
     let _ = std::fs::remove_file(&log);
     let script = with_system(fix.script, &system);
     let script = if fix.elevated {
-        elevated_launcher(&script, &log, &system)
+        elevated_launcher(&script, &system)
     } else {
         script
     };
@@ -1332,12 +1336,16 @@ pub fn run_fix(fix: Fix, scratch: &Path) -> Result<Fixed, Problem> {
         .arg(encoded(&script))
         .output()
         .map_err(failed)?;
-    fixed(
+    let fixed = fixed(
         fix,
         output.status.code(),
-        std::fs::read_to_string(&log).ok(),
         &String::from_utf8_lossy(&output.stderr),
-    )
+    );
+    if let Err(problem) = &fixed {
+        // Best effort: the screen already says what went wrong.
+        let _ = std::fs::write(&log, problem.detail.as_deref().unwrap_or(&problem.said));
+    }
+    fixed
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -3567,7 +3575,7 @@ mod tests {
         );
         assert!(!fix.script.to_ascii_lowercase().contains("wsl"));
         // Its failure names the feature it was turning on, not WSL.
-        let failed = fixed(fix, Some(5), None, "dism").unwrap_err();
+        let failed = fixed(fix, Some(5), "dism").unwrap_err();
         assert!(
             failed
                 .said
@@ -3604,11 +3612,7 @@ mod tests {
     #[test]
     fn the_elevated_launcher_asks_through_runas_and_reports_a_refusal() {
         let system = Path::new(r"C:\Windows\system32");
-        let launcher = elevated_launcher(
-            &with_system("exit 0", system),
-            Path::new(r"C:\Users\o'brien\fix.txt"),
-            system,
-        );
+        let launcher = elevated_launcher(&with_system("exit 0", system), system);
         // Windows PowerShell by full path, not a name for ShellExecute to look up.
         let powershell = quoted_path(
             &system
@@ -3627,7 +3631,7 @@ mod tests {
         assert!(launcher.contains("exit 1223"));
         // Start-Process loses the code a No carries (`PROCESS_START`).
         assert!(!launcher.contains("Start-Process"), "{launcher}");
-        // The log path is inside the encoded inner script, quoted for PowerShell there.
+        // The inner script, encoded: it reports only through its exit code and writes no file.
         let encoded_inner = launcher
             .split("-EncodedCommand ")
             .nth(1)
@@ -3642,7 +3646,9 @@ mod tests {
             .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
             .collect();
         let inner = String::from_utf16(&inner).unwrap();
-        assert!(inner.contains(r"'C:\Users\o''brien\fix.txt'"), "{inner}");
+        assert!(inner.contains("catch { exit 1 }"), "{inner}");
+        assert!(!inner.contains("Set-Content"), "{inner}");
+        assert!(!inner.contains("-LiteralPath"), "{inner}");
         assert!(
             inner.contains(&format!("$system = {}\n", quoted_path(system))),
             "{inner}"
@@ -3671,15 +3677,9 @@ mod tests {
     #[test]
     #[cfg(windows)]
     fn the_elevated_launcher_exits_1223_on_a_no_as_windows_says_it() {
-        let log = std::env::temp_dir().join(format!("openbot-runas-no-{}.txt", std::process::id()));
         let script = format!(
             "{SAYS_NO_TYPE}{}",
-            elevated_launcher_starting(
-                "exit 0",
-                &log,
-                &crate::quiet::system_dir().unwrap(),
-                SAYS_NO
-            )
+            elevated_launcher_starting("exit 0", &crate::quiet::system_dir().unwrap(), SAYS_NO)
         );
         assert_eq!(powershell_exit_for_test(&script, &[]), Some(DECLINED));
     }
@@ -3690,13 +3690,23 @@ mod tests {
     #[test]
     #[cfg(windows)]
     fn the_elevated_launcher_runs_the_fix_and_hands_back_its_exit_code() {
-        let log =
-            std::env::temp_dir().join(format!("openbot-runas-run-{}.txt", std::process::id()));
+        let system = crate::quiet::system_dir().unwrap();
         let script = format!(
             "{START_PROCESS_SAID_NO}{}",
-            elevated_launcher("exit 5", &log, &crate::quiet::system_dir().unwrap())
+            elevated_launcher("exit 5", &system)
         );
         assert_eq!(powershell_exit_for_test(&script, &[]), Some(5));
+        // A step's own exit code, and 1 for anything thrown, come back the same way.
+        let script = format!(
+            "{START_PROCESS_SAID_NO}{}",
+            elevated_launcher("exit 41", &system)
+        );
+        assert_eq!(powershell_exit_for_test(&script, &[]), Some(41));
+        let script = format!(
+            "{START_PROCESS_SAID_NO}{}",
+            elevated_launcher("throw 'x'", &system)
+        );
+        assert_eq!(powershell_exit_for_test(&script, &[]), Some(1));
     }
 
     /// The Hypervisor Platform fix, run as `run_fix` runs it, with a folder that is first on
@@ -3742,12 +3752,49 @@ mod tests {
             println!("STAND_IN_FIRST elevated={elevated} fix={fixed:?}");
         }
         println!("STAND_IN_RAN={ran:?}");
+        // A fix that fails in its elevated part, with the stand-ins gone so that part does run:
+        // what is left in the folders afterwards.
+        let scratch = temp_root("stand-in-scratch");
+        let _ = std::fs::remove_dir_all(folder.join("scratch"));
+        for name in ["dism.exe", "powershell.exe"] {
+            std::fs::remove_file(folder.join(name)).unwrap();
+        }
+        let listing = |dir: &Path| -> Vec<String> {
+            let mut names: Vec<String> = std::fs::read_dir(dir)
+                .map(|entries| {
+                    entries
+                        .filter_map(|entry| Some(entry.ok()?.file_name().to_string_lossy().into()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            names.sort();
+            names
+        };
+        let failing = Fix {
+            script: "throw 'the step failed'",
+            elevated: true,
+            ..fix
+        };
+        let fixed = run_fix(failing, &scratch);
+        let log =
+            std::fs::read_to_string(scratch.join("windows-fix-error.txt")).unwrap_or_default();
+        let left = (listing(&scratch), listing(&folder));
+        println!(
+            "FAILED_FIX fix={fixed:?} log={log:?} scratch={:?} folder={:?}",
+            left.0, left.1
+        );
         std::env::set_current_dir(before).unwrap();
         let _ = std::fs::remove_dir_all(&folder);
+        let _ = std::fs::remove_dir_all(&scratch);
         assert!(
             ran.is_empty(),
             "stand-ins first on PATH and in the working directory ran: {ran:?}"
         );
+        // The only file is the log, written by this process with what it was told: exit 1.
+        assert_eq!(left.0, ["windows-fix-error.txt"]);
+        assert!(log.starts_with("exit Some(1)"), "{log}");
+        assert!(!log.contains("the step failed"), "{log}");
+        assert!(left.1.is_empty(), "{:?}", left.1);
     }
 
     #[test]
@@ -3783,23 +3830,53 @@ mod tests {
             restart: false,
             ..enable
         };
-        assert_eq!(fixed(enable, Some(0), None, ""), Ok(Fixed::RestartNeeded));
-        assert_eq!(fixed(no_restart, Some(0), None, ""), Ok(Fixed::Done));
+        assert_eq!(fixed(enable, Some(0), ""), Ok(Fixed::RestartNeeded));
+        assert_eq!(fixed(no_restart, Some(0), ""), Ok(Fixed::Done));
         // Saying no to the prompt is recoverable, not an error: the window asks again.
-        assert_eq!(fixed(enable, Some(DECLINED), None, ""), Ok(Fixed::Declined));
-        let failed = fixed(
-            enable,
-            Some(1),
-            Some("dism.exe could not turn on X".into()),
-            "",
-        )
-        .unwrap_err();
-        assert_eq!(
-            failed.detail.as_deref(),
-            Some("dism.exe could not turn on X")
-        );
-        let failed = fixed(enable, Some(1), None, "boom").unwrap_err();
+        assert_eq!(fixed(enable, Some(DECLINED), ""), Ok(Fixed::Declined));
+        // Each step's exit code names the step.
+        for (code, step) in [
+            (
+                21,
+                "DISM could not turn on Microsoft-Windows-Subsystem-Linux (exit 21)",
+            ),
+            (
+                22,
+                "DISM could not turn on VirtualMachinePlatform (exit 22)",
+            ),
+            (31, "wsl.exe --update failed (exit 31)"),
+            (41, "DISM could not turn on HypervisorPlatform (exit 41)"),
+        ] {
+            let failed = fixed(enable, Some(code), "").unwrap_err();
+            assert_eq!(failed.detail.as_deref(), Some(step));
+        }
+        let failed = fixed(enable, Some(1), "boom").unwrap_err();
         assert!(failed.detail.unwrap().contains("boom"));
+    }
+
+    /// Each fix script says which step failed by an exit code of its own, and writes no file.
+    #[test]
+    fn fix_scripts_report_each_step_by_its_own_exit_code_and_write_nothing() {
+        for (script, codes) in [
+            (ENABLE_WSL, &[21, 22][..]),
+            (UPDATE_WSL, &[31][..]),
+            (ENABLE_WHPX, &[41][..]),
+        ] {
+            for code in codes {
+                assert!(script.contains(&format!("{{ exit {code} }}")), "{script}");
+                assert!(FIX_STEPS.iter().any(|(step, _)| step == code));
+            }
+            for writes in [
+                "Set-Content",
+                "Out-File",
+                "New-Item",
+                "Remove-Item",
+                "Add-Content",
+                ">",
+            ] {
+                assert!(!script.contains(writes), "{writes} in {script}");
+            }
+        }
     }
 
     #[test]

@@ -1576,6 +1576,8 @@ pub fn installation_images_in(
 /// Podman is on a computer, this is the only Compose there is.
 pub fn standalone_compose_command(compose: &Path, root: &Path, secrets: &Secrets) -> Command {
     let mut command = crate::quiet::command(compose);
+    // As every engine command (`engine::command_configured`): only the installation's own counts.
+    command.env_remove(database_password::SETTING);
     command.current_dir(root).envs(secrets);
     command.env("COMPOSE_PROJECT_NAME", desktop_project());
     command
@@ -5572,7 +5574,10 @@ fn without_credentials(mut text: String, secrets: &Secrets) -> String {
         .iter()
         .filter(|(key, value)| {
             !value.is_empty()
-                && (crate::vault::is_secret(key) || key.as_str() == "OPENBOT_DESKTOP_HOST_TOKEN")
+                && (crate::vault::is_secret(key)
+                    || key.as_str() == "OPENBOT_DESKTOP_HOST_TOKEN"
+                    || (key.as_str() == database_password::SETTING
+                        && value.as_str() != database_password::SHARED))
         })
         .collect();
     credentials.sort_by_key(|(_, value)| std::cmp::Reverse(value.len()));
@@ -5733,9 +5738,9 @@ pub fn start_runtime_database(
 
 /// Return the database to the dump taken before an update, whoever else is connected to it.
 ///
-/// The database is published on the host's loopback, so anything on this computer can hold
-/// sessions open to it and reconnect the moment they are cut: a developer's OpenBot server left
-/// running on the host was found holding twelve. `pg_restore --clean --create` issues a plain
+/// Where a port is published for the database, a program on this computer can hold sessions open to
+/// it and reconnect the moment they are cut: a developer's OpenBot server left running on the host
+/// was found holding twelve. `pg_restore --clean --create` issues a plain
 /// `DROP DATABASE`, which any one of those sessions refuses. So, the standard way, and with no
 /// moment where a client could connect to half a database:
 ///
@@ -6311,6 +6316,9 @@ if [ -n "${FROM_PROFILES:-}" ]; then
   fi
 fi
 "#;
+
+#[path = "database_password.rs"]
+pub mod database_password;
 
 /// The database's health check on a real engine, while the database is stalled. See the file.
 #[cfg(test)]
@@ -11591,10 +11599,8 @@ fn main() {
                 Some("127.0.0.1" | "::1")
             ));
         }
-        for port in config["services"]["postgres"]["ports"].as_array().unwrap() {
-            assert_eq!(port["published"], "55432");
-            assert_eq!(port["target"], 5432);
-        }
+        // POSTGRES_PORT, which every installation has, publishes nothing by itself.
+        assert!(config["services"]["postgres"].get("ports").is_none());
         assert_eq!(
             std::fs::read_to_string(root.join("docker-compose.yml")).unwrap(),
             source
@@ -11973,6 +11979,17 @@ fn main() {
             "{}",
             String::from_utf8_lossy(&installed.stderr)
         );
+        // An earlier release's file publishes the database, and this app takes that off.
+        let ports = Command::new(&docker)
+            .current_dir(&root)
+            .env_clear()
+            .env("PATH", env!("OPENBOT_TEST_TOOL_PATH"))
+            .args(["compose", "-f", "docker-compose.yml", "-f"])
+            .args([MACOS_PODMAN_PORTS_FILE, "config", "--format", "json"])
+            .output()
+            .unwrap();
+        let merged: serde_json::Value = serde_json::from_slice(&ports.stdout).unwrap();
+        assert!(merged["services"]["postgres"].get("ports").is_none());
         std::fs::remove_dir_all(root).unwrap();
     }
 

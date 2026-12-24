@@ -1,6 +1,6 @@
 [package]
 name = "openbot-desktop"
-version = "1.3.2"
+version = "1.3.3"
 description = "OpenBot Desktop"
 edition = "2021"
 rust-version = "1.90"
@@ -150,6 +150,7 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 # Podman machine starts. See `acquire::start_machine`. `Win32_Graphics_Gdi`, `Win32_UI_Accessibility`,
 # `Win32_UI_HiDpi`, `Win32_UI_Shell`, `Win32_System_LibraryLoader` and `Win32_System_SystemInformation`:
 # the main window's "Getting OpenBot ready" until its page paints. See `first_paint`.
+# `Win32_Security_Authorization`: the owner-only ACL on model sign-in files. See `env::owner_only_acl`.
 # `Wdk_Foundation`, `Wdk_Storage_FileSystem`, `Wdk_System_SystemServices`, `Win32_System_IO` and
 # `Win32_System_Ioctl`: the folder share's relative, no-follow NT opens. See `folder_share/win.rs`.
 # `Wdk_System_Threading`: a leftover postmaster's command line, to prove it runs on OpenBot's data

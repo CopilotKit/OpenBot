@@ -39,7 +39,7 @@ Putting a version up to 1.0.3 back works the same way in reverse: its Compose fi
 
 If any step fails, the previous files go back, the database is restored from the dump, the previous version starts, and the window says so in one sentence before handing over. The next Start tries the upgrade again. If the app stops part way (a crash, Quit, Stop), or the previous version could not be put back, `.openbot-previous/` is still there, and the next Start (Retry, on the screen a failed Start leaves) or Install puts the previous version back first; until then the tray, reopen and Recorder handoff refuse to adopt the half-upgraded installation.
 
-The restore works whoever is connected. The database is published on the host's loopback, so anything on the computer can hold sessions to it and reconnect as soon as they end (a developer's OpenBot server left running on the host held twelve). So every container of the installation's Compose project but Postgres is stopped, the dump is restored in one transaction into a scratch database nobody connects to, and then the database refuses new connections, its sessions are ended, it is dropped (`WITH (FORCE)`) and the scratch database is renamed into its place (`stack::restore_runtime_database`).
+The restore works whoever is connected. Where a port is published for the database, a program on the computer can hold sessions to it and reconnect as soon as they end (a developer's OpenBot server left running on the host held twelve). So every container of the installation's Compose project but Postgres is stopped, the dump is restored in one transaction into a scratch database nobody connects to, and then the database refuses new connections, its sessions are ended, it is dropped (`WITH (FORCE)`) and the scratch database is renamed into its place (`stack::restore_runtime_database`).
 
 An installation an earlier app left running (an installer that closed the app without its Quit, a crash, a force quit) is not shown as it is when it is behind the app's release: the window stays on setup, and Start upgrades it as above. One on the app's release, or newer, is shown at launch, and from then on it is the app's own, as one Start raised is: the menus say it is running, local folder access and the watcher for refused connections run for it, and Stop, Restart and Quit take it down. Both of those answer to the server with the per-run token Start minted and kept only in memory, so for a deployment shown at launch the app reads that token back from the `server` container's environment (`stack::server_host_token`).
 
@@ -51,7 +51,9 @@ What the first app of each number hands Compose is recorded in `scripts/launcher
 
 Start also brings the local Platform up to date. When it runs a release older than the one the app's bundled CLI installs, or an earlier update of it did not finish, the window runs the CLI's `local update` once, before it starts OpenBot on that stack. The CLI keeps the stack's data and app connections and leaves the stack as it was if the update fails, and a stack is never moved back (`local_eval::update_due`).
 
-`.env`, keys, credentials, profiles, volumes, override files and everything else the installation keeps for itself are never touched.
+The update does not change the database's password, because the previous version may still have to open the database. The first Start or Restart after it gives an installation that still has the shared password one of its own (`desktop/src-tauri/src/database_password.rs`), kept in the credential store and in `.env`. An earlier app reads it from `.env` through Compose, so it can still start this release's files.
+
+Apart from that password and the settings Start writes, `.env`, keys, credentials, profiles, volumes, override files and everything else the installation keeps for itself are never touched.
 
 ## What is laid out
 

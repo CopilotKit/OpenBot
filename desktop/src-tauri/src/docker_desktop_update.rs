@@ -244,9 +244,10 @@ pub const AUTHENTICODE_QUERY: &str =
 /// Windows PowerShell running `script`, with `path` in the environment variable `variable`.
 ///
 /// `PSModulePath` is left for Windows PowerShell to build: a PowerShell 7 parent passes its own
-/// down, whose modules Windows PowerShell cannot load (as `provider_oauth` found).
+/// down, whose modules Windows PowerShell cannot load (as `provider_oauth` found). Windows
+/// PowerShell is started from the system directory by full path (`windows::system_powershell`).
 pub fn powershell_with_path(script: &str, variable: &str, path: &Path) -> std::process::Command {
-    let mut command = crate::quiet::command("powershell");
+    let mut command = crate::windows::system_powershell();
     command
         .args(["-NoProfile", "-NonInteractive", "-Command", script])
         .env(variable, path)
@@ -1494,6 +1495,15 @@ Internal requirements count=1 size=180
             let envs: Vec<_> = command.get_envs().collect();
             assert!(envs.contains(&(std::ffi::OsStr::new(variable), Some(installer.as_os_str()))));
             assert!(envs.contains(&(std::ffi::OsStr::new("PSModulePath"), None)));
+            // Windows PowerShell by full path from the system directory, never a bare name.
+            #[cfg(windows)]
+            assert_eq!(
+                std::path::PathBuf::from(command.get_program()),
+                crate::windows::system_program_in(
+                    &crate::windows::system_dir().unwrap(),
+                    "powershell"
+                )
+            );
         };
         shape(
             &powershell_with_path(AUTHENTICODE_QUERY, VERIFY_PATH, installer),
@@ -1842,5 +1852,50 @@ Internal requirements count=1 size=180
         );
         assert_ne!(missing, Some(0));
         assert!(!closed_the_prompt(missing), "{missing:?}");
+    }
+
+    /// The signature check and the all-users install, run as the update runs them, with a folder
+    /// that is first on `PATH` and is also the working directory, holding a stand-in named
+    /// `powershell.exe`: the stand-in never runs, Windows PowerShell does, and the installer's
+    /// exit code comes back.
+    #[test]
+    #[cfg(windows)]
+    fn the_update_runs_windows_powershell_not_one_first_on_path() {
+        if crate::test_support::isolated_process(
+            "docker_desktop_update::tests::the_update_runs_windows_powershell_not_one_first_on_path",
+        ) {
+            return;
+        }
+        // A program that leaves `<name>-outlived` beside itself when it runs as `<name>.exe`.
+        let stand_in = std::env::var_os("OPENBOT_TEST_FAKE_PROGRAM")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| crate::test_support::probe_cli("update-stand-in"));
+        let folder = crate::test_support::temp_root("update-stand-in-path");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::copy(&stand_in, folder.join("powershell.exe")).unwrap();
+        let mut path = folder.clone().into_os_string();
+        path.push(";");
+        path.push(std::env::var_os("PATH").unwrap_or_default());
+        // This test has its process to itself (`isolated_process`).
+        std::env::set_var("PATH", &path);
+        let before = std::env::current_dir().unwrap();
+        std::env::set_current_dir(&folder).unwrap();
+        let cmd = std::path::PathBuf::from(std::env::var("ComSpec").unwrap());
+        let signature = authenticode(&cmd);
+        let installed = elevated_install(&cmd, &["/c".to_string(), "exit 7".to_string()])
+            .output()
+            .map(|output| output.status.code());
+        let ran = folder.join("powershell-outlived").exists();
+        println!("STAND_IN_FIRST signature={signature:?} install={installed:?}");
+        println!("STAND_IN_RAN={}", if ran { "[powershell]" } else { "[]" });
+        std::env::set_current_dir(before).unwrap();
+        let _ = std::fs::remove_dir_all(&folder);
+        assert!(
+            !ran,
+            "a stand-in first on PATH and in the working directory ran"
+        );
+        // Microsoft signs cmd.exe: Windows PowerShell answered.
+        assert!(signature.unwrap().starts_with("Valid|"));
+        assert_eq!(installed.unwrap(), Some(7));
     }
 }

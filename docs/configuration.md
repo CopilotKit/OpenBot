@@ -880,7 +880,14 @@ its own deployment's `.env` and owns their values: `OPENBOT_MODEL_OAUTH_FILE`,
 start when they are set without it. It hands the server `OPENBOT_DESKTOP_HOST_TOKEN` too, minted on every
 Start and never written to `.env`: its folder worker answers the server with it, and without it the
 server has no desktop host, so Settings → Computer says folders need OpenBot Desktop (see
-[Folders on this computer](personal-edition.md#folders-on-this-computer)). When a model provider is connected by OAuth rather than by key, the
+[Folders on this computer](personal-edition.md#folders-on-this-computer)). It also hands the server
+`OPENBOT_HOST_OS` on every Start, never from `.env`: the computer's system (`windows`, `macos` or
+`linux`). On Windows the desktop sets Windows permissions on its sign-in files and their folders,
+and the server, which sees them through WSL2 with Linux modes Windows doesn't have, then no longer
+checks those modes. `windows` is handed only once those permissions are set. On a drive that keeps
+none (exFAT, some network drives) it is left empty, OpenBot starts as before, and only a ChatGPT
+sign-in is refused, saying to install OpenBot on an NTFS drive.
+When a model provider is connected by OAuth rather than by key, the
 desktop also points `OPENAI_BASE_URL` at OpenBot's own loopback route and sets `OPENAI_API_KEY` to a
 local proxy credential rather than a provider key, so those two do not mean what the table above says
 in that mode. A server you configure yourself is unaffected by all of this.
@@ -2109,7 +2116,7 @@ Teams. They are read from `GET /api/v2/organizations/{organizationId}/setup-chec
 | `agent-langgraph-ts` | 4215                       | `LANGGRAPH_TS_PORT` |
 | `agent-harness` (the harness picked in setup) | 4202 | `PICKED_HARNESS_PORT` |
 | `supervisor`      | 4500 host / 4300 container | `SUPERVISOR_PORT` |
-| PostgreSQL        | 5432                       | `POSTGRES_PORT`   |
+| PostgreSQL        | none ([below](#connecting-to-the-database)) | `POSTGRES_PORT` |
 | artifacts host    | none (OpenBot Desktop: 3011) | `ARTIFACTS_PORT` |
 
 `ARTIFACTS_PORT` is the artifacts host on this machine: a second port of the `server` service,
@@ -2125,6 +2132,81 @@ managed Bot by service name on the Compose network, whatever the host ports are.
 from the ports are separate settings only for a server run outside Compose, where a moved service
 also needs its URL changed: `DATABASE_URL`, `AGENT_COMPUTER_URL` and `MANAGED_AGENT_AG_UI_URL`.
 
+Set `OPENBOT_ONE_COMPUTER_EACH=false` when using `start.sh` to run everybody's Bots against one shared computer instead of one per person.
+
+### Connecting to the database
+
+The database has no port on your machine. To run a query, use the `psql` in its container:
+
+```sh
+docker compose exec postgres psql -U openbot
+```
+
+If a tool of your own needs a port, or you run the server outside Compose, add this to
+`docker-compose.override.yml` beside `docker-compose.yml` and start OpenBot again:
+
+```yaml
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+```
+
+This publishes the database on `127.0.0.1`, at `POSTGRES_PORT` or 5432. Without these lines
+`POSTGRES_PORT` has no effect. The database is for the installation's own services, so keep the port
+only while you need it: remove the lines and start OpenBot again. OpenBot Desktop with Podman on a Mac
+does not publish it.
+
+### The database's password
+
+`scripts/start.sh` gives each installation a database password of its own and keeps it in `.env` as
+`POSTGRES_PASSWORD`, which only you can read. A tool of your own that connects through a published
+port needs that password. The `psql` command above does not.
+
+An installation from an earlier release gets its own password the next time you run
+`scripts/start.sh`. Your data stays where it is. If that start is interrupted, run it again and it
+finishes. A `DATABASE_URL` in `.env` that names the published port gets the new password too.
+
+Two kinds of installation keep the password `openbot`, which every earlier release shared, until you
+run the command below: one that 1.3.2 or earlier updated with `scripts/update.ts local` and
+`--topology image`, and one you start with `docker compose up` yourself. Run it in the folder with
+`docker-compose.yml`. Like `scripts/start.sh`, it needs Bun:
+
+```sh
+bun --no-env-file scripts/update.ts local database-password
+```
+
+It writes a new password to `.env`, gives it to the database and, if OpenBot's server is running,
+starts the server again with it. It also makes the database's container again if `docker-compose.yml`
+changed, which closes the port earlier releases published. Your data stays where it is, and the
+command never shows the password. It is safe to run again: if it is interrupted, the next run finishes
+it. If you start OpenBot with variables that are not in `.env`, set the same ones for this command. If
+it cannot start the server again the same way, it says so and changes nothing.
+
+OpenBot Desktop changes the password itself, but not during an update. An installation from an earlier
+release keeps the old password when the update starts OpenBot, and gets its own at the first Start or
+Restart after that. A database that stores its password as md5 keeps the password it has. OpenBot
+Desktop reads `POSTGRES_PASSWORD` only from the installation's `.env`, never from the environment it
+was started with.
+
+To choose the password yourself, set `POSTGRES_PASSWORD` before the first start, with only letters,
+digits and `-` `.` `_` `~` in it. OpenBot never replaces a password you chose.
+
+Keep `.env` when you move or copy an installation. If the start says that the database has another
+password than `.env`, put the right one back in `.env`, or give the database the one `.env` names.
+This asks for it:
+
+```sh
+docker compose exec postgres psql -U openbot -c '\password openbot'
+```
+
+This is for `scripts/start.sh`. In OpenBot Desktop, use the command its error message shows.
+
+A release before this one always connects with the password `openbot`. To go back to one, first set
+that password with the same command.
+
+### Two deployments on one Docker host
+
 To run two deployments on one Docker host, give the second one its own `COMPOSE_PROJECT_NAME`,
 `COMPUTER_NAMESPACE` and `COMPUTER_IMAGE`. Container and volume names are global to a host, and the
 namespace is what keeps each deployment's per-Bot computers its own.
@@ -2133,8 +2215,6 @@ Give it its own `DEPLOYMENT_ID` as well when it shares an Intelligence project, 
 from the same `.env` does. Threads are listed per Bot and carry nothing else that says where a
 conversation came from, so the name goes into every thread id a deployment mints and is how its own
 conversations stay tellable from the other's.
-
-Set `OPENBOT_ONE_COMPUTER_EACH=false` when using `start.sh` to run everybody's Bots against one shared computer instead of one per person.
 
 ## Tenant package
 

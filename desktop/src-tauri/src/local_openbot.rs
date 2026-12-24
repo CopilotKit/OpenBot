@@ -418,7 +418,10 @@ impl LocalOpenBot {
     ) -> Result<(), Problem> {
         match self {
             LocalOpenBot::Regular { root, address } => {
-                let secrets = crate::saved_start_environment(app, address, root)?;
+                let mut secrets = crate::saved_start_environment(app, address, root)?;
+                // The server is made again, so an installation just updated gets its own database
+                // password here.
+                openbot_desktop_lib::stack::database_password::settle(address, root, &mut secrets)?;
                 openbot_desktop_lib::stack::recreate_openbot(address, root, &secrets)
                     .map_err(|error| Problem::with("OpenBot could not restart.", error))
             }

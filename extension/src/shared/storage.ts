@@ -83,6 +83,13 @@ export type RecorderNotice =
       reason?: "revoked" | "removed" | "organization";
     }
   | { kind: "policy-moved"; at: number; origin: string };
+/** "Let your Bots use this browser", turned on for one person on one OpenBot: another OpenBot (another scheme, host or
+ * port), or another person there, has none of it. */
+export type BotBrowserConsent = {
+  /** The connection's own `openbotUrl`, an origin. */
+  openbotUrl: string;
+  userId: string;
+};
 type LocalState = {
   /** Random per installed copy (each browser and profile has its own), written on install or first use (Decision 18). */
   installSecret?: string;
@@ -102,9 +109,11 @@ type LocalState = {
   securityFloor?: string;
   /** When the security floor was last read from its feed. */
   securityFloorCheckedAt?: number;
-  /** "Let your Bots use this browser": `on` once the person allowed it on the Recorder's own page, the popup or the
-   * options page. Absent or `off`: a Bot's task is answered declined, after asking the person (background/bot-browser). */
-  botBrowser?: "on" | "off";
+  /** "Let your Bots use this browser": one entry for each OpenBot and person it was allowed for, on the Recorder's own
+   * page, the popup or the options page. With no entry, a Bot's task is answered declined, after asking the person
+   * (background/bot-browser). Older versions stored `on` or `off` for every OpenBot at once, which counts for
+   * none and is removed at the start. */
+  botBrowser?: BotBrowserConsent[];
 };
 /** One conversation whose Bot uses this browser (background/bot-browser/sessions.ts). */
 export type BotSession = {
@@ -126,6 +135,8 @@ export type BotConsentAsk = {
   taskId: string;
   botName: string;
   openbotUrl: string;
+  /** The connection the task came over (`connectionKey`): only an answer given for it counts. */
+  connection: string;
   site: string;
   askedAt: number;
 };
@@ -250,6 +261,12 @@ function isHeldSteps(value: unknown): value is HeldSteps {
   );
 }
 
+function isBotBrowserConsent(value: unknown): value is BotBrowserConsent {
+  if (typeof value !== "object" || value === null) return false;
+  const consent = value as Record<string, unknown>;
+  return isString(consent.openbotUrl) && isString(consent.userId);
+}
+
 /** The recordings in storage.local are read through a shape check: one of another shape is left out (and goes with
  * the next write of the list), never handed to the code that sends recordings. */
 function checked<K extends keyof LocalState>(
@@ -265,7 +282,11 @@ function checked<K extends keyof LocalState>(
     return (isDrainRecord(value) ? value : undefined) as LocalState[K];
   if (key === "heldSteps")
     return (isHeldSteps(value) ? value : undefined) as LocalState[K];
-  if (key === "narration" || key === "botBrowser")
+  if (key === "botBrowser")
+    return (
+      Array.isArray(value) ? value.filter(isBotBrowserConsent) : undefined
+    ) as LocalState[K];
+  if (key === "narration")
     return (
       value === "on" || value === "off" ? value : undefined
     ) as LocalState[K];

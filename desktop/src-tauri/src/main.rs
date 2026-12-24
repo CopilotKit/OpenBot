@@ -463,6 +463,10 @@ struct SavedModelSessions {
 #[serde(rename_all = "camelCase")]
 struct SavedConfiguration {
     model_api_keys: SavedModelApiKeys,
+    /// The host of a compatible endpoint last set in OpenBot's Settings, which the server keeps: the
+    /// AI screen names it, since only the server holds the whole address and its key.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kept_endpoint_host: Option<String>,
     model_sessions: SavedModelSessions,
     model: Option<openbot_desktop_lib::saved_intent::ModelIntent>,
     /// A ChatGPT sign-in an earlier version saved, which has to be done again
@@ -7279,7 +7283,8 @@ async fn start_stack_inner<R: tauri::Runtime>(
         // A Claude plan's sign-in, as the server reads it per model call, or nothing off the plan.
         openbot_desktop_lib::ai_connection::hand_over_claude_sign_in_at_start(&root, &credential)?;
         report_plain(&app, "env", true, "Your settings are saved.");
-        let secrets = compose_environment(&app, credentials, &settings, &ports, &host_token);
+        let mut secrets =
+            compose_environment(&app, &root, credentials, &settings, &ports, &host_token);
 
         // Compose's bind mount of the sign-in folder does not create it. Installation made it;
         // made again here in case it went since. See `stack::make_sign_in_folder`.
@@ -7318,6 +7323,8 @@ async fn start_stack_inner<R: tauri::Runtime>(
         // them go before Compose publishes them again.
         remember_own_ports(&ports);
         acquire::readied_for_backend(Some(&found), || ());
+        // Just before the server is made, so the two have the same password from here.
+        stack::database_password::settle(&found, &root, &mut secrets)?;
         let requested_services = stack::up(&found, &root, installed_harness, &secrets)?;
         // The server applies its migrations as it starts. In an installation whose Compose file is
         // an earlier release's, they ran with that `up`: `migrate` is the dependency Compose
@@ -8885,6 +8892,7 @@ reaches the server through the Compose file's `env_file` when its container is c
 */
 fn compose_environment<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
+    root: &Path,
     credentials: stack::Secrets,
     settings: &std::collections::BTreeMap<String, String>,
     ports: &openbot_env::Ports,
@@ -8903,8 +8911,22 @@ fn compose_environment<R: tauri::Runtime>(
     secrets.extend(desktop_telemetry::runtime_env(app));
     // After the credential store has been written, so the token never is. See where Start mints it.
     secrets.insert("OPENBOT_DESKTOP_HOST_TOKEN".into(), host_token.to_owned());
+    // The computer the server's bind-mounted files are on, from this build and never from `.env`.
+    // On Windows the mount shows every file as 0777, so the server stops checking Linux modes
+    // there, and is told `windows` only once the sign-in folders' Windows permissions are set.
+    secrets.insert(
+        HOST_OS_SETTING.into(),
+        openbot_env::host_os_setting(
+            std::env::consts::OS,
+            openbot_env::sign_in_folders_private(root),
+        )
+        .into(),
+    );
     secrets
 }
+
+/// What tells the server which computer its mounted files are on (`compose_environment`).
+const HOST_OS_SETTING: &str = "OPENBOT_HOST_OS";
 
 /// What Restart says when it cannot make the server again with the settings it has now.
 const RESTART_NEEDS_START: &str =
@@ -8969,6 +8991,7 @@ fn start_environment_with<R: tauri::Runtime>(
     })?;
     Ok(compose_environment(
         app,
+        root,
         credentials,
         &settings,
         &ports,
@@ -13839,6 +13862,23 @@ fn already_configured_for_root(root: String) -> AlreadyConfigured {
     };
     let claude_plan = values.remove("CLAUDE_CODE_OAUTH_TOKEN").is_some();
     /*
+     * A compatible endpoint last set in OpenBot's Settings, which only the server holds. An address
+     * and key still in the file are an earlier endpoint's, one the person moved away from: never
+     * offered as the current one, so a Continue on the AI screen cannot send anything to it. The
+     * screen names the host Settings recorded instead (`kept_endpoint_host`).
+     */
+    let kept_endpoint = openbot_desktop_lib::ai_connection::Settled::read(&root)
+        .filter(|kept| kept.names("openai-compatible", "endpoint"));
+    if kept_endpoint.is_some() {
+        for key in [
+            "OPENAI_API_KEY",
+            "OPENAI_BASE_URL",
+            "OPENAI_CONTAINER_BASE_URL",
+        ] {
+            values.remove(key);
+        }
+    }
+    /*
      * A provider's API key, known either way: in the `.env`, or in the vault (read for the file's
      * presence alone) when the choice recorded beside it says it is that provider's. A compatible
      * endpoint keeps its key in the same OPENAI_API_KEY slot and takes the OpenAI record away, so
@@ -13870,11 +13910,15 @@ fn already_configured_for_root(root: String) -> AlreadyConfigured {
             model_api_keys: SavedModelApiKeys {
                 openai: api_key("OPENAI_API_KEY", Category::OpenAiApiKey),
                 anthropic: api_key("ANTHROPIC_API_KEY", Category::AnthropicApiKey),
-                compatible: values
+                // Saved too when it was last set in OpenBot's Settings: the server keeps its address
+                // and key, and Start resumes it with neither (`ChosenModel::into_credential_with`).
+                compatible: (values
                     .get("OPENAI_BASE_URL")
                     .is_some_and(|url| intent.has_compatible_key_for(url))
-                    .then_some(true),
+                    || kept_endpoint.is_some())
+                .then_some(true),
             },
+            kept_endpoint_host: kept_endpoint.and_then(|kept| kept.endpoint_host),
             model_sessions: SavedModelSessions {
                 // Known either way, from the token store the sign-in wrote: Start reads that file
                 // and nothing else, and a choice recorded without it is not a saved sign-in.
@@ -17185,7 +17229,13 @@ pub(crate) async fn finish_plan_sign_in_now(
             })
             .await
             .map_err(|error| error.to_string())?
-            .map_err(|_| "OpenBot couldn't save the ChatGPT sign-in. Try again.".to_string())
+            .map_err(|error| {
+                if openbot_env::is_sign_in_not_private(&error) {
+                    openbot_env::SIGN_IN_NOT_PRIVATE.to_string()
+                } else {
+                    "OpenBot couldn't save the ChatGPT sign-in. Try again.".to_string()
+                }
+            })
         }
     }
 }
@@ -17429,6 +17479,9 @@ fn chose(app: &tauri::AppHandle, item: &str) {
         // can. Chosen from a stale menu after the pause ended, it lifts nothing, and only rebuilds
         // the menus without the item.
         desktop_onepassword::RESUME_FILLS => resume_onepassword_fills(app),
+        desktop_agent_sync::SYNC_MENU_ID | desktop_agent_sync::STOP_MENU_ID => {
+            desktop_agent_sync::chose(app, item)
+        }
         // Exit rather than hide: quitting is a decision to stop, and the exit handler is what stops
         // the processes with it.
         "quit" => {
@@ -17843,7 +17896,8 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
         )
         .map(MenuEntry::Plain)
     };
-    // Allow 1Password Fills Again, from `desktop_onepassword::fill_menu_entry`.
+    // Allow 1Password Fills Again, from `desktop_onepassword::fill_menu_entry`, and the coding
+    // agents' item (`desktop_agent_sync::menu_entry`).
     let resume_fills = |(id, label): (&str, &str)| {
         MenuItem::with_id(app, id, label, true, None::<&str>).map(MenuEntry::Plain)
     };
@@ -17903,6 +17957,7 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
             // The app itself still updates.
             entries.extend(updates.then(check_for_updates).transpose()?);
             entries.extend(resume.map(resume_fills).transpose()?);
+            entries.push(resume_fills(desktop_agent_sync::menu_entry(app))?);
             entries.push(MenuEntry::Native(PredefinedMenuItem::separator(app)?));
             entries.push(MenuEntry::Icon(IconMenuItem::with_id(
                 app,
@@ -17959,6 +18014,7 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
             entries.push(check_for_updates()?);
         }
         entries.extend(resume.map(resume_fills).transpose()?);
+        entries.push(resume_fills(desktop_agent_sync::menu_entry(app))?);
         entries.push(MenuEntry::Native(PredefinedMenuItem::separator(app)?));
         entries.push(MenuEntry::Icon(IconMenuItem::with_id(
             app,
@@ -18008,6 +18064,7 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
                 .map(resume_fills)
                 .transpose()?,
         );
+        entries.push(resume_fills(desktop_agent_sync::menu_entry(app))?);
         if connected {
             entries.push(MenuEntry::Plain(MenuItem::with_id(
                 app,
@@ -22004,6 +22061,42 @@ mod tests {
         assert!(up.is_ok(), "{up:?}");
     }
 
+    /// Which computer the server's mounted sign-in files are on comes from this build and the
+    /// permissions Start set, never from `.env` (issue 4383).
+    #[test]
+    fn compose_is_told_the_host_from_this_build_and_never_from_env() {
+        let app = tauri::test::mock_builder()
+            .manage(Shell::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let root = temp_root("host-os-setting");
+        std::fs::create_dir_all(&root).unwrap();
+        let settings = std::collections::BTreeMap::from([(
+            HOST_OS_SETTING.to_string(),
+            "windows".to_string(),
+        )]);
+        let secrets = compose_environment(
+            app.handle(),
+            &root,
+            stack::Secrets::new(),
+            &settings,
+            &openbot_env::Ports::default(),
+            "synthetic-host-token",
+        );
+        let expected = openbot_env::host_os_setting(
+            std::env::consts::OS,
+            openbot_env::sign_in_folders_private(&root),
+        );
+        assert_eq!(
+            secrets.get(HOST_OS_SETTING).map(String::as_str),
+            Some(expected)
+        );
+        if std::env::consts::OS != "windows" {
+            assert_ne!(expected, "windows");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     /// An installation Start raised, as it raises one: its settings saved, its environment handed
     /// to Compose, its `up`. `.env` holds a server setting a person added by hand. The engine gives
     /// the server its environment as Compose does (`tests/fixtures/engine.rs`, `server-env`). The
@@ -22031,6 +22124,7 @@ mod tests {
         let ports = openbot_env::Ports::read(&root).unwrap();
         let secrets = compose_environment(
             app.handle(),
+            &root,
             credentials,
             &settings,
             &ports,
@@ -23721,7 +23815,18 @@ mod tests {
     }
 
     fn persist_endpoint_fixture(root: &Path, credential: &openbot_env::ModelCredential) {
-        let settings = openbot_env::compose(
+        let settings = endpoint_fixture_settings(credential);
+        let (public, secrets) = openbot_desktop_lib::vault::split(settings);
+        openbot_desktop_lib::saved_intent::persist_configuration(
+            root, &public, &secrets, &secrets, credential,
+        )
+        .unwrap();
+    }
+
+    fn endpoint_fixture_settings(
+        credential: &openbot_env::ModelCredential,
+    ) -> std::collections::BTreeMap<String, String> {
+        openbot_env::compose(
             &openbot_env::Intelligence {
                 api_url: "https://api.example.test".into(),
                 gateway_ws_url: "wss://api.example.test".into(),
@@ -23741,12 +23846,151 @@ mod tests {
             &[],
             None,
             &Default::default(),
+        )
+    }
+
+    /// The endpoint the server keeps, as Start resumes it: no address and no key.
+    fn kept_by_server(credential: &openbot_env::ModelCredential) -> bool {
+        matches!(
+            credential,
+            openbot_env::ModelCredential::Compatible { base_url, api_key, .. }
+                if base_url.is_empty() && api_key.is_empty()
+        )
+    }
+
+    /// What the window sends Start for the installation as `already_configured` reads it back.
+    fn reopened_choice(root: &Path) -> ChosenModel {
+        let configured = already_configured_for_root(root.to_string_lossy().into_owned());
+        let mut reopened = compatible_choice(
+            configured.values.get("OPENAI_BASE_URL").map(String::as_str),
+            configured.values.get("BOT_MODEL").map(String::as_str),
         );
-        let (public, secrets) = openbot_desktop_lib::vault::split(settings);
-        openbot_desktop_lib::saved_intent::persist_configuration(
-            root, &public, &secrets, &secrets, credential,
+        reopened.saved = configured.saved.model_api_keys.compatible;
+        reopened
+    }
+
+    /// A compatible endpoint set in Desktop's setup, then changed in OpenBot's Settings: the server
+    /// keeps the new address and key, and Desktop's files still hold the first. The AI screen never
+    /// offers the first as the current endpoint: it names the host Settings recorded, and Continue
+    /// resumes the one the server keeps. Every Start from there resumes it, and its settings step
+    /// empties the first endpoint's address and takes its key out of the store, so nothing is ever
+    /// sent there again.
+    #[test]
+    fn an_endpoint_changed_in_settings_resumes_on_every_start_and_never_offers_the_old_one() {
+        use openbot_desktop_lib::saved_intent::{ModelIntent, SavedIntent, COMPATIBLE_CREDENTIAL};
+        let root = temp_root("compatible-changed-in-settings");
+        std::fs::create_dir_all(&root).unwrap();
+        // Desktop's setup: the first endpoint, with its key.
+        let first = "http://127.0.0.1:4010/v1";
+        let mut chosen = compatible_choice(Some(first), Some("gpt-4o"));
+        chosen.api_key = Some("synthetic-endpoint-key".into());
+        let credential = chosen.into_credential(&root).unwrap();
+        persist_endpoint_fixture(&root, &credential);
+        // OpenBot's Settings: what `ai_connection::settle` records.
+        std::fs::write(
+            root.join(openbot_desktop_lib::ai_connection::SETTLED_FILE),
+            r#"{"provider":"openai-compatible","login":"endpoint","model":"gpt-4o","endpointHost":"10.246.232.180:4010"}"#,
         )
         .unwrap();
+        openbot_desktop_lib::saved_intent::record_settled(&root, ModelIntent::CompatibleEndpoint)
+            .unwrap();
+        let saved_file = || {
+            serde_json::from_slice::<serde_json::Value>(
+                &std::fs::read(root.join(".openbot-saved.json")).unwrap(),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            saved_file(),
+            serde_json::json!({
+                "version": 1,
+                "categories": ["intelligence", "compatible-endpoint-api-key"],
+                "model": "compatible-endpoint",
+                "compatible_endpoint": first,
+            })
+        );
+        assert!(openbot_desktop_lib::vault::stored(
+            &root,
+            COMPATIBLE_CREDENTIAL
+        ));
+
+        for start in 1..=2 {
+            // The AI screen, as it opens: nothing of the first endpoint, and the host now in use.
+            let configured = already_configured_for_root(root.to_string_lossy().into_owned());
+            for key in [
+                "OPENAI_BASE_URL",
+                "OPENAI_CONTAINER_BASE_URL",
+                "OPENAI_API_KEY",
+            ] {
+                assert!(!configured.values.contains_key(key), "start {start}: {key}");
+            }
+            assert_eq!(
+                configured.saved.kept_endpoint_host.as_deref(),
+                Some("10.246.232.180:4010"),
+                "start {start}"
+            );
+            // Continue on it.
+            let reopened = reopened_choice(&root);
+            assert_eq!(reopened.base_url, None, "start {start}");
+            assert_eq!(reopened.saved, Some(true), "start {start}");
+            let kept = reopened
+                .into_credential_with(&root, |_, _| {
+                    panic!("the endpoint the server keeps reads no key")
+                })
+                .unwrap_or_else(|problem| panic!("start {start}: {}", problem.said));
+            assert!(kept_by_server(&kept), "start {start}: {kept:?}");
+            // The settings step, as Start writes it.
+            persist_start_environment(&root, endpoint_fixture_settings(&kept), &kept).unwrap();
+            let env = std::fs::read_to_string(root.join(".env")).unwrap();
+            assert!(!env.contains(first), "start {start}: {env}");
+            assert!(
+                !env.contains("synthetic-endpoint-key"),
+                "start {start}: {env}"
+            );
+            assert!(
+                saved_file()["compatible_endpoint"].is_null(),
+                "start {start}"
+            );
+            assert_eq!(
+                saved_file()["model"],
+                "compatible-endpoint",
+                "start {start}"
+            );
+            assert!(!SavedIntent::read(&root).has_compatible_key_for(first));
+            assert!(!openbot_desktop_lib::vault::stored(
+                &root,
+                COMPATIBLE_CREDENTIAL
+            ));
+            assert!(!openbot_desktop_lib::vault::stored(&root, "OPENAI_API_KEY"));
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A compatible endpoint chosen only in OpenBot's Settings: Desktop's `.env` has the model and
+    /// no address, and Start resumes the endpoint the server keeps.
+    #[test]
+    fn an_endpoint_set_only_in_settings_is_saved_for_start() {
+        use openbot_desktop_lib::saved_intent::ModelIntent;
+        let root = temp_root("compatible-only-in-settings");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join(".env"), "BOT_MODEL=gpt-4o\n").unwrap();
+        std::fs::write(
+            root.join(openbot_desktop_lib::ai_connection::SETTLED_FILE),
+            r#"{"provider":"openai-compatible","login":"endpoint","model":"gpt-4o","endpointHost":"10.246.232.37:4010"}"#,
+        )
+        .unwrap();
+        openbot_desktop_lib::saved_intent::record_settled(&root, ModelIntent::CompatibleEndpoint)
+            .unwrap();
+        let reopened = reopened_choice(&root);
+        assert_eq!(reopened.base_url, None);
+        assert_eq!(reopened.saved, Some(true));
+        let kept = reopened
+            .into_credential_with(&root, |_, _| {
+                panic!("the endpoint the server keeps reads no key")
+            })
+            .unwrap_or_else(|problem| panic!("{}", problem.said));
+        assert!(kept_by_server(&kept), "{kept:?}");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

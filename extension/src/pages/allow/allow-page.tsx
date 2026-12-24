@@ -41,7 +41,7 @@ function askForTabGroups(): void {
 }
 
 /**
- * The Recorder's own page that asks the person, once per browser, whether their Bots may use it. Opened by the service
+ * The Recorder's own page that asks the person, once for each OpenBot, whether their Bots may use it. Opened by the service
  * worker when a Bot's first task arrives with "Let your Bots use this browser" off. Only the person's click on this page
  * answers it: it is the Recorder's own page, which no website and no server can script.
  */
@@ -77,6 +77,7 @@ export function AllowPage({
     const reply = await ask({
       type: "page.browser.consent",
       taskId: question.taskId,
+      connection: question.connection,
       allow,
     });
     setBusy(false);
@@ -93,7 +94,7 @@ export function AllowPage({
     return (
       <Page
         title={`Let ${question.botName} use this browser?`}
-        description="Your Bot asked to work in this browser, where you're signed in to your sites. You choose this once for this browser."
+        description="Your Bot asked to work in this browser, where you're signed in to your sites. You choose this once for this OpenBot."
         width="prose"
       >
         <PageSection>

@@ -1,6 +1,6 @@
 {
   "$schema": "./shared/release-policy.schema.json",
-  "version": "v1.3.2",
+  "version": "v1.3.3",
   "compatibility": {
     "launcherApi": 1,
     "configSchema": 1,
@@ -43,13 +43,14 @@
         "0082_routine_goal",
         "0077_channel_opening"
       ],
-      "to": "0323_approval_requests_owner_created_index",
+      "to": "0333_licence_renewals",
       "rollbackCompatible": false
     },
     "intelligenceCapabilities": []
   },
   "upgrade": {
     "fromVersions": [
+      "v1.3.2",
       "v1.3.1",
       "v1.3.0",
       "v1.2.25",

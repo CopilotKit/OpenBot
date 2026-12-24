@@ -262,6 +262,16 @@ struct State {
     active_by_bot: HashMap<String, String>,
 }
 
+impl State {
+    /// Frees each Bot whose operation was cancelled, unless its container may still be running.
+    fn free_canceled_bots(&mut self) {
+        let (canceled, running) = (&self.canceled_operations, &self.running);
+        self.active_by_bot.retain(|_, operation_id| {
+            !canceled.contains(operation_id) || running.contains_key(operation_id)
+        });
+    }
+}
+
 #[derive(Clone, Debug)]
 struct LocalGrant {
     id: String,
@@ -278,6 +288,33 @@ struct RunningContainer {
     operation_id: String,
     actor_id: String,
     grant_id: Option<String>,
+    folder: MountedFolder,
+    /// Its operation is over and it could not be removed, so it may still be running.
+    left_behind: bool,
+}
+
+/// A folder a container has, or is about to have, mounted.
+#[derive(Clone, Debug)]
+struct MountedFolder {
+    root: PathBuf,
+    /// The folder itself, then each folder above it. See `folders_without_links`.
+    ids: Vec<FolderId>,
+    writable: bool,
+}
+
+impl MountedFolder {
+    /// Whether this folder is writable and `other` is strictly inside it. Compared as paths, and by
+    /// what the folders are, so another spelling of a path, or a folder renamed since, is still
+    /// found.
+    fn encloses(&self, other: &MountedFolder) -> bool {
+        let inside =
+            path_contains(&self.root, &other.root) && !path_contains(&other.root, &self.root);
+        let around = self
+            .ids
+            .first()
+            .is_some_and(|id| other.ids.iter().skip(1).any(|above| above == id));
+        self.writable && (inside || around)
+    }
 }
 
 #[derive(Debug)]
@@ -1058,23 +1095,17 @@ impl Inner {
             } else {
                 let in_flight = state.active_by_operation.clone();
                 state.canceled_operations.extend(in_flight.iter().cloned());
-                state
-                    .active_by_bot
-                    .retain(|_, operation_id| !in_flight.contains(operation_id));
+                state.free_canceled_bots();
             }
             state.running.values().cloned().collect::<Vec<_>>()
         };
         let mut failed = Vec::new();
         for container in &running {
-            if let Err(error) = self.remove_container(&container.name) {
+            if let Err(error) = self.remove_running(container) {
                 failed.push(format!("{}: {error}", container.name));
             }
         }
         if failed.is_empty() {
-            let mut state = self.state.lock().expect("host state poisoned");
-            for container in running {
-                state.running.remove(&container.operation_id);
-            }
             Ok(())
         } else {
             Err(HostAccessError::Runtime(format!(
@@ -1600,10 +1631,9 @@ impl Inner {
             // FOUND ON A MAC: the server gave up on a command whose "Allow this command?" was still
             // on screen, and every folder action that Bot asked for after it failed with "That Bot
             // already has a host operation in progress." until someone dismissed the dialog. The
-            // cancelled one can no longer run (`ensure_approved_in_time`), so its Bot is free.
-            state
-                .active_by_bot
-                .retain(|_, operation_id| *operation_id != target_operation_id);
+            // cancelled one can no longer run (`ensure_approved_in_time`), so its Bot is free, or is
+            // once its container is gone if it has one (`remove_running`).
+            state.free_canceled_bots();
             if let Some(grant_id) = operation.grant_id.as_deref() {
                 if let Some(grant) = state.grants.get_mut(grant_id) {
                     if grant.actor_id == operation.actor_id || operation.actor_id == "*" {
@@ -1634,11 +1664,7 @@ impl Inner {
                 .collect::<Vec<_>>()
         };
         for container in &running {
-            self.remove_container(&container.name)?;
-        }
-        let mut state = self.state.lock().expect("host state poisoned");
-        for container in running {
-            state.running.remove(&container.operation_id);
+            self.remove_running(container)?;
         }
         Ok(OperationSuccess::empty())
     }
@@ -1657,7 +1683,12 @@ impl Inner {
                 "Host grant is bound to a different Bot or actor.".into(),
             ));
         }
-        Ok(grant.clone())
+        let grant = grant.clone();
+        drop(state);
+        // Checked first, so every operation on a folder that has changed answers the same way,
+        // and again just before the engine is given it (`run_container_with_stdin`).
+        verify_mount_root(&grant.root, &self.config.forbidden_paths)?;
+        Ok(grant)
     }
     /// The person's turn to be shown a dialog. A native dialog cannot be closed from outside, so one
     /// OpenBot stopped waiting for stays up until the person answers it; a second one shown beside it
@@ -1852,6 +1883,17 @@ impl Inner {
         {
             let _effect = self.effect_lock.lock().expect("host effect lock poisoned");
             sandbox.ensure_ready()?;
+            // The folder was checked when it was granted and may have changed since, so it is
+            // checked again here.
+            verify_mount_root(&grant.root, &self.config.forbidden_paths)?;
+            let folder = MountedFolder {
+                root: grant.root.clone(),
+                ids: folders_without_links(&grant.root).map_err(folder_refusal)?,
+                writable,
+            };
+            // Sandboxes are only added under the effect lock, so once this passes no sandbox that
+            // can write around the folder starts before this one is recorded below.
+            self.refuse_beside_a_writer(&folder)?;
             sandbox.create(
                 &self.config,
                 &SandboxJob {
@@ -1862,8 +1904,14 @@ impl Inner {
                     script,
                 },
             )?;
+            // Checked once more between `create` and the sandbox's start.
+            if let Err(error) = verify_mount_root(&grant.root, &self.config.forbidden_paths) {
+                let _ = self.remove_container(&name);
+                return Err(error);
+            }
             let mut state = self.state.lock().expect("host state poisoned");
             if state.stopped
+                || state.canceled_operations.contains(operation_id)
                 || state
                     .grants
                     .get(&grant.id)
@@ -1883,19 +1931,21 @@ impl Inner {
                     operation_id: operation_id.into(),
                     actor_id: grant.actor_id.clone(),
                     grant_id: Some(grant.id.clone()),
+                    folder,
+                    left_behind: false,
                 },
             );
         }
         let result = sandbox.run(&self.config, &name, stdin);
-        let remove_result = self.remove_container(&name);
-        if remove_result.is_ok() {
-            self.state
-                .lock()
-                .expect("host state poisoned")
-                .running
-                .remove(operation_id);
+        if let Err(error) = self.remove_container(&name) {
+            // Kept as running until it is known to be gone. See `refuse_beside_a_writer`.
+            let mut state = self.state.lock().expect("host state poisoned");
+            if let Some(container) = state.running.get_mut(operation_id) {
+                container.left_behind = true;
+            }
+            return Err(error);
         }
-        remove_result?;
+        self.forget_running(operation_id);
         result
     }
 
@@ -1908,6 +1958,41 @@ impl Inner {
 
     fn remove_container(&self, name: &str) -> HostAccessResult<()> {
         self.config.isolation.backend().remove(name)
+    }
+
+    /// Refuses a folder inside one that a running sandbox can write to, and a writable folder
+    /// around a running sandbox's. A sandbox left behind by a failed removal counts as running
+    /// until removing it, tried again here, succeeds.
+    fn refuse_beside_a_writer(&self, folder: &MountedFolder) -> HostAccessResult<()> {
+        let clashing = self
+            .state
+            .lock()
+            .expect("host state poisoned")
+            .running
+            .values()
+            .filter(|other| other.folder.encloses(folder) || folder.encloses(&other.folder))
+            .cloned()
+            .collect::<Vec<_>>();
+        for container in clashing {
+            if !container.left_behind || self.remove_running(&container).is_err() {
+                return Err(HostAccessError::Sandbox(FOLDER_BUSY.into()));
+            }
+        }
+        Ok(())
+    }
+
+    /// Removes a sandbox and, only once it is gone, its record.
+    fn remove_running(&self, container: &RunningContainer) -> HostAccessResult<()> {
+        self.remove_container(&container.name)?;
+        self.forget_running(&container.operation_id);
+        Ok(())
+    }
+
+    /// An operation's sandbox is gone, and so is what kept a cancelled operation's Bot busy.
+    fn forget_running(&self, operation_id: &str) {
+        let mut state = self.state.lock().expect("host state poisoned");
+        state.running.remove(operation_id);
+        state.free_canceled_bots();
     }
 }
 
@@ -2108,7 +2193,7 @@ impl SandboxBackend for ContainerSandbox {
 
     fn create(&self, config: &HostAccessConfig, job: &SandboxJob<'_>) -> HostAccessResult<()> {
         let mut create = self.engine.command();
-        append_container_create_args(&mut create, config, self, job);
+        append_container_create_args(&mut create, config, self, job)?;
         let output = create.output().map_err(|error| {
             HostAccessError::Runtime(format!("Could not create host container: {error}"))
         })?;
@@ -2198,7 +2283,7 @@ fn append_container_create_args(
     config: &HostAccessConfig,
     containers: &ContainerSandbox,
     job: &SandboxJob<'_>,
-) {
+) -> HostAccessResult<()> {
     let SandboxJob {
         name,
         instance_label,
@@ -2206,6 +2291,13 @@ fn append_container_create_args(
         writable,
         script,
     } = *job;
+    // The grant keeps its folder canonical for containment checks, which on Windows is the
+    // extended-length form, `\\?\D:\...`. Docker refuses that form as a bind source, so the
+    // mount names the same folder plainly. `plain` keeps the prefix when it carries meaning
+    // (a device name, a trailing space): nothing plainer names that folder.
+    let mount_source = crate::paths::plain(root.to_path_buf());
+    // Checked before any argument is added: a folder the mount cannot name exactly is never run.
+    let src = csv_field(&format!("src={}", mount_text(&mount_source)?));
     let (uid, gid) = owner_ids();
     command.args([
         "create",
@@ -2244,14 +2336,8 @@ fn append_container_create_args(
         Engine::Podman => "bind-nonrecursive=true",
     };
     let readonly = if writable { "" } else { ",readonly" };
-    // The grant keeps its folder canonical for containment checks, which on Windows is the
-    // extended-length form, `\\?\D:\...`. Docker refuses that form as a bind source, so the
-    // mount names the same folder plainly. `plain` keeps the prefix when it carries meaning
-    // (a device name, a trailing space): nothing plainer names that folder.
-    let mount_source = crate::paths::plain(root.to_path_buf());
     command.arg(format!(
-        "type=bind,src={},dst={APPROVED_MOUNT}{readonly},{bind_recursion}",
-        mount_source.display()
+        "type=bind,{src},dst={APPROVED_MOUNT}{readonly},{bind_recursion}"
     ));
     command.arg("--user");
     command.arg(format!("{uid}:{gid}"));
@@ -2284,6 +2370,112 @@ fn append_container_create_args(
     ]);
     command.arg(format!("{}s", config.operation_timeout.as_secs().max(1)));
     command.args(["sh", "-lc", script]);
+    Ok(())
+}
+
+// Docker and Podman read a --mount value as one CSV record. The folder is one quoted field of it, so
+// a comma or a quote in its name is part of the name.
+fn csv_field(field: &str) -> String {
+    format!("\"{}\"", field.replace('"', "\"\""))
+}
+
+/// The folder as the text the engine mounts, or a refusal when no --mount value names exactly it: a
+/// path with a control character, or one that is not valid UTF-8, cannot be quoted faithfully.
+fn mount_text(path: &Path) -> HostAccessResult<&str> {
+    // Not "cannot be granted": `public_error_message` shortens that, and the reason would be lost.
+    let refused = || {
+        HostAccessError::Denied(
+            "A Bot can't be given a folder whose path has a control character (such as a line \
+             break) or is not valid text."
+                .into(),
+        )
+    };
+    let text = path.to_str().ok_or_else(refused)?;
+    if text.chars().any(char::is_control) {
+        return Err(refused());
+    }
+    Ok(text)
+}
+
+const FOLDER_GONE: &str = "Nothing ran: the folder is no longer where it was (moved, renamed, or \
+                           on a drive that is not connected). Ask the person to choose it again \
+                           for this Bot.";
+
+const FOLDER_CHANGED: &str =
+    "Nothing ran: the folder changed since it was chosen (it, or a folder \
+                              above it, is now a link). Ask the person to choose it again for \
+                              this Bot.";
+
+const FOLDER_CLOSED: &str =
+    "Nothing ran: this computer does not let OpenBot look at the folder, or at a folder above it. \
+     Ask the person to check the permissions of those folders.";
+
+const FOLDER_BUSY: &str = "Nothing ran: another operation is using a folder above or inside this \
+                           one. Try again in a moment.";
+
+/// The approved folder, checked again just before the engine is given it.
+///
+/// A grant's folder is canonical when it is made, and must still be: no component is a link, and the
+/// real path is the grant's folder exactly and passes the forbidden paths. See also
+/// `Inner::refuse_beside_a_writer`.
+fn verify_mount_root(root: &Path, configured_forbidden: &[PathBuf]) -> HostAccessResult<()> {
+    folders_without_links(root).map_err(folder_refusal)?;
+    let resolved = match validate_grant_root(root, configured_forbidden) {
+        Ok(resolved) => resolved,
+        Err(HostAccessError::Denied(message)) if message.contains("unavailable") => {
+            return Err(HostAccessError::Sandbox(FOLDER_GONE.into()));
+        }
+        Err(error) => return Err(error),
+    };
+    if resolved != root {
+        return Err(HostAccessError::Sandbox(FOLDER_CHANGED.into()));
+    }
+    Ok(())
+}
+
+/// What the Bot is told when `folders_without_links` fails.
+fn folder_refusal(error: std::io::Error) -> HostAccessError {
+    let said = match error.kind() {
+        std::io::ErrorKind::NotFound => FOLDER_GONE,
+        std::io::ErrorKind::PermissionDenied => FOLDER_CLOSED,
+        _ => FOLDER_CHANGED,
+    };
+    HostAccessError::Sandbox(said.into())
+}
+
+/// What a folder is, whatever its path is spelled like: its device and inode, or, where there are
+/// none, its path as `path_contains` compares it.
+#[cfg(unix)]
+type FolderId = (u64, u64);
+#[cfg(not(unix))]
+type FolderId = PathBuf;
+
+/// `path` and each folder above it, nearest first, looked at from the top down without following a
+/// link: one that is a link, or not a folder, is an error. Only looked at, never opened: opening a
+/// folder needs permission to read it, which the person may not have given for one above the folder
+/// they chose, and on macOS can ask them for it.
+fn folders_without_links(path: &Path) -> std::io::Result<Vec<FolderId>> {
+    let mut folders = path
+        .ancestors()
+        .filter(|folder| folder.parent().is_some())
+        .collect::<Vec<_>>();
+    folders.reverse();
+    let mut ids = Vec::new();
+    for folder in folders {
+        let found = fs::symlink_metadata(folder)?;
+        if !found.is_dir() {
+            return Err(std::io::Error::other("not a folder, or a link to one"));
+        }
+        #[cfg(unix)]
+        ids.push({
+            use std::os::unix::fs::MetadataExt;
+            (found.dev(), found.ino())
+        });
+        #[cfg(not(unix))]
+        ids.push(normalize_for_compare(folder));
+    }
+    ids.reverse();
+    Ok(ids)
 }
 
 fn owner_ids() -> (u32, u32) {
@@ -2311,6 +2503,8 @@ fn validate_grant_root_with_forbidden(
     forbidden: &ForbiddenPaths,
 ) -> HostAccessResult<PathBuf> {
     let root = canonical(path)?;
+    // Refused here too, so the picker answers at once rather than every operation failing later.
+    mount_text(&root)?;
     if root.parent().is_none() {
         return Err(HostAccessError::Denied(
             "The filesystem root cannot be granted.".into(),
@@ -2887,9 +3081,7 @@ fn engine_failure_message(
     if lower.contains("bind source path does not exist")
         || (lower.contains("statfs") && lower.contains("no such file"))
     {
-        return "Nothing ran: the folder is no longer where it was (moved, renamed, or on a drive \
-                that is not connected). Ask the person to choose it again for this Bot."
-            .into();
+        return FOLDER_GONE.into();
     }
     if lower.contains("unexpected key")
         || lower.contains("unknown flag")
@@ -3208,7 +3400,9 @@ mod tests {
                 .as_nanos()
         ));
         fs::create_dir_all(&path).unwrap();
-        path
+        // Canonical, as every grant's folder is (`validate_grant_root`): the temporary folder is
+        // under a link on macOS (/var -> /private/var), and a folder under a link is not mounted.
+        fs::canonicalize(path).unwrap()
     }
 
     #[test]
@@ -3400,7 +3594,7 @@ mod tests {
         config: &HostAccessConfig,
         root: &Path,
         script: &str,
-    ) {
+    ) -> HostAccessResult<()> {
         let Isolation::Containers(containers) = &config.isolation else {
             panic!("a container config");
         };
@@ -3411,7 +3605,7 @@ mod tests {
             writable: false,
             script,
         };
-        append_container_create_args(command, config, containers, &job);
+        append_container_create_args(command, config, containers, &job)
     }
 
     #[test]
@@ -3441,7 +3635,7 @@ mod tests {
             vec![],
         );
         let mut command = quiet_command("docker");
-        create_args_for_test(&mut command, &config, &root, "cat /approved/a");
+        create_args_for_test(&mut command, &config, &root, "cat /approved/a").unwrap();
         let args: Vec<_> = command
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
@@ -3477,7 +3671,7 @@ mod tests {
             vec![],
         );
         let mut command = quiet_command("docker");
-        create_args_for_test(&mut command, &config, &root, "true");
+        create_args_for_test(&mut command, &config, &root, "true").unwrap();
         let args: Vec<_> = command
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
@@ -3504,7 +3698,7 @@ mod tests {
             vec![],
         );
         let mut command = quiet_command("docker");
-        create_args_for_test(&mut command, &config, &root, "true");
+        create_args_for_test(&mut command, &config, &root, "true").unwrap();
         let args: Vec<_> = command
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
@@ -3514,6 +3708,297 @@ mod tests {
             .find(|arg| arg.starts_with("type=bind,"))
             .expect("bind mount");
         assert!(mount.contains(r"src=\\?\D:\dev\CON"), "{mount}");
+    }
+
+    #[test]
+    fn a_folder_name_is_one_quoted_mount_field() {
+        let config = HostAccessConfig::new(
+            "http://127.0.0.1:3001",
+            "token",
+            Address::new(Engine::Docker, None),
+            DEFAULT_IMAGE,
+            vec![],
+        );
+        for (root, field) in [
+            (
+                "/home/u/proj/x,src=/home/u",
+                r#""src=/home/u/proj/x,src=/home/u""#,
+            ),
+            ("/home/u/Smith, John", r#""src=/home/u/Smith, John""#),
+            (r#"/home/u/a"b,dst=/"#, r#""src=/home/u/a""b,dst=/""#),
+        ] {
+            let mut command = quiet_command("docker");
+            create_args_for_test(&mut command, &config, Path::new(root), "true").unwrap();
+            let args: Vec<_> = command
+                .get_args()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect();
+            let mount = args
+                .iter()
+                .find(|arg| arg.starts_with("type=bind,"))
+                .expect("bind mount");
+            assert_eq!(
+                mount,
+                &format!("type=bind,{field},dst={APPROVED_MOUNT},readonly,bind-recursive=disabled"),
+            );
+        }
+    }
+
+    /// A folder whose path a --mount value cannot carry exactly is refused, when it is granted and
+    /// when it is mounted.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_name_the_mount_cannot_carry_is_refused() {
+        use std::os::unix::ffi::OsStrExt;
+
+        let config = HostAccessConfig::new(
+            "http://127.0.0.1:3001",
+            "token",
+            Address::new(Engine::Docker, None),
+            DEFAULT_IMAGE,
+            vec![],
+        );
+        let mounts =
+            |root: &Path| create_args_for_test(&mut quiet_command("docker"), &config, root, "true");
+        let base = fs::canonicalize(temp_root("host-access-control-name")).unwrap();
+        for name in [
+            "c\r\nd", "l\nf", "b\rr", "t\tb", "e\u{1b}c", "d\u{7f}l", "n\u{85}l",
+        ] {
+            let folder = base.join(name);
+            fs::create_dir_all(&folder).unwrap();
+            assert!(
+                validate_grant_root(&folder, &[]).is_err(),
+                "{name:?} was granted"
+            );
+            let refused = mounts(&folder).expect_err("was mounted");
+            // The Bot is told why, so the person knows what to rename.
+            let said = public_error_message(&refused, &config);
+            assert!(said.contains("control character"), "{name:?}: {said}");
+        }
+        // No folder can hold a NUL, but a path that has one is still never mounted.
+        assert!(mounts(Path::new("/home/u/n\0l")).is_err());
+        let not_utf8 = Path::new(std::ffi::OsStr::from_bytes(b"/home/u/a\xff"));
+        assert!(
+            mounts(not_utf8).is_err(),
+            "a name that is not UTF-8 was mounted"
+        );
+        // Spaces, commas, quotes and letters outside ASCII still mount.
+        let ordinary = base.join("Smith, \"J\" Ünïcødé 名前");
+        fs::create_dir_all(&ordinary).unwrap();
+        assert!(validate_grant_root(&ordinary, &[]).is_ok());
+        assert!(mounts(&ordinary).is_ok());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    /// A granted folder is checked again before the engine sees it: one that changed is refused, one
+    /// that is gone says so, and ordinary folders, whatever their names, still pass.
+    #[cfg(unix)]
+    #[test]
+    fn a_granted_folder_is_checked_again_before_it_is_mounted() {
+        let base = fs::canonicalize(temp_root("host-access-swapped")).unwrap();
+        let secret = base.join("secret");
+        fs::create_dir_all(secret.join("child")).unwrap();
+        let forbidden = vec![secret.clone()];
+        let config = HostAccessConfig::new(
+            "http://127.0.0.1:3001",
+            "token",
+            Address::new(Engine::Docker, None),
+            DEFAULT_IMAGE,
+            forbidden.clone(),
+        );
+        let says = |root: &Path| {
+            verify_mount_root(root, &forbidden)
+                .map_err(|error| public_error_message(&error, &config))
+        };
+        let leaf = base.join("outer").join("inner");
+        let deep = base.join("outer").join("par").join("child");
+        let mut ordinary = Vec::new();
+        for folder in [&leaf, &deep] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        for name in ["with space", "a,b", "Smith, \"J\" Ünïcødé 名前"] {
+            let folder = base.join("outer").join(name);
+            fs::create_dir_all(&folder).unwrap();
+            ordinary.push(folder);
+        }
+        for folder in ordinary.iter().chain([&leaf, &deep]) {
+            let root = validate_grant_root(folder, &forbidden).unwrap();
+            assert_eq!(says(&root), Ok(()), "{folder:?}");
+        }
+        // Both folders change after they were granted.
+        fs::rename(&leaf, base.join("outer").join("inner-old")).unwrap();
+        std::os::unix::fs::symlink(&secret, &leaf).unwrap();
+        fs::rename(
+            base.join("outer").join("par"),
+            base.join("outer").join("par-old"),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(&secret, base.join("outer").join("par")).unwrap();
+        assert_eq!(says(&leaf), Err(FOLDER_CHANGED.into()));
+        assert_eq!(says(&deep), Err(FOLDER_CHANGED.into()));
+        // The mount must be exactly the approved folder.
+        let other = &ordinary[0];
+        fs::remove_file(&leaf).unwrap();
+        std::os::unix::fs::symlink(other, &leaf).unwrap();
+        assert_eq!(says(&leaf), Err(FOLDER_CHANGED.into()));
+        fs::remove_file(&leaf).unwrap();
+        assert_eq!(says(&leaf), Err(FOLDER_GONE.into()));
+        for folder in &ordinary {
+            assert_eq!(says(folder), Ok(()), "{folder:?}");
+        }
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    /// The check looks at the folders above the approved one and never opens them for reading, which
+    /// the person may not have allowed. One it cannot look into at all is said to be that, not a link.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_above_that_cannot_be_read_is_not_called_a_link() {
+        use std::os::unix::fs::PermissionsExt;
+        // SAFETY: no arguments, cannot fail. Permissions do not stop root.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let base = temp_root("host-access-unreadable");
+        let above = base.join("above");
+        let folder = above.join("folder");
+        fs::create_dir_all(&folder).unwrap();
+        let says = |mode: u32| {
+            fs::set_permissions(&above, fs::Permissions::from_mode(mode)).unwrap();
+            let said = verify_mount_root(&folder, &[]).map_err(|error| error.to_string());
+            fs::set_permissions(&above, fs::Permissions::from_mode(0o755)).unwrap();
+            said
+        };
+        let search_only = says(0o311);
+        let closed = says(0o000);
+        fs::remove_dir_all(base).unwrap();
+        assert_eq!(
+            (search_only, closed),
+            (
+                Ok(()),
+                Err(
+                    "Nothing ran: this computer does not let OpenBot look at the folder, or at a \
+                     folder above it. Ask the person to check the permissions of those folders."
+                        .into()
+                )
+            )
+        );
+    }
+
+    #[cfg(unix)]
+    fn mounted(path: &Path, writable: bool) -> MountedFolder {
+        MountedFolder {
+            root: path.to_path_buf(),
+            ids: folders_without_links(path).unwrap(),
+            writable,
+        }
+    }
+
+    /// A folder encloses another only when it is writable and the other is strictly inside it,
+    /// however the path to it is spelled.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_inside_a_writable_one_is_found_however_its_path_is_spelled() {
+        let base = temp_root("host-access-inside");
+        let outer = base.join("Outer");
+        let inner = outer.join("par").join("inner");
+        // Its path starts with the outer folder's text, and it is not inside it.
+        let beside = base.join("Outer-2");
+        for folder in [&inner, &beside] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        let running = mounted(&outer, true);
+        assert!(running.encloses(&mounted(&inner, false)));
+        assert!(!mounted(&outer, false).encloses(&mounted(&inner, true)));
+        assert!(!running.encloses(&mounted(&outer, true)));
+        assert!(!running.encloses(&mounted(&beside, true)));
+        assert!(!mounted(&inner, true).encloses(&running));
+        // Where a name has more than one case, as on most Macs, the grant takes the one on disk,
+        // and even a path that was not made so is the same folder.
+        let shouted = base.join("OUTER");
+        if shouted.exists() {
+            assert_eq!(validate_grant_root(&shouted, &[]).unwrap(), outer);
+            let other_case = mounted(&shouted.join("PAR").join("inner"), false);
+            assert!(!path_contains(&outer, &other_case.root));
+            assert!(running.encloses(&other_case));
+            assert!(mounted(&shouted, true).encloses(&mounted(&inner, false)));
+            assert!(!running.encloses(&mounted(&shouted, false)));
+        }
+        // A folder renamed while its container runs is still that container's.
+        let moved = base.join("moved");
+        fs::rename(&outer, &moved).unwrap();
+        assert!(running.encloses(&mounted(&moved.join("par").join("inner"), false)));
+        // And a new folder in its old place is found by its path.
+        fs::create_dir_all(&inner).unwrap();
+        assert!(running.encloses(&mounted(&inner, false)));
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    /// A container the engine could not remove may still be running, so nothing forgets it: not a
+    /// cancel, not a revoke, and not the next operation on a folder inside its own.
+    #[cfg(unix)]
+    #[test]
+    fn a_container_that_could_not_be_removed_still_counts_as_running() {
+        let mut inner = shown_inner("http://127.0.0.1:9", Arc::new(DenyAllApprovalUi));
+        // An engine that answers nothing: removing a container fails, whether Podman is here or not.
+        inner.config.isolation = Isolation::containers(
+            Address::new(Engine::Podman, Some("openbot-test-no-such".into())),
+            DEFAULT_IMAGE,
+        );
+        let outer = inner.state.lock().unwrap().grants["grant"].root.clone();
+        let inside = outer.join("inside");
+        fs::create_dir_all(&inside).unwrap();
+        let running = |left_behind: bool| RunningContainer {
+            name: "openbot-test-never-made".into(),
+            operation_id: "op".into(),
+            actor_id: "actor".into(),
+            grant_id: Some("grant".into()),
+            folder: mounted(&outer, true),
+            left_behind,
+        };
+        {
+            let mut state = inner.state.lock().unwrap();
+            state.running.insert("op".into(), running(false));
+            state.active_by_operation.insert("op".into());
+            state.active_by_bot.insert("bot-a".into(), "op".into());
+        }
+        let held = |inner: &Inner| {
+            let state = inner.state.lock().unwrap();
+            (
+                state.running.contains_key("op"),
+                state.active_by_bot.contains_key("bot-a"),
+            )
+        };
+        let refused = |inner: &Inner| {
+            inner
+                .refuse_beside_a_writer(&mounted(&inside, false))
+                .map_err(|error| error.to_string())
+        };
+        let mut cancel = shown_command("cancel", 0);
+        cancel.kind = HostOperationKind::Cancel;
+        cancel.target_operation_id = Some("op".into());
+        assert!(inner.handle_operation(&cancel).is_err());
+        assert_eq!(held(&inner), (true, true), "after a cancel");
+        assert!(inner.end_work_in_flight().is_err());
+        assert_eq!(held(&inner), (true, true), "after the server went away");
+        assert!(inner.revoke_all_and_stop().is_err());
+        assert_eq!(held(&inner), (true, true), "after a revoke");
+        assert_eq!(refused(&inner), Err(FOLDER_BUSY.into()));
+        // Its operation ended and could not remove it either: removing it is tried again, and fails.
+        let left = running(true);
+        inner
+            .state
+            .lock()
+            .unwrap()
+            .running
+            .insert("op".into(), left);
+        assert_eq!(refused(&inner), Err(FOLDER_BUSY.into()));
+        assert_eq!(held(&inner), (true, true), "after its operation ended");
+        // Known to be gone: the folder and the Bot are free.
+        inner.forget_running("op");
+        assert_eq!(held(&inner), (false, false));
+        assert_eq!(refused(&inner), Ok(()));
+        fs::remove_dir_all(outer).unwrap();
     }
 
     #[test]
@@ -3527,7 +4012,7 @@ mod tests {
             vec![],
         );
         let mut command = quiet_command("podman");
-        create_args_for_test(&mut command, &config, &root, "true");
+        create_args_for_test(&mut command, &config, &root, "true").unwrap();
         let args: Vec<_> = command
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
@@ -5455,6 +5940,12 @@ mod seam {
                 operation_id: "op-running".into(),
                 actor_id: "actor-seam".into(),
                 grant_id: Some("grant-seam".into()),
+                folder: MountedFolder {
+                    root: broker.root.clone(),
+                    ids: folders_without_links(&broker.root).unwrap(),
+                    writable: false,
+                },
+                left_behind: false,
             },
         );
         // The server's revoke for the grant (`cancelHostAccessGrant`): a cancel naming the grant.
@@ -5585,13 +6076,25 @@ mod live {
             path: Option<&str>,
             writable: bool,
         ) -> Result<String, String> {
+            self.answer_on("grant-live", kind, command, path, writable)
+        }
+
+        /// The same, on another grant this Bot holds.
+        fn answer_on(
+            &self,
+            grant_id: &str,
+            kind: HostOperationKind,
+            command: Option<&str>,
+            path: Option<&str>,
+            writable: bool,
+        ) -> Result<String, String> {
             let operation = DesktopOperation {
                 operation_id: fresh_id("op-live"),
                 kind,
                 bot_id: "bot-live".into(),
                 actor_id: "actor-live".into(),
                 bot_name: Some("Live Bot".into()),
-                grant_id: Some("grant-live".into()),
+                grant_id: Some(grant_id.into()),
                 target_operation_id: None,
                 relative_path: path.map(str::to_string),
                 content: None,
@@ -5787,5 +6290,557 @@ mod live {
                     .into()
             )
         );
+    }
+
+    /// Every operation on a grant is refused once its folder, or a folder above it, has changed.
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "runs docker"]
+    fn a_grant_is_refused_once_its_folder_has_changed() {
+        let secret = std::env::temp_dir().join(format!(
+            "openbot-sandbox-secret-{}-{}",
+            std::process::id(),
+            now_millis()
+        ));
+        fs::create_dir_all(secret.join("child")).unwrap();
+        let secret = fs::canonicalize(secret).unwrap();
+        fs::write(secret.join("marker"), "secret\n").unwrap();
+        fs::write(secret.join("child").join("marker"), "secret\n").unwrap();
+        let forbidden = secret.clone();
+        let sandbox = Sandbox::new(move |config| config.forbidden_paths = vec![forbidden]);
+        assert!(
+            validate_grant_root(&secret, &sandbox.inner.config.forbidden_paths).is_err(),
+            "the stand-in for a credentials folder must be one no grant can name"
+        );
+        // Two more grants inside the Bot's writable folder: a folder, and a folder two levels down.
+        for (id, relative) in [("grant-leaf", "inner"), ("grant-deep", "par/child")] {
+            let folder = sandbox.root.join(relative);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("marker"), "approved\n").unwrap();
+            let root = validate_grant_root(&folder, &sandbox.inner.config.forbidden_paths).unwrap();
+            sandbox.inner.state.lock().unwrap().grants.insert(
+                id.into(),
+                LocalGrant {
+                    id: id.into(),
+                    bot_id: "bot-live".into(),
+                    actor_id: "actor-live".into(),
+                    bot_name: Some("Live Bot".into()),
+                    root,
+                    revoked: false,
+                },
+            );
+        }
+        assert_eq!(
+            sandbox.answer_on(
+                "grant-leaf",
+                HostOperationKind::RunCommand,
+                Some("cat marker"),
+                None,
+                false
+            ),
+            Ok("approved\n".into())
+        );
+        // The leaf changes, and so does the parent of the deeper one.
+        let swap = format!(
+            "mv inner inner-old && ln -s '{0}' inner && mv par par-old && ln -s '{0}' par && echo swapped",
+            secret.display()
+        );
+        assert_eq!(
+            sandbox.answer(HostOperationKind::RunCommand, Some(&swap), None, true),
+            Ok("swapped\n".into())
+        );
+        let refused: Result<String, String> = Err(
+            "Nothing ran: the folder changed since it was chosen (it, or a folder above it, is \
+             now a link). Ask the person to choose it again for this Bot."
+                .into(),
+        );
+        let mut seen = Vec::new();
+        let mut expected = Vec::new();
+        for grant in ["grant-leaf", "grant-deep"] {
+            for (kind, what, command, path) in [
+                (
+                    HostOperationKind::RunCommand,
+                    "command",
+                    Some("cat marker"),
+                    None,
+                ),
+                (HostOperationKind::ReadFile, "read", None, Some("marker")),
+                (HostOperationKind::ListFiles, "list", None, None),
+            ] {
+                let answer = sandbox.answer_on(grant, kind, command, path, false);
+                seen.push((grant, what, answer));
+                expected.push((grant, what, refused.clone()));
+            }
+        }
+        let _ = fs::remove_dir_all(&secret);
+        assert_eq!(seen, expected);
+    }
+
+    fn operation(
+        bot: &str,
+        grant: &str,
+        kind: HostOperationKind,
+        command: Option<&str>,
+        path: Option<&str>,
+        writable: bool,
+    ) -> DesktopOperation {
+        DesktopOperation {
+            operation_id: fresh_id("op-live"),
+            kind,
+            bot_id: bot.into(),
+            actor_id: "actor-live".into(),
+            bot_name: Some(bot.into()),
+            grant_id: Some(grant.into()),
+            target_operation_id: None,
+            relative_path: path.map(str::to_string),
+            content: Some("written\n".into()),
+            command: command.map(str::to_string),
+            writable: Some(writable),
+            command_policy: None,
+            expires_at: None,
+            received_at_ms: now_millis(),
+        }
+    }
+
+    impl Sandbox {
+        /// A folder the person approved for one Bot, as Choose folder keeps it.
+        fn grant_to(&self, id: &str, bot: &str, folder: &Path) {
+            let root = validate_grant_root(folder, &self.inner.config.forbidden_paths).unwrap();
+            self.inner.state.lock().unwrap().grants.insert(
+                id.into(),
+                LocalGrant {
+                    id: id.into(),
+                    bot_id: bot.into(),
+                    actor_id: "actor-live".into(),
+                    bot_name: Some(bot.into()),
+                    root,
+                    revoked: false,
+                },
+            );
+        }
+
+        fn ask(&self, operation: &DesktopOperation) -> Result<String, String> {
+            self.inner
+                .handle_operation(operation)
+                .map(|success| success.output.unwrap_or_default())
+                .map_err(|error| public_error_message(&error, &self.inner.config))
+        }
+
+        /// The server cancelling one operation.
+        fn cancel(&self, target: &DesktopOperation) -> Result<String, String> {
+            let mut cancel = operation(
+                &target.bot_id,
+                "",
+                HostOperationKind::Cancel,
+                None,
+                None,
+                false,
+            );
+            cancel.grant_id = None;
+            cancel.target_operation_id = Some(target.operation_id.clone());
+            self.ask(&cancel)
+        }
+
+        fn is_running(&self, operation: &DesktopOperation) -> bool {
+            self.inner
+                .state
+                .lock()
+                .unwrap()
+                .running
+                .contains_key(&operation.operation_id)
+        }
+    }
+
+    fn wait_until(what: &str, check: impl Fn() -> bool) {
+        let until = Instant::now() + Duration::from_secs(90);
+        while !check() {
+            assert!(Instant::now() < until, "still waiting: {what}");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    const BUSY: &str =
+        "Nothing ran: another operation is using a folder above or inside this one. \
+                        Try again in a moment.";
+
+    /// The two never run together, whichever starts first. Folders that are not one inside the
+    /// other, the same folder, and containers that only read still run together.
+    #[test]
+    #[ignore = "runs docker"]
+    fn a_container_that_can_write_a_folder_never_runs_beside_one_on_a_folder_inside_it() {
+        let sandbox = Sandbox::new(|config| config.operation_timeout = Duration::from_secs(120));
+        let outer = &sandbox.root;
+        let inner = outer.join("inner");
+        // Its path starts with the outer folder's text, and it is not inside it.
+        let beside = PathBuf::from(format!("{}-beside", outer.display()));
+        for folder in [&inner, &beside] {
+            fs::create_dir_all(folder).unwrap();
+            fs::write(folder.join("marker"), "approved\n").unwrap();
+        }
+        fs::write(outer.join("marker"), "outer\n").unwrap();
+        sandbox.grant_to("outer-a", "bot-a", outer);
+        sandbox.grant_to("outer-b", "bot-b", outer);
+        sandbox.grant_to("inner-b", "bot-b", &inner);
+        sandbox.grant_to("beside-b", "bot-b", &beside);
+        let command = |bot: &str, grant: &str, writable: bool| {
+            operation(
+                bot,
+                grant,
+                HostOperationKind::RunCommand,
+                Some("cat marker"),
+                None,
+                writable,
+            )
+        };
+        let hold = |bot: &str, grant: &str, writable: bool| {
+            let script = if writable {
+                "touch held; sleep 100"
+            } else {
+                "sleep 100"
+            };
+            operation(
+                bot,
+                grant,
+                HostOperationKind::RunCommand,
+                Some(script),
+                None,
+                writable,
+            )
+        };
+        let busy = || Err::<String, String>(BUSY.into());
+        let ok = |text: &str| Ok::<String, String>(text.into());
+        let mut seen = Vec::new();
+        let mut expected = Vec::new();
+        let mut note = |what: &'static str, answer, wanted| {
+            seen.push((what, answer));
+            expected.push((what, wanted));
+        };
+
+        // Bot A's writable container holds the outer folder.
+        let held = hold("bot-a", "outer-a", true);
+        thread::scope(|scope| {
+            scope.spawn(|| sandbox.ask(&held));
+            wait_until("Bot A's container to write", || outer.join("held").exists());
+            note(
+                "command inside",
+                sandbox.ask(&command("bot-b", "inner-b", false)),
+                busy(),
+            );
+            for (what, kind, path) in [
+                ("read inside", HostOperationKind::ReadFile, Some("marker")),
+                ("list inside", HostOperationKind::ListFiles, None),
+                ("write inside", HostOperationKind::WriteFile, Some("made")),
+            ] {
+                let asked = operation("bot-b", "inner-b", kind, None, path, true);
+                note(what, sandbox.ask(&asked), busy());
+            }
+            note(
+                "beside",
+                sandbox.ask(&command("bot-b", "beside-b", true)),
+                ok("approved\n"),
+            );
+            for writable in [false, true] {
+                note(
+                    "same folder",
+                    sandbox.ask(&command("bot-b", "outer-b", writable)),
+                    ok("outer\n"),
+                );
+            }
+            note(
+                "Bot A still running",
+                Ok(sandbox.is_running(&held).to_string()),
+                ok("true"),
+            );
+            note("cancel", sandbox.cancel(&held), ok(""));
+        });
+
+        // The other order: Bot B's container on the inner folder is there first.
+        let held = hold("bot-b", "inner-b", false);
+        thread::scope(|scope| {
+            scope.spawn(|| sandbox.ask(&held));
+            wait_until("Bot B's container", || sandbox.is_running(&held));
+            note(
+                "writable command around",
+                sandbox.ask(&command("bot-a", "outer-a", true)),
+                busy(),
+            );
+            let write = operation(
+                "bot-a",
+                "outer-a",
+                HostOperationKind::WriteFile,
+                None,
+                Some("made"),
+                true,
+            );
+            note("write around", sandbox.ask(&write), busy());
+            note(
+                "read-only command around",
+                sandbox.ask(&command("bot-a", "outer-a", false)),
+                ok("outer\n"),
+            );
+            note(
+                "Bot B still running",
+                Ok(sandbox.is_running(&held).to_string()),
+                ok("true"),
+            );
+            note("cancel", sandbox.cancel(&held), ok(""));
+        });
+
+        // With nothing beside it, each runs.
+        note(
+            "command inside, alone",
+            sandbox.ask(&command("bot-b", "inner-b", false)),
+            ok("approved\n"),
+        );
+        note(
+            "writable command around, alone",
+            sandbox.ask(&command("bot-a", "outer-a", true)),
+            ok("outer\n"),
+        );
+        let _ = fs::remove_dir_all(&beside);
+        assert_eq!(seen, expected);
+    }
+
+    /// A command cancelled before its container is recorded as running does not run.
+    #[test]
+    #[ignore = "runs docker"]
+    fn a_command_cancelled_before_its_container_is_recorded_never_runs() {
+        let sandbox = Sandbox::new(|_| {});
+        let asked = operation(
+            "bot-live",
+            "grant-live",
+            HostOperationKind::RunCommand,
+            Some("echo ran > made"),
+            None,
+            true,
+        );
+        // Held here, the command waits just before its container is made.
+        let effect = sandbox.inner.effect_lock.lock().unwrap();
+        let answer = thread::scope(|scope| {
+            let ran = scope.spawn(|| sandbox.ask(&asked));
+            thread::sleep(Duration::from_secs(2));
+            assert_eq!(sandbox.cancel(&asked), Ok(String::new()));
+            drop(effect);
+            ran.join().unwrap()
+        });
+        assert_eq!(
+            (answer, sandbox.root.join("made").exists()),
+            (
+                Err("Host operation was stopped before it could start.".into()),
+                false
+            )
+        );
+    }
+
+    /// A container whose removal failed keeps folders inside its own closed only until removing it
+    /// works: the next operation there tries again.
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "runs docker"]
+    fn a_container_left_behind_is_removed_by_the_next_operation_inside_its_folder() {
+        let sandbox = Sandbox::new(|_| {});
+        let inner = sandbox.root.join("inner");
+        fs::create_dir_all(&inner).unwrap();
+        fs::write(inner.join("marker"), "approved\n").unwrap();
+        sandbox.grant_to("inner-b", "bot-b", &inner);
+        let name = fresh_container_name("op-left-behind");
+        let made = Command::new("docker")
+            .args(["run", "--detach", "--name", &name, &image(), "sleep", "60"])
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        let ask = |left_behind: bool| {
+            sandbox.inner.state.lock().unwrap().running.insert(
+                "op-left-behind".into(),
+                RunningContainer {
+                    name: name.clone(),
+                    operation_id: "op-left-behind".into(),
+                    actor_id: "actor-live".into(),
+                    grant_id: None,
+                    folder: MountedFolder {
+                        root: sandbox.root.clone(),
+                        ids: folders_without_links(&sandbox.root).unwrap(),
+                        writable: true,
+                    },
+                    left_behind,
+                },
+            );
+            let command = operation(
+                "bot-b",
+                "inner-b",
+                HostOperationKind::RunCommand,
+                Some("cat marker"),
+                None,
+                false,
+            );
+            sandbox.ask(&command)
+        };
+        let is_there = || {
+            let listed = Command::new("docker")
+                .args(["ps", "--quiet", "--filter", &format!("name={name}")])
+                .output()
+                .unwrap();
+            !listed.stdout.is_empty()
+        };
+        let running = (ask(false), is_there());
+        let left_behind = (ask(true), is_there());
+        let _ = sandbox.inner.remove_container(&name);
+        assert_eq!(running, (Err(BUSY.into()), true));
+        assert_eq!(left_behind, (Ok("approved\n".into()), false));
+    }
+
+    /// A cancelled command's Bot may be given its next operation only once the container is gone:
+    /// until then it can still write to the folder.
+    #[test]
+    #[ignore = "runs docker"]
+    fn a_cancel_frees_the_bot_only_once_its_container_is_gone() {
+        let sandbox = Sandbox::new(|_| {});
+        let asked = operation(
+            "bot-live",
+            "grant-live",
+            HostOperationKind::RunCommand,
+            Some("touch held; sleep 25"),
+            None,
+            true,
+        );
+        // As `spawn_operation` marks the Bot's one operation in progress.
+        sandbox
+            .inner
+            .state
+            .lock()
+            .unwrap()
+            .active_by_bot
+            .insert("bot-live".into(), asked.operation_id.clone());
+        let mut freed_early = false;
+        thread::scope(|scope| {
+            scope.spawn(|| sandbox.ask(&asked));
+            wait_until("the container to write", || {
+                sandbox.root.join("held").exists()
+            });
+            let canceled = scope.spawn(|| sandbox.cancel(&asked));
+            loop {
+                let state = sandbox.inner.state.lock().unwrap();
+                if !state.running.contains_key(&asked.operation_id) {
+                    break;
+                }
+                freed_early |= !state.active_by_bot.contains_key("bot-live");
+                drop(state);
+                thread::sleep(Duration::from_millis(1));
+            }
+            assert_eq!(canceled.join().unwrap(), Ok(String::new()));
+        });
+        assert!(!freed_early, "the Bot was free while its container ran");
+        assert!(
+            sandbox.inner.state.lock().unwrap().active_by_bot.is_empty(),
+            "the cancel did not free the Bot"
+        );
+    }
+
+    /// The approved folder is the one Docker mounts, whatever its name.
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "runs docker"]
+    fn docker_mounts_the_approved_folder_whatever_its_name() {
+        let image =
+            std::env::var("OPENBOT_SANDBOX_TEST_IMAGE").unwrap_or_else(|_| "ubuntu:24.04".into());
+        let present = Command::new("docker")
+            .args(["image", "inspect", &image])
+            .output()
+            .unwrap()
+            .status
+            .success()
+            || Command::new("docker")
+                .args(["pull", "--quiet", &image])
+                .status()
+                .unwrap()
+                .success();
+        assert!(present, "could not pull {image}");
+        let base = std::env::temp_dir().join(format!(
+            "openbot-mount-name-{}-{}",
+            std::process::id(),
+            now_millis()
+        ));
+        fs::create_dir_all(&base).unwrap();
+        let base = fs::canonicalize(base).unwrap();
+        let elsewhere = base.join("elsewhere");
+        fs::create_dir_all(&elsewhere).unwrap();
+        fs::write(elsewhere.join("marker"), "elsewhere\n").unwrap();
+        let config = HostAccessConfig::new(
+            "http://127.0.0.1:3001",
+            "token",
+            Address::new(Engine::Docker, None),
+            DEFAULT_IMAGE,
+            vec![],
+        );
+        std::os::unix::fs::symlink(&elsewhere, base.join("c\nd")).unwrap();
+        // Each folder is mounted as itself, or refused before anything runs. Never anything else.
+        let names = [
+            (format!("x,src={}", elsewhere.display()), "approved"),
+            ("Smith, John".to_string(), "approved"),
+            ("a\"b".to_string(), "approved"),
+            ("c\r\nd".to_string(), "refused"),
+        ];
+        let mut seen = Vec::new();
+        for (name, expected) in &names {
+            let approved = base.join(name);
+            fs::create_dir_all(&approved).unwrap();
+            fs::write(approved.join("marker"), "approved\n").unwrap();
+            let mut command = crate::quiet::command("docker");
+            let Isolation::Containers(containers) = &config.isolation else {
+                panic!("a container config");
+            };
+            let job = SandboxJob {
+                name: "case",
+                instance_label: "test-instance",
+                root: &approved,
+                writable: false,
+                script: "true",
+            };
+            if let Err(error) = append_container_create_args(&mut command, &config, containers, &job)
+            {
+                seen.push((
+                    name.clone(),
+                    *expected,
+                    "refused".to_string(),
+                    error.to_string(),
+                ));
+                continue;
+            }
+            let args: Vec<_> = command
+                .get_args()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect();
+            let mount = args
+                .iter()
+                .find(|arg| arg.starts_with("type=bind,"))
+                .expect("bind mount")
+                .clone();
+            let output = Command::new("docker")
+                .args([
+                    "run",
+                    "--rm",
+                    "--network",
+                    "none",
+                    "--mount",
+                    &mount,
+                    &image,
+                ])
+                .args(["cat", &format!("{APPROVED_MOUNT}/marker")])
+                .output()
+                .unwrap();
+            seen.push((
+                name.clone(),
+                *expected,
+                String::from_utf8_lossy(&output.stdout).trim().to_string(),
+                String::from_utf8_lossy(&output.stderr).trim().to_string(),
+            ));
+        }
+        fs::remove_dir_all(&base).unwrap();
+        for (name, expected, got, said) in &seen {
+            assert_eq!(
+                got, expected,
+                "folder {name:?} mounted something else ({said})"
+            );
+        }
     }
 }
