@@ -918,6 +918,10 @@ jobs:
             problems << "the image is #{actual}, its receipt says #{receipt["sha256"]}" unless actual == receipt["sha256"]
             problems << "SHA256SUMS says #{sums.first}" unless sums.first == actual
             problems << "the receipt is from run #{receipt.dig("workflowRun", "runId")}" unless receipt.dig("workflowRun", "runId") == run_id.to_i
+            problems << "pinned.json pins no sha256" unless /\A[0-9a-f]{64}\z/.match?(pinned["sha256"].to_s)
+            problems << "pinned.json names no Guest image run" unless pinned["workflowRun"].is_a?(Hash)
+            problems << "pinned.json pins run #{pinned.dig("workflowRun", "runId")}" unless
+              !pinned["workflowRun"].is_a?(Hash) || pinned.dig("workflowRun", "runId") == run_id.to_i
             problems << "pinned.json pins #{pinned["sha256"]}" unless pinned["sha256"] == actual
             problems << "pinned.json pins manifest #{pinned["manifestSha256"]}, the receipt has #{receipt["manifestSha256"]}" unless pinned["manifestSha256"] == receipt["manifestSha256"]
             problems << "pinned.json pins Computer #{pinned["stockComputerRelease"].inspect}, the receipt has #{receipt.dig("stockComputer", "release").inspect}" unless pinned["stockComputerRelease"] == receipt.dig("stockComputer", "release")
