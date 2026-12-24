@@ -803,6 +803,7 @@ jobs:
             puts "guest-#{arch}.qcow2 #{actual}: run #{run_id}, receipt and pinned.json agree"
           ' "$RUNNER_TEMP/guest-run" "$GUEST_ARCH" "$GUEST_RUN_ID" desktop/native-vnext/guest-image/pinned.json
           ruby desktop/native-vnext/guest-image/check-release-pin.rb "$RUNNER_TEMP/guest-run/guest-$GUEST_ARCH.receipt.json"
+          ruby desktop/native-vnext/guest-image/check-recipe-sum.rb "$RUNNER_TEMP/guest-run/guest-$GUEST_ARCH.receipt.json"
           mv "$RUNNER_TEMP/guest-run/guest-$GUEST_ARCH.qcow2" "$RUNNER_TEMP/guest.qcow2"
       # A guest boots with the channel's runtime: its firmware and boot policy are that runtime's
       # provides, read from the published runtime descriptor once its signature is checked.

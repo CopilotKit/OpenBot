@@ -9,6 +9,7 @@
 #   setuid and setgid files only from setuid-allow.txt
 #   the network limits and the in-guest seal: every overlay file as its manifest pins it, the managed
 #   Computer's policy drop-in, the units enabled, and the stock Computer the overlay pins
+#   the stock root's openbot-apt, byte for byte the wrapper of the release the Computer is pinned to
 #
 # usage: sudo ruby check-image.rb IMAGE.qcow2 [--allow FILE]
 require "digest"
@@ -178,6 +179,18 @@ begin
                 CAP_MKNOD CAP_NET_ADMIN CAP_SYS_PTRACE CAP_BPF]
     shell << "bounding set holds #{(caps & banned).join(' ')}" unless (caps & banned).empty?
     check.("the Computer and a Bot's shell run unprivileged", shell)
+
+    # `sudo openbot-apt` is the one root command a Bot's shell has. It must be the wrapper of the
+    # release the stock Computer is pinned to, byte for byte: openbot-backend v1.3.3 docker/openbot-apt.
+    apt_sha256 = "980b63edc3e4d0c57439b321012366681a15229c244f3c0092e2c56f964b0dd7"
+    apt = File.join(stock, "usr/local/sbin/openbot-apt")
+    wrapper = []
+    if !File.file?(apt) || File.symlink?(apt)
+        wrapper << "/opt/openbot-managed-stock/usr/local/sbin/openbot-apt is missing or not a file"
+    elsif (actual = Digest::SHA256.file(apt).hexdigest) != apt_sha256
+        wrapper << "openbot-apt is #{actual}, not v1.3.3's #{apt_sha256}"
+    end
+    check.("openbot-apt is v1.3.3's wrapper, byte for byte", wrapper)
 ensure
     system("umount", mount)
     system("qemu-nbd", "--disconnect", device, out: File::NULL) if device
