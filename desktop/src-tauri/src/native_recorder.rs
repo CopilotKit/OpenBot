@@ -401,6 +401,14 @@ fn empty_guest(status: StatusCode) -> Response<RelayBody> {
     empty(status).map(|body| body.map_err(|never| match never {}).boxed_unsync())
 }
 
+/// The Recorder's origin, by every id the front and the native host allow it by
+/// (`recorder_install::allowed_origins`): its fixed id, and its store ids.
+fn recorder_origin(origin: &header::HeaderValue, origins: &[String]) -> bool {
+    origins
+        .iter()
+        .any(|allowed| origin == allowed.trim_end_matches('/'))
+}
+
 async fn handle_guest(
     mut request: Request<Incoming>,
     bff: Arc<Mutex<OwnedChild>>,
@@ -409,11 +417,11 @@ async fn handle_guest(
         return empty_guest(StatusCode::FORBIDDEN);
     };
     let socket = request.uri().path() == GUEST_SOCKET_PATH;
-    let extension = openbot_desktop_lib::recorder_install::extension_origin();
+    let origins = openbot_desktop_lib::recorder_install::allowed_origins();
     let matching_origin = request
         .headers()
         .get(header::ORIGIN)
-        .is_some_and(|origin| origin == extension.trim_end_matches('/'));
+        .is_some_and(|origin| recorder_origin(origin, &origins));
     let valid_method =
         *request.method() == method || (matching_origin && *request.method() == Method::OPTIONS);
     let valid_socket = matching_origin
@@ -781,6 +789,28 @@ fn empty(status: StatusCode) -> Response<Empty<Bytes>> {
 mod windows_relay_tests {
     use super::*;
     use std::io::{Read as _, Write as _};
+
+    #[test]
+    fn the_recorders_socket_takes_each_id_the_host_allows_and_no_other() {
+        use openbot_desktop_lib::recorder_install::{
+            allowed_origins_with, extension_origin, StoreIds,
+        };
+        let store = "abcdefghijklmnopabcdefghijklmnop";
+        let origins = allowed_origins_with(&StoreIds {
+            chrome: Some(store.into()),
+            edge: None,
+        });
+        let fixed = extension_origin();
+        let seen = [
+            fixed.trim_end_matches('/').to_string(),
+            format!("chrome-extension://{store}"),
+            "chrome-extension://ponmlkjihgfedcbaponmlkjihgfedcba".into(),
+            format!("chrome-extension://{store}/"),
+            "http://127.0.0.1:17648".into(),
+        ]
+        .map(|origin| recorder_origin(&header::HeaderValue::from_str(&origin).unwrap(), &origins));
+        assert_eq!(seen, [true, true, false, false, false]);
+    }
 
     struct Shared(Arc<Mutex<Vec<u8>>>);
 
