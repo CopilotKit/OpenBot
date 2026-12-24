@@ -668,6 +668,9 @@ fn put_back(root: &Path) -> Result<bool, String> {
 
 /// Put back the copies `keep` made of `SETTINGS`, keeping the database's password lines of `.env` as
 /// they are now. One with no copy (none when it was taken) stays as it is.
+///
+/// Each file is written once, whole: a put-back stopped part way leaves the file as it was or as it
+/// should be, so the next one still reads the database's lines as they are now.
 fn put_settings_back(root: &Path) -> Result<(), String> {
     let settings = root.join(PREVIOUS).join(SETTINGS_KEPT);
     for name in SETTINGS {
@@ -675,24 +678,24 @@ fn put_settings_back(root: &Path) -> Result<(), String> {
             continue;
         };
         let target = root.join(name);
-        let kept = if name == ".env" {
+        let mut back = bytes;
+        if name == ".env" {
             let now = match std::fs::read_to_string(&target) {
                 Ok(text) => text,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
                 Err(error) => return Err(format!("could not read {name}: {error}")),
             };
-            lines_kept_now(&now, &String::from_utf8_lossy(&bytes))
-        } else {
-            Default::default()
-        };
-        crate::env::write_private_file(&target, &bytes)
+            let saved = String::from_utf8_lossy(&back).into_owned();
+            let kept = lines_kept_now(&now, &saved);
+            if !kept.is_empty() {
+                back = crate::env::merged(&saved, &kept, &Default::default())
+                    .map_err(|error| format!("could not put {name} back: {error}"))?
+                    .into_bytes();
+            }
+        }
+        crate::env::write_private_file(&target, &back)
             .map_err(|error| format!("could not put {name} back: {error}"))?;
         settings_written()?;
-        if !kept.is_empty() {
-            crate::env::write(&target, &kept, &Default::default())
-                .map_err(|error| format!("could not put {name} back: {error}"))?;
-            settings_written()?;
-        }
     }
     Ok(())
 }
