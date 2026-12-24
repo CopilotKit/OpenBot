@@ -6796,7 +6796,8 @@ mod live {
                 writable: false,
                 script: "true",
             };
-            if let Err(error) = append_container_create_args(&mut command, &config, containers, &job)
+            if let Err(error) =
+                append_container_create_args(&mut command, &config, containers, &job)
             {
                 seen.push((
                     name.clone(),
