@@ -230,6 +230,7 @@ Dir.mktmpdir("openbot-native-runtime-test-") do |root|
             "file_count" => expected_names.size,
             "signing" => "adhoc",
             "signed_mach_o" => 1,
+            "signed_pe" => 0,
             "format" => "tar.zst",
             "sha256" => digest(archive),
             "byte_length" => File.size(archive),
