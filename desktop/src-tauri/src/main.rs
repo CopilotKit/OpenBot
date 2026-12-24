@@ -2391,11 +2391,13 @@ fn start_native_openbot(
 }
 
 /**
-The native front, with its artifacts host on the installation's `ARTIFACTS_PORT`, as Regular
-publishes its artifacts host (`env::Ports`, 3011 until a Start records another), and the port it got
-recorded there for the next launch. Every artifact's link (a share link among them) is on that host:
-on a port of the system's each launch, a link copied before a relaunch no longer opened. A port the
-last run recorded is waited for while it lets go, as Regular's Start waits (`Ports::for_start`).
+The native front, with the app on the installation's `APP_PORT` and its artifacts host on its
+`ARTIFACTS_PORT`, as Regular publishes them (`env::Ports`, 3010 and 3011 until a Start records
+others), and the ports it got recorded there for the next launch. The app's origin is where the
+WebView keeps the app's stored state (saved drafts, the chosen Bot, skins) and where a sign-in comes
+back to; every artifact's link (a share link among them) is on the artifacts host. On a port of the
+system's each launch, both were lost at every relaunch. A port the last run recorded is waited for
+while it lets go, as Regular's Start waits (`Ports::for_start`).
 */
 #[cfg(any(
     all(target_os = "macos", target_arch = "aarch64"),
@@ -2404,28 +2406,103 @@ last run recorded is waited for while it lets go, as Regular's Start waits (`Por
 fn reserve_native_front(
     root: &Path,
 ) -> Result<openbot_desktop_lib::native_owned_front::NativeOwnedFront, Problem> {
-    let artifacts = openbot_env::Ports::read(root).unwrap_or_default().artifacts;
-    if openbot_env::Ports::recorded(root).is_ok_and(|own| own.contains(&artifacts)) {
-        openbot_env::wait_for_own_ports(vec![artifacts], openbot_env::OWN_PORTS_PATIENCE);
+    let ports = openbot_env::Ports::read(root).unwrap_or_default();
+    let (app, artifacts) = (ports.app, ports.artifacts);
+    if let Ok(own) = openbot_env::Ports::recorded(root) {
+        let waiting = [app, artifacts]
+            .into_iter()
+            .filter(|port| own.contains(port))
+            .collect();
+        openbot_env::wait_for_own_ports(waiting, openbot_env::OWN_PORTS_PATIENCE);
     }
-    let front = openbot_desktop_lib::native_owned_front::NativeOwnedFront::reserve_at(artifacts)
-        .map_err(|error| {
-            Problem::with(
-                "Could not reserve the native OpenBot address.",
-                error.to_string(),
-            )
-        })?;
-    let port = std::collections::BTreeMap::from([(
-        "ARTIFACTS_PORT".to_owned(),
-        front.artifacts_port().to_string(),
-    )]);
-    openbot_env::write(&root.join(".env"), &port, &Default::default()).map_err(|error| {
+    let front =
+        openbot_desktop_lib::native_owned_front::NativeOwnedFront::reserve_at(app, artifacts)
+            .map_err(|error| {
+                Problem::with(
+                    "Could not reserve the native OpenBot address.",
+                    error.to_string(),
+                )
+            })?;
+    let ports = std::collections::BTreeMap::from([
+        ("APP_PORT".to_owned(), front.app_port().to_string()),
+        (
+            "ARTIFACTS_PORT".to_owned(),
+            front.artifacts_port().to_string(),
+        ),
+    ]);
+    openbot_env::write(&root.join(".env"), &ports, &Default::default()).map_err(|error| {
         Problem::with(
-            "OpenBot could not record the artifacts address for its next start.",
+            "OpenBot could not record the app's address for its next start.",
             error.to_string(),
         )
     })?;
     Ok(front)
+}
+
+#[cfg(all(
+    test,
+    any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )
+))]
+mod native_front_ports {
+    /**
+    FOUND IN THE SCv1/SCv2 PARITY AUDIT. The native front took a port of the system's for the app
+    at every launch, so the app's origin, and everything the WebView keeps for it (saved drafts, the
+    chosen Bot, skins), was new each time, and the OAuth return address moved. Regular keeps its
+    `APP_PORT`. Native now does too: the recorded port again on the next launch, and when somebody
+    else holds it, another one, recorded for the launch after.
+    */
+    #[test]
+    fn the_app_keeps_its_address_across_launches_and_moves_off_a_port_somebody_holds() {
+        let root = crate::test_support::temp_root("native-front-app-port");
+        std::fs::create_dir_all(&root).unwrap();
+        let free = || {
+            std::net::TcpListener::bind(("127.0.0.1", 0))
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port()
+        };
+        let (app, artifacts) = (free(), free());
+        std::fs::write(
+            root.join(".env"),
+            format!("APP_PORT={app}\nARTIFACTS_PORT={artifacts}\n"),
+        )
+        .unwrap();
+        let port_of = |front: &openbot_desktop_lib::native_owned_front::NativeOwnedFront| {
+            front
+                .origin()
+                .rsplit(':')
+                .next()
+                .unwrap()
+                .parse::<u16>()
+                .unwrap()
+        };
+        for launch in 0..2 {
+            let front = super::reserve_native_front(&root).unwrap();
+            assert_eq!(port_of(&front), app, "launch {launch}");
+            assert_eq!(front.artifacts_port(), artifacts, "launch {launch}");
+        }
+        // The last front lets its port go a moment after it is dropped, as a quit process does.
+        let patience = super::openbot_env::OWN_PORTS_PATIENCE;
+        assert!(super::openbot_env::wait_for_own_ports(vec![app], patience).is_empty());
+        let somebody = std::net::TcpListener::bind(("127.0.0.1", app)).unwrap();
+        let moved = super::reserve_native_front(&root).unwrap();
+        let elsewhere = port_of(&moved);
+        assert_ne!(elsewhere, app);
+        assert_eq!(
+            super::openbot_env::Ports::read(&root).unwrap().app,
+            elsewhere
+        );
+        drop(moved);
+        drop(somebody);
+        let after = super::reserve_native_front(&root).unwrap();
+        assert_eq!(port_of(&after), elsewhere);
+        drop(after);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }
 
 /**

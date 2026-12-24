@@ -65,6 +65,10 @@ fn spelled(path: &Path) -> PathBuf {
 use crate::native_computer_vm::plain as spelled;
 
 use crate::native_intelligence::{OPENBOT_DATABASE as DB, OPENBOT_LOGIN as LOGIN};
+
+/// A file of the tenant package the native server runs (`TENANT_PACKAGE_DIR` is its folder):
+/// Regular's personal package, whose starter is the Personal Assistant.
+const TENANT_PACKAGE: &str = "openbot/examples/personal/channels.yaml";
 const BOTS: &str = "/api/v2/organizations/default/bots";
 const DEPLOYMENT: &str = "/api/v2/organizations/default/deployment";
 /// The server's database pools (its `databasePool` setting): Regular's sizes, the server's own
@@ -174,7 +178,7 @@ impl OpenBot {
         let psql = profile.verified_resource(PSQL, true)?;
         let app = profile.verified_resource("openbot/app/dist/index.html", false)?;
         let kit = profile.verified_resource("openbot/artifacts-kit/kit.json", false)?;
-        let tenant = profile.verified_resource("openbot/examples/fintech/channels.yaml", false)?;
+        let tenant = profile.verified_resource(TENANT_PACKAGE, false)?;
         profile.verified_resource(name::ESBUILD, true)?;
         profile.verified_resource("openbot/bin/openbot-artifacts-compiler.mjs", false)?;
         profile.verified_resource("openbot/server/drizzle/meta/_journal.json", false)?;
@@ -1348,6 +1352,24 @@ mod model_parity_tests {
             fs::remove_dir_all(&root).unwrap();
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /**
+    FOUND IN THE SCv1/SCv2 PARITY AUDIT. Native ran the fintech package (General Assistant,
+    Knowledge, Risk Analyst), so a fresh install got the team edition's Bots, not Regular's
+    Personal Assistant. Its server is now given Regular's package (`env::compose`:
+    `TENANT_PACKAGE_DIR=../examples/personal`, relative to the server's folder), which the backend
+    part ships at the same place beside the server. The server seeds its starter only on the start
+    that creates the package's row, so a database moved from Regular keeps its own Bots.
+    */
+    #[test]
+    fn the_native_server_runs_regulars_personal_package() {
+        let regular = Path::new("../examples/personal");
+        let native = Path::new(TENANT_PACKAGE).parent().unwrap();
+        assert_eq!(
+            native,
+            Path::new("openbot").join(regular.strip_prefix("..").unwrap())
+        );
     }
 
     /// The ChatGPT plan's sign-in is the file the server reads and renews, where Start keeps it.

@@ -85,22 +85,29 @@ struct Entry {
 
 impl NativeOwnedFront {
     pub fn reserve() -> io::Result<Self> {
-        Self::reserve_at(0)
+        Self::reserve_at(0, 0)
     }
 
     /**
-    [`NativeOwnedFront::reserve`], with the artifacts host on `artifacts` when it is free, as
-    Regular publishes it on its recorded `ARTIFACTS_PORT` (`env::Ports`): every artifact's link is on
-    that host, so a link copied before a relaunch still opens after it. A port something else holds
-    (or 0) gives way to one of the system's, which the caller records for the next launch, as
-    Regular's Start records the port it moved to.
+    [`NativeOwnedFront::reserve`], with the app on `app` and the artifacts host on `artifacts` when
+    each is free, as Regular publishes them on its recorded `APP_PORT` and `ARTIFACTS_PORT`
+    (`env::Ports`). The app's origin is where the WebView keeps what it stores for the app (saved
+    drafts, the chosen Bot, skins) and where a sign-in comes back to; every artifact's link is on the
+    artifacts host. So both stay the same across a relaunch. A port something else holds (or 0)
+    gives way to one of the system's, which the caller records for the next launch, as Regular's
+    Start records the port it moved to.
     */
-    pub fn reserve_at(artifacts: u16) -> io::Result<Self> {
-        let (accepting, reservation, host) = loopback_port(0)?;
-        let preferred = (artifacts != 0 && !crate::env::something_listens(artifacts))
-            .then(|| loopback_port(artifacts).ok())
-            .flatten();
-        let (artifacts_accepting, artifacts_reservation, artifacts) = match preferred {
+    pub fn reserve_at(app: u16, artifacts: u16) -> io::Result<Self> {
+        let preferred = |port: u16| {
+            (port != 0 && !crate::env::something_listens(port))
+                .then(|| loopback_port(port).ok())
+                .flatten()
+        };
+        let (accepting, reservation, host) = match preferred(app) {
+            Some(reserved) => reserved,
+            None => loopback_port(0)?,
+        };
+        let (artifacts_accepting, artifacts_reservation, artifacts) = match preferred(artifacts) {
             Some(reserved) => reserved,
             None => loopback_port(0)?,
         };
@@ -145,6 +152,13 @@ impl NativeOwnedFront {
     /// The artifacts host, `127.0.0.1:<port>`, as the server is told it (`ARTIFACTS_PUBLIC_HOST`).
     pub fn artifacts_host(&self) -> &str {
         self.shared.artifacts.to_str().unwrap()
+    }
+
+    /// The app's port, as `APP_PORT` records it for the next launch.
+    pub fn app_port(&self) -> u16 {
+        self._reservation
+            .local_addr()
+            .map_or(0, |address| address.port())
     }
 
     /// The artifacts host's port, as `ARTIFACTS_PORT` records it for the next launch.
@@ -1685,7 +1699,7 @@ mod tests {
             (
                 "TENANT_PACKAGE_DIR",
                 server
-                    .join("../openbot/examples/fintech")
+                    .join("../openbot/examples/personal")
                     .display()
                     .to_string(),
             ),
