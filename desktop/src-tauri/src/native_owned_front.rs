@@ -2554,9 +2554,17 @@ mod tests {
     /// Whether the other end closed `stream`, within half a second.
     fn closed(stream: &mut std::net::TcpStream) -> bool {
         use std::io::Read;
-        stream
-            .set_read_timeout(Some(Duration::from_millis(500)))
-            .unwrap();
+        if let Err(error) = stream.set_read_timeout(Some(Duration::from_millis(500))) {
+            // macOS refuses a socket option (EINVAL, or ECONNRESET) on a socket the other end has
+            // already closed or reset: that is the answer. Anywhere else it is a failure.
+            #[cfg(target_os = "macos")]
+            if error.raw_os_error() == Some(libc::EINVAL)
+                || error.kind() == io::ErrorKind::ConnectionReset
+            {
+                return true;
+            }
+            panic!("could not set a read timeout: {error}");
+        }
         let mut chunk = [0; 512];
         loop {
             match stream.read(&mut chunk) {
