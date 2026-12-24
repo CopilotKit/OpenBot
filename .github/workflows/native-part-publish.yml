@@ -500,7 +500,8 @@ jobs:
       inputs.part == 'runtime' && inputs.mode == 'publish' && inputs.host_target == 'x86_64-pc-windows-msvc' &&
       github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
     environment: windows-signing
-    runs-on: depot-windows-2025-16
+    # It signs files one by one, over the network: 4 cores, as desktop-signing.yml's checks.
+    runs-on: depot-windows-2025-4
     timeout-minutes: 60
     permissions:
       contents: read
@@ -522,7 +523,12 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             desktop/scripts/sign-windows.ps1
+            scripts/check-runner-tools.sh
           sparse-checkout-cone-mode: false
+      # Every tool this job runs that the runner image could lack (scripts/runner-tools.test.ts).
+      - name: Check the runner image's tools
+        shell: bash
+        run: bash scripts/check-runner-tools.sh bash az
       - name: Check signing configuration
         run: |
           foreach ($name in @('AZURE_CLIENT_ID', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID', 'AZURE_KEY_VAULT_URL', 'CODE_SIGNING_CERT_NAME')) {
