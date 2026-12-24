@@ -271,9 +271,9 @@ pub fn carry_credentials_with(
 /**
 The Bot engine scv1 was picked to run on (`ai_connection::PICKED_HARNESS_FILE`), into scv2's folder,
 so native Start gives the server the pick before the move imports the Bots, and a Bot on that
-engine keeps it. Only an engine this release installs, by name and source
-(`ai_connection::NativePickedHarness`), and only where scv2 has no pick of its own. Whether it was
-carried.
+engine keeps it. An engine this release installs goes by name and source
+(`ai_connection::NativePickedHarness`). A Bot the person runs themselves ("byo") goes with its name
+and address (`byo_pick`). Only where scv2 has no pick of its own. Whether it was carried.
 */
 fn carry_picked_harness(scv1: &Path, native: &Path) -> Result<bool, Problem> {
     use crate::ai_connection::{
@@ -281,6 +281,10 @@ fn carry_picked_harness(scv1: &Path, native: &Path) -> Result<bool, Problem> {
     };
     if native.join(PICKED_HARNESS_FILE).exists() {
         return Ok(false);
+    }
+    if let Some(settings) = byo_pick(scv1) {
+        write_picked_harness_file(native, &settings)?;
+        return Ok(true);
     }
     let Some(pick) = native_picked_harness(scv1) else {
         if scv1.join(PICKED_HARNESS_FILE).is_file() {
@@ -292,6 +296,37 @@ fn carry_picked_harness(scv1: &Path, native: &Path) -> Result<bool, Problem> {
     };
     write_picked_harness_file(native, &pick.settings())?;
     Ok(true)
+}
+
+/**
+A "byo" pick in `root`, as native's folder keeps it: its name, its source, its address and AG-UI,
+as Regular's `env::harness_settings` gives the server. Nothing that names Regular's containers. The
+address is checked as a pick in the window checks it (`harness::byo_remote_ag_ui_url`). One that
+check refuses is kept as it was, so native Start stops with the Bot's name and the cause, and never
+starts the default engine in its place. Nothing when `root` holds no byo pick.
+*/
+fn byo_pick(root: &Path) -> Option<std::collections::BTreeMap<String, String>> {
+    let bytes = std::fs::read(root.join(crate::ai_connection::PICKED_HARNESS_FILE)).ok()?;
+    let file: crate::ai_connection::PickedHarnessFile = serde_json::from_slice(&bytes).ok()?;
+    if file.source != "byo" {
+        return None;
+    }
+    let url = match crate::harness::byo_remote_ag_ui_url(&file.url) {
+        Ok(url) => url,
+        Err(_) => {
+            log::warn!(
+                "[scv1 move] the address of the Bot run outside OpenBot isn't one OpenBot can dial; \
+                 carried as it was, for the person to correct"
+            );
+            file.url
+        }
+    };
+    Some(std::collections::BTreeMap::from([
+        ("PICKED_HARNESS_NAME".to_owned(), file.name),
+        ("PICKED_HARNESS_SOURCE".to_owned(), "byo".to_owned()),
+        ("PICKED_HARNESS_URL".to_owned(), url),
+        ("PICKED_HARNESS_KIND".to_owned(), "remote-ag-ui".to_owned()),
+    ]))
 }
 
 /// The AI connection the setup window would send for a saved choice: provider and way in, and for
@@ -541,10 +576,10 @@ mod tests {
                 ("PICKED_HARNESS_SOURCE".to_owned(), "installed".to_owned()),
             ])
         );
-        // Anything but an engine this release installs is refused, and nothing lands.
+        // Anything but an engine this release installs or a Bot run outside OpenBot is refused,
+        // and nothing lands.
         for refused in [
             r#"{"image":"x","url":"","containerUrl":"","kind":"","name":"Evil\nPICKED_HARNESS_URL=http://x","source":"installed"}"#,
-            r#"{"image":"","url":"https://agent.example","containerUrl":"","kind":"remote-ag-ui","name":"An agent you already run","source":"byo"}"#,
             r#"{"image":"x","url":"","containerUrl":"","kind":"","name":"CrewAI","source":"elsewhere"}"#,
             r#"{"name":"CrewAI"}"#,
             "not json",
@@ -569,6 +604,35 @@ mod tests {
             assert_eq!(crate::ai_connection::native_picked_harness(&other), None);
             let _ = std::fs::remove_dir_all(other);
         }
+        // A Bot run outside OpenBot whose address native refuses still lands, as it was, so native
+        // Start stops on it with the Bot's name instead of starting the default engine.
+        let other = temp_root("scv1-pick-byo-refused");
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(
+            from.join(crate::ai_connection::PICKED_HARNESS_FILE),
+            r#"{"image":"x","url":"agent.example","containerUrl":"http://agent-harness:4202","kind":"","name":"An agent you already run","source":"byo"}"#,
+        )
+        .unwrap();
+        assert!(
+            carry_credentials_with(&from, &other, &mut |_, _| Ok(None), &mut |_, _, _| Ok(()))
+                .unwrap()
+                .contains(&crate::ai_connection::PICKED_HARNESS_FILE.to_owned())
+        );
+        let kept: crate::ai_connection::PickedHarnessFile = serde_json::from_slice(
+            &std::fs::read(other.join(crate::ai_connection::PICKED_HARNESS_FILE)).unwrap(),
+        )
+        .unwrap();
+        let _ = std::fs::remove_dir_all(other);
+        assert_eq!(
+            (
+                kept.source.as_str(),
+                kept.url.as_str(),
+                kept.image.as_str(),
+                kept.container_url.as_str()
+            ),
+            ("byo", "agent.example", "", "")
+        );
+        assert!(crate::harness::byo_remote_ag_ui_url(&kept.url).is_err());
         // A pick native already has is never replaced.
         std::fs::write(
             from.join(crate::ai_connection::PICKED_HARNESS_FILE),

@@ -266,13 +266,15 @@ engine](using-openbot.md#set-up-openbot-desktop-with-no-container-engine).
   removed at Stop, and any a crash left is removed at the next Start.
 - **A pick moved from Regular comes along.** The move from Regular (`scv1_move.rs`,
   `carry_picked_harness`) carries the Bot engine pick into native's folder before native Start
-  and before the Bots are imported, so a Bot on that engine keeps it. Only an engine this release
-  installs is carried, by name and source (`ai_connection::native_picked_harness`), never
-  Regular's image or addresses, and never over a pick native already has. The server gets
-  `PICKED_HARNESS_NAME` and `PICKED_HARNESS_SOURCE`, as in Regular. A Bot the person runs
-  themselves (`byo`) moves with its address: http or https with a host, never one of this start's
-  services on this computer. The server alone dials it; no guest engine, settings disk or token of
-  this start goes with it.
+  and before the Bots are imported, so a Bot on that engine keeps it. An engine this release
+  installs is carried by name and source (`ai_connection::native_picked_harness`), never
+  Regular's image or container addresses, and never over a pick native already has. The server
+  gets `PICKED_HARNESS_NAME` and `PICKED_HARNESS_SOURCE`, as in Regular. A Bot the person runs
+  themselves (`byo`) is carried with its name and address (`byo_pick`) and moves with them: http or
+  https with a host, never one of this start's services on this computer. An address native
+  refuses is carried as it was, so native Start stops with the Bot's name and never starts the
+  default engine in its place. The server alone dials it; no guest engine, settings disk or token
+  of this start goes with it.
 - **An engine that can't start stops the Start.** No pick file is no pick. A pick file that can't
   be read, names an engine this release does not install, has no image in this build, or whose
   engine never answers its health path, stops the Start with "The Bot you picked, <name>,
