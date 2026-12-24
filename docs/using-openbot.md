@@ -1283,11 +1283,13 @@ Admins do both under **Admin**, **People**, on the person's row.
   back. They see that their access is paused, and to ask an admin.
 - **Reactivate**, on the same row, gives it all back. Their scheduled work runs again.
 - **Sign out** ends their browsers, phone app, OpenBot Desktop and command line on their next
-  request, for a lost phone, say. They can sign in again. Their API keys keep working.
+  request. They can sign in again, with no password where the browser is still signed in to the
+  account they sign in with. Their API keys keep working. Someone who is in another organization too
+  is still signed in there, and can open this one from there. To keep them out, or whoever has their
+  lost laptop, suspend them.
 
 You can't suspend yourself or somebody named in `INITIAL_ADMIN_EMAILS`, and only an owner can suspend
-an owner. Someone who is in other organizations keeps their access to those, and stays signed in
-there. To take someone out for good, use **Remove**, which also disconnects the accounts they
+an owner. Someone who is in other organizations keeps their access to those. To take someone out for good, use **Remove**, which also disconnects the accounts they
 connected.
 
 ## Delete your account

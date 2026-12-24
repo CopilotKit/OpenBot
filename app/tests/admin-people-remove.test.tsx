@@ -263,16 +263,16 @@ test("Sign out asks first, then says it is done, and where the person stays sign
   const view = await draw();
   fireEvent.click(
     await view.findByRole("button", {
-      name: "Sign Sam Ortiz out of all devices",
+      name: "Sign Sam Ortiz out of their devices",
     }),
   );
   const dialog = await view.findByRole("dialog", {
-    name: "Sign Sam Ortiz out of all devices?",
+    name: "Sign Sam Ortiz out of their devices?",
   });
   expect(writes).toEqual([]);
   fireEvent.click(within(dialog).getByRole("button", { name: "Sign out" }));
   expect((await view.findByRole("status")).textContent).toContain(
-    "another organization",
+    "Suspend them to keep them out",
   );
   expect(writes).toEqual([`POST ${PEOPLE_PATH}/sam/sign-out`]);
 });

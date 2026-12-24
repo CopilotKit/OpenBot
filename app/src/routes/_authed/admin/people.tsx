@@ -361,7 +361,7 @@ function PeoplePage() {
                       </Button>
                       {suspends && !isSelf ? (
                         <Button
-                          aria-label={`Sign ${nameOf(person)} out of all devices`}
+                          aria-label={`Sign ${nameOf(person)} out of their devices`}
                           onClick={() => {
                             setSignedOut(null);
                             setSigningOut(person);
@@ -500,7 +500,7 @@ function PeoplePage() {
             onSignedOut={(elsewhere) =>
               setSignedOut(
                 elsewhere
-                  ? `${nameOf(signingOut)} is signed out here. They stay signed in to another organization.`
+                  ? `${nameOf(signingOut)} is signed out here. They're still signed in to another organization and can open this one from there. Suspend them to keep them out.`
                   : `${nameOf(signingOut)} is signed out of all devices.`,
               )
             }
@@ -688,12 +688,13 @@ function SignOutPersonDialog({
       }
       onOpenChange={onOpenChange}
       open={open}
-      title={`Sign ${nameOf(person)} out of all devices?`}
+      title={`Sign ${nameOf(person)} out of their devices?`}
       write={signOut}
     >
       Their browsers, phone app, OpenBot Desktop and command line are signed out
       of this organization. They can sign in again, and their API keys keep
-      working. To keep them out, suspend them.
+      working. If they're in another organization too, they stay signed in there
+      and can open this one from there. To keep them out, suspend them.
     </ConfirmPersonDialog>
   );
 }
