@@ -312,7 +312,8 @@ jobs:
               abort "Native stage spec names no bundled resources and pin" unless
                   /\A[a-z0-9-]+\z/.match?(resources) && /\A[0-9a-f]{64}\z/.match?(manifest_pin)
               File.open(ENV.fetch("GITHUB_OUTPUT"), "a") do |file|
-                  file.puts("root=#{root}", "input=#{File.join(input, resources)}", "pin=#{manifest_pin}")
+                  file.puts("root=#{root}", "input=#{File.join(input, resources)}", "pin=#{manifest_pin}",
+                      "source_sha=#{record.fetch("source_sha")}")
               end
           ensure
               FileUtils.remove_entry_secure(root) if $!
@@ -447,8 +448,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the input's source commit, for the carrier check
       # The approved Windows input, checked as runtime-mac checks the Mac one.
       - *native-input
+      # The input's network carrier was built at its source commit: refused unless that commit's
+      # qemu-egress source is this release commit's.
+      - &windows-input-carrier
+        name: The input's network carrier is built from this commit's source
+        env:
+          SOURCE_SHA: ${{ steps.native_input.outputs.source_sha }}
+        run: |
+          ruby desktop/scripts/check-windows-input-carrier.rb --repo . --source-sha "$SOURCE_SHA" --release-commit "$GITHUB_SHA"
       - &windows-export-tools
         name: Stage the export tools
         run: |
@@ -660,7 +670,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the input's source commit, for the carrier check
       - *native-input
+      - *windows-input-carrier
       - *windows-export-tools
       - *setup-bun
       - *build-app
