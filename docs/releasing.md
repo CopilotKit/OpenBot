@@ -38,8 +38,10 @@ never frozen: it keeps taking pull requests from the cut to Latest and after. Se
    you, at the head it checked. It has to be you, not a workflow: a merge made with a workflow's
    token starts no workflow, and the publish runs on that merge. By hand it is the same steps: run
    Create release PR, close and reopen the pull request it opens, wait for its checks, and
-   `gh pr merge <number> --squash --match-head-commit <head>`. A release branch has no required
-   checks of its own, so do not turn on auto-merge: it would merge at once.
+   `gh pr merge <number> --merge --match-head-commit <head>`. The repository allows merge commits
+   only. The merge commit's tree is the release PR's, so it publishes the same release a squash did.
+   A release branch has no required checks of its own, so do not turn on auto-merge: it would merge
+   at once.
 5. Review the pull request it opens. It updates `package.json`, writes the notes into
    [CHANGELOG.md](../CHANGELOG.md) under `## X.Y.Z`, below an empty `## Unreleased`, moves the
    desktop Cargo package/lockfile to the same version, and pins `backend-images.env` to `vX.Y.Z`, so a checkout of the release runs the
@@ -99,9 +101,10 @@ are cherry-picked onto the branch, the release is published from the branch, and
   [What has to be green](#what-has-to-be-green)).
 - **A patch.** For X.Y.1 and later, the branch exists. Create release PR, run from `main` as
   before, adds one commit on top of `release/X.Y` whose tree is exactly `main`'s at the chosen
-  commit, so everything on `main` ships, as it did for X.Y.0. It is not a merge: the merge back was
-  squashed, so a merge would conflict wherever `main` changed a file again after a fix was
-  cherry-picked.
+  commit, so everything on `main` ships, as it did for X.Y.0. It does not merge `main`'s changes,
+  which would conflict wherever `main` changed a file again after a fix was cherry-picked. Its
+  parents are the branch's tip and that commit of `main`, so `main`'s history is in the branch's
+  and the merge back, a merge commit, brings only the release's own changes.
 - **A fix during a release.** It lands on `main` first, through its own pull request, then is
   cherry-picked onto `release/X.Y` through a pull request into the branch. If the release PR is
   already open, bring it up to date with the branch and start Release signing on it again
@@ -705,7 +708,7 @@ branch: run **Create release PR** from `release/X.Y` with `kind` `rc` and `bump`
 makes `X.Y.(Z+1)-rc.1`. A run from `main` is refused, because the branch exists. Main's changes
 since the last release reach the branch first through a pull request into `release/X.Y` that
 carries main's tree at a chosen commit, so the candidate is what main's CI tested. A plain merge of
-`main` conflicts, because the merge-back was squashed (see
+`main` can conflict wherever `main` changed a file again after a fix was cherry-picked (see
 [Finishing a candidate](#finishing-a-candidate)).
 
 Each candidate or beta is published as a GitHub prerelease. It is never Latest, so customers who
@@ -792,10 +795,14 @@ to the release's tag for the release only, so main keeps its own choices, such a
 A PR opened by a workflow does not start CI, so push an empty commit to `merge-back/vX.Y.Z` or close
 and reopen the PR before merging. If the merge conflicts, a person resolves it.
 
-The repository allows squash and rebase merges only, so the merge-back PR is squashed, and `main`
-does not gain the release branch's history. A later candidate on the same branch that needs main's
-changes therefore takes them by carrying main's tree, as described under
-[Release candidates and betas](#release-candidates-and-betas), not by merging `main`.
+The repository allows merge commits only (from 24 Dec 2026; before, it allowed squash and rebase
+merges only), so the merge-back PR lands as a merge commit: `gh pr merge <number> --merge`, and
+`main` gains the release branch's history, its tag included. The notes of the next release still
+start where the last one stopped (see [Where the notes come from](#where-the-notes-come-from)): they
+are read along `main`'s first parents, which are the merge commits of its pull requests. A later
+candidate on the same branch that needs main's changes still takes them by carrying main's tree, as
+described under [Release candidates and betas](#release-candidates-and-betas), not by merging
+`main`.
 
 ## Download links
 

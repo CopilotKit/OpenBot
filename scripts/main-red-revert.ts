@@ -594,7 +594,8 @@ async function main() {
             "--repo",
             repository,
             "--auto",
-            "--squash",
+            // The repository allows merge commits only.
+            "--merge",
           ]);
       } catch (error) {
         revertProblem = `the revert did not apply or push (${error instanceof Error ? error.message.split("\n")[0] : String(error)})`;
