@@ -14,6 +14,7 @@ import stat
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("engine_prepare", os.path.join(HERE, "engine-prepare.py"))
@@ -140,6 +141,179 @@ class Unpacking(unittest.TestCase):
             handle.write(raw)
         with self.assertRaises(engine.Refused):
             engine.check_disk(self.disk, hashlib.sha256(b"another").hexdigest(), len(raw))
+
+
+def layers(*members_per_layer):
+    """One combined tar as the host writes it: each image layer begins with the layer marker."""
+    combined = []
+    for members in members_per_layer:
+        combined.append((entry(".wh..wh..layer"), b""))
+        combined.extend(members)
+    return tar_bytes(combined)
+
+
+class Whiteouts(unittest.TestCase):
+    """OCI whiteouts across the layers of one combined tar (image-spec, layer.md)."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.disk = os.path.join(self.folder, "engine.tar")
+        self.root = os.path.join(self.folder, "root")
+
+    def unpack(self, raw):
+        with open(self.disk, "wb") as handle:
+            handle.write(raw)
+        engine.unpack(self.disk, len(raw), self.root)
+
+    def path(self, name):
+        return os.path.join(self.root, name)
+
+    def test_a_whiteout_removes_what_a_lower_layer_put_there(self):
+        self.unpack(
+            layers(
+                [
+                    (entry("app/", tarfile.DIRTYPE, 0o755), None),
+                    (entry("app/gone.py"), b"x"),
+                    (entry("app/kept.py"), b"x"),
+                    (entry("app/cache/", tarfile.DIRTYPE, 0o755), None),
+                    (entry("app/cache/one"), b"x"),
+                ],
+                [(entry("app/.wh.gone.py"), b""), (entry("app/.wh.cache"), b"")],
+            )
+        )
+        self.assertFalse(os.path.lexists(self.path("app/gone.py")))
+        self.assertFalse(os.path.lexists(self.path("app/cache")))
+        self.assertTrue(os.path.isfile(self.path("app/kept.py")))
+        self.assertFalse(os.path.lexists(self.path("app/.wh.gone.py")))
+        self.assertFalse(os.path.lexists(self.path(".wh..wh..layer")))
+
+    def test_an_opaque_folder_keeps_only_its_own_layer(self):
+        self.unpack(
+            layers(
+                [
+                    (entry("app/", tarfile.DIRTYPE, 0o755), None),
+                    (entry("app/site/", tarfile.DIRTYPE, 0o755), None),
+                    (entry("app/site/old.py"), b"x"),
+                ],
+                # The marker after one of its own layer's files: that file stays.
+                [
+                    (entry("app/site/", tarfile.DIRTYPE, 0o755), None),
+                    (entry("app/site/new.py"), b"x"),
+                    (entry("app/site/.wh..wh..opq"), b""),
+                ],
+            )
+        )
+        self.assertEqual(sorted(os.listdir(self.path("app/site"))), ["new.py"])
+
+    def test_a_file_whited_out_comes_back_when_a_higher_layer_adds_it(self):
+        self.unpack(
+            layers(
+                [(entry("app/main.py"), b"one")],
+                [(entry("app/.wh.main.py"), b"")],
+                [(entry("app/main.py"), b"three")],
+            )
+        )
+        with open(self.path("app/main.py"), "rb") as handle:
+            self.assertEqual(handle.read(), b"three")
+
+    def test_a_higher_layer_replaces_a_link_rather_than_writing_through_it(self):
+        self.unpack(
+            layers(
+                [
+                    (entry("app/real.conf"), b"lower"),
+                    (entry("app/the.conf", tarfile.SYMTYPE, linkname="real.conf"), None),
+                ],
+                [(entry("app/the.conf"), b"higher")],
+            )
+        )
+        self.assertFalse(os.path.islink(self.path("app/the.conf")))
+        with open(self.path("app/real.conf"), "rb") as handle:
+            self.assertEqual(handle.read(), b"lower")
+        with open(self.path("app/the.conf"), "rb") as handle:
+            self.assertEqual(handle.read(), b"higher")
+
+    def test_a_whiteout_through_a_link_that_leads_outside_is_refused(self):
+        outside = tempfile.mkdtemp()
+        victim = os.path.join(outside, "victim")
+        with open(victim, "wb") as handle:
+            handle.write(b"keep")
+        with self.assertRaises(engine.Refused):
+            self.unpack(
+                layers(
+                    [(entry("etc", tarfile.SYMTYPE, linkname=outside), None)],
+                    [(entry("etc/.wh.victim"), b"")],
+                )
+            )
+        self.assertTrue(os.path.exists(victim))
+
+    def test_an_opaque_marker_through_a_link_that_leads_outside_is_refused(self):
+        outside = tempfile.mkdtemp()
+        victim = os.path.join(outside, "victim")
+        with open(victim, "wb") as handle:
+            handle.write(b"keep")
+        with self.assertRaises(engine.Refused):
+            self.unpack(
+                layers(
+                    [(entry("etc", tarfile.SYMTYPE, linkname=outside), None)],
+                    [(entry("etc/.wh..wh..opq"), b"")],
+                )
+            )
+        self.assertTrue(os.path.exists(victim))
+
+    def test_a_whiteout_of_dot_or_dot_dot_is_refused(self):
+        for name in ("app/.wh..", "app/.wh...", "app/.wh."):
+            with self.subTest(name=name):
+                root = tempfile.mkdtemp()
+                self.root = os.path.join(root, "root")
+                with self.assertRaises(engine.Refused):
+                    self.unpack(layers([(entry("app/x"), b"x")], [(entry(name), b"")]))
+
+
+class Flush(unittest.TestCase):
+    def test_the_unpacked_root_is_flushed_before_it_is_named_for_its_digest(self):
+        # `final` is trusted for good once it exists: a guest killed right after the rename must
+        # not keep empty or cut-off files under the right digest.
+        folder = tempfile.mkdtemp()
+        digest = "b" * 64
+        calls = []
+        saved = {name: getattr(engine, name) for name in ("STORE", "RUN", "ENV_FILE", "CURRENT")}
+        engine.STORE = os.path.join(folder, "store")
+        engine.RUN = os.path.join(folder, "run")
+        engine.ENV_FILE = os.path.join(engine.RUN, "env")
+        engine.CURRENT = os.path.join(engine.RUN, "digest")
+        real_rename = os.rename
+
+        def rename(source, target):
+            calls.append(("rename", target))
+            real_rename(source, target)
+
+        def unpack(_device, _size, destination):
+            os.makedirs(destination)
+            calls.append(("unpack", destination))
+
+        config = {"tar": {"sha256": digest, "size": 512}}
+        try:
+            with mock.patch.object(engine, "read_config", return_value=config), mock.patch.object(
+                engine, "check_disk"
+            ), mock.patch.object(engine, "unpack", side_effect=unpack), mock.patch.object(
+                engine, "bind_read_only"
+            ), mock.patch.object(
+                engine, "write_environment"
+            ), mock.patch.object(
+                engine.os, "sync", side_effect=lambda: calls.append(("sync", None))
+            ), mock.patch.object(
+                engine.os, "rename", side_effect=rename
+            ):
+                engine.prepare()
+        finally:
+            for name, value in saved.items():
+                setattr(engine, name, value)
+        final = os.path.join(folder, "store", digest)
+        kinds = [kind for kind, _ in calls]
+        self.assertIn(("rename", final), calls)
+        self.assertIn("sync", kinds, "the unpacked root was never flushed")
+        self.assertLess(kinds.index("unpack"), kinds.index("sync"))
+        self.assertLess(kinds.index("sync"), calls.index(("rename", final)))
 
 
 class Config(unittest.TestCase):

@@ -20,6 +20,7 @@ import hashlib
 import io
 import json
 import os
+import posixpath
 import re
 import shutil
 import stat
@@ -175,9 +176,49 @@ def inside(base, path):
     return path == base or path.startswith(base + os.sep)
 
 
+# The host writes this empty file at the start of each image layer (`native_engine_image.rs`). The
+# `.wh..wh.` prefix is reserved by the OCI image spec, so no image file can be named so. Whiteouts
+# need it: an opaque folder keeps what its own layer put there and drops what lower layers did.
+LAYER_MARKER = ".wh..wh..layer"
+WHITEOUT = ".wh."
+OPAQUE = ".wh..wh..opq"
+
+
+def remove(path):
+    """Remove one name, never following it: a link goes, not what it points at."""
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path)
+    elif os.path.lexists(path):
+        os.unlink(path)
+
+
 def member_filter(destination):
     counted = {"files": 0, "bytes": 0}
     base = os.path.realpath(destination)
+    # What the current layer has put in the root, by normalized name.
+    layer = set()
+
+    def folder_of(parent, name):
+        """`parent` as a real folder inside the root, or None when it is not there yet."""
+        folder = os.path.realpath(os.path.join(base, parent))
+        if not inside(base, folder):
+            raise Refused(f"engine tar member {name!r} leads outside the root")
+        return folder if os.path.isdir(folder) else None
+
+    def whiteout(name, folder, parent, leaf):
+        """Apply `.wh.<name>` or `.wh..wh..opq` in `parent` (at `folder`) to lower layers."""
+        if leaf == OPAQUE:
+            if folder is None:
+                return
+            for child in os.listdir(folder):
+                if posixpath.normpath(posixpath.join(parent, child)) not in layer:
+                    remove(os.path.join(folder, child))
+            return
+        hidden = leaf[len(WHITEOUT) :]
+        if hidden in ("", ".", "..") or hidden.startswith(WHITEOUT):
+            raise Refused(f"engine tar whiteout {name!r} names nothing it may remove")
+        if folder is not None and posixpath.normpath(posixpath.join(parent, hidden)) not in layer:
+            remove(os.path.join(folder, hidden))
 
     def keep(member, _path):
         name = member.name
@@ -188,6 +229,36 @@ def member_filter(destination):
             raise Refused(f"engine tar member {name!r} is a device file")
         if not (member.isfile() or member.isdir() or member.issym() or member.islnk() or member.isfifo()):
             raise Refused(f"engine tar member {name!r} is of an unknown kind")
+        counted["files"] += 1
+        counted["bytes"] += member.size
+        if counted["files"] > MAX_FILES or counted["bytes"] > MAX_UNPACKED_BYTES:
+            raise Refused("engine tar unpacks past its limits")
+        normalized = posixpath.normpath(name)
+        parent, leaf = posixpath.split(normalized)
+        parent = parent or "."
+        # Every folder on the way is a real folder inside the root (or not there yet).
+        folder = folder_of(parent, name)
+        if normalized == LAYER_MARKER:
+            layer.clear()
+            return None
+        if any(part.startswith(WHITEOUT) for part in normalized.split("/")[:-1]):
+            # Inside a reserved folder (aufs's `.wh..wh.plnk`): not part of the image's files.
+            return None
+        if leaf.startswith(WHITEOUT):
+            if not member.isfile():
+                raise Refused(f"engine tar whiteout {name!r} is not a plain file")
+            if leaf == OPAQUE or not leaf.startswith(WHITEOUT + WHITEOUT):
+                whiteout(name, folder, parent, leaf)
+            # Other `.wh..wh.` names are reserved markers with no effect on the root.
+            return None
+        # A higher layer's entry replaces a lower layer's: never written through a lower layer's
+        # link, and a folder stays a folder only when both layers say folder.
+        if folder is not None and normalized != "." and normalized not in layer:
+            existing = os.path.join(folder, leaf)
+            merged = member.isdir() and os.path.isdir(existing) and not os.path.islink(existing)
+            if os.path.lexists(existing) and not merged:
+                remove(existing)
+        # What is left at the name (this layer's own link, say) still leads inside the root.
         target = os.path.realpath(os.path.join(base, name))
         if not inside(base, target):
             raise Refused(f"engine tar member {name!r} leads outside the root")
@@ -195,10 +266,7 @@ def member_filter(destination):
             linked = os.path.realpath(os.path.join(base, member.linkname))
             if member.linkname.startswith("/") or not inside(base, linked):
                 raise Refused(f"engine tar hard link {name!r} leads outside the root")
-        counted["files"] += 1
-        counted["bytes"] += member.size
-        if counted["files"] > MAX_FILES or counted["bytes"] > MAX_UNPACKED_BYTES:
-            raise Refused("engine tar unpacks past its limits")
+        layer.add(normalized)
         member = member.replace(
             uid=0,
             gid=0,
@@ -289,6 +357,9 @@ def prepare():
         staging = os.path.join(STORE, f".new-{os.getpid()}-{time.monotonic_ns()}")
         try:
             unpack(DISK, size, staging)
+            # `final` is trusted for good once it exists: every unpacked byte is on the disk
+            # before the rename names it, so a guest killed just after keeps no cut-off file.
+            os.sync()
             os.rename(staging, final)
         finally:
             shutil.rmtree(staging, ignore_errors=True)
