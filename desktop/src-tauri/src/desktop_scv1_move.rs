@@ -536,7 +536,7 @@ pub(crate) async fn scv1_export_session(
             Problem::with("OpenBot couldn't reach its earlier server.", detail)
         })?;
         let listing =
-            stack::services_publishing_within(&up_on, &up_root, stack::SERVER_PUBLISHES_WITHIN)?;
+            stack::server_publishing_within(&up_on, &up_root, stack::SERVER_PUBLISHES_WITHIN)?;
         let server = scv1_server_at(&listing, ports.server, install_token.as_deref())?;
         Ok::<_, Problem>(Scv1Session {
             server,

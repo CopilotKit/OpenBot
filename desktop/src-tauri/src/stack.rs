@@ -4697,6 +4697,93 @@ pub fn services_publishing_within(
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+/**
+The `{{.Service}}\t{{.Ports}}` row of this deployment's own `server` container, as the engine
+inspects that container itself, waiting `limit` for each answer: its id from `compose ps`, then
+`container inspect` of that id, which must be running, and the host addresses and ports its own
+port bindings name. Nothing else is listed, so an address no binding of that container names is
+never asked anything.
+
+Refused when there is no `server` container, it does not run, or the engine does not say.
+*/
+pub fn server_publishing_within(
+    engine: &Address,
+    root: &Path,
+    limit: std::time::Duration,
+) -> Result<String, Problem> {
+    let unproven = |detail: String| {
+        Problem::with(
+            "OpenBot couldn't confirm which program answers for your earlier OpenBot, so it moved nothing.",
+            detail,
+        )
+    };
+    let mut listing = compose_command(engine, root, &Secrets::new());
+    listing.args(["ps", "--format", "{{.Service}}\t{{.ID}}"]);
+    let listed = crate::quiet::output_within(&mut listing, limit)
+        .map_err(|error| unproven(format!("could not list the Compose services: {error}")))?;
+    if !listed.status.success() {
+        return Err(unproven(command_said(&listed.stderr)));
+    }
+    let listed = String::from_utf8_lossy(&listed.stdout);
+    let ids: Vec<&str> = listed
+        .lines()
+        .filter_map(|row| row.split_once('\t'))
+        .filter(|(service, id)| service.trim() == "server" && !id.trim().is_empty())
+        .map(|(_, id)| id.trim())
+        .collect();
+    let [id] = ids.as_slice() else {
+        return Err(unproven(format!(
+            "{} server containers in this deployment, not one",
+            ids.len()
+        )));
+    };
+    let mut inspect = engine.command();
+    inspect.current_dir(root).args([
+        "container",
+        "inspect",
+        "--format",
+        "{{.State.Running}}\t{{json .NetworkSettings.Ports}}",
+        id,
+    ]);
+    let inspected = crate::quiet::output_within(&mut inspect, limit)
+        .map_err(|error| unproven(format!("could not inspect the server container: {error}")))?;
+    if !inspected.status.success() {
+        return Err(unproven(command_said(&inspected.stderr)));
+    }
+    server_row_in(&String::from_utf8_lossy(&inspected.stdout))
+        .ok_or_else(|| unproven(format!("the server container {id} is not running")))
+}
+
+/// `server_publishing_within`'s row, from `container inspect`'s
+/// `{{.State.Running}}\t{{json .NetworkSettings.Ports}}`: None unless it runs. Pure, for the reason
+/// `published_in` is.
+fn server_row_in(inspected: &str) -> Option<String> {
+    let (running, ports) = inspected.trim().split_once('\t')?;
+    if running.trim() != "true" {
+        return None;
+    }
+    let ports: std::collections::BTreeMap<String, Option<Vec<serde_json::Value>>> =
+        serde_json::from_str(ports.trim()).ok()?;
+    let mut mappings = Vec::new();
+    for (inside, bindings) in &ports {
+        for binding in bindings.iter().flatten() {
+            let (Some(ip), Some(port)) = (
+                binding.get("HostIp").and_then(serde_json::Value::as_str),
+                binding.get("HostPort").and_then(serde_json::Value::as_str),
+            ) else {
+                continue;
+            };
+            let host = if ip.contains(':') && !ip.starts_with('[') {
+                format!("[{ip}]")
+            } else {
+                ip.to_owned()
+            };
+            mappings.push(format!("{host}:{port}->{inside}"));
+        }
+    }
+    Some(format!("server\t{}\n", mappings.join(", ")))
+}
+
 /// How long `server_publishes` waits for the engine's listing.
 pub const SERVER_PUBLISHES_WITHIN: std::time::Duration = std::time::Duration::from_secs(20);
 
@@ -4719,7 +4806,7 @@ listing's order, once each. A wildcard publish counts as its family's local addr
 is left out. Pure, for the reason `published_in` is.
 
 WHY. An installation's Compose file decides the local addresses it publishes on (`[::1]` alone in some
-1.3.x files), so an address assumed to be `127.0.0.1` can be somebody else's listener.
+1.3.x files), so only the addresses it names are used.
 */
 pub fn published_at_in(listing: &str, service: &str, port: u16) -> Vec<String> {
     let mut found = Vec::new();
@@ -4757,8 +4844,8 @@ pub const INSTALL_TOKEN_CHECKED_AT: &str = "/api/v2/organizations/default/bots";
 
 /**
 Whether the server at `base` is the one `install_token` belongs to: it answers 200 to a request that
-carries the token, which only the server given that token does. Any other answer, a 403 from
-another listener on the same port among them, and no answer, is not that server.
+carries the token, which only the server given that token does. Any other answer, and no answer,
+is not that server. Asked only at an address `server_publishing_within` names.
 */
 pub fn answers_as(base: &str, install_token: &str) -> bool {
     reqwest::blocking::Client::builder()
@@ -8945,6 +9032,26 @@ fn main() {
         print!("{}", std::fs::read_to_string(file).unwrap());
         return;
     }
+    // A deployment's services as the engine reports them: `compose ps` prints `.fixture-ps-ports`
+    // or `.fixture-ps-ids` for the format asked, and `container inspect <id>` prints
+    // `.fixture-inspect-<id>`, or says there is no such container. Anything else answers nothing.
+    if scenario == "server-published" {
+        let actual = if args.first().map(String::as_str) == Some("--connection") { &args[2..] } else { &args[..] };
+        if actual.first().map(String::as_str) == Some("compose") && actual.iter().any(|arg| arg == "ps") {
+            let file = if actual.iter().any(|arg| arg.contains("{{.ID}}")) { ".fixture-ps-ids" } else { ".fixture-ps-ports" };
+            print!("{}", std::fs::read_to_string(file).unwrap_or_default());
+        } else if actual.first().map(String::as_str) == Some("container") && actual.get(1).map(String::as_str) == Some("inspect") {
+            let id = actual.last().unwrap();
+            match std::fs::read_to_string(format!(".fixture-inspect-{id}")) {
+                Ok(said) => print!("{said}"),
+                Err(_) => {
+                    eprintln!("Error: No such container: {id}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        return;
+    }
     // An engine that says which Docker API it speaks and what runs it, as `OPENBOT_FAKE_API_VERSION`
     // gives it (unset: a daemon that is not answering), and a Compose that answers its settings
     // probe with nothing and refuses an `up` handed a file that is not there.
@@ -9391,6 +9498,134 @@ fn main() {
     }
 }
 "#;
+
+    /// A listener that records each request's head and answers 200 to all of them.
+    fn recording_listener() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let heads = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let kept = heads.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    match std::io::Read::read(&mut stream, &mut byte) {
+                        Ok(1) => head.push(byte[0]),
+                        _ => break,
+                    }
+                }
+                kept.lock()
+                    .unwrap()
+                    .push(String::from_utf8_lossy(&head).to_ascii_lowercase());
+                let _ = std::io::Write::write_all(
+                    &mut stream,
+                    b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\n[]",
+                );
+            }
+        });
+        (port, heads)
+    }
+
+    /// The install token is sent only to an address the deployment's own `server` container is
+    /// bound to, as the engine inspects that container. A program answering on a port `compose ps`
+    /// names, while that container does not run there, is never sent it, and nothing is asked.
+    #[test]
+    fn the_install_token_goes_only_where_the_server_container_is_bound() {
+        if crate::test_support::isolated_process(
+            "stack::tests::the_install_token_goes_only_where_the_server_container_is_bound",
+        ) {
+            return;
+        }
+        const TOKEN: &str = "earlier-install-token";
+        let _fixture = PathFixture::with_fake_engine("server-published");
+        let root = temp_root("openbot-server-published");
+        std::fs::create_dir_all(&root).unwrap();
+        let (port, heads) = recording_listener();
+        let engine = Address::new(crate::engine::Engine::Docker, None);
+        let header = format!(
+            "{}: {TOKEN}\r\n",
+            crate::install_token::HEADER.to_ascii_lowercase()
+        );
+        let bound =
+            format!("{{\"3001/tcp\":[{{\"HostIp\":\"127.0.0.1\",\"HostPort\":\"{port}\"}}]}}");
+        // Asked as the move asks: every address the row names, with the token, until one answers.
+        let ask = || -> Result<Option<String>, Problem> {
+            let row = server_publishing_within(&engine, &root, std::time::Duration::from_secs(20))?;
+            Ok(published_at_in(&row, "server", port)
+                .into_iter()
+                .find(|base| answers_as(base, TOKEN)))
+        };
+        std::fs::write(
+            root.join(".fixture-ps-ports"),
+            format!("server\t127.0.0.1:{port}->3001/tcp\n"),
+        )
+        .unwrap();
+        std::fs::write(root.join(".fixture-ps-ids"), "server\tc0ffee\n").unwrap();
+
+        for (name, inspected) in [
+            ("not running", Some(format!("false\t{bound}\n"))),
+            (
+                "bound to another port",
+                Some(
+                    "true\t{\"3001/tcp\":[{\"HostIp\":\"127.0.0.1\",\"HostPort\":\"1\"}]}\n".into(),
+                ),
+            ),
+            ("not published", Some("true\t{\"3001/tcp\":null}\n".into())),
+            ("unknown to the engine", None),
+        ] {
+            let file = root.join(".fixture-inspect-c0ffee");
+            match &inspected {
+                Some(said) => std::fs::write(&file, said).unwrap(),
+                None => {
+                    let _ = std::fs::remove_file(&file);
+                }
+            }
+            assert_eq!(ask().ok().flatten(), None, "{name}");
+            let sent = heads.lock().unwrap().clone();
+            assert!(
+                !sent.iter().any(|head| head.contains(&header)),
+                "{name}: the token went to a listener the server container is not bound to"
+            );
+        }
+        let refused = ask_refusal(&engine, &root);
+        assert_eq!(
+            refused.said,
+            "OpenBot couldn't confirm which program answers for your earlier OpenBot, so it moved nothing."
+        );
+        // Two server containers: neither is taken for it.
+        std::fs::write(
+            root.join(".fixture-ps-ids"),
+            "server\tc0ffee\nserver\tbeef\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join(".fixture-inspect-c0ffee"),
+            format!("true\t{bound}\n"),
+        )
+        .unwrap();
+        assert!(ask().is_err(), "two server containers");
+        assert!(!heads
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|head| head.contains(&header)));
+
+        // Its own container, running and bound there: asked, with the token, and taken.
+        std::fs::write(root.join(".fixture-ps-ids"), "server\tc0ffee\n").unwrap();
+        assert_eq!(ask().unwrap(), Some(format!("http://127.0.0.1:{port}")));
+        assert!(heads
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|head| head.contains(&header)));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    fn ask_refusal(engine: &Address, root: &Path) -> Problem {
+        server_publishing_within(engine, root, std::time::Duration::from_secs(20)).unwrap_err()
+    }
 
     #[test]
     fn service_inspection_spawn_failure_is_a_problem() {
