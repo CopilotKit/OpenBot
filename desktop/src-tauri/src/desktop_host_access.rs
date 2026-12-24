@@ -34,8 +34,15 @@ fn folder(root: &Path) -> String {
 
 // A native message dialog is deliberately small. Refuse content that cannot be reviewed here;
 // truncating it would authorize bytes the person never saw.
+// Measured as sent and as shown: hidden characters are written out (`visible_keeping_lines`), so
+// 2,000 of them would be about 16,000 on screen.
 fn reviewable(value: &str) -> HostAccessResult<()> {
-    if value.chars().count() > 2_000 || value.lines().count() > 24 || value.contains('\0') {
+    let shown = visible_keeping_lines(value);
+    if value.chars().count() > 2_000
+        || shown.chars().count() > 2_000
+        || shown.lines().count() > 24
+        || value.contains('\0')
+    {
         return Err(refused("This operation is too large for native approval. Ask the Bot for a smaller edit or command."));
     }
     Ok(())
@@ -83,13 +90,18 @@ fn shown(text: &str, keep_lines: bool) -> String {
         .collect()
 }
 
+/// The one list of characters that draw as nothing or change how the text around them reads. Every
+/// dialog's text goes through it (`shown`).
 fn hides_or_reorders(ch: char) -> bool {
     matches!(
         ch,
         '\u{00ad}'
+            | '\u{034f}'
             | '\u{061c}'
             | '\u{115f}'
             | '\u{1160}'
+            | '\u{17b4}'
+            | '\u{17b5}'
             | '\u{180e}'
             | '\u{200b}'..='\u{200f}'
             | '\u{2028}'..='\u{202e}'
@@ -97,6 +109,9 @@ fn hides_or_reorders(ch: char) -> bool {
             | '\u{2800}'
             | '\u{3164}'
             | '\u{feff}'
+            | '\u{ffa0}'
+            | '\u{fff9}'..='\u{fffb}'
+            | '\u{1d173}'..='\u{1d17a}'
             | '\u{e0000}'..='\u{e007f}'
     )
 }
@@ -599,6 +614,41 @@ mod tests {
             "setting"
         )
         .is_ok());
+    }
+
+    /// More characters draw as nothing or change how text reads (a combining grapheme joiner,
+    /// Khmer inherent vowels, a halfwidth filler, interlinear annotation marks, musical formatting
+    /// marks): each is written out. And a command made of invisible characters is measured as the
+    /// dialog shows it: 2,000 of them are about 16,000 once written out, over the limit, so it is
+    /// refused as too large.
+    #[test]
+    fn more_hidden_characters_are_written_out_and_measured_as_shown() {
+        let mut wrong = Vec::new();
+        for ch in [
+            '\u{034f}',
+            '\u{17b4}',
+            '\u{17b5}',
+            '\u{ffa0}',
+            '\u{fff9}',
+            '\u{fffa}',
+            '\u{fffb}',
+            '\u{1d173}',
+            '\u{1d177}',
+            '\u{1d17a}',
+        ] {
+            if visible_keeping_lines(&format!("ls{ch}x")).contains(ch) {
+                wrong.push(format!("U+{:04X} shown raw", u32::from(ch)));
+            }
+        }
+        let hidden = "\u{200b}".repeat(2_000);
+        if reviewable(&hidden).is_ok() {
+            wrong.push(format!(
+                "2,000 hidden characters, {} once shown, were let through",
+                visible_keeping_lines(&hidden).chars().count()
+            ));
+        }
+        assert!(reviewable(&"x".repeat(2_000)).is_ok());
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[test]
