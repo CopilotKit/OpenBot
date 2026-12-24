@@ -281,6 +281,88 @@ pub struct Part {
     pub memory_bytes: Option<u64>,
 }
 
+/**
+FOUND IN THE SCv1/SCv2 PARITY AUDIT. Native Self-Contained's memory, for Settings -> Computer's
+"N in use" as Regular shows it from its containers: every process this app started and theirs (the
+server, the front, the engine, native Platform, PostgreSQL, each Bot's QEMU and its carrier), each
+at its resident size. The app's own process is left out, as Regular's figure leaves it out. Empty
+where it can't be read: on Windows, where the page says nothing of memory for Self-Contained yet.
+*/
+pub fn own_processes() -> Vec<Part> {
+    descendants_of(std::process::id())
+}
+
+#[cfg(target_os = "macos")]
+fn descendants_of(root: u32) -> Vec<Part> {
+    use std::{collections::BTreeMap, mem::size_of};
+    // SAFETY: a null buffer asks only for the count; the second call writes at most `bytes`.
+    let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
+    if count <= 0 {
+        return Vec::new();
+    }
+    let mut pids = vec![0 as libc::pid_t; count as usize * 2];
+    let bytes = (pids.len() * size_of::<libc::pid_t>()) as libc::c_int;
+    let listed = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes) };
+    if listed <= 0 {
+        return Vec::new();
+    }
+    pids.truncate(listed as usize);
+    let mut children: BTreeMap<u32, Vec<(u32, String)>> = BTreeMap::new();
+    for pid in pids {
+        let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+        let size = size_of::<libc::proc_bsdinfo>() as libc::c_int;
+        // SAFETY: `info` is a writable proc_bsdinfo of `size` bytes.
+        let read = unsafe {
+            libc::proc_pidinfo(
+                pid,
+                libc::PROC_PIDTBSDINFO,
+                0,
+                (&mut info as *mut libc::proc_bsdinfo).cast(),
+                size,
+            )
+        };
+        if read != size {
+            continue;
+        }
+        let name = unsafe { std::ffi::CStr::from_ptr(info.pbi_name.as_ptr()) }
+            .to_string_lossy()
+            .into_owned();
+        children
+            .entry(info.pbi_ppid)
+            .or_default()
+            .push((info.pbi_pid, name));
+    }
+    let mut parts = Vec::new();
+    let mut next = vec![root];
+    while let Some(parent) = next.pop() {
+        for (pid, name) in children.remove(&parent).unwrap_or_default() {
+            let mut task: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
+            let size = size_of::<libc::proc_taskinfo>() as libc::c_int;
+            // SAFETY: `task` is a writable proc_taskinfo of `size` bytes.
+            let read = unsafe {
+                libc::proc_pidinfo(
+                    pid as libc::c_int,
+                    libc::PROC_PIDTASKINFO,
+                    0,
+                    (&mut task as *mut libc::proc_taskinfo).cast(),
+                    size,
+                )
+            };
+            parts.push(Part {
+                name,
+                memory_bytes: (read == size).then_some(task.pti_resident_size),
+            });
+            next.push(pid);
+        }
+    }
+    parts
+}
+
+#[cfg(not(target_os = "macos"))]
+fn descendants_of(_: u32) -> Vec<Part> {
+    Vec::new()
+}
+
 /// Docker's `MemUsage` column ("123.4MiB / 7.66GiB"): the used half, in bytes.
 pub fn memory_in_use(column: &str) -> Option<u64> {
     let used = column.split('/').next()?.trim();
@@ -332,6 +414,28 @@ pub fn containers(stats: &str, owned: &[String], stack: Option<&str>) -> (Vec<Pa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Native Self-Contained's memory figure counts what this app started, at its real size: a
+    /// child started here is listed with the memory it holds, and the app itself is not.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn native_memory_counts_the_processes_this_app_started() {
+        let mut child = std::process::Command::new("/bin/sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let parts = own_processes();
+        let _ = child.kill();
+        let _ = child.wait();
+        let sleep = parts.iter().find(|part| part.name == "sleep");
+        assert!(
+            sleep.is_some_and(|part| part.memory_bytes.is_some_and(|bytes| bytes > 0)),
+            "{parts:?}"
+        );
+        let total: u64 = parts.iter().filter_map(|part| part.memory_bytes).sum();
+        assert!(total > 0);
+    }
 
     /// An engine that counts the processes each call would start on a Mac with Docker: `version`
     /// to find it, one `stats` or `ps` to list the running containers, a `ps` and one `container
