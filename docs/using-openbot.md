@@ -913,53 +913,27 @@ agreement, and OpenBot gets the free 30-day license for you. They update like ot
 Later, **Start** in the Status window starts the local services again, for example after they
 stopped on their own.
 
-If an OpenBot from before Self-Contained is still on this computer, because you chose **Start
-fresh** or its move stopped, **Settings → Computer** shows it under **Earlier OpenBot**, with
-**Move your earlier OpenBot here**. (The **Status** item in the tray or menu bar opens that page.)
-The button opens the move in the main window. The move adds your earlier Bots, conversations and
-files beside what you made since: nothing here is replaced. While the move runs, the row says so.
+If an OpenBot from before Self-Contained is on this computer, the first **Start** moves it here.
+The move adds your earlier Bots, conversations and files beside what you made since: nothing here
+is replaced. Before the move, OpenBot updates your earlier OpenBot and its data to this version.
 
 The earlier OpenBot is removed only after OpenBot checks that everything you made there arrived:
 every Bot, conversation, file, setting and saved sign-in, the skills your Bots learned, and your
-approval rules, the app actions you set to ask or blocked, and which Bots may ask each other. If it
-holds something this version can't move yet, such as your saved site logins or network rules, it
-stays on this computer, and **Earlier OpenBot** names what kept it. Nothing of it is lost. Before
-the move, OpenBot updates your earlier OpenBot and its data to this version.
+approval rules, the app actions you set to ask or blocked, and which Bots may ask each other. Once
+that check passes, OpenBot removes the earlier OpenBot and its data from this computer. If the
+check doesn't pass, for example because it holds something this version can't move yet or someone
+else uses it, nothing is deleted. The move's screen says why in one sentence, with **Retry**. The
+move runs again from the start: what moved the first time isn't added twice.
 
 Some things stay in your earlier OpenBot and don't come here: your own instructions to your Bots,
 your team's approval rules, and approval rules that belong to no one. When the move is done, the
-screen names the ones your earlier OpenBot holds.
+screen names the ones your earlier OpenBot held.
 
 Your saved passwords and sign-ins come over sealed for this OpenBot. Your text message, Slack,
 Teams and phone notification settings come too, and OpenBot starts its server again so they work at
 once. When the move is done, the screen names anything to sign in to again, any setting to set
 again, and the apps and browsers to connect again, then **Continue** goes on. If the server didn't
 start again, the screen says so with **Try again**; the move itself is done.
-
-After an update of OpenBot, **Earlier OpenBot** offers **Move your earlier OpenBot here** again,
-because a newer version can move more. It names what the new version still can't move. The move
-runs again from the start: what moved the first time isn't added twice.
-
-You can go back to your earlier OpenBot. After a move that failed, the move's screen has **Go back
-to your earlier OpenBot**. After a move that kept it, **Settings → Computer** has the same button
-under **Earlier OpenBot**. Going back stops this OpenBot first, then starts your earlier one, on
-the version the move updated it to, with its own Bots, routines, channels and folder access. Only
-one of the two runs at a time, so a sign-in such as ChatGPT's is never used by both. Anything you did
-in this OpenBot stays here and doesn't go back with you, and you may have to sign in to some apps
-again.
-
-While your earlier OpenBot runs, the main window shows its own app, as before the move, and the tray
-or menu bar says **Running**. Its Learning and its AI connection work as before. The **Status**
-window shows it, with **Stop** and **Move your earlier OpenBot here**. **Stop** and **Quit** stop
-it. If your earlier OpenBot had a public address of its own, the **Status** window names the
-webhooks and connected apps to check, so its routines are started from outside as before. When you
-open OpenBot again, your earlier OpenBot starts, not this one. **Move your earlier
-OpenBot here** stops your earlier OpenBot, then starts this one and moves it here again. What you
-did here since the move stays here and doesn't go back with you, and you may have to sign in to
-some apps again.
-
-If your earlier OpenBot doesn't start, the main window says why, with **Try again** and **Use this
-OpenBot**. Neither OpenBot runs until you choose.
 
 OpenBot checks for a newer Computer image when it opens, and then every 12 to 18 minutes. It
 downloads a newer image in the background, beside the Computer that runs now. The next Start uses

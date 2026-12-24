@@ -20,10 +20,8 @@ import {
 import { Separator } from "@/components/ui/separator";
 import {
   checkAppUpdateMutationOptions,
-  goBackToEarlierOpenBotMutationOptions,
   installAppUpdateMutationOptions,
   intelligenceMutationOptions,
-  moveEarlierOpenBotMutationOptions,
   openLogFolderMutationOptions,
   restartOpenBotMutationOptions,
   stopOpenBotMutationOptions,
@@ -36,8 +34,6 @@ import {
   desktopAppUpdateQueryOptions,
   desktopStatusQueryOptions,
   diagnostics,
-  type EarlierOpenBot,
-  earlierOpenBotQueryOptions,
   formatBytes,
   type IntelligenceReadiness,
   intelligenceReadinessQueryOptions,
@@ -174,131 +170,8 @@ function OpenBotSection({
         </Item>
         <PartRows group="bots" parts={status.processes} separatorFirst />
         <PartRows group="bots" parts={status.containers} separatorFirst />
-        {status.native && <EarlierOpenBotRow running={status.openbotRunning} />}
       </PageRows>
     </PageSection>
-  );
-}
-
-/** What each state of the earlier OpenBot says. */
-const EARLIER_SAID = {
-  offered:
-    "Your earlier OpenBot is still on this computer. Move what you made there into this one.",
-  moving: "Moving your earlier OpenBot here…",
-  done: "Your earlier OpenBot moved here, and was removed from this computer.",
-} as const;
-
-/**
- * What the row says of an earlier OpenBot kept here: the sentence that kept it, or, once an update
- * offers the move again, what this version still can't move.
- */
-function keptSaid(found: Extract<EarlierOpenBot, { state: "kept" }>): string {
-  if (!found.again) return found.said;
-  const holding = found.holding ?? [];
-  if (holding.length === 0)
-    return "This version of OpenBot can move everything that kept your earlier OpenBot on this computer. Move it again to finish.";
-  return `This version of OpenBot can move more of your earlier OpenBot. Still kept on this computer for: ${holding.join(", ")}.`;
-}
-
-/**
- * Going back to an earlier OpenBot the move kept, as the desktop app's own screens say it
- * (`EARLIER_SAID` in desktop/src/Scv1Move.tsx). Only one of the two runs at a time.
- */
-const GO_BACK_SAID = {
-  stopped:
-    "Your earlier OpenBot is stopped. Its routines and channels don't run while it's stopped. Nothing in it was changed or removed.",
-  button: "Go back to your earlier OpenBot",
-  asItWas: "This stops this OpenBot and starts your earlier one, as it was.",
-  // Two spaces between the sentences.
-  usedHere:
-    "What you did here since the move stays here and doesn't go back with you.  You may have to sign in to some apps again.",
-  starting: "Starting your earlier OpenBot…",
-} as const;
-
-/**
- * Whether this OpenBot was used since the move kept the earlier one. Until the desktop app says
- * (`usedHere`), a kept move counts as used: this OpenBot ran after it, so saying what stays here is
- * the safe side.
- */
-function usedSinceMove(found: Extract<EarlierOpenBot, { state: "kept" }>) {
-  return found.usedHere ?? true;
-}
-
-/**
- * The OpenBot installed before Self-Contained, and the move of it into this one: offered, under way,
- * kept on this computer with why, or done (`earlier_openbot` in desktop_page.rs). The desktop app's
- * Status window opens this page, so the move is offered here as well as there. Only in the
- * Self-Contained build, which is what moves an earlier OpenBot.
- */
-function EarlierOpenBotRow({ running }: { running: boolean }) {
-  const earlier = useQuery(earlierOpenBotQueryOptions());
-  const move = useMutation(moveEarlierOpenBotMutationOptions(queryClient));
-  const goBack = useMutation(
-    goBackToEarlierOpenBotMutationOptions(queryClient),
-  );
-  const found = earlier.data;
-  if (!found) return null;
-  const said =
-    found.state === "kept" ? keptSaid(found) : EARLIER_SAID[found.state];
-  const offered =
-    found.state === "offered" || (found.state === "kept" && found.again);
-  return (
-    <>
-      <Separator />
-      <Item size="sm">
-        <ItemContent>
-          <ItemTitle>Earlier OpenBot</ItemTitle>
-          <ItemDescription>{said}</ItemDescription>
-          {move.isError && (
-            <ItemDescription className="text-destructive" role="alert">
-              {reason(move.error)}
-            </ItemDescription>
-          )}
-        </ItemContent>
-        {offered && (
-          <ItemActions>
-            <Button
-              disabled={!running || move.isPending || goBack.isPending}
-              onClick={() => move.mutate()}
-              size="sm"
-              variant="outline"
-            >
-              Move your earlier OpenBot here
-            </Button>
-          </ItemActions>
-        )}
-      </Item>
-      {/* Kept by the move: stopped, and the person can go back to it. Never both at once. */}
-      {found.state === "kept" && (
-        <Item size="sm">
-          <ItemContent>
-            <ItemDescription>{GO_BACK_SAID.stopped}</ItemDescription>
-            <ItemDescription>
-              {goBack.isPending
-                ? GO_BACK_SAID.starting
-                : usedSinceMove(found)
-                  ? GO_BACK_SAID.usedHere
-                  : GO_BACK_SAID.asItWas}
-            </ItemDescription>
-            {goBack.isError && (
-              <ItemDescription className="text-destructive" role="alert">
-                {reason(goBack.error)}
-              </ItemDescription>
-            )}
-          </ItemContent>
-          <ItemActions>
-            <Button
-              disabled={goBack.isPending || move.isPending}
-              onClick={() => goBack.mutate()}
-              size="sm"
-              variant="outline"
-            >
-              {GO_BACK_SAID.button}
-            </Button>
-          </ItemActions>
-        </Item>
-      )}
-    </>
   );
 }
 

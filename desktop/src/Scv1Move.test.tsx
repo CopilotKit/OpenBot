@@ -1,6 +1,5 @@
 /**
- * Going back to the earlier OpenBot after a move that failed, and the earlier OpenBot's own screen
- * once it is the one that runs (`Scv1Move.tsx`). The shell's commands are the stand-in, answered as
+ * The move's own screen (`Scv1Move.tsx`). The shell's commands are the stand-in, answered as
  * `desktop_scv1_move` answers them; the screens are the real ones.
  */
 import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
@@ -32,9 +31,16 @@ mock.module("@tauri-apps/api/event", () => ({
   },
 }));
 
-// A native build: the earlier OpenBot is reached only there.
+// The real marks need Vite's glob (`marks.ts`), which a bun test has not.
+mock.module("./Mark", () => ({
+  Mark: ({ name }: { name: string }) => <span>{name}</span>,
+  ButtonMark: () => null,
+  MarkImage: ({ name }: { name: string }) => <span>{name}</span>,
+}));
+
+// A native build: the move runs only there.
 process.env.VITE_OPENBOT_NATIVE = "true";
-const { EARLIER_SAID, EarlierGate, Scv1MoveRun } = await import("./Scv1Move");
+const { Scv1MoveRun } = await import("./Scv1Move");
 
 afterEach(() => {
   cleanup();
@@ -49,24 +55,11 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-const RUNNING = {
-  chosen: true,
-  switching: false,
-  running: true,
-  starting: false,
-  problem: null,
-};
-
-test("a failed move offers Go back to your earlier OpenBot, and says what stays here", async () => {
-  const going = deferred<null>();
+test("a move that isn't verified says one sentence and offers Retry alone", async () => {
+  const said =
+    "Some things couldn't be moved yet: files on your Bots' own computers. Nothing was deleted. Select Retry to try again.";
   invokeHandler = async (command) => {
-    if (command === "scv1_move_run")
-      throw {
-        said: "Your earlier OpenBot didn't start, so OpenBot moved nothing; its data is still there, updated for this version of OpenBot.",
-        kind: "scv1-start-fresh",
-      };
-    if (command === "scv1_go_back") return going.promise;
-    if (command === "scv1_earlier_now") return RUNNING;
+    if (command === "scv1_move_run") throw { said };
     return null;
   };
   const view = render(
@@ -74,28 +67,18 @@ test("a failed move offers Go back to your earlier OpenBot, and says what stays 
       root="/Users/someone/OpenBot"
       starting={[]}
       onDone={() => {}}
-      onStartFresh={() => {}}
     />,
   );
-  await view.findByText(EARLIER_SAID.stopped);
+  await view.findByText(said);
   expect(
-    EARLIER_SAID.stopped ===
-      "Your earlier OpenBot is stopped. Its routines and channels don't run while it's stopped. Its data is still there, updated for this version of OpenBot.",
-  ).toBe(true);
-  expect(EARLIER_SAID.asItWas).toBe(
-    "This stops this OpenBot and starts your earlier one, on the version the move updated it to.  Anything you did in this OpenBot stays here and doesn't go back with you.",
+    view.getAllByRole("button").map((button) => button.textContent),
+  ).toEqual(["Retry"]);
+  await userEvent.click(view.getByRole("button", { name: "Retry" }));
+  await waitFor(() =>
+    expect(invokeCalls.filter((call) => call === "scv1_move_run")).toHaveLength(
+      2,
+    ),
   );
-  view.getByText((_, node) => node?.textContent === EARLIER_SAID.asItWas);
-  expect(view.queryByText(EARLIER_SAID.usedHere)).toBeNull();
-  await userEvent.click(
-    view.getByRole("button", { name: "Go back to your earlier OpenBot" }),
-  );
-  await view.findByText("Starting your earlier OpenBot…");
-  expect(invokeCalls.filter((call) => call === "scv1_go_back")).toHaveLength(1);
-  await act(async () => going.resolve(null));
-  await view.findByText("Your earlier OpenBot is running.");
-  view.getByRole("button", { name: "Stop" });
-  view.getByRole("button", { name: "Move your earlier OpenBot here" });
 });
 
 test("the move's screen says what to connect again after the move, and keeps moving", async () => {
@@ -107,7 +90,6 @@ test("the move's screen says what to connect again after the move, and keeps mov
       root="/Users/someone/OpenBot"
       starting={[]}
       onDone={() => {}}
-      onStartFresh={() => {}}
     />,
   );
   const said =
@@ -115,10 +97,8 @@ test("the move's screen says what to connect again after the move, and keeps mov
   await waitFor(() => expect(listeners.has("scv1:reconnect")).toBe(true));
   await act(async () => listeners.get("scv1:reconnect")?.({ payload: said }));
   await view.findByText(said);
-  // It keeps nothing back: the move goes on, with no way back offered.
-  expect(
-    view.queryByRole("button", { name: "Go back to your earlier OpenBot" }),
-  ).toBeNull();
+  // The move goes on, with nothing to press meanwhile.
+  expect(view.queryAllByRole("button")).toHaveLength(0);
   await act(async () =>
     moving.resolve({ notes: [], leftBehind: [], removedBytes: null }),
   );
@@ -152,7 +132,6 @@ test("the move's result says what to sign in to and set again before Start, and 
       onDone={() => {
         done += 1;
       }}
-      onStartFresh={() => {}}
     />,
   );
   await view.findByText(signIn);
@@ -178,105 +157,7 @@ test("the move's result says what to sign in to and set again before Start, and 
       onDone={() => {
         done += 1;
       }}
-      onStartFresh={() => {}}
     />,
   );
   await waitFor(() => expect(done).toBe(2));
-});
-
-test("the setup window shows the earlier OpenBot in place of setup while it is the one that runs", async () => {
-  invokeHandler = async (command) =>
-    command === "scv1_earlier_now" ? RUNNING : null;
-  const chosen = render(
-    <EarlierGate>
-      <p>setup</p>
-    </EarlierGate>,
-  );
-  await chosen.findByText("Your earlier OpenBot is running.");
-  expect(chosen.queryByText("setup")).toBeNull();
-  cleanup();
-
-  invokeHandler = async (command) =>
-    command === "scv1_earlier_now"
-      ? { ...RUNNING, chosen: false, running: false }
-      : null;
-  const here = render(
-    <EarlierGate>
-      <p>setup</p>
-    </EarlierGate>,
-  );
-  await here.findByText("setup");
-  await waitFor(() => expect(invokeCalls).toContain("scv1_earlier_now"));
-});
-
-test("once the earlier OpenBot runs, the window opens its own app", async () => {
-  invokeHandler = async (command) =>
-    command === "scv1_earlier_now" ? RUNNING : null;
-  const view = render(
-    <EarlierGate>
-      <p>setup</p>
-    </EarlierGate>,
-  );
-  await view.findByText("Your earlier OpenBot is running.");
-  await waitFor(() => expect(invokeCalls).toContain("scv1_show_earlier"));
-  cleanup();
-  invokeCalls.length = 0;
-
-  // Starting or stopped, its screen stays: there is no app to show yet.
-  invokeHandler = async (command) =>
-    command === "scv1_earlier_now"
-      ? { ...RUNNING, running: false, starting: true }
-      : null;
-  const starting = render(
-    <EarlierGate>
-      <p>setup</p>
-    </EarlierGate>,
-  );
-  await starting.findByText(EARLIER_SAID.starting);
-  expect(invokeCalls).not.toContain("scv1_show_earlier");
-});
-
-test("going back that didn't start says why, and offers to try again or to use this OpenBot", async () => {
-  const said = "Docker isn't running. Open Docker Desktop, then try again.";
-  let problem: string | null = said;
-  invokeHandler = async (command) => {
-    if (command === "scv1_earlier_now")
-      return { ...RUNNING, chosen: false, running: false, problem };
-    if (command === "scv1_go_back") throw { said };
-    if (command === "scv1_earlier_dismiss") problem = null;
-    return null;
-  };
-  const view = render(
-    <EarlierGate>
-      <p>setup</p>
-    </EarlierGate>,
-  );
-  await view.findByText(said);
-  expect(view.queryByText("setup")).toBeNull();
-  await userEvent.click(view.getByRole("button", { name: "Try again" }));
-  await waitFor(() =>
-    expect(invokeCalls.filter((call) => call === "scv1_go_back")).toHaveLength(
-      1,
-    ),
-  );
-  await view.findByText(said);
-  await userEvent.click(view.getByRole("button", { name: "Use this OpenBot" }));
-  await view.findByText("setup");
-  expect(invokeCalls).toContain("scv1_earlier_dismiss");
-});
-
-test("Move your earlier OpenBot here says what stays here, in its fixed words", async () => {
-  invokeHandler = async (command) =>
-    command === "scv1_earlier_now" ? RUNNING : null;
-  const view = render(
-    <EarlierGate>
-      <p>setup</p>
-    </EarlierGate>,
-  );
-  await view.findByRole("button", { name: "Move your earlier OpenBot here" });
-  // The wording is what's under test.
-  expect(EARLIER_SAID.moveHereSaid).toBe(
-    "What you did here since the move stays here and doesn't go back with you.  You may have to sign in to some apps again.",
-  );
-  view.getByText((_, node) => node?.textContent === EARLIER_SAID.moveHereSaid);
 });

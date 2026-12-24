@@ -109,10 +109,6 @@ async function moveFails(page: Page, problem: { said: string; kind?: string }) {
       });
       control?.setAnswer("start_stack", { mode: "value", value: null });
       control?.setAnswer("scv1_move_run", { mode: "fail", problem });
-      control?.setAnswer("scv1_move_start_fresh", {
-        mode: "value",
-        value: null,
-      });
     },
     { problem },
   );
@@ -150,37 +146,24 @@ async function moveFails(page: Page, problem: { said: string; kind?: string }) {
 }
 
 describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
-  // Every failure before anything moved (the shell gives it the kind): nothing was deleted.
+  // Every failure before anything moved: nothing was deleted, and Retry is all there is.
   for (const said of [
     "The earlier OpenBot has no local Platform to move from.",
     "Your earlier OpenBot didn't start, so OpenBot moved nothing; its data is still there, updated for this version of OpenBot.",
     "The software your earlier OpenBot ran on is missing or won't start, so OpenBot can't move it yet. Nothing was deleted.",
+    "Some things couldn't be moved yet: files on your Bots' own computers. Nothing was deleted. Select Retry to try again.",
   ]) {
-    test(`"${said}" offers Start fresh and shows where it stopped`, async () => {
+    test(`"${said}" offers Retry alone and shows where it stopped`, async () => {
       const page = await browser.newPage({
         viewport: { width: 900, height: 750 },
       });
       try {
-        const shown = await moveFails(page, { said, kind: "scv1-start-fresh" });
+        const shown = await moveFails(page, { said });
         console.log(`failed before anything moved: ${JSON.stringify(shown)}`);
-        expect(shown.buttons).toContain("Retry");
-        expect(shown.buttons).toContain("Start fresh");
+        expect(shown.buttons).toEqual(["Retry"]);
         expect(shown.failedRows).toEqual([
           "Packing up your Bots and their work",
         ]);
-        await page
-          .getByRole("button", { name: "Start fresh", exact: true })
-          .click();
-        await page
-          .getByRole("heading", { name: "Moving your earlier OpenBot here" })
-          .waitFor({ state: "hidden", timeout: 5_000 });
-        const startedFresh = await page.evaluate(() =>
-          globalThis.__workbench
-            ?.calls()
-            .filter(({ command }) => command === "scv1_move_start_fresh")
-            .map(({ args }) => args),
-        );
-        expect(startedFresh).toEqual([{ root: ROOT }]);
       } finally {
         await page.close();
       }
@@ -233,7 +216,6 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
                 mode: "fail",
                 problem: {
                   said: "Your earlier OpenBot didn't start, so OpenBot moved nothing; its data is still there, updated for this version of OpenBot.",
-                  kind: "scv1-start-fresh",
                 },
               });
               ${
@@ -283,7 +265,7 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
             );
           });
         await page
-          .getByRole("button", { name: "Start fresh", exact: true })
+          .getByRole("button", { name: "Retry", exact: true })
           .waitFor({ timeout: 10_000 });
         await settled(page);
         const seen = await page.evaluate(() => ({
@@ -300,7 +282,6 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
           `relaunch part-way (${configured}): ${JSON.stringify(seen)}`,
         );
         expect(seen.buttons).toContain("Retry");
-        expect(seen.buttons).toContain("Start fresh");
         expect(seen.buttons).not.toContain("Install");
         expect(seen.starts).toEqual([
           expect.objectContaining({ provider: "anthropic", login: "api-key" }),
@@ -392,8 +373,7 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
         said: "OpenBot couldn't keep track of the move. Check there's room on the disk, then try again.",
       });
       console.log(`failed after it moved: ${JSON.stringify(shown)}`);
-      expect(shown.buttons).toContain("Retry");
-      expect(shown.buttons).not.toContain("Start fresh");
+      expect(shown.buttons).toEqual(["Retry"]);
     } finally {
       await page.close();
     }

@@ -2209,10 +2209,6 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           setSteps([]);
           setScv1(null);
         }}
-        onStartFresh={() => {
-          setSteps([]);
-          setScv1(null);
-        }}
       />
     );
   if (nativeAccount && step === "connect" && nativeLaunch) {

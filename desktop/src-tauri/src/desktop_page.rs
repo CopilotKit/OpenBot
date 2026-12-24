@@ -48,8 +48,8 @@
 //! `sign_in_refused`: the page was refused as not signed in, and the desktop decides whether the
 //! sign-in has really ended. While it is
 //! connected, `status` answers the app's own facts only, and what is about an OpenBot on this
-//! computer (`restart`, `stop`, `intelligence`, `ai_connection`, `change_ai_connection`,
-//! `earlier_openbot`, `move_earlier_openbot`, `go_back_to_earlier_openbot`) is refused. Every
+//! computer (`restart`, `stop`, `intelligence`, `ai_connection`, `change_ai_connection`) is
+//! refused. Every
 //! other command says why it may be asked then (`ASKED_WHILE_CONNECTED` in the tests).
 //!
 //! And Settings' Move to OpenBot Cloud (`move_to_cloud`): the setup window at the move, with
@@ -81,7 +81,7 @@ pub const PLUGIN: &str = "openbot-desktop";
 pub const QUIT_SHORTCUT_PAGE: &str = include_str!("quit-shortcut.js");
 
 /// The permissions a page needs for every command here.
-pub const PERMISSIONS: [&str; 59] = [
+pub const PERMISSIONS: [&str; 56] = [
     "openbot-desktop:allow-connection",
     "openbot-desktop:allow-sign-out",
     "openbot-desktop:allow-sign-in-refused",
@@ -131,9 +131,6 @@ pub const PERMISSIONS: [&str; 59] = [
     "openbot-desktop:allow-quit",
     "openbot-desktop:allow-zoom",
     "openbot-desktop:allow-move-to-cloud",
-    "openbot-desktop:allow-earlier-openbot",
-    "openbot-desktop:allow-move-earlier-openbot",
-    "openbot-desktop:allow-go-back-to-earlier-openbot",
     "openbot-desktop:allow-onepassword-available",
     "openbot-desktop:allow-onepassword-fill",
     "openbot-desktop:allow-show-download",
@@ -386,56 +383,6 @@ async fn move_to_cloud(app: tauri::AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || crate::desktop_move::ask_from_settings(&app))
         .await
         .map_err(|error| error.to_string())?
-}
-
-/// Settings → Computer's Earlier OpenBot: the OpenBot installed before Self-Contained, and its move
-/// here (`desktop_scv1_move::earlier_openbot`). The Status window opens that page on a native build,
-/// so the move is offered there too. None while connected to an OpenBot that runs elsewhere.
-#[tauri::command]
-async fn earlier_openbot(app: tauri::AppHandle) -> Option<EarlierOpenBot> {
-    crate::desktop_connected::nothing_here(&app).ok()?;
-    tauri::async_runtime::spawn_blocking(move || {
-        Some(EarlierOpenBot {
-            earlier: crate::desktop_scv1_move::earlier_openbot(&app)?,
-            used_here: crate::desktop_scv1_move::used_here(&app),
-        })
-    })
-    .await
-    .ok()
-    .flatten()
-}
-
-/// The earlier OpenBot as Settings → Computer shows it, with whether this OpenBot was opened for
-/// use since the move (`scv1_go_back::used_here`): going back then says what stays here.
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct EarlierOpenBot {
-    #[serde(flatten)]
-    earlier: openbot_desktop_lib::scv1_move::Earlier,
-    used_here: bool,
-}
-
-/// Settings → Computer's Move your earlier OpenBot here: the Status window's own button
-/// (`scv1_move_again`), the move's screen in the setup window. Refused, in its sentence, where there
-/// is none to move, and while connected to an OpenBot that runs elsewhere.
-#[tauri::command]
-async fn move_earlier_openbot(app: tauri::AppHandle) -> Result<(), String> {
-    crate::desktop_connected::nothing_here(&app)?;
-    crate::desktop_scv1_move::scv1_move_again(app)
-        .await
-        .map_err(|problem| problem.said)
-}
-
-/// Settings → Computer's Go back to your earlier OpenBot, for an earlier OpenBot the move kept:
-/// this OpenBot stopped and the earlier one started as it was (`desktop_scv1_move::scv1_go_back`),
-/// then the setup window, which shows it running. Refused while connected to an OpenBot that runs
-/// elsewhere.
-#[tauri::command]
-async fn go_back_to_earlier_openbot(app: tauri::AppHandle) -> Result<(), String> {
-    crate::desktop_connected::nothing_here(&app)?;
-    crate::desktop_scv1_move::scv1_go_back(app)
-        .await
-        .map_err(|problem| problem.said)
 }
 
 /// `local status`, `start` or `stop` for the stack recorded for this installation.
@@ -1025,9 +972,6 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             change_connection,
             set_organization,
             move_to_cloud,
-            earlier_openbot,
-            move_earlier_openbot,
-            go_back_to_earlier_openbot,
             onepassword_available,
             onepassword_fill,
             show_download,

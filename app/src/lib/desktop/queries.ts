@@ -171,52 +171,7 @@ export const desktopKeys = {
   intelligence: ["desktop", "intelligence"] as const,
   appUpdate: ["desktop", "app-update"] as const,
   licence: ["desktop", "licence"] as const,
-  earlierOpenBot: ["desktop", "earlier-openbot"] as const,
 };
-
-/**
- * The OpenBot installed on this computer before Self-Contained, as the desktop app finds it
- * (`earlier_openbot` in desktop_page.rs): `offered`, still here and not moved; `moving`, the move
- * under way; `kept`, moved but kept on this computer, with the sentence that says why, what of it
- * this version still can't move (`holding`), and whether this version offers the move again
- * (`again`: an update since it was kept); `done`, moved and removed. Null where there is none, or
- * the desktop app is from before it said.
- */
-export type EarlierOpenBot =
-  | { state: "offered" }
-  | { state: "moving" }
-  | {
-      state: "kept";
-      said: string;
-      holding?: string[];
-      again?: boolean;
-      /** This OpenBot was used since the move: what was done here stays here on going back. */
-      usedHere?: boolean;
-    }
-  | { state: "done" };
-
-/** Asked while the move runs, so the row follows it; once otherwise. */
-const EARLIER_MOVING_EVERY_MS = 3_000;
-
-export function earlierOpenBotQueryOptions() {
-  return queryOptions({
-    queryKey: desktopKeys.earlierOpenBot,
-    queryFn: async (): Promise<EarlierOpenBot | null> => {
-      try {
-        return (
-          (await invokeDesktop<EarlierOpenBot | null>("earlier_openbot")) ??
-          null
-        );
-      } catch (refusal) {
-        // A desktop app from before it said: nothing to show.
-        if (unknownDesktopCommand(refusal)) return null;
-        throw refusal;
-      }
-    },
-    refetchInterval: (query) =>
-      query.state.data?.state === "moving" ? EARLIER_MOVING_EVERY_MS : false,
-  });
-}
 
 /**
  * The free license of the backend OpenBot Desktop runs on this computer, as the desktop app's last

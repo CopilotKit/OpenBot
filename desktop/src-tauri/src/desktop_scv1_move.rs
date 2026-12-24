@@ -15,9 +15,9 @@ The window asks, in order (`desktop/src/Scv1Move.tsx`):
 2. `scv1_move_carry`: once native Prepare is done, scv1's licence, AI keys and sign-ins into scv2,
    so the account and AI steps have nothing to ask. The connection to start on comes back.
 3. Native Start, as ever, on that connection.
-4. `scv1_move_run`: scv1 up, the move, and scv1 removed. A failure takes down what it started and
-   removes nothing. Every failure before Moved offers Retry or `scv1_move_start_fresh`: nothing of
-   scv1 moved or was removed.
+4. `scv1_move_run`: scv1 up, the move, and scv1 removed once the check passed. A failure, or a
+   check that didn't pass, takes down what it started, deletes nothing of scv1, and offers Retry
+   alone. This OpenBot never keeps, runs or offers scv1 beside it: the move runs until it is done.
 
 Each step is journaled (`scv1_move::Journal`), so a move cut short goes on from where it got to at
 the next launch.
@@ -29,7 +29,6 @@ use openbot_desktop_lib::scv1_export::{
     clear_paused_settings, export_server_left, export_taken_down, here_said, runs_query, up_paused,
     with_rows, RUNS, SERVER_SETTINGS_FILE,
 };
-use openbot_desktop_lib::scv1_go_back;
 use openbot_desktop_lib::scv1_move::{self, Journal, Next, Step};
 use openbot_desktop_lib::{
     env as openbot_env, local_eval_state, own_podman, preparation, stack, uninstall, upgrade,
@@ -41,10 +40,6 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager};
-
-/// The problem kind the window offers Start fresh for, beside Retry: the move failed before
-/// anything of scv1 moved or was removed (`Scv1Move.tsx`).
-const START_FRESH_KIND: &str = "scv1-start-fresh";
 
 /// What the window needs at launch: the scv1 folder, when one waits to move.
 #[derive(Serialize)]
@@ -93,10 +88,7 @@ pub(crate) async fn scv1_move_pending(app: tauri::AppHandle) -> Option<Pending> 
     let (_, folder) = native_places(&app).ok()?;
     // Every launch: an export server a crash left is taken down, whether a move is pending or not.
     // Never one a move running now raised.
-    // Never one a move running now raised, nor the earlier OpenBot the person went back to.
-    let moving = MOVING.load(std::sync::atomic::Ordering::SeqCst)
-        || scv1_go_back::earlier_chosen(&folder)
-        || earlier_running();
+    let moving = MOVING.load(std::sync::atomic::Ordering::SeqCst);
     let left: Vec<PathBuf> = candidates(&app)
         .into_iter()
         .filter(|root| !moving && export_server_left(root))
@@ -118,41 +110,6 @@ pub(crate) async fn scv1_move_pending(app: tauri::AppHandle) -> Option<Pending> 
         resumes: resumes(&folder, &found.root),
         root: found.root.to_string_lossy().into_owned(),
     })
-}
-
-/// This app's version: a move kept by another is offered again (`scv1_move::Journal::again`).
-fn version<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> String {
-    app.package_info().version.to_string()
-}
-
-/// Whether the Status window offers "Move your earlier OpenBot here" (`scv1_move::offered`).
-#[tauri::command]
-pub(crate) async fn scv1_move_offered(app: tauri::AppHandle) -> bool {
-    let Ok((_, folder)) = native_places(&app) else {
-        return false;
-    };
-    scv1_move::offered(&candidates(&app), &folder, &version(&app)).is_some()
-}
-
-/**
-"Move your earlier OpenBot here", from the Status window: Start fresh undone (`scv1_move::move_again`),
-then the setup page again, which finds the move pending with OpenBot running and shows the move's
-own screen (App.tsx, "Up, with a move from the earlier OpenBot not finished"). No other way starts
-the earlier OpenBot.
-*/
-#[tauri::command]
-pub(crate) async fn scv1_move_again(app: tauri::AppHandle) -> Result<(), Problem> {
-    no_move_under_way()?;
-    let (_, folder) = native_places(&app)?;
-    let found = scv1_move::move_again(&candidates(&app), &folder, &version(&app))
-        .map_err(journal_problem)?
-        .ok_or_else(|| Problem::refusal("There's no earlier OpenBot on this computer to move."))?;
-    log::info!(
-        "[scv1 move] the person asked to move the OpenBot installed before in {}",
-        found.root.display()
-    );
-    crate::show_setup_and_focus(app)
-        .map_err(|detail| Problem::with("OpenBot couldn't open the move. Try again.", detail))
 }
 
 /// What carrying scv1's licence and AI over came to.
@@ -215,20 +172,6 @@ fn journal_problem(error: std::io::Error) -> Problem {
     )
 }
 
-/// The person chose Start fresh: scv1 stays as it is, and no launch moves it.
-#[tauri::command]
-pub(crate) async fn scv1_move_start_fresh(
-    app: tauri::AppHandle,
-    root: String,
-) -> Result<(), Problem> {
-    no_move_under_way()?;
-    let (_, folder) = native_places(&app)?;
-    let mut journal = Journal::for_source(&folder, Path::new(&root));
-    journal.started_fresh = true;
-    log::info!("[scv1 move] the person chose Start fresh; the OpenBot installed before stays");
-    journal.write(&folder).map_err(journal_problem)
-}
-
 /// A move from the earlier OpenBot under way now (`scv1_move_run`), for Settings → Computer.
 static MOVING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -250,32 +193,10 @@ impl Moving {
     }
 }
 
-/// Refused while a move is under way (`Moving`): what changes the move's journal waits for it.
-fn no_move_under_way() -> Result<(), Problem> {
-    if MOVING.load(std::sync::atomic::Ordering::SeqCst) {
-        return Err(Problem::refusal(MOVE_UNDER_WAY));
-    }
-    Ok(())
-}
-
 impl Drop for Moving {
     fn drop(&mut self) {
         MOVING.store(false, std::sync::atomic::Ordering::SeqCst);
     }
-}
-
-/// The earlier OpenBot as Settings → Computer shows it (`scv1_move::earlier`). None outside a
-/// Self-Contained build, or with no earlier OpenBot here.
-pub(crate) fn earlier_openbot<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-) -> Option<scv1_move::Earlier> {
-    let (_, folder) = native_places(app).ok()?;
-    scv1_move::earlier(
-        &candidates(app),
-        &folder,
-        MOVING.load(std::sync::atomic::Ordering::SeqCst),
-        &version(app),
-    )
 }
 
 /// The move done: what the result screen says.
@@ -329,15 +250,11 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
         let restored = restore_native_selection(&app, &native);
         let handle = app.clone();
         let source = scv1.clone();
-        let (moved, delivery) = move_from_session(
-            &scv1,
-            &folder,
-            session,
-            restored,
-            stop_scv1,
-            move |session| move_into_native(&handle, &source, session),
-        )
-        .await?;
+        let (moved, delivery) =
+            move_from_session(&scv1, session, restored, stop_scv1, move |session| {
+                move_into_native(&handle, &source, session)
+            })
+            .await?;
         // Delivery came over: this OpenBot's server starts again with it, before the result says Done. A failed restart is its own step to
         // try again; the move stands.
         let restart_failed = if delivery.carried.is_empty() {
@@ -348,18 +265,19 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
                 .err()
                 .map(|problem| problem.said)
         };
-        // `moved()` recorded Moved before anything was removed; `remove()` ran after. What holds
-        // something no move carries yet was never removed: it is stopped, and kept as it is.
+        // `moved()` recorded Moved before anything was removed; `remove()` ran after. A check that
+        // didn't pass removed nothing: scv1 is stopped, and the window offers Retry, never Done.
         let mut journal = Journal::for_source(&folder, &scv1);
-        if journal.kept.is_some() {
+        if let Some(said) = journal.kept.clone() {
             let stopping = scv1.clone();
             if let Err(error) =
                 tauri::async_runtime::spawn_blocking(move || stop_scv1(&stopping)).await
             {
                 log::warn!(
-                    "[scv1 move] stopping the earlier OpenBot it keeps didn't finish: {error}"
+                    "[scv1 move] stopping the earlier OpenBot after a check that didn't pass didn't finish: {error}"
                 );
             }
+            return Err(Problem::plain(said));
         } else {
             journal.left_behind = moved.left_behind.clone();
             journal
@@ -376,13 +294,12 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
     // Moved, and the removal was cut short: remove what is left, through the same check as the
     // move's own removal (`remove_scv1`), asked again now.
     let people = scv1_people_now(&app, &scv1).await;
-    let version = version(&app);
     tauri::async_runtime::spawn_blocking(move || {
-        let done = finish_removal(&folder, &scv1, &version, || {
+        let done = finish_removal(&folder, &scv1, || {
             remove_scv1(&scv1, Some(&folder), move || people, None)
         });
-        // Kept: stopped, and kept as it is, as the move's own removal keeps it.
-        if Journal::for_source(&folder, &scv1).kept.is_some() {
+        // Not removed: stopped, and nothing of it deleted.
+        if done.is_err() {
             stop_scv1(&scv1);
         }
         done
@@ -392,16 +309,15 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
 }
 
 /**
-A removal cut short, finished (`remove`): what is left removed and Removed on record, or, kept,
-the sentence that says why on record as the move's own removal keeps it (`Scv1Here::moved`).
-Kept once the removal had begun, part of it may be gone: that is what it says (`PARTLY_REMOVED`).
-Kept because who uses it couldn't be read, the next launch asks again (`Journal::next`); kept for
-someone else, no launch removes it.
+A removal cut short, finished (`remove`): what is left removed and Removed on record, or, when the
+check didn't pass, nothing deleted, the sentence that says why on record, and that sentence as the
+problem the window offers Retry for. Once the removal had begun, part of it may be gone: that is
+what it says (`PARTLY_REMOVED`), and Retry runs the removal again (`Journal::next`); before, Retry
+runs the move again from the top.
 */
 fn finish_removal(
     folder: &Path,
     scv1: &Path,
-    version: &str,
     remove: impl FnOnce() -> Removal,
 ) -> Result<Done, Problem> {
     let removal = remove();
@@ -412,7 +328,6 @@ fn finish_removal(
             journal.left_behind = left.clone();
             journal.kept = None;
             journal.kept_for.clear();
-            journal.kept_until_asked = false;
             journal
                 .record(folder, Step::Removed)
                 .map_err(journal_problem)?;
@@ -423,7 +338,7 @@ fn finish_removal(
                 restart_failed: None,
             })
         }
-        Removal::Kept { said, holder, why } => {
+        Removal::Kept { said, holder, .. } => {
             let said = if journal.removal_begun {
                 PARTLY_REMOVED.to_owned()
             } else {
@@ -431,15 +346,8 @@ fn finish_removal(
             };
             journal.kept = Some(said.clone());
             journal.kept_for = vec![holder.to_owned()];
-            journal.kept_by = Some(version.to_owned());
-            journal.kept_until_asked = why == KeptFor::Unread;
             journal.write(folder).map_err(journal_problem)?;
-            Ok(Done {
-                notes: vec![said],
-                left_behind: Vec::new(),
-                removed_bytes: None,
-                restart_failed: None,
-            })
+            Err(Problem::plain(said))
         }
     }
 }
@@ -447,12 +355,10 @@ fn finish_removal(
 /**
 The move from what `scv1_export_session` opened (`session`), once native's selection is restored
 (`restored`). Every way it fails takes down what the session started (`stop`, off the async worker),
-and so leaves nothing of scv1 running untracked. A failure before the journal in `folder` records
-Moved offers Start fresh: nothing of scv1 was moved or removed.
+and so leaves nothing of scv1 running untracked. Nothing of scv1 is removed for a failure.
 */
 async fn move_from_session<S: Send + 'static, T: Send + 'static>(
     scv1: &Path,
-    folder: &Path,
     session: Result<S, Problem>,
     restored: Result<(), Problem>,
     stop: impl Fn(&Path) + Send + Sync + Clone + 'static,
@@ -469,7 +375,7 @@ async fn move_from_session<S: Send + 'static, T: Send + 'static>(
             })?
     }
     .await;
-    let Err(mut problem) = ended else {
+    let Err(problem) = ended else {
         return ended;
     };
     // Whatever of scv1 the session got as far as starting goes down again; nothing is removed.
@@ -478,9 +384,6 @@ async fn move_from_session<S: Send + 'static, T: Send + 'static>(
         log::warn!(
             "[scv1 move] stopping the earlier OpenBot after a failed move didn't finish: {error}"
         );
-    }
-    if !Journal::for_source(folder, scv1).has(Step::Moved) {
-        problem.kind = Some(START_FRESH_KIND);
     }
     Err(problem)
 }
@@ -571,9 +474,9 @@ pub(crate) async fn scv1_export_session(
 }
 
 /**
-What every start of scv1 needs before its containers, for the export (`scv1_export_session`) and for
-going back to it (`start_earlier_openbot`) alike: its engine awake, scv1 at this app's release
-(backed up and put back on failure), and its local Platform cluster ready. Its engine's address.
+What every start of scv1 needs before its containers, for the export (`scv1_export_session`): its
+engine awake, scv1 at this app's release (backed up and put back on failure), and its local
+Platform cluster ready. Its engine's address.
 */
 async fn scv1_ready(
     app: &tauri::AppHandle,
@@ -581,13 +484,11 @@ async fn scv1_ready(
 ) -> Result<openbot_desktop_lib::engine::Address, Problem> {
     let saved = preparation::saved_engine(root);
     let engine_problem = |problem: Problem| {
-        let mut problem = Problem::with(
+        Problem::with(
             "The software your earlier OpenBot ran on is missing or won't start, so OpenBot can't \
              move it yet. Nothing was deleted.",
             problem.detail.unwrap_or(problem.said),
-        );
-        problem.kind = Some(START_FRESH_KIND);
-        problem
+        )
     };
     crate::wake_installation_engine(app, saved)
         .await
@@ -778,10 +679,10 @@ fn move_into_native(
     if let Some(others) = scv1_tables::others(people.as_deref().map_err(String::as_str), None) {
         kinds.push(others.to_owned());
     }
-    let stays = stays_said(&kinds);
-    if let Some(said) = &stays {
-        log::info!("[scv1 move] the OpenBot installed before stays: {said}");
-        let _ = app.emit(STAYS_EVENT, said);
+    // Known before anything moves: nothing moves, nothing is deleted, and the window offers Retry.
+    if let Some(said) = stays_said(&kinds) {
+        log::info!("[scv1 move] the move can't finish yet, so nothing moved: {said}");
+        return Err(Problem::plain(said));
     }
     // What moves but must be connected again here, said as the move begins. It never keeps scv1.
     if let Some(said) = reconnect_said(&scv1_tables::to_reconnect(&held)) {
@@ -827,11 +728,10 @@ fn move_into_native(
         engine: database,
         held,
         reading,
-        stays,
+        stays: None,
         holders: Vec::new(),
         export_started: None,
         person,
-        kept_why: None,
     };
     let asked = moving::Asked {
         include_model_keys: true,
@@ -864,8 +764,8 @@ fn move_into_native(
     Ok((moved, delivery))
 }
 
-/// scv1, for the move: kept as moved before anything goes, then removed, unless it holds what no
-/// move carries yet (`stays`).
+/// scv1, for the move: kept as moved before anything goes, then removed once the check passed
+/// (`stays`). A check that didn't pass deletes nothing, and the move is tried again from the top.
 struct Scv1Here {
     app: tauri::AppHandle,
     root: PathBuf,
@@ -876,16 +776,14 @@ struct Scv1Here {
     held: std::collections::BTreeMap<String, u64>,
     /// The export as it went (`scv1_computer_files::Tap`).
     reading: Arc<Mutex<scv1_computer_files::Reading>>,
-    /// Why scv1 stays once everything moved (`stays`), or None.
+    /// Why the check before removal didn't pass (`stays`), or None.
     stays: Option<String>,
-    /// What kept it, by table where a table did (`scv1_tables::holders`), for the journal.
+    /// What stopped it, by table where a table did (`scv1_tables::holders`), for the journal.
     holders: Vec<String>,
     /// Its database's clock as the export started (`export_starting`), in seconds.
     export_started: Option<String>,
     /// The person the export named, once it was read (`WithRegularRows`).
     person: Arc<Mutex<Option<String>>>,
-    /// Why the move's own removal kept it (`kept_at_removal`), for the journal (`moved`).
-    kept_why: Option<(KeptFor, &'static str)>,
 }
 
 impl Scv1Here {
@@ -893,24 +791,21 @@ impl Scv1Here {
         self.person.lock().ok().and_then(|person| person.clone())
     }
 
-    /// The removal found scv1 isn't the moved person's alone, or couldn't tell: kept as `stays`
-    /// keeps it, on record before anything else (`moved`), so no launch removes it.
-    fn kept_at_removal(&mut self, said: String, holder: &'static str, why: KeptFor) {
-        log::info!("[scv1 move] the OpenBot installed before stays: {said}");
-        let _ = self.app.emit(STAYS_EVENT, &said);
+    /// The removal found scv1 isn't the moved person's alone, or couldn't tell: nothing deleted,
+    /// and why on record (`moved`), so the move runs again at Retry.
+    fn kept_at_removal(&mut self, said: String, holder: &'static str) {
+        log::info!(
+            "[scv1 move] the check before removal didn't pass, so nothing was deleted: {said}"
+        );
         if !self.holders.iter().any(|already| already == holder) {
             self.holders.push(holder.to_owned());
         }
         self.stays = Some(said);
-        self.kept_why = Some((why, holder));
         if let Err(error) = moving::Here::moved(self) {
-            log::warn!("[scv1 move] keeping the earlier OpenBot on record didn't finish: {error}");
+            log::warn!("[scv1 move] putting the check on record didn't finish: {error}");
         }
     }
 }
-
-/// The event the move's screen hears what keeps the earlier OpenBot on, before anything moves.
-pub(crate) const STAYS_EVENT: &str = "scv1:stays";
 
 /// Said for files on the shared computer's workspace volume that went with no Bot.
 const WORKSPACE_FILES_LEFT: &str = "files on your Bots' computers outside their own folders";
@@ -994,12 +889,13 @@ fn computer_kinds(
     kinds
 }
 
-/// The sentence the window says for what keeps scv1 here, or None when nothing does.
+/// The sentence the window says, beside Retry, for what stops the move finishing, or None when
+/// nothing does.
 fn stays_said<S: AsRef<str>>(kinds: &[S]) -> Option<String> {
     (!kinds.is_empty()).then(|| {
         format!(
-            "Some things can't move yet: {}. Your earlier OpenBot stays on this computer so \
-             nothing is lost.",
+            "Some things couldn't be moved yet: {}. Nothing was deleted. Select Retry to try \
+             again.",
             kinds
                 .iter()
                 .map(AsRef::as_ref)
@@ -1326,27 +1222,20 @@ impl moving::Here for Scv1Here {
             }
         }
         self.stays = stays_said(&kinds);
-        self.kept_why = kept_why_at_stays(&kinds, &self.holders);
         if let Some(said) = &self.stays {
-            log::info!("[scv1 move] the OpenBot installed before stays: {said}");
-            let _ = self.app.emit(STAYS_EVENT, said);
+            log::info!(
+                "[scv1 move] the check before removal didn't pass, so nothing was deleted: {said}"
+            );
         }
         self.stays.clone()
     }
 
     /// Kept before anything goes, so a removal cut short never moves again at the next launch:
-    /// it removes what is left. What `stays` keeps is never removed by a later launch either.
+    /// it removes what is left. A check that didn't pass (`stays`) runs the move again instead.
     fn moved(&mut self) -> Result<(), String> {
         let (_, folder) = native_places(&self.app).map_err(|problem| problem.said)?;
-        moved_on_record(
-            &folder,
-            &self.root,
-            &version(&self.app),
-            self.stays.as_deref(),
-            &self.holders,
-            self.kept_why,
-        )
-        .map_err(|error| error.to_string())
+        moved_on_record(&folder, &self.root, self.stays.as_deref(), &self.holders)
+            .map_err(|error| error.to_string())
     }
 
     fn remove(&mut self) -> Vec<String> {
@@ -1361,20 +1250,32 @@ impl moving::Here for Scv1Here {
             person.as_deref(),
         ) {
             Removal::Removed(left) => left,
-            Removal::Kept { said, holder, why } => {
-                self.kept_at_removal(said, holder, why);
+            Removal::Kept { said, holder, .. } => {
+                self.kept_at_removal(said, holder);
                 Vec::new()
             }
         }
     }
 }
 
+/// A problem as the log says it: the sentence, then the detail.
+fn logging_said(problem: &Problem) -> String {
+    match &problem.detail {
+        Some(detail) => format!("{}: {detail}", problem.said),
+        None => problem.said.clone(),
+    }
+}
+
+/// Where this OpenBot is served when it hasn't run this session: always an address on this
+/// computer (`native_owned_front`), which no vendor can reach.
+const THIS_OPENBOT_LOCAL: &str = "http://127.0.0.1";
+
 /// What `remove_scv1` came to.
 #[derive(Debug)]
 pub(crate) enum Removal {
     /// Removed: what couldn't be, in plain words.
     Removed(Vec<String>),
-    /// Kept as it is: the sentence the window says (`stays_said`), what kept it, and why.
+    /// Nothing deleted: the sentence the window says (`stays_said`), what stopped it, and why.
     Kept {
         said: String,
         holder: &'static str,
@@ -1382,56 +1283,38 @@ pub(crate) enum Removal {
     },
 }
 
-/// Why `remove_scv1` kept scv1.
+/// Why `remove_scv1` deleted nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum KeptFor {
-    /// Someone else uses it: final.
+    /// Someone else uses it.
     Others,
-    /// Who uses it couldn't be read, or the removal couldn't be put on record: asked again at the
-    /// next launch.
+    /// Who uses it couldn't be read, or the removal couldn't be put on record.
     Unread,
 }
 
 /**
-The move from scv1 on record in the journal in `folder` (`Scv1Here::moved`): kept for `stays`, by
-what kept it (`holders`), or not kept. `why` is set when the move's own removal kept it
-(`Scv1Here::kept_at_removal`).
+The move from scv1 on record in the journal in `folder` (`Scv1Here::moved`): Moved, with why the
+check before removal didn't pass (`stays`) and what stopped it (`holders`), or with nothing.
 */
 fn moved_on_record(
     folder: &Path,
     root: &Path,
-    version: &str,
     stays: Option<&str>,
     holders: &[String],
-    why: Option<(KeptFor, &str)>,
 ) -> std::io::Result<()> {
     let mut journal = Journal::for_source(folder, root);
     journal.kept = stays.map(str::to_owned);
-    (journal.kept_for, journal.kept_by) = match stays {
-        Some(_) => (holders.to_vec(), Some(version.to_owned())),
-        None => (Vec::new(), None),
+    journal.kept_for = match stays {
+        Some(_) => holders.to_vec(),
+        None => Vec::new(),
     };
-    // Kept because who uses it couldn't be read: the next launch asks again (`Journal::next`).
-    // Only when that is the one thing that kept it: whatever else kept it, no launch removes it.
-    journal.kept_until_asked = stays.is_some()
-        && matches!(why, Some((KeptFor::Unread, by))
-            if holders.iter().all(|holder| holder == by));
     journal.record(folder, Step::Moved)
 }
 
-/// Why `Scv1Here::stays` kept scv1, for the journal (`moved_on_record`): only who uses it,
-/// unread, and nothing else, is asked again at the next launch.
-fn kept_why_at_stays(kinds: &[String], holders: &[String]) -> Option<(KeptFor, &'static str)> {
-    let only_unread = |list: &[String]| {
-        !list.is_empty() && list.iter().all(|kind| kind == scv1_tables::PEOPLE_UNREAD)
-    };
-    (only_unread(kinds) && only_unread(holders))
-        .then_some((KeptFor::Unread, scv1_tables::PEOPLE_UNREAD))
-}
-
-/// Said when the removal had begun and the check now keeps what is left.
-const PARTLY_REMOVED: &str = "Your earlier OpenBot was only partly removed. What's left of it \
-                              stays on this computer. What you moved is here in this OpenBot.";
+/// Said when the removal had begun and the check now deletes nothing more.
+const PARTLY_REMOVED: &str = "Your earlier OpenBot was only partly removed, and nothing more was \
+                              deleted. What you moved is here in this OpenBot. Select Retry to \
+                              finish.";
 
 /// The removal begun, on record in the journal in `folder` before anything of scv1 is deleted.
 fn begin_removal(folder: &Path, scv1: &Path) -> Result<(), String> {
@@ -1591,652 +1474,6 @@ fn put_right_after_export(root: &Path) {
     stop_scv1(root);
 }
 
-// ---- Going back to the earlier OpenBot, and coming here again (`scv1_go_back`) ----
-
-/// The earlier OpenBot this session started as the one that runs: its folder and its folder
-/// access, which Stop and Quit retire before its containers (`stop_earlier_if_up`).
-struct EarlierUp {
-    root: PathBuf,
-    broker: openbot_desktop_lib::host_access::HostAccess,
-}
-
-/// What to connect again for the earlier OpenBot's routines to be started from outside, after its
-/// last start (`point_triggers_back`), for the window.
-static EARLIER_TRIGGERS: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-static EARLIER: Mutex<Option<EarlierUp>> = Mutex::new(None);
-/// The earlier OpenBot is starting now (`start_earlier_openbot`).
-static EARLIER_STARTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// Stop or Quit came while it was starting: the start takes down what it raised.
-static EARLIER_STOP_ASKED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-/// Why the earlier OpenBot didn't start at the last try, for the window.
-static EARLIER_PROBLEM: Mutex<Option<Problem>> = Mutex::new(None);
-
-/// Both OpenBots, as `scv1_go_back` switches between them.
-struct AppSides {
-    app: tauri::AppHandle,
-    root: PathBuf,
-}
-
-impl scv1_go_back::Sides for AppSides {
-    fn stop_this(&mut self) -> Result<(), Problem> {
-        stop_this_openbot(&self.app)
-    }
-
-    fn point_triggers_back(&mut self) {
-        let names = point_triggers_back(&self.app, &self.root);
-        if !names.is_empty() {
-            log::info!(
-                "[scv1 go back] to connect again for the earlier OpenBot: {}",
-                names.join(", ")
-            );
-        }
-        *EARLIER_TRIGGERS.lock().unwrap() = names;
-    }
-
-    fn stop_earlier(&mut self) {
-        for line in stop_earlier_openbot(&self.app, &self.root) {
-            log::warn!("[scv1 go back] stopping the earlier OpenBot: {line}");
-        }
-    }
-
-    fn start_earlier(&mut self) -> Result<(), Problem> {
-        EARLIER_STOP_ASKED.store(false, std::sync::atomic::Ordering::SeqCst);
-        EARLIER_STARTING.store(true, std::sync::atomic::Ordering::SeqCst);
-        crate::status_changed(&self.app);
-        let started = tauri::async_runtime::block_on(start_earlier_openbot(&self.app, &self.root));
-        EARLIER_STARTING.store(false, std::sync::atomic::Ordering::SeqCst);
-        match &started {
-            Ok(()) => {
-                log::info!(
-                    "[scv1 go back] the OpenBot installed before runs again from {}",
-                    self.root.display()
-                );
-                // The window on its own app, as after Start. Failing,
-                // its own screen stays up (`EarlierGate`), and says it runs.
-                let _ = show_earlier_app(&self.app);
-            }
-            Err(problem) => {
-                log::warn!(
-                    "[scv1 go back] the OpenBot installed before didn't start: {}",
-                    logging_said(problem)
-                );
-                *EARLIER_PROBLEM.lock().unwrap() = Some(problem.clone());
-            }
-        }
-        started
-    }
-}
-
-fn logging_said(problem: &Problem) -> String {
-    match &problem.detail {
-        Some(detail) => format!("{}: {detail}", problem.said),
-        None => problem.said.clone(),
-    }
-}
-
-/**
-This OpenBot stopped fully, before the earlier one starts: its server, its folder access and its
-Computer (`stop_native_intelligence`), and the front, which holds the app and artifacts ports in the
-earlier OpenBot's own `.env` (3010 and 3011 by default: `reserve_native_front`). The next native
-Start reserves the front again.
-*/
-fn stop_this_openbot(app: &tauri::AppHandle) -> Result<(), Problem> {
-    #[cfg(any(
-        all(target_os = "macos", target_arch = "aarch64"),
-        all(target_os = "windows", target_arch = "x86_64")
-    ))]
-    {
-        let shell = app.state::<Shell>();
-        let failed = crate::stop_native_intelligence(&shell).lines();
-        if let Some(line) = failed.first() {
-            return Err(Problem::with(
-                "OpenBot couldn't stop this OpenBot, so it didn't start your earlier one. Try \
-                 again.",
-                line.clone(),
-            ));
-        }
-        let front = shell.native_front.lock().unwrap().take();
-        if let Some(front) = front {
-            *THIS_OPENBOT_URL.lock().unwrap() = Some(front.origin().to_owned());
-        }
-    }
-    #[cfg(not(any(
-        all(target_os = "macos", target_arch = "aarch64"),
-        all(target_os = "windows", target_arch = "x86_64")
-    )))]
-    let _ = app;
-    Ok(())
-}
-
-/**
-The earlier OpenBot started as it was, as the one that runs: what the export session starts
-(`scv1_ready`: its engine, this app's release, its local Platform cluster), then its containers from
-its own `.env`, on the ports it names, with its own Bot and the export's nothing-on-its-clock setting left
-out, so its routines and channels run. Its server is given a host token minted for this run, and
-its folder access answers to it (`scv1_go_back::earlier_broker_config`), as Regular's Start starts
-it with its containers: its Bots keep the folders and host commands they had.
-*/
-async fn start_earlier_openbot(app: &tauri::AppHandle, root: &Path) -> Result<(), Problem> {
-    // An export server a crash left runs with its routines off: down first, and its settings
-    // file, which holds the person's secrets, gone.
-    let leftover = root.to_path_buf();
-    let _ = tauri::async_runtime::spawn_blocking(move || {
-        if let Err(error) = clear_paused_settings(&leftover) {
-            log::warn!("[scv1 go back] the export's settings file stayed: {error}");
-        }
-        put_right_after_export(&leftover);
-    })
-    .await;
-    use_scv1_engine_folders(root);
-    // Going back offers no Start fresh: nothing is moved.
-    let address = scv1_ready(app, root).await.map_err(|mut problem| {
-        problem.kind = None;
-        problem
-    })?;
-    // The upgrade's install step records scv1 as the folder the app opens: native's again.
-    if let Ok((native, _)) = native_places(app) {
-        if let Err(problem) = restore_native_selection(app, &native) {
-            log::warn!(
-                "[scv1 go back] this OpenBot's folder couldn't be chosen again: {}",
-                problem.said
-            );
-        }
-    }
-    let host_token = scv1_go_back::new_host_token();
-    let secrets = crate::start_environment_with(app, root, &host_token)?;
-    let ports = openbot_env::Ports::read(root).map_err(|error| {
-        Problem::with("OpenBot could not read its local ports.", error.to_string())
-    })?;
-    let installed = installed_harness(root);
-    let approval = Arc::new(crate::desktop_host_access::NativeApproval(app.clone()));
-    let up_root = root.to_path_buf();
-    let learning_token = secrets
-        .get(openbot_desktop_lib::learning_model::TOKEN)
-        .cloned()
-        .unwrap_or_default();
-    let held_address = address.clone();
-    let server_port = ports.server;
-    let broker = tauri::async_runtime::spawn_blocking(move || {
-        stack::make_sign_in_folder(&up_root)?;
-        stack::up(&address, &up_root, installed, &secrets)?;
-        stack::wait_until_healthy(
-            &stack::Ready {
-                api: ports.server,
-                app: ports.app,
-            },
-            std::time::Duration::from_secs(180),
-            || !EARLIER_STOP_ASKED.load(std::sync::atomic::Ordering::SeqCst),
-            || stack::server_refusal(&address, &up_root),
-        )
-        .map_err(|not_ready| {
-            Problem::with(
-                "Your earlier OpenBot didn't start. Nothing in it was removed.",
-                format!("{not_ready:?}"),
-            )
-        })?;
-        let image = openbot_desktop_lib::deployment::reference(&up_root, "agent-computer")?;
-        let config = scv1_go_back::earlier_broker_config(&up_root, &secrets, address, image)
-            .map_err(|detail| Problem::with("Local folder access could not start.", detail))?;
-        openbot_desktop_lib::host_access::HostAccess::start_with_approval(config, approval).map_err(
-            |error| Problem::with("Local folder access could not start.", error.to_string()),
-        )
-    })
-    .await
-    .map_err(|error| Problem::with("OpenBot couldn't do that. Try again.", error.to_string()))??;
-    *EARLIER.lock().unwrap() = Some(EarlierUp {
-        root: root.to_path_buf(),
-        broker,
-    });
-    if EARLIER_STOP_ASKED.load(std::sync::atomic::Ordering::SeqCst) {
-        return Err(Problem::refusal("Your earlier OpenBot was stopped."));
-    }
-    hold_earlier(
-        app,
-        root,
-        held_address,
-        server_port,
-        &host_token,
-        &learning_token,
-    );
-    Ok(())
-}
-
-/**
-The earlier OpenBot held as Regular's Start holds the deployment it raised (`start_stack_inner`):
-its containers and folder are this session's (`Shell::containers`, `Shell::root`), so the tray and
-the menu bar say "Running", Show Window and the Dock open its app, and Settings in its app reach it
-(`Shell::local`). The window enters its app with the install's token its server was given. Learning
-gets the model of the connection it runs on, and the connection watcher sends the window to setup
-when its server reports a connection refused, both as Regular's Start runs them.
-*/
-fn hold_earlier<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    root: &Path,
-    address: openbot_desktop_lib::engine::Address,
-    server_port: u16,
-    host_token: &str,
-    learning_token: &str,
-) {
-    let shell = app.state::<Shell>();
-    *shell.containers.lock().unwrap() = Some(crate::ContainerDeployment {
-        root: root.to_path_buf(),
-        address: address.clone(),
-    });
-    *shell.root.lock().unwrap() = Some(root.to_path_buf());
-    let _ = crate::learn_install_token(&shell, root, &address);
-    match scv1_go_back::earlier_connection(root).map(|connection| {
-        crate::ChosenModel::saved(connection.provider, connection.login, connection.model)
-            .into_credential(root)
-    }) {
-        Some(Ok(credential)) => crate::give_learning_its_model(
-            app.clone(),
-            root.to_path_buf(),
-            address,
-            credential,
-            server_port,
-            learning_token.to_owned(),
-        ),
-        Some(Err(problem)) => log::warn!(
-            "[scv1 go back] the earlier OpenBot's Learning keeps its model: {}",
-            logging_said(&problem)
-        ),
-        None => {}
-    }
-    let generation = shell.generation.load(std::sync::atomic::Ordering::SeqCst);
-    crate::watch_connections(
-        app.clone(),
-        root.to_path_buf(),
-        host_token.to_owned(),
-        generation,
-        server_port,
-    );
-    crate::refresh_menus(app);
-}
-
-/// The window on the earlier OpenBot's own app, as after Start (`show_openbot_on`). A failure leaves the earlier OpenBot's own screen up and says why in the log.
-fn show_earlier_app(app: &tauri::AppHandle) -> Result<(), Problem> {
-    let shown = EARLIER
-        .lock()
-        .unwrap()
-        .as_ref()
-        .map(|up| up.root.clone())
-        .ok_or_else(|| Problem::plain("Your earlier OpenBot isn't running."))
-        .and_then(|root| crate::ports_at(&root))
-        .and_then(|ports| crate::show_openbot_on(app.clone(), &ports));
-    if let Err(problem) = &shown {
-        log::warn!(
-            "[scv1 go back] the window couldn't open the earlier OpenBot's app: {}",
-            logging_said(problem)
-        );
-    }
-    shown
-}
-
-/// The window on the earlier OpenBot's app, when its screen finds it running (`EarlierGate`).
-#[tauri::command]
-pub(crate) async fn scv1_show_earlier(app: tauri::AppHandle) -> Result<(), Problem> {
-    tauri::async_runtime::spawn_blocking(move || show_earlier_app(&app))
-        .await
-        .map_err(|error| Problem::with("OpenBot could not open its window.", error.to_string()))?
-}
-
-/**
-The earlier OpenBot's channels pointed back at it (`scv1_go_back::Sides::point_triggers_back`): what
-couldn't be, in plain words.
-*/
-fn point_triggers_back<R: tauri::Runtime>(app: &tauri::AppHandle<R>, root: &Path) -> Vec<String> {
-    let shell = app.state::<Shell>();
-    // The earlier OpenBot's own install token, as `hold_earlier` learned it. Never logged.
-    let token = shell
-        .install_token
-        .lock()
-        .unwrap()
-        .as_ref()
-        .filter(|(held, _)| held == root)
-        .and_then(|(_, token)| token.clone());
-    let server_url = THIS_OPENBOT_URL
-        .lock()
-        .unwrap()
-        .clone()
-        .unwrap_or_else(|| THIS_OPENBOT_LOCAL.to_owned());
-    match openbot_desktop_lib::scv1_triggers::point_back(root, &server_url, token.as_deref()) {
-        Ok(names) => names,
-        Err(said) => {
-            log::warn!("[scv1 go back] the earlier OpenBot's channels couldn't be checked: {said}");
-            vec![TRIGGERS_UNCHECKED.to_owned()]
-        }
-    }
-}
-
-/// Said when the earlier OpenBot's channels couldn't be checked: the person looks at them.
-const TRIGGERS_UNCHECKED: &str = "the webhooks and connected apps that start your routines";
-
-/// This OpenBot's address as its front last served it, kept when it stops for the earlier one
-/// (`stop_this_openbot`), for `scv1_triggers::point_back`.
-static THIS_OPENBOT_URL: Mutex<Option<String>> = Mutex::new(None);
-
-/// Where this OpenBot is served when it hasn't run this session: always an address on this
-/// computer (`native_owned_front`), which no vendor can reach.
-const THIS_OPENBOT_LOCAL: &str = "http://127.0.0.1";
-
-/// The line the earlier OpenBot's window says for what to connect again after going back, or None.
-fn connect_again_said<S: AsRef<str>>(names: &[S]) -> Option<String> {
-    (!names.is_empty()).then(|| {
-        format!(
-            "Connect these again: {}.",
-            names
-                .iter()
-                .map(AsRef::as_ref)
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
-    })
-}
-
-/// Whether the earlier OpenBot runs its own Bot, as its last Start recorded it (`Start`'s
-/// `installed_harness`).
-fn installed_harness(root: &Path) -> bool {
-    let choice = preparation::launch(root)
-        .or_else(|| preparation::installation(root))
-        .and_then(|launch| launch.harness);
-    openbot_desktop_lib::harness::pick(choice.as_ref(), root)
-        .ok()
-        .flatten()
-        .and_then(|picked| picked.installed_port())
-        .is_some()
-}
-
-/// The earlier OpenBot stopped: its folder access first, then everything `stop_scv1` stops, and
-/// this session lets go of it (`hold_earlier`), which ends its connection watcher. Nothing of it is
-/// removed. What couldn't be stopped, in plain words.
-fn stop_earlier_openbot<R: tauri::Runtime>(app: &tauri::AppHandle<R>, root: &Path) -> Vec<String> {
-    if let Some(up) = EARLIER.lock().unwrap().take() {
-        if let Err(error) = up.broker.stop() {
-            log::warn!(
-                "[host access] the earlier OpenBot's folder access did not stop cleanly: {error}"
-            );
-        }
-    }
-    use_scv1_engine_folders(root);
-    let failed = stop_scv1_left(root);
-    let_go_of_earlier(app, root);
-    failed
-}
-
-/// This session no longer holds the earlier OpenBot at `root` (`hold_earlier`): the tray says
-/// "Not running", and its connection watcher ends at its next look.
-fn let_go_of_earlier<R: tauri::Runtime>(app: &tauri::AppHandle<R>, root: &Path) {
-    let shell = app.state::<Shell>();
-    let mut containers = shell.containers.lock().unwrap();
-    if containers.as_ref().is_some_and(|owned| owned.root == root) {
-        *containers = None;
-    }
-    drop(containers);
-    let mut held = shell.root.lock().unwrap();
-    if held.as_deref() == Some(root) {
-        *held = None;
-    }
-    drop(held);
-    crate::refresh_menus(app);
-}
-
-/// Whether this session runs the earlier OpenBot, or is starting it.
-pub(crate) fn earlier_running() -> bool {
-    EARLIER.lock().unwrap().is_some() || EARLIER_STARTING.load(std::sync::atomic::Ordering::SeqCst)
-}
-
-/**
-Stop and Quit while the earlier OpenBot runs: it is stopped by its own Stop, with its
-folder access first. It stays the one the person chose, so the next launch starts it again. None
-when it doesn't run here. What couldn't be stopped, in plain words.
-*/
-pub(crate) fn stop_earlier_if_up<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-) -> Option<Vec<String>> {
-    if !earlier_running() {
-        return None;
-    }
-    EARLIER_STOP_ASKED.store(true, std::sync::atomic::Ordering::SeqCst);
-    let root = EARLIER
-        .lock()
-        .unwrap()
-        .as_ref()
-        .map(|up| up.root.clone())
-        .or_else(|| {
-            let (_, folder) = native_places(app).ok()?;
-            scv1_go_back::earlier_source(&folder)
-        })?;
-    log::info!(
-        "[scv1 go back] stopping the OpenBot installed before in {}",
-        root.display()
-    );
-    Some(stop_earlier_openbot(app, &root))
-}
-
-/// Whether this session holds the earlier OpenBot running: the tray's "Running" (`LocalInstall::held`).
-pub(crate) fn earlier_up() -> bool {
-    EARLIER.lock().unwrap().is_some()
-}
-
-/// The earlier OpenBot this session runs, as `Shell::local` answers for it: Regular, from its
-/// folder, on the engine its containers run on.
-pub(crate) fn earlier_local(
-    shell: &Shell,
-) -> Option<(PathBuf, openbot_desktop_lib::engine::Address)> {
-    let root = EARLIER.lock().unwrap().as_ref()?.root.clone();
-    let address = shell
-        .containers
-        .lock()
-        .unwrap()
-        .as_ref()
-        .filter(|owned| owned.root == root)?
-        .address
-        .clone();
-    Some((root, address))
-}
-
-/// Whether this OpenBot was opened for use since the move (`scv1_go_back::used_here`).
-pub(crate) fn used_here<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    native_places(app).is_ok_and(|(_, folder)| scv1_go_back::used_here(&folder))
-}
-
-/// This OpenBot's window opened on its app (`show_native_openbot`): see
-/// `scv1_go_back::note_this_shown`.
-pub(crate) fn note_this_shown<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
-    if let Ok((_, folder)) = native_places(app) {
-        scv1_go_back::note_this_shown(&folder);
-    }
-}
-
-/// The earlier OpenBot as the windows show it (`scv1_earlier_now`).
-#[derive(Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct EarlierNow {
-    /// It is the one the person chose, or is being gone back to: shown in place of this one.
-    chosen: bool,
-    /// Coming here from it is under way: this one starts once it is stopped.
-    switching: bool,
-    running: bool,
-    starting: bool,
-    /// Why it didn't start at the last try: shown, with a way to try again, until the person goes
-    /// on with this OpenBot (`scv1_earlier_dismiss`).
-    problem: Option<String>,
-    /// What to connect again for its routines to be started from outside, in one line
-    /// (`point_triggers_back`, `connect_again_said`), or None.
-    connect_again: Option<String>,
-}
-
-/// "Use this OpenBot" after going back failed: the problem is put away, and the setup window starts
-/// this one as ever.
-#[tauri::command]
-pub(crate) async fn scv1_earlier_dismiss() {
-    *EARLIER_PROBLEM.lock().unwrap() = None;
-}
-
-#[tauri::command]
-pub(crate) async fn scv1_earlier_now(app: tauri::AppHandle) -> EarlierNow {
-    let Ok((_, folder)) = native_places(&app) else {
-        return EarlierNow::default();
-    };
-    let chosen = scv1_go_back::earlier_chosen(&folder);
-    EarlierNow {
-        chosen,
-        switching: !chosen && !scv1_go_back::this_may_start(&folder),
-        running: EARLIER.lock().unwrap().is_some(),
-        starting: EARLIER_STARTING.load(std::sync::atomic::Ordering::SeqCst),
-        problem: EARLIER_PROBLEM
-            .lock()
-            .unwrap()
-            .as_ref()
-            .map(|problem| problem.said.clone()),
-        connect_again: connect_again_said(&EARLIER_TRIGGERS.lock().unwrap()),
-    }
-}
-
-/**
-"Go back to your earlier OpenBot", from the failed move's screen, Settings → Computer, or the
-earlier OpenBot's own screen after a Stop: this OpenBot stopped, the earlier one started as it was
-(`scv1_go_back::go_back`). The window then shows the earlier one's own app, as Regular's Desktop
-did. When it didn't start, or its app can't be shown, the setup window says so and offers to try
-again (`EarlierGate`): a go-back asked in Settings → Computer lost that page with this OpenBot.
-*/
-#[tauri::command]
-pub(crate) async fn scv1_go_back(app: tauri::AppHandle) -> Result<(), Problem> {
-    let went = go_back_now(app.clone()).await;
-    let shown = app.clone();
-    let on_app = went.is_ok()
-        && tauri::async_runtime::spawn_blocking(move || show_earlier_app(&shown))
-            .await
-            .is_ok_and(|shown| shown.is_ok());
-    if !on_app {
-        if let Err(error) = crate::show_setup_and_focus(app) {
-            log::warn!("[scv1 go back] the setup window couldn't be shown: {error}");
-        }
-    }
-    went
-}
-
-pub(crate) async fn go_back_now(app: tauri::AppHandle) -> Result<(), Problem> {
-    if MOVING.load(std::sync::atomic::Ordering::SeqCst) {
-        return Err(Problem::refusal(
-            "Your earlier OpenBot is being moved. Wait for the move to finish.",
-        ));
-    }
-    let (_, folder) = native_places(&app)?;
-    let found = scv1_move::find(&candidates(&app)).ok_or_else(|| {
-        Problem::refusal("There's no earlier OpenBot on this computer to go back to.")
-    })?;
-    log::info!(
-        "[scv1 go back] the person asked to go back to the OpenBot installed before in {}",
-        found.root.display()
-    );
-    *EARLIER_PROBLEM.lock().unwrap() = None;
-    let handle = app.clone();
-    let went = tauri::async_runtime::spawn_blocking(move || {
-        let mut sides = AppSides {
-            app: handle,
-            root: found.root.clone(),
-        };
-        scv1_go_back::go_back(&folder, &found.root, &mut sides)
-    })
-    .await
-    .map_err(|error| Problem::with("OpenBot couldn't do that. Try again.", error.to_string()))?;
-    crate::status_changed(&app);
-    crate::refresh_menus(&app);
-    went
-}
-
-/**
-"Move your earlier OpenBot here", while the earlier OpenBot is the one that runs: it stopped, the
-move set to run again from the top (`scv1_go_back::move_here`), then the setup window, which starts
-this OpenBot and runs the move, as at the first launch.
-*/
-#[tauri::command]
-pub(crate) async fn scv1_move_here_again(app: tauri::AppHandle) -> Result<(), Problem> {
-    no_move_under_way()?;
-    let (_, folder) = native_places(&app)?;
-    let found = scv1_move::find(&candidates(&app))
-        .ok_or_else(|| Problem::refusal("There's no earlier OpenBot on this computer to move."))?;
-    log::info!(
-        "[scv1 go back] the person asked to move the OpenBot installed before in {} here again",
-        found.root.display()
-    );
-    let handle = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut sides = AppSides {
-            app: handle,
-            root: found.root.clone(),
-        };
-        scv1_go_back::move_here(&folder, &found.root, &mut sides)
-    })
-    .await
-    .map_err(|error| Problem::with("OpenBot couldn't do that. Try again.", error.to_string()))??;
-    *EARLIER_PROBLEM.lock().unwrap() = None;
-    EARLIER_TRIGGERS.lock().unwrap().clear();
-    crate::status_changed(&app);
-    crate::refresh_menus(&app);
-    crate::show_setup_and_focus(app)
-        .map_err(|detail| Problem::with("OpenBot couldn't open the move. Try again.", detail))
-}
-
-/**
-At launch, in a native build, before the window's Start: the OpenBot the move's journal says runs
-(`scv1_go_back::at_launch`). The earlier one, when the person went back to it; a switch a crash cut
-short, finished either way. Nothing when this one runs, as ever.
-*/
-pub(crate) fn route_at_launch(app: &tauri::AppHandle) {
-    let Ok((_, folder)) = native_places(app) else {
-        return;
-    };
-    if scv1_move::Journal::read(&folder).at_launch() == scv1_move::AtLaunch::This {
-        return;
-    }
-    let Some(source) = scv1_go_back::earlier_source(&folder) else {
-        return;
-    };
-    log::info!(
-        "[scv1 go back] at launch, the OpenBot installed before in {} is the one that runs",
-        source.display()
-    );
-    // Starting already, so a window that asks at once sees it.
-    EARLIER_STARTING.store(
-        scv1_go_back::earlier_chosen(&folder),
-        std::sync::atomic::Ordering::SeqCst,
-    );
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let handle = app.clone();
-        let launched = tauri::async_runtime::spawn_blocking(move || {
-            let mut sides = AppSides {
-                app: handle,
-                root: source,
-            };
-            scv1_go_back::at_launch(&folder, &mut sides)
-        })
-        .await;
-        EARLIER_STARTING.store(false, std::sync::atomic::Ordering::SeqCst);
-        match launched {
-            Ok(Ok(scv1_go_back::Launch::EarlierDidntStart(problem))) => {
-                log::warn!(
-                    "[scv1 go back] the OpenBot installed before didn't start at launch: {}",
-                    logging_said(&problem)
-                );
-                *EARLIER_PROBLEM.lock().unwrap() = Some(problem);
-            }
-            Ok(Ok(_)) => {}
-            Ok(Err(problem)) => {
-                log::warn!("[scv1 go back] at launch: {}", logging_said(&problem));
-                *EARLIER_PROBLEM.lock().unwrap() = Some(problem);
-            }
-            Err(error) => log::warn!("[scv1 go back] at launch, it stopped unexpectedly: {error}"),
-        }
-        crate::status_changed(&app);
-        crate::refresh_menus(&app);
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2368,17 +1605,14 @@ mod tests {
         drop(front);
     }
 
-    /// One move at a time in this app: a second start, Start fresh or Move here again while one runs
-    /// is refused with what to do; once it ends, a move starts again.
+    /// One move at a time in this app: a second start while one runs is refused with what to do;
+    /// once it ends, a move starts again.
     #[test]
     fn a_second_move_while_one_runs_is_refused() {
         let first = Moving::start().unwrap();
         let again = Moving::start().err().map(|problem| problem.said);
-        let fresh = no_move_under_way().err().map(|problem| problem.said);
         drop(first);
         assert_eq!(again.as_deref(), Some(MOVE_UNDER_WAY));
-        assert_eq!(fresh.as_deref(), Some(MOVE_UNDER_WAY));
-        assert!(no_move_under_way().is_ok());
         let next = Moving::start();
         assert!(next.is_ok());
         drop(next);
@@ -2574,11 +1808,12 @@ mod tests {
         stays_said(&scv1_tables::blocking(&scv1_tables::held(answer).unwrap()))
     }
 
-    /// A row in any table no move carries keeps the earlier OpenBot, and the window names it in one
-    /// sentence; a carried table, a table with no rows, or one only system history fills keeps
-    /// nothing. The list names every table of the earlier OpenBot's database. Learning moves now
-    /// (learned skills, what the person changed in them, the skills they opened to every Bot), and
-    /// no table on the list keeps it: only a table the list doesn't name does.
+    /// A row in any table no move carries stops the move before anything moves, and the window
+    /// names it in one sentence, beside Retry; a carried table, a table with no rows, or one only
+    /// system history fills keeps nothing. The list names every table of the earlier OpenBot's
+    /// database. Learning moves now (learned skills, what the person changed in them, the skills
+    /// they opened to every Bot), and no table on the list stops it: only a table the list doesn't
+    /// name does.
     #[test]
     fn what_cant_move_yet_is_named_in_one_sentence() {
         // Learning and shared artifacts move: nothing is kept for them.
@@ -2603,8 +1838,8 @@ mod tests {
         assert_eq!(
             stays_sentence("agents=2\na_table_this_version_does_not_know=1\n").as_deref(),
             Some(
-                "Some things can't move yet: other things it holds that this version can't move \
-                 yet. Your earlier OpenBot stays on this computer so nothing is lost."
+                "Some things couldn't be moved yet: other things it holds that this version \
+                 can't move yet. Nothing was deleted. Select Retry to try again."
             )
         );
         // Carried, or system history: nothing is kept for them.
@@ -2646,12 +1881,12 @@ mod tests {
 
     /**
     Every way the move can end after `scv1_export_session` ran, on a real journal folder and the
-    real async runtime the command runs on: each failure before anything moved stops what the
-    session started, off the async worker, and offers Start fresh. A success stops nothing, and a
-    failure after the journal recorded Moved offers no Start fresh.
+    real async runtime the command runs on: each failure stops what the session started, off the
+    async worker, and offers nothing but the failure itself, which the window answers with Retry.
+    A success stops nothing.
     */
     #[test]
-    fn a_failed_move_stops_scv1_and_offers_start_fresh_until_it_moved() {
+    fn a_failed_move_stops_scv1_and_offers_retry_alone() {
         let base = std::env::temp_dir().join(format!("scv1-move-end-{}", uuid::Uuid::new_v4()));
         let scv1 = base.join("OpenBot");
         let folder = base.join("Migration");
@@ -2667,7 +1902,6 @@ mod tests {
             let stops = Stops::default();
             let ended = tauri::async_runtime::block_on(move_from_session(
                 &scv1,
-                &folder,
                 session,
                 restored,
                 stops.stopper(caller),
@@ -2707,7 +1941,7 @@ mod tests {
 
         // Nothing on record yet: a relaunch doesn't resume a move that never began.
         let resumed_before = resumes(&folder, &scv1);
-        // Moved is on record: a failure now offers no Start fresh.
+        // Moved is on record: a failure now is answered the same way.
         Journal::for_source(&folder, &scv1)
             .record(&folder, Step::Moved)
             .unwrap();
@@ -2727,11 +1961,7 @@ mod tests {
 
         for (name, failed, kind, stops) in seen {
             assert!(failed, "{name}");
-            assert_eq!(
-                kind,
-                Some(START_FRESH_KIND),
-                "{name}: Start fresh is offered"
-            );
+            assert_eq!(kind, None, "{name}: something besides Retry is offered");
             assert_eq!(
                 stops,
                 vec![true],
@@ -2741,10 +1971,7 @@ mod tests {
         assert_eq!(ended.unwrap(), 7);
         assert!(stops.is_empty(), "a move that succeeded stops nothing");
         assert!(after.is_err());
-        assert_eq!(
-            after_kind, None,
-            "nothing to start fresh from once it moved"
-        );
+        assert_eq!(after_kind, None, "something besides Retry is offered");
     }
 
     /// Who uses the earlier OpenBot, as `scv1_tables::people_query` answers: Ada alone.
@@ -2821,8 +2048,8 @@ mod tests {
 
     /**
     A removal cut short, finished at the next launch, on a real journal: the same check, asked
-    again. Someone else in it keeps it, on record, so no later launch removes it either; alone, it
-    is removed and Removed is on record, as before.
+    again. Someone else in it: nothing deleted, why on record and answered with Retry, and the
+    next try runs the move again; alone, it is removed and Removed is on record, as before.
     */
     #[test]
     fn a_resumed_removal_keeps_the_earlier_openbot_when_someone_else_uses_it() {
@@ -2836,7 +2063,7 @@ mod tests {
                 .unwrap();
             assert_eq!(Journal::for_source(&folder, &scv1).next(), Next::RemoveOnly);
             let ran = std::cell::Cell::new(false);
-            let done = finish_removal(&folder, &scv1, "1.3.2", || {
+            let done = finish_removal(&folder, &scv1, || {
                 remove_if_alone(
                     move || Ok(people.to_owned()),
                     None,
@@ -2849,11 +2076,13 @@ mod tests {
             });
             let journal = Journal::for_source(&folder, &scv1);
             let _ = std::fs::remove_dir_all(&folder);
-            (done.ok().map(|done| done.notes), ran.get(), journal)
+            (done.map(|done| done.notes), ran.get(), journal)
         };
 
-        let (notes, ran, journal) = resume(ADA_AND_BOB);
-        println!("resumed with bob there: uninstalled {ran}, notes {notes:?}, journal {journal:?}");
+        let (done, ran, journal) = resume(ADA_AND_BOB);
+        println!(
+            "resumed with bob there: uninstalled {ran}, answered {done:?}, journal {journal:?}"
+        );
         let (_, alone_ran, alone) = resume("user=ada\nmember=ada\n");
         println!("resumed alone: uninstalled {alone_ran}, journal {alone:?}");
         let _ = std::fs::remove_dir_all(&base);
@@ -2861,17 +2090,23 @@ mod tests {
         assert!(!ran, "the resumed removal uninstalled it with bob's data");
         assert!(!journal.has(Step::Removed), "{journal:?}");
         assert!(journal.kept.is_some(), "{journal:?}");
-        assert_eq!(journal.next(), Next::Nothing, "a later launch removes it");
-        assert_eq!(notes.as_deref().map(<[String]>::len), Some(1), "{notes:?}");
+        assert_eq!(
+            journal.next(),
+            Next::Move,
+            "the next try doesn't move again"
+        );
+        assert!(done.is_err(), "answered as a finished move: {done:?}");
         assert!(alone_ran, "alone, the resumed removal didn't remove it");
         assert!(alone.has(Step::Removed), "{alone:?}");
         assert!(alone.kept.is_none(), "{alone:?}");
     }
 
-    /// What a resumed removal came to on a real journal: what it said, whether it uninstalled,
-    /// whether the removal was on record as begun when the uninstall ran, and the journal after.
+    /// What a resumed removal came to on a real journal: its notes when it finished, the sentence
+    /// it answered with when it didn't, whether it uninstalled, whether the removal was on record
+    /// as begun when the uninstall ran, and the journal after.
     struct Resumed {
         notes: Option<Vec<String>>,
+        said: Option<String>,
         uninstalled: bool,
         begun_first: bool,
         journal: Journal,
@@ -2883,7 +2118,7 @@ mod tests {
         let people = people.map(str::to_owned).map_err(str::to_owned);
         let uninstalled = std::cell::Cell::new(false);
         let begun_first = std::cell::Cell::new(false);
-        let done = finish_removal(folder, scv1, "1.3.2", || {
+        let done = finish_removal(folder, scv1, || {
             remove_if_alone(
                 move || people,
                 None,
@@ -2895,8 +2130,13 @@ mod tests {
                 },
             )
         });
+        let (notes, said) = match done {
+            Ok(done) => (Some(done.notes), None),
+            Err(problem) => (None, Some(problem.said)),
+        };
         Resumed {
-            notes: done.ok().map(|done| done.notes),
+            notes,
+            said,
             uninstalled: uninstalled.get(),
             begun_first: begun_first.get(),
             journal: Journal::for_source(folder, scv1),
@@ -2917,27 +2157,18 @@ mod tests {
 
     /**
     The removal began, was cut short, and at the next launch who uses the earlier OpenBot can't be
-    read. "Stays on this computer so nothing is lost" would be false: part of it may be gone. It
-    says so as it is, offers neither going back to it nor moving it again, and the launch after asks
-    again, and finishes once one person is there.
+    read. Part of it may be gone, so it says so as it is, deletes nothing more, and the next try
+    runs only the removal again, which finishes once one person is there.
     */
     #[test]
     fn a_partly_removed_earlier_openbot_says_so_and_is_asked_again_when_who_uses_it_cant_be_read() {
         let (base, scv1, folder) = moved_journal(true);
         let unread = resume_removal(&folder, &scv1, Err("the database isn't running"));
         println!(
-            "begun, unreadable: uninstalled {}, notes {:?}, journal {:?}",
-            unread.uninstalled, unread.notes, unread.journal
+            "begun, unreadable: uninstalled {}, said {:?}, journal {:?}",
+            unread.uninstalled, unread.said, unread.journal
         );
         let next = unread.journal.next();
-        let moved_again = unread.journal.again("9.9.9");
-        let went_back = unread
-            .journal
-            .clone()
-            .switch_begun(&folder, openbot_desktop_lib::scv1_move::Active::Earlier);
-        println!("next {next:?}, moved again {moved_again}, went back {went_back:?}");
-        // Whatever going back wrote is put back: the launch after asks again.
-        unread.journal.write(&folder).unwrap();
         let alone = resume_removal(
             &folder,
             &scv1,
@@ -2949,28 +2180,42 @@ mod tests {
         );
         let _ = std::fs::remove_dir_all(&base);
 
-        const SAID: &str = "Your earlier OpenBot was only partly removed. What's left of it stays \
-                            on this computer. What you moved is here in this OpenBot.";
         assert!(
             !unread.uninstalled,
             "uninstalled though who uses it couldn't be read"
         );
-        assert_eq!(unread.notes, Some(vec![SAID.to_owned()]));
-        assert_eq!(unread.journal.kept.as_deref(), Some(SAID));
-        assert!(
-            went_back.is_err(),
-            "going back to a partly removed OpenBot was offered"
-        );
-        assert!(
-            !moved_again,
-            "moving a partly removed OpenBot again was offered"
-        );
-        assert_eq!(next, Next::RemoveOnly, "the next launch doesn't ask again");
+        assert_eq!(unread.notes, None, "answered as a finished move");
+        assert_eq!(unread.said.as_deref(), Some(PARTLY_REMOVED));
+        assert_eq!(unread.journal.kept.as_deref(), Some(PARTLY_REMOVED));
+        assert_eq!(next, Next::RemoveOnly, "the next try doesn't remove again");
         assert!(
             alone.uninstalled,
             "asked again with one person there, it wasn't finished"
         );
         assert!(alone.journal.has(Step::Removed), "{:?}", alone.journal);
+    }
+
+    /**
+    A removal the gate keeps (someone else in it, or who uses it unread) deletes nothing, and is
+    never answered as a finished move: the window says why with Retry, and the next launch runs the
+    move again from the top.
+    */
+    #[test]
+    fn a_kept_removal_deletes_nothing_and_answers_retry_not_done() {
+        for people in [Ok(ADA_AND_BOB), Err("the database isn't running")] {
+            let (base, scv1, folder) = moved_journal(false);
+            let kept = resume_removal(&folder, &scv1, people);
+            println!(
+                "{people:?}: uninstalled {}, notes {:?}, next {:?}",
+                kept.uninstalled,
+                kept.notes,
+                kept.journal.next()
+            );
+            let _ = std::fs::remove_dir_all(&base);
+            assert!(!kept.uninstalled, "{people:?}: deleted with the gate shut");
+            assert_eq!(kept.notes, None, "{people:?}: answered as a finished move");
+            assert_eq!(kept.journal.next(), Next::Move, "{people:?}");
+        }
     }
 
     /// The removal began, was cut short, and one person is in it: finished, and the removal is on
@@ -2999,304 +2244,51 @@ mod tests {
         );
     }
 
-    /// The removal hadn't begun, and who uses it can't be read: nothing of it was deleted, so it
-    /// says what it says today.
+    /// The removal hadn't begun, and who uses it can't be read: nothing of it was deleted, and the
+    /// window says so in one sentence, with Retry.
     #[test]
-    fn an_earlier_openbot_not_yet_being_removed_keeps_todays_sentence_when_who_uses_it_cant_be_read(
+    fn an_earlier_openbot_not_yet_being_removed_says_nothing_was_deleted_when_who_uses_it_cant_be_read(
     ) {
         let (base, scv1, folder) = moved_journal(false);
         let unread = resume_removal(&folder, &scv1, Err("the database isn't running"));
         println!(
-            "not begun, unreadable: uninstalled {}, notes {:?}",
-            unread.uninstalled, unread.notes
+            "not begun, unreadable: uninstalled {}, said {:?}",
+            unread.uninstalled, unread.said
         );
         let _ = std::fs::remove_dir_all(&base);
 
         assert!(!unread.uninstalled);
         assert_eq!(
-            unread.notes,
-            Some(vec![
-                "Some things can't move yet: the accounts of the people who use your earlier \
-                 OpenBot. Your earlier OpenBot stays on this computer so nothing is lost."
-                    .to_owned()
-            ])
+            unread.said.as_deref(),
+            Some(
+                "Some things couldn't be moved yet: the accounts of the people who use your \
+                 earlier OpenBot. Nothing was deleted. Select Retry to try again."
+            )
         );
         assert!(!unread.journal.removal_begun, "{:?}", unread.journal);
     }
 
-    /// The move's own removal, kept: the gate as `Scv1Here::remove` runs it, and the journal as
-    /// `kept_at_removal` puts it on record (`moved_on_record`), on a journal that says it moved.
-    /// `also`: what else kept it, as `Scv1Here::holders` holds it beside the removal's own.
-    fn first_removal(
-        people: Result<&str, &str>,
-        also: &[&str],
-    ) -> (PathBuf, PathBuf, PathBuf, Journal) {
-        let (base, scv1, folder) = moved_journal(false);
-        let people = people.map(str::to_owned).map_err(str::to_owned);
-        let uninstalled = std::cell::Cell::new(false);
-        let removal = remove_if_alone(
-            move || people,
-            Some("dev-local-user"),
-            || begin_removal(&folder, &scv1),
-            || {
-                uninstalled.set(true);
-                Vec::new()
-            },
-        );
-        assert!(!uninstalled.get(), "the first removal uninstalled it");
-        match removal {
-            Removal::Kept { said, holder, why } => {
-                let holders: Vec<String> = also
-                    .iter()
-                    .copied()
-                    .chain([holder])
-                    .map(str::to_owned)
-                    .collect();
-                moved_on_record(
-                    &folder,
-                    &scv1,
-                    "1.3.2",
-                    Some(&said),
-                    &holders,
-                    Some((why, holder)),
-                )
-                .unwrap();
-            }
-            Removal::Removed(_) => panic!("the first removal removed it"),
+    /**
+    However the check before removal didn't pass, at the move's own removal (`kept_at_removal`) or
+    when it compared what arrived (`Scv1Here::stays`), and for whatever reason, it is on record so
+    that the next try runs the move again from the top: never a move that rests kept.
+    */
+    #[test]
+    fn a_move_the_check_kept_runs_again_from_the_top() {
+        for kinds in [
+            vec![scv1_tables::PEOPLE_UNREAD],
+            vec![scv1_tables::PEOPLE_UNREAD, scv1_tables::OTHER],
+            vec![scv1_tables::OTHER_PEOPLE],
+            vec![OWN_COMPUTERS],
+        ] {
+            let (base, scv1, folder) = moved_journal(false);
+            let kinds: Vec<String> = kinds.into_iter().map(str::to_owned).collect();
+            moved_on_record(&folder, &scv1, stays_said(&kinds).as_deref(), &kinds).unwrap();
+            let journal = Journal::for_source(&folder, &scv1);
+            println!("{kinds:?}: next {:?}, journal {journal:?}", journal.next());
+            let _ = std::fs::remove_dir_all(&base);
+            assert_eq!(journal.next(), Next::Move, "{kinds:?}");
+            assert!(journal.kept.is_some(), "{kinds:?}");
         }
-        let journal = Journal::for_source(&folder, &scv1);
-        (base, scv1, folder, journal)
-    }
-
-    /**
-    Who uses the earlier OpenBot couldn't be read at the move's own removal: kept, and the next
-    launch asks again, finishing once one person is there. Kept because someone else uses it, no
-    launch removes it.
-    */
-    #[test]
-    fn the_first_removal_is_asked_again_at_the_next_launch_when_who_uses_it_cant_be_read() {
-        let (base, scv1, folder, unread) = first_removal(Err("the database isn't answering"), &[]);
-        let next = unread.next();
-        let alone = resume_removal(
-            &folder,
-            &scv1,
-            Ok("user=dev-local-user\nmember=dev-local-user\n"),
-        );
-        let (others_base, _, _, others) = first_removal(
-            Ok("user=dev-local-user\nuser=bob\nmember=dev-local-user\n"),
-            &[],
-        );
-        let (held_base, _, _, held) =
-            first_removal(Err("the database isn't answering"), &[scv1_tables::OTHER]);
-        println!(
-            "unread: next {next:?}, journal {unread:?}; asked again alone: uninstalled {}; \
-             others: next {:?}; unread and something else: next {:?}, journal {held:?}",
-            alone.uninstalled,
-            others.next(),
-            held.next()
-        );
-        let _ = std::fs::remove_dir_all(&base);
-        let _ = std::fs::remove_dir_all(&others_base);
-        let _ = std::fs::remove_dir_all(&held_base);
-        assert_eq!(
-            held.next(),
-            Next::Nothing,
-            "kept for something else as well, a launch removes it"
-        );
-
-        assert_eq!(next, Next::RemoveOnly, "the next launch doesn't ask again");
-        assert!(
-            alone.uninstalled,
-            "asked again with one person there, it wasn't finished"
-        );
-        assert!(alone.journal.has(Step::Removed), "{:?}", alone.journal);
-        assert_eq!(
-            others.next(),
-            Next::Nothing,
-            "kept for someone else, a launch removes it"
-        );
-        assert!(others.kept.is_some(), "{others:?}");
-    }
-
-    /// The move kept by `Scv1Here::stays` for `kinds`, put on record as `moved` puts it.
-    fn kept_at_stays(kinds: &[&str]) -> (PathBuf, Journal) {
-        let (base, scv1, folder) = moved_journal(false);
-        let kinds: Vec<String> = kinds.iter().copied().map(str::to_owned).collect();
-        let said = stays_said(&kinds);
-        moved_on_record(
-            &folder,
-            &scv1,
-            "1.3.2",
-            said.as_deref(),
-            &kinds,
-            kept_why_at_stays(&kinds, &kinds),
-        )
-        .unwrap();
-        let journal = Journal::for_source(&folder, &scv1);
-        (base, journal)
-    }
-
-    /**
-    Who uses the earlier OpenBot couldn't be read when the move decided what stays, and nothing
-    else kept it: the next launch asks again. Kept for something else as well, no launch removes it.
-    */
-    #[test]
-    fn a_move_kept_only_because_who_uses_it_cant_be_read_is_asked_again_at_the_next_launch() {
-        let (base, unread) = kept_at_stays(&[scv1_tables::PEOPLE_UNREAD]);
-        let (held_base, held) = kept_at_stays(&[scv1_tables::PEOPLE_UNREAD, scv1_tables::OTHER]);
-        let (others_base, others) = kept_at_stays(&[scv1_tables::OTHER_PEOPLE]);
-        println!(
-            "unread only: next {:?}, journal {unread:?}; unread and something else: next {:?}; \
-             someone else: next {:?}",
-            unread.next(),
-            held.next(),
-            others.next()
-        );
-        let _ = std::fs::remove_dir_all(&base);
-        let _ = std::fs::remove_dir_all(&held_base);
-        let _ = std::fs::remove_dir_all(&others_base);
-
-        assert_eq!(
-            unread.next(),
-            Next::RemoveOnly,
-            "the next launch doesn't ask again"
-        );
-        assert_eq!(
-            held.next(),
-            Next::Nothing,
-            "kept for something else as well, a launch removes it"
-        );
-        assert_eq!(
-            others.next(),
-            Next::Nothing,
-            "kept for someone else, a launch removes it"
-        );
-    }
-
-    /**
-    Each start of the earlier OpenBot asks what to connect again for its routines to be started
-    from outside (`scv1_triggers::point_back`), with its own install token and this OpenBot's
-    address, and the window says it in one line. One no vendor could reach says nothing; asking
-    again answers the same.
-    */
-    #[test]
-    fn going_back_says_what_to_connect_again_for_routines_started_from_outside() {
-        let app = tauri::test::mock_builder()
-            .manage(Shell::default())
-            .build(tauri::test::mock_context(tauri::test::noop_assets()))
-            .unwrap();
-        let scv1 =
-            std::env::temp_dir().join(format!("scv1-go-back-triggers-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&scv1).unwrap();
-        *app.state::<Shell>().install_token.lock().unwrap() =
-            Some((scv1.clone(), Some("the-earlier-openbots-token".into())));
-
-        std::fs::write(
-            scv1.join(".env"),
-            "OPENBOT_PUBLIC_URL=http://127.0.0.1:3010\n",
-        )
-        .unwrap();
-        assert!(point_triggers_back(app.handle(), &scv1).is_empty());
-        assert_eq!(
-            connect_again_said(&point_triggers_back(app.handle(), &scv1)),
-            None
-        );
-
-        std::fs::write(
-            scv1.join(".env"),
-            "OPENBOT_PUBLIC_URL=https://bot.example.test\n",
-        )
-        .unwrap();
-        let names = point_triggers_back(app.handle(), &scv1);
-        assert_eq!(
-            names,
-            point_triggers_back(app.handle(), &scv1),
-            "asked again, the same"
-        );
-        assert_eq!(
-            connect_again_said(&names).as_deref(),
-            Some("Connect these again: the webhooks and connected apps that start your routines.")
-        );
-        // A settings file that can't be read: the person is told to look, never that it's fine.
-        std::fs::remove_file(scv1.join(".env")).unwrap();
-        std::fs::create_dir_all(scv1.join(".env")).unwrap();
-        assert_eq!(
-            point_triggers_back(app.handle(), &scv1),
-            vec![TRIGGERS_UNCHECKED.to_owned()]
-        );
-        let _ = std::fs::remove_dir_all(&scv1);
-    }
-
-    /**
-    After going back, Desktop holds the earlier OpenBot as the one that runs: the tray and the menu
-    bar say "Running", Show Window and Settings in its app reach it (the app's own requests, its
-    logs, a change of AI connection), and its connection watcher runs on its folder. Stopped, all of
-    it lets go.
-    */
-    #[cfg(any(
-        all(target_os = "macos", target_arch = "aarch64"),
-        all(target_os = "windows", target_arch = "x86_64")
-    ))]
-    #[test]
-    fn the_earlier_openbot_gone_back_to_is_held_as_the_one_that_runs() {
-        let scv1 = std::env::temp_dir().join(format!("scv1-go-back-held-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&scv1).unwrap();
-        std::fs::write(scv1.join(".env"), "SERVER_PORT=3101\nAPP_PORT=3110\n").unwrap();
-        let shell = Shell::default();
-        let host = crate::native_vnext::testing::host("embedded-postgres");
-        assert!(shell.native_host.set(Ok(Some(host))).is_ok());
-        let app = tauri::test::mock_builder()
-            .manage(shell)
-            .build(tauri::test::mock_context(tauri::test::noop_assets()))
-            .unwrap();
-        let shell = app.state::<Shell>();
-        assert!(!shell.local_install().held(), "nothing runs yet");
-
-        let engine = openbot_desktop_lib::engine::Address::new(
-            openbot_desktop_lib::engine::Engine::Docker,
-            None,
-        );
-        let broker = openbot_desktop_lib::host_access::HostAccess::start(
-            "http://127.0.0.1:3101",
-            "the-earlier-openbots-token",
-            engine.clone(),
-            "agent-computer:1",
-            vec![scv1.clone()],
-        )
-        .unwrap();
-        *EARLIER.lock().unwrap() = Some(EarlierUp {
-            root: scv1.clone(),
-            broker,
-        });
-        hold_earlier(
-            app.handle(),
-            &scv1,
-            engine,
-            3101,
-            "the-earlier-openbots-token",
-            "",
-        );
-
-        let held = (
-            shell.local_install().held(),
-            shell.local().root().map(Path::to_path_buf),
-            matches!(
-                shell.local(),
-                crate::local_openbot::LocalOpenBot::Regular { .. }
-            ),
-            shell.root.lock().unwrap().clone(),
-        );
-        let_go_of_earlier(app.handle(), &scv1);
-        if let Some(up) = EARLIER.lock().unwrap().take() {
-            let _ = up.broker.stop();
-        }
-        let released = (shell.local_install().held(), shell.local().running());
-        let _ = std::fs::remove_dir_all(&scv1);
-        assert_eq!(
-            held,
-            (true, Some(scv1.clone()), true, Some(scv1.clone())),
-            "(tray Running, OpenBot here, the earlier OpenBot, the watcher's folder)"
-        );
-        assert_eq!(released, (false, false), "stopped, nothing is held");
     }
 }
