@@ -481,6 +481,7 @@ impl Cloud for MemoryCloud {
             notes: vec![Note {
                 code: "isolated-bot-made-ordinary".into(),
                 message: "Research runs on an ordinary computer here.".into(),
+                kind: None,
             }],
             reconnect: vec![gmail()],
             ..verification(true, &[("bots", 2, 2, 0), ("conversations", 5, 5, 0)])

@@ -285,6 +285,9 @@ pub struct Export {
 pub struct Note {
     pub code: String,
     pub message: String,
+    /// The kind it left out, where it left some out (`not_all_here` says why with it).
+    #[serde(default)]
+    pub kind: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -483,13 +486,15 @@ pub const SAME_COMPUTER_ARRIVES: &[Arrives] = &[
 ];
 
 /// What of `kinds` isn't all here, or None: nothing left out counts, and a kind the export must
-/// count and didn't is short.
+/// count and didn't is short. After the counts, one line each, what this OpenBot said it left out
+/// of a short kind, as it said it.
 pub fn not_all_here(
     exported: &[Count],
     verification: &Verification,
     kinds: &[Arrives],
 ) -> Option<String> {
     let mut short = Vec::new();
+    let mut why = Vec::new();
     for arrives in kinds {
         let Some(count) = exported.iter().find(|count| count.kind == arrives.kind) else {
             if arrives.counted {
@@ -505,9 +510,22 @@ pub fn not_all_here(
             .unwrap_or(0);
         if found < count.count {
             short.push(format!("{}: {found} of {} here", arrives.kind, count.count));
+            // Why, in this OpenBot's own words: one line each, after the counts.
+            why.extend(
+                verification
+                    .notes
+                    .iter()
+                    .filter(|note| note.kind.as_deref() == Some(arrives.kind))
+                    .map(|note| note.message.replace('\n', " ")),
+            );
         }
     }
-    (!short.is_empty()).then(|| short.join("; "))
+    (!short.is_empty()).then(|| {
+        std::iter::once(short.join("; "))
+            .chain(why)
+            .collect::<Vec<_>>()
+            .join("\n")
+    })
 }
 
 /**

@@ -772,12 +772,21 @@ fn move_into_native(
 
 /**
 What didn't all arrive, named in the window's words, from the check's own shortfall (`detail`, each
-`kind: found of expected here`): None when it names no kind, and the general sentence says it.
-Nothing of the earlier OpenBot is deleted then, whatever this OpenBot's check called a match.
+`kind: found of expected here`, then on lines of their own what this OpenBot said it left out, as
+`moving::not_all_here` writes it): None when it names no kind, and the general sentence says it.
+Nothing of the earlier OpenBot is deleted then, whatever this OpenBot's check called a match. What
+this OpenBot said it left out gives the same answer when tried again, so then the window says why,
+and not to try again.
 */
 fn not_here_said(detail: &str) -> Option<String> {
+    let mut lines = detail.lines();
+    let counts = lines.next().unwrap_or_default();
+    let why: Vec<&str> = lines
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
     let mut named: Vec<&str> = Vec::new();
-    for part in detail.split("; ") {
+    for part in counts.split("; ") {
         // Only what arrived short (`kind: found of expected here`), not a kind left uncounted.
         let Some((kind, shortfall)) = part.split_once(':') else {
             continue;
@@ -806,11 +815,20 @@ fn not_here_said(detail: &str) -> Option<String> {
         }
     }
     (!named.is_empty()).then(|| {
-        format!(
-            "Some of your things didn't arrive in this OpenBot: {}. Nothing was deleted from your \
-             earlier OpenBot. Try again.",
-            named.join(", ")
-        )
+        if why.is_empty() {
+            format!(
+                "Some of your things didn't arrive in this OpenBot: {}. Nothing was deleted from \
+                 your earlier OpenBot. Try again.",
+                named.join(", ")
+            )
+        } else {
+            format!(
+                "Some of your things didn't arrive in this OpenBot: {}. {} Nothing was deleted \
+                 from your earlier OpenBot.",
+                named.join(", "),
+                why.join(" ")
+            )
+        }
     })
 }
 
@@ -1664,6 +1682,52 @@ mod tests {
             None
         );
         assert_eq!(not_here_said("files: the export didn't count them"), None);
+    }
+
+    /// What this OpenBot leaves out every time, as a file on a Bot's computer over 100 MB: the
+    /// earlier OpenBot stays, and the window says what it was and why, in this OpenBot's own words,
+    /// never only "try again", which gives the same answer.
+    #[test]
+    fn what_is_left_out_every_time_is_named_with_why() {
+        let exported: Vec<moving::Count> = moving::SAME_COMPUTER_ARRIVES
+            .iter()
+            .map(|arrives| moving::Count {
+                kind: arrives.kind.to_owned(),
+                count: if arrives.kind == "files" { 3 } else { 0 },
+            })
+            .collect();
+        let why = "1 file couldn't be imported: a file on a Bot's computer is over 100 MB.";
+        let verified = moving::Verification {
+            matches: true,
+            kinds: vec![moving::VerifiedKind {
+                kind: "files".to_owned(),
+                expected: 3,
+                found: 2,
+                left_out: 1,
+            }],
+            notes: vec![
+                moving::Note {
+                    code: "item-skipped".to_owned(),
+                    message: why.to_owned(),
+                    kind: Some("files".to_owned()),
+                },
+                moving::Note {
+                    code: "isolated-bot-made-ordinary".to_owned(),
+                    message: "Research runs on an ordinary computer here.".to_owned(),
+                    kind: None,
+                },
+            ],
+            reconnect: Vec::new(),
+            carried: Vec::new(),
+        };
+        let detail = moving::not_all_here(&exported, &verified, moving::SAME_COMPUTER_ARRIVES)
+            .expect("a file left out keeps the earlier OpenBot");
+        let said = not_here_said(&detail).expect("named in the window's words");
+        assert!(said.contains("files"), "{said}");
+        assert!(said.contains(why), "{said}");
+        assert!(!said.contains("ordinary computer"), "{said}");
+        assert!(!said.contains("Try again"), "{said}");
+        assert!(said.contains("Nothing was deleted"), "{said}");
     }
 
     /// A carry of the AI keys that failed is tried again by the removal's own Retry, and only that
