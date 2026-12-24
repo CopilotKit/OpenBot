@@ -2829,6 +2829,12 @@
           "markdownDescription": "Enables the dismiss_update command without any pre-configured scope."
         },
         {
+          "description": "Enables the earlier_openbot command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-earlier-openbot",
+          "markdownDescription": "Enables the earlier_openbot command without any pre-configured scope."
+        },
+        {
           "description": "Enables the finish_plan_sign_in command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:allow-finish-plan-sign-in",
@@ -2839,6 +2845,12 @@
           "type": "string",
           "const": "openbot-desktop:allow-finish-provider-sign-in",
           "markdownDescription": "Enables the finish_provider_sign_in command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the go_back_to_earlier_openbot command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-go-back-to-earlier-openbot",
+          "markdownDescription": "Enables the go_back_to_earlier_openbot command without any pre-configured scope."
         },
         {
           "description": "Enables the install_update command without any pre-configured scope.",
@@ -2869,6 +2881,12 @@
           "type": "string",
           "const": "openbot-desktop:allow-licence-terms",
           "markdownDescription": "Enables the licence_terms command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the move_earlier_openbot command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-move-earlier-openbot",
+          "markdownDescription": "Enables the move_earlier_openbot command without any pre-configured scope."
         },
         {
           "description": "Enables the move_to_cloud command without any pre-configured scope.",
@@ -3165,6 +3183,12 @@
           "markdownDescription": "Denies the dismiss_update command without any pre-configured scope."
         },
         {
+          "description": "Denies the earlier_openbot command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-earlier-openbot",
+          "markdownDescription": "Denies the earlier_openbot command without any pre-configured scope."
+        },
+        {
           "description": "Denies the finish_plan_sign_in command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:deny-finish-plan-sign-in",
@@ -3175,6 +3199,12 @@
           "type": "string",
           "const": "openbot-desktop:deny-finish-provider-sign-in",
           "markdownDescription": "Denies the finish_provider_sign_in command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the go_back_to_earlier_openbot command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-go-back-to-earlier-openbot",
+          "markdownDescription": "Denies the go_back_to_earlier_openbot command without any pre-configured scope."
         },
         {
           "description": "Denies the install_update command without any pre-configured scope.",
@@ -3205,6 +3235,12 @@
           "type": "string",
           "const": "openbot-desktop:deny-licence-terms",
           "markdownDescription": "Denies the licence_terms command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the move_earlier_openbot command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-move-earlier-openbot",
+          "markdownDescription": "Denies the move_earlier_openbot command without any pre-configured scope."
         },
         {
           "description": "Denies the move_to_cloud command without any pre-configured scope.",
