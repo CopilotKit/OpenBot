@@ -1,0 +1,9 @@
+[Unit]
+Description=OpenBot engine: remove earlier digests once this one answers its health route
+After=openbot-engine.service
+Requisite=openbot-engine.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/lib/openbot-vnext-qemu/engine-prepare.py settle
+TimeoutStartSec=240
