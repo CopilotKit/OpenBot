@@ -130,13 +130,17 @@ A Claude plan signed in to in the app: kept in the credential store, and, where 
 already the Claude plan (a sign-in again, after the plan refused the last one), handed to the server
 at once, so its next model call uses it with no restart. Otherwise `prepare` hands it over when the
 person connects the plan.
+
+True when the connection is the Claude plan. A server that reads no hand-over file (native's, which
+holds the sign-in in its own environment) must then be started again on the new token.
 */
-pub fn signed_in_to_claude(root: &Path, token: &str) -> Result<(), Problem> {
+pub fn signed_in_to_claude(root: &Path, token: &str) -> Result<bool, Problem> {
     crate::vault::remember(root, CLAUDE_PLAN_TOKEN, token)?;
-    if SavedIntent::read(root).model == Some(ModelIntent::ClaudePlan) {
+    let current = SavedIntent::read(root).model == Some(ModelIntent::ClaudePlan);
+    if current {
         hand_over_claude_sign_in(root, Some(token))?;
     }
-    Ok(())
+    Ok(current)
 }
 
 /**
@@ -217,7 +221,12 @@ pub fn connection_setting(credential: &ModelCredential) -> Option<String> {
         },
         ModelCredential::Compatible { base_url, .. } => (endpoint_provider(base_url), "endpoint"),
     };
-    Some(serde_json::json!({ "provider": provider, "login": login }).to_string())
+    Some(named(provider, login))
+}
+
+/// A connection as [`CONNECTION_ENV`] names it, `{"provider":"anthropic","login":"plan"}`.
+pub fn named(provider: &str, login: &str) -> String {
+    serde_json::json!({ "provider": provider, "login": login }).to_string()
 }
 
 /// The named provider an address is, by its host, as the setup window's rows give them; any other
@@ -319,7 +328,7 @@ The settings an earlier release wrote for a plan's own engine are written empty
 (`RETIRED_CHATGPT_PLAN_SETTINGS`, `RETIRED_CLAUDE_PLAN_SETTINGS`).
 */
 pub fn start_settings(root: &Path) -> BTreeMap<String, String> {
-    let mut settings = BTreeMap::new();
+    let mut settings = connection_settings(root);
     for retired in RETIRED_CHATGPT_PLAN_SETTINGS
         .into_iter()
         .chain(RETIRED_CLAUDE_PLAN_SETTINGS)
@@ -336,20 +345,31 @@ pub fn start_settings(root: &Path) -> BTreeMap<String, String> {
             .to_string_lossy()
             .into_owned(),
     );
-    settings.insert(CHOSEN_AT_ENV.into(), chosen_at(root).unwrap_or_default());
     settings.insert(
         PICKED_HARNESS_FILE_ENV.into(),
         root.join(PICKED_HARNESS_FILE)
             .to_string_lossy()
             .into_owned(),
     );
-    settings.insert(
-        "OPENBOT_MODEL_OAUTH_FILE".into(),
-        root.join(crate::provider_oauth::FILE)
-            .to_string_lossy()
-            .into_owned(),
-    );
     settings
+}
+
+/**
+The settings every server Desktop starts is given, wherever it runs: when the setup window's AI
+screen last saved a choice (so the server imports a newer one over the connection it keeps), and
+where an xAI or Cloudflare sign-in is kept, so one made in the app reaches the server. Regular adds
+the files only a container reads ([`start_settings`]).
+*/
+pub fn connection_settings(root: &Path) -> BTreeMap<String, String> {
+    BTreeMap::from([
+        (CHOSEN_AT_ENV.into(), chosen_at(root).unwrap_or_default()),
+        (
+            "OPENBOT_MODEL_OAUTH_FILE".into(),
+            root.join(crate::provider_oauth::FILE)
+                .to_string_lossy()
+                .into_owned(),
+        ),
+    ])
 }
 
 /// The picked harness as the server reads it per run, from `settings` as `.env` has them.
@@ -394,6 +414,53 @@ pub fn write_picked_harness_file(
     crate::env::write_private_file(&path, &bytes).map_err(|error| failed(error.to_string()))
 }
 
+/**
+The Bot engine picked, as native Self-Contained's start reads it from its own folder
+([`native_picked_harness`]): which engine, and where it came from. Nothing that names a place (an
+image, an address): Regular's name containers and ports native doesn't have, and native finds its
+own.
+*/
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativePickedHarness {
+    /// The engine's name as this release's list has it (`harness::catalogue`), e.g. "CrewAI".
+    pub name: String,
+    /// Always "installed": an engine this release publishes. A Bot somebody brought themselves
+    /// ("byo") names an address, which this carries none of.
+    pub source: String,
+}
+
+impl NativePickedHarness {
+    /// `file`, when it names an engine this release installs; nothing for anything else.
+    pub fn known(file: &PickedHarnessFile) -> Option<Self> {
+        if file.source != "installed" {
+            return None;
+        }
+        crate::harness::catalogue()
+            .into_iter()
+            .find(|row| row.image.is_some() && row.name == file.name)
+            .map(|row| Self {
+                name: row.name,
+                source: "installed".into(),
+            })
+    }
+
+    /// The settings the server is started with: the engine's name and its source, nothing more.
+    pub fn settings(&self) -> BTreeMap<String, String> {
+        BTreeMap::from([
+            ("PICKED_HARNESS_NAME".into(), self.name.clone()),
+            ("PICKED_HARNESS_SOURCE".into(), self.source.clone()),
+        ])
+    }
+}
+
+/// The Bot engine picked in `root` ([`PICKED_HARNESS_FILE`]), when the file is there, reads, and
+/// names an engine this release installs.
+pub fn native_picked_harness(root: &Path) -> Option<NativePickedHarness> {
+    let bytes = std::fs::read(root.join(PICKED_HARNESS_FILE)).ok()?;
+    let file: PickedHarnessFile = serde_json::from_slice(&bytes).ok()?;
+    NativePickedHarness::known(&file)
+}
+
 /// The secrets the engines this changes are started with, from the credential store. No plan's
 /// token: no engine holds one, the server carries a plan's model calls.
 fn engine_secrets(root: &Path) -> Result<Secrets, Problem> {
@@ -407,10 +474,24 @@ already where the server reads it (the sign-in wrote it); a Claude plan's token 
 from the credential store. A connection with no plan is ready as it is.
 
 Refused, with the step to take, when the plan was not signed in to on this computer.
+
+Then what runs OpenBot here gets ready for the server to take the connection
+([`Installation::ready_for`]).
 */
-pub fn prepare(_engine: &Address, root: &Path, provider: &str, login: &str) -> Result<(), Problem> {
+pub fn prepare(
+    installation: &(impl Installation + ?Sized),
+    root: &Path,
+    provider: &str,
+    login: &str,
+) -> Result<(), Problem> {
     let intent = intent_for(provider, login)
         .ok_or_else(|| Problem::plain("OpenBot can't connect that way."))?;
+    hand_over_plan(root, intent)?;
+    installation.ready_for(root, provider, login)
+}
+
+/// A plan's sign-in, where the server reads it; nothing for a connection with no plan.
+fn hand_over_plan(root: &Path, intent: ModelIntent) -> Result<(), Problem> {
     match Plan::of(intent) {
         None => Ok(()),
         Some(Plan::ChatGpt) => {
@@ -452,6 +533,88 @@ pub struct Settlement {
     pub restarted_harness: bool,
     /// The picked Bot's own container was stopped: no Bot runs here.
     pub stopped_harness: bool,
+    /// OpenBot's server was started again on the connection, its database and front kept: a
+    /// server that holds a plan's sign-in in its own environment (native) learns no other way.
+    pub restarted_server: bool,
+}
+
+/**
+What runs OpenBot on this computer, as an in-app change of connection reaches it: Regular's
+containers ([`Containers`]) or the native server. The rest of the change (the checks, the sign-in
+handed over, the record for the next Start) is the same whichever runs, and stays here.
+*/
+pub trait Installation {
+    /// Ready for the server to take the connection `provider` by `login`, before it is asked to.
+    fn ready_for(&self, root: &Path, provider: &str, login: &str) -> Result<(), Problem>;
+    /// Run on the connection the server now has, recorded already as `intent`.
+    fn settled_on(
+        &self,
+        root: &Path,
+        change: &Change,
+        intent: ModelIntent,
+    ) -> Result<Settlement, Problem>;
+}
+
+/**
+The credential an in-app change runs on, from what this computer keeps: a plan's sign-in, an xAI or
+Cloudflare sign-in, and for a key or an address nothing at all, because OpenBot's server keeps
+those and this app never sees them. `model` is the one the page named, if any.
+*/
+pub fn kept_credential(
+    root: &Path,
+    provider: &str,
+    login: &str,
+    model: Option<&str>,
+) -> Result<ModelCredential, Problem> {
+    let intent = intent_for(provider, login)
+        .ok_or_else(|| Problem::plain("OpenBot can't connect that way."))?;
+    let model = model.map(str::trim).unwrap_or_default().to_string();
+    Ok(match intent {
+        ModelIntent::OpenAiApiKey => ModelCredential::OpenAi {
+            api_key: String::new(),
+        },
+        ModelIntent::AnthropicApiKey => ModelCredential::Anthropic {
+            api_key: String::new(),
+        },
+        ModelIntent::CompatibleEndpoint => ModelCredential::Compatible {
+            base_url: String::new(),
+            container_base_url: None,
+            api_key: String::new(),
+            model,
+        },
+        ModelIntent::ClaudePlan => ModelCredential::ClaudePlan {
+            token: crate::vault::already_given_no_ui(
+                root,
+                &root.join(".env"),
+                &[CLAUDE_PLAN_TOKEN],
+            )?
+            .remove(CLAUDE_PLAN_TOKEN)
+            .filter(|token| !token.trim().is_empty())
+            .ok_or_else(|| Problem::plain("Sign in to your Claude plan first."))?,
+        },
+        ModelIntent::ChatGptPlan => ModelCredential::ChatGptPlan {
+            store: crate::env::read_plan_store(root)
+                .ok()
+                .flatten()
+                .filter(|store| !store.trim().is_empty())
+                .ok_or_else(|| Problem::plain("Sign in to your ChatGPT plan first."))?,
+        },
+        ModelIntent::XaiOauth | ModelIntent::CloudflareOauth => {
+            let saved = crate::provider_oauth::read(root, provider).map_err(Problem::plain)?;
+            ModelCredential::ProviderOAuth {
+                provider: provider.to_string(),
+                path: root
+                    .join(crate::provider_oauth::FILE)
+                    .to_string_lossy()
+                    .into_owned(),
+                proxy_token: saved.proxy_token,
+                model,
+            }
+        }
+        ModelIntent::GoogleOauth => {
+            return Err(Problem::plain(crate::provider_oauth::GOOGLE_SIGN_IN_ENDED))
+        }
+    })
 }
 
 /// The settings `settle` compares to decide whether the picked Bot must start again.
@@ -467,17 +630,26 @@ const HARNESS_KEYS: [&str; 6] = [
 /**
 Settle on the connection now in use, after the server took it (or, after a refusal, on the one it
 reports): record it for Desktop's next Start, take back a Claude plan's sign-in it no longer uses
-(`hand_over_claude_sign_in`), and, when the picked Bot starts differently on it (the wire it speaks), restart only that container. The
-server, the database and every other container keep running. No connection moves the Bot to another
-engine: a plan is spent through the server's model gateway, whichever Bot the person picked.
+(`hand_over_claude_sign_in`), then have what runs OpenBot here run on it
+([`Installation::settled_on`]).
 
 Never records when the setup window last chose (`CHOSEN_AT_FILE`): this choice was made in the app,
 and the server already keeps it.
 */
-pub fn settle(engine: &Address, root: &Path, change: &Change) -> Result<Settlement, Problem> {
+pub fn settle(
+    installation: &(impl Installation + ?Sized),
+    root: &Path,
+    change: &Change,
+) -> Result<Settlement, Problem> {
+    let intent = record(root, change)?;
+    installation.settled_on(root, change, intent)
+}
+
+/// The change, recorded for the next Start, and a Claude plan's sign-in taken back when the
+/// connection is no longer that plan.
+fn record(root: &Path, change: &Change) -> Result<ModelIntent, Problem> {
     let intent = intent_for(&change.provider, &change.login)
         .ok_or_else(|| Problem::plain("OpenBot can't connect that way."))?;
-    let plan = Plan::of(intent);
     Settled {
         provider: change.provider.clone(),
         login: change.login.clone(),
@@ -494,10 +666,43 @@ pub fn settle(engine: &Address, root: &Path, change: &Change) -> Result<Settleme
     crate::saved_intent::record_settled(root, intent)?;
     // Off a Claude plan, its token leaves the folder the server reads (`prepare` handed it over),
     // first, whatever happens to the Bot below.
-    if plan != Some(Plan::Claude) {
+    if Plan::of(intent) != Some(Plan::Claude) {
         hand_over_claude_sign_in(root, None)?;
     }
+    Ok(intent)
+}
 
+/// Regular: OpenBot runs in containers on `engine`, its server reading the handed-over sign-ins.
+pub struct Containers<'a> {
+    pub engine: &'a Address,
+}
+
+impl Installation for Containers<'_> {
+    /// Nothing: the server reads the sign-in files `prepare` handed over, on its next model call.
+    fn ready_for(&self, _: &Path, _: &str, _: &str) -> Result<(), Problem> {
+        Ok(())
+    }
+
+    /// When the picked Bot starts differently on the connection (the wire it speaks), restart only
+    /// that container. The server, the database and every other container keep running. No
+    /// connection moves the Bot to another engine: a plan is spent through the server's model
+    /// gateway, whichever Bot the person picked.
+    fn settled_on(
+        &self,
+        root: &Path,
+        change: &Change,
+        intent: ModelIntent,
+    ) -> Result<Settlement, Problem> {
+        restart_picked_bot(self.engine, root, change, intent)
+    }
+}
+
+fn restart_picked_bot(
+    engine: &Address,
+    root: &Path,
+    change: &Change,
+    intent: ModelIntent,
+) -> Result<Settlement, Problem> {
     // The Bot as Start picks it: the one the person chose, whatever the connection.
     let requested = crate::preparation::launch(root)
         .or_else(|| crate::preparation::installation(root))
@@ -549,7 +754,7 @@ pub fn settle(engine: &Address, root: &Path, change: &Change) -> Result<Settleme
     }
     settings.insert(
         CONNECTION_ENV.into(),
-        serde_json::json!({ "provider": change.provider, "login": change.login }).to_string(),
+        named(&change.provider, &change.login),
     );
     settings.extend(gateway_settings());
     for retired in RETIRED_CHATGPT_PLAN_SETTINGS
@@ -757,14 +962,14 @@ mod tests {
         };
 
         // The list is there and names no such Bot: the release's answer.
-        let refused = settle(&engine, &root, &change).unwrap_err();
+        let refused = settle(&Containers { engine: &engine }, &root, &change).unwrap_err();
         assert_eq!(
             refused.said,
             "This version of OpenBot does not include the Bot that connection needs."
         );
 
         std::fs::remove_file(crate::deployment::images_path(&root)).unwrap();
-        let refused = settle(&engine, &root, &change).unwrap_err();
+        let refused = settle(&Containers { engine: &engine }, &root, &change).unwrap_err();
         assert!(!refused.said.contains("does not include"), "{refused:?}");
         assert_eq!(refused.said, crate::preparation::REQUIRED, "{refused:?}");
         assert_eq!(
@@ -872,9 +1077,15 @@ mod tests {
             model: Some("retired-model".into()),
             endpoint_host: Some("api.retired-ai.example".into()),
         };
-        let refused = settle(&engine, &root, &change).unwrap_err();
+        let refused = settle(&Containers { engine: &engine }, &root, &change).unwrap_err();
         assert_eq!(refused.said, "OpenBot can't connect that way.");
-        let refused = prepare(&engine, &root, "retired-ai", "endpoint").unwrap_err();
+        let refused = prepare(
+            &Containers { engine: &engine },
+            &root,
+            "retired-ai",
+            "endpoint",
+        )
+        .unwrap_err();
         assert_eq!(refused.said, "OpenBot can't connect that way.");
         // Nothing was written over what was recorded.
         assert_eq!(Settled::read(&root), Some(kept));
@@ -1000,13 +1211,14 @@ mod tests {
         };
 
         // Not signed in yet: said so, and nothing handed over.
-        let refused = prepare(&engine, &root, "anthropic", "plan").unwrap_err();
+        let refused =
+            prepare(&Containers { engine: &engine }, &root, "anthropic", "plan").unwrap_err();
         assert_eq!(refused.said, "Sign in to your Claude plan first.");
         assert!(!file.exists());
 
         // Signed in in the app: the token is handed over as the server reads it.
         crate::vault::remember(&root, CLAUDE_PLAN_TOKEN, "sk-ant-oat01-synthetic-first").unwrap();
-        prepare(&engine, &root, "anthropic", "plan").unwrap();
+        prepare(&Containers { engine: &engine }, &root, "anthropic", "plan").unwrap();
         assert_eq!(
             record(),
             serde_json::json!({ "version": 1, "accessToken": "sk-ant-oat01-synthetic-first" })
@@ -1047,7 +1259,7 @@ mod tests {
             model: None,
             endpoint_host: None,
         };
-        assert!(settle(&nowhere, &root, &to_a_key).is_err());
+        assert!(settle(&Containers { engine: &nowhere }, &root, &to_a_key).is_err());
         assert_eq!(record(), serde_json::json!({}));
         hand_over_claude_sign_in_at_start(&root, &on_the_plan).unwrap();
         let on_a_key = ModelCredential::Anthropic {
@@ -1058,7 +1270,7 @@ mod tests {
 
         // A key's change hands nothing of Claude's over, and nor does a sign-in to the plan made
         // while the connection is something else: `prepare` does, when the plan is connected.
-        prepare(&engine, &root, "openai", "api-key").unwrap();
+        prepare(&Containers { engine: &engine }, &root, "openai", "api-key").unwrap();
         signed_in_to_claude(&root, "sk-ant-oat01-synthetic-fourth").unwrap();
         assert_eq!(record(), serde_json::json!({}));
         crate::vault::forget(&root, CLAUDE_PLAN_TOKEN).unwrap();
@@ -1372,7 +1584,15 @@ mod tests {
             "{at_start:?}"
         );
 
-        prepare(&stack.engine, &stack.root, "anthropic", "plan").unwrap();
+        prepare(
+            &Containers {
+                engine: &stack.engine,
+            },
+            &stack.root,
+            "anthropic",
+            "plan",
+        )
+        .unwrap();
         assert_eq!(
             stack.running(),
             at_start,
@@ -1389,7 +1609,14 @@ mod tests {
             model: None,
             endpoint_host: None,
         };
-        let settled = settle(&stack.engine, &stack.root, &to_key).unwrap();
+        let settled = settle(
+            &Containers {
+                engine: &stack.engine,
+            },
+            &stack.root,
+            &to_key,
+        )
+        .unwrap();
         assert!(
             !settled.restarted_harness && !settled.stopped_harness,
             "{settled:?}"
@@ -1406,7 +1633,14 @@ mod tests {
             model: None,
             endpoint_host: None,
         };
-        let settled = settle(&stack.engine, &stack.root, &to_openai).unwrap();
+        let settled = settle(
+            &Containers {
+                engine: &stack.engine,
+            },
+            &stack.root,
+            &to_openai,
+        )
+        .unwrap();
         assert!(settled.restarted_harness, "{settled:?}");
         let on_openai = stack.running();
         assert_eq!(
@@ -1434,10 +1668,26 @@ mod tests {
         let stack = RealStack::new("alone");
         let before = stack.running();
         crate::vault::forget(&stack.root, CLAUDE_PLAN_TOKEN).unwrap();
-        let refused = prepare(&stack.engine, &stack.root, "anthropic", "plan").unwrap_err();
+        let refused = prepare(
+            &Containers {
+                engine: &stack.engine,
+            },
+            &stack.root,
+            "anthropic",
+            "plan",
+        )
+        .unwrap_err();
         assert_eq!(refused.said, "Sign in to your Claude plan first.");
         assert_eq!(stack.running(), before);
-        prepare(&stack.engine, &stack.root, "openai", "api-key").unwrap();
+        prepare(
+            &Containers {
+                engine: &stack.engine,
+            },
+            &stack.root,
+            "openai",
+            "api-key",
+        )
+        .unwrap();
         assert_eq!(stack.running(), before);
     }
 }

@@ -262,10 +262,11 @@ to say how much space it freed. Nothing when `root` holds no installation OpenBo
 */
 pub fn installation_parts(root: &Path, home: Option<&Path>) -> Vec<std::path::PathBuf> {
     let mut parts = Vec::new();
-    if RECORDS.iter().any(|record| root.join(record).exists()) {
+    let native = native(root);
+    if native || RECORDS.iter().any(|record| root.join(record).exists()) {
         if let Ok(entries) = std::fs::read_dir(root) {
             for entry in entries.flatten() {
-                if openbots(&entry.file_name().to_string_lossy()) {
+                if native || openbots(&entry.file_name().to_string_lossy()) {
                     parts.push(entry.path());
                 }
             }
@@ -287,6 +288,15 @@ const RECORDS: [&str; 3] = [
     crate::preparation::FILE,
     crate::preparation::ENGINE,
 ];
+
+/// The record of a native Self-Contained installation (`native_lifecycle`). Its folder is OpenBot's
+/// alone: native refuses a folder that already holds anything else (`NativeHost::root`).
+pub const NATIVE_RECORD: &str = ".openbot-native-vnext.json";
+
+/// Whether `root` is a native installation: its record is a file there, not a link.
+fn native(root: &Path) -> bool {
+    std::fs::symlink_metadata(root.join(NATIVE_RECORD)).is_ok_and(|found| found.is_file())
+}
 
 /// The installation's own files besides `upgrade::KEPT` and every `.openbot…` record: its settings
 /// and keys, the backend's tool's project and the sign-in store the containers keep there, the log of
@@ -339,6 +349,22 @@ pub fn remove_installation(
         (Err(error), Ok(())) | (Ok(()), Err(error)) => Err(error),
         (Err(installation), Err(downloads)) => Err(format!("{installation}; {downloads}")),
     }
+}
+
+/**
+A native Self-Contained installation at `root` removed whole, with its folder: the database, logs,
+keys and stored files (`remove_installation_files`, which keeps its refusals of the home folder and
+above). Refused, with nothing removed, when `root` holds no native record. Regular's downloads in
+`home` stay: they are not native's.
+*/
+pub fn remove_native_installation(root: &Path, home: Option<&Path>) -> Result<(), String> {
+    if !native(root) {
+        return Err(format!(
+            "{} holds no native OpenBot installation",
+            root.display()
+        ));
+    }
+    remove_installation_files(root, home, false)
 }
 
 /**
@@ -396,7 +422,8 @@ fn remove_installation_files(
             return Err(format!("{} is the home folder or above it", root.display()));
         }
     }
-    if !RECORDS.iter().any(|record| root.join(record).exists()) {
+    let native = native(root);
+    if !native && !RECORDS.iter().any(|record| root.join(record).exists()) {
         log::info!(
             "[uninstall] {} holds no OpenBot installation; nothing removed",
             root.display()
@@ -419,15 +446,28 @@ fn remove_installation_files(
         removed.map_err(|error| format!("{}: {error}", path.display()))
     };
     let mut failed = Vec::new();
+    let mut record = None;
     for entry in entries(root)? {
         let name = entry.file_name().to_string_lossy().into_owned();
         if keep_engine && name == ENGINE {
             continue;
         }
-        if openbots(&name) {
+        // The native record goes last, and only once everything else went: a folder left with
+        // data and no record is one native refuses to use again.
+        if native && name == NATIVE_RECORD {
+            record = Some(entry);
+            continue;
+        }
+        // A native installation's folder holds nothing but OpenBot's: its database, logs and keys.
+        if native || openbots(&name) {
             if let Err(error) = remove(&entry) {
                 failed.push(error);
             }
+        }
+    }
+    if let Some(record) = record.filter(|_| failed.is_empty()) {
+        if let Err(error) = remove(&record) {
+            failed.push(error);
         }
     }
     let left = entries(root)?;
@@ -1050,6 +1090,59 @@ mod tests {
         assert!(root.join(".env").exists());
         assert!(root.join(".secrets").exists());
         assert!(engine.exists());
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    /// A native Self-Contained installation as Start leaves it: its record, the database, the logs,
+    /// the keys and the stored files, in a folder of OpenBot's own. Returns (home, root).
+    fn native_installation(label: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        let home = crate::test_support::temp_root(label);
+        let root = home.join("Application Support").join("embedded-postgres");
+        for entry in [
+            NATIVE_RECORD,
+            "postgres/PG_VERSION",
+            "postgres/base/1/1259",
+            "logs/openbot.log",
+            "logs/postgres.log.1",
+            "intelligence-objects/bucket/object",
+            "openbot-objects/files/one",
+            "intelligence-receipt-keys.json",
+            ".openbot-intelligence-organization",
+            ".openbot-local-evaluation-identity.json",
+        ] {
+            let path = root.join(entry);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "x").unwrap();
+        }
+        (home, root)
+    }
+
+    /// Move to Cloud on native: the native installation is OpenBot's, so it is counted and removed
+    /// whole: the database, the logs, the keys. Nothing beside it is touched.
+    #[test]
+    fn a_native_installation_is_counted_and_removed_whole() {
+        let (home, root) = native_installation("uninstall-native");
+        let beside = root.parent().unwrap().join("notes.txt");
+        std::fs::write(&beside, "mine").unwrap();
+
+        let parts = installation_parts(&root, Some(&home));
+        for owned in [
+            "postgres",
+            "logs",
+            "intelligence-objects",
+            "openbot-objects",
+            "intelligence-receipt-keys.json",
+            NATIVE_RECORD,
+        ] {
+            assert!(
+                parts.contains(&root.join(owned)),
+                "{owned} not counted: {parts:?}"
+            );
+        }
+
+        remove_installation(&root, Some(&home), false).unwrap();
+        assert!(!root.exists(), "{:?}", std::fs::read_dir(&root).ok());
+        assert!(beside.exists());
         let _ = std::fs::remove_dir_all(home);
     }
 
