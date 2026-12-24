@@ -1787,7 +1787,7 @@ mod tests {
                 // earlier OpenBot (`blocking`).
                 Class::Reconnect | Class::Blocks => {}
                 // Covered by the sentence the move's screen says before removal
-                // (`SCV1_STAYS_BEHIND` in Scv1Move.tsx), or nothing a person made.
+                // (`SCV1_NOT_MOVED` in Scv1Move.tsx), or nothing a person made.
                 Class::History => {}
             }
         }
@@ -1811,7 +1811,7 @@ mod tests {
                 "zz_none: no class",
             ]
         );
-        // What the screen says stays behind before removal is what the list leaves as history.
+        // What the screen says isn't moved, before removal, is what the list leaves as history.
         for table in [
             "audit_events",
             "model_usage",

@@ -104,7 +104,7 @@ test("the move's screen says what to connect again after the move, and keeps mov
   );
 });
 
-test("the move's screen says what stays behind before anything is removed", async () => {
+test("the move's screen says what isn't moved before anything is removed", async () => {
   const moving = deferred<unknown>();
   invokeHandler = async (command) =>
     command === "scv1_move_run" ? moving.promise : null;
@@ -117,7 +117,7 @@ test("the move's screen says what stays behind before anything is removed", asyn
   );
   // Said from the first moment of the move, while nothing has been removed.
   await view.findByText(
-    "Your earlier OpenBot's activity log, usage history and recorded Bot actions stay behind, and Bots ask again for anything you had allowed for one conversation only.",
+    "Your earlier OpenBot's activity log, usage history and recorded Bot actions aren't moved. They're deleted when your earlier OpenBot is removed. Bots ask again for anything you had allowed for one conversation only.",
   );
   expect(invokeCalls).toEqual(["scv1_move_run"]);
   await act(async () =>
