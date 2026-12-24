@@ -354,6 +354,9 @@ def prepare():
         staging = os.path.join(STORE, f".new-{os.getpid()}-{time.monotonic_ns()}")
         try:
             unpack(DISK, size, staging)
+            # `final` is trusted for good once it exists: every unpacked byte is on the disk
+            # before the rename names it, so a guest killed just after keeps no cut-off file.
+            os.sync()
             os.rename(staging, final)
         finally:
             shutil.rmtree(staging, ignore_errors=True)

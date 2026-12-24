@@ -14,6 +14,7 @@ import stat
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("engine_prepare", os.path.join(HERE, "engine-prepare.py"))
@@ -266,6 +267,53 @@ class Whiteouts(unittest.TestCase):
                 self.root = os.path.join(root, "root")
                 with self.assertRaises(engine.Refused):
                     self.unpack(layers([(entry("app/x"), b"x")], [(entry(name), b"")]))
+
+
+class Flush(unittest.TestCase):
+    def test_the_unpacked_root_is_flushed_before_it_is_named_for_its_digest(self):
+        # `final` is trusted for good once it exists: a guest killed right after the rename must
+        # not keep empty or cut-off files under the right digest.
+        folder = tempfile.mkdtemp()
+        digest = "b" * 64
+        calls = []
+        saved = {name: getattr(engine, name) for name in ("STORE", "RUN", "ENV_FILE", "CURRENT")}
+        engine.STORE = os.path.join(folder, "store")
+        engine.RUN = os.path.join(folder, "run")
+        engine.ENV_FILE = os.path.join(engine.RUN, "env")
+        engine.CURRENT = os.path.join(engine.RUN, "digest")
+        real_rename = os.rename
+
+        def rename(source, target):
+            calls.append(("rename", target))
+            real_rename(source, target)
+
+        def unpack(_device, _size, destination):
+            os.makedirs(destination)
+            calls.append(("unpack", destination))
+
+        config = {"tar": {"sha256": digest, "size": 512}}
+        try:
+            with mock.patch.object(engine, "read_config", return_value=config), mock.patch.object(
+                engine, "check_disk"
+            ), mock.patch.object(engine, "unpack", side_effect=unpack), mock.patch.object(
+                engine, "bind_read_only"
+            ), mock.patch.object(
+                engine, "write_environment"
+            ), mock.patch.object(
+                engine.os, "sync", side_effect=lambda: calls.append(("sync", None))
+            ), mock.patch.object(
+                engine.os, "rename", side_effect=rename
+            ):
+                engine.prepare()
+        finally:
+            for name, value in saved.items():
+                setattr(engine, name, value)
+        final = os.path.join(folder, "store", digest)
+        kinds = [kind for kind, _ in calls]
+        self.assertIn(("rename", final), calls)
+        self.assertIn("sync", kinds, "the unpacked root was never flushed")
+        self.assertLess(kinds.index("unpack"), kinds.index("sync"))
+        self.assertLess(kinds.index("sync"), calls.index(("rename", final)))
 
 
 class Config(unittest.TestCase):
