@@ -330,34 +330,98 @@ fn loopback_port(port: u16) -> io::Result<(TcpListener, TcpListener, HeaderValue
     Ok((accepting, reservation, host))
 }
 
+/// How long a connection has, from its accept, to send its first request's headers; each later
+/// request on it has as long for its own (`header_read_timeout`). Once the headers are in, the
+/// answer takes as long as it takes: a stream or a socket is never cut.
+const HEADER_DEADLINE: Duration = Duration::from_secs(10);
+/// The pause after a failed accept (out of file descriptors, say) before the next one.
+const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
+/// While accepts keep failing, at most one warning this often.
+const ACCEPT_WARNING_EVERY: Duration = Duration::from_secs(30);
+
+/// Which failed accepts are logged: the first of a run of failures, then at most one every
+/// `ACCEPT_WARNING_EVERY` while they go on. An accept that succeeds ends the run.
+#[derive(Default)]
+struct AcceptWarnings {
+    last: Option<Instant>,
+}
+
+impl AcceptWarnings {
+    /// Whether the failure at `now` is logged.
+    fn failed(&mut self, now: Instant) -> bool {
+        if self
+            .last
+            .is_some_and(|last| now.saturating_duration_since(last) < ACCEPT_WARNING_EVERY)
+        {
+            return false;
+        }
+        self.last = Some(now);
+        true
+    }
+
+    fn accepted(&mut self) {
+        self.last = None;
+    }
+}
+
 async fn serve(listener: AsyncListener, front: Arc<Front>, artifacts: bool) {
     let limit = Arc::new(Semaphore::new(64));
-    while let Ok((stream, _)) = listener.accept().await {
+    let mut warnings = AcceptWarnings::default();
+    loop {
+        let stream = match listener.accept().await {
+            Ok((stream, _)) => {
+                warnings.accepted();
+                stream
+            }
+            Err(error) => {
+                if warnings.failed(Instant::now()) {
+                    log::warn!("native front: accept failed, accepting again: {error}");
+                }
+                tokio::time::sleep(ACCEPT_PAUSE).await;
+                continue;
+            }
+        };
+        let deadline = tokio::time::Instant::now() + HEADER_DEADLINE;
         let Ok(permit) = limit.clone().try_acquire_owned() else {
             continue;
         };
         let front = front.clone();
         tokio::spawn(async move {
             let permit = Arc::new(permit);
-            let _ = hyper::server::conn::http1::Builder::new()
+            let headers_in = Arc::new(tokio::sync::Notify::new());
+            let connection = hyper::server::conn::http1::Builder::new()
                 .timer(TokioTimer::new())
-                .header_read_timeout(Duration::from_secs(10))
+                .header_read_timeout(HEADER_DEADLINE)
                 .serve_connection(
                     TokioIo::new(stream),
-                    hyper::service::service_fn(move |request| {
-                        let front = front.clone();
-                        let permit = permit.clone();
-                        async move {
-                            Ok::<_, std::convert::Infallible>(if artifacts {
-                                handle_artifacts(&front, request).await
-                            } else {
-                                handle(&front, request, permit).await
-                            })
+                    hyper::service::service_fn({
+                        let headers_in = headers_in.clone();
+                        move |request| {
+                            headers_in.notify_one();
+                            let front = front.clone();
+                            let permit = permit.clone();
+                            async move {
+                                Ok::<_, std::convert::Infallible>(if artifacts {
+                                    handle_artifacts(&front, request).await
+                                } else {
+                                    handle(&front, request, permit).await
+                                })
+                            }
                         }
                     }),
                 )
-                .with_upgrades()
-                .await;
+                .with_upgrades();
+            tokio::pin!(connection);
+            // Late headers close the connection, and its slot goes back.
+            tokio::select! {
+                _ = &mut connection => return,
+                in_time = tokio::time::timeout_at(deadline, headers_in.notified()) => {
+                    if in_time.is_err() {
+                        return;
+                    }
+                }
+            }
+            let _ = connection.await;
         });
     }
 }
@@ -2622,6 +2686,23 @@ mod tests {
         );
         assert_eq!(dropped, SLOTS);
         assert!(next.starts_with("HTTP/1.1 503"), "{next:?}");
+    }
+
+    /// A run of failed accepts logs its first failure, then at most one every 30 seconds; an
+    /// accept that succeeds starts the count again.
+    #[test]
+    fn failed_accepts_are_logged_at_most_once_every_thirty_seconds() {
+        let start = Instant::now();
+        let at = |seconds: u64| start + Duration::from_secs(seconds);
+        let mut warnings = AcceptWarnings::default();
+        let logged: Vec<bool> = [0, 1, 29, 30, 31, 59, 60]
+            .into_iter()
+            .map(|seconds| warnings.failed(at(seconds)))
+            .collect();
+        assert_eq!(logged, [true, false, false, true, false, false, true]);
+        warnings.accepted();
+        assert!(warnings.failed(at(61)));
+        assert!(!warnings.failed(at(62)));
     }
 
     /**
