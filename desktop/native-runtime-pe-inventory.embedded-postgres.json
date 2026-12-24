@@ -1,0 +1,1462 @@
+{
+  "source": "build-native-windows-input.rb at 60e599622 (backend a781d54df: v1.3.3 with the native commits; openbot ac8fffb68; Intelligence 478ec137d), from its pinned sources, with pgvector built by build-native-windows-pgvector.rb",
+  "pe_files": 279,
+  "signed": 167,
+  "signed_and_timestamped_publishers": [
+    "Codeblog CORP",
+    "EnterpriseDB Corporation",
+    "Universität Mannheim"
+  ],
+  "files": [
+    {
+      "file": "computer-vm/bin/SDL2.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/SDL2_image.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/brlapi-0.8.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libLerc.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libSvtAv1Enc-3.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libaom.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libatk-1.0-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libavif-16.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libbrotlicommon.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libbrotlidec.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libbrotlienc.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libbz2-1.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libcacard-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libcairo-2.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libcairo-gobject-2.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libcapstone.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libcrypto-3-x64.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libcurl-4.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libdatrie-1.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libdav1d-7.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libdb-6.2.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libdeflate.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libepoxy-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libexpat-1.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libfdt-1.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libffi-8.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libfontconfig-1.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libfreetype-6.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libfribidi-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libgcc_s_seh-1.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libgdk-3-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libgdk_pixbuf-2.0-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libgio-2.0-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libglib-2.0-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libgmodule-2.0-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libgmp-10.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libgnutls-30.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libgobject-2.0-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libgraphite2.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libgstapp-1.0-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libgstbase-1.0-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libgstreamer-1.0-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libgtk-3-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libharfbuzz-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libhogweed-6.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libhwy.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libiconv-2.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libidn2-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libintl-8.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libjack64.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libjbig-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libjpeg-8.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libjxl.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libjxl_cms.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/liblcms2-2.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/liblz4.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/liblzma-5.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/liblzo2-2.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libncursesw6.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libnettle-8.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libnfs-14.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libnspr4.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libopus-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/liborc-0.4-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libp11-kit-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libpango-1.0-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libpangocairo-1.0-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libpangoft2-1.0-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libpangowin32-1.0-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libpcre2-8-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libpixman-1-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libplc4.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libplds4.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libpng16-16.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libpsl-5.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/librav1e.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libsasl2-3.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libsharpyuv-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libslirp-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libsnappy.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libspice-server-1.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libssh.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libssh2-1.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libssl-3-x64.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libssp-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libstdc++-6.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libsystre-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libtasn1-6.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libthai-0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libtiff-6.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libtre-5.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libunistring-5.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libusb-1.0.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libusbredirparser-1.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libvirglrenderer-1.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libwebp-7.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libwebpdemux-2.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libwinpthread-1.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libyuv.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/libzstd.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/nss3.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/nssutil3.dll",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/qemu-egress.exe",
+      "signed": false
+    },
+    {
+      "file": "computer-vm/bin/qemu-img.exe",
+      "signed": true,
+      "publisher": "Universität Mannheim",
+      "timestamped": true
+    },
+    {
+      "file": "computer-vm/bin/qemu-system-x86_64.exe",
+      "signed": true,
+      "publisher": "Universität Mannheim",
+      "timestamped": true
+    },
+    {
+      "file": "computer-vm/bin/zlib1.dll",
+      "signed": false
+    },
+    {
+      "file": "database/bin/clusterdb.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/createdb.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/createuser.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/dropdb.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/dropuser.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/ecpg.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/icudt77.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/icuin77.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/icuio77.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/icutu77.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/icuuc77.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/initdb.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/libcrypto-3-x64.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/libcurl.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/libecpg.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/libecpg_compat.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/libiconv-2.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/libintl-9.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/liblz4.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/libpgtypes.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/libpq.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/libssl-3-x64.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/libxml2.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/libxslt.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/libzstd.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/oid2name.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/pg_amcheck.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/pg_archivecleanup.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/pg_basebackup.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/pg_checksums.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/pg_combinebackup.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/pg_config.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/pg_controldata.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/pg_createsubscriber.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/pg_ctl.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/pg_dump.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/pg_dumpall.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/pg_isready.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/pg_receivewal.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/pg_recvlogical.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/pg_resetwal.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/pg_restore.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/pg_rewind.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/pg_test_fsync.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/pg_test_timing.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/pg_upgrade.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/pg_verifybackup.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/pg_waldump.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/pg_walsummary.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/pgbench.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/postgres.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/psql.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/reindexdb.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/stackbuilder.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/test_cloexec.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/testplug.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/vacuumdb.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/vacuumlo.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/wxbase3212u_net_vc_x64_custom.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/wxbase3212u_vc_x64_custom.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/wxbase3212u_xml_vc_x64_custom.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/wxmsw3212u_adv_vc_x64_custom.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/wxmsw3212u_aui_vc_x64_custom.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/wxmsw3212u_core_vc_x64_custom.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/wxmsw3212u_html_vc_x64_custom.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/wxmsw3212u_xrc_vc_x64_custom.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/bin/zlib1.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/_int.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/amcheck.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/auth_delay.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/auto_explain.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/autoinc.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/basebackup_to_shell.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/basic_archive.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/bloom.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/bool_plperl.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/btree_gin.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/btree_gist.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/citext.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/cube.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/cyrillic_and_mic.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/dblink.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/dict_int.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/dict_snowball.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/dict_xsyn.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/earthdistance.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/euc2004_sjis2004.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/euc_cn_and_mic.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/euc_jp_and_sjis.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/euc_kr_and_mic.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/euc_tw_and_big5.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/file_fdw.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/fuzzystrmatch.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/hstore.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/hstore_plperl.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/hstore_plpython3.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/insert_username.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/isn.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/jsonb_plperl.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/jsonb_plpython3.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/latin2_and_win1250.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/latin_and_mic.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/libpqwalreceiver.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/lo.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/ltree.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/ltree_plpython3.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/moddatetime.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/pageinspect.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/passwordcheck.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/pg_buffercache.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/pg_freespacemap.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/pg_logicalinspect.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/pg_overexplain.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/pg_prewarm.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/pg_stat_statements.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/pg_surgery.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/pg_trgm.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/pg_visibility.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/pg_walinspect.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/pgcrypto.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/pgevent.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/pgoutput.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/pgrowlocks.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/pgstattuple.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/pgxml.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/plperl.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/plpgsql.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/plpython3.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/pltcl.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/plugin_debugger.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/postgres_fdw.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/refint.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/seg.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/sslinfo.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/system_stats.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/tablefunc.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/tcn.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/test_decoding.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/tsm_system_rows.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/tsm_system_time.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/unaccent.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/utf8_and_big5.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/utf8_and_cyrillic.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/utf8_and_euc2004.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/utf8_and_euc_cn.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/utf8_and_euc_jp.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/utf8_and_euc_kr.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/utf8_and_euc_tw.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/utf8_and_gb18030.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/utf8_and_gbk.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/utf8_and_iso8859.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/utf8_and_iso8859_1.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/utf8_and_johab.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/utf8_and_sjis.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/utf8_and_sjis2004.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/utf8_and_uhc.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/utf8_and_win.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/uuid-ossp.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "database/lib/vector.dll",
+      "signed": false
+    },
+    {
+      "file": "intelligence/bin/buffer-guard.exe",
+      "signed": false
+    },
+    {
+      "file": "intelligence/bin/bun.exe",
+      "signed": true,
+      "publisher": "Codeblog CORP",
+      "timestamped": true
+    },
+    {
+      "file": "intelligence/bin/graphile-migrate.exe",
+      "signed": false
+    },
+    {
+      "file": "intelligence/bin/intelligence-api.exe",
+      "signed": false
+    },
+    {
+      "file": "intelligence/bin/learning-queue-migrate.exe",
+      "signed": false
+    },
+    {
+      "file": "intelligence/bin/libcrypto-3-x64.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "intelligence/bin/libiconv-2.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "intelligence/bin/libintl-9.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "intelligence/bin/libpq.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "intelligence/bin/libssl-3-x64.dll",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "intelligence/bin/psql.exe",
+      "signed": true,
+      "publisher": "EnterpriseDB Corporation",
+      "timestamped": true
+    },
+    {
+      "file": "openbot/bin/esbuild.exe",
+      "signed": false
+    },
+    {
+      "file": "openbot/bin/openbot.exe",
+      "signed": false
+    },
+    {
+      "file": "openbot/bin/rustfs.exe",
+      "signed": false
+    }
+  ]
+}

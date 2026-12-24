@@ -1,7 +1,10 @@
 {
-  "_about": "Publishers whose Authenticode signature a PE file in the Windows runtime's input may already carry. native-part-publish.yml (runtime-windows-sign) refuses any such file whose signature is not Valid, has no timestamp, or is from a publisher not listed here (desktop/scripts/verify-runtime-pe.ps1). Add a publisher, by the signer's simple name, in a reviewed pull request. Built from native-runtime-pe-inventory.export-tools.json (desktop/scripts/native-runtime-pe-inventory.rb over the Windows export tools staged from their pinned downloads): the files there that are signed and timestamped. The bundled Windows input (openbot.exe, PostgreSQL, QEMU and the rest) has not been built yet: its publishers get listed here, from the same lister over its output, when that input is first built.",
+  "_about": "Publishers whose Authenticode signature a PE file in the Windows runtime's input may already carry. native-part-publish.yml (runtime-windows-sign) refuses any such file whose signature is not Valid, has no timestamp, or is from a publisher not listed here (desktop/scripts/verify-runtime-pe.ps1). Add a publisher, by the signer's simple name, in a reviewed pull request. Built from desktop/scripts/native-runtime-pe-inventory.rb over each input, from its pinned sources: the files there that are signed and timestamped. native-runtime-pe-inventory.export-tools.json is the Windows export tools; native-runtime-pe-inventory.embedded-postgres.json is the bundled Windows input built by build-native-windows-input.rb (EnterpriseDB Corporation: PostgreSQL 18 and the psql closure; Universität Mannheim: QEMU's qemu-system-x86_64.exe and qemu-img.exe; Codeblog CORP: Bun's bun.exe). Files listed there as unsigned (openbot.exe, the compiled Intelligence programs, esbuild.exe, rustfs.exe, qemu-egress.exe, pgvector's vector.dll and QEMU's DLLs) are signed by the signing job with the Desktop's own certificate.",
   "publishers": [
+    "Codeblog CORP",
+    "EnterpriseDB Corporation",
     "Microsoft Windows Software Compatibility Publisher",
-    "Python Software Foundation"
+    "Python Software Foundation",
+    "Universität Mannheim"
   ]
 }
