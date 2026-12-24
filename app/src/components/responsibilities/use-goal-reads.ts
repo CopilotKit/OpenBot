@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useDeletedHere } from "@/components/routines/routine-detail-missing";
 import {
   deleteResponsibilityMutationKey,
@@ -31,9 +31,10 @@ export function useGoalTriggers(goalId: string, { enabled = true } = {}) {
   });
 }
 
+/** The goal's runs, newest first, a page at a time: `fetchNextPage` reads the next page. */
 export function useGoalRuns(goalId: string) {
   const deleted = useGoalDeletedHere(goalId);
-  return useQuery({
+  return useInfiniteQuery({
     ...responsibilityRunsQueryOptions(goalId),
     enabled: !deleted,
   });

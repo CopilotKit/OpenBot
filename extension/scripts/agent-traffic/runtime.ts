@@ -71,7 +71,7 @@ const agents = {
     tools: [approvePurchase],
   }),
   reasoner: new BuiltInAgent({
-    model: "openai/gpt-5-mini",
+    model: "openai/gpt-6.1-terra",
     apiKey,
     maxSteps: 4,
     prompt: instructions,

@@ -1,0 +1,76 @@
+name: Flaky tests watch
+description: >-
+  Reads the "Flaky tests" notes one finished run's test jobs left (scripts/flaky-tests.ts), and keeps
+  one `flaky-test` issue per flaky test in the repository the workflow runs in
+  (scripts/flaky-tests-watch.ts). Never fails: a rate limit or an API error is a warning. The job
+  needs `checks: read` and `issues: write`.
+
+# The watch's one home. This repository runs its script from the CI sweep (ci-sweep.yml), and so
+# can any other repository
+# whose test steps leave the same notes: its own workflow (the `workflow_run` trigger, naming its own
+# workflows) has this as its step, pinned to a full commit sha
+# (`<owner>/<repo>/.github/actions/flaky-tests-watch@<sha>`). The runner fetches the whole repository
+# at that commit for an action from another repository, so the script beside it, in scripts/, is the
+# one that runs: the caller keeps no copy of it, and its own checkout is not read.
+# (https://docs.github.com/en/actions/sharing-automations/creating-actions/creating-a-composite-action)
+
+inputs:
+  jobs:
+    description: >-
+      The jobs whose notes are read, as a regular expression on the job's name (the jobs that run
+      tests). Empty, every job.
+    required: false
+    default: ""
+  run:
+    description: The id of a run to read. Empty, the run that woke the workflow (`workflow_run`).
+    required: false
+    default: ""
+  dry-run:
+    description: Say what would change, and change nothing.
+    required: false
+    default: "false"
+  token:
+    description: The token that reads the run and writes the issues.
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    # Bun, as .github/actions/setup-bun puts it on every job: the pinned zip from the Actions cache,
+    # downloaded only on a miss (setup-bun/bun.sh, through cached-tool's tool.sh). Spelled out here,
+    # since an action another repository runs can't use this repository's actions by path.
+    - id: bun-cache
+      shell: bash
+      env:
+        BUN_SH: ${{ github.action_path }}/../setup-bun/bun.sh
+      run: bash "$BUN_SH" where
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.bun-cache.outputs.cache_dir }}
+        key: ${{ steps.bun-cache.outputs.key }}
+    - id: bun
+      shell: bash
+      env:
+        BUN_SH: ${{ github.action_path }}/../setup-bun/bun.sh
+      run: bash "$BUN_SH" install
+    - if: steps.bun.outputs.downloaded == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.bun-cache.outputs.cache_dir }}
+        key: ${{ steps.bun-cache.outputs.key }}
+    - name: Flaky tests
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        JOBS: ${{ inputs.jobs }}
+        RUN_ID: ${{ inputs.run }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        # This action's own copy of the repository, whose root is three folders above it.
+        SCRIPT: ${{ github.action_path }}/../../../scripts/flaky-tests-watch.ts
+      run: |
+        set -uo pipefail
+        args=()
+        if [ -n "$RUN_ID" ]; then args+=(--run "$RUN_ID"); fi
+        if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
+        bun "$SCRIPT" "${args[@]}"

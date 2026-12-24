@@ -226,7 +226,7 @@ const botPage = createRoute({
   path: "/bot",
   component: () => (
     <div className="min-h-svh bg-background text-foreground">
-      <PageShell title="Apps">
+      <PageShell title="Connectors">
         <AppsSections agent={AGENT} />
       </PageShell>
     </div>

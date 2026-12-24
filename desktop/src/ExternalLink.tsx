@@ -1,6 +1,17 @@
 import { invoke } from "@tauri-apps/api/core";
 import { type MouseEvent, type ReactNode, useState } from "react";
 
+/**
+ * Open `url` in the person's browser: the opener plugin's `open_url`, which the setup window is
+ * granted for `http:` and `https:` (capabilities/default.json). The one way the setup screens open
+ * anything outside the window, so every caller waits for the answer and says a refusal; a test holds
+ * every other file to it (setupLinks.test.ts).
+ */
+export function openInBrowser(url: string): Promise<void> {
+  // Keep the URL separate from any form data.
+  return invoke<void>("plugin:opener|open_url", { url });
+}
+
 /** Open setup links explicitly so a refused browser launch is visible and retryable. */
 export function ExternalLink({
   href,
@@ -17,8 +28,7 @@ export function ExternalLink({
     event.preventDefault();
     setFailure(null);
     try {
-      // This is the opener plugin's openUrl command; keep the URL separate from any form data.
-      await invoke("plugin:opener|open_url", { url: href });
+      await openInBrowser(href);
     } catch (error) {
       setFailure(String(error));
     }

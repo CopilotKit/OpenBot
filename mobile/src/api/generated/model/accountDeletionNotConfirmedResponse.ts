@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * The email address isn't the one the person signs in with, or the words aren't delete my account.
+ * The email address isn't the one the person signs in with, or the words aren't delete my account, or immediate isn't true (an app from before deleting was immediate: update OpenBot).
  */
 export type AccountDeletionNotConfirmedResponse = Problem;

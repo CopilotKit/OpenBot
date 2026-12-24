@@ -1,0 +1,12 @@
+data: {"choices":[{"delta":{"content":"<thought>The user is requesting a response consisting of a single word: \"OK","extra_content":{"google":{"thought":true}},"role":"assistant"},"index":0}],"created":1796920433,"id":"cNQaa_nMJ5fijdoP1fK6yAQ","model":"gemma-4-26b-a4b-it","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":"\".\n\n    *   Input: \"Reply with the single word OK.\"\n    *   Instruction: Single word response","extra_content":{"google":{"thought":true}},"role":"assistant"},"index":0}],"created":1796920433,"id":"cNQaa_nMJ5fijdoP1fK6yAQ","model":"gemma-4-26b-a4b-it","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":".\n    *   Content: \"OK\".\nFollow instructions strictly.\n\nResult: OK.","extra_content":{"google":{"thought":true}},"role":"assistant"},"index":0}],"created":1796920434,"id":"cNQaa_nMJ5fijdoP1fK6yAQ","model":"gemma-4-26b-a4b-it","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":"</thought>OK","role":"assistant"},"index":0}],"created":1796920434,"id":"cNQaa_nMJ5fijdoP1fK6yAQ","model":"gemma-4-26b-a4b-it","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"role":"assistant"},"finish_reason":"stop","index":0}],"created":1796920434,"id":"cNQaa_nMJ5fijdoP1fK6yAQ","model":"gemma-4-26b-a4b-it","object":"chat.completion.chunk"}
+
+data: [DONE]
+

@@ -75,7 +75,7 @@ const refusedSentence = (message: string) =>
   `Chrome would not let the Recorder see what each step saves here (${message}).`;
 
 /** OpenBot's CopilotKit runtime routes that run a Bot's agent or join its run: the runtime is mounted at /api/copilotkit
- * (server/src/copilot.ts) with REST routes only, `/agent/<id>/run` and `/agent/<id>/connect`. */
+ * (the server) with REST routes only, `/agent/<id>/run` and `/agent/<id>/connect`. */
 const OPENBOT_AGENT_RUN = /^\/api\/copilotkit\/agent\/[^/]+\/(?:run|connect)$/;
 /** Where the page's CopilotKit asks OpenBot's runtime what it serves (`info`): a GET of /api/copilotkit/info, or, were
  * its transport to fall back to the single route, a POST of `{ method: "info" }` to /api/copilotkit. The answer names no

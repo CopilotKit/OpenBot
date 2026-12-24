@@ -1,0 +1,28 @@
+{
+  "why": "The checks main's rulesets require before a pull request merges, each the name of a job that runs on every pull request (scripts/required-checks.test.ts), or a status posted from outside this repository, which names who posts it under \"posted\". With no merge queue, a check that runs only in a merge group is never required in practice: it never runs. Keep this list and the rulesets' required_status_checks the same: a check names its ruleset under \"ruleset\" when it is not \"main: required checks\". A posted status is required by a ruleset nobody can bypass, so no admin merge goes past it (scripts/required-checks.ts). A check marked \"stops\": false is required but its failure stops no other check (.github/actions/stop-on-failure): the release note reads the description, not the code, and an edit runs it alone; a posted status is no workflow here, so it stops nothing.",
+  "checks": [
+    {
+      "context": "verify",
+      "workflow": "ci.yml",
+      "job": "verify"
+    },
+    {
+      "context": "guards on main's tip",
+      "workflow": "guards.yml",
+      "job": "guards",
+      "stops": false
+    },
+    {
+      "context": "release note",
+      "workflow": "release-note.yml",
+      "job": "release-note",
+      "stops": false
+    },
+    {
+      "context": "server compatibility",
+      "posted": "By the server's own CI, within minutes of each push: its tests, run against the pull request merged onto main (CONTRIBUTING.md, \"Changes the server must serve\").",
+      "ruleset": "server compatibility",
+      "stops": false
+    }
+  ]
+}

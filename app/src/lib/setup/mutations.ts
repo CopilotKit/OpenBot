@@ -1,14 +1,15 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { checkSetup } from "@/lib/api/generated/organization-settings/organization-settings";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { inBackground } from "@/lib/in-background";
 import { type SetupChecklist, setupKeys } from "./queries";
 
 /**
  * "Check again": the server asks Intelligence, the model provider and the computers again, then
  * answers. Asking them is the server's job, and it holds the keys; the browser only says when.
  *
- * Invalidated rather than written into the cache, as every write here is. The read that follows is
- * answered from what the check just learned, so it costs a round trip and no second check.
+ * Its answer is the checklist the check just made, so the screen draws that at once; the rest of
+ * what is about setup is read again behind the screen (`lib/in-background.ts`).
  */
 export function recheckSetupMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
@@ -18,6 +19,9 @@ export function recheckSetupMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't check your setup." },
       ) as Promise<SetupChecklist>,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: setupKeys.all }),
+    onSuccess: (checklist) => {
+      queryClient.setQueryData(setupKeys.checklist(), checklist);
+      inBackground(queryClient.invalidateQueries({ queryKey: setupKeys.all }));
+    },
   });
 }

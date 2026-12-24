@@ -20,17 +20,15 @@ import type { ComposerDraft } from "./draft";
  * correction, press Stop, and the correction is what runs next. Nothing here special-cases the stop
  * button, and that is the point — a path with its own branch is a path that can be forgotten.
  *
- * THE QUEUE IS MEMORY IN ONE MOUNT AND NOTHING HERE PRETENDS OTHERWISE. The turn is driven from the
- * browser, so the browser is the only place that knows one is in flight, and this state lives and
- * dies with the component holding it. A reload loses the intent to run these words later, and so
- * does walking to another channel: the channel view is keyed on the channel, so switching unmounts
- * the conversation and takes anything parked in it with it, after the person has watched their
- * words land on screen. Neither is worth a persistence layer for words that only mean anything
- * inside a turn that is already over by the time you come back, but both are worth saying out loud.
- * The words are the person's own and sit on screen for as long as they wait, so nothing is being
- * kept from anybody; but a queue is not an outbox and must not be read as one. It is drawn only
- * while a turn is in flight, so a reload finds no queue and shows none, which is better than a list
- * of messages quietly promising to run and never running.
+ * THE QUEUE BELONGS TO THE CONVERSATION, NOT TO THE SCREEN SHOWING IT. It used to be state in the
+ * conversation's view, on the reading that switching away ends the turn it waits for. It does not:
+ * the turn goes on in this tab with the view closed (`turns-finished-away.ts`), so a person who
+ * looked at another Bot and came back found it still working and their queued message gone (Jordan,
+ * 2026-12-08). So the queue is kept by conversation (`queue-store.ts`), for the life of the tab and
+ * across a reload of it, and goes as the one follow-up turn when the turn ends: from the
+ * conversation on screen, or, while the person is elsewhere, from the view as it closed — the way
+ * Claude Code sends what was queued in a session moved to the background, and Codex keeps a queue
+ * on its thread. See `conversation-view.tsx`.
  *
  * A DRAIN THAT DOES NOT LAND PUTS EVERYTHING BACK. Settling is keyed on the turn ending, not on the
  * turn succeeding, and the same is true one level down: the send the drain starts can fail, and for
@@ -43,13 +41,11 @@ import type { ComposerDraft } from "./draft";
  * `conversation-view.tsx` — because a queue that re-sent itself would spin against a server that is
  * refusing every request.
  *
- * THE FILES UNDER THOSE WORDS ARE NOT COVERED BY THAT PARAGRAPH, and reading them into it was a
- * leak. Words a person watched land on screen can be retyped; a staged attachment is a row on the
- * server that the parked entry holds the only reference to, and letting it die with the mount left
- * it sitting with `attachedAt IS NULL` until the next day's sweep. So the mount going away releases
- * them — see `conversation-view.tsx`'s teardown, which walks the queue on the way out for exactly
- * this. A tab CLOSING is still the sweeper's, and honestly so: nothing in a page that is going can
- * be relied on to finish a request.
+ * THE FILES UNDER THOSE WORDS STAY WITH THEM. A staged attachment is a row on the server that the
+ * queued entry holds the only reference to, so it is released only when the entry is taken back,
+ * bumped by the cap, or belongs to a queue of a view's own that closed with it. A view of the
+ * conversation closing releases nothing: the message is still queued. A tab CLOSING is the
+ * sweeper's, and honestly so: nothing in a page that is going can be relied on to finish a request.
  */
 
 /** One message waiting for the Bot to finish, in the words the person typed. */
@@ -76,6 +72,12 @@ export type QueuedMessage = {
    * The others stay parked and go together after it, as they would have.
    */
   next?: true;
+  /**
+   * Handed to the Bot for its next step (`lib/channels/mid-turn.ts`): it may read it before the turn
+   * ends, and then it is in the transcript and leaves the queue (`read`). Taken back before it goes
+   * any other way, so it is never sent twice.
+   */
+  handed?: true;
 };
 
 export type QueueAction =
@@ -114,7 +116,17 @@ export type QueueAction =
    * stops the turn, and `settle` runs the marked messages alone before the rest. The turn's work so
    * far stays in the conversation: Stop keeps it, and the next turn is sent with all of it.
    */
-  | { type: "sendNow"; id: string; busy: boolean };
+  | { type: "sendNow"; id: string; busy: boolean }
+  /** Handed to the Bot for its next step: still queued, and drawn so, until it reads it. */
+  | { type: "handed"; id: string }
+  /**
+   * THE BOT READ THESE AT ONE OF ITS STEPS: they are in the conversation now, where it read them, so
+   * they leave the queue. Not a removal: nothing they carry is let go of (a handed message carries
+   * no files), and they are not sent again.
+   */
+  | { type: "read"; ids: ReadonlySet<string> }
+  /** Taken back unread: an ordinary queued message again, which goes with the next turn. */
+  | { type: "returned"; ids: ReadonlySet<string> };
 
 export type QueueTransition = {
   /** The queue afterwards. The same array when nothing moved, so a render can be skipped. */
@@ -396,6 +408,57 @@ export function reduceQueue(
         queue: queue.filter((message) => message.id !== action.id),
         run: null,
         droppedAttachments: removed.flatMap((message) => message.attachments),
+        restoreIfRunFails: [],
+      };
+    }
+
+    case "handed": {
+      if (!queue.some((message) => message.id === action.id && !message.handed))
+        return {
+          queue,
+          run: null,
+          droppedAttachments: [],
+          restoreIfRunFails: [],
+        };
+      return {
+        queue: queue.map((message) =>
+          message.id === action.id ? { ...message, handed: true } : message,
+        ),
+        run: null,
+        droppedAttachments: [],
+        restoreIfRunFails: [],
+      };
+    }
+
+    case "read": {
+      const left = queue.filter((message) => !action.ids.has(message.id));
+      return {
+        // The same array when the Bot read none of these, so nothing redraws.
+        queue: left.length === queue.length ? queue : left,
+        run: null,
+        droppedAttachments: [],
+        restoreIfRunFails: [],
+      };
+    }
+
+    case "returned": {
+      if (
+        !queue.some((message) => message.handed && action.ids.has(message.id))
+      )
+        return {
+          queue,
+          run: null,
+          droppedAttachments: [],
+          restoreIfRunFails: [],
+        };
+      return {
+        queue: queue.map((message) => {
+          if (!message.handed || !action.ids.has(message.id)) return message;
+          const { handed: _handed, ...rest } = message;
+          return rest;
+        }),
+        run: null,
+        droppedAttachments: [],
         restoreIfRunFails: [],
       };
     }

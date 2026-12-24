@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { HotkeyId } from "./hotkeys";
-import { getHotkey, matchesHotkey } from "./hotkeys";
+import { getHotkey, hotkeyCombos, matchesHotkey } from "./hotkeys";
 
 /**
  * Whether the keystroke belongs to whatever the person is typing into.
@@ -23,7 +23,7 @@ function isEditable(target: EventTarget | null): boolean {
 }
 
 /**
- * Runs `handler` when the registered combo for `id` is pressed anywhere on the page.
+ * Runs `handler` when one of the registered combos for `id` is pressed anywhere on the page.
  *
  * The combo itself lives in the registry, not at the call site, so the settings page and the
  * listener can never disagree about what the key is. The handler rides in a ref: it closes over
@@ -34,9 +34,11 @@ export function useHotkey(id: HotkeyId, handler: () => void) {
   handlerRef.current = handler;
 
   useEffect(() => {
-    const { combo } = getHotkey(id);
+    const combos = hotkeyCombos(getHotkey(id));
+    if (combos.length === 0) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!matchesHotkey(event, combo)) {
+      const combo = combos.find((candidate) => matchesHotkey(event, candidate));
+      if (!combo) {
         return;
       }
       if (!combo.mod && !combo.alt && isEditable(event.target)) {

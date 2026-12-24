@@ -203,7 +203,7 @@ test("a Shared app with no team account: Request access, not a sentence", async 
   );
   const drawn = await card(view);
   expect(drawn.textContent).toContain(
-    "Your organisation's Gmail account isn't connected yet.",
+    "Your organization's Gmail account isn't connected yet.",
   );
   expect(
     view.getByRole("button", { name: "Request access to Gmail" }),
@@ -232,7 +232,7 @@ test("an account the vendor lost: Reconnect, though the server still reads ready
     const drawn = await card(view);
     expect(drawn.getAttribute("data-state")).toBe("reconnect");
     expect(drawn.textContent).toContain(
-      "Your Gmail connection needs reconnecting.",
+      "Your Gmail account needs reconnecting.",
     );
     fireEvent.click(
       await view.findByRole("button", { name: "Reconnect Gmail" }),
@@ -274,7 +274,7 @@ test("a team account the vendor lost: says an admin has to reconnect it, with no
   const view = mount(<AppAccessCard prompt={prompt({ reason: "shared" })} />);
   const drawn = await card(view);
   expect(drawn.textContent).toContain(
-    "Your organisation's Gmail account needs reconnecting. Only an admin can reconnect it.",
+    "Your organization's Gmail account needs reconnecting. Only an admin can reconnect it.",
   );
   expect(view.queryByRole("button")).toBeNull();
 });
@@ -456,6 +456,9 @@ describe("apps open", () => {
     // His account is connected: nothing of his own to connect.
     expect(view.queryByRole("button", { name: "Connect Gmail" })).toBeNull();
     fireEvent.click(ask);
+    fireEvent.click(
+      await view.findByRole("button", { name: "Send request for Gmail" }),
+    );
     await waitFor(() =>
       expect(
         sent.find(
@@ -635,7 +638,7 @@ test("an ordinary tool's answer is never read for a card, whatever it starts wit
 test("show_app_access is named for the person while it runs, not by its identifier", () => {
   const view = mount(<ServerToolLine name={SHOW_APP_ACCESS_TOOL} />);
   return waitFor(() => {
-    expect(view.getByText("Checking app access")).toBeTruthy();
+    expect(view.getByText("Checking connector access")).toBeTruthy();
     expect(view.container.textContent).not.toContain(SHOW_APP_ACCESS_TOOL);
   });
 });
@@ -647,7 +650,7 @@ test("show_app_access about an app nobody can name draws the line, never its wor
       result="This deployment has no app called Gmial, so there is nothing to show. Say so plainly; do not browse to it instead."
     />,
   );
-  expect(await view.findByText("Checked app access")).toBeTruthy();
+  expect(await view.findByText("Checked connector access")).toBeTruthy();
   expect(view.container.textContent).not.toContain("Say so plainly");
   // Nothing behind a disclosure either: the line is not expandable.
   expect(view.container.querySelector("details")).toBeNull();

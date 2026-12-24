@@ -5,18 +5,24 @@ import type {
   BotActivity,
   BotAttentionPage,
   BotCallbackToken,
+  BotCompletedActivityPage,
   BotConnectionTest,
   BotConnectionTestRequest,
   BotDeclineReport,
   BotHandoff,
   BotLifecycle,
+  BotModelGateway,
+  BotModelGatewayInput,
   BotPage,
   BotPause,
   BotReset,
   BotResetRequest,
   BotResponse,
+  BotsRead,
+  BotsReadResult,
   CreateBotRequest,
   ListBotAttentionParams,
+  ListBotCompletedActivityParams,
   ListBotsParams,
   StopBotHandoffRequest,
   UpdateBotRequest,
@@ -24,6 +30,54 @@ import type {
 } from "../model";
 
 import { apiRequest } from "../../request";
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
+
+const jsonRequestOptions = <Method extends string>(
+  method: Method,
+  body: unknown,
+  headers: globalThis.Parameters<typeof getHeaders>[number],
+) => ({
+  method,
+  headers: getHeaders({ "Content-Type": "application/json" }, headers),
+  body: JSON.stringify(body),
+});
 
 export const getListBotsUrl = (
   organizationId: string,
@@ -45,7 +99,7 @@ export const getListBotsUrl = (
 };
 
 /**
- * Return one page of the Bots the caller can see: theirs, the ones shared with them, the ones assigned to them and the ones that come with OpenBot, oldest first, and by id among Bots made at the same moment. Somebody else's private Bot is never among them, an admin's list included. hidden=true lists only the Bots the caller hid from their own list instead. scope=organization lists every Bot in the organization, people's private Bots included, for an admin's screens that decide what Bots may hold; it is refused to anybody who is not an admin of the organization. Somebody else's private Bot comes withheld there: its name and avatar, and nothing from inside it (see the Bot's withheld). A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the Bots the caller can see: theirs, the ones shared with them, the ones assigned to them and the ones that come with OpenBot, oldest first, and by id among Bots made at the same moment (orderBy=name orders them by name instead, and orderBy=newest newest first). search and group narrow the list, and leaving them out lists every Bot as before. To read some Bots by id, use readBots. Somebody else's private Bot is never among them, an admin's list included. hidden=true lists only the Bots the caller hid from their own list instead. scope=organization lists every Bot in the organization, people's private Bots included, for an admin's screens that decide what Bots may hold; it is refused to anybody who is not an admin of the organization. Somebody else's private Bot comes withheld there: its name and avatar, and nothing from inside it (see the Bot's withheld). Every Bot a person owns comes with its owner there (see the Bot's owner). A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List Bots
  */
 export const listBots = async (
@@ -72,35 +126,9 @@ export const createBot = async (
   createBotRequest: CreateBotRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotResponse>(getCreateBotUrl(organizationId), {
     ...options,
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...getHeaders(options?.headers),
-    },
-    body: JSON.stringify(createBotRequest),
+    ...jsonRequestOptions("POST", createBotRequest, options?.headers),
   });
 };
 
@@ -128,7 +156,7 @@ export const getUpdateBotUrl = (organizationId: string, botId: string) => {
 };
 
 /**
- * Replace a Bot's name, title, role description and visibility, which are all required, and change any optional field that is present. An absent endpoint, key, isolated or default model leaves that setting as it is, so an edit to a name never drops a key or moves a Bot between computers. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed. Making a Bot public reports what that means for the shared app accounts it uses.
+ * Change the fields that are present and leave every absent one as it is, so an app sends only what the person changed: a rename sends the name alone, and never writes back a title or description that changed since the app read it. An absent endpoint, key, isolated or default model leaves that setting as it is too, so an edit to a name never drops a key or moves a Bot between computers. A body with every field, as apps sent before, changes what it says. A server older than this needs name, title, roleDescription and visibility on every change, and says partialBotChanges in getDeployment once it doesn't. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed. Making a Bot public reports what that means for the shared app accounts it uses.
  * @summary Change a Bot
  */
 export const updateBot = async (
@@ -137,35 +165,9 @@ export const updateBot = async (
   updateBotRequest: UpdateBotRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<UpdateBotResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<UpdateBotResponse>(getUpdateBotUrl(organizationId, botId), {
     ...options,
-    method: "PATCH",
-    headers: {
-      "Content-Type": "application/json",
-      ...getHeaders(options?.headers),
-    },
-    body: JSON.stringify(updateBotRequest),
+    ...jsonRequestOptions("PATCH", updateBotRequest, options?.headers),
   });
 };
 
@@ -201,39 +203,32 @@ export const testBotConnection = async (
   botConnectionTestRequest: BotConnectionTestRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotConnectionTest> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotConnectionTest>(
     getTestBotConnectionUrl(organizationId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(botConnectionTestRequest),
+      ...jsonRequestOptions("POST", botConnectionTestRequest, options?.headers),
     },
   );
+};
+
+export const getReadBotsUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/read`;
+};
+
+/**
+ * Return the Bots named in the body that the caller can see, shown or hidden, as listBots returns each, for a screen that has ids and needs their names, avatars or owners without reading every Bot. A Bot the caller can't see, or that doesn't exist, is left out rather than refused, and the answer is in no particular order. The ids ride in the body because a hundred of them would make an address longer than proxies carry. scope=organization reads them as Admin's list of every Bot does, for an admin of the organization only. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the Bots again.
+ * @summary Read some Bots by id
+ */
+export const readBots = async (
+  organizationId: string,
+  botsRead: BotsRead,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotsReadResult> => {
+  return apiRequest<BotsReadResult>(getReadBotsUrl(organizationId), {
+    ...options,
+    ...jsonRequestOptions("POST", botsRead, options?.headers),
+  });
 };
 
 export const getDuplicateBotUrl = (organizationId: string, botId: string) => {
@@ -381,6 +376,25 @@ export const revokeBotCallbackToken = async (
   );
 };
 
+export const getRemoveBotKeyUrl = (organizationId: string, botId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/remove-key`;
+};
+
+/**
+ * Stop sending a key to the address a Bot runs at, and retire the key so it can't be read or used again. Its runs then reach the address with no key. Setting or replacing a key is updateBot's auth. Only whoever may manage the Bot may remove it. Removing a key that is not there changes nothing.
+ * @summary Remove a Bot's key
+ */
+export const removeBotKey = async (
+  organizationId: string,
+  botId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotResponse> => {
+  return apiRequest<BotResponse>(getRemoveBotKeyUrl(organizationId, botId), {
+    ...options,
+    method: "POST",
+  });
+};
+
 export const getReportBotDeclineUrl = (
   organizationId: string,
   botId: string,
@@ -398,35 +412,9 @@ export const reportBotDecline = async (
   botDeclineReport: BotDeclineReport,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getReportBotDeclineUrl(organizationId, botId), {
     ...options,
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...getHeaders(options?.headers),
-    },
-    body: JSON.stringify(botDeclineReport),
+    ...jsonRequestOptions("POST", botDeclineReport, options?.headers),
   });
 };
 
@@ -447,6 +435,57 @@ export const getBotHandoff = async (
     ...options,
     method: "GET",
   });
+};
+
+export const getGetBotModelGatewayUrl = (
+  organizationId: string,
+  botId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/model-gateway`;
+};
+
+/**
+ * Return whether an administrator let a connected Bot (an AG-UI agent this OpenBot doesn't run) call the organization's models through OpenBot, whether the Bot's address says it can, and so whether its next run gets a model. It is off until an administrator turns it on. A built-in Bot, or an engine this OpenBot runs, always uses OpenBot's models, and reads as not applying. Only the Bot's owner or an administrator may read it.
+ * @summary Read whether a connected Bot runs on this OpenBot's models
+ */
+export const getBotModelGateway = async (
+  organizationId: string,
+  botId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotModelGateway> => {
+  return apiRequest<BotModelGateway>(
+    getGetBotModelGatewayUrl(organizationId, botId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getUpdateBotModelGatewayUrl = (
+  organizationId: string,
+  botId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/model-gateway`;
+};
+
+/**
+ * Turn on or off whether a connected Bot may call the organization's models through OpenBot. While it is on and the Bot's address says it can, each run of the Bot is sent the run's model and a short-lived credential for OpenBot's model gateway, and the organization pays for the calls, as for a built-in Bot. Turning it off stops it at once: credentials already sent are refused from then on. Changing the Bot's address turns it off. Saving the value it already has changes nothing. Every change is recorded on the audit trail. Only an administrator may change it. Turning it on for a Bot this OpenBot runs itself is refused with 409.
+ * @summary Let a connected Bot run on this OpenBot's models, or stop it
+ */
+export const updateBotModelGateway = async (
+  organizationId: string,
+  botId: string,
+  botModelGatewayInput: BotModelGatewayInput,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotModelGateway> => {
+  return apiRequest<BotModelGateway>(
+    getUpdateBotModelGatewayUrl(organizationId, botId),
+    {
+      ...options,
+      ...jsonRequestOptions("PUT", botModelGatewayInput, options?.headers),
+    },
+  );
 };
 
 export const getGetBotLifecycleUrl = (
@@ -526,35 +565,9 @@ export const resetBot = async (
   botResetRequest: BotResetRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotReset> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotReset>(getResetBotUrl(organizationId, botId), {
     ...options,
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...getHeaders(options?.headers),
-    },
-    body: JSON.stringify(botResetRequest),
+    ...jsonRequestOptions("POST", botResetRequest, options?.headers),
   });
 };
 
@@ -563,7 +576,7 @@ export const getGetBotActivityUrl = (organizationId: string, botId: string) => {
 };
 
 /**
- * Return what a Bot is doing for the caller, in four sections: in progress, scheduled, goals that run only when asked, and recently completed. Each section holds at most its newest items, so this is one view rather than a list to page through. Only the caller's own work with the Bot is in it.
+ * Return what a Bot is doing for the caller, in four sections: in progress, scheduled, goals that run only when asked, and recently completed. In progress, scheduled and on demand hold everything that is under way, lined up or waiting on the caller. Completed holds the newest finished work; completedNextCursor, when it is a string, reads the rest with listBotCompletedActivity. Only the caller's own work with the Bot is in it.
  * @summary Read what a Bot is doing for the caller
  */
 export const getBotActivity = async (
@@ -575,6 +588,45 @@ export const getBotActivity = async (
     ...options,
     method: "GET",
   });
+};
+
+export const getListBotCompletedActivityUrl = (
+  organizationId: string,
+  botId: string,
+  params?: ListBotCompletedActivityParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/activity/completed?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/activity/completed`;
+};
+
+/**
+ * Return one page of the work a Bot finished for the caller: its routine and goal runs, the tasks it handed to another Bot or was handed, and its follow-ups, newest first by when each ended, then by id. The first page is the completed section of getBotActivity, and its completedNextCursor is this list's cursor for the page after it. Only the caller's own work with the Bot is in it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the work a Bot finished for the caller
+ */
+export const listBotCompletedActivity = async (
+  organizationId: string,
+  botId: string,
+  params?: ListBotCompletedActivityParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotCompletedActivityPage> => {
+  return apiRequest<BotCompletedActivityPage>(
+    getListBotCompletedActivityUrl(organizationId, botId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
 };
 
 export const getStopBotHandoffUrl = (organizationId: string, botId: string) => {
@@ -591,35 +643,9 @@ export const stopBotHandoff = async (
   stopBotHandoffRequest: StopBotHandoffRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getStopBotHandoffUrl(organizationId, botId), {
     ...options,
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...getHeaders(options?.headers),
-    },
-    body: JSON.stringify(stopBotHandoffRequest),
+    ...jsonRequestOptions("POST", stopBotHandoffRequest, options?.headers),
   });
 };
 

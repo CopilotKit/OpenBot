@@ -3,8 +3,10 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Only an owner removes another owner, as the server holds. Organization settings' Members list, in
@@ -38,7 +40,7 @@ const WINDOWS = [
 const VIEWERS = ["admin", "owner"] as const;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "organization-members-remove.fixture.tsx"),
     ],
@@ -123,7 +125,7 @@ const browsers: Browser[] = [];
 
 afterAll(async () => {
   await Promise.all(browsers.map((browser) => browser.close()));
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   name: "chromium" | "webkit",

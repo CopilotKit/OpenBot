@@ -9,10 +9,12 @@ import { createRoot } from "react-dom/client";
 import { SettingsToolCall } from "@/components/settings-tools/settings-tool-card";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { answerTeamBots } from "./bots-api";
 
 /**
  * The cards OpenBot settings' read tools draw (`get_my_settings`, `get_my_bots`,
- * `get_organization_settings`, `where_do_i_change`, `how_do_i`), answered, refused, failed and still
+ * `get_organization_settings`, `get_openbot_update`, `where_do_i_change`, `how_do_i`), answered,
+ * refused, failed and still
  * running, as a page
  * of its own for settings-tool-cards-core.test.tsx to bundle and load in a real browser. Each is
  * drawn as the transcript draws it, from the call's name and the result as the server writes it.
@@ -21,7 +23,9 @@ setCurrentOrganization("default");
 queryClient.setDefaultOptions({
   queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
 });
-window.fetch = (async () =>
+// Nothing is published, so who can use each Bot is its visibility (`useBotSharing`).
+window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+  answerTeamBots(input, init, []) ??
   new Response("{}", { status: 404 })) as unknown as typeof fetch;
 
 /** A read's output as the server hands it to the model: its line, then the envelope. */
@@ -41,6 +45,8 @@ const mySettings = answered({
     { kind: "decision", reaches: ["slack", "push"] },
     { kind: "question", reaches: ["slack"] },
     { kind: "attention", reaches: [] },
+    // An admin's requests for apps, which reach them by email too.
+    { kind: "appAccessRequest", reaches: ["email", "slack"] },
   ],
   approvals: { askBeforeChanges: true, autoReview: false, hostCommands: "ask" },
 });
@@ -91,6 +97,50 @@ const myBots = answered({
   total: 3,
 });
 
+// A search: the Bots that match, then the conversations that match by their own words.
+const botsSearch = answered({
+  bots: [
+    {
+      id: "bot-ledger",
+      name: "Ledger",
+      title: "Finance team's expenses Bot",
+      description: "",
+      avatarSeed: "ledger",
+      visibility: "public",
+      mine: false,
+      canChange: false,
+      pinned: false,
+      defaultModel: null,
+    },
+  ],
+  total: 1,
+  search: "invoice",
+  conversations: [
+    {
+      id: "conv-q3",
+      title: "Q3 hardware refresh",
+      botIds: ["bot-ledger"],
+      botNames: ["Ledger"],
+      group: false,
+      snippet:
+        "…once freight is added the Acme invoice for the Q3 hardware refresh comes in lower overall.",
+      lastMessageAt: "2026-12-01T10:00:00.000Z",
+      path: "/channel/conv-q3",
+    },
+    {
+      id: "conv-vendors",
+      title: "Vendor shortlist",
+      botIds: ["bot-ledger", "bot-scout"],
+      botNames: ["Ledger", "Scout"],
+      group: true,
+      snippet: "Northwind sent a corrected invoice this morning.",
+      lastMessageAt: "2026-11-28T16:20:00.000Z",
+      path: "/group/conv-vendors",
+    },
+  ],
+  moreConversations: true,
+});
+
 const organization = answered({
   organization: { id: "default", name: "Acme" },
   settings: {
@@ -104,7 +154,7 @@ const organization = answered({
       models: [
         "anthropic/claude-sonnet-4-5",
         "openai/gpt-5.5",
-        "google/gemini-3-pro",
+        "google/gemini-3.1-pro-preview",
       ],
     },
     appAllowlist: { enabled: false, apps: [] },
@@ -221,6 +271,62 @@ const guideMember = answered({
     "Only an admin can turn on an app for everyone. Ask one if it isn't listed.",
 });
 
+// A job with no tool on purpose: why, under the steps, where the robot line would be.
+const guideByHand = answered({
+  answers: [
+    {
+      task: "Connect your own AI, with a plan sign-in or an API key",
+      screen: {
+        topic: "ai_keys",
+        title: "AI connection",
+        path: "/settings/providers",
+      },
+      open: [],
+      steps: [
+        "Press your picture at the bottom of the sidebar.",
+        "Choose **Settings**.",
+        "Choose **AI providers** in the Settings sidebar.",
+        "Under **Your AI**, press **Connect your AI**.",
+        "Choose **Sign in with my plan**, **Sign in** or **Use an API key**, and sign in or paste your key.",
+      ],
+      tool: null,
+      doneBy: "byHand",
+      // The server's reason for a job done by signing in or by a key (BY_HAND_REASONS.sign_in_or_key).
+      reason:
+        "It's finished by you signing in to your AI provider or pasting a key, and neither goes through a conversation.",
+    },
+  ],
+});
+
+// A tool only a Bot holding a skill is given: which Bot can.
+const guideSkillTool = answered({
+  answers: [
+    {
+      task: "Make a Bot",
+      screen: { topic: "bots", title: "Bots", path: "/bots" },
+      open: [],
+      steps: ["Open **Bots** in the sidebar.", "Press **New Bot**."],
+      tool: "save_bot",
+      doneBy: "tool",
+      toolNeeds: 'A Bot with the "Make a Bot" skill can do it for you.',
+    },
+  ],
+});
+
+/** `get_openbot_update`'s output, as the server's tool answers it: getOpenBotUpdate's, and its screens. */
+function openbotUpdate(over: Record<string, unknown>): string {
+  return answered({
+    current: "1.2.10",
+    latest: "1.2.18",
+    updateAvailable: true,
+    security: false,
+    releaseNotesUrl: "https://open.bot/changelog",
+    checkedAt: "2026-12-11T09:00:00Z",
+    screens: [],
+    ...over,
+  });
+}
+
 const CALLS: {
   part: string;
   tool: string;
@@ -230,6 +336,12 @@ const CALLS: {
   { part: "settings-done", tool: "get_my_settings", result: mySettings },
   { part: "settings-running", tool: "get_my_settings" },
   { part: "bots-done", tool: "get_my_bots", result: myBots },
+  {
+    part: "bots-search",
+    tool: "get_my_bots",
+    args: { search: "invoice" },
+    result: botsSearch,
+  },
   {
     part: "organization-done",
     tool: "get_organization_settings",
@@ -241,9 +353,47 @@ const CALLS: {
     result:
       "Refused. Only an admin of this organization can do that, so your Bot can't do it for you.",
   },
+  {
+    part: "update-newer",
+    tool: "get_openbot_update",
+    result: openbotUpdate({ security: false }),
+  },
+  {
+    part: "update-security",
+    tool: "get_openbot_update",
+    result: openbotUpdate({ security: true }),
+  },
+  {
+    part: "update-current",
+    tool: "get_openbot_update",
+    result: openbotUpdate({
+      current: "1.2.18",
+      updateAvailable: false,
+      security: false,
+    }),
+  },
+  {
+    part: "update-refused",
+    tool: "get_openbot_update",
+    result:
+      "Refused. This is OpenBot Cloud, which CopilotKit keeps up to date, so there is nothing for an admin to update.",
+  },
   { part: "screens-done", tool: "where_do_i_change", result: screens },
   { part: "guide-done", tool: "how_do_i", result: guide },
+  /*
+   * As a server newer than the page writes it: a note for the Bot after the answer, which this page
+   * has never heard of (found in dogfooding, 16 Dec 2026). Drawn as the answer, never "Couldn't be read".
+   */
+  {
+    part: "guide-with-later-note",
+    tool: "how_do_i",
+    result: JSON.stringify(
+      `${JSON.parse(guide) as string}\nA note a later server writes for the Bot, after the answer.\n__a_tool: what it does.`,
+    ),
+  },
   { part: "guide-member", tool: "how_do_i", result: guideMember },
+  { part: "guide-by-hand", tool: "how_do_i", result: guideByHand },
+  { part: "guide-skill-tool", tool: "how_do_i", result: guideSkillTool },
   {
     part: "guide-running",
     tool: "how_do_i",

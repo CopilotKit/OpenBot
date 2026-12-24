@@ -1,0 +1,40 @@
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "gpt-5",
+      "object": "model",
+      "created": 1754425777,
+      "owned_by": "system",
+      "shutdown_date": "2026-12-11"
+    },
+    {
+      "id": "o3",
+      "object": "model",
+      "created": 1744225308,
+      "owned_by": "system",
+      "shutdown_date": "2026-12-11"
+    },
+    {
+      "id": "gpt-5.5",
+      "object": "model",
+      "created": 1776824847,
+      "owned_by": "system",
+      "shutdown_date": null
+    },
+    {
+      "id": "gpt-6.1-terra",
+      "object": "model",
+      "created": 1791908780,
+      "owned_by": "system",
+      "shutdown_date": null
+    },
+    {
+      "id": "gpt-4o-mini",
+      "object": "model",
+      "created": 1721172741,
+      "owned_by": "system",
+      "shutdown_date": "2027-01-14"
+    }
+  ]
+}

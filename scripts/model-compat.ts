@@ -21,19 +21,30 @@
  *
  * A Claude plan runs through the same bundled CLI as an Anthropic key, so the key's rows cover it.
  *
- * Keys come from the environment (or --env-file), one per provider: ANTHROPIC_API_KEY,
- * OPENAI_API_KEY, GEMINI_API_KEY, XAI_API_KEY. A provider with no key is reported as skipped,
- * not failed. Keys are never printed: every detail is scrubbed of them.
+ * NO CHECK CALLS A MODEL PROVIDER. By default this is a replay: every model the lock verifies, on
+ * each engine that verifies it, against aimock serving the providers' answers recorded once outside
+ * CI (scripts/model-replay.ts). The harness is given aimock's address as its provider address and a
+ * key no provider accepts; aimock is strict, so a request nobody recorded fails the run. That is
+ * what pull requests and main run (.github/workflows/model-lock.yml), with no key.
+ *
+ * `--live` is the old check, for a person refreshing the lock on their own machine, and refuses
+ * to run in CI: steps 1 and 2 above against the real providers. Keys come from the environment (or
+ * --env-file), one per provider: ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, XAI_API_KEY. A
+ * provider with no key is reported as skipped, not failed. Keys are never printed: every detail is
+ * scrubbed of them. After a `--live` run and `lock`, `bun scripts/model-replay.ts record` records
+ * the answers the replay serves.
  *
  * What passed on the `source` image becomes the model lock (shared/model-lock.ts): the models
  * the picker may offer for each harness. `lock` writes it from the results; `guard` fails when a
  * model the lock verifies no longer answers, for a pull request that changes a harness's client.
  *
- *   bun scripts/model-compat.ts [--env-file .env] [--harness agent-claude-sdk,...]
+ *   bun scripts/model-compat.ts [--harness agent-claude-sdk,...]
  *     [--provider anthropic,...] [--model <regex>] [--tags latest,source] [--concurrency 6]
- *     [--out results.json] [--exit-zero]
+ *     [--out results.json] [--exit-zero] [--replay scripts/fixtures/model-replay]
+ *   bun scripts/model-compat.ts --live [--env-file .env] ...   (never in CI)
  *   bun scripts/model-compat.ts report --summary <file> [--issue <file>] results/*.json
- *   bun scripts/model-compat.ts lock [--lock shared/model-lock.json] [--date YYYY-MM-DD] results/*.json
+ *   bun scripts/model-compat.ts lock [--lock shared/model-lock.json] [--date YYYY-MM-DD]
+ *     [--lifecycle lifecycle.json] results/*.json
  *   bun scripts/model-compat.ts guard [--lock shared/model-lock.json] [--summary <file>] results/*.json
  *   bun scripts/model-compat.ts harnesses
  *
@@ -55,6 +66,14 @@ import type {
   LockProvider,
   ModelLock,
 } from "../shared/model-lock";
+import { fetchWithRetry } from "./fetch-retry";
+import {
+  inCi,
+  PROMPT,
+  REPLAY_DIR,
+  replayEnv,
+  startReplay,
+} from "./model-replay";
 
 const ROOT = join(import.meta.dir, "..");
 const REGISTRY = "ghcr.io/copilotkit/openbot-";
@@ -62,7 +81,6 @@ const SOURCE = "source";
 const MODELS_DEV = "https://models.dev/api.json";
 const CODEX_CATALOGUE =
   "https://raw.githubusercontent.com/openai/codex/main/codex-rs/models-manager/models.json";
-const PROMPT = "Reply with the single word OK.";
 /** One tool the prompt has no use for, so the request takes the client's tool path. */
 const PROBE_TOOL = {
   name: "look_up_order",
@@ -73,6 +91,8 @@ const PROBE_TOOL = {
     required: ["order"],
   },
 };
+/** The lock's name for the ChatGPT plan's Codex client version, read from the LangGraph harness. */
+const CODEX_CLIENT = "codex-client";
 const RUN_TIMEOUT_MS = 300_000;
 const START_TIMEOUT_MS = 120_000;
 
@@ -102,7 +122,7 @@ const VENDOR_FAMILIES: readonly [RegExp, string][] = [
   [/^grok/i, "xai"],
 ];
 
-function modelVendor(id: string): string | undefined {
+export function modelVendor(id: string): string | undefined {
   const slash = id.indexOf("/");
   if (slash > 0) return id.slice(0, slash).toLowerCase().replace(/^~/, "");
   return VENDOR_FAMILIES.find(([family]) => family.test(id))?.[1];
@@ -327,12 +347,20 @@ export const PROVIDERS: readonly Provider[] = [
  */
 export const NOT_CHECKED: readonly { baseUrl: string; why: string }[] = [
   {
+    baseUrl: "https://openrouter.ai/api/v1",
+    why: "OpenRouter is a gateway in front of many providers, not a provider's own listing",
+  },
+  {
     baseUrl: "https://api.trustedrouter.com/v1",
     why: "TrustedRouter is a gateway in front of many providers, not a provider's own listing",
   },
   {
     baseUrl: "https://proxyless-api.privatemode.ai/v1",
-    why: "Privatemode's model list needs a key",
+    why: "Privatemode AI's model list needs a key",
+  },
+  {
+    baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+    why: "Amazon Bedrock lists models per account and AWS Region, and only with the account's own key",
   },
 ];
 
@@ -625,9 +653,14 @@ export type Results = {
   results: Result[];
   /** By harness, then image tag: package name to version. */
   clients?: Record<string, Record<string, Record<string, string>>>;
+  /**
+   * The `--model` pattern a run was narrowed to. Such a run says nothing about the models it left
+   * out, so `lock` keeps what the lock said of them, rather than dropping them.
+   */
+  narrowed?: string;
 };
 
-function cell(text: string): string {
+export function cell(text: string): string {
   return oneLine(text).replace(/\|/g, "\\|");
 }
 
@@ -723,6 +756,10 @@ type Options = {
   concurrency: number;
   out?: string;
   exitZero: boolean;
+  /** Ask the providers with real keys: a person refreshing the lock, never CI. */
+  live: boolean;
+  /** The recorded answers a replay serves (scripts/model-replay.ts). */
+  replay: string;
 };
 
 function parseOptions(argv: string[]): Options {
@@ -730,6 +767,8 @@ function parseOptions(argv: string[]): Options {
     tags: ["latest", SOURCE],
     concurrency: 6,
     exitZero: false,
+    live: false,
+    replay: REPLAY_DIR,
   };
   const list = (value: string | undefined) =>
     (value ?? "")
@@ -752,13 +791,15 @@ function parseOptions(argv: string[]): Options {
       options.concurrency = Math.max(1, Number(value()) || 1);
     else if (flag === "--out") options.out = value();
     else if (flag === "--exit-zero") options.exitZero = true;
+    else if (flag === "--live") options.live = true;
+    else if (flag === "--replay") options.replay = value();
     else throw new Error(`Unknown option ${flag}`);
   }
   return options;
 }
 
 /** The provider keys, from the environment, or from an env file for the names it lacks. */
-function readKeys(envFile: string | undefined): Map<ProviderId, string> {
+export function readKeys(envFile: string | undefined): Map<ProviderId, string> {
   const fromFile = new Map<string, string>();
   if (envFile)
     for (const line of readFileSync(envFile, "utf8").split("\n")) {
@@ -779,7 +820,7 @@ function readKeys(envFile: string | undefined): Map<ProviderId, string> {
   return keys;
 }
 
-function scrubber(keys: Map<ProviderId, string>) {
+export function scrubber(keys: Map<ProviderId, string>) {
   const secrets = [...keys.values()].filter((value) => value.length >= 8);
   return (text: string) =>
     secrets.reduce(
@@ -793,10 +834,11 @@ async function fetchJson(
   headers: Record<string, string> = {},
 ): Promise<{ ok: true; body: unknown } | { ok: false; error: string }> {
   try {
-    const response = await fetch(url, {
-      headers,
-      signal: AbortSignal.timeout(30_000),
-    });
+    const response = await fetchWithRetry(
+      url,
+      { headers },
+      { timeoutMs: 30_000 },
+    );
     const text = await response.text();
     if (!response.ok)
       return { ok: false, error: `HTTP ${response.status}: ${oneLine(text)}` };
@@ -846,7 +888,14 @@ async function prepare(harness: Harness, tag: string) {
         imageOf(harness, tag),
         ROOT,
       ])
-    : exec(["docker", "pull", "--quiet", imageOf(harness, tag)]);
+    : exec([
+        "bash",
+        join(ROOT, "scripts/retry.sh"),
+        "docker",
+        "pull",
+        "--quiet",
+        imageOf(harness, tag),
+      ]);
 }
 
 /**
@@ -857,6 +906,7 @@ async function prepare(harness: Harness, tag: string) {
 export const PYTHON_CLIENTS = [
   "claude-agent-sdk",
   "ag-ui-claude-sdk",
+  "ag-ui-crewai",
   "openai",
   "anthropic",
   "litellm",
@@ -975,15 +1025,12 @@ let serial = 0;
 /** Starts the harness on one provider and model, sends one run, and stops it. */
 async function runOne(
   row: Extract<MatrixRow, { kind: "run" }>,
-  key: string,
+  providerEnv: Record<string, string>,
   scrub: (text: string) => string,
 ): Promise<Outcome> {
   const harness = row.harness;
   const name = `model-compat-${process.pid}-${++serial}`;
-  const env = {
-    ...provider(row.provider).harnessEnv(key, harness),
-    BOT_MODEL: row.model,
-  };
+  const env = { ...providerEnv, BOT_MODEL: row.model };
   const token = randomBytes(12).toString("hex");
   // Each value goes to Docker through the environment and is named here, so no key is in argv.
   const started = await exec(
@@ -996,6 +1043,9 @@ async function runOne(
       name,
       "-p",
       `127.0.0.1::${harness.port}`,
+      // A replay's aimock listens on the host; Docker Desktop names it already, Linux needs this.
+      "--add-host",
+      "host.docker.internal:host-gateway",
       "-e",
       "MANAGED_AGENT_TOKEN",
       ...Object.keys(env).flatMap((variable) => ["-e", variable]),
@@ -1018,6 +1068,7 @@ async function runOne(
     let healthy = false;
     while (Date.now() < deadline) {
       try {
+        // not a download: the harness's readiness, polled by the loop around it.
         const health = await fetch(`${base}/health`, {
           signal: AbortSignal.timeout(5_000),
         });
@@ -1051,6 +1102,7 @@ async function runOne(
     const mastra = harness.image === "agent-mastra";
     let response: { status: number; body: string };
     try {
+      // not a download: the turn under test, sent once; its failure is the result.
       const reply = await fetch(
         mastra
           ? `${base}/api/agents/openbot/generate`
@@ -1124,7 +1176,16 @@ async function pool<T>(
 
 async function check(argv: string[]): Promise<number> {
   const options = parseOptions(argv);
-  const keys = readKeys(options.envFile);
+  if (options.live && inCi()) {
+    console.error(
+      '--live asks the model providers with real keys, and never runs in CI: no check calls a model provider. A pull request and main replay the recorded answers (scripts/model-replay.ts). See docs/releasing.md, "Model lock".',
+    );
+    return 2;
+  }
+  // A replay reads no key: every provider is aimock, and the harness is given a key none accepts.
+  const keys = options.live
+    ? readKeys(options.envFile)
+    : new Map<ProviderId, string>();
   const scrub = scrubber(keys);
 
   const harnesses = readProbed(options.harnesses);
@@ -1138,12 +1199,36 @@ async function check(argv: string[]): Promise<number> {
       .flatMap(providersFor)
       .filter((id) => !options.providers || options.providers.includes(id)),
   );
-  const capabilities = await fetchJson(MODELS_DEV);
+  const listings = new Map<string, Listing>();
+  const lock = JSON.parse(
+    readFileSync(join(ROOT, "shared/model-lock.json"), "utf8"),
+  ) as ModelLock;
+  // A replay runs every model the lock verifies, each on the engines that verify it, against
+  // aimock serving the providers' recorded answers.
+  const replay = options.live ? undefined : await startReplay(options.replay);
+  const replayBase = replay
+    ? `http://host.docker.internal:${new URL(replay.url).port}`
+    : "";
+  if (replay)
+    for (const id of wanted)
+      listings.set(id, {
+        models: [
+          ...new Set(
+            Object.values(lock.engines).flatMap(
+              (engine) => engine.providers[id]?.verified ?? [],
+            ),
+          ),
+        ]
+          .sort()
+          .filter((model) => !options.model || options.model.test(model)),
+      });
+  const capabilities = options.live
+    ? await fetchJson(MODELS_DEV)
+    : { ok: false as const, error: "replay" };
   const known = capabilities.ok
     ? parseCapabilities(capabilities.body)
     : new Map();
-  const listings = new Map<string, Listing>();
-  for (const id of wanted) {
+  for (const id of options.live ? wanted : []) {
     const key = keys.get(id);
     if (!key) continue;
     const row = provider(id);
@@ -1167,9 +1252,20 @@ async function check(argv: string[]): Promise<number> {
     harnesses,
     tags: options.tags,
     listings,
-  }).filter(
-    (row) => !options.providers || options.providers.includes(row.provider),
-  );
+  })
+    .filter(
+      (row) => !options.providers || options.providers.includes(row.provider),
+    )
+    // On a replay, only what the lock verifies for that engine: it is what the guard holds.
+    .filter(
+      (row) =>
+        !replay ||
+        row.kind !== "run" ||
+        (
+          lock.engines[row.harness.image ?? ""]?.providers[row.provider]
+            ?.verified ?? []
+        ).includes(row.model),
+    );
 
   const results: Result[] = [];
   const label = (id: string) => provider(id).label;
@@ -1246,7 +1342,7 @@ async function check(argv: string[]): Promise<number> {
         if (harness.image)
           clients[harness.image] = {
             ...clients[harness.image],
-            [tag]: { ...clients[harness.image]?.[tag], "codex-client": sends },
+            [tag]: { ...clients[harness.image]?.[tag], [CODEX_CLIENT]: sends },
           };
         if (!codex.ok) {
           results.push({
@@ -1276,7 +1372,17 @@ async function check(argv: string[]): Promise<number> {
   let done = 0;
   await pool(runs, options.concurrency, async (row) => {
     const image = imageOf(row.harness, row.tag);
-    const ask = () => runOne(row, keys.get(row.provider) ?? "", scrub);
+    const ask = () =>
+      runOne(
+        row,
+        replay
+          ? replayEnv(row.provider, row.harness.credential, replayBase)
+          : provider(row.provider).harnessEnv(
+              keys.get(row.provider) ?? "",
+              row.harness,
+            ),
+        scrub,
+      );
     /*
      * A failure is asked once more before it counts. A provider's refusal says the same thing
      * twice; a run that timed out once does not (gemini-4-carbon through Antigravity's source
@@ -1307,11 +1413,20 @@ async function check(argv: string[]): Promise<number> {
       `[${done}/${runs.length}] ${row.harness.image}:${row.tag} ${row.provider} ${row.model}: ${outcome.status}`,
     );
   });
+  await replay?.stop();
 
   if (options.out)
     writeFileSync(
       options.out,
-      `${JSON.stringify({ results, clients } satisfies Results, null, 2)}\n`,
+      `${JSON.stringify(
+        {
+          results,
+          clients,
+          ...(options.model ? { narrowed: options.model.source } : {}),
+        } satisfies Results,
+        null,
+        2,
+      )}\n`,
     );
   console.log(renderSummary(results));
   return results.some((row) => row.status === "fail") && !options.exitZero
@@ -1362,12 +1477,14 @@ const UNAVAILABLE_TO_KEY =
   /is not found for API version|does not exist or you do not have access|do not have access to (?:the )?model|^(?:NotFoundError\(')?Error code: 404'?\)?$|^Not Found$/i;
 
 /**
- * A provider retiring a model: Google's "no longer available to new users, use …". The check
- * working as designed: the lock refuses it, so a person set to it is told and moved to the default
- * instead of meeting the provider's 404. Not a client's fault, so it never fails a pull request.
+ * A provider retiring a model: Google's "is no longer available to new users, use …" for a model
+ * it still serves older projects, and "is no longer available. Please update your code …" once it
+ * is shut down for everyone. The check working as designed: the lock refuses it, so a person set
+ * to it is told and moved to the default instead of meeting the provider's 404. Not a client's
+ * fault, so it never fails a pull request.
  */
 const RETIRED =
-  /no longer available to new users|has been (?:deprecated|retired|shut down)|(?:was|is) (?:deprecated|retired) and (?:is )?no longer/i;
+  /is no longer available\b|has been (?:deprecated|retired|shut down)|(?:was|is) (?:deprecated|retired) and (?:is )?no longer/i;
 
 export function retiredByProvider(detail: string): boolean {
   return RETIRED.test(detail);
@@ -1402,16 +1519,25 @@ function lockTag(rows: readonly Result[]): string | undefined {
  * For each harness, the `source` image's rows: what passed is verified, what the provider refused
  * is refused, in its words. What the run could not decide (an inconclusive failure), a provider
  * it had no key for or could not list, and a harness it did not run, keep what the lock said
- * before. A model the provider no longer lists drops out. The date moves only when the lock does,
+ * before. A model the provider has retired stays refused, even when the check's key still gets an
+ * answer. A model the provider no longer lists drops out. The date moves only when the lock does,
  * so a day with nothing new changes nothing.
+ *
+ * `retired` is what the providers' own catalogues say is retired or closed to new users
+ * (scripts/model-lifecycle.ts), by provider and model, in their words. Such a model is refused
+ * even when it answered: the check's key is an old project's, which a provider may still answer
+ * after it has shut the model to everyone new, so a pass says nothing about a new person's key.
  */
 export function buildLock(
   previous: ModelLock | undefined,
   runs: readonly Results[],
   date: string,
+  retired: Partial<Record<LockProvider, Record<string, string>>> = {},
 ): ModelLock {
   const results = runs.flatMap((run) => run.results);
   const clients = Object.assign({}, ...runs.map((run) => run.clients ?? {}));
+  // A run narrowed with --model leaves the other models as the lock had them.
+  const narrowed = runs.some((run) => run.narrowed !== undefined);
   const engines: Record<string, LockedEngine> = {
     ...(previous?.engines ?? {}),
   };
@@ -1427,10 +1553,38 @@ export function buildLock(
     for (const id of new Set(ran.map(providerIdOf))) {
       if (!id) continue;
       const earlier = before?.providers[id];
-      const verified = new Set<string>();
-      const refused: Record<string, string> = {};
-      for (const row of ran.filter((row) => providerIdOf(row) === id)) {
-        if (row.status === "pass") verified.add(row.model);
+      const rowsOf = ran.filter((row) => providerIdOf(row) === id);
+      const asked = new Set(rowsOf.map((row) => row.model));
+      const verified = new Set<string>(
+        narrowed
+          ? (earlier?.verified ?? []).filter((model) => !asked.has(model))
+          : [],
+      );
+      const refused: Record<string, string> = narrowed
+        ? Object.fromEntries(
+            Object.entries(earlier?.refused ?? {}).filter(
+              ([model]) => !asked.has(model),
+            ),
+          )
+        : {};
+      for (const row of rowsOf) {
+        const gone = retired[id]?.[row.model];
+        const wasRetired = earlier?.refused[row.model];
+        /*
+         * A retirement is one way. Google still answers an older project's key for a model it
+         * has closed to new users, so a pass on the check's key says nothing about a person's.
+         */
+        if (
+          gone !== undefined &&
+          (row.status === "pass" || row.status === "fail")
+        )
+          refused[row.model] = gone;
+        else if (wasRetired !== undefined && retiredByProvider(wasRetired))
+          refused[row.model] =
+            row.status === "fail" && retiredByProvider(row.detail)
+              ? row.detail
+              : wasRetired;
+        else if (row.status === "pass") verified.add(row.model);
         else if (row.status !== "fail") continue;
         else if (!inconclusive(row.detail)) refused[row.model] = row.detail;
         else if (earlier?.verified.includes(row.model)) verified.add(row.model);
@@ -1444,10 +1598,21 @@ export function buildLock(
     }
     if (!Object.keys(providers).length) continue;
     const found = tag ? clients[harness]?.[tag] : undefined;
+    /*
+     * The Codex client version is read only when a run checks OpenAI (the ChatGPT plan, above),
+     * so a run of another provider says nothing about it, and the lock keeps what it said. A
+     * Google-only run for gemini-helium (2026-12-18) dropped it from the LangGraph harness, and the
+     * lock no longer matched the version the harness pins.
+     */
+    const codexBefore = before?.clients[CODEX_CLIENT];
+    const measured =
+      found && Object.keys(found).length
+        ? found[CODEX_CLIENT] === undefined && codexBefore !== undefined
+          ? { ...found, [CODEX_CLIENT]: codexBefore }
+          : found
+        : undefined;
     engines[harness] = {
-      clients: sortedRecord(
-        found && Object.keys(found).length ? found : (before?.clients ?? {}),
-      ),
+      clients: sortedRecord(measured ?? before?.clients ?? {}),
       providers: sortedRecord(providers),
     };
   }
@@ -1523,9 +1688,44 @@ export function describeLockChange(
   return lines.length ? lines.join("\n") : "No model changed.";
 }
 
+type BunLock = {
+  workspaces?: Record<string, Record<string, Record<string, string>>>;
+  packages?: Record<string, unknown[]>;
+};
+
+/**
+ * The packages a `bun.lock` installs without its dev dependencies (`bun install --production`, as
+ * a harness's image does): its root workspace's dependencies, and theirs, by name. Undefined for a
+ * lockfile this can't read, which then counts every package it names.
+ */
+function shippedByBunLock(lockfile: string): Set<string> | undefined {
+  if (!lockfile.trim()) return undefined;
+  let lock: BunLock;
+  try {
+    // A bun.lock is JSON with trailing commas.
+    lock = JSON.parse(lockfile.replace(/,(\s*[}\]])/g, "$1")) as BunLock;
+  } catch {
+    return undefined;
+  }
+  const kinds = ["dependencies", "optionalDependencies", "peerDependencies"];
+  const root = lock.workspaces?.[""] ?? {};
+  const queue = kinds.flatMap((kind) => Object.keys(root[kind] ?? {}));
+  const shipped = new Set<string>();
+  for (let name = queue.pop(); name !== undefined; name = queue.pop()) {
+    if (shipped.has(name)) continue;
+    shipped.add(name);
+    const meta = lock.packages?.[name]?.[2] as
+      | Record<string, Record<string, string> | undefined>
+      | undefined;
+    for (const kind of kinds) queue.push(...Object.keys(meta?.[kind] ?? {}));
+  }
+  return shipped;
+}
+
 /**
  * The model-client versions a harness pins in this repository, by the names the lock records
- * them under: exact `name==version` lines in its `requirements.txt`, the versions its `bun.lock`
+ * them under: exact `name==version` lines in its `requirements.in` (the packages it asks for, not
+ * the compiled `requirements.txt` lock, which pins every package), the versions its `bun.lock`
  * resolves for the Node clients, and the Codex client version the LangGraph harness sends a
  * ChatGPT plan. Unpinned packages are left out: only what the repository fixes can disagree.
  */
@@ -1538,7 +1738,7 @@ export function pinnedClients(
     const path = join(root, harness, file);
     return existsSync(path) ? readFileSync(path, "utf8") : "";
   };
-  for (const line of read("requirements.txt").split("\n")) {
+  for (const line of read("requirements.in").split("\n")) {
     const match = /^\s*([A-Za-z0-9_.-]+)(?:\[[^\]]*\])?\s*==\s*([^\s;#]+)/.exec(
       line,
     );
@@ -1546,12 +1746,15 @@ export function pinnedClients(
       pinned[match[1].toLowerCase().replace(/_/g, "-")] = match[2];
   }
   const lockfile = read("bun.lock");
+  // Only what the image installs: a client the harness's tests alone pull in (the AG-UI bridge the
+  // Mastra Bot's tests dial it through) never answers a model.
+  const shipped = shippedByBunLock(lockfile);
   for (const name of NODE_CLIENTS) {
     const escaped = name.replace(/[/.]/g, "\\$&");
     const found = new RegExp(`"${escaped}": \\["${escaped}@([^"]+)"`).exec(
       lockfile,
     )?.[1];
-    if (found) pinned[name] = found;
+    if (found && (!shipped || shipped.has(name))) pinned[name] = found;
   }
   // npm's lockfile, for a harness installed with `npm ci` (the LangGraph (TypeScript) engine).
   const npmLock = read("package-lock.json");
@@ -1570,7 +1773,7 @@ export function pinnedClients(
   const codex = /^DEFAULT_CLIENT_VERSION\s*=\s*"([^"]+)"/m.exec(
     read("src/chatgpt_models.py"),
   )?.[1];
-  if (codex) pinned["codex-client"] = codex;
+  if (codex) pinned[CODEX_CLIENT] = codex;
   return pinned;
 }
 
@@ -1647,18 +1850,29 @@ function lockCommand(argv: string[]): number {
   let path = join(ROOT, "shared/model-lock.json");
   let date = new Date().toISOString().slice(0, 10);
   let changes: string | undefined;
+  let lifecycle: string | undefined;
   const files: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--lock") path = argv[++i] ?? path;
     else if (arg === "--date") date = argv[++i] ?? date;
     else if (arg === "--changes") changes = argv[++i];
+    else if (arg === "--lifecycle") lifecycle = argv[++i];
     else if (arg) files.push(arg);
   }
   const previous = existsSync(path)
     ? (JSON.parse(readFileSync(path, "utf8")) as ModelLock)
     : undefined;
-  const next = buildLock(previous, readResults(files), date);
+  // What scripts/model-lifecycle.ts --out wrote: the models their providers retired or closed.
+  const retired =
+    lifecycle && existsSync(lifecycle)
+      ? ((
+          JSON.parse(readFileSync(lifecycle, "utf8")) as {
+            retired?: Partial<Record<LockProvider, Record<string, string>>>;
+          }
+        ).retired ?? {})
+      : {};
+  const next = buildLock(previous, readResults(files), date, retired);
   const text = `${JSON.stringify(next, null, 2)}\n`;
   const changed = !existsSync(path) || readFileSync(path, "utf8") !== text;
   if (changed) writeFileSync(path, text);
@@ -1700,6 +1914,75 @@ function guardCommand(argv: string[]): number {
   return broken.length ? 1 : 0;
 }
 
+/**
+ * A provider saying it doesn't serve the model on the endpoint the harnesses call: retired (or
+ * closed to new users), only on Google's Interactions API, or not a generateContent model. Google's
+ * OpenAI-compatible model list names such models (gemini-decision-1, genie-4, the omni previews), so
+ * the check tries them every day.
+ */
+const NOT_SERVED =
+  /only (?:supports|available through) (?:the )?Interactions API|not supported for generateContent|is not found for API version/i;
+
+/**
+ * The models no harness can run because the provider doesn't serve them on the endpoint the
+ * harnesses call, as `provider/model`: at least one harness got the provider's own words for it
+ * (retired, Interactions API only, not a chat model) and none got an answer. A harness that shows
+ * only a bare status for the same model (AG2's "Error code: 404") is the same model, not news.
+ */
+export function notServedModels(results: readonly Result[]): Set<string> {
+  const key = (row: Result) => `${providerIdOf(row)}/${row.model}`;
+  const answered = new Set(
+    results.filter((row) => row.status === "pass").map(key),
+  );
+  return new Set(
+    results
+      .filter(
+        (row) =>
+          row.status === "fail" &&
+          (retiredByProvider(row.detail) || NOT_SERVED.test(row.detail)),
+      )
+      .map(key)
+      .filter((model) => !answered.has(model)),
+  );
+}
+
+/**
+ * The failures that need a person: a model the provider serves that a harness can't run, or a
+ * harness that didn't run at all. Not: a model the provider doesn't serve on this endpoint (the lock
+ * refuses it, and a person set to it is moved to the default and told), or a refusal about the
+ * check's own key (a rate limit, a model this account can't see), which says nothing about the
+ * harness and is listed as not checked.
+ */
+export function actionableFailures(results: readonly Result[]): {
+  actionable: Result[];
+  notServed: Result[];
+  notChecked: Result[];
+  fixedOnMain: Result[];
+} {
+  const gone = notServedModels(results);
+  const failed = results.filter((row) => row.status === "fail");
+  const notServed = failed.filter((row) =>
+    gone.has(`${providerIdOf(row)}/${row.model}`),
+  );
+  const rest = failed.filter((row) => !notServed.includes(row));
+  const notChecked = rest.filter(
+    (row) => row.model !== "(all)" && aboutTheKey(row.detail),
+  );
+  const real = rest.filter((row) => !notChecked.includes(row));
+  /*
+   * With this commit's images in the run, what needs a person is what this commit ships: a failure
+   * only the published image has is already fixed here, and reaches people with the next release.
+   */
+  const onSource = (row: Result) => row.tag.split(/,\s*/).includes(SOURCE);
+  const sourceRan = results.some(onSource);
+  return {
+    actionable: sourceRan ? real.filter(onSource) : real,
+    notServed,
+    notChecked,
+    fixedOnMain: sourceRan ? real.filter((row) => !onSource(row)) : [],
+  };
+}
+
 function report(argv: string[]): number {
   let summary: string | undefined;
   let issue: string | undefined;
@@ -1714,13 +1997,42 @@ function report(argv: string[]): number {
     (file) =>
       (JSON.parse(readFileSync(file, "utf8")) as { results: Result[] }).results,
   );
-  const markdown = renderSummary(results);
+  const { actionable, notServed, notChecked, fixedOnMain } =
+    actionableFailures(results);
+  const lead = [
+    "## Needs a fix",
+    "",
+    actionable.length
+      ? `${actionable.length} model${actionable.length === 1 ? "" : "s"} the provider serves did not answer through a harness, or a harness did not run. Each is a harness that can't run that model: fix the harness, or its client.`
+      : "Every model the providers serve answered through every harness that ran it.",
+    "",
+    ...(actionable.length ? [renderTable(actionable), ""] : []),
+    ...(fixedOnMain.length
+      ? [
+          `Fixed on main, not yet released: ${fixedOnMain.length} failures of the published images that this commit's images don't have (${[...new Set(fixedOnMain.map((row) => `${row.harness}/${row.model}`))].slice(0, 20).join(", ")}${fixedOnMain.length > 20 ? ", …" : ""}). They reach people with the next release.`,
+          "",
+        ]
+      : []),
+    ...(notServed.length
+      ? [
+          `Not failures: ${new Set(notServed.map((row) => row.model)).size} models the provider doesn't serve on the endpoint the harnesses call (retired, Interactions API only, or not chat models): ${[...new Set(notServed.map((row) => row.model))].sort().join(", ")}. The lock refuses them.`,
+          "",
+        ]
+      : []),
+    ...(notChecked.length
+      ? [
+          `Not checked: ${notChecked.length} requests the provider refused for the check's own key (a rate limit, or a model this account can't see): ${[...new Set(notChecked.map((row) => `${row.harness}/${row.model}`))].slice(0, 20).join(", ")}${notChecked.length > 20 ? ", …" : ""}.`,
+          "",
+        ]
+      : []),
+  ].join("\n");
+  const markdown = `${lead}\n${renderSummary(results)}`;
   if (summary) writeFileSync(summary, `${markdown}\n`);
   else console.log(markdown);
   if (issue)
     writeFileSync(
       issue,
-      `${renderSummary(results, { passed: false, maxFailed: 150 })}\n`,
+      `${lead}\n${renderSummary(results, { passed: false, maxFailed: 150 })}\n`,
     );
   if (!results.length) {
     console.error(
@@ -1728,7 +2040,7 @@ function report(argv: string[]): number {
     );
     return 1;
   }
-  return results.some((row) => row.status === "fail") ? 1 : 0;
+  return actionable.length ? 1 : 0;
 }
 
 if (import.meta.main) {

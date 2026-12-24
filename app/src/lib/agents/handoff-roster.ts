@@ -14,7 +14,7 @@
  * the grant could no longer be taken away at all.
  *
  * And it was still in force. The run loop asks `mayAddress`, which calls the same unfiltered
- * `botsReachableFrom` (`server/src/index.ts:346-353`), so the hop kept working while the only
+ * `botsReachableFrom` (the server), so the hop kept working while the only
  * surface that could stop it had quietly stopped listing it. A boundary you cannot see is one you
  * cannot withdraw.
  *

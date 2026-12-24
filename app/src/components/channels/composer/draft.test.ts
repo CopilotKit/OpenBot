@@ -173,3 +173,29 @@ describe("applyCommandChips", () => {
     expect(toDraft(segments).commandIds).toEqual(["search"]);
   });
 });
+
+describe("several Bots named in one message", () => {
+  test("every Bot chip is listed, in the order written, each once", () => {
+    const draft = toDraft([
+      agent("grace", "Grace"),
+      text(" "),
+      agent("ada", "Ada"),
+      text(" and "),
+      agent("grace", "Grace"),
+      text(" compare notes"),
+    ]);
+    expect(draft.agentIds).toEqual(["grace", "ada"]);
+  });
+
+  test("a message with no chip names nobody, even when its text has a Bot's name", () => {
+    expect(toDraft([text("@Ada what do you think")]).agentIds).toEqual([]);
+  });
+
+  test("where several may be named, every chip is kept", () => {
+    const segments = [agent("grace", "Grace"), text(" "), agent("ada", "Ada")];
+    expect(enforceSingleAgent(segments, { several: true })).toEqual(segments);
+    expect(
+      enforceSingleAgent(segments).filter((segment) => segment.type === "chip"),
+    ).toHaveLength(1);
+  });
+});

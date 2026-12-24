@@ -21,8 +21,9 @@
 //! newer than the app is never moved back: its database is already migrated past what the app's
 //! release knows, and the app's own update offer catches the app up instead.
 //!
-//! Untouched throughout: `.env`, keys, credentials, profiles, volumes, override files and every
-//! other file the installation keeps for itself. Only the paths in `KEPT` move.
+//! Untouched throughout: keys, credentials, profiles, volumes, override files and every other file
+//! the installation keeps for itself. Only the paths in `KEPT` move. The settings Start rewrites
+//! (`SETTINGS`: `.env` and the saved choices) are copied first, and put back if the upgrade is undone.
 
 use std::path::{Path, PathBuf};
 
@@ -61,6 +62,43 @@ pub const KEPT: [&str; 9] = [
     "shared",
     "extension",
 ];
+
+/// The settings a Start writes, copied (never moved) into `PREVIOUS/settings` before an upgrade
+/// changes anything, and put back when it is undone: the new version's Start rewrites them before it
+/// can fail, and the version put back starts with what it had.
+const SETTINGS: [&str; 2] = [".env", crate::saved_intent::FILE];
+
+/// Where `SETTINGS` wait, inside `PREVIOUS`.
+const SETTINGS_KEPT: &str = "settings";
+
+/// Lines of `.env` the database is reached with: its own password and its port. An upgrade's Start
+/// may have given the database a password of its own (`stack::database_password`), so these keep
+/// what the file says now when the rest of it goes back.
+const DATABASE_SETTINGS: [&str; 3] = ["POSTGRES_PASSWORD", "DATABASE_URL", "POSTGRES_PORT"];
+
+/// The lines of `.env` as it is `now` that stay when the saved copy goes back: the database's, and
+/// every setting the saved copy does not name at all, such as a secret the new version's Start
+/// minted. Put back without it, the next upgrade would mint a different one.
+fn lines_kept_now(now: &str, saved: &str) -> std::collections::BTreeMap<String, String> {
+    let named = |text: &str| -> Vec<(String, String)> {
+        text.lines()
+            .map(str::trim)
+            .filter(|line| !line.starts_with('#'))
+            .filter_map(|line| line.split_once('='))
+            .map(|(key, value)| (key.trim().to_string(), value.trim().to_string()))
+            .filter(|(key, _)| !key.is_empty())
+            .collect()
+    };
+    let in_saved: std::collections::BTreeSet<String> =
+        named(saved).into_iter().map(|(key, _)| key).collect();
+    named(now)
+        .into_iter()
+        .filter(|(key, value)| {
+            (DATABASE_SETTINGS.contains(&key.as_str()) && !value.is_empty())
+                || !in_saved.contains(key)
+        })
+        .collect()
+}
 
 /// The release this app runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -169,10 +207,17 @@ pub trait Steps {
     fn start(&mut self) -> Result<(), Problem>;
     /// Put the database back from the dump at `from`, and stop the database again.
     fn restore(&mut self, from: &Path) -> Result<(), Problem>;
+    /// The installation's database, as `database_health::check` finds it, before anything else
+    /// runs. `None` when it can't be told, which never holds an update back.
+    fn database_health(&mut self) -> Option<crate::database_health::Health> {
+        None
+    }
 }
 
-/// The step an upgrade is on, said as it begins (see `Steps::now`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The step an upgrade is on, said as it begins (see `Steps::now`), and the step a failed one failed
+/// at (`Ran`), which its usage data carries as `failed_step`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Now {
     Checking,
     Stopping,
@@ -181,6 +226,30 @@ pub enum Now {
     Installing,
     Starting,
     Restoring,
+}
+
+impl Now {
+    pub const ALL: [Now; 7] = [
+        Self::Checking,
+        Self::Stopping,
+        Self::BackingUp,
+        Self::Downloading,
+        Self::Installing,
+        Self::Starting,
+        Self::Restoring,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Checking => "checking",
+            Self::Stopping => "stopping",
+            Self::BackingUp => "backing_up",
+            Self::Downloading => "downloading",
+            Self::Installing => "installing",
+            Self::Starting => "starting",
+            Self::Restoring => "restoring",
+        }
+    }
 }
 
 /// What the line under Start's rows says while `now` runs. Downloading and installing name the
@@ -222,43 +291,84 @@ pub fn put_back_said(root: &Path) -> StepLine {
     )
 }
 
-/// How an upgrade ended.
+/// How an upgrade ended. Each failure carries the step it failed at (`step`), said explicitly:
+/// putting the previous version back and starting it say steps of their own after it.
 #[derive(Debug)]
 pub enum Ran {
     /// The new version is running.
     Moved,
+    /// The installation's database keeps crashing (`Steps::database_health`,
+    /// `database_health::CRASH_LOOP`): nothing stopped, was backed up, set aside or downloaded, and
+    /// the version it has is as it was. The problem offers Repair.
+    Unhealthy {
+        problem: Problem,
+        health: crate::database_health::Health,
+    },
     /// This computer has no room for the update (`Steps::room`): nothing stopped, moved or
     /// downloaded, and the version it has is as it was.
     Short(Problem),
     /// The upgrade failed, and the previous version is back, with its database, and running.
-    Kept(Problem),
+    Kept { failed: Problem, step: Now },
     /// The upgrade failed, the previous version is back, and then it did not start.
-    Back { failed: Problem, start: Problem },
+    Back {
+        failed: Problem,
+        start: Problem,
+        step: Now,
+    },
     /// The upgrade failed and the previous version could not be put back. `PREVIOUS` stays, so the
     /// next Start tries again.
-    Stuck { failed: Problem, undo: Problem },
+    Stuck {
+        failed: Problem,
+        undo: Problem,
+        step: Now,
+    },
+}
+
+impl Ran {
+    /// The step a failed upgrade failed at.
+    pub fn failed_step(&self) -> Option<Now> {
+        match self {
+            Self::Kept { step, .. } | Self::Back { step, .. } | Self::Stuck { step, .. } => {
+                Some(*step)
+            }
+            Self::Short(_) => Some(Now::Checking),
+            Self::Moved | Self::Unhealthy { .. } => None,
+        }
+    }
 }
 
 /// Upgrade the installation in `root`. See the module documentation for the steps.
 pub fn run(root: &Path, steps: &mut dyn Steps) -> Ran {
     let previous = root.join(PREVIOUS);
+    // First of all: a database that keeps crashing is no database to back up, migrate and restart
+    // under an update. One that died mid-way left six installations rolled back onto it since 1.2.20.
+    if let Some(health) = steps.database_health() {
+        if health.crash_looping() {
+            return Ran::Unhealthy {
+                problem: unhealthy_problem(&health),
+                health,
+            };
+        }
+    }
     // Before anything changes: an update that runs out of room part way can leave nothing to go
     // back to (a Mac that filled mid-update broke Docker's disk, and its database with it).
     if let Err(short) = said(steps, Now::Checking, |steps| steps.room()) {
         return Ran::Short(short);
     }
     if let Err(failed) = said(steps, Now::Stopping, |steps| steps.stop()) {
-        return restart(steps, failed);
+        return restart(steps, failed, Now::Stopping);
     }
+    // Setting the previous version aside is part of backing it up: its files, beside its database.
     // A folder left by an earlier upgrade is the caller's to put back (`recover`) first. One that
     // is still here holds nothing that was moved, so it is stale and goes.
     if let Err(error) = clear(&previous) {
-        return restart(steps, Problem::with(UNCHANGED, error));
+        return restart(steps, Problem::with(UNCHANGED, error), Now::BackingUp);
     }
     if let Err(error) = std::fs::create_dir_all(&previous) {
         return restart(
             steps,
             Problem::with(UNCHANGED, format!("{}: {error}", previous.display())),
+            Now::BackingUp,
         );
     }
     // No database, no dump: `undo` then restores nothing, and nothing here creates one.
@@ -273,24 +383,32 @@ pub fn run(root: &Path, steps: &mut dyn Steps) -> Ran {
     });
     if let Err(failed) = backed_up {
         let _ = clear(&previous);
-        return restart(steps, failed);
+        return restart(steps, failed, Now::BackingUp);
     }
     if let Err(error) = keep(root) {
         // Anything that moved goes back. The database never changed.
         return match put_back(root) {
             Ok(_) => {
                 let _ = clear(&previous);
-                restart(steps, Problem::with(UNCHANGED, error))
+                restart(steps, Problem::with(UNCHANGED, error), Now::BackingUp)
             }
             Err(undo) => Ran::Stuck {
                 failed: Problem::with(UNCHANGED, error),
                 undo: Problem::from(undo),
+                step: Now::BackingUp,
             },
         };
     }
     let upgraded = said(steps, Now::Downloading, |steps| steps.lay_out())
-        .and_then(|()| said(steps, Now::Installing, |steps| steps.install()))
-        .and_then(|()| said(steps, Now::Starting, |steps| steps.start()));
+        .map_err(|failed| (failed, Now::Downloading))
+        .and_then(|()| {
+            said(steps, Now::Installing, |steps| steps.install())
+                .map_err(|failed| (failed, Now::Installing))
+        })
+        .and_then(|()| {
+            said(steps, Now::Starting, |steps| steps.start())
+                .map_err(|failed| (failed, Now::Starting))
+        });
     match upgraded {
         Ok(()) => {
             // The new version answered, and nothing goes back to the previous one from here: its
@@ -299,12 +417,142 @@ pub fn run(root: &Path, steps: &mut dyn Steps) -> Ran {
             finish(&previous);
             Ran::Moved
         }
-        Err(failed) => match undo(root, steps) {
-            Ok(()) => restart(steps, failed),
-            Err(undo) => Ran::Stuck { failed, undo },
+        Err((failed, step)) => match undo(root, steps) {
+            Ok(()) => restart(steps, failed, step),
+            Err(undo) => Ran::Stuck { failed, undo, step },
         },
     }
 }
+
+/// What the window says when the database keeps crashing, with Repair offered beside it. A cause
+/// that points at memory says so: Repair rebuilds the database, and can't give the engine more.
+pub fn unhealthy_problem(health: &crate::database_health::Health) -> Problem {
+    // What Repair does is said beside its button, in the window.
+    let said = if health.cause.memory() {
+        "OpenBot's database keeps crashing, so OpenBot didn't update and nothing was changed. \
+         Your computer's container engine is running out of memory, and Repair alone may not stop \
+         it."
+    } else {
+        "OpenBot's database keeps crashing, so OpenBot didn't update and nothing was changed."
+    };
+    let mut problem = Problem::with(
+        said,
+        format!(
+            "database health: {} ({} crash restarts in the window, last signal {}, {} container \
+             restarts)",
+            health.cause.as_str(),
+            health.crashes,
+            health
+                .signal
+                .map_or_else(|| "none".to_owned(), |signal| signal.to_string()),
+            health.container_restarts
+        ),
+    );
+    problem.repair_database = true;
+    problem.out_of_memory = health.cause.memory();
+    problem
+}
+
+/// How a Repair ended (`repair`).
+#[derive(Debug)]
+pub struct Repair {
+    pub outcome: crate::database_health::RepairOutcome,
+    /// The backup it took, which stays where it is.
+    pub dump: Option<PathBuf>,
+    /// What went wrong, when the backup or the rebuild did.
+    pub problem: Option<Problem>,
+    /// Whether OpenBot started again afterwards.
+    pub start: Result<(), Problem>,
+}
+
+/// How many times Repair tries to back the database up. A crashing database may die mid-dump; each
+/// try after the first waits a full-jitter backoff (`database_health::backup_retry_wait`).
+pub const REPAIR_BACKUP_TRIES: u32 = 4;
+
+/**
+Repair the installation's database, safe by construction:
+
+1. Stop OpenBot, as an update does.
+2. Back the database up into a new file of its own under the installation
+   (`<root>/.openbot-repairs/<UTC time>/database.dump`), validated as the update's backup is
+   (`Steps::back_up`), tried `REPAIR_BACKUP_TRIES` times. Without a backup nothing changes: OpenBot
+   starts as it was, and the outcome says so.
+3. Rebuild the database from that file (`Steps::restore`): into a scratch database in one
+   transaction, then swapped in, so a rebuild that fails leaves the database as it was.
+4. Note when it was repaired (`database_health::record_repair`), and start OpenBot.
+
+No volume is removed, the backup is never deleted, and the database is only replaced once the new
+one restored completely. Nothing is lost.
+*/
+pub fn repair(root: &Path, steps: &mut dyn Steps) -> Repair {
+    repair_waiting(root, steps, &mut std::thread::sleep)
+}
+
+/// `repair`, with the waits between backup tries given (`std::thread::sleep` in the app).
+pub fn repair_waiting(
+    root: &Path,
+    steps: &mut dyn Steps,
+    wait: &mut dyn FnMut(std::time::Duration),
+) -> Repair {
+    use crate::database_health::RepairOutcome;
+    let unchanged = |steps: &mut dyn Steps, problem: Problem| Repair {
+        outcome: RepairOutcome::BackupFailed,
+        dump: None,
+        problem: Some(problem),
+        start: said(steps, Now::Starting, |steps| steps.start()),
+    };
+    if let Err(problem) = said(steps, Now::Stopping, |steps| steps.stop()) {
+        return unchanged(steps, problem);
+    }
+    let folder = crate::database_health::repair_folder(root, std::time::SystemTime::now());
+    if let Err(error) = std::fs::create_dir_all(&folder) {
+        return unchanged(
+            steps,
+            Problem::with(REPAIR_UNBACKED, format!("{}: {error}", folder.display())),
+        );
+    }
+    let dump = folder.join(DUMP);
+    let mut backed_up = Err(Problem::plain(REPAIR_UNBACKED));
+    for attempt in 0..REPAIR_BACKUP_TRIES {
+        if attempt > 0 {
+            wait(crate::database_health::backup_retry_wait(attempt - 1));
+        }
+        // Only this try's own partial file goes: the backup is opened new, never over another.
+        let _ = std::fs::remove_file(&dump);
+        backed_up = said(steps, Now::BackingUp, |steps| steps.back_up(&dump));
+        if backed_up.is_ok() {
+            break;
+        }
+    }
+    if let Err(failed) = backed_up {
+        let _ = std::fs::remove_file(&dump);
+        let _ = std::fs::remove_dir(&folder);
+        return unchanged(steps, Problem::with(REPAIR_UNBACKED, detail(&failed)));
+    }
+    if let Err(failed) = said(steps, Now::Restoring, |steps| steps.restore(&dump)) {
+        return Repair {
+            outcome: RepairOutcome::RestoreFailed,
+            dump: Some(dump),
+            problem: Some(Problem::with(REPAIR_UNRESTORED, detail(&failed))),
+            start: said(steps, Now::Starting, |steps| steps.start()),
+        };
+    }
+    crate::database_health::record_repair(root, std::time::SystemTime::now());
+    Repair {
+        outcome: RepairOutcome::Repaired,
+        dump: Some(dump),
+        problem: None,
+        start: said(steps, Now::Starting, |steps| steps.start()),
+    }
+}
+
+/// What the window says when Repair could not back the data up.
+pub const REPAIR_UNBACKED: &str =
+    "OpenBot couldn't back up your data, so nothing was changed. Try Repair again.";
+
+/// What the window says when the rebuild failed: the database is as it was, and the backup kept.
+pub const REPAIR_UNRESTORED: &str = "OpenBot backed up your data but couldn't rebuild its \
+    database, so the database is as it was. Your backup file is in your OpenBot folder.";
 
 /// Put back the previous version an upgrade left in `PREVIOUS`, with its database, when the app
 /// stopped part way through one. Returns whether there was one.
@@ -335,10 +583,16 @@ fn undo(root: &Path, steps: &mut dyn Steps) -> Result<(), Problem> {
     Ok(())
 }
 
-fn restart(steps: &mut dyn Steps, failed: Problem) -> Ran {
+/// Start the version that is back after the upgrade failed at `step`. Says `Now::Starting` itself,
+/// so the step that failed is carried here, not read from what was said last.
+fn restart(steps: &mut dyn Steps, failed: Problem, step: Now) -> Ran {
     match said(steps, Now::Starting, |steps| steps.start()) {
-        Ok(()) => Ran::Kept(failed),
-        Err(start) => Ran::Back { failed, start },
+        Ok(()) => Ran::Kept { failed, step },
+        Err(start) => Ran::Back {
+            failed,
+            start,
+            step,
+        },
     }
 }
 
@@ -363,6 +617,18 @@ fn keep(root: &Path) -> Result<(), String> {
         .copied()
         .filter(|name| root.join(name).symlink_metadata().is_ok())
         .collect();
+    // Copied before the record is written, so every undo that reads the record finds them.
+    let settings = previous.join(SETTINGS_KEPT);
+    std::fs::create_dir_all(&settings)
+        .map_err(|error| format!("{}: {error}", settings.display()))?;
+    for name in SETTINGS {
+        match std::fs::read(root.join(name)) {
+            Ok(bytes) => crate::env::write_private_file(&settings.join(name), &bytes)
+                .map_err(|error| format!("could not keep a copy of {name}: {error}"))?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("could not read {name}: {error}")),
+        }
+    }
     let record = serde_json::to_vec(&present).map_err(|e| e.to_string())?;
     write_synced(&previous.join(MOVED), &record)?;
     for name in present {
@@ -396,7 +662,71 @@ fn put_back(root: &Path) -> Result<bool, String> {
             remove(&target)?;
         }
     }
+    put_settings_back(root)?;
     Ok(true)
+}
+
+/// Put back the copies `keep` made of `SETTINGS`, keeping the database's password lines of `.env` as
+/// they are now. One with no copy (none when it was taken) stays as it is.
+///
+/// Each file is written once, whole: a put-back stopped part way leaves the file as it was or as it
+/// should be, so the next one still reads the database's lines as they are now.
+fn put_settings_back(root: &Path) -> Result<(), String> {
+    let settings = root.join(PREVIOUS).join(SETTINGS_KEPT);
+    for name in SETTINGS {
+        let Ok(bytes) = std::fs::read(settings.join(name)) else {
+            continue;
+        };
+        let target = root.join(name);
+        let mut back = bytes;
+        if name == ".env" {
+            let now = match std::fs::read_to_string(&target) {
+                Ok(text) => text,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+                Err(error) => return Err(format!("could not read {name}: {error}")),
+            };
+            let saved = String::from_utf8_lossy(&back).into_owned();
+            let kept = lines_kept_now(&now, &saved);
+            if !kept.is_empty() {
+                back = crate::env::merged(&saved, &kept, &Default::default())
+                    .map_err(|error| format!("could not put {name} back: {error}"))?
+                    .into_bytes();
+            }
+        }
+        crate::env::write_private_file(&target, &back)
+            .map_err(|error| format!("could not put {name} back: {error}"))?;
+        settings_written()?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+use std::cell::Cell;
+
+#[cfg(test)]
+thread_local! {
+    /// Under test, how many more writes of a settings file `put_settings_back` makes before it
+    /// stops, as it would if the app quit there.
+    static WRITES_BEFORE_STOP: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+/// A settings file was written. Under test, stop here when `WRITES_BEFORE_STOP` says so.
+#[cfg(test)]
+fn settings_written() -> Result<(), String> {
+    let Some(left) = WRITES_BEFORE_STOP.with(Cell::get) else {
+        return Ok(());
+    };
+    let left = left.saturating_sub(1);
+    WRITES_BEFORE_STOP.with(|cell| cell.set(Some(left)));
+    if left == 0 {
+        return Err("stopped".into());
+    }
+    Ok(())
+}
+
+#[cfg(not(test))]
+fn settings_written() -> Result<(), String> {
+    Ok(())
 }
 
 /// Done with `PREVIOUS`. The record goes first: without it, whatever is left is stale and nothing
@@ -697,6 +1027,10 @@ mod tests {
         lines: Vec<Option<String>>,
         /// What the computer is short of for the update, as its preflight found it.
         short: Option<crate::local_eval::Shortfall>,
+        /// The database's health, as the check finds it.
+        health: Option<crate::database_health::Health>,
+        /// How many backups fail before one works: a crashing database dying mid-dump.
+        back_up_failures: u32,
     }
 
     impl Recorded {
@@ -732,8 +1066,24 @@ mod tests {
         }
         fn back_up(&mut self, to: &Path) -> Result<(), Problem> {
             self.step("back_up")?;
-            std::fs::write(to, &self.database).unwrap();
+            // As `pg_dump` opens its file: new, never over another.
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(to)
+                .unwrap();
+            if self.back_up_failures > 0 {
+                self.back_up_failures -= 1;
+                use std::io::Write as _;
+                file.write_all(b"half a dump").unwrap();
+                return Err(Problem::with("failed", "server closed the connection"));
+            }
+            use std::io::Write as _;
+            file.write_all(self.database.as_bytes()).unwrap();
             Ok(())
+        }
+        fn database_health(&mut self) -> Option<crate::database_health::Health> {
+            self.health
         }
         fn lay_out(&mut self) -> Result<(), Problem> {
             self.step("lay_out")?;
@@ -787,8 +1137,147 @@ mod tests {
             line: None,
             lines: Vec::new(),
             short: None,
+            health: None,
+            back_up_failures: 0,
         };
         (root, steps)
+    }
+
+    fn crash_looping(cause: crate::database_health::Cause) -> crate::database_health::Health {
+        crate::database_health::Health {
+            cause,
+            crashes: 3,
+            signal: (cause == crate::database_health::Cause::Killed).then_some(9),
+            container_restarts: 0,
+        }
+    }
+
+    /**
+    63 installations' own Postgres kept crashing, and an update moved over it all the same: stopped,
+    backed up, migrated and restarted a database that could die under any step. A database that
+    keeps crashing now holds the update back before anything runs, and offers Repair.
+    */
+    #[test]
+    fn an_update_never_moves_over_a_database_that_keeps_crashing() {
+        use crate::database_health::Cause;
+        for cause in [
+            Cause::Killed,
+            Cause::Crashed,
+            Cause::OomKilled,
+            Cause::Restarting,
+        ] {
+            let (root, mut steps) = installation();
+            steps.health = Some(crash_looping(cause));
+            let ran = run(&root, &mut steps);
+            let Ran::Unhealthy { problem, health } = ran else {
+                panic!("{cause:?}: an update moved over a crashing database: {ran:?}");
+            };
+            assert_eq!(health.cause, cause);
+            assert!(problem.repair_database, "Repair is offered");
+            assert_eq!(problem.said.contains("memory"), cause.memory(), "{cause:?}");
+            // The window reads memory from the marker, never from the sentence.
+            assert_eq!(problem.out_of_memory, cause.memory(), "{cause:?}");
+            let shown = serde_json::to_value(&problem).unwrap();
+            assert_eq!(shown["repair_database"], true);
+            assert_eq!(
+                shown.get("out_of_memory").is_some(),
+                cause.memory(),
+                "{shown}"
+            );
+            assert!(!problem.said.contains('\u{2014}'), "{}", problem.said);
+            // Nothing stopped, was backed up, set aside or downloaded.
+            assert!(steps.ran.is_empty(), "{:?}", steps.ran);
+            assert_eq!(deployment::installed(&root).unwrap().version, "v0.3.0");
+            assert!(!root.join(PREVIOUS).exists());
+            assert_eq!(steps.database, "rows at v0.3.0");
+            untouched(&root);
+            std::fs::remove_dir_all(root).unwrap();
+        }
+        // Two crashes in a day are not a loop, and a healthy database moves as ever.
+        for health in [
+            crate::database_health::Health {
+                crashes: 2,
+                ..crash_looping(Cause::Crashed)
+            },
+            crate::database_health::Health::healthy(),
+        ] {
+            let (root, mut steps) = installation();
+            steps.health = Some(health);
+            assert!(matches!(run(&root, &mut steps), Ran::Moved));
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    fn repair_dumps(root: &Path) -> Vec<PathBuf> {
+        let Ok(folders) = std::fs::read_dir(root.join(crate::database_health::REPAIRS)) else {
+            return Vec::new();
+        };
+        folders
+            .flatten()
+            .map(|folder| folder.path().join(DUMP))
+            .filter(|dump| dump.is_file())
+            .collect()
+    }
+
+    /// Repair stops, backs up into a file of its own that stays, rebuilds from it and starts; a
+    /// database that dies mid-dump is tried again after a wait; the window starts again then.
+    #[test]
+    fn repair_backs_up_to_a_kept_file_rebuilds_from_it_and_starts() {
+        use crate::database_health::RepairOutcome;
+        let (root, mut steps) = installation();
+        steps.back_up_failures = 2;
+        let mut waits = Vec::new();
+        let repaired = repair_waiting(&root, &mut steps, &mut |wait| waits.push(wait));
+        assert_eq!(repaired.outcome, RepairOutcome::Repaired, "{repaired:?}");
+        assert!(repaired.start.is_ok());
+        assert_eq!(
+            steps.ran,
+            ["stop", "back_up", "back_up", "back_up", "restore", "start"]
+        );
+        assert_eq!(waits.len(), 2, "a wait before each try after the first");
+        let dump = repaired.dump.unwrap();
+        assert_eq!(repair_dumps(&root), std::slice::from_ref(&dump));
+        assert_eq!(std::fs::read_to_string(&dump).unwrap(), "rows at v0.3.0");
+        assert_eq!(steps.database, "rows at v0.3.0; started v0.3.0");
+        assert!(root.join(crate::database_health::RECORD).is_file());
+        // Nothing else of the installation changed.
+        assert_eq!(deployment::installed(&root).unwrap().version, "v0.3.0");
+        untouched(&root);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn repair_that_cannot_back_up_changes_nothing_and_starts_as_it_was() {
+        use crate::database_health::RepairOutcome;
+        let (root, mut steps) = installation();
+        steps.back_up_failures = REPAIR_BACKUP_TRIES;
+        let mut waits = 0;
+        let repaired = repair_waiting(&root, &mut steps, &mut |_| waits += 1);
+        assert_eq!(repaired.outcome, RepairOutcome::BackupFailed);
+        assert_eq!(repaired.problem.unwrap().said, REPAIR_UNBACKED);
+        assert!(repaired.start.is_ok());
+        assert_eq!(waits, REPAIR_BACKUP_TRIES - 1);
+        assert!(!steps.ran.iter().any(|step| step == "restore"));
+        assert_eq!(steps.ran.last().map(String::as_str), Some("start"));
+        assert!(repair_dumps(&root).is_empty(), "no half a dump is left");
+        assert_eq!(steps.database, "rows at v0.3.0; started v0.3.0");
+        assert!(!root.join(crate::database_health::RECORD).exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn repair_whose_rebuild_fails_keeps_the_database_and_the_backup() {
+        use crate::database_health::RepairOutcome;
+        let (root, mut steps) = installation();
+        steps.fail = Some("restore");
+        let repaired = repair_waiting(&root, &mut steps, &mut |_| {});
+        assert_eq!(repaired.outcome, RepairOutcome::RestoreFailed);
+        assert_eq!(repaired.problem.unwrap().said, REPAIR_UNRESTORED);
+        assert_eq!(steps.ran, ["stop", "back_up", "restore", "start"]);
+        assert_eq!(repair_dumps(&root).len(), 1, "the backup stays");
+        assert_eq!(steps.database, "rows at v0.3.0; started v0.3.0");
+        assert!(!root.join(crate::database_health::RECORD).exists());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     /**
@@ -926,7 +1415,7 @@ mod tests {
         // A failed install puts v0.3.0 back, and the start says that is the version starting.
         let (root, mut steps) = installation();
         steps.fail = Some("install");
-        assert!(matches!(run(&root, &mut steps), Ran::Kept(_)));
+        assert!(matches!(run(&root, &mut steps), Ran::Kept { .. }));
         assert_eq!(
             lines(&steps),
             said(&[
@@ -967,7 +1456,7 @@ mod tests {
         steps.has_database = false;
         steps.fail = Some("install");
         let ran = run(&root, &mut steps);
-        assert!(matches!(ran, Ran::Kept(_)), "{ran:?}");
+        assert!(matches!(ran, Ran::Kept { .. }), "{ran:?}");
         assert_eq!(
             steps.ran,
             ["stop", "lay_out", "install", "stop", "start"],
@@ -982,7 +1471,7 @@ mod tests {
         let (root, mut steps) = installation();
         steps.fail = Some("install");
         let ran = run(&root, &mut steps);
-        assert!(matches!(ran, Ran::Kept(_)), "{ran:?}");
+        assert!(matches!(ran, Ran::Kept { .. }), "{ran:?}");
         assert_eq!(
             steps.ran,
             ["stop", "back_up", "lay_out", "install", "stop", "restore", "start"]
@@ -1035,7 +1524,7 @@ mod tests {
         }
         steps.database = "rows at v0.3.0".into();
         let mut failing = FailsAfterStarting(steps, false);
-        assert!(matches!(run(&root, &mut failing), Ran::Kept(_)));
+        assert!(matches!(run(&root, &mut failing), Ran::Kept { .. }));
         // The new version's start is gone with the restore; only the previous version's own is left.
         assert_eq!(failing.0.database, "rows at v0.3.0; started v0.3.0");
         assert_eq!(
@@ -1045,11 +1534,132 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    /// The new version's Start writes the settings before it fails: an endpoint emptied, the saved
+    /// choices rewritten, the database given its own password and port, and a secret minted that
+    /// the previous version never had. Undone, the version put back starts with the settings it
+    /// had, the database's password and port as they are now, and the new secret kept, so the next
+    /// update finds the one it minted.
+    #[test]
+    fn an_update_undone_puts_back_the_settings_its_start_rewrote() {
+        let (root, steps) = installation();
+        let env_before =
+            "OPENAI_BASE_URL=http://127.0.0.1:4010/v1\nBOT_MODEL=gpt-4o\nPOSTGRES_PORT=5432\n";
+        let saved_before = r#"{"version":1,"categories":["intelligence","compatible-endpoint-api-key"],"model":"compatible-endpoint","compatible_endpoint":"http://127.0.0.1:4010/v1"}"#;
+        std::fs::write(root.join(".env"), env_before).unwrap();
+        std::fs::write(root.join(crate::saved_intent::FILE), saved_before).unwrap();
+        struct RewritesThenFails(Recorded, bool);
+        impl Steps for RewritesThenFails {
+            fn stop(&mut self) -> Result<(), Problem> {
+                self.0.stop()
+            }
+            fn back_up(&mut self, to: &Path) -> Result<(), Problem> {
+                self.0.back_up(to)
+            }
+            fn lay_out(&mut self) -> Result<(), Problem> {
+                self.0.lay_out()
+            }
+            fn install(&mut self) -> Result<(), Problem> {
+                self.0.install()
+            }
+            fn start(&mut self) -> Result<(), Problem> {
+                self.0.start()?;
+                if !self.1 {
+                    self.1 = true;
+                    let root = &self.0.root;
+                    std::fs::write(
+                        root.join(".env"),
+                        "OPENAI_BASE_URL=\nBOT_MODEL=gpt-4o\nPOSTGRES_PASSWORD=minted\n\
+                         POSTGRES_PORT=55432\nCOMPUTER_TOKEN=minted-by-the-new-version\n",
+                    )
+                    .unwrap();
+                    std::fs::write(
+                        root.join(crate::saved_intent::FILE),
+                        r#"{"version":1,"categories":["intelligence"],"model":"compatible-endpoint","compatible_endpoint":null}"#,
+                    )
+                    .unwrap();
+                    return Err(Problem::plain(
+                        "Enter a valid http:// or https:// address for your model endpoint.",
+                    ));
+                }
+                Ok(())
+            }
+            fn restore(&mut self, from: &Path) -> Result<(), Problem> {
+                self.0.restore(from)
+            }
+        }
+        let mut failing = RewritesThenFails(steps, false);
+        assert!(matches!(run(&root, &mut failing), Ran::Kept { .. }));
+        let env = crate::env::read_already_set(
+            &root.join(".env"),
+            &[
+                "OPENAI_BASE_URL",
+                "BOT_MODEL",
+                "POSTGRES_PASSWORD",
+                "POSTGRES_PORT",
+                "COMPUTER_TOKEN",
+            ],
+        )
+        .unwrap();
+        assert_eq!(env["OPENAI_BASE_URL"], "http://127.0.0.1:4010/v1");
+        assert_eq!(env["BOT_MODEL"], "gpt-4o");
+        assert_eq!(env["POSTGRES_PASSWORD"], "minted");
+        assert_eq!(env["POSTGRES_PORT"], "55432");
+        assert_eq!(env["COMPUTER_TOKEN"], "minted-by-the-new-version");
+        assert_eq!(
+            std::fs::read_to_string(root.join(crate::saved_intent::FILE)).unwrap(),
+            saved_before
+        );
+        assert!(!root.join(PREVIOUS).exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The app quits while it puts the settings back. The next try still finds the database's
+    /// password and port as they are now, not the ones of the saved copy.
+    #[test]
+    fn a_put_back_stopped_part_way_keeps_the_database_lines_for_the_next_one() {
+        let root = temp_root("put-back-stopped");
+        let settings = root.join(PREVIOUS).join(SETTINGS_KEPT);
+        std::fs::create_dir_all(&settings).unwrap();
+        std::fs::write(
+            settings.join(".env"),
+            "BOT_MODEL=gpt-4o\nPOSTGRES_PASSWORD=saved\nPOSTGRES_PORT=5432\n",
+        )
+        .unwrap();
+        crate::env::write_private_file(
+            &root.join(".env"),
+            b"BOT_MODEL=other\nPOSTGRES_PASSWORD=minted\nPOSTGRES_PORT=55432\n",
+        )
+        .unwrap();
+        WRITES_BEFORE_STOP.with(|left| left.set(Some(1)));
+        let stopped = put_settings_back(&root);
+        WRITES_BEFORE_STOP.with(|left| left.set(None));
+        assert!(stopped.is_err());
+        put_settings_back(&root).unwrap();
+        let env = crate::env::read_already_set(
+            &root.join(".env"),
+            &["BOT_MODEL", "POSTGRES_PASSWORD", "POSTGRES_PORT"],
+        )
+        .unwrap();
+        assert_eq!(env["BOT_MODEL"], "gpt-4o");
+        assert_eq!(env["POSTGRES_PASSWORD"], "minted");
+        assert_eq!(env["POSTGRES_PORT"], "55432");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(root.join(".env"))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn a_failed_backup_changes_nothing_and_starts_the_previous_version() {
         let (root, mut steps) = installation();
         steps.fail = Some("back_up");
-        assert!(matches!(run(&root, &mut steps), Ran::Kept(_)));
+        assert!(matches!(run(&root, &mut steps), Ran::Kept { .. }));
         assert_eq!(steps.ran, ["stop", "back_up", "start"]);
         assert_eq!(deployment::installed(&root).unwrap().version, "v0.3.0");
         assert!(!root.join(PREVIOUS).exists());
@@ -1061,12 +1671,50 @@ mod tests {
         let (root, mut steps) = installation();
         steps.fail = Some("start");
         let ran = run(&root, &mut steps);
-        let Ran::Back { failed, start } = ran else {
+        let Ran::Back {
+            failed,
+            start,
+            step,
+        } = ran
+        else {
             panic!("{ran:?}")
         };
         assert_eq!(failed.detail.as_deref(), Some("start"));
         assert_eq!(start.detail.as_deref(), Some("start"));
+        assert_eq!(step, Now::Starting);
         assert_eq!(deployment::installed(&root).unwrap().version, "v0.3.0");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /**
+    Install 9c34d521 (Windows, Podman, 1.2.7 to 1.2.20): the move failed at its start and rolled
+    back as designed, and its usage data could only say `setup_failed` with `error_class: unknown`.
+    Every failure now says the step it failed at, whatever the steps that put the previous version
+    back and start it said after it.
+    */
+    #[test]
+    fn every_failed_upgrade_says_the_step_it_failed_at() {
+        for (fail, at) in [
+            ("stop", Now::Stopping),
+            ("back_up", Now::BackingUp),
+            ("lay_out", Now::Downloading),
+            ("install", Now::Installing),
+        ] {
+            let (root, mut steps) = installation();
+            steps.fail = Some(fail);
+            let ran = run(&root, &mut steps);
+            assert!(
+                matches!(ran, Ran::Kept { step, .. } if step == at),
+                "{fail}: {ran:?}"
+            );
+            assert_eq!(ran.failed_step(), Some(at), "{fail}");
+            std::fs::remove_dir_all(root).unwrap();
+        }
+        // The new version's start failed, and so did the previous one's after it was put back:
+        // the step is still the new version's start, not the restore that ran in between.
+        let (root, mut steps) = installation();
+        steps.fail = Some("start");
+        assert_eq!(run(&root, &mut steps).failed_step(), Some(Now::Starting));
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -1096,7 +1744,13 @@ mod tests {
         }
         steps.database = "rows at v0.3.0".into();
         let mut failing = RestoreFails(steps);
-        assert!(matches!(run(&root, &mut failing), Ran::Stuck { .. }));
+        assert!(matches!(
+            run(&root, &mut failing),
+            Ran::Stuck {
+                step: Now::Installing,
+                ..
+            }
+        ));
         assert!(interrupted(&root));
         assert!(root.join(PREVIOUS).join(DUMP).is_file());
 
@@ -1195,7 +1849,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U openbot -d openbot"]
+      test: ["CMD", "pg_isready", "-U", "openbot", "-d", "openbot"]
       interval: 1s
       timeout: 5s
       retries: 60
@@ -1243,7 +1897,7 @@ volumes:
         let source = format!("// the computer at {version}\n");
         let files: Vec<(&str, &str)> = vec![
             ("docker-compose.yml", compose.as_str()),
-            ("agent-computer/src/index.ts", source.as_str()),
+            ("agent-computer/index.ts", source.as_str()),
         ];
         for (path, body) in files {
             let mut header = tar::Header::new_gnu();
@@ -1698,7 +2352,7 @@ volumes:
             ran: Vec::new(),
         };
         let ran = run(&fixture.root, &mut steps);
-        let Ran::Kept(failed) = ran else {
+        let Ran::Kept { failed, .. } = ran else {
             panic!("{ran:?}")
         };
         assert!(

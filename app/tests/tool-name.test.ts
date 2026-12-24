@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   answersTheModel,
+  approvalPhrase,
   approvalWords,
   readToolName,
 } from "@openbot/shared/tool-name";
@@ -18,6 +19,16 @@ describe("naming a tool call", () => {
       expect(readToolName(name, true)).toEqual({ label: "Looking for a tool" });
       expect(answersTheModel(name)).toBe(true);
     }
+  });
+
+  test("a connected Bot's call of a tool it found is put in words, when it is drawn at all", () => {
+    expect(readToolName("call_found_tool")).toEqual({
+      label: "Used a tool it found",
+    });
+    expect(readToolName("call_found_tool", true)).toEqual({
+      label: "Using a tool it found",
+    });
+    expect(answersTheModel("call_found_tool")).toBe(true);
   });
 
   test("a research call says what it did and not which provider did it", () => {
@@ -45,11 +56,11 @@ describe("naming a tool call", () => {
   test("an MCP tool reads as an action against a named server", () => {
     expect(readToolName("mcp__slack__post_message")).toEqual({
       label: "Post message",
-      detail: "slack",
+      detail: "Slack",
     });
   });
 
-  test("a vendor that leads its tools with its own name is named once, as the app", () => {
+  test("a vendor that leads its tools with its own name is named once, as the connector", () => {
     expect(readToolName("mcp__notion__notion-fetch")).toEqual({
       label: "Fetch",
       detail: "Notion",
@@ -76,7 +87,7 @@ describe("naming a tool call", () => {
     });
   });
 
-  test("a goal's tools on the Routines app read as a goal's run reads them", () => {
+  test("a goal's tools on the Routines connector read as a goal's run reads them", () => {
     // Asked for a goal in a conversation, the step read "Create goal" beside "routines".
     expect(readToolName("mcp__routines__create_goal")).toEqual({
       label: "Created a goal",
@@ -93,16 +104,77 @@ describe("naming a tool call", () => {
     });
   });
 
+  test("an initialism in camelCase is its own word", () => {
+    // The capital that starts the next word ends the initialism, so HTML and Content stay apart.
+    expect(readToolName("mcp__web__getHTMLContent")).toEqual({
+      label: "Get HTML content",
+      detail: "web",
+    });
+    expect(readToolName("mcp__github__getPRDiff")).toEqual({
+      label: "Get PR diff",
+      detail: "GitHub",
+    });
+    expect(readToolName("listMCPServers")).toEqual({
+      label: "List mcp servers",
+    });
+  });
+
+  test("a plural initialism in camelCase stays one word", () => {
+    // The s after an initialism makes it plural, it does not start a word: APIs, not AP and Is.
+    expect(readToolName("mcp__catalog__listAPIs")).toEqual({
+      label: "List APIs",
+      detail: "catalog",
+    });
+    expect(readToolName("mcp__web__getURLs")).toEqual({
+      label: "Get URLs",
+      detail: "web",
+    });
+    expect(readToolName("mcp__github__listPRs")).toEqual({
+      label: "List PRs",
+      detail: "GitHub",
+    });
+    expect(readToolName("mcp__docs__createPDFs")).toEqual({
+      label: "Create PDFs",
+      detail: "docs",
+    });
+    expect(readToolName("mcp__users__getIDs")).toEqual({
+      label: "Get IDs",
+      detail: "users",
+    });
+    // A plural initialism in the middle of a name is still one word, and the next word still splits.
+    expect(readToolName("mcp__github__listPRsForRepo")).toEqual({
+      label: "List PRs for repo",
+      detail: "GitHub",
+    });
+    expect(readToolName("getIDsByName")).toEqual({
+      label: "Get ids by name",
+    });
+  });
+
+  test("ordinary camelCase and snake_case names split as before", () => {
+    expect(readToolName("searchNotes")).toEqual({ label: "Search notes" });
+    expect(readToolName("search_notes")).toEqual({ label: "Search notes" });
+    expect(readToolName("list-repos")).toEqual({ label: "List repos" });
+    expect(readToolName("getUserById")).toEqual({ label: "Get user by id" });
+    expect(readToolName("mcp__notes__searchNotes")).toEqual({
+      label: "Search notes",
+    });
+    expect(readToolName("mcp__google-drive__list_files")).toEqual({
+      label: "List files",
+      detail: "Google Drive",
+    });
+  });
+
   test("a tool name containing the separator keeps all of it", () => {
     // The server is the first segment and everything after it is the tool, however many
     // separators the vendor used.
     expect(readToolName("mcp__box__list__files")).toEqual({
       label: "List files",
-      detail: "box",
+      detail: "Box",
     });
   });
 
-  test("a brokered app's action is named without any vendor's prefix", () => {
+  test("a brokered connector's action is named without any vendor's prefix", () => {
     // Composio is how this deployment reaches Gmail, which is plumbing: the reader asked their Bot
     // about their email, not about which broker holds the grant. Composio also prefixes every tool
     // with the app, so the app is dropped from the action and named once, beside it.
@@ -115,17 +187,17 @@ describe("naming a tool call", () => {
     );
     expect(
       readToolName("mcp__composio-googlecalendar__GOOGLECALENDAR_CREATE_EVENT"),
-    ).toEqual({ label: "Create event", detail: "Googlecalendar" });
+    ).toEqual({ label: "Create event", detail: "Google Calendar" });
   });
 
-  test("an action that does not lead with its app is kept whole, beside the app", () => {
+  test("an action that does not lead with its connector is kept whole, beside the connector", () => {
     expect(readToolName("mcp__composio-gmail__FETCH_EMAILS")).toEqual({
       label: "Fetch emails",
       detail: "Gmail",
     });
   });
 
-  test("an Arcade app is named as the app, never as arcade-", () => {
+  test("an Arcade connector is named as the connector, never as arcade-", () => {
     // Arcade already strips its toolkit from the action, so only the broker prefix is left to drop.
     expect(readToolName("mcp__arcade-Gmail__ListEmails")).toEqual({
       label: "List emails",
@@ -165,7 +237,7 @@ describe("naming a tool call", () => {
     // screen. This is what proves the check was tightened rather than deleted.
     expect(readToolName("mcp__google-drive__search_files")).toEqual({
       label: "Search files",
-      detail: "google-drive",
+      detail: "Google Drive",
     });
   });
 
@@ -192,11 +264,18 @@ describe("naming a tool call", () => {
 describe("this deployment's own tools", () => {
   test("show_app_access is named for what it is doing, then for what it did", () => {
     expect(readToolName("show_app_access", true)).toEqual({
-      label: "Checking app access",
+      label: "Checking connector access",
     });
     expect(readToolName("show_app_access")).toEqual({
-      label: "Checked app access",
+      label: "Checked connector access",
     });
+  });
+
+  test("generate_image says it is making an image, then that it made one", () => {
+    expect(readToolName("generate_image", true)).toEqual({
+      label: "Making an image",
+    });
+    expect(readToolName("generate_image")).toEqual({ label: "Made an image" });
   });
 
   test("any other bare name reads in words, never as its identifier", () => {
@@ -210,10 +289,10 @@ describe("this deployment's own tools", () => {
  * computer it runs on.
  */
 describe("naming what an approval asks to do", () => {
-  test("an app's tool reads as the action in words, on the app by its name", () => {
+  test("a connector's tool reads as the action in words, on the connector by its name", () => {
     expect(
       approvalWords({ toolRef: "requests/get_request", scope: "requests" }),
-    ).toEqual({ action: "get request", place: "Requests" });
+    ).toEqual({ action: "get request", place: "requests" });
     expect(
       approvalWords({
         toolRef: "google-drive/createFile",
@@ -222,7 +301,7 @@ describe("naming what an approval asks to do", () => {
     ).toEqual({ action: "create file", place: "Google Drive" });
   });
 
-  test("a brokered app is named as the app, and its action without the app's prefix", () => {
+  test("a brokered connector is named as the connector, and its action without the connector's prefix", () => {
     expect(
       approvalWords({
         toolRef: "composio-gmail/GMAIL_SEND_EMAIL",
@@ -241,9 +320,23 @@ describe("naming what an approval asks to do", () => {
     expect(
       approvalWords({ toolRef: "computer_click", scope: "example.com" }),
     ).toEqual({ action: "click", place: "example.com" });
+    /*
+     * A command or a file on the Bot's own computer is on its computer, never "on workspace", which
+     * read as a folder on the person's own computer (dogfooding, 8 Dec 2026).
+     */
     expect(
       approvalWords({ toolRef: "computer_write_file", scope: "workspace" }),
-    ).toEqual({ action: "save a file", place: "workspace" });
+    ).toEqual({ action: "save a file", place: "its computer" });
+    expect(
+      approvalPhrase({ toolRef: "computer_run_command", scope: "workspace" }),
+    ).toBe("run a command on its computer");
+    // A card's heading has no subject for "its", so it names whose (dogfooding, 16 Dec 2026).
+    expect(
+      approvalPhrase(
+        { toolRef: "computer_run_command", scope: "workspace" },
+        "Scout",
+      ),
+    ).toBe("run a command on Scout's computer");
     expect(
       approvalWords({ toolRef: "host/run_command", scope: "grant-1" }),
     ).toEqual({ action: "run a command", place: "grant-1" });
@@ -257,8 +350,19 @@ describe("naming what an approval asks to do", () => {
         args: { audience: "Pipeline Bot", recipients: 1 },
       }),
     ).toEqual({
-      action: "share private information with",
-      place: "Pipeline Bot",
+      action: "share your private information with",
+      place: "someone else's Bot “Pipeline Bot”",
+    });
+    // Named by whose Bot it is where the server says so, never by an id or as if it were OpenBot's.
+    expect(
+      approvalWords({
+        toolRef: "openbot/share_private_information",
+        scope: "handoff:usr_sam",
+        args: { audience: "Sam Rivera's Bot “LangGraph (TypeScript)”" },
+      }),
+    ).toEqual({
+      action: "share your private information with",
+      place: "Sam Rivera's Bot “LangGraph (TypeScript)”",
     });
     // A share named by its address alone says who in words, never the address.
     expect(

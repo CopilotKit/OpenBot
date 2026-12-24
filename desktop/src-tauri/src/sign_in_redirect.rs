@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::loopback_redirect::{BindError, Ended, Listener, Outcome};
+use crate::loopback_redirect::{said_for, BindError, Listener, Outcome, COULDNT_LISTEN};
 
 /// ChatGPT's registered loopback port and path.
 pub const OPENAI_PORT: u16 = 1455;
@@ -40,12 +40,8 @@ const UNCLAIMED_FOR: Duration = Duration::from_secs(20 * 60);
 
 const BUSY: &str =
     "Another ChatGPT sign-in is already waiting on this computer. Finish or close it, then try again.";
-const COULDNT_LISTEN: &str = "OpenBot couldn't wait for the sign-in on this computer. Try again.";
 const UNKNOWN_PROVIDER: &str = "OpenBot can't wait for that provider's sign-in on this computer.";
 const NOT_WAITING: &str = "That sign-in is no longer waiting. Start it again.";
-const STOPPED: &str = "The sign-in was stopped. Start it again.";
-const TOOK_TOO_LONG: &str = "The sign-in took too long. Start it again.";
-const PORT_WANTED: &str = "Another app on this computer took over the sign-in. Start it again.";
 
 /// What `begin` answers: the attempt to wait on, and the port the provider sends the browser to.
 #[derive(Debug, Clone, serde::Serialize)]
@@ -158,13 +154,8 @@ pub fn wait(attempt_id: &str, state: &str, arrived: impl FnOnce()) -> Result<Red
         }
     });
     let (outcome, reply) = waited.map_err(|ended| {
-        match ended {
-            Ended::Cancelled => STOPPED,
-            Ended::TimedOut => TOOK_TOO_LONG,
-            Ended::PortWanted => PORT_WANTED,
-            Ended::Failed(_) => COULDNT_LISTEN,
-        }
-        .to_string()
+        log::warn!("[sign-in-redirect] the sign-in ended before it finished ({ended:?})");
+        said_for(&ended).to_string()
     })?;
     let redirected = match outcome {
         Outcome::Code { code, state } => {
@@ -224,6 +215,7 @@ pub fn release_port(port: u16) {
         while began.elapsed() < Duration::from_secs(2)
             && std::net::TcpListener::bind(("127.0.0.1", port)).is_err()
         {
+            // exact-wait: waits for this machine's loopback port to free.
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -233,6 +225,7 @@ pub fn release_port(port: u16) {
 mod tests {
     use super::*;
     use crate::loopback_redirect::tests::browser_get;
+    use crate::loopback_redirect::STOPPED;
 
     /// Port 1455 is one port on the whole machine: the tests that use it take turns, with every
     /// other test that binds ports.
@@ -348,17 +341,22 @@ mod tests {
         cancel(&newer.attempt_id);
     }
 
-    /// The Codex CLI asks for 1455 back with GET /cancel. It gets it, and the wait says so.
+    /// GET /cancel, which any page or program can send, does not stop a ChatGPT sign-in: it is
+    /// refused, and the redirect that follows finishes the sign-in.
     #[test]
-    fn the_codex_cli_can_ask_for_1455_back() {
+    fn a_cancel_request_on_1455_does_not_stop_the_sign_in() {
         let _port = hold_1455();
         let begun = begin("openai").unwrap();
-        let browser = std::thread::spawn(|| browser_get(OPENAI_PORT, "/cancel"));
-        assert_eq!(
-            wait(&begun.attempt_id, "st", || {}),
-            Err(PORT_WANTED.to_string())
-        );
-        assert!(browser.join().unwrap().starts_with("HTTP/1.1 200"));
+        let browser = std::thread::spawn(|| {
+            let cancel = browser_get(OPENAI_PORT, "/cancel");
+            let ours = browser_get(OPENAI_PORT, "/auth/callback?code=ac.chatgpt&state=st");
+            (cancel, ours)
+        });
+        let redirected = wait(&begun.attempt_id, "st", || {}).unwrap();
+        assert_eq!(redirected.code.as_deref(), Some("ac.chatgpt"));
+        let (cancel, ours) = browser.join().unwrap();
+        assert!(cancel.starts_with("HTTP/1.1 404"), "{cancel}");
+        assert!(ours.contains("OpenBot has your sign-in"), "{ours}");
         std::net::TcpListener::bind(("127.0.0.1", OPENAI_PORT)).expect("the port was given back");
     }
 }

@@ -7,19 +7,22 @@ import * as zod from "zod";
  * Return one page of the skills the caller can see: their own, the ones granted to a team they are in, and the organization's that are granted to no team. An organization's skill granted to teams is listed only to those teams' people. An admin of the organization sees every skill. Another organization's skills are never listed. Ordered by title, then slug. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List skills
  */
+export const listSkillsPathOrganizationIdMin = 1;
 
 export const ListSkillsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listSkillsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
 export const listSkillsQueryLimitDefault = 50;
+export const listSkillsQueryLimitMin = 1;
 export const listSkillsQueryLimitMax = 100;
 
+export const listSkillsQueryCursorMin = 1;
 export const listSkillsQueryCursorMax = 4096;
 
 export const listSkillsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
@@ -27,13 +30,13 @@ export const listSkillsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 export const ListSkillsQueryParams = zod.object({
   limit: zod
     .int()
-    .min(1)
+    .min(listSkillsQueryLimitMin)
     .max(listSkillsQueryLimitMax)
     .default(listSkillsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listSkillsQueryCursorMin)
     .max(listSkillsQueryCursorMax)
     .regex(listSkillsQueryCursorRegExp)
     .optional()
@@ -44,6 +47,8 @@ export const ListSkillsQueryParams = zod.object({
 
 export const listSkillsResponseSkillsItemSlugMin = 2;
 export const listSkillsResponseSkillsItemSlugMax = 40;
+
+export const listSkillsResponseSkillsItemFilesItemBytesMin = 0;
 
 export const listSkillsResponseNextCursorMax = 4096;
 
@@ -87,6 +92,29 @@ export const ListSkillsResponse = zod.object({
             .describe(
               "Whether the caller may put it on a Bot they own: it is their own, or it is granted to a team they are in. A Bot's Skills page offers these.",
             ),
+          files: zod
+            .array(
+              zod.object({
+                path: zod
+                  .string()
+                  .describe(
+                    "Relative to the skill's folder, with forward slashes.",
+                  ),
+                bytes: zod
+                  .int()
+                  .min(listSkillsResponseSkillsItemFilesItemBytesMin),
+              }),
+            )
+            .optional()
+            .describe(
+              "The files that came with a skill in the Agent Skills format, SKILL.md first, by path inside the skill's folder. A Bot that offers the skill finds them on its computer under skills/<slug>/. Empty for a skill written here.",
+            ),
+          importedFrom: zod
+            .string()
+            .nullish()
+            .describe(
+              "Where the skill was brought in from: skill-upload for an uploaded SKILL.md folder or zip, otherwise the assistant it came over from. Null for a skill written here. A later OpenBot may add a value; read one you don't know as an import from elsewhere.",
+            ),
         })
         .describe(
           "A named instruction a person runs with / in a conversation, on a Bot that offers it.",
@@ -107,6 +135,7 @@ export const ListSkillsResponse = zod.object({
  * Return one skill the caller can see, as the list shows them. An admin can read any. One the caller can't see is not found.
  * @summary Read a skill
  */
+export const getSkillPathOrganizationIdMin = 1;
 
 export const getSkillPathSkillIdMin = 2;
 export const getSkillPathSkillIdMax = 40;
@@ -118,7 +147,7 @@ export const getSkillPathSkillIdRegExp = new RegExp(
 export const GetSkillParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getSkillPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
@@ -134,6 +163,8 @@ export const GetSkillParams = zod.object({
 
 export const getSkillResponseSlugMin = 2;
 export const getSkillResponseSlugMax = 40;
+
+export const getSkillResponseFilesItemBytesMin = 0;
 
 export const GetSkillResponse = zod
   .object({
@@ -166,15 +197,35 @@ export const GetSkillResponse = zod
       .describe(
         "Whether the caller may put it on a Bot they own: it is their own, or it is granted to a team they are in. A Bot's Skills page offers these.",
       ),
+    files: zod
+      .array(
+        zod.object({
+          path: zod
+            .string()
+            .describe("Relative to the skill's folder, with forward slashes."),
+          bytes: zod.int().min(getSkillResponseFilesItemBytesMin),
+        }),
+      )
+      .optional()
+      .describe(
+        "The files that came with a skill in the Agent Skills format, SKILL.md first, by path inside the skill's folder. A Bot that offers the skill finds them on its computer under skills/<slug>/. Empty for a skill written here.",
+      ),
+    importedFrom: zod
+      .string()
+      .nullish()
+      .describe(
+        "Where the skill was brought in from: skill-upload for an uploaded SKILL.md folder or zip, otherwise the assistant it came over from. Null for a skill written here. A later OpenBot may add a value; read one you don't know as an import from elsewhere.",
+      ),
   })
   .describe(
     "A named instruction a person runs with / in a conversation, on a Bot that offers it.",
   );
 
 /**
- * Write a skill under its slug, the command a person types after /, or rewrite it. A new slug makes a skill that is the caller's own, or the organization's when an admin sends forEveryone. Rewriting one keeps whose it is. Anybody signed in may write their own skill. Only an admin may write or change the organization's, or anybody else's. A skill adds no access: it can only ask a Bot to use apps the Bot can already use. tools names the actions it needs, each one OpenBot has seen. Recorded on the audit trail.
+ * Write a skill under its slug, the command a person types after /, or rewrite it. A new slug makes a skill that is the caller's own, or the organization's when an admin sends forEveryone. Rewriting one keeps whose it is. Anybody signed in may write their own skill. Only an admin may write or change the organization's, or anybody else's. A skill adds no access: it can only ask a Bot to use apps the Bot can already use. tools names the actions it needs. An action the save adds must be one OpenBot has seen; one the skill already names is kept even when no app here offers it now. Recorded on the audit trail. Every field is written as sent, so an app changing a skill a person already has sends updateSkill instead, with only what they changed.
  * @summary Save a skill
  */
+export const replaceSkillPathOrganizationIdMin = 1;
 
 export const replaceSkillPathSkillIdMin = 2;
 export const replaceSkillPathSkillIdMax = 40;
@@ -186,7 +237,7 @@ export const replaceSkillPathSkillIdRegExp = new RegExp(
 export const ReplaceSkillParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(replaceSkillPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
@@ -200,22 +251,27 @@ export const ReplaceSkillParams = zod.object({
     ),
 });
 
+export const replaceSkillHeaderIdempotencyKeyMin = 1;
 export const replaceSkillHeaderIdempotencyKeyMax = 128;
 
 export const ReplaceSkillHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(replaceSkillHeaderIdempotencyKeyMin)
     .max(replaceSkillHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const replaceSkillBodyTitleMin = 1;
+
 export const replaceSkillBodyTitleRegExp = new RegExp("\\S");
 export const replaceSkillBodySummaryDefault = ``;
+export const replaceSkillBodyInstructionsMin = 1;
 
 export const replaceSkillBodyInstructionsRegExp = new RegExp("\\S");
+export const replaceSkillBodyToolsItemMin = 1;
 
 export const replaceSkillBodyToolsItemRegExp = new RegExp("\\S");
 export const replaceSkillBodyForEveryoneDefault = false;
@@ -223,7 +279,7 @@ export const replaceSkillBodyForEveryoneDefault = false;
 export const ReplaceSkillBody = zod.object({
   title: zod
     .string()
-    .min(1)
+    .min(replaceSkillBodyTitleMin)
     .regex(replaceSkillBodyTitleRegExp)
     .describe("Trimmed."),
   summary: zod
@@ -232,13 +288,18 @@ export const ReplaceSkillBody = zod.object({
     .describe("One line, shown in the / menu."),
   instructions: zod
     .string()
-    .min(1)
+    .min(replaceSkillBodyInstructionsMin)
     .regex(replaceSkillBodyInstructionsRegExp)
     .describe("Trimmed."),
   tools: zod
-    .array(zod.string().min(1).regex(replaceSkillBodyToolsItemRegExp))
+    .array(
+      zod
+        .string()
+        .min(replaceSkillBodyToolsItemMin)
+        .regex(replaceSkillBodyToolsItemRegExp),
+    )
     .describe(
-      "Every action the skill needs, as appId/toolName, each one OpenBot has seen. Replaces what it named before; empty names none.",
+      "Every action the skill needs, as appId/toolName. Replaces what it named before; empty names none. An action it adds must be one OpenBot has seen; one it already named is kept as it is.",
     ),
   forEveryone: zod
     .boolean()
@@ -250,6 +311,8 @@ export const ReplaceSkillBody = zod.object({
 
 export const replaceSkillResponseSlugMin = 2;
 export const replaceSkillResponseSlugMax = 40;
+
+export const replaceSkillResponseFilesItemBytesMin = 0;
 
 export const ReplaceSkillResponse = zod
   .object({
@@ -282,6 +345,191 @@ export const ReplaceSkillResponse = zod
       .describe(
         "Whether the caller may put it on a Bot they own: it is their own, or it is granted to a team they are in. A Bot's Skills page offers these.",
       ),
+    files: zod
+      .array(
+        zod.object({
+          path: zod
+            .string()
+            .describe("Relative to the skill's folder, with forward slashes."),
+          bytes: zod.int().min(replaceSkillResponseFilesItemBytesMin),
+        }),
+      )
+      .optional()
+      .describe(
+        "The files that came with a skill in the Agent Skills format, SKILL.md first, by path inside the skill's folder. A Bot that offers the skill finds them on its computer under skills/<slug>/. Empty for a skill written here.",
+      ),
+    importedFrom: zod
+      .string()
+      .nullish()
+      .describe(
+        "Where the skill was brought in from: skill-upload for an uploaded SKILL.md folder or zip, otherwise the assistant it came over from. Null for a skill written here. A later OpenBot may add a value; read one you don't know as an import from elsewhere.",
+      ),
+  })
+  .describe(
+    "A named instruction a person runs with / in a conversation, on a Bot that offers it.",
+  );
+
+/**
+ * Change the fields that are present and leave every absent one as it is, so an app sends only what the person changed: a new title sends the title alone, and never writes back instructions or tools that changed since the app read them. The tools it needs change one at a time, by addTools and removeTools, so two people ticking different tools both keep theirs. Who may change a skill is as for replaceSkill, and whose it is never changes. A slug no skill has is not found: this never makes a skill. A server older than this answers 405, and says partialSkillChanges in getDeployment once it doesn't. Recorded on the audit trail.
+ * @summary Change a skill
+ */
+export const updateSkillPathOrganizationIdMin = 1;
+
+export const updateSkillPathSkillIdMin = 2;
+export const updateSkillPathSkillIdMax = 40;
+
+export const updateSkillPathSkillIdRegExp = new RegExp(
+  "^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$",
+);
+
+export const UpdateSkillParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(updateSkillPathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  skillId: zod
+    .string()
+    .min(updateSkillPathSkillIdMin)
+    .max(updateSkillPathSkillIdMax)
+    .regex(updateSkillPathSkillIdRegExp)
+    .describe(
+      "The skill's slug: the command a person types after /. Lower-case letters, numbers and hyphens, 2 to 40 long, starting and ending with a letter or number.",
+    ),
+});
+
+export const updateSkillHeaderIdempotencyKeyMin = 1;
+export const updateSkillHeaderIdempotencyKeyMax = 128;
+
+export const UpdateSkillHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(updateSkillHeaderIdempotencyKeyMin)
+    .max(updateSkillHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const updateSkillBodyTitleMin = 1;
+
+export const updateSkillBodyTitleRegExp = new RegExp("\\S");
+export const updateSkillBodyInstructionsMin = 1;
+
+export const updateSkillBodyInstructionsRegExp = new RegExp("\\S");
+export const updateSkillBodyAddToolsItemMin = 1;
+
+export const updateSkillBodyAddToolsItemRegExp = new RegExp("\\S");
+export const updateSkillBodyAddToolsMax = 2000;
+
+export const updateSkillBodyRemoveToolsItemMin = 1;
+
+export const updateSkillBodyRemoveToolsItemRegExp = new RegExp("\\S");
+export const updateSkillBodyRemoveToolsMax = 2000;
+
+export const UpdateSkillBody = zod
+  .object({
+    title: zod
+      .string()
+      .min(updateSkillBodyTitleMin)
+      .regex(updateSkillBodyTitleRegExp)
+      .optional()
+      .describe("Trimmed."),
+    summary: zod
+      .string()
+      .optional()
+      .describe("One line, shown in the / menu. Empty clears it."),
+    instructions: zod
+      .string()
+      .min(updateSkillBodyInstructionsMin)
+      .regex(updateSkillBodyInstructionsRegExp)
+      .optional()
+      .describe("Trimmed."),
+    addTools: zod
+      .array(
+        zod
+          .string()
+          .min(updateSkillBodyAddToolsItemMin)
+          .regex(updateSkillBodyAddToolsItemRegExp),
+      )
+      .max(updateSkillBodyAddToolsMax)
+      .optional()
+      .describe(
+        "Actions the skill needs from now on, as appId/toolName, each one OpenBot has seen. One it names already stays as it is. Repeats count once.",
+      ),
+    removeTools: zod
+      .array(
+        zod
+          .string()
+          .min(updateSkillBodyRemoveToolsItemMin)
+          .regex(updateSkillBodyRemoveToolsItemRegExp),
+      )
+      .max(updateSkillBodyRemoveToolsMax)
+      .optional()
+      .describe(
+        "Actions the skill no longer needs, as appId/toolName. One it doesn't name is no change. An action can't be in both lists.",
+      ),
+  })
+  .describe(
+    "What changes about a skill: only the fields to change. A field left out keeps the value it has, so a change to one field never writes another back as an app last read it.",
+  );
+
+export const updateSkillResponseSlugMin = 2;
+export const updateSkillResponseSlugMax = 40;
+
+export const updateSkillResponseFilesItemBytesMin = 0;
+
+export const UpdateSkillResponse = zod
+  .object({
+    slug: zod
+      .string()
+      .min(updateSkillResponseSlugMin)
+      .max(updateSkillResponseSlugMax)
+      .describe("What a person types after /, and the skill's address."),
+    title: zod.string(),
+    summary: zod
+      .string()
+      .describe("One line, shown in the / menu. May be empty."),
+    instructions: zod
+      .string()
+      .describe("What the Bot is told when the skill runs."),
+    tools: zod
+      .array(zod.string())
+      .describe(
+        "The actions it needs, as appId/toolName. Naming one gives no Bot access to it: a Bot uses only what it can already use.",
+      ),
+    ownerId: zod
+      .string()
+      .nullable()
+      .describe(
+        "Whose it is, by person id. Null when it is the organization's.",
+      ),
+    botIds: zod.array(zod.string()).describe("The Bots that offer it, by id."),
+    usableOnYourBots: zod
+      .boolean()
+      .describe(
+        "Whether the caller may put it on a Bot they own: it is their own, or it is granted to a team they are in. A Bot's Skills page offers these.",
+      ),
+    files: zod
+      .array(
+        zod.object({
+          path: zod
+            .string()
+            .describe("Relative to the skill's folder, with forward slashes."),
+          bytes: zod.int().min(updateSkillResponseFilesItemBytesMin),
+        }),
+      )
+      .optional()
+      .describe(
+        "The files that came with a skill in the Agent Skills format, SKILL.md first, by path inside the skill's folder. A Bot that offers the skill finds them on its computer under skills/<slug>/. Empty for a skill written here.",
+      ),
+    importedFrom: zod
+      .string()
+      .nullish()
+      .describe(
+        "Where the skill was brought in from: skill-upload for an uploaded SKILL.md folder or zip, otherwise the assistant it came over from. Null for a skill written here. A later OpenBot may add a value; read one you don't know as an import from elsewhere.",
+      ),
   })
   .describe(
     "A named instruction a person runs with / in a conversation, on a Bot that offers it.",
@@ -291,6 +539,7 @@ export const ReplaceSkillResponse = zod
  * Delete a skill, and stop every Bot offering it. Anybody may delete their own. Only an admin may delete the organization's or anybody else's. Recorded on the audit trail.
  * @summary Delete a skill
  */
+export const deleteSkillPathOrganizationIdMin = 1;
 
 export const deleteSkillPathSkillIdMin = 2;
 export const deleteSkillPathSkillIdMax = 40;
@@ -302,7 +551,7 @@ export const deleteSkillPathSkillIdRegExp = new RegExp(
 export const DeleteSkillParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(deleteSkillPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
@@ -316,12 +565,13 @@ export const DeleteSkillParams = zod.object({
     ),
 });
 
+export const deleteSkillHeaderIdempotencyKeyMin = 1;
 export const deleteSkillHeaderIdempotencyKeyMax = 128;
 
 export const DeleteSkillHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(deleteSkillHeaderIdempotencyKeyMin)
     .max(deleteSkillHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -334,6 +584,7 @@ export const DeleteSkillResponse = zod.void();
  * Return the teams the skill is granted to, by id. A person in one of those teams, or in a team beneath one, may put the skill on a Bot they own, and the Bot is offered it only while they stay in such a team. Only an admin of the organization may read them.
  * @summary Read the teams the skill is granted to
  */
+export const getSkillTeamGrantsPathOrganizationIdMin = 1;
 
 export const getSkillTeamGrantsPathSkillIdMin = 2;
 export const getSkillTeamGrantsPathSkillIdMax = 40;
@@ -345,7 +596,7 @@ export const getSkillTeamGrantsPathSkillIdRegExp = new RegExp(
 export const GetSkillTeamGrantsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getSkillTeamGrantsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
@@ -369,6 +620,7 @@ export const GetSkillTeamGrantsResponse = zod
  * Grant the skill to exactly these teams of the organization, taking it from any team left out. An empty list takes it from every team. A person in one of those teams, or in a team beneath one, may put the skill on a Bot they own, and the Bot is offered it only while they stay in such a team. A team of another organization is not found. Only an admin of the organization may do this. Recorded on the audit trail.
  * @summary Grant a skill to teams
  */
+export const replaceSkillTeamGrantsPathOrganizationIdMin = 1;
 
 export const replaceSkillTeamGrantsPathSkillIdMin = 2;
 export const replaceSkillTeamGrantsPathSkillIdMax = 40;
@@ -380,7 +632,7 @@ export const replaceSkillTeamGrantsPathSkillIdRegExp = new RegExp(
 export const ReplaceSkillTeamGrantsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(replaceSkillTeamGrantsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
@@ -394,18 +646,20 @@ export const ReplaceSkillTeamGrantsParams = zod.object({
     ),
 });
 
+export const replaceSkillTeamGrantsHeaderIdempotencyKeyMin = 1;
 export const replaceSkillTeamGrantsHeaderIdempotencyKeyMax = 128;
 
 export const ReplaceSkillTeamGrantsHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(replaceSkillTeamGrantsHeaderIdempotencyKeyMin)
     .max(replaceSkillTeamGrantsHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const replaceSkillTeamGrantsBodyTeamsItemMin = 1;
 export const replaceSkillTeamGrantsBodyTeamsItemMax = 200;
 
 export const replaceSkillTeamGrantsBodyTeamsItemRegExp = new RegExp(
@@ -418,7 +672,7 @@ export const ReplaceSkillTeamGrantsBody = zod.object({
     .array(
       zod
         .string()
-        .min(1)
+        .min(replaceSkillTeamGrantsBodyTeamsItemMin)
         .max(replaceSkillTeamGrantsBodyTeamsItemMax)
         .regex(replaceSkillTeamGrantsBodyTeamsItemRegExp),
     )
@@ -431,3 +685,175 @@ export const ReplaceSkillTeamGrantsResponse = zod
     teams: zod.array(zod.string()).describe("Each team's id, in order."),
   })
   .describe("The teams the skill is granted to.");
+
+/**
+ * Grant the skill to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served.
+ * @summary Grant a skill to some teams, or take it from some
+ */
+export const updateSkillTeamGrantsPathOrganizationIdMin = 1;
+
+export const updateSkillTeamGrantsPathSkillIdMin = 2;
+export const updateSkillTeamGrantsPathSkillIdMax = 40;
+
+export const updateSkillTeamGrantsPathSkillIdRegExp = new RegExp(
+  "^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$",
+);
+
+export const UpdateSkillTeamGrantsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(updateSkillTeamGrantsPathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  skillId: zod
+    .string()
+    .min(updateSkillTeamGrantsPathSkillIdMin)
+    .max(updateSkillTeamGrantsPathSkillIdMax)
+    .regex(updateSkillTeamGrantsPathSkillIdRegExp)
+    .describe(
+      "The skill's slug: the command a person types after /. Lower-case letters, numbers and hyphens, 2 to 40 long, starting and ending with a letter or number.",
+    ),
+});
+
+export const updateSkillTeamGrantsHeaderIdempotencyKeyMin = 1;
+export const updateSkillTeamGrantsHeaderIdempotencyKeyMax = 128;
+
+export const UpdateSkillTeamGrantsHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(updateSkillTeamGrantsHeaderIdempotencyKeyMin)
+    .max(updateSkillTeamGrantsHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const updateSkillTeamGrantsBodyAddTeamsItemMin = 1;
+export const updateSkillTeamGrantsBodyAddTeamsItemMax = 200;
+
+export const updateSkillTeamGrantsBodyAddTeamsItemRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+export const updateSkillTeamGrantsBodyAddTeamsMax = 100;
+
+export const updateSkillTeamGrantsBodyRemoveTeamsItemMin = 1;
+export const updateSkillTeamGrantsBodyRemoveTeamsItemMax = 200;
+
+export const updateSkillTeamGrantsBodyRemoveTeamsItemRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+export const updateSkillTeamGrantsBodyRemoveTeamsMax = 100;
+
+export const UpdateSkillTeamGrantsBody = zod
+  .object({
+    addTeams: zod
+      .array(
+        zod
+          .string()
+          .min(updateSkillTeamGrantsBodyAddTeamsItemMin)
+          .max(updateSkillTeamGrantsBodyAddTeamsItemMax)
+          .regex(updateSkillTeamGrantsBodyAddTeamsItemRegExp),
+      )
+      .max(updateSkillTeamGrantsBodyAddTeamsMax)
+      .optional()
+      .describe("The id of each team of this organization to grant it to."),
+    removeTeams: zod
+      .array(
+        zod
+          .string()
+          .min(updateSkillTeamGrantsBodyRemoveTeamsItemMin)
+          .max(updateSkillTeamGrantsBodyRemoveTeamsItemMax)
+          .regex(updateSkillTeamGrantsBodyRemoveTeamsItemRegExp),
+      )
+      .max(updateSkillTeamGrantsBodyRemoveTeamsMax)
+      .optional()
+      .describe("The id of each team to take it from."),
+  })
+  .describe(
+    "The teams to grant an app or a skill to, and the teams to take it from. Every team not named stays as it is, so a change never writes back a list read before another admin's save.",
+  );
+
+export const UpdateSkillTeamGrantsResponse = zod
+  .object({
+    teams: zod.array(zod.string()).describe("Each team's id, in order."),
+  })
+  .describe("The teams the skill is granted to.");
+
+/**
+ * Add skills in the Agent Skills format (agentskills.io): a folder whose SKILL.md starts with a name and a description, with any scripts, references and assets beside it. Send a zip of one skill folder (as Claude's Download gives it), a zip of several, or one SKILL.md on its own. Each skill becomes one of the caller's own, with its files. A Bot that offers it finds those files on its computer under skills/<slug>/, and is told the skill's name and description so it opens SKILL.md when a task calls for it. Uploading the same skill again updates it in place, and one that did not change is left as it is; nothing is made twice. A name another person already uses gets a number after it (pdf-2). A skill the format forbids (no name or description, a name that isn't lower-case letters, numbers and hyphens, a name that doesn't match its folder) and one with a file that holds a key or a password is refused, and the answer says why. The body is at most 30 MiB, and each skill at most 30 MiB once unzipped. Recorded on the audit trail.
+ * @summary Upload skills
+ */
+export const uploadSkillsPathOrganizationIdMin = 1;
+
+export const UploadSkillsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(uploadSkillsPathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const uploadSkillsHeaderIdempotencyKeyMin = 1;
+export const uploadSkillsHeaderIdempotencyKeyMax = 128;
+
+export const UploadSkillsHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(uploadSkillsHeaderIdempotencyKeyMin)
+    .max(uploadSkillsHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const uploadSkillsResponseNotesItemCountMin = 0;
+
+export const UploadSkillsResponse = zod
+  .object({
+    skills: zod
+      .array(
+        zod.object({
+          name: zod
+            .string()
+            .describe(
+              "The name its SKILL.md gives, or its folder's where it gives none.",
+            ),
+          slug: zod
+            .string()
+            .nullable()
+            .describe(
+              "The skill's slug here, the command after /. It differs from name where another person already uses that name, or the name is longer than a slug may be. Null when it was refused.",
+            ),
+          title: zod.string(),
+          outcome: zod
+            .string()
+            .describe(
+              "added: a new skill. updated: one uploaded before, changed now. unchanged: the same as last time. refused: not saved; reason says why. A later OpenBot may add a value; read one you don't know as added.",
+            ),
+          reason: zod
+            .string()
+            .optional()
+            .describe("Why it was refused, in a sentence a person reads."),
+        }),
+      )
+      .describe("In the order the upload holds them."),
+    notes: zod
+      .array(
+        zod.object({
+          code: zod.string(),
+          message: zod.string(),
+          count: zod
+            .int()
+            .min(uploadSkillsResponseNotesItemCountMin)
+            .optional(),
+        }),
+      )
+      .describe(
+        "Anything about the upload as a whole, such as files left out.",
+      ),
+  })
+  .describe(
+    "What became of each skill in an upload, and anything said about it.",
+  );

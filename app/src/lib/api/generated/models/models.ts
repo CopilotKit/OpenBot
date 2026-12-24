@@ -32,6 +32,8 @@ import type {
   AiSignInInput,
   AiSignInNotFoundResponse,
   AiSignInStatus,
+  CheckAiConnectionHeaders,
+  CheckPersonalAiConnectionHeaders,
   ConnectAiConnectionHeaders,
   ConnectPersonalAiConnectionHeaders,
   ConversationNotFoundResponse,
@@ -40,6 +42,7 @@ import type {
   DeletePersonalAiConnectionHeaders,
   FinishAiSignInHeaders,
   FinishPersonalAiSignInHeaders,
+  ForbiddenResponse,
   GetModelCatalogueParams,
   IdempotencyConflictResponse,
   InvalidAiConnectionResponse,
@@ -66,17 +69,52 @@ import type {
   ServerErrorResponse,
   StartAiSignInHeaders,
   StartPersonalAiSignInHeaders,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -116,7 +154,7 @@ export const getGetModelCatalogueUrl = (
 };
 
 /**
- * Return the models a person may pick for a conversation, with how hard each can think, the one a run uses when nobody picked, and who serves them. The models come from whatever serves OpenBot's model, the provider or a gateway in front of it, read in the background. They are narrowed for the caller in two ways. The organization's: only once an administrator turns on the model allowlist and allows at least one; an empty allowlist means every model. And the caller's teams': when any team they are in, or a team above one, lists models (getTeamModels), only the models one of those lists names, within what the organization allows. The default is then one of those when any can run, and nothing is left to pick when none can. With view=all, every model listed before either narrowing, for an administrator choosing which to allow. When the listing can't be read, the catalogue holds the deployment's own model and nothing to pick. Where several AI connections are connected, connections lists each with its own models, and the fields beside it describe the default connection.
+ * Return the models a person may pick for a conversation, with how hard each can think, the one a run uses when nobody picked, and who serves them. The models come from whatever serves OpenBot's model, the provider or a gateway in front of it, read in the background. They are narrowed for the caller in two ways. The organization's: only once an administrator turns on the model allowlist and allows at least one; an empty allowlist means every model. And the caller's teams': when any team they are in, or a team above one, lists models (getTeamModels), only the models one of those lists names, within what the organization allows. The default is then one of those when any can run, and nothing is left to pick when none can. With view=all, every model listed before either narrowing, for an administrator choosing which to allow. When the listing can't be read, the catalogue holds the deployment's own model and nothing to pick. Where several AI connections are connected, connections lists each with its own models, and the fields beside it describe the default connection. With conversation, where Bot Admin is offered and that conversation's Bot allows only some models, the models are narrowed once more to the ones the Bot allows, its own default always among them. With bot, the same for a conversation not started yet with that Bot, such as home's picker once a Bot is chosen.
  * @summary Read the models Bots can run on
  */
 export const getModelCatalogue = async (
@@ -137,10 +175,21 @@ export const getGetModelCatalogueQueryKey = (
   organizationId: string,
   params?: GetModelCatalogueParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/model-catalogue`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getModelCatalogue>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetModelCatalogueQueryOptions = <
@@ -150,6 +199,7 @@ export const getGetModelCatalogueQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -186,7 +236,13 @@ export const getGetModelCatalogueQueryOptions = <
     Awaited<ReturnType<typeof getModelCatalogue>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getModelCatalogue>>,
+      TError
+    >;
+  };
 };
 
 export type GetModelCatalogueQueryResult = NonNullable<
@@ -197,9 +253,14 @@ export type GetModelCatalogueQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the models a person may pick for a conversation, with how hard each can think, the one a run uses when nobody picked, and who serves them. The models come from whatever serves OpenBot's model, the provider or a gateway in front of it, read in the background. They are narrowed for the caller in two ways. The organization's: only once an administrator turns on the model allowlist and allows at least one; an empty allowlist means every model. And the caller's teams': when any team they are in, or a team above one, lists models (getTeamModels), only the models one of those lists names, within what the organization allows. The default is then one of those when any can run, and nothing is left to pick when none can. With view=all, every model listed before either narrowing, for an administrator choosing which to allow. When the listing can't be read, the catalogue holds the deployment's own model and nothing to pick. Where several AI connections are connected, connections lists each with its own models, and the fields beside it describe the default connection. With conversation, where Bot Admin is offered and that conversation's Bot allows only some models, the models are narrowed once more to the ones the Bot allows, its own default always among them. With bot, the same for a conversation not started yet with that Bot, such as home's picker once a Bot is chosen.
+ * @summary Read the models Bots can run on
+ */
 export function useGetModelCatalogue<
   TData = Awaited<ReturnType<typeof getModelCatalogue>>,
   TError =
@@ -207,6 +268,7 @@ export function useGetModelCatalogue<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -232,8 +294,16 @@ export function useGetModelCatalogue<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getModelCatalogue>>,
+    TError
+  >;
 };
+/**
+ * Return the models a person may pick for a conversation, with how hard each can think, the one a run uses when nobody picked, and who serves them. The models come from whatever serves OpenBot's model, the provider or a gateway in front of it, read in the background. They are narrowed for the caller in two ways. The organization's: only once an administrator turns on the model allowlist and allows at least one; an empty allowlist means every model. And the caller's teams': when any team they are in, or a team above one, lists models (getTeamModels), only the models one of those lists names, within what the organization allows. The default is then one of those when any can run, and nothing is left to pick when none can. With view=all, every model listed before either narrowing, for an administrator choosing which to allow. When the listing can't be read, the catalogue holds the deployment's own model and nothing to pick. Where several AI connections are connected, connections lists each with its own models, and the fields beside it describe the default connection. With conversation, where Bot Admin is offered and that conversation's Bot allows only some models, the models are narrowed once more to the ones the Bot allows, its own default always among them. With bot, the same for a conversation not started yet with that Bot, such as home's picker once a Bot is chosen.
+ * @summary Read the models Bots can run on
+ */
 export function useGetModelCatalogue<
   TData = Awaited<ReturnType<typeof getModelCatalogue>>,
   TError =
@@ -241,6 +311,7 @@ export function useGetModelCatalogue<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -266,38 +337,16 @@ export function useGetModelCatalogue<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetModelCatalogue<
-  TData = Awaited<ReturnType<typeof getModelCatalogue>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: GetModelCatalogueParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getModelCatalogue>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getModelCatalogue>>,
+    TError
+  >;
 };
 /**
+ * Return the models a person may pick for a conversation, with how hard each can think, the one a run uses when nobody picked, and who serves them. The models come from whatever serves OpenBot's model, the provider or a gateway in front of it, read in the background. They are narrowed for the caller in two ways. The organization's: only once an administrator turns on the model allowlist and allows at least one; an empty allowlist means every model. And the caller's teams': when any team they are in, or a team above one, lists models (getTeamModels), only the models one of those lists names, within what the organization allows. The default is then one of those when any can run, and nothing is left to pick when none can. With view=all, every model listed before either narrowing, for an administrator choosing which to allow. When the listing can't be read, the catalogue holds the deployment's own model and nothing to pick. Where several AI connections are connected, connections lists each with its own models, and the fields beside it describe the default connection. With conversation, where Bot Admin is offered and that conversation's Bot allows only some models, the models are narrowed once more to the ones the Bot allows, its own default always among them. With bot, the same for a conversation not started yet with that Bot, such as home's picker once a Bot is chosen.
  * @summary Read the models Bots can run on
  */
-
 export function useGetModelCatalogue<
   TData = Awaited<ReturnType<typeof getModelCatalogue>>,
   TError =
@@ -305,6 +354,7 @@ export function useGetModelCatalogue<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -322,7 +372,46 @@ export function useGetModelCatalogue<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getModelCatalogue>>,
+    TError
+  >;
+};
+/**
+ * Return the models a person may pick for a conversation, with how hard each can think, the one a run uses when nobody picked, and who serves them. The models come from whatever serves OpenBot's model, the provider or a gateway in front of it, read in the background. They are narrowed for the caller in two ways. The organization's: only once an administrator turns on the model allowlist and allows at least one; an empty allowlist means every model. And the caller's teams': when any team they are in, or a team above one, lists models (getTeamModels), only the models one of those lists names, within what the organization allows. The default is then one of those when any can run, and nothing is left to pick when none can. With view=all, every model listed before either narrowing, for an administrator choosing which to allow. When the listing can't be read, the catalogue holds the deployment's own model and nothing to pick. Where several AI connections are connected, connections lists each with its own models, and the fields beside it describe the default connection. With conversation, where Bot Admin is offered and that conversation's Bot allows only some models, the models are narrowed once more to the ones the Bot allows, its own default always among them. With bot, the same for a conversation not started yet with that Bot, such as home's picker once a Bot is chosen.
+ * @summary Read the models Bots can run on
+ */
+export function useGetModelCatalogue<
+  TData = Awaited<ReturnType<typeof getModelCatalogue>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: GetModelCatalogueParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getModelCatalogue>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getModelCatalogue>>,
+    TError
+  >;
 } {
   const queryOptions = getGetModelCatalogueQueryOptions(
     organizationId,
@@ -333,7 +422,13 @@ export function useGetModelCatalogue<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getModelCatalogue>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -370,9 +465,20 @@ export const getGetModelChoiceQueryKey = (
   personId: string,
   conversationId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/model-choices/${conversationId}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getModelChoice>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetModelChoiceQueryOptions = <
@@ -382,6 +488,7 @@ export const getGetModelChoiceQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -424,7 +531,13 @@ export const getGetModelChoiceQueryOptions = <
     Awaited<ReturnType<typeof getModelChoice>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getModelChoice>>,
+      TError
+    >;
+  };
 };
 
 export type GetModelChoiceQueryResult = NonNullable<
@@ -435,9 +548,14 @@ export type GetModelChoiceQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | ConversationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the model and thinking effort a person chose for one of their conversations, each null for the default. Null too while the choice can't be used: the model is no longer offered, or the deployment moved to another provider. The choice is kept for when it can be used again. Where several AI connections are connected, connection names the one the model is on, and a connection that was removed is a choice that can't be used. Only the person themselves may read it.
+ * @summary Read the model a person chose for a conversation
+ */
 export function useGetModelChoice<
   TData = Awaited<ReturnType<typeof getModelChoice>>,
   TError =
@@ -445,6 +563,7 @@ export function useGetModelChoice<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -467,8 +586,16 @@ export function useGetModelChoice<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getModelChoice>>,
+    TError
+  >;
 };
+/**
+ * Return the model and thinking effort a person chose for one of their conversations, each null for the default. Null too while the choice can't be used: the model is no longer offered, or the deployment moved to another provider. The choice is kept for when it can be used again. Where several AI connections are connected, connection names the one the model is on, and a connection that was removed is a choice that can't be used. Only the person themselves may read it.
+ * @summary Read the model a person chose for a conversation
+ */
 export function useGetModelChoice<
   TData = Awaited<ReturnType<typeof getModelChoice>>,
   TError =
@@ -476,6 +603,7 @@ export function useGetModelChoice<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -498,35 +626,16 @@ export function useGetModelChoice<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetModelChoice<
-  TData = Awaited<ReturnType<typeof getModelChoice>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | ConversationNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  conversationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getModelChoice>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getModelChoice>>,
+    TError
+  >;
 };
 /**
+ * Return the model and thinking effort a person chose for one of their conversations, each null for the default. Null too while the choice can't be used: the model is no longer offered, or the deployment moved to another provider. The choice is kept for when it can be used again. Where several AI connections are connected, connection names the one the model is on, and a connection that was removed is a choice that can't be used. Only the person themselves may read it.
  * @summary Read the model a person chose for a conversation
  */
-
 export function useGetModelChoice<
   TData = Awaited<ReturnType<typeof getModelChoice>>,
   TError =
@@ -534,6 +643,7 @@ export function useGetModelChoice<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -548,7 +658,43 @@ export function useGetModelChoice<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getModelChoice>>,
+    TError
+  >;
+};
+/**
+ * Return the model and thinking effort a person chose for one of their conversations, each null for the default. Null too while the choice can't be used: the model is no longer offered, or the deployment moved to another provider. The choice is kept for when it can be used again. Where several AI connections are connected, connection names the one the model is on, and a connection that was removed is a choice that can't be used. Only the person themselves may read it.
+ * @summary Read the model a person chose for a conversation
+ */
+export function useGetModelChoice<
+  TData = Awaited<ReturnType<typeof getModelChoice>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  conversationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getModelChoice>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getModelChoice>>,
+    TError
+  >;
 } {
   const queryOptions = getGetModelChoiceQueryOptions(
     organizationId,
@@ -560,7 +706,13 @@ export function useGetModelChoice<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getModelChoice>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -574,7 +726,7 @@ export const getReplaceModelChoiceUrl = (
 };
 
 /**
- * Set the model and thinking effort a person's runs in one of their conversations answer on, or null either to go back to the default. The model must be one the catalogue offers (getModelCatalogue), and the effort one that model takes. Every later run in the conversation reads it, from any device. Where several AI connections are connected, connection names the one the model is on, and the model must be one that connection offers; without it, the default connection. Changing the default connection never changes a choice. Only the person themselves may choose, and only while choosing a model is on.
+ * Set the model and thinking effort a person's runs in one of their conversations answer on, or null either to go back to the default. The model must be one the catalogue offers (getModelCatalogue), and the effort one that model takes. Every later run in the conversation reads it, from any device. Where several AI connections are connected, connection names the one the model is on, and the model must be one that connection offers; without it, the default connection. Changing the default connection never changes a choice. Only the person themselves may choose, and only while choosing a model is on. Where Bot Admin is offered and the conversation's Bot allows only some models, a model it doesn't allow is refused (403 BOT_MODEL_NOT_ALLOWED); its default is always allowed. In a conversation of several Bots, the model must be one every Bot in it allows, and the refusal names the first Bot that doesn't.
  * @summary Choose the model for a conversation
  */
 export const replaceModelChoice = async (
@@ -585,37 +737,16 @@ export const replaceModelChoice = async (
   headers: ReplaceModelChoiceHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ModelChoice> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ModelChoice>(
     getReplaceModelChoiceUrl(organizationId, personId, conversationId),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(modelChoiceInput),
     },
   );
@@ -631,6 +762,7 @@ export const getReplaceModelChoiceMutationOptions = <
     | ModelChoiceForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -687,6 +819,7 @@ export type ReplaceModelChoiceMutationError =
   | ModelChoiceForbiddenResponse
   | ConversationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReplaceModelChoiceMutationVariables = {
@@ -698,6 +831,7 @@ export type ReplaceModelChoiceMutationVariables = {
 };
 
 /**
+ * Set the model and thinking effort a person's runs in one of their conversations answer on, or null either to go back to the default. The model must be one the catalogue offers (getModelCatalogue), and the effort one that model takes. Every later run in the conversation reads it, from any device. Where several AI connections are connected, connection names the one the model is on, and the model must be one that connection offers; without it, the default connection. Changing the default connection never changes a choice. Only the person themselves may choose, and only while choosing a model is on. Where Bot Admin is offered and the conversation's Bot allows only some models, a model it doesn't allow is refused (403 BOT_MODEL_NOT_ALLOWED); its default is always allowed. In a conversation of several Bots, the model must be one every Bot in it allows, and the refusal names the first Bot that doesn't.
  * @summary Choose the model for a conversation
  */
 export const useReplaceModelChoice = <
@@ -707,6 +841,7 @@ export const useReplaceModelChoice = <
     | ModelChoiceForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -751,7 +886,20 @@ export const getAiConnection = async (
 };
 
 export const getGetAiConnectionQueryKey = (organizationId: string) => {
-  return [`/api/v2/organizations/${organizationId}/ai-connection`] as const;
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/ai-connection`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getAiConnection>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetAiConnectionQueryOptions = <
@@ -761,6 +909,7 @@ export const getGetAiConnectionQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -794,7 +943,13 @@ export const getGetAiConnectionQueryOptions = <
     Awaited<ReturnType<typeof getAiConnection>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getAiConnection>>,
+      TError
+    >;
+  };
 };
 
 export type GetAiConnectionQueryResult = NonNullable<
@@ -805,9 +960,14 @@ export type GetAiConnectionQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the AI provider OpenBot's Bots run on, the way OpenBot signs in to it, the model or address host where one was named, and whether a run can use it now. Never a key. Also which other connections still have a key kept, so they can be used again without pasting it. Where whoever runs OpenBot sets the provider, editable is false and the connection can't be changed here. Where several AI connections are connected (listAiConnections), this is the default one. Only an administrator of the organization may read it.
+ * @summary Read how OpenBot reaches its AI provider
+ */
 export function useGetAiConnection<
   TData = Awaited<ReturnType<typeof getAiConnection>>,
   TError =
@@ -815,6 +975,7 @@ export function useGetAiConnection<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -839,8 +1000,16 @@ export function useGetAiConnection<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getAiConnection>>,
+    TError
+  >;
 };
+/**
+ * Return the AI provider OpenBot's Bots run on, the way OpenBot signs in to it, the model or address host where one was named, and whether a run can use it now. Never a key. Also which other connections still have a key kept, so they can be used again without pasting it. Where whoever runs OpenBot sets the provider, editable is false and the connection can't be changed here. Where several AI connections are connected (listAiConnections), this is the default one. Only an administrator of the organization may read it.
+ * @summary Read how OpenBot reaches its AI provider
+ */
 export function useGetAiConnection<
   TData = Awaited<ReturnType<typeof getAiConnection>>,
   TError =
@@ -848,6 +1017,7 @@ export function useGetAiConnection<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -872,37 +1042,16 @@ export function useGetAiConnection<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetAiConnection<
-  TData = Awaited<ReturnType<typeof getAiConnection>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getAiConnection>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getAiConnection>>,
+    TError
+  >;
 };
 /**
+ * Return the AI provider OpenBot's Bots run on, the way OpenBot signs in to it, the model or address host where one was named, and whether a run can use it now. Never a key. Also which other connections still have a key kept, so they can be used again without pasting it. Where whoever runs OpenBot sets the provider, editable is false and the connection can't be changed here. Where several AI connections are connected (listAiConnections), this is the default one. Only an administrator of the organization may read it.
  * @summary Read how OpenBot reaches its AI provider
  */
-
 export function useGetAiConnection<
   TData = Awaited<ReturnType<typeof getAiConnection>>,
   TError =
@@ -910,6 +1059,7 @@ export function useGetAiConnection<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -926,14 +1076,58 @@ export function useGetAiConnection<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getAiConnection>>,
+    TError
+  >;
+};
+/**
+ * Return the AI provider OpenBot's Bots run on, the way OpenBot signs in to it, the model or address host where one was named, and whether a run can use it now. Never a key. Also which other connections still have a key kept, so they can be used again without pasting it. Where whoever runs OpenBot sets the provider, editable is false and the connection can't be changed here. Where several AI connections are connected (listAiConnections), this is the default one. Only an administrator of the organization may read it.
+ * @summary Read how OpenBot reaches its AI provider
+ */
+export function useGetAiConnection<
+  TData = Awaited<ReturnType<typeof getAiConnection>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAiConnection>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getAiConnection>>,
+    TError
+  >;
 } {
   const queryOptions = getGetAiConnectionQueryOptions(organizationId, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getAiConnection>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -943,7 +1137,7 @@ export const getReplaceAiConnectionUrl = (organizationId: string) => {
 };
 
 /**
- * Switch the AI provider OpenBot's Bots run on, with no restart. OpenBot checks the connection with the provider first: a key, an address or a sign-in it can't use is refused, nothing is saved, and the connection in use keeps running. Once saved, the next run uses it, and runs already going finish on the one they started with. A key goes into the organization's vault and is never sent back; the key of the connection it replaces stays kept, so it can be used again (saved). Recorded on the audit trail, never with a key. Only an administrator of the organization may change it, and not where whoever runs OpenBot sets the provider. On OpenBot Cloud an administrator may also share their own plan (openai, anthropic) or provider sign-in (xai) as the organization's AI: send that login once they have signed in to the provider through OpenBot (startPersonalAiSignIn) and the sign-in is kept for them. Bots across the organization then run on that sign-in for everyone with no AI of their own, and sharedSignIn names whose it is. It stops working if that person removes their own sign-in; another administrator can switch it at any time. With several connections (listAiConnections) this changes the default: the connection saved becomes the default, in place of the provider's own connection where it already had one (its id stays the provider), and a default of another provider stays connected as one of the others, no longer the default.
+ * Switch the AI provider OpenBot's Bots run on, with no restart. OpenBot checks the connection with the provider first: a key, an address or a sign-in it can't use is refused, nothing is saved, and the connection in use keeps running. Once saved, the next run uses it, and runs already going finish on the one they started with. A key goes into the organization's vault and is never sent back; the key of the connection it replaces stays kept, so it can be used again (saved). Recorded on the audit trail, never with a key. Only an administrator of the organization may change it, and not where whoever runs OpenBot sets the provider. A sign-in (a Claude or ChatGPT plan, login plan; or an xAI (Grok) account, login oauth) is one person's, so where OpenBot is for more than one person it is refused as AI_CONNECTION_PLAN_PERSONAL, shared or not, and the administrator connects an API key instead. One an administrator shared before (sharedSignIn names whose it is) or signed in to for the organization keeps running only its own person's runs (problem personal-plan); everybody else's runs, and runs with nobody in them, use the organization's next connection that is no sign-in and can run, an API key first, with nothing for an administrator to change. It stops working if that person removes their own sign-in; another administrator can switch it at any time. With several connections (listAiConnections) this changes the default: the connection saved becomes the default, in place of the provider's own connection where it already had one (its id stays the provider), and a default of another provider stays connected as one of the others, no longer the default.
  * @summary Change how OpenBot reaches its AI provider
  */
 export const replaceAiConnection = async (
@@ -952,35 +1146,14 @@ export const replaceAiConnection = async (
   headers: ReplaceAiConnectionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AiConnection> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AiConnection>(getReplaceAiConnectionUrl(organizationId), {
     ...options,
     method: "PUT",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(aiConnectionInput),
   });
 };
@@ -996,6 +1169,7 @@ export const getReplaceAiConnectionMutationOptions = <
     | OrganizationNotFoundResponse
     | AiConnectionFixedResponse
     | AiConnectionRefusedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | CredentialsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1046,6 +1220,7 @@ export type ReplaceAiConnectionMutationError =
   | OrganizationNotFoundResponse
   | AiConnectionFixedResponse
   | AiConnectionRefusedResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | CredentialsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -1056,6 +1231,7 @@ export type ReplaceAiConnectionMutationVariables = {
 };
 
 /**
+ * Switch the AI provider OpenBot's Bots run on, with no restart. OpenBot checks the connection with the provider first: a key, an address or a sign-in it can't use is refused, nothing is saved, and the connection in use keeps running. Once saved, the next run uses it, and runs already going finish on the one they started with. A key goes into the organization's vault and is never sent back; the key of the connection it replaces stays kept, so it can be used again (saved). Recorded on the audit trail, never with a key. Only an administrator of the organization may change it, and not where whoever runs OpenBot sets the provider. A sign-in (a Claude or ChatGPT plan, login plan; or an xAI (Grok) account, login oauth) is one person's, so where OpenBot is for more than one person it is refused as AI_CONNECTION_PLAN_PERSONAL, shared or not, and the administrator connects an API key instead. One an administrator shared before (sharedSignIn names whose it is) or signed in to for the organization keeps running only its own person's runs (problem personal-plan); everybody else's runs, and runs with nobody in them, use the organization's next connection that is no sign-in and can run, an API key first, with nothing for an administrator to change. It stops working if that person removes their own sign-in; another administrator can switch it at any time. With several connections (listAiConnections) this changes the default: the connection saved becomes the default, in place of the provider's own connection where it already had one (its id stays the provider), and a default of another provider stays connected as one of the others, no longer the default.
  * @summary Change how OpenBot reaches its AI provider
  */
 export const useReplaceAiConnection = <
@@ -1066,6 +1242,7 @@ export const useReplaceAiConnection = <
     | OrganizationNotFoundResponse
     | AiConnectionFixedResponse
     | AiConnectionRefusedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | CredentialsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1105,31 +1282,10 @@ export const deleteAiConnection = async (
   headers: DeleteAiConnectionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AiConnection> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AiConnection>(getDeleteAiConnectionUrl(organizationId), {
     ...options,
     method: "DELETE",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -1143,6 +1299,7 @@ export const getDeleteAiConnectionMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | AiConnectionFixedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1191,6 +1348,7 @@ export type DeleteAiConnectionMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | AiConnectionFixedResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteAiConnectionMutationVariables = {
@@ -1199,6 +1357,7 @@ export type DeleteAiConnectionMutationVariables = {
 };
 
 /**
+ * Stop the organization's Bots using the AI connection in use, with no restart, and revoke the key it used. Runs already going finish on it. Keys still kept for other connections stay kept (saved), so a switch to one of them needs no key pasted. With several connections (listAiConnections) this disconnects the default only, and the others stay connected: where exactly one is left it becomes the default; where more are left none is, and a run with no model picked is refused until an administrator makes one the default (makeAiConnectionDefault). With no other connection the organization has no AI afterwards: on OpenBot Cloud a person's runs use their own AI where they connected one, and nobody else's run until an administrator connects another (replaceAiConnection). Disconnecting a connection that isn't there changes nothing. Recorded on the audit trail, never with a key. Only an administrator of the organization may disconnect it, and not where whoever runs OpenBot sets the provider.
  * @summary Disconnect OpenBot's AI provider
  */
 export const useDeleteAiConnection = <
@@ -1208,6 +1367,7 @@ export const useDeleteAiConnection = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | AiConnectionFixedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1241,7 +1401,7 @@ export const getGetPersonalAiConnectionUrl = (
 };
 
 /**
- * Return the AI connection a person set for themselves, never its key, and which AI their runs use: their own, the organization's, or none yet. On OpenBot Cloud each person brings their own AI, and it is theirs alone: it follows them into every organization they are in, no administrator can read or use it, and the organization's Bots never run on it for anybody else. Where an organization's AI is the only one (a self-hosted OpenBot, OpenBot Desktop on its own), available is false and the person's runs use the organization's. Where the person connected several of their own (listPersonalAiConnections), connection is the default one. Only the person themselves may read it.
+ * Return the AI connection a person set for themselves, never its key, and which AI their runs use: their own, the organization's, or none yet. On OpenBot Cloud each person brings their own AI, and so may each person on a self-hosted OpenBot that allows it (OPENBOT_PERSONAL_AI), where anyone who connects none keeps using the organization's. It is theirs alone: it follows them into every organization they are in, no administrator can read or use it, and the organization's Bots never run on it for anybody else. Where an organization's AI is the only one (a self-hosted OpenBot that doesn't allow it, OpenBot Desktop on its own), available is false and the person's runs use the organization's. Where the person connected several of their own (listPersonalAiConnections), connection is the default one. Only the person themselves may read it.
  * @summary Read a person's own AI connection
  */
 export const getPersonalAiConnection = async (
@@ -1262,9 +1422,20 @@ export const getGetPersonalAiConnectionQueryKey = (
   organizationId: string,
   personId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/ai-connection`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getPersonalAiConnection>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | PersonNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetPersonalAiConnectionQueryOptions = <
@@ -1274,6 +1445,7 @@ export const getGetPersonalAiConnectionQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1317,7 +1489,13 @@ export const getGetPersonalAiConnectionQueryOptions = <
     Awaited<ReturnType<typeof getPersonalAiConnection>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getPersonalAiConnection>>,
+      TError
+    >;
+  };
 };
 
 export type GetPersonalAiConnectionQueryResult = NonNullable<
@@ -1328,9 +1506,14 @@ export type GetPersonalAiConnectionQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | PersonNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the AI connection a person set for themselves, never its key, and which AI their runs use: their own, the organization's, or none yet. On OpenBot Cloud each person brings their own AI, and so may each person on a self-hosted OpenBot that allows it (OPENBOT_PERSONAL_AI), where anyone who connects none keeps using the organization's. It is theirs alone: it follows them into every organization they are in, no administrator can read or use it, and the organization's Bots never run on it for anybody else. Where an organization's AI is the only one (a self-hosted OpenBot that doesn't allow it, OpenBot Desktop on its own), available is false and the person's runs use the organization's. Where the person connected several of their own (listPersonalAiConnections), connection is the default one. Only the person themselves may read it.
+ * @summary Read a person's own AI connection
+ */
 export function useGetPersonalAiConnection<
   TData = Awaited<ReturnType<typeof getPersonalAiConnection>>,
   TError =
@@ -1338,6 +1521,7 @@ export function useGetPersonalAiConnection<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1363,8 +1547,16 @@ export function useGetPersonalAiConnection<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonalAiConnection>>,
+    TError
+  >;
 };
+/**
+ * Return the AI connection a person set for themselves, never its key, and which AI their runs use: their own, the organization's, or none yet. On OpenBot Cloud each person brings their own AI, and so may each person on a self-hosted OpenBot that allows it (OPENBOT_PERSONAL_AI), where anyone who connects none keeps using the organization's. It is theirs alone: it follows them into every organization they are in, no administrator can read or use it, and the organization's Bots never run on it for anybody else. Where an organization's AI is the only one (a self-hosted OpenBot that doesn't allow it, OpenBot Desktop on its own), available is false and the person's runs use the organization's. Where the person connected several of their own (listPersonalAiConnections), connection is the default one. Only the person themselves may read it.
+ * @summary Read a person's own AI connection
+ */
 export function useGetPersonalAiConnection<
   TData = Awaited<ReturnType<typeof getPersonalAiConnection>>,
   TError =
@@ -1372,6 +1564,7 @@ export function useGetPersonalAiConnection<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1397,38 +1590,16 @@ export function useGetPersonalAiConnection<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetPersonalAiConnection<
-  TData = Awaited<ReturnType<typeof getPersonalAiConnection>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | PersonNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getPersonalAiConnection>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonalAiConnection>>,
+    TError
+  >;
 };
 /**
+ * Return the AI connection a person set for themselves, never its key, and which AI their runs use: their own, the organization's, or none yet. On OpenBot Cloud each person brings their own AI, and so may each person on a self-hosted OpenBot that allows it (OPENBOT_PERSONAL_AI), where anyone who connects none keeps using the organization's. It is theirs alone: it follows them into every organization they are in, no administrator can read or use it, and the organization's Bots never run on it for anybody else. Where an organization's AI is the only one (a self-hosted OpenBot that doesn't allow it, OpenBot Desktop on its own), available is false and the person's runs use the organization's. Where the person connected several of their own (listPersonalAiConnections), connection is the default one. Only the person themselves may read it.
  * @summary Read a person's own AI connection
  */
-
 export function useGetPersonalAiConnection<
   TData = Awaited<ReturnType<typeof getPersonalAiConnection>>,
   TError =
@@ -1436,6 +1607,7 @@ export function useGetPersonalAiConnection<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1453,7 +1625,46 @@ export function useGetPersonalAiConnection<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonalAiConnection>>,
+    TError
+  >;
+};
+/**
+ * Return the AI connection a person set for themselves, never its key, and which AI their runs use: their own, the organization's, or none yet. On OpenBot Cloud each person brings their own AI, and so may each person on a self-hosted OpenBot that allows it (OPENBOT_PERSONAL_AI), where anyone who connects none keeps using the organization's. It is theirs alone: it follows them into every organization they are in, no administrator can read or use it, and the organization's Bots never run on it for anybody else. Where an organization's AI is the only one (a self-hosted OpenBot that doesn't allow it, OpenBot Desktop on its own), available is false and the person's runs use the organization's. Where the person connected several of their own (listPersonalAiConnections), connection is the default one. Only the person themselves may read it.
+ * @summary Read a person's own AI connection
+ */
+export function useGetPersonalAiConnection<
+  TData = Awaited<ReturnType<typeof getPersonalAiConnection>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | PersonNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getPersonalAiConnection>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonalAiConnection>>,
+    TError
+  >;
 } {
   const queryOptions = getGetPersonalAiConnectionQueryOptions(
     organizationId,
@@ -1464,7 +1675,13 @@ export function useGetPersonalAiConnection<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getPersonalAiConnection>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1487,37 +1704,16 @@ export const replacePersonalAiConnection = async (
   headers: ReplacePersonalAiConnectionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<PersonalAiConnection> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<PersonalAiConnection>(
     getReplacePersonalAiConnectionUrl(organizationId, personId),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(aiConnectionInput),
     },
   );
@@ -1534,6 +1730,7 @@ export const getReplacePersonalAiConnectionMutationOptions = <
     | PersonNotFoundResponse
     | PersonalAiConnectionUnavailableResponse
     | AiConnectionRefusedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1589,6 +1786,7 @@ export type ReplacePersonalAiConnectionMutationError =
   | PersonNotFoundResponse
   | PersonalAiConnectionUnavailableResponse
   | AiConnectionRefusedResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReplacePersonalAiConnectionMutationVariables = {
@@ -1599,6 +1797,7 @@ export type ReplacePersonalAiConnectionMutationVariables = {
 };
 
 /**
+ * Connect the AI a person's runs use, with their own key or an address, or a key a sign-in through OpenBot kept for them (useSavedKey). OpenBot checks the connection with the provider first: a key, an address or a model it can't use is refused and nothing is saved. Once saved, the person's next run uses it, ahead of the organization's. The key is encrypted and kept for the person alone, never in the organization's vault, and never sent back. A plan (openai, anthropic) or a provider sign-in (xai) is accepted only once the person has signed in to that provider through OpenBot (startPersonalAiSignIn) and the sign-in was approved: the server keeps that sign-in for them alone and renews it itself. Without one it is refused, since the server runs the person's Bots and can't use a sign-in held on a computer. With several connections of their own (listPersonalAiConnections) this changes their default: the connection saved becomes the default, in place of the provider's own connection where they already had one (its id stays the provider), and a default of another provider stays connected as one of the others, no longer the default. Recorded on the audit trail, never with a key. Only the person themselves may set it, and only where available is true.
  * @summary Set a person's own AI connection
  */
 export const useReplacePersonalAiConnection = <
@@ -1609,6 +1808,7 @@ export const useReplacePersonalAiConnection = <
     | PersonNotFoundResponse
     | PersonalAiConnectionUnavailableResponse
     | AiConnectionRefusedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1651,33 +1851,12 @@ export const deletePersonalAiConnection = async (
   headers: DeletePersonalAiConnectionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<PersonalAiConnection> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<PersonalAiConnection>(
     getDeletePersonalAiConnectionUrl(organizationId, personId),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1692,6 +1871,7 @@ export const getDeletePersonalAiConnectionMutationOptions = <
     | OwnOnlyResponse
     | PersonNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1745,6 +1925,7 @@ export type DeletePersonalAiConnectionMutationError =
   | OwnOnlyResponse
   | PersonNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeletePersonalAiConnectionMutationVariables = {
@@ -1754,6 +1935,7 @@ export type DeletePersonalAiConnectionMutationVariables = {
 };
 
 /**
+ * Stop a person's runs using their own AI, and revoke every key kept for them. With several connections of their own (listPersonalAiConnections) it removes all of them, not only the default; removePersonalAiConnection removes one. Their next run uses the organization's AI where it has one; where it has none and an AI is required, they connect one again before Bots run for them. Removing a connection that isn't there changes nothing. Recorded on the audit trail. Only the person themselves may remove it.
  * @summary Remove a person's own AI connection
  */
 export const useDeletePersonalAiConnection = <
@@ -1763,6 +1945,7 @@ export const useDeletePersonalAiConnection = <
     | OwnOnlyResponse
     | PersonNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1806,37 +1989,16 @@ export const startPersonalAiSignIn = async (
   headers: StartPersonalAiSignInHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AiSignIn> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AiSignIn>(
     getStartPersonalAiSignInUrl(organizationId, personId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(aiSignInInput),
     },
   );
@@ -1853,6 +2015,7 @@ export const getStartPersonalAiSignInMutationOptions = <
     | PersonNotFoundResponse
     | PersonalAiConnectionUnavailableResponse
     | AiConnectionRefusedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1908,6 +2071,7 @@ export type StartPersonalAiSignInMutationError =
   | PersonNotFoundResponse
   | PersonalAiConnectionUnavailableResponse
   | AiConnectionRefusedResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type StartPersonalAiSignInMutationVariables = {
@@ -1918,6 +2082,7 @@ export type StartPersonalAiSignInMutationVariables = {
 };
 
 /**
+ * Start a sign-in to an AI provider that the server runs itself, for a provider PersonalAiConnection lists in signIns. The answer holds the address the person approves it at, in their browser, the code to check there where the provider shows one, and how it finishes. With finish poll, read the sign-in (getPersonalAiSignIn) every interval seconds until it is approved, failed or expired. With finish code, the person approves, copies the code Claude's page shows them or the address ChatGPT sends their browser to, and sends it back with finishPersonalAiSignIn. Inside OpenBot Desktop nobody copies anything: Desktop listens on the person's own computer for the provider's redirect and the app sends what arrives with finishPersonalAiSignIn. For Claude, loopbackPort names the port Desktop listens on; ChatGPT's browser sign-in always redirects to localhost:1455. Approved, what the provider handed OpenBot is kept for the person alone, never sent to the browser: a Claude or ChatGPT plan's sign-in (connect with login plan), or an xAI sign-in (connect with login oauth). The server renews a sign-in that expires itself. Only the person themselves may sign in, and only where available is true. Google is refused: Gemini connects with an API key only.
  * @summary Start signing in to an AI provider
  */
 export const useStartPersonalAiSignIn = <
@@ -1928,6 +2093,7 @@ export const useStartPersonalAiSignIn = <
     | PersonNotFoundResponse
     | PersonalAiConnectionUnavailableResponse
     | AiConnectionRefusedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1985,9 +2151,20 @@ export const getGetPersonalAiSignInQueryKey = (
   personId: string,
   signInId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/ai-connection/sign-ins/${signInId}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getPersonalAiSignIn>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | AiSignInNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetPersonalAiSignInQueryOptions = <
@@ -1997,6 +2174,7 @@ export const getGetPersonalAiSignInQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | AiSignInNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2043,7 +2221,13 @@ export const getGetPersonalAiSignInQueryOptions = <
     Awaited<ReturnType<typeof getPersonalAiSignIn>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getPersonalAiSignIn>>,
+      TError
+    >;
+  };
 };
 
 export type GetPersonalAiSignInQueryResult = NonNullable<
@@ -2054,9 +2238,14 @@ export type GetPersonalAiSignInQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | AiSignInNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Ask the provider once whether the person approved the sign-in, and say where it stands. pending: not yet, read it again after interval seconds. approved: what the provider handed OpenBot is kept for the person, never in this answer. failed or expired: it is over, and detail says why in OpenBot's own words; start another. Reading it again after it is approved answers approved and asks the provider nothing. Only the person who started it may read it.
+ * @summary Read a sign-in to an AI provider
+ */
 export function useGetPersonalAiSignIn<
   TData = Awaited<ReturnType<typeof getPersonalAiSignIn>>,
   TError =
@@ -2064,6 +2253,7 @@ export function useGetPersonalAiSignIn<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | AiSignInNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2090,8 +2280,16 @@ export function useGetPersonalAiSignIn<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonalAiSignIn>>,
+    TError
+  >;
 };
+/**
+ * Ask the provider once whether the person approved the sign-in, and say where it stands. pending: not yet, read it again after interval seconds. approved: what the provider handed OpenBot is kept for the person, never in this answer. failed or expired: it is over, and detail says why in OpenBot's own words; start another. Reading it again after it is approved answers approved and asks the provider nothing. Only the person who started it may read it.
+ * @summary Read a sign-in to an AI provider
+ */
 export function useGetPersonalAiSignIn<
   TData = Awaited<ReturnType<typeof getPersonalAiSignIn>>,
   TError =
@@ -2099,6 +2297,7 @@ export function useGetPersonalAiSignIn<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | AiSignInNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2125,39 +2324,16 @@ export function useGetPersonalAiSignIn<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetPersonalAiSignIn<
-  TData = Awaited<ReturnType<typeof getPersonalAiSignIn>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | AiSignInNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  signInId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getPersonalAiSignIn>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonalAiSignIn>>,
+    TError
+  >;
 };
 /**
+ * Ask the provider once whether the person approved the sign-in, and say where it stands. pending: not yet, read it again after interval seconds. approved: what the provider handed OpenBot is kept for the person, never in this answer. failed or expired: it is over, and detail says why in OpenBot's own words; start another. Reading it again after it is approved answers approved and asks the provider nothing. Only the person who started it may read it.
  * @summary Read a sign-in to an AI provider
  */
-
 export function useGetPersonalAiSignIn<
   TData = Awaited<ReturnType<typeof getPersonalAiSignIn>>,
   TError =
@@ -2165,6 +2341,7 @@ export function useGetPersonalAiSignIn<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | AiSignInNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2183,7 +2360,47 @@ export function useGetPersonalAiSignIn<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonalAiSignIn>>,
+    TError
+  >;
+};
+/**
+ * Ask the provider once whether the person approved the sign-in, and say where it stands. pending: not yet, read it again after interval seconds. approved: what the provider handed OpenBot is kept for the person, never in this answer. failed or expired: it is over, and detail says why in OpenBot's own words; start another. Reading it again after it is approved answers approved and asks the provider nothing. Only the person who started it may read it.
+ * @summary Read a sign-in to an AI provider
+ */
+export function useGetPersonalAiSignIn<
+  TData = Awaited<ReturnType<typeof getPersonalAiSignIn>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | AiSignInNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  signInId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getPersonalAiSignIn>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPersonalAiSignIn>>,
+    TError
+  >;
 } {
   const queryOptions = getGetPersonalAiSignInQueryOptions(
     organizationId,
@@ -2195,7 +2412,13 @@ export function useGetPersonalAiSignIn<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getPersonalAiSignIn>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2220,37 +2443,16 @@ export const finishPersonalAiSignIn = async (
   headers: FinishPersonalAiSignInHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AiSignInStatus> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AiSignInStatus>(
     getFinishPersonalAiSignInUrl(organizationId, personId, signInId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(aiSignInCodeInput),
     },
   );
@@ -2266,6 +2468,7 @@ export const getFinishPersonalAiSignInMutationOptions = <
     | OwnOnlyResponse
     | AiSignInNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2321,6 +2524,7 @@ export type FinishPersonalAiSignInMutationError =
   | OwnOnlyResponse
   | AiSignInNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type FinishPersonalAiSignInMutationVariables = {
@@ -2332,6 +2536,7 @@ export type FinishPersonalAiSignInMutationVariables = {
 };
 
 /**
+ * Finish a sign-in whose finish is code: send the code the provider's page showed the person once they approved it. OpenBot hands it to the provider at once and answers where the sign-in stands: approved, with what the provider handed back kept for the person and never in this answer, or failed with detail saying why in OpenBot's own words. A sign-in that is already approved answers approved and sends nothing. Only the person who started it may finish it.
  * @summary Finish a sign-in with the provider's code
  */
 export const useFinishPersonalAiSignIn = <
@@ -2341,6 +2546,7 @@ export const useFinishPersonalAiSignIn = <
     | OwnOnlyResponse
     | AiSignInNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2407,10 +2613,21 @@ export const getListAiConnectionsQueryKey = (
   organizationId: string,
   params?: ListAiConnectionsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/ai-connections`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listAiConnections>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListAiConnectionsQueryOptions = <
@@ -2420,6 +2637,7 @@ export const getListAiConnectionsQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2456,7 +2674,13 @@ export const getListAiConnectionsQueryOptions = <
     Awaited<ReturnType<typeof listAiConnections>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listAiConnections>>,
+      TError
+    >;
+  };
 };
 
 export type ListAiConnectionsQueryResult = NonNullable<
@@ -2467,9 +2691,14 @@ export type ListAiConnectionsQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the AI connections the organization's Bots can run on, one per provider, never a key. A person picks a model from any of them for a conversation (replaceModelChoice with connection); a run with no pick uses the one that isDefault, which is the connection getAiConnection describes. When a removal leaves exactly one connection, it becomes the default. With more left and none the default (after an older app disconnected the default, deleteAiConnection), a run with no pick is refused with a stopped choice saying to choose a default (getModelChoice, no-default), and a run whose pick names a connection that is ready still runs. signIns names the providers the server signs in to for the organization itself (startAiSignIn): on OpenBot Cloud and a self-hosted OpenBot. OpenBot Desktop running its own OpenBot keeps its own plan sign-in, and its signIns is empty. Where whoever runs OpenBot sets the provider, the list holds that one connection and none can be added. Only an administrator of the organization may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the organization's AI connections
+ */
 export function useListAiConnections<
   TData = Awaited<ReturnType<typeof listAiConnections>>,
   TError =
@@ -2477,6 +2706,7 @@ export function useListAiConnections<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2502,8 +2732,16 @@ export function useListAiConnections<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listAiConnections>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the AI connections the organization's Bots can run on, one per provider, never a key. A person picks a model from any of them for a conversation (replaceModelChoice with connection); a run with no pick uses the one that isDefault, which is the connection getAiConnection describes. When a removal leaves exactly one connection, it becomes the default. With more left and none the default (after an older app disconnected the default, deleteAiConnection), a run with no pick is refused with a stopped choice saying to choose a default (getModelChoice, no-default), and a run whose pick names a connection that is ready still runs. signIns names the providers the server signs in to for the organization itself (startAiSignIn): on OpenBot Cloud and a self-hosted OpenBot. OpenBot Desktop running its own OpenBot keeps its own plan sign-in, and its signIns is empty. Where whoever runs OpenBot sets the provider, the list holds that one connection and none can be added. Only an administrator of the organization may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the organization's AI connections
+ */
 export function useListAiConnections<
   TData = Awaited<ReturnType<typeof listAiConnections>>,
   TError =
@@ -2511,6 +2749,7 @@ export function useListAiConnections<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2536,38 +2775,16 @@ export function useListAiConnections<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListAiConnections<
-  TData = Awaited<ReturnType<typeof listAiConnections>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListAiConnectionsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listAiConnections>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listAiConnections>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the AI connections the organization's Bots can run on, one per provider, never a key. A person picks a model from any of them for a conversation (replaceModelChoice with connection); a run with no pick uses the one that isDefault, which is the connection getAiConnection describes. When a removal leaves exactly one connection, it becomes the default. With more left and none the default (after an older app disconnected the default, deleteAiConnection), a run with no pick is refused with a stopped choice saying to choose a default (getModelChoice, no-default), and a run whose pick names a connection that is ready still runs. signIns names the providers the server signs in to for the organization itself (startAiSignIn): on OpenBot Cloud and a self-hosted OpenBot. OpenBot Desktop running its own OpenBot keeps its own plan sign-in, and its signIns is empty. Where whoever runs OpenBot sets the provider, the list holds that one connection and none can be added. Only an administrator of the organization may list them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the organization's AI connections
  */
-
 export function useListAiConnections<
   TData = Awaited<ReturnType<typeof listAiConnections>>,
   TError =
@@ -2575,6 +2792,7 @@ export function useListAiConnections<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2592,7 +2810,46 @@ export function useListAiConnections<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listAiConnections>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the AI connections the organization's Bots can run on, one per provider, never a key. A person picks a model from any of them for a conversation (replaceModelChoice with connection); a run with no pick uses the one that isDefault, which is the connection getAiConnection describes. When a removal leaves exactly one connection, it becomes the default. With more left and none the default (after an older app disconnected the default, deleteAiConnection), a run with no pick is refused with a stopped choice saying to choose a default (getModelChoice, no-default), and a run whose pick names a connection that is ready still runs. signIns names the providers the server signs in to for the organization itself (startAiSignIn): on OpenBot Cloud and a self-hosted OpenBot. OpenBot Desktop running its own OpenBot keeps its own plan sign-in, and its signIns is empty. Where whoever runs OpenBot sets the provider, the list holds that one connection and none can be added. Only an administrator of the organization may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the organization's AI connections
+ */
+export function useListAiConnections<
+  TData = Awaited<ReturnType<typeof listAiConnections>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListAiConnectionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listAiConnections>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listAiConnections>>,
+    TError
+  >;
 } {
   const queryOptions = getListAiConnectionsQueryOptions(
     organizationId,
@@ -2603,7 +2860,13 @@ export function useListAiConnections<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listAiConnections>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2613,7 +2876,7 @@ export const getConnectAiConnectionUrl = (organizationId: string) => {
 };
 
 /**
- * Connect one more AI provider the organization's Bots can run on, beside the ones already connected. OpenBot checks the connection with the provider first: a key, an address or a sign-in it can't use is refused and nothing is saved. Each provider has at most one connection: connecting a provider that already has one replaces it (a key replaced, a plan swapped for a key) and keeps its id, so conversations that picked it keep running on it. The first connection becomes the default; a later one does not (makeAiConnectionDefault). A key goes into the organization's vault and is never sent back. A plan or a provider sign-in is accepted once an administrator signed in to it for the organization (startAiSignIn). Recorded on the audit trail, never with a key. Only an administrator of the organization may connect one, and not where whoever runs OpenBot sets the provider.
+ * Connect one more AI provider the organization's Bots can run on, beside the ones already connected. OpenBot checks the connection with the provider first: a key, an address or a sign-in it can't use is refused and nothing is saved. Each provider has at most one connection: connecting a provider that already has one replaces it (a key replaced, a plan swapped for a key) and keeps its id, so conversations that picked it keep running on it. The first connection becomes the default; a later one does not (makeAiConnectionDefault). A key goes into the organization's vault and is never sent back. A sign-in is accepted once an administrator signed in to it for the organization (startAiSignIn). A sign-in (a Claude or ChatGPT plan, or an xAI (Grok) account) is one person's: it is accepted only where OpenBot is for one person, and refused elsewhere as AI_CONNECTION_PLAN_PERSONAL. Recorded on the audit trail, never with a key. Only an administrator of the organization may connect one, and not where whoever runs OpenBot sets the provider.
  * @summary Connect an AI provider for the organization
  */
 export const connectAiConnection = async (
@@ -2622,37 +2885,16 @@ export const connectAiConnection = async (
   headers: ConnectAiConnectionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AiConnectionEntry> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AiConnectionEntry>(
     getConnectAiConnectionUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(aiConnectionInput),
     },
   );
@@ -2669,6 +2911,7 @@ export const getConnectAiConnectionMutationOptions = <
     | OrganizationNotFoundResponse
     | AiConnectionFixedResponse
     | AiConnectionRefusedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | CredentialsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2719,6 +2962,7 @@ export type ConnectAiConnectionMutationError =
   | OrganizationNotFoundResponse
   | AiConnectionFixedResponse
   | AiConnectionRefusedResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | CredentialsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -2729,6 +2973,7 @@ export type ConnectAiConnectionMutationVariables = {
 };
 
 /**
+ * Connect one more AI provider the organization's Bots can run on, beside the ones already connected. OpenBot checks the connection with the provider first: a key, an address or a sign-in it can't use is refused and nothing is saved. Each provider has at most one connection: connecting a provider that already has one replaces it (a key replaced, a plan swapped for a key) and keeps its id, so conversations that picked it keep running on it. The first connection becomes the default; a later one does not (makeAiConnectionDefault). A key goes into the organization's vault and is never sent back. A sign-in is accepted once an administrator signed in to it for the organization (startAiSignIn). A sign-in (a Claude or ChatGPT plan, or an xAI (Grok) account) is one person's: it is accepted only where OpenBot is for one person, and refused elsewhere as AI_CONNECTION_PLAN_PERSONAL. Recorded on the audit trail, never with a key. Only an administrator of the organization may connect one, and not where whoever runs OpenBot sets the provider.
  * @summary Connect an AI provider for the organization
  */
 export const useConnectAiConnection = <
@@ -2739,6 +2984,7 @@ export const useConnectAiConnection = <
     | OrganizationNotFoundResponse
     | AiConnectionFixedResponse
     | AiConnectionRefusedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | CredentialsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2782,33 +3028,12 @@ export const removeAiConnection = async (
   headers: RemoveAiConnectionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getRemoveAiConnectionUrl(organizationId, connectionId),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -2823,6 +3048,7 @@ export const getRemoveAiConnectionMutationOptions = <
     | AdminOnlyResponse
     | AiConnectionNotFoundResponse
     | AiConnectionFixedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2876,6 +3102,7 @@ export type RemoveAiConnectionMutationError =
   | AdminOnlyResponse
   | AiConnectionNotFoundResponse
   | AiConnectionFixedResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RemoveAiConnectionMutationVariables = {
@@ -2885,6 +3112,7 @@ export type RemoveAiConnectionMutationVariables = {
 };
 
 /**
+ * Stop the organization's Bots using one AI connection, with no restart, and revoke its key or sign-in. Runs already going finish on it. Conversations that picked it keep their pick, which stops applying: their next run uses the default. The server moves the default only when a removal leaves exactly one connection, which becomes the default. Removing the default with more than one left leaves the organization with no default until an administrator makes another one default (makeAiConnectionDefault), and a client that wants a particular one to take over makes it default first. Recorded on the audit trail, never with a key. Only an administrator of the organization may remove one, and not where whoever runs OpenBot sets the provider.
  * @summary Remove one of the organization's AI connections
  */
 export const useRemoveAiConnection = <
@@ -2894,6 +3122,7 @@ export const useRemoveAiConnection = <
     | AdminOnlyResponse
     | AiConnectionNotFoundResponse
     | AiConnectionFixedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2936,33 +3165,12 @@ export const makeAiConnectionDefault = async (
   headers: MakeAiConnectionDefaultHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AiConnectionEntry> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AiConnectionEntry>(
     getMakeAiConnectionDefaultUrl(organizationId, connectionId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -2977,6 +3185,7 @@ export const getMakeAiConnectionDefaultMutationOptions = <
     | AdminOnlyResponse
     | AiConnectionNotFoundResponse
     | AiConnectionNotReadyResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3030,6 +3239,7 @@ export type MakeAiConnectionDefaultMutationError =
   | AdminOnlyResponse
   | AiConnectionNotFoundResponse
   | AiConnectionNotReadyResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type MakeAiConnectionDefaultMutationVariables = {
@@ -3039,6 +3249,7 @@ export type MakeAiConnectionDefaultMutationVariables = {
 };
 
 /**
+ * Make a run with no pick use this AI connection, with no restart: getAiConnection describes it from then on, and OpenBot's own model calls (titles, routing, summaries) use it. Picks people made for their conversations don't change. A connection that can't run now (ready false) is refused. Recorded on the audit trail. Only an administrator of the organization may change it.
  * @summary Make one of the organization's AI connections the default
  */
 export const useMakeAiConnectionDefault = <
@@ -3048,6 +3259,7 @@ export const useMakeAiConnectionDefault = <
     | AdminOnlyResponse
     | AiConnectionNotFoundResponse
     | AiConnectionNotReadyResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3073,12 +3285,143 @@ export const useMakeAiConnectionDefault = <
     queryClient,
   );
 };
+export const getCheckAiConnectionUrl = (
+  organizationId: string,
+  connectionId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/ai-connections/${encodeURIComponent(String(connectionId))}/check`;
+};
+
+/**
+ * Ask the provider again whether this AI connection works, with one small model call on its own key and model, and answer the connection as it stands after. A connection the provider's answers marked (problem key-refused, out-of-credit or model-not-found) that now works is cleared, and the next run on it starts (a refused message is sent again by the person, never by the server): what a person does once they have added credit, raised a limit or fixed the model with the provider. One that still doesn't keeps its problem, which may now say something else. A connection with no such problem is answered as it is, with no call. OpenBot also asks by itself a while after a mark, so a fixed connection runs again with nobody checking. Any member of the organization may check one, and reads it as listAiConnections answers a member.
+ * @summary Check one of the organization's AI connections again
+ */
+export const checkAiConnection = async (
+  organizationId: string,
+  connectionId: string,
+  headers: CheckAiConnectionHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AiConnectionEntry> => {
+  return apiRequest<AiConnectionEntry>(
+    getCheckAiConnectionUrl(organizationId, connectionId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(headers, options?.headers),
+    },
+  );
+};
+
+export const getCheckAiConnectionMutationKey = () =>
+  ["checkAiConnection"] as const;
+
+export const getCheckAiConnectionMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | AiConnectionNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof checkAiConnection>>,
+    TError,
+    CheckAiConnectionMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof checkAiConnection>>,
+  TError,
+  CheckAiConnectionMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCheckAiConnectionMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof checkAiConnection>>,
+    CheckAiConnectionMutationVariables
+  > = (props) => {
+    const { organizationId, connectionId, headers } = props ?? {};
+
+    return checkAiConnection(
+      organizationId,
+      connectionId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CheckAiConnectionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof checkAiConnection>>
+>;
+
+export type CheckAiConnectionMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | AiConnectionNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type CheckAiConnectionMutationVariables = {
+  organizationId: string;
+  connectionId: string;
+  headers: CheckAiConnectionHeaders;
+};
+
+/**
+ * Ask the provider again whether this AI connection works, with one small model call on its own key and model, and answer the connection as it stands after. A connection the provider's answers marked (problem key-refused, out-of-credit or model-not-found) that now works is cleared, and the next run on it starts (a refused message is sent again by the person, never by the server): what a person does once they have added credit, raised a limit or fixed the model with the provider. One that still doesn't keeps its problem, which may now say something else. A connection with no such problem is answered as it is, with no call. OpenBot also asks by itself a while after a mark, so a fixed connection runs again with nobody checking. Any member of the organization may check one, and reads it as listAiConnections answers a member.
+ * @summary Check one of the organization's AI connections again
+ */
+export const useCheckAiConnection = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | AiConnectionNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof checkAiConnection>>,
+      TError,
+      CheckAiConnectionMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof checkAiConnection>>,
+  TError,
+  CheckAiConnectionMutationVariables,
+  TContext
+> => {
+  return useMutation(getCheckAiConnectionMutationOptions(options), queryClient);
+};
 export const getStartAiSignInUrl = (organizationId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/ai-connection-sign-ins`;
 };
 
 /**
- * Start a sign-in to an AI provider that the server runs itself, for the organization, for a provider listAiConnections names in signIns. It works as startPersonalAiSignIn does, and what the provider hands back is kept for the organization: connect it with connectAiConnection and login plan or oauth. The server renews it itself. Offered on OpenBot Cloud and a self-hosted OpenBot; OpenBot Desktop running its own OpenBot keeps its own plan sign-in and offers none here. Only an administrator of the organization may sign in for it.
+ * Start a sign-in to an AI provider that the server runs itself, for the organization, for a provider listAiConnections names in signIns. It works as startPersonalAiSignIn does, and what the provider hands back is kept for the organization: connect it with connectAiConnection and login plan or oauth. The server renews it itself. Offered on OpenBot Cloud and a self-hosted OpenBot; OpenBot Desktop running its own OpenBot keeps its own plan sign-in and offers none here. A sign-in (a Claude or ChatGPT plan, or an xAI (Grok) account) is one person's, so where OpenBot is for more than one person none is offered (signIns leaves out anthropic, openai and xai) and each is refused as AI_CONNECTION_PLAN_PERSONAL. Only an administrator of the organization may sign in for it.
  * @summary Start signing in to an AI provider for the organization
  */
 export const startAiSignIn = async (
@@ -3087,35 +3430,14 @@ export const startAiSignIn = async (
   headers: StartAiSignInHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AiSignIn> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AiSignIn>(getStartAiSignInUrl(organizationId), {
     ...options,
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(aiSignInInput),
   });
 };
@@ -3130,6 +3452,7 @@ export const getStartAiSignInMutationOptions = <
     | OrganizationNotFoundResponse
     | AiConnectionFixedResponse
     | AiConnectionRefusedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3179,6 +3502,7 @@ export type StartAiSignInMutationError =
   | OrganizationNotFoundResponse
   | AiConnectionFixedResponse
   | AiConnectionRefusedResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type StartAiSignInMutationVariables = {
@@ -3188,6 +3512,7 @@ export type StartAiSignInMutationVariables = {
 };
 
 /**
+ * Start a sign-in to an AI provider that the server runs itself, for the organization, for a provider listAiConnections names in signIns. It works as startPersonalAiSignIn does, and what the provider hands back is kept for the organization: connect it with connectAiConnection and login plan or oauth. The server renews it itself. Offered on OpenBot Cloud and a self-hosted OpenBot; OpenBot Desktop running its own OpenBot keeps its own plan sign-in and offers none here. A sign-in (a Claude or ChatGPT plan, or an xAI (Grok) account) is one person's, so where OpenBot is for more than one person none is offered (signIns leaves out anthropic, openai and xai) and each is refused as AI_CONNECTION_PLAN_PERSONAL. Only an administrator of the organization may sign in for it.
  * @summary Start signing in to an AI provider for the organization
  */
 export const useStartAiSignIn = <
@@ -3198,6 +3523,7 @@ export const useStartAiSignIn = <
     | OrganizationNotFoundResponse
     | AiConnectionFixedResponse
     | AiConnectionRefusedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3246,9 +3572,20 @@ export const getGetAiSignInQueryKey = (
   organizationId: string,
   signInId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/ai-connection-sign-ins/${signInId}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getAiSignIn>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | AiSignInNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetAiSignInQueryOptions = <
@@ -3258,6 +3595,7 @@ export const getGetAiSignInQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | AiSignInNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3292,7 +3630,13 @@ export const getGetAiSignInQueryOptions = <
     Awaited<ReturnType<typeof getAiSignIn>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getAiSignIn>>,
+      TError
+    >;
+  };
 };
 
 export type GetAiSignInQueryResult = NonNullable<
@@ -3303,9 +3647,14 @@ export type GetAiSignInQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | AiSignInNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Ask the provider once whether the organization's sign-in was approved, and say where it stands, as getPersonalAiSignIn does. Only an administrator of the organization may read it.
+ * @summary Read a sign-in to an AI provider for the organization
+ */
 export function useGetAiSignIn<
   TData = Awaited<ReturnType<typeof getAiSignIn>>,
   TError =
@@ -3313,6 +3662,7 @@ export function useGetAiSignIn<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | AiSignInNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3334,8 +3684,12 @@ export function useGetAiSignIn<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAiSignIn>>, TError>;
 };
+/**
+ * Ask the provider once whether the organization's sign-in was approved, and say where it stands, as getPersonalAiSignIn does. Only an administrator of the organization may read it.
+ * @summary Read a sign-in to an AI provider for the organization
+ */
 export function useGetAiSignIn<
   TData = Awaited<ReturnType<typeof getAiSignIn>>,
   TError =
@@ -3343,6 +3697,7 @@ export function useGetAiSignIn<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | AiSignInNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3364,34 +3719,12 @@ export function useGetAiSignIn<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetAiSignIn<
-  TData = Awaited<ReturnType<typeof getAiSignIn>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | AiSignInNotFoundResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  signInId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getAiSignIn>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAiSignIn>>, TError>;
 };
 /**
+ * Ask the provider once whether the organization's sign-in was approved, and say where it stands, as getPersonalAiSignIn does. Only an administrator of the organization may read it.
  * @summary Read a sign-in to an AI provider for the organization
  */
-
 export function useGetAiSignIn<
   TData = Awaited<ReturnType<typeof getAiSignIn>>,
   TError =
@@ -3399,6 +3732,7 @@ export function useGetAiSignIn<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | AiSignInNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3412,7 +3746,34 @@ export function useGetAiSignIn<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAiSignIn>>, TError>;
+};
+/**
+ * Ask the provider once whether the organization's sign-in was approved, and say where it stands, as getPersonalAiSignIn does. Only an administrator of the organization may read it.
+ * @summary Read a sign-in to an AI provider for the organization
+ */
+export function useGetAiSignIn<
+  TData = Awaited<ReturnType<typeof getAiSignIn>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | AiSignInNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  signInId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getAiSignIn>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getAiSignIn>>, TError>;
 } {
   const queryOptions = getGetAiSignInQueryOptions(
     organizationId,
@@ -3423,7 +3784,13 @@ export function useGetAiSignIn<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getAiSignIn>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3446,37 +3813,16 @@ export const finishAiSignIn = async (
   headers: FinishAiSignInHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AiSignInStatus> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AiSignInStatus>(
     getFinishAiSignInUrl(organizationId, signInId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(aiSignInCodeInput),
     },
   );
@@ -3491,6 +3837,7 @@ export const getFinishAiSignInMutationOptions = <
     | AdminOnlyResponse
     | AiSignInNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3545,6 +3892,7 @@ export type FinishAiSignInMutationError =
   | AdminOnlyResponse
   | AiSignInNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type FinishAiSignInMutationVariables = {
@@ -3555,6 +3903,7 @@ export type FinishAiSignInMutationVariables = {
 };
 
 /**
+ * Finish a sign-in for the organization whose finish is code, as finishPersonalAiSignIn does. Only an administrator of the organization may finish it.
  * @summary Finish the organization's sign-in with the provider's code
  */
 export const useFinishAiSignIn = <
@@ -3564,6 +3913,7 @@ export const useFinishAiSignIn = <
     | AdminOnlyResponse
     | AiSignInNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3630,10 +3980,22 @@ export const getListPersonalAiConnectionsQueryKey = (
   personId: string,
   params?: ListPersonalAiConnectionsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/ai-connections`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listPersonalAiConnections>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | PersonNotFoundResponse
+    | PersonalAiConnectionUnavailableResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListPersonalAiConnectionsQueryOptions = <
@@ -3644,6 +4006,7 @@ export const getListPersonalAiConnectionsQueryOptions = <
     | OwnOnlyResponse
     | PersonNotFoundResponse
     | PersonalAiConnectionUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3688,7 +4051,13 @@ export const getListPersonalAiConnectionsQueryOptions = <
     Awaited<ReturnType<typeof listPersonalAiConnections>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listPersonalAiConnections>>,
+      TError
+    >;
+  };
 };
 
 export type ListPersonalAiConnectionsQueryResult = NonNullable<
@@ -3700,9 +4069,14 @@ export type ListPersonalAiConnectionsQueryError =
   | OwnOnlyResponse
   | PersonNotFoundResponse
   | PersonalAiConnectionUnavailableResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the AI connections a person connected for themselves, one per provider, never a key. They are theirs alone, as getPersonalAiConnection describes, and a person's runs use them ahead of the organization's: a person with any of their own never runs on the organization's. A run with no pick uses the one that isDefault; connections can exist with none the default, as listAiConnections describes. signIns names the providers the server signs the person in to itself. Only the person themselves may list them, and only where available is true. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's own AI connections
+ */
 export function useListPersonalAiConnections<
   TData = Awaited<ReturnType<typeof listPersonalAiConnections>>,
   TError =
@@ -3711,6 +4085,7 @@ export function useListPersonalAiConnections<
     | OwnOnlyResponse
     | PersonNotFoundResponse
     | PersonalAiConnectionUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3737,8 +4112,16 @@ export function useListPersonalAiConnections<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listPersonalAiConnections>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the AI connections a person connected for themselves, one per provider, never a key. They are theirs alone, as getPersonalAiConnection describes, and a person's runs use them ahead of the organization's: a person with any of their own never runs on the organization's. A run with no pick uses the one that isDefault; connections can exist with none the default, as listAiConnections describes. signIns names the providers the server signs the person in to itself. Only the person themselves may list them, and only where available is true. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's own AI connections
+ */
 export function useListPersonalAiConnections<
   TData = Awaited<ReturnType<typeof listPersonalAiConnections>>,
   TError =
@@ -3747,6 +4130,7 @@ export function useListPersonalAiConnections<
     | OwnOnlyResponse
     | PersonNotFoundResponse
     | PersonalAiConnectionUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3773,40 +4157,16 @@ export function useListPersonalAiConnections<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListPersonalAiConnections<
-  TData = Awaited<ReturnType<typeof listPersonalAiConnections>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | PersonNotFoundResponse
-    | PersonalAiConnectionUnavailableResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  params?: ListPersonalAiConnectionsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listPersonalAiConnections>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listPersonalAiConnections>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the AI connections a person connected for themselves, one per provider, never a key. They are theirs alone, as getPersonalAiConnection describes, and a person's runs use them ahead of the organization's: a person with any of their own never runs on the organization's. A run with no pick uses the one that isDefault; connections can exist with none the default, as listAiConnections describes. signIns names the providers the server signs the person in to itself. Only the person themselves may list them, and only where available is true. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's own AI connections
  */
-
 export function useListPersonalAiConnections<
   TData = Awaited<ReturnType<typeof listPersonalAiConnections>>,
   TError =
@@ -3815,6 +4175,7 @@ export function useListPersonalAiConnections<
     | OwnOnlyResponse
     | PersonNotFoundResponse
     | PersonalAiConnectionUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3833,7 +4194,48 @@ export function useListPersonalAiConnections<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listPersonalAiConnections>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the AI connections a person connected for themselves, one per provider, never a key. They are theirs alone, as getPersonalAiConnection describes, and a person's runs use them ahead of the organization's: a person with any of their own never runs on the organization's. A run with no pick uses the one that isDefault; connections can exist with none the default, as listAiConnections describes. signIns names the providers the server signs the person in to itself. Only the person themselves may list them, and only where available is true. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's own AI connections
+ */
+export function useListPersonalAiConnections<
+  TData = Awaited<ReturnType<typeof listPersonalAiConnections>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | PersonNotFoundResponse
+    | PersonalAiConnectionUnavailableResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListPersonalAiConnectionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listPersonalAiConnections>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listPersonalAiConnections>>,
+    TError
+  >;
 } {
   const queryOptions = getListPersonalAiConnectionsQueryOptions(
     organizationId,
@@ -3845,7 +4247,13 @@ export function useListPersonalAiConnections<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listPersonalAiConnections>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3868,37 +4276,16 @@ export const connectPersonalAiConnection = async (
   headers: ConnectPersonalAiConnectionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AiConnectionEntry> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AiConnectionEntry>(
     getConnectPersonalAiConnectionUrl(organizationId, personId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(aiConnectionInput),
     },
   );
@@ -3915,6 +4302,7 @@ export const getConnectPersonalAiConnectionMutationOptions = <
     | PersonNotFoundResponse
     | PersonalAiConnectionUnavailableResponse
     | AiConnectionRefusedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3970,6 +4358,7 @@ export type ConnectPersonalAiConnectionMutationError =
   | PersonNotFoundResponse
   | PersonalAiConnectionUnavailableResponse
   | AiConnectionRefusedResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ConnectPersonalAiConnectionMutationVariables = {
@@ -3980,6 +4369,7 @@ export type ConnectPersonalAiConnectionMutationVariables = {
 };
 
 /**
+ * Connect one more AI provider for a person, beside the ones they already connected, as connectAiConnection does for the organization: checked with the provider first, one connection per provider, a provider already connected replaced with its id kept, and the first one the default. A plan or a provider sign-in is accepted once the person signed in to it through OpenBot (startPersonalAiSignIn). The key is kept for the person alone, never in the organization's vault, and never sent back. Recorded on the audit trail, never with a key. Only the person themselves may connect one, and only where available is true.
  * @summary Connect an AI provider of a person's own
  */
 export const useConnectPersonalAiConnection = <
@@ -3990,6 +4380,7 @@ export const useConnectPersonalAiConnection = <
     | PersonNotFoundResponse
     | PersonalAiConnectionUnavailableResponse
     | AiConnectionRefusedResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -4034,33 +4425,12 @@ export const removePersonalAiConnection = async (
   headers: RemovePersonalAiConnectionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getRemovePersonalAiConnectionUrl(organizationId, personId, connectionId),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -4075,6 +4445,7 @@ export const getRemovePersonalAiConnectionMutationOptions = <
     | OwnOnlyResponse
     | AiConnectionNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -4129,6 +4500,7 @@ export type RemovePersonalAiConnectionMutationError =
   | OwnOnlyResponse
   | AiConnectionNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RemovePersonalAiConnectionMutationVariables = {
@@ -4139,6 +4511,7 @@ export type RemovePersonalAiConnectionMutationVariables = {
 };
 
 /**
+ * Stop a person's runs using one of their own AI connections and revoke its key or sign-in, as removeAiConnection does for the organization: picks on it stop applying, and the default moves as removeAiConnection says: to the one left, when exactly one is left. Removing their last one sends their runs back to the organization's AI. Recorded on the audit trail. Only the person themselves may remove one.
  * @summary Remove one of a person's own AI connections
  */
 export const useRemovePersonalAiConnection = <
@@ -4148,6 +4521,7 @@ export const useRemovePersonalAiConnection = <
     | OwnOnlyResponse
     | AiConnectionNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -4192,27 +4566,6 @@ export const makePersonalAiConnectionDefault = async (
   headers: MakePersonalAiConnectionDefaultHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AiConnectionEntry> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AiConnectionEntry>(
     getMakePersonalAiConnectionDefaultUrl(
       organizationId,
@@ -4222,7 +4575,7 @@ export const makePersonalAiConnectionDefault = async (
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -4237,6 +4590,7 @@ export const getMakePersonalAiConnectionDefaultMutationOptions = <
     | OwnOnlyResponse
     | AiConnectionNotFoundResponse
     | AiConnectionNotReadyResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -4291,6 +4645,7 @@ export type MakePersonalAiConnectionDefaultMutationError =
   | OwnOnlyResponse
   | AiConnectionNotFoundResponse
   | AiConnectionNotReadyResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type MakePersonalAiConnectionDefaultMutationVariables = {
@@ -4301,6 +4656,7 @@ export type MakePersonalAiConnectionDefaultMutationVariables = {
 };
 
 /**
+ * Make the person's runs with no pick use this connection of their own, as makeAiConnectionDefault does for the organization. A connection that can't run now is refused. Only the person themselves may change it.
  * @summary Make one of a person's own AI connections the default
  */
 export const useMakePersonalAiConnectionDefault = <
@@ -4310,6 +4666,7 @@ export const useMakePersonalAiConnectionDefault = <
     | OwnOnlyResponse
     | AiConnectionNotFoundResponse
     | AiConnectionNotReadyResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -4332,6 +4689,144 @@ export const useMakePersonalAiConnectionDefault = <
 > => {
   return useMutation(
     getMakePersonalAiConnectionDefaultMutationOptions(options),
+    queryClient,
+  );
+};
+export const getCheckPersonalAiConnectionUrl = (
+  organizationId: string,
+  personId: string,
+  connectionId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/ai-connections/${encodeURIComponent(String(connectionId))}/check`;
+};
+
+/**
+ * Ask the provider again whether this connection of the person's own works, as checkAiConnection does for the organization's, and answer it as it stands after. Only the person themselves may check it.
+ * @summary Check one of a person's own AI connections again
+ */
+export const checkPersonalAiConnection = async (
+  organizationId: string,
+  personId: string,
+  connectionId: string,
+  headers: CheckPersonalAiConnectionHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AiConnectionEntry> => {
+  return apiRequest<AiConnectionEntry>(
+    getCheckPersonalAiConnectionUrl(organizationId, personId, connectionId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(headers, options?.headers),
+    },
+  );
+};
+
+export const getCheckPersonalAiConnectionMutationKey = () =>
+  ["checkPersonalAiConnection"] as const;
+
+export const getCheckPersonalAiConnectionMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | AiConnectionNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof checkPersonalAiConnection>>,
+    TError,
+    CheckPersonalAiConnectionMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof checkPersonalAiConnection>>,
+  TError,
+  CheckPersonalAiConnectionMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCheckPersonalAiConnectionMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof checkPersonalAiConnection>>,
+    CheckPersonalAiConnectionMutationVariables
+  > = (props) => {
+    const { organizationId, personId, connectionId, headers } = props ?? {};
+
+    return checkPersonalAiConnection(
+      organizationId,
+      personId,
+      connectionId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CheckPersonalAiConnectionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof checkPersonalAiConnection>>
+>;
+
+export type CheckPersonalAiConnectionMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | OwnOnlyResponse
+  | AiConnectionNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type CheckPersonalAiConnectionMutationVariables = {
+  organizationId: string;
+  personId: string;
+  connectionId: string;
+  headers: CheckPersonalAiConnectionHeaders;
+};
+
+/**
+ * Ask the provider again whether this connection of the person's own works, as checkAiConnection does for the organization's, and answer it as it stands after. Only the person themselves may check it.
+ * @summary Check one of a person's own AI connections again
+ */
+export const useCheckPersonalAiConnection = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | AiConnectionNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof checkPersonalAiConnection>>,
+      TError,
+      CheckPersonalAiConnectionMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof checkPersonalAiConnection>>,
+  TError,
+  CheckPersonalAiConnectionMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getCheckPersonalAiConnectionMutationOptions(options),
     queryClient,
   );
 };

@@ -14,16 +14,23 @@ import {
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BotLookProvider } from "@/components/agents/bot-look";
+import { forgetHandedCaret } from "@/components/channels/composer/composer";
+import {
+  readSavedDraft,
+  savedDraftKey,
+} from "@/components/channels/composer/saved-draft";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
+import { authKeys } from "@/lib/auth/queries";
 import {
   beginPendingStart,
   endPendingStart,
   settlePendingStart,
 } from "@/lib/channels/pending-start";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { queryClient as appQueryClient } from "@/query-client";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 import { Route as StartRoute } from "@/routes/_authed/_app/start.$startId";
-import { CONVERSATIONS_PATH, ROUTE_PATH } from "./conversations-api";
+import { CONVERSATIONS_PATH } from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -55,9 +62,11 @@ const knowledge: AgentProfile = {
   mine: true,
   name: "Knowledge",
   roleDescription: "Answers company questions.",
+  // The person's own General Assistant: where a message nobody was named for goes.
   systemOwned: false,
+  packageBotId: "general-assistant",
   title: "Company Knowledge",
-  visibility: "public",
+  visibility: "private",
   id: "knowledge",
 };
 
@@ -77,6 +86,8 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  // A box unmounted by `cleanup` while it had the caret would hand it to the next test's box.
+  forgetHandedCaret();
   for (const id of ["named", "settled", "reloaded"]) endPendingStart(id);
   answer = (url) => {
     throw new Error(`Unexpected fetch: ${url}`);
@@ -185,28 +196,30 @@ test("a placeholder nothing is being started under, after a reload, goes home", 
 });
 
 test("sent from home, left before it was made, and come back to: the conversation opens", async () => {
-  let picked: (response: Response) => void = () => undefined;
+  // The conversation is made only when told to, so the person can leave before it is.
+  let make: () => void = () => undefined;
   const made: string[] = [];
   answer = async (url, init) => {
-    if (url === ROUTE_PATH)
-      return new Promise<Response>((resolve) => {
-        picked = resolve;
-      });
     if (url === CONVERSATIONS_PATH && init?.method === "POST") {
       made.push(String(init.body));
-      return Response.json(
-        {
-          conversation: {
-            id: "channel-made",
-            name: "Knowledge",
-            botIds: ["knowledge"],
-            threadId: "thread-made",
-            active: true,
-            lastMessageAt: null,
-          },
-        },
-        { status: 201 },
-      );
+      return new Promise<Response>((resolve) => {
+        make = () =>
+          resolve(
+            Response.json(
+              {
+                conversation: {
+                  id: "channel-made",
+                  name: "Knowledge",
+                  botIds: ["knowledge"],
+                  threadId: "thread-made",
+                  active: true,
+                  lastMessageAt: null,
+                },
+              },
+              { status: 201 },
+            ),
+          );
+      });
     }
     throw new Error(`Unexpected fetch: ${url}`);
   };
@@ -221,18 +234,10 @@ test("sent from home, left before it was made, and come back to: the conversatio
     expect(view.router.state.location.pathname).toStartWith("/start/"),
   );
 
-  // Off to home's own link while the Bot is being picked; the conversation is made behind it.
-  await view.router.navigate({ to: "/" });
-  picked(
-    Response.json({
-      botId: "knowledge",
-      name: "Knowledge",
-      reason: "matched",
-      fallback: false,
-      viaMention: false,
-    }),
-  );
+  // Off to home's own link while the conversation is being made; it is made behind it.
   await waitFor(() => expect(made).toHaveLength(1));
+  await view.router.navigate({ to: "/" });
+  make();
   // Not pulled back to it.
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(view.router.state.location.pathname).toBe("/");
@@ -241,4 +246,67 @@ test("sent from home, left before it was made, and come back to: the conversatio
 
   expect(await view.findByText("The conversation")).toBeTruthy();
   expect(view.router.state.location.pathname).toBe("/channel/channel-made");
+});
+
+test("sent from a Bot's own box, its words are gone when the box is opened again", async () => {
+  // Drafts are kept per person; with nobody signed in nothing is kept, and there is nothing to test.
+  appQueryClient.setQueryData(authKeys.currentUser(), { id: "person-1" });
+  const made: string[] = [];
+  answer = async (url, init) => {
+    if (url === CONVERSATIONS_PATH && init?.method === "POST") {
+      made.push(String(init.body));
+      return Response.json(
+        {
+          conversation: {
+            id: "channel-bot",
+            name: "Knowledge",
+            botIds: ["knowledge"],
+            threadId: "thread-bot",
+            active: true,
+            lastMessageAt: null,
+          },
+        },
+        { status: 201 },
+      );
+    }
+    throw new Error(`Unexpected fetch: ${url}`);
+  };
+  try {
+    const view = renderAt("/?bot=knowledge", { home: true });
+    const user = userEvent.setup({ document: view.container.ownerDocument });
+    await user.type(
+      await view.findByRole("textbox", { name: "Message" }),
+      "What were our Q3 numbers?",
+    );
+    const kept = savedDraftKey("home-bot-knowledge") as string;
+    await waitFor(() => expect(readSavedDraft(kept)).toBeDefined());
+
+    await user.click(await view.findByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(made).toHaveLength(1));
+    await waitFor(() =>
+      expect(view.router.state.location.pathname).toBe("/channel/channel-bot"),
+    );
+
+    // The Bot's box keeps nothing of a message it sent: opened again, it starts empty.
+    expect(readSavedDraft(kept)).toBeUndefined();
+  } finally {
+    appQueryClient.removeQueries({ queryKey: authKeys.currentUser() });
+    window.localStorage.clear();
+  }
+});
+
+/*
+ * Pressing a Bot in the Bots panel opens home's box for it, to write to: the caret is in it, as a
+ * conversation's box has it when the conversation opens. Home's own box leaves the caret alone.
+ */
+test("a Bot's own box has the caret in it when it opens; home's own box does not take it", async () => {
+  const home = renderAt("/", { home: true });
+  const plain = await home.findByRole("textbox", { name: "Message" });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(plain.ownerDocument.activeElement).not.toBe(plain);
+  home.unmount();
+
+  const view = renderAt("/?bot=knowledge", { home: true });
+  const box = await view.findByRole("textbox", { name: "Message" });
+  await waitFor(() => expect(box.ownerDocument.activeElement).toBe(box));
 });

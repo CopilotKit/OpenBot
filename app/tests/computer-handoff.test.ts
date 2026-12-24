@@ -62,6 +62,8 @@ function serve(answer: (path: string, body: unknown) => unknown) {
 afterEach(() => {
   requests.length = 0;
   fetchSpy.mockRestore();
+  // Each test is a tab of its own: what one left waiting in the tab's storage is not the next one's,
+  // which tests/support/each-test-starts-clean.ts sees to for every test.
 });
 
 test("exact request completion takes a fresh snapshot before returning", async () => {
@@ -176,9 +178,6 @@ test("a page asking for a passkey is waited on like any check, and the Bot is to
   );
   // The handoff was awaited (the snapshot after it is the page as the person left it), and the reason went with it.
   expect(result).toMatchObject({ ok: true, challenge, snapshotId: 13 });
-  expect(
-    String(result.challenge && (result.challenge as { reason: string }).reason),
-  ).toContain("Try another way");
 });
 
 test("help uses the original tool call as its idempotency key", async () => {

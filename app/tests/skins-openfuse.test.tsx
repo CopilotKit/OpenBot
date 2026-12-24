@@ -24,14 +24,19 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { RoutineRoutePage } from "@/components/routines/routine-page";
 import type { AgentProfile } from "@/lib/agents/queries";
-import type { ApprovalInboxData } from "@/lib/approvals";
+import type { ApprovalQueueData, ApprovalSettingsData } from "@/lib/approvals";
 import type { BotActivity, BotAttention } from "@/lib/bot-lifecycle/queries";
 import type { ChannelSummary } from "@/lib/channels/queries";
 import { appConfig } from "@/lib/generated/application-config";
 import type { MemoryRecord } from "@/lib/memory";
-import { isNavigationLink, navigationFor } from "@/lib/navigation";
+import {
+  isNavigationLink,
+  navigationFor,
+  sidebarNavigation,
+} from "@/lib/navigation";
 import type { ProactiveSetting, ProactiveSuggestion } from "@/lib/proactive";
 import type { ResponsibilityRecord } from "@/lib/responsibilities";
 import type { RoutineRecord } from "@/lib/routines/queries";
@@ -184,7 +189,7 @@ const channels = [
   }),
 ];
 
-const inbox: ApprovalInboxData = {
+const inbox: ApprovalQueueData & Partial<ApprovalSettingsData> = {
   enabled: true,
   rules: [],
   teamRules: [],
@@ -432,6 +437,8 @@ function serve(
     attention?: BotAttention[];
     /** Fuse's own Activity. */
     activity?: BotActivity;
+    /** The Bots the person can reach, when not Scout and Fuse alone. */
+    bots?: unknown[];
   } = {},
 ) {
   const calls: Call[] = [];
@@ -492,12 +499,16 @@ function serve(
         )
       )
         return noContent();
+      // The Bots read by id (readBots) are a read, though a POST.
+      const bots = answerBotsList(input, init, {
+        visible: options.bots ?? [scout, fuse],
+        pageSize: 50,
+      });
+      if (bots) return bots;
       if (method !== "GET")
         return (
           approvalWriteResponse(input, init) ?? Response.json({ ok: true })
         );
-      const bots = answerBotsList(input, init, { visible: [scout, fuse] });
-      if (bots) return bots;
       const apps = answerAppsApi(input, init, plugins);
       if (apps) return apps;
       const waiting = answerBotAttention(input, init, {
@@ -739,16 +750,16 @@ describe("the frame", () => {
     expect(
       tabs.getByRole("link", { name: "Routines" }).getAttribute("aria-current"),
     ).toBe("page");
-    expect(tabs.getByRole("link", { name: "Apps" }).getAttribute("href")).toBe(
-      "/connections",
-    );
+    expect(
+      tabs.getByRole("link", { name: "Connectors" }).getAttribute("href"),
+    ).toBe("/connections");
   });
 
   test.each([
     ["/s/activity", "Activity"],
     ["/s/ideas", "Ideas"],
     ["/s/goals", "Routines"],
-    ["/connections", "Apps"],
+    ["/connections", "Connectors"],
     ["/channel/c-fuse", "Chat"],
     ["/routines", null],
     ["/settings/approvals", null],
@@ -804,6 +815,52 @@ describe("the frame", () => {
     renderAt("/s/activity");
     await page().findByRole("button", { name: /^Fuse, / });
     expect(window.localStorage.getItem(chosenBotKey("u-2"))).toBeNull();
+  });
+
+  test("with hundreds of Bots the sheet lists a page, keeps the centre first, and finds a Bot past the first page by typing", async () => {
+    const many = [
+      fuse,
+      scout,
+      ...Array.from({ length: 240 }, (_, index) => {
+        const n = String(index + 1).padStart(3, "0");
+        return agent({ id: `bot-${n}`, name: `Helper ${n}`, title: "Helps" });
+      }),
+      agent({ id: "zephyr", name: "Zephyr", title: "Forecasts" }),
+    ];
+    serve({ userId: "u-1", bots: many });
+    renderAt("/s/activity");
+    fireEvent.click(await page().findByRole("button", { name: /Switch Bot$/ }));
+    const sheet = await page().findByRole("dialog");
+    const rows = () =>
+      within(sheet)
+        .queryAllByRole("button", { pressed: false })
+        .concat(within(sheet).queryAllByRole("button", { pressed: true }))
+        .filter((row) => row.hasAttribute("aria-pressed"));
+    // A page and the centre, never every Bot.
+    await waitFor(() => expect(rows().length).toBeGreaterThan(5));
+    expect(rows().length).toBeLessThanOrEqual(22);
+    expect(
+      within(sheet).getByRole("button", { name: /^Fuse/, pressed: true }),
+    ).toBeTruthy();
+    expect(within(sheet).queryByRole("button", { name: /^Zephyr/ })).toBeNull();
+    expect(
+      within(sheet).getByRole("button", { name: "Show more" }),
+    ).toBeTruthy();
+
+    await userEvent
+      .setup({ document })
+      .type(
+        within(sheet).getByRole("searchbox", { name: "Search your Bots" }),
+        "zeph",
+      );
+    const zephyr = await within(sheet).findByRole(
+      "button",
+      { name: /^Zephyr/ },
+      { timeout: 2000 },
+    );
+    fireEvent.click(zephyr);
+    await page().findByRole("button", { name: /^Zephyr, / });
+    expect(window.localStorage.getItem(chosenBotKey("u-1"))).toBe("zephyr");
   });
 
   test("a Bot chosen while the skin was called OpenMuse is still at the centre", async () => {
@@ -918,12 +975,12 @@ describe("every OpenBot surface stays reachable", () => {
     [/^Home$/, "/"],
     // OpenBot's own destinations, from the shared navigation list its sidebar draws.
     [/^Bots$/, "/bots"],
-    [/^Connections$/, "/connections"],
+    [/^Plugins$/, "/skills"],
     [/^Admin$/, "/admin"],
     [/^Settings$/, "/settings"],
   ];
 
-  test("the menu reaches every surface, every conversation and every group", async () => {
+  test("the menu reaches the shared sidebar destinations, conversations and groups", async () => {
     serve({ role: "admin" });
     renderAt("/s/activity");
     const menu = within(await openMenu());
@@ -948,13 +1005,15 @@ describe("every OpenBot surface stays reachable", () => {
   });
 
   test.each(["admin", "user"] as const)(
-    "the menu draws OpenBot's whole navigation list for a %s",
+    "the menu draws the shared sidebar destinations for a %s",
     async (role) => {
       serve({ role });
       renderAt("/s/goals");
       const menu = within(await openMenu());
       await menu.findByRole("link", { name: /^Settings$/ });
-      for (const item of navigationFor(role).filter(isNavigationLink)) {
+      for (const item of sidebarNavigation(navigationFor(role)).filter(
+        isNavigationLink,
+      )) {
         expect(
           menu
             .getByRole("link", { name: new RegExp(`^${item.label}$`) })
@@ -1043,7 +1102,7 @@ describe("each tab is OpenBot's own sections for the centre Bot", () => {
     ).toBeTruthy();
     expect(page().queryByText("Compare pricing pages")).toBeNull();
     // OpenBot's own check-ins section for the Bot sits under the suggestions.
-    expect(page().getByRole("heading", { name: "Check-ins" })).toBeTruthy();
+    expect(page().getByRole("heading", { name: "Proactivity" })).toBeTruthy();
     fireEvent.click(page().getByRole("button", { name: "Work on it" }));
     await waitFor(() =>
       expect(
@@ -1075,7 +1134,7 @@ describe("each tab is OpenBot's own sections for the centre Bot", () => {
     );
     fireEvent.click(
       await within(document.body).findByRole("switch", {
-        name: "Enable the routine scheduled Every weekday at 9:00",
+        name: "Turn on the routine scheduled Every weekday at 9:00",
       }),
     );
     await waitFor(() =>

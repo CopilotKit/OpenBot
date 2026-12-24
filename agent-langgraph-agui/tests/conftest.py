@@ -10,12 +10,28 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 @pytest.fixture(autouse=True)
+def _short_retry_waits():
+    """A step asked again after a passing failure waits milliseconds, not Claude Code's 500 ms
+    doubling to 32 s, so a test whose provider keeps failing does not wait minutes. A wait the
+    provider asks for (`retry-after-ms`) is still kept to exactly (model_retries.py)."""
+    try:
+        from src import model_retries
+    except ImportError:
+        yield
+        return
+    restore = model_retries.use_retry_timing(first_wait_ms=1, longest_wait_ms=4)
+    yield
+    restore()
+
+
+@pytest.fixture(autouse=True)
 def _no_real_chatgpt_backend(monkeypatch):
     """No test reaches chatgpt.com, and no test sees another's ChatGPT plan listing.
 
     A test with a ChatGPT store reads the plan's model listing before it answers. One that serves
     a fake Codex backend (`test_model_choice.CodexBackend`) answers it; any other is refused here,
-    which the harness treats as a listing it cannot read.
+    which the harness treats as a listing it cannot read. There is no exception: no test reaches a
+    real model provider or a real plan.
     """
     from src import chatgpt_models
 

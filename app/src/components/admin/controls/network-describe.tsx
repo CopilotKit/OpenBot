@@ -1,4 +1,4 @@
-import { IconWorld, IconWorldOff } from "@tabler/icons-react";
+import { dateTimeFormat } from "@openbot/shared/time-text";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { DescribeField } from "@/components/boundaries/describe-rule";
@@ -10,7 +10,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -217,7 +216,7 @@ function replayWords(report: NetworkReplayReport): string {
   return `${of} this list ${[block, allow].filter(Boolean).join(" and ")}.`;
 }
 
-const WHEN = new Intl.DateTimeFormat(undefined, {
+const WHEN = dateTimeFormat({
   month: "short",
   day: "numeric",
 });
@@ -237,14 +236,6 @@ function HostRows({ hosts }: { hosts: NetworkReplayHost[] }) {
         return (
           <div key={`${host.change} ${host.host}`}>
             <Item size="sm">
-              <ItemMedia
-                aria-label={block ? "Would block" : "Would allow"}
-                className="translate-y-0.5 self-start"
-                role="img"
-                variant="icon"
-              >
-                {block ? <IconWorldOff /> : <IconWorld />}
-              </ItemMedia>
               <ItemContent className="min-w-0">
                 <ItemTitle className="break-all">{host.host}</ItemTitle>
                 <ItemDescription>

@@ -1,20 +1,17 @@
+import { formatDate } from "@openbot/shared/time-text";
+import { useQueries, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Fragment, useState } from "react";
+import { HarnessMark } from "@/components/agents/harness-mark";
 import {
-  IconBrain,
   IconBuilding,
   IconChartBar,
   IconChevronRight,
   IconCloud,
   IconCube,
-  IconKey,
   IconSearch,
-  IconShieldLock,
   IconSparkles,
-  IconUsers,
-} from "@tabler/icons-react";
-import { useQueries, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Fragment, useState } from "react";
-import { HarnessMark } from "@/components/agents/harness-mark";
+} from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -27,8 +24,9 @@ import {
   SEVERAL,
   SEVERAL_FOR_THE_ORGANIZATION,
 } from "@/components/settings/ai-connection-list";
+import { PersonalPlanNotice } from "@/components/settings/personal-plan-notice";
 import { teamPaths } from "@/components/teams/team-paths";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
@@ -47,8 +45,14 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import {
+  changesAnything,
+  type ListChange,
+  listChange,
+} from "@/lib/list-change";
 import { describeConnection } from "@/lib/ai-connection/describe";
 import { providerById } from "@/lib/ai-connection/providers";
 import {
@@ -99,7 +103,7 @@ const SOURCE_VENDORS: Partial<Record<ModelSource, string>> = {
   openai: "openai",
   anthropic: "anthropic",
   google: "google",
-  xai: "xai",
+  // xAI's models have no mark: SpaceXSI gives none for this use (shared/ai-provider-brands.ts).
   chatgpt: "openai",
   claude: "claude",
 };
@@ -146,6 +150,14 @@ export function ProviderSection() {
         }${listed && listed.connections.length > 1 ? ` ${cloud ? SEVERAL_FOR_THE_ORGANIZATION : SEVERAL}` : ""}`}
         title={cloud ? "Organization's AI" : "AI provider"}
       >
+        {list.data && connection.data ? (
+          <PersonalPlanNotice
+            editable={
+              connection.data.editable === true && support.data !== "older"
+            }
+            list={list.data}
+          />
+        ) : null}
         {connection.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {loadFailure(
@@ -202,17 +214,41 @@ function FixedConnectionRow({
     connection,
     organizationWide || !connection.editable ? "organization" : "you",
   );
+  /*
+   * Named by the configuration with no key anywhere: Bots can't run, and the key goes in the Vault.
+   * FOUND 15 DEC 2026: the row said "Uses your organization's OpenAI API key" with none set.
+   */
+  const noKey =
+    !connection.editable &&
+    !connection.ready &&
+    (connection.source === "none" ||
+      (connection.login === "api-key" && !connection.keySet));
   return (
     <Item size="sm">
       <ProviderTile provider={providerById(connection.provider)} />
       <ItemContent>
-        <ItemTitle>{described?.provider ?? "Not chosen yet"}</ItemTitle>
+        <ItemTitle>
+          {described?.provider ??
+            (noKey ? "No AI connected yet" : "Not chosen yet")}
+        </ItemTitle>
         <ItemDescription>
-          {connection.editable
-            ? `${described?.summary ?? "No AI provider yet."} Change it in Settings.`
-            : `${described?.summary ?? "No AI provider yet."} Set by whoever runs OpenBot.`}
+          {noKey
+            ? "No key yet, so Bots can't start work. Add the provider's key in the Vault."
+            : connection.editable
+              ? `${described?.summary ?? "No AI provider yet."} Change it in Settings.`
+              : `${described?.summary ?? "No AI provider yet."} Set by whoever runs OpenBot.`}
         </ItemDescription>
       </ItemContent>
+      {noKey ? (
+        <ItemActions>
+          <Link
+            className={buttonVariants({ size: "sm", variant: "outline" })}
+            to="/admin/credentials/new"
+          >
+            Add a model key
+          </Link>
+        </ItemActions>
+      ) : null}
     </Item>
   );
 }
@@ -414,9 +450,6 @@ export function ModelChoiceSection() {
       ) : (
         <PageRows>
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconBrain />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>
                 {open
@@ -473,9 +506,6 @@ function OwnModelsChoice({
       ) : (
         <PageRows>
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconUsers />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>
                 {allowed
@@ -527,15 +557,13 @@ export function ModelAllowlistSection() {
       }
       title="Allowed models"
     >
-      {({ data, setSetting, saving }) => {
+      {({ data, setSetting, savingSetting }) => {
         const { modelAllowlist } = data.settings;
+        const saving = savingSetting("modelAllowlist");
         return (
           <>
             <PageRows>
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconShieldLock />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Only allowed models</ItemTitle>
                   <ItemDescription>
@@ -554,10 +582,12 @@ export function ModelAllowlistSection() {
                     checked={modelAllowlist.enabled}
                     disabled={saving}
                     onCheckedChange={(enabled) =>
-                      setSetting("modelAllowlist", {
-                        ...modelAllowlist,
-                        enabled,
-                      })
+                      // Only the switch: the models stay as the server holds them.
+                      setSetting(
+                        "modelAllowlist",
+                        { ...modelAllowlist, enabled },
+                        { enabled },
+                      )
                     }
                   />
                 </ItemActions>
@@ -567,9 +597,6 @@ export function ModelAllowlistSection() {
                 render={<button onClick={() => setOpen(true)} type="button" />}
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconKey />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Allowed models</ItemTitle>
                   <ItemDescription>
@@ -589,8 +616,12 @@ export function ModelAllowlistSection() {
                 initial={modelAllowlist.models}
                 listsModels={!noOrganizationAi}
                 onClose={() => setOpen(false)}
-                onSave={(models) =>
-                  setSetting("modelAllowlist", { ...modelAllowlist, models })
+                onSave={(models, change) =>
+                  setSetting(
+                    "modelAllowlist",
+                    { ...modelAllowlist, models },
+                    change,
+                  )
                 }
                 open
               />
@@ -620,9 +651,6 @@ function TeamsWithOwnModelsRow() {
     <>
       <Separator />
       <Item size="sm">
-        <ItemMedia variant="icon">
-          <IconUsers />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>Teams with their own list</ItemTitle>
           <ItemDescription className="line-clamp-none">
@@ -678,13 +706,19 @@ export function AllowedModelsDialog({
   builtInModel: string | null;
   /** Whether the organization's AI lists models to pick from. */
   listsModels?: boolean;
-  onSave: (models: string[]) => void;
+  /** The list as ticked, and what changed since the dialog opened: only called with a change. */
+  onSave: (models: string[], change: ListChange<string>) => void;
   onClose: () => void;
 }) {
   const available = useQuery({
     ...availableModelsQueryOptions(),
     enabled: open && listsModels,
   });
+  /*
+   * The list as the dialog opened on it, kept as it was: a save names only what was ticked and
+   * unticked against it, so a model another admin allowed or took off since stays as they left it.
+   */
+  const [opened] = useState<readonly string[]>(() => [...initial]);
   const [selected, setSelected] = useState<string[]>([...initial]);
   const [search, setSearch] = useState("");
   const [other, setOther] = useState("");
@@ -744,7 +778,7 @@ export function AllowedModelsDialog({
          */}
         {/* Nothing listed and nothing added yet: nothing to search. */}
         {listsModels || selected.length > 0 ? (
-          <Input
+          <SearchInput
             aria-label="Search models"
             className="mt-4 shrink-0"
             onChange={(event) => setSearch(event.target.value)}
@@ -772,7 +806,11 @@ export function AllowedModelsDialog({
             // With nothing listed and nothing searched for, the note above says why. A listing that
             // is still on its way, or couldn't be read, is no answer to a search either.
             (listsModels ? available.data !== undefined : needle) ? (
-              <PageEmpty icon={IconSearch} title="No matches" />
+              <PageEmpty icon={IconSearch} title="No matches">
+                {needle
+                  ? `No model matches "${search.trim()}". Clear the search to see them all.`
+                  : null}
+              </PageEmpty>
             ) : null
           ) : (
             <div className="flex flex-col gap-px">
@@ -800,7 +838,7 @@ export function AllowedModelsDialog({
                      * listing doesn't have is titled by its full name, which is all it has.
                      */}
                     {modelFacts(model.name === defaultName, model.model) ? (
-                      <ItemDescription className="text-xs">
+                      <ItemDescription>
                         {modelFacts(model.name === defaultName, model.model)}
                       </ItemDescription>
                     ) : null}
@@ -866,7 +904,9 @@ export function AllowedModelsDialog({
           </Button>
           <Button
             onClick={() => {
-              onSave(selected);
+              // Only what was ticked and unticked here, against the list the dialog opened with.
+              const change = listChange(opened, selected);
+              if (changesAnything(change)) onSave(selected, change);
               onClose();
             }}
             size="sm"
@@ -945,9 +985,6 @@ export function ModelUsageSection({ team }: { team: boolean }) {
             <div key={`${row.model}-${row.source}`}>
               {index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconChartBar />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{usageModelName(row.model, nameOf)}</ItemTitle>
                   <ItemDescription>
@@ -959,7 +996,7 @@ export function ModelUsageSection({ team }: { team: boolean }) {
                 </ItemContent>
                 <ItemActions>
                   <span className="text-muted-foreground text-sm">
-                    {new Date(row.lastUsedAt).toLocaleDateString()}
+                    {formatDate(row.lastUsedAt)}
                   </span>
                 </ItemActions>
               </Item>

@@ -1,6 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { DOESNT_UPDATE_ITSELF } from "../../shared/desktop-updates";
+import {
+  DOESNT_UPDATE_ITSELF,
+  saysInstallFailure,
+  updateUnderWay,
+} from "../../shared/desktop-updates";
 import {
   SECURITY_FLOOR_ACTION,
   SECURITY_FLOOR_HEADING,
@@ -99,6 +103,7 @@ export function SecurityFloorNotice() {
     };
   }, [installing]);
 
+  const movesFirst = offer?.movesFirst;
   const install = useCallback(async () => {
     setInstalling(true);
     setFailure(null);
@@ -107,12 +112,12 @@ export function SecurityFloorNotice() {
       await invoke("install_app_update");
     } catch (error) {
       setInstalling(false);
-      setFailure(asProblem(error).said);
+      if (saysInstallFailure(movesFirst)) setFailure(asProblem(error).said);
     }
-  }, []);
+  }, [movesFirst]);
 
   const progress = offer?.installing ?? null;
-  const busy = installing || progress !== null;
+  const busy = updateUnderWay(installing, progress, movesFirst);
   const updatesItself = offer?.updatesItself !== false;
   return (
     <main>

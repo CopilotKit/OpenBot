@@ -215,9 +215,10 @@ test("a transport the deployment cannot reach says why instead of opening", asyn
   expect(
     view.queryByRole("button", { name: /^Link Microsoft Teams/ }),
   ).toBeNull();
+  // Said by the one rule (shared/feature-gates.ts): not available here, and nobody is sent to an admin.
   expect(
-    view.getByText(
-      "Not set up yet. An admin has to turn on Slack and Teams first.",
+    await view.findByText(
+      "Microsoft Teams isn't available on this OpenBot yet.",
     ),
   ).toBeTruthy();
 });
@@ -260,7 +261,7 @@ test("email that the deployment cannot reach says why instead of opening", async
   await view.findByRole("button", { name: "Disconnect" });
   expect(view.queryByRole("button", { name: /^Connect Email/ })).toBeNull();
   expect(
-    view.getByText("Email isn't set up yet. An admin has to turn it on first."),
+    view.getByText("Email isn't available on this OpenBot yet."),
   ).toBeTruthy();
 });
 

@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient } from "@tanstack/react-query";
 import { signOutMutationOptions } from "../src/lib/auth/mutations";
 import {
@@ -6,42 +7,28 @@ import {
   rememberSignedIn,
   wasSignedIn,
 } from "../src/lib/auth/was-signed-in";
+import { refuseStorage, refuseStorageWrites } from "./refused-storage";
 
 /**
  * Only somebody signed in last time gets the app frame while the sign-in checks run, so what is
  * kept in this browser must read as "never signed in" whenever it cannot be trusted.
+ *
+ * Kept in the browser's own `localStorage`, a real one (happy-dom's), which every test finds empty
+ * (tests/support/each-test-starts-clean.ts).
  */
 
-const kept = new Map<string, string>();
-const realStorage = globalThis.localStorage;
-
-function useStorage(getItem: (key: string) => string | null) {
-  Object.defineProperty(globalThis, "localStorage", {
-    configurable: true,
-    value: {
-      getItem,
-      setItem: (key: string, value: string) => void kept.set(key, value),
-      removeItem: (key: string) => void kept.delete(key),
-    },
-  });
-}
-
-beforeEach(() => {
-  kept.clear();
-  useStorage((key) => kept.get(key) ?? null);
+beforeAll(() => {
+  GlobalRegistrator.register({ url: "http://127.0.0.1/" });
 });
-
-afterEach(() => {
-  Object.defineProperty(globalThis, "localStorage", {
-    configurable: true,
-    value: realStorage,
-  });
+afterAll(async () => {
+  await GlobalRegistrator.unregister();
 });
 
 describe("whether somebody was signed in last time", () => {
-  test("is true once remembered", () => {
+  test("is true once remembered, in the browser's own storage", () => {
     rememberSignedIn();
     expect(wasSignedIn()).toBe(true);
+    expect(window.localStorage.getItem("openbot-was-signed-in")).toBe("1");
   });
 
   test("is false once forgotten", () => {
@@ -54,27 +41,21 @@ describe("whether somebody was signed in last time", () => {
     expect(wasSignedIn()).toBe(false);
   });
 
-  test("is false, without throwing, when storage cannot be read", () => {
-    useStorage(() => {
-      throw new Error("storage is blocked");
+  for (const how of [
+    "Chrome",
+    "Safari and Firefox",
+    "a web view with none",
+  ] as const)
+    test(`is false, without throwing, when storage is refused as ${how} refuses it`, () => {
+      rememberSignedIn();
+      refuseStorage("localStorage", how);
+      expect(wasSignedIn()).toBe(false);
     });
-    expect(wasSignedIn()).toBe(false);
-  });
 
   test("remembering and forgetting do not throw when storage refuses writes", () => {
-    Object.defineProperty(globalThis, "localStorage", {
-      configurable: true,
-      value: {
-        getItem: () => null,
-        setItem: () => {
-          throw new Error("storage is full");
-        },
-        removeItem: () => {
-          throw new Error("storage is blocked");
-        },
-      },
-    });
+    refuseStorageWrites("localStorage");
     expect(() => rememberSignedIn()).not.toThrow();
+    expect(wasSignedIn()).toBe(false);
     expect(() => forgetSignedIn()).not.toThrow();
   });
 

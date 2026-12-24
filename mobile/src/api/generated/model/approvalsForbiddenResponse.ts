@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * The caller asked about somebody else's, or an administrator hasn't turned Custom rules on for them, which saving a rule or a preference of their own needs.
+ * The caller asked about somebody else's, or an administrator hasn't turned Custom rules on for them, which saving a rule or a preference of their own needs, or they chose auto mode or Skip approvals where the organization has it off (capability autoMode or skipApprovals).
  */
 export type ApprovalsForbiddenResponse = Problem;

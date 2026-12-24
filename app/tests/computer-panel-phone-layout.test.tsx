@@ -8,8 +8,11 @@ import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A Bot that browses, and asks the person to take over its browser or for a password, on a phone and
@@ -19,7 +22,9 @@ import { test } from "./renderer-crash";
  * opened itself, and on a narrow window it opens as a sheet over the whole conversation. The Bot
  * then stopped and asked the person to take over ("The Bot needs you", with Take control), and that
  * card sat in the conversation under the sheet, where the person could neither see it nor press it.
- * The Computer still opens itself while the Bot browses; a card that waits on the person closes it.
+ * The Computer no longer opens itself while the Bot browses: its button shows that the Bot is using
+ * it, and the person opens it. It still opens itself for what only it can show (the masked box for a
+ * password), and a card that waits on the person closes it on a narrow window.
  *
  * The real conversation route is drawn in the app's frame, bundled from the fixture beside this
  * file, with the app's stylesheet, against a real HTTP server on this machine that answers at the
@@ -277,7 +282,7 @@ async function answer(request: Request): Promise<Response | undefined> {
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "computer-panel-phone.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -392,7 +397,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -478,9 +483,20 @@ const fits = (page: Page) =>
 describe.skipIf(!asked)("a Bot asking something of the person", () => {
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const) {
-      test(`while the Bot browses, on a phone: the Computer still opens itself, in ${engine}, ${theme}`, async () => {
+      test(`while the Bot browses, on a phone: the Computer stays shut and its button says it is in use, in ${engine}, ${theme}`, async () => {
         const page = await asking("nothing", engine, theme, PHONE);
         try {
+          // The button marks the Bot using its computer, and nothing covers the conversation.
+          const computer = page.getByRole("button", { name: "Open Computer" });
+          // Drawn inside the button, so not a role of its own to a screen reader: found by its label.
+          const inUse = computer.locator('[aria-label="In use"]');
+          await inUse.waitFor({ state: "attached", timeout: 20_000 });
+          // It arrived after the page was styled, so style what it draws with, then it is seen.
+          await style(page);
+          await expectSettled(() => inUse.isVisible()).toBe(true);
+          await expectSettled(() => page.getByRole("dialog").count()).toBe(0);
+          // Opened by the person, it is the sheet it was.
+          await computer.click();
           const sheet = page.getByRole("dialog", { name: "Computer" });
           await sheet
             .getByRole("region", { name: "Computer sidebar" })
@@ -502,22 +518,21 @@ describe.skipIf(!asked)("a Bot asking something of the person", () => {
       test(`to take over, on a phone: the Computer gives way to the card, and opens again when asked, in ${engine}, ${theme}`, async () => {
         const page = await asking("takeOver", engine, theme, PHONE);
         try {
+          // The card's own Take control is what says the Bot is asking, not the sentence beside it.
           const takeOver = card(page).getByRole("button", {
             name: "Take control",
           });
-          await card(page)
-            .getByText("The Bot needs you.")
-            .waitFor({ timeout: 20_000 });
+          await takeOver.waitFor({ timeout: 20_000 });
           // Long enough for a Computer opening itself to have opened.
           await page.waitForTimeout(1_500);
           await shoot(page, `computer-panel-take-over-${engine}-${theme}-390`);
           // Nothing covers the conversation: the card is in view, and Take control is under the finger.
-          expect(await page.getByRole("dialog").count()).toBe(0);
+          await expectSettled(() => page.getByRole("dialog").count()).toBe(0);
           expect(await reachable(takeOver)).toBe(true);
           expect(await fits(page)).toBe(true);
           // The Computer's button says the Bot needs the person.
-          expect(
-            await page
+          await expectSettled(() =>
+            page
               .getByRole("button", { name: "Open Computer" })
               .getByRole("img", { name: "Needs you" })
               .count(),
@@ -531,7 +546,7 @@ describe.skipIf(!asked)("a Bot asking something of the person", () => {
             .waitFor();
           // It stays open: the card that closed it once is not a new one.
           await page.waitForTimeout(1_500);
-          expect(await sheet.isVisible()).toBe(true);
+          await expectSettled(() => sheet.isVisible()).toBe(true);
           await shoot(
             page,
             `computer-panel-take-over-opened-${engine}-${theme}-390`,
@@ -560,7 +575,7 @@ describe.skipIf(!asked)("a Bot asking something of the person", () => {
           await box.click();
           await page.keyboard.type("hunter2");
           const send = sheet.getByRole("button", { name: "Send to the page" });
-          expect(await send.isEnabled()).toBe(true);
+          await expectSettled(() => send.isEnabled()).toBe(true);
           expect(await reachable(send)).toBe(true);
 
           await sheet.getByRole("button", { name: "Close" }).click();
@@ -584,14 +599,14 @@ describe.skipIf(!asked)("a Bot asking something of the person", () => {
         const page = await asking("takeOver", engine, theme, WIDE);
         try {
           await card(page)
-            .getByText("The Bot needs you.")
+            .getByRole("button", { name: "Take control" })
             .waitFor({ timeout: 20_000 });
           const pane = page.locator('[data-slot="detail-pane"]');
           await pane
             .getByRole("region", { name: "Computer sidebar" })
-            .waitFor({ timeout: 10_000 });
+            .waitFor();
           await shoot(page, `computer-panel-take-over-${engine}-${theme}-1440`);
-          expect(await page.getByRole("dialog").count()).toBe(0);
+          await expectSettled(() => page.getByRole("dialog").count()).toBe(0);
           expect(
             await pane.evaluate(
               (element) => element.getBoundingClientRect().width,
@@ -616,8 +631,8 @@ describe.skipIf(!asked)("a Bot asking something of the person", () => {
             .getByLabel(`The Bot needs ${SECRET_LABEL}`)
             .waitFor({ timeout: 20_000 });
           await shoot(page, `computer-panel-secret-${engine}-${theme}-1440`);
-          expect(await page.getByRole("dialog").count()).toBe(0);
-          expect(await maskedBox(page).count()).toBe(1);
+          await expectSettled(() => page.getByRole("dialog").count()).toBe(0);
+          await expectSettled(() => maskedBox(page).count()).toBe(1);
           expect(
             await reachable(pane.getByLabel(`The Bot needs ${SECRET_LABEL}`)),
           ).toBe(true);

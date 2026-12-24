@@ -35,17 +35,52 @@ import type {
   OrganizationNotFoundResponse,
   OwnOnlyResponse,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -109,10 +144,22 @@ export const getListLinkedAccountsQueryKey = (
   personId: string,
   params?: ListLinkedAccountsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/linked-accounts`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listLinkedAccounts>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | LinkedAccountsUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListLinkedAccountsQueryOptions = <
@@ -122,6 +169,7 @@ export const getListLinkedAccountsQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LinkedAccountsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -167,7 +215,13 @@ export const getListLinkedAccountsQueryOptions = <
     Awaited<ReturnType<typeof listLinkedAccounts>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listLinkedAccounts>>,
+      TError
+    >;
+  };
 };
 
 export type ListLinkedAccountsQueryResult = NonNullable<
@@ -178,10 +232,15 @@ export type ListLinkedAccountsQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | LinkedAccountsUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of a person's accounts at other services that OpenBot knows are theirs, such as their Slack or GitHub account, so a Bot answering there knows who it is talking to. Only the person themselves may list them; there is no administrator view. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's linked accounts
+ */
 export function useListLinkedAccounts<
   TData = Awaited<ReturnType<typeof listLinkedAccounts>>,
   TError =
@@ -189,6 +248,7 @@ export function useListLinkedAccounts<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LinkedAccountsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -216,8 +276,16 @@ export function useListLinkedAccounts<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listLinkedAccounts>>,
+    TError
+  >;
 };
+/**
+ * Return one page of a person's accounts at other services that OpenBot knows are theirs, such as their Slack or GitHub account, so a Bot answering there knows who it is talking to. Only the person themselves may list them; there is no administrator view. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's linked accounts
+ */
 export function useListLinkedAccounts<
   TData = Awaited<ReturnType<typeof listLinkedAccounts>>,
   TError =
@@ -225,6 +293,7 @@ export function useListLinkedAccounts<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LinkedAccountsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -252,40 +321,16 @@ export function useListLinkedAccounts<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListLinkedAccounts<
-  TData = Awaited<ReturnType<typeof listLinkedAccounts>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | LinkedAccountsUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  params?: ListLinkedAccountsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listLinkedAccounts>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listLinkedAccounts>>,
+    TError
+  >;
 };
 /**
+ * Return one page of a person's accounts at other services that OpenBot knows are theirs, such as their Slack or GitHub account, so a Bot answering there knows who it is talking to. Only the person themselves may list them; there is no administrator view. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's linked accounts
  */
-
 export function useListLinkedAccounts<
   TData = Awaited<ReturnType<typeof listLinkedAccounts>>,
   TError =
@@ -293,6 +338,7 @@ export function useListLinkedAccounts<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LinkedAccountsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -312,7 +358,48 @@ export function useListLinkedAccounts<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listLinkedAccounts>>,
+    TError
+  >;
+};
+/**
+ * Return one page of a person's accounts at other services that OpenBot knows are theirs, such as their Slack or GitHub account, so a Bot answering there knows who it is talking to. Only the person themselves may list them; there is no administrator view. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's linked accounts
+ */
+export function useListLinkedAccounts<
+  TData = Awaited<ReturnType<typeof listLinkedAccounts>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | LinkedAccountsUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListLinkedAccountsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listLinkedAccounts>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listLinkedAccounts>>,
+    TError
+  >;
 } {
   const queryOptions = getListLinkedAccountsQueryOptions(
     organizationId,
@@ -324,7 +411,13 @@ export function useListLinkedAccounts<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listLinkedAccounts>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -344,37 +437,16 @@ export const linkAccount = async (
   headers: LinkAccountHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AccountLinkStart> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AccountLinkStart>(
     getLinkAccountUrl(organizationId, personId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(linkAccountRequest),
     },
   );
@@ -389,6 +461,7 @@ export const getLinkAccountMutationOptions = <
     | OwnOnlyResponse
     | LinkProviderUnavailableResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LinkedAccountsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -438,6 +511,7 @@ export type LinkAccountMutationError =
   | OwnOnlyResponse
   | LinkProviderUnavailableResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | LinkedAccountsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -449,6 +523,7 @@ export type LinkAccountMutationVariables = {
 };
 
 /**
+ * Start linking one of the person's accounts at another service. Slack answers a one-time code the person sends the OpenBot app in Slack, which links the account they send it from. GitHub answers the address of GitHub's own consent page, which sends the person back to OpenBot once they agree. Either way the link is made when the person proves the account is theirs, never here. Only the person themselves may link their accounts, and only a service this deployment can link (listLinkedAccountProviders).
  * @summary Start linking an account
  */
 export const useLinkAccount = <
@@ -458,6 +533,7 @@ export const useLinkAccount = <
     | OwnOnlyResponse
     | LinkProviderUnavailableResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LinkedAccountsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -500,33 +576,12 @@ export const deleteLinkedAccount = async (
   headers: DeleteLinkedAccountHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getDeleteLinkedAccountUrl(organizationId, personId, linkedAccountId),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -541,6 +596,7 @@ export const getDeleteLinkedAccountMutationOptions = <
     | OwnOnlyResponse
     | LinkedAccountNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LinkedAccountsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -596,6 +652,7 @@ export type DeleteLinkedAccountMutationError =
   | OwnOnlyResponse
   | LinkedAccountNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | LinkedAccountsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -607,6 +664,7 @@ export type DeleteLinkedAccountMutationVariables = {
 };
 
 /**
+ * Forget that an account at another service is the person's, and retire the credential the link held. Only the person themselves may unlink their accounts. An account already unlinked is not found, which a client can read as done.
  * @summary Unlink an account
  */
 export const useDeleteLinkedAccount = <
@@ -616,6 +674,7 @@ export const useDeleteLinkedAccount = <
     | OwnOnlyResponse
     | LinkedAccountNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LinkedAccountsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -683,10 +742,22 @@ export const getListLinkedAccountProvidersQueryKey = (
   organizationId: string,
   params?: ListLinkedAccountProvidersParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/linked-account-providers`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listLinkedAccountProviders>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | LinkedAccountsUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListLinkedAccountProvidersQueryOptions = <
@@ -696,6 +767,7 @@ export const getListLinkedAccountProvidersQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LinkedAccountsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -736,7 +808,13 @@ export const getListLinkedAccountProvidersQueryOptions = <
     Awaited<ReturnType<typeof listLinkedAccountProviders>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listLinkedAccountProviders>>,
+      TError
+    >;
+  };
 };
 
 export type ListLinkedAccountProvidersQueryResult = NonNullable<
@@ -747,10 +825,15 @@ export type ListLinkedAccountProvidersQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | LinkedAccountsUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the services this deployment can link a person's account at. A service appears only when its way back to OpenBot is set up: Slack needs the OpenBot app installed there, and GitHub needs OpenBot's GitHub App. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the services a person can link
+ */
 export function useListLinkedAccountProviders<
   TData = Awaited<ReturnType<typeof listLinkedAccountProviders>>,
   TError =
@@ -758,6 +841,7 @@ export function useListLinkedAccountProviders<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LinkedAccountsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -784,8 +868,16 @@ export function useListLinkedAccountProviders<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listLinkedAccountProviders>>,
+    TError
+  >;
 };
+/**
+ * Return the services this deployment can link a person's account at. A service appears only when its way back to OpenBot is set up: Slack needs the OpenBot app installed there, and GitHub needs OpenBot's GitHub App. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the services a person can link
+ */
 export function useListLinkedAccountProviders<
   TData = Awaited<ReturnType<typeof listLinkedAccountProviders>>,
   TError =
@@ -793,6 +885,7 @@ export function useListLinkedAccountProviders<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LinkedAccountsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -819,39 +912,16 @@ export function useListLinkedAccountProviders<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListLinkedAccountProviders<
-  TData = Awaited<ReturnType<typeof listLinkedAccountProviders>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | OrganizationNotFoundResponse
-    | ServerErrorResponse
-    | LinkedAccountsUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListLinkedAccountProvidersParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listLinkedAccountProviders>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listLinkedAccountProviders>>,
+    TError
+  >;
 };
 /**
+ * Return the services this deployment can link a person's account at. A service appears only when its way back to OpenBot is set up: Slack needs the OpenBot app installed there, and GitHub needs OpenBot's GitHub App. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the services a person can link
  */
-
 export function useListLinkedAccountProviders<
   TData = Awaited<ReturnType<typeof listLinkedAccountProviders>>,
   TError =
@@ -859,6 +929,7 @@ export function useListLinkedAccountProviders<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LinkedAccountsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -877,7 +948,47 @@ export function useListLinkedAccountProviders<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listLinkedAccountProviders>>,
+    TError
+  >;
+};
+/**
+ * Return the services this deployment can link a person's account at. A service appears only when its way back to OpenBot is set up: Slack needs the OpenBot app installed there, and GitHub needs OpenBot's GitHub App. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the services a person can link
+ */
+export function useListLinkedAccountProviders<
+  TData = Awaited<ReturnType<typeof listLinkedAccountProviders>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | LinkedAccountsUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListLinkedAccountProvidersParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listLinkedAccountProviders>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listLinkedAccountProviders>>,
+    TError
+  >;
 } {
   const queryOptions = getListLinkedAccountProvidersQueryOptions(
     organizationId,
@@ -888,7 +999,13 @@ export function useListLinkedAccountProviders<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listLinkedAccountProviders>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

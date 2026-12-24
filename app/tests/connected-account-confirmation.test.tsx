@@ -281,10 +281,10 @@ test("a Composio deployment always answers empty, so it draws no sibling copy ei
 test("apps that could not be asked about are a count and never names", () => {
   expect(disconnectSiblingsNotice({ siblings: [], unanswered: 0 })).toBeNull();
   expect(disconnectSiblingsNotice({ siblings: ["slack"], unanswered: 2 })).toBe(
-    "Disconnecting also ends your access to slack, which shares this connection. 2 other apps couldn't be checked and may be affected too.",
+    "Disconnecting also ends your access to slack, which shares this connection. 2 other connectors couldn't be checked and may be affected too.",
   );
   expect(disconnectSiblingsNotice({ siblings: [], unanswered: 1 })).toBe(
-    "1 app on this connection couldn't be checked, so disconnecting may end it too.",
+    "1 connector on this connection couldn't be checked, so disconnecting may end it too.",
   );
 });
 
@@ -322,7 +322,11 @@ for (const connected of [true, false]) {
       expect(rendered).not.toMatch(/composio/i);
       // A person's own page names neither the broker nor the variable an admin sets.
       if (!configured) {
-        expect(rendered).toContain("Ask an admin to set it up.");
+        // Not set up where OpenBot runs: said plainly, and nobody is sent to an admin who can't turn it on.
+        expect(rendered).toContain(
+          "Connecting accounts isn't available on this OpenBot yet.",
+        );
+        expect(rendered).not.toContain("Ask an admin");
         expect(rendered).not.toContain("ARCADE_API_KEY");
       }
     });
@@ -335,14 +339,14 @@ test("no screen names the broker, and only an admin is told the variable to set"
       "Disconnecting also removes OpenBot's access to your account.",
     );
     expect(brokeredKeyMissing(provider, "team", "person")).toBe(
-      "Connecting apps isn't set up yet, so this account can't be connected or disconnected here. Ask an admin to set it up.",
+      "Connecting accounts isn't available on this OpenBot yet. This account can't be connected or disconnected here.",
     );
   }
   expect(brokeredKeyMissing("arcade")).toBe(
-    "Set ARCADE_API_KEY on this deployment. Until then, this account can't be connected or disconnected here. The app stays turned on, and its tool grants still stand.",
+    "Set ARCADE_API_KEY on this deployment. Until then, this account can't be connected or disconnected here. The connector stays turned on, and its tool grants still stand.",
   );
   expect(brokeredKeyMissing("composio")).toBe(
-    "Set COMPOSIO_API_KEY on this deployment. Until then, this account can't be connected or disconnected here. The app stays turned on, and its tool grants still stand.",
+    "Set COMPOSIO_API_KEY on this deployment. Until then, this account can't be connected or disconnected here. The connector stays turned on, and its tool grants still stand.",
   );
 });
 

@@ -1,0 +1,6 @@
+data: {"choices":[{"delta":{"role":"assistant","tool_calls":[{"extra_content":{"google":{"thought_signature":"EuMCCuACAVjVB3vCCcMffVQdCJXgtZ/31weOBGPw/66ytl13pIEKBX/elml5gDcTS6jTlFI7q8U8B41N0sXfrf3zP2wyTWXzm3rJ+MZ3HQOFbjeCmyDrf+XYOADgAEUlhbh+o2PBkDs74wRNa7UypokaRm8ZhE83BOGqxU/d9OhHx8c0GFW5xaicj47U2pQW4tkwlKqKKYmBh9XTCV6QJJ2mIZmz3bIHpQaZoXyYdrIKV8ys9k39W00p++XX5IUNzF0Vo0L3C+xby9EZ15NG19UX91+C1dBfspKyIKPunRSQY5Xnfn/400ngIURPgjKOL7OSsKwP4kRtNpBggde/kTJ4QkmANAJnCV3PC6MfbD7XcLeV0Cx+LnoW5zx2PA34V6iCGlDXqyVrrfx1ialJixQ2Z0ISM1kVZx0L2x/huKX/XdzMRuq/Tj8pafeM/GNiGwBu3lVqk35pNLnJkT/Kr6DHXBj0zA=="}},"function":{"arguments":"{\"order\":\"42\"}","name":"look_up_order"},"id":"call_6567165646295004353","type":"function"}]},"index":0}],"created":1796972914,"id":"b6Eba7uNE5XPm9cPmbenmQk","model":"gemini-3.8-flash","object":"chat.completion.chunk","usage":{"completion_tokens":19,"prompt_tokens":74,"total_tokens":141}}
+
+data: {"choices":[{"delta":{"role":"assistant"},"finish_reason":"stop","index":0}],"created":1796972914,"id":"b6Eba7uNE5XPm9cPmbenmQk","model":"gemini-3.8-flash","object":"chat.completion.chunk","usage":{"completion_tokens":19,"prompt_tokens":74,"total_tokens":141}}
+
+data: [DONE]
+

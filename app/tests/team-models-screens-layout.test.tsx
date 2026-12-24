@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Request } from "playwright-core";
@@ -19,8 +19,12 @@ import {
   SETTINGS_PATH,
   settingsBody,
 } from "./admin-settings-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A team's models, set by an admin and read by anybody, in a real browser.
@@ -80,6 +84,10 @@ const LISTING: ModelCatalogue = {
   default: "gpt-5.6-terra",
   listed: true,
   choosable: true,
+  imageModels: [
+    { id: "gpt-image-2", label: "GPT Image 2", vendor: "openai", edits: true },
+  ],
+  imageModel: "gpt-image-2",
   models: [
     { id: "gpt-6-sol", label: "GPT-6 Sol", vendor: "openai" },
     { id: "gpt-5.6-terra", label: "GPT-5.6 Terra", vendor: "openai" },
@@ -87,11 +95,11 @@ const LISTING: ModelCatalogue = {
     // As many again as a provider lists, so the Allowed models dialog has to scroll on a phone.
     ...[
       "gpt-5.1",
-      "gpt-5-nano",
-      "gpt-5-mini",
-      "gpt-5",
-      "o3-pro",
-      "o3",
+      "gpt-5.4-nano",
+      "gpt-5.4-mini",
+      "gpt-5.2",
+      "gpt-5.5-pro",
+      "gpt-5.4",
       "gpt-4o-mini",
       "gpt-4.1",
       "gpt-4.1-mini",
@@ -377,7 +385,7 @@ class World {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "team-models-screens.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -452,7 +460,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** A page at `path`, served by `world`, once `ready` says it is there to look at. */
 async function open(
@@ -687,7 +695,9 @@ describe.skipIf(!asked)("a team's models", () => {
               await edge(dialog.getByRole("button", { name: "Cancel" })),
             );
             // Model names only: the id a run sends is nobody's to read in the dialog.
-            expect(await dialog.textContent()).not.toContain("openai/");
+            await expectSettled(() => dialog.textContent()).not.toContain(
+              "openai/",
+            );
             await dialog
               .getByRole("button", {
                 name: "Use everything the organization allows",
@@ -740,7 +750,7 @@ describe.skipIf(!asked)("a team's models", () => {
           });
           const page = await open(
             world,
-            "/teams/team_sales",
+            "/settings/teams/team_sales",
             engine,
             theme,
             window,
@@ -750,10 +760,8 @@ describe.skipIf(!asked)("a team's models", () => {
             expect(
               await modelsRow(page).evaluate((row) => row.tagName),
             ).not.toBe("BUTTON");
-            expect(
-              await modelsRow(page)
-                .locator("svg.tabler-icon-chevron-right")
-                .count(),
+            await expectSettled(() =>
+              modelsRow(page).locator("svg.icon-chevron-right").count(),
             ).toBe(0);
             await look(page, `team-page-member-${tag}`);
           } finally {
@@ -777,11 +785,13 @@ describe.skipIf(!asked)("a team's models", () => {
               .filter({ hasText: "Change a team's models" });
             await row.getByText("Now: GPT-6 Sol, GPT-5.6 Terra").waitFor();
             await restyle(page);
-            expect(await row.textContent()).toContain("Sales");
-            expect(await row.textContent()).toContain("Before: GPT-6 Sol");
+            await expectSettled(() => row.textContent()).toContain("Sales");
+            await expectSettled(() => row.textContent()).toContain(
+              "Before: GPT-6 Sol",
+            );
             // The other team events name their team too.
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByRole("row")
                 .filter({ hasText: "Change a person's role in a team" })
                 .textContent(),
@@ -790,8 +800,10 @@ describe.skipIf(!asked)("a team's models", () => {
             const refused = page
               .getByRole("row")
               .filter({ hasText: "Use a model" });
-            expect(await refused.textContent()).toContain("Blocked");
-            expect(await refused.textContent()).toContain(
+            await expectSettled(() => refused.textContent()).toContain(
+              "Blocked",
+            );
+            await expectSettled(() => refused.textContent()).toContain(
               "GPT-5.6 Terra isn't on Sales' or Customer Success and Renewals, North America's list.",
             );
             // The decision and its lines are on screen at every width, never past the edge.
@@ -941,9 +953,9 @@ describe.skipIf(!asked)("a team's models", () => {
                 .locator("[data-slot=item-title]")
                 .evaluateAll((titles) => titles.map((one) => one.textContent)),
             ).toEqual(["GPT-6 Sol", "GPT-5.6 Terra"]);
-            expect(await page.locator("body").innerText()).not.toContain(
-              "openai/",
-            );
+            await expectSettled(() =>
+              page.locator("body").innerText(),
+            ).not.toContain("openai/");
             await look(page, `providers-usage-${tag}`);
             await line.getByRole("link", { name: "Sales" }).click();
             await page.getByText("GPT-6 Sol").waitFor();

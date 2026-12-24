@@ -92,7 +92,7 @@ pub fn installed_images(root: &Path) -> Option<Vec<String>> {
 
 /**
 The images of [`installed_images`] that the installation in `root` still runs: all of them but a
-plan image for a plan it is not on ([`plan_images`]).
+plan image it does not start as its picked Bot ([`plan_images`]).
 
 Every install pulled both plan images while each was pulled for every sign-in, and the Python
 LangGraph one was also the default Bot, so an update that went by the record alone would download
@@ -122,41 +122,24 @@ fn repository(image: &str) -> Option<(String, String)> {
 }
 
 /**
-The two images only a plan runs, by their published names. Each runs only on that vendor's plan:
+The image every install once pulled for the plans, by its published name: `plan::SIGN_IN_IMAGE`,
+the Claude Agent SDK. No plan runs an image of its own now: the server carries a plan's model
+calls, and neither plan's sign-in needs one (`claude_sign_in`, `chatgpt_sign_in`).
 
-- `plan::SIGN_IN_IMAGE`, the Claude Agent SDK, is the Bot a Claude plan runs on.
-- `plan::CHATGPT_SIGN_IN_IMAGE`, the OpenAI Agents SDK, is the Bot a ChatGPT plan runs on
-  (`plan::CHATGPT_PLAN_SERVICE`).
-
-Install pulls one only for an installation on its plan ([`plan_images`]). Neither plan's sign-in
-needs an image: both are native (`claude_sign_in`, `chatgpt_sign_in`). A Start on a
-plan pulls whatever its Bot and services need that is not there, each showing the download as
-Install does (`main.rs`). So a switch to a plan downloads its image then.
+Install pulls it only for an installation whose picked Bot is it ([`plan_images`]), and an update
+leaves the next release's copy alone for every other installation.
 */
-pub const PLAN_IMAGES: [&str; 2] = [
-    crate::plan::SIGN_IN_IMAGE,
-    crate::plan::CHATGPT_SIGN_IN_IMAGE,
-];
+pub const PLAN_IMAGES: [&str; 1] = [crate::plan::SIGN_IN_IMAGE];
 
 /**
-The plan images ([`PLAN_IMAGES`]) the installation in `root` runs, from the `.env` its last Start
-wrote:
+The plan images ([`PLAN_IMAGES`]) the installation in `root` runs: the Claude Agent SDK, where it is
+the Bot the person picked, named in the `.env` its last Start wrote (`PICKED_HARNESS_IMAGE`).
 
-- A Claude plan names the Claude Agent SDK as its Bot (`PICKED_HARNESS_IMAGE`): only a plan picks
-  that Bot (`harness::for_credential`).
-- A plan recorded for the installation (`stack::plan_engine`) runs its own engine: the Claude Agent
-  SDK for a Claude plan, the Python LangGraph image for a ChatGPT plan. Every Start names both plan
-  engines' addresses whatever the plan, so the address says nothing. An installation from before the
-  plan ran as a service names only the plan's token store.
-
-Every other sign-in names neither, and an installation nobody has signed in to has no `.env`.
+Every other Bot names none, a plan's included, and an installation nobody has signed in to has no
+`.env`.
 */
 pub fn plan_images(root: &Path) -> Vec<&'static str> {
-    let set = crate::env::already_set(
-        &root.join(".env"),
-        &["PICKED_HARNESS_IMAGE", "CHATGPT_AUTH_FILE"],
-    );
-    let named = |key: &str| set.get(key).is_some_and(|value| !value.trim().is_empty());
+    let set = crate::env::already_set(&root.join(".env"), &["PICKED_HARNESS_IMAGE"]);
     let mut images = Vec::new();
     let bot = set.get("PICKED_HARNESS_IMAGE").map(String::as_str);
     let claude = deployment::reference(root, crate::plan::SIGN_IN_IMAGE)
@@ -168,18 +151,6 @@ pub fn plan_images(root: &Path) -> Vec<&'static str> {
             || bot.contains(&format!("/openbot-{}@", crate::plan::SIGN_IN_IMAGE))
     }) {
         images.push(crate::plan::SIGN_IN_IMAGE);
-    }
-    let engine = crate::stack::plan_engine(root).map(|engine| engine.service);
-    if engine == Some("agent-claude-plan") && !images.contains(&crate::plan::SIGN_IN_IMAGE) {
-        images.push(crate::plan::SIGN_IN_IMAGE);
-    }
-    // Only when the release laid out here has the ChatGPT plan's engine: a release from before the
-    // OpenAI Agents SDK engine has none, and the plan's engine comes with the release that does, when
-    // Start moves the folder to it (as `harness::the_release_includes` does for the Bot).
-    if (named("CHATGPT_AUTH_FILE") || engine == Some(crate::plan::CHATGPT_PLAN_SERVICE))
-        && deployment::reference(root, crate::plan::CHATGPT_SIGN_IN_IMAGE).is_ok()
-    {
-        images.push(crate::plan::CHATGPT_SIGN_IN_IMAGE);
     }
     images
 }
@@ -402,7 +373,8 @@ pub(crate) fn require_images_within(
                         );
                     }
                     waited = true;
-                    std::thread::sleep(every);
+                    // Spread over the upper half of `every`, as every poll of an engine is.
+                    std::thread::sleep(crate::backoff::jittered(every));
                 }
             }
         }
@@ -522,9 +494,9 @@ pub fn incomplete_deployment(root: &Path) -> Option<Problem> {
 }
 
 /// Every image Install pulls for the release laid out in `release`, run as `root`'s project: the
-/// Compose services desktop runs with the picked Bot, the migration, and a plan's image only for an
-/// installation on that plan ([`plan_images`]); never the agents this installation does not run or
-/// the all-in-one image desktop never runs.
+/// Compose services desktop runs with the picked Bot, the migration, and the Claude Agent SDK's
+/// image only where it is the picked Bot ([`plan_images`]); never the agents this installation does
+/// not run or the all-in-one image desktop never runs.
 pub fn installation_pull_set(
     address: &Address,
     root: &Path,
@@ -555,8 +527,7 @@ pub fn installation_pull_set_by(
         .and_then(|picked| picked.installed_port())
         .is_some();
     let mut images = stack::installation_images_by(compose(&settings), root, release, installed)?;
-    // A plan's image only for an installation on that plan. A first install has no sign-in yet:
-    // a sign-in to a plan pulls its image (`PLAN_IMAGES`).
+    // The Claude Agent SDK's image where the `.env` names it as the picked Bot (`PLAN_IMAGES`).
     for published in plan_images(root) {
         images.push(deployment::reference(release, published)?);
     }

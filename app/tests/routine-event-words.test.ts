@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { ResponsibilityRecord } from "@/lib/responsibilities";
-import { describeEvent, eventDetail } from "@/lib/routines/events";
+import {
+  describeEvent,
+  eventDetail,
+  subscriptionStarts,
+} from "@/lib/routines/events";
 import { goalStarts } from "@/lib/routines/merged";
 import type { RoutineRecord } from "@/lib/routines/queries";
 
@@ -110,5 +114,92 @@ describe("a goal's starts on the Routines list", () => {
     );
     expect(starts).not.toContain("check_run.completed");
     expect(starts).not.toContain("issues.opened");
+  });
+});
+
+/*
+ * FOUND 10 DECEMBER 2026: the server listens for a connected app's events by the app's own trigger
+ * name, and leaves `connector` out of the sources it lists, so every connected-app event was said
+ * never to start its goal. The names below are real: the first is Gmail's own, the other two are what
+ * goals on OpenBot Cloud were saved with, and neither names an event an app sends.
+ */
+describe("which connected-app events start a goal", () => {
+  // The sources a server lists today: connected apps are not among them.
+  const listed = ["github", "linear", "sentry", "pagerduty", "email"];
+
+  test.each([
+    ["GMAIL_NEW_GMAIL_MESSAGE", true],
+    ["SLACK_RECEIVE_MESSAGE", true],
+    ["gmail.new_message", false],
+    ["an email arrives in the uc3m inbox", false],
+    ["", false],
+    ["*", false],
+  ] as const)("“%s” starts it: %p", (eventType, starts) => {
+    expect(subscriptionStarts({ source: "connector", eventType }, listed)).toBe(
+      starts,
+    );
+    // Whatever the server lists, or a trigger on the goal: the name alone decides.
+    expect(
+      subscriptionStarts({ source: "connector", eventType }, [
+        ...listed,
+        "connector",
+      ]),
+    ).toBe(starts);
+    expect(
+      subscriptionStarts({ source: "connector", eventType }, listed, [
+        "connector",
+      ]),
+    ).toBe(starts);
+  });
+
+  test("other sources still follow what the server lists and the goal's triggers", () => {
+    expect(
+      subscriptionStarts({ source: "github", eventType: "push" }, listed),
+    ).toBe(true);
+    expect(
+      subscriptionStarts({ source: "slack", eventType: "message" }, listed),
+    ).toBe(false);
+    expect(
+      subscriptionStarts({ source: "slack", eventType: "message" }, listed, [
+        "slack",
+      ]),
+    ).toBe(true);
+    expect(
+      subscriptionStarts({ source: "schedule", eventType: "tick" }, listed),
+    ).toBe(false);
+  });
+
+  test("the Routines row names the app's own event as a start, and leaves the others out", () => {
+    const valid = {
+      source: "connector",
+      eventType: "GMAIL_NEW_GMAIL_MESSAGE",
+    } as const;
+    const starts = goalStarts(
+      goal([
+        valid,
+        { source: "connector", eventType: "gmail.new_message" },
+        {
+          source: "connector",
+          eventType: "an email arrives in the uc3m inbox",
+        },
+      ]),
+      [],
+      [],
+      describeEvent,
+      (subscription) => subscriptionStarts(subscription, listed),
+    );
+    expect(starts).toBe(describeEvent(valid));
+  });
+
+  test("a goal waiting only on a misnamed app event says it runs when asked", () => {
+    expect(
+      goalStarts(
+        goal([{ source: "connector", eventType: "gmail.new_message" }]),
+        [],
+        [],
+        describeEvent,
+        (subscription) => subscriptionStarts(subscription, listed),
+      ),
+    ).toBe("When you ask");
   });
 });

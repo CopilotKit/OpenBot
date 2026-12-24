@@ -1,0 +1,50 @@
+name: Flaky tests set aside
+description: >-
+  Writes the tests set aside, as the workflow's first job read them once for the whole run (the open
+  flaky-test issues the flaky tests watch marked; here, CI's `changes`), to
+  flaky-tests-quarantine.json in the runner's temporary folder, where the job's test steps read them
+  (scripts/flaky-tests.ts, or a test runner's own flaky reporter). It asks GitHub nothing: the test
+  steps hold no token, and neither does a test they run. An empty or missing list sets nothing aside.
+
+# Kept once, here, for every repository that runs this CI process (.github/shared-ci.json): used as
+# `<owner>/<repo>/.github/actions/flaky-tests-quarantine@<sha>`, it needs no checkout of its own.
+#
+# The list comes as a file, in the artifact the first job's flaky-tests-list uploaded, never through
+# an input: an input reaches the step as an environment variable, and Linux caps one at 128 KB
+# (MAX_ARG_STRLEN). The list grows with the open flaky-test issues. On 17 December 2026 a list of
+# per-file test durations, handed on the same way, passed that cap and every test shard failed to
+# start ("Argument list too long"). `list` stays for a caller still on an older pin of the first
+# job's action.
+
+inputs:
+  artifact:
+    description: >-
+      The artifact the first job's flaky-tests-list uploaded the tests set aside to (its `artifact`
+      input).
+    required: false
+    default: ""
+  list:
+    description: >-
+      Only for a caller whose first job is on an older pin: the tests set aside, as JSON (that job's
+      `flaky_tests` output). Use `artifact`.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    # Into the runner's temporary folder as flaky-tests-quarantine.json, the one file in it.
+    - name: The tests set aside, as the first job read them
+      if: inputs.artifact != ''
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: ${{ inputs.artifact }}
+        path: ${{ runner.temp }}
+    - name: The tests set aside
+      if: inputs.artifact == ''
+      shell: bash
+      env:
+        LIST: ${{ inputs.list }}
+      run: |
+        if [ -n "$LIST" ]; then printf '%s\n' "$LIST"; else echo '{"tests":{}}'; fi \
+          > "$RUNNER_TEMP/flaky-tests-quarantine.json"

@@ -3,9 +3,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The cards a Bot's personal settings changes are drawn as, in a real browser: `update_my_settings`,
@@ -53,7 +55,7 @@ function marksModule(): string {
 }
 
 async function bundle(fixture: string): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, fixture)],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -148,7 +150,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   engine: string,
@@ -310,7 +312,7 @@ describe.skipIf(!asked)("the personal settings cards", () => {
             );
             expect(sideways).toBe(false);
             const cards = await read(page);
-            expect(Object.keys(cards)).toHaveLength(12);
+            expect(Object.keys(cards)).toHaveLength(13);
             for (const card of Object.values(cards)) {
               expect(card.inside).toBe(true);
               expect(card.valuesInside).toBe(true);
@@ -331,7 +333,11 @@ describe.skipIf(!asked)("the personal settings cards", () => {
                 now: "Reply in British English. Keep answers short and lead with the decision.",
               },
               { label: "Skin", was: "OpenBot", now: "OpenDuet" },
-              { label: "Check-ins from all your Bots", was: "Off", now: "On" },
+              {
+                label: "Proactivity from all your Bots",
+                was: "Off",
+                now: "On",
+              },
               {
                 label: "Where updates go: Progress",
                 was: "Every way you can be reached",
@@ -349,6 +355,15 @@ describe.skipIf(!asked)("the personal settings cards", () => {
               state: "done",
               title: "Your approvals",
               link: { text: "Open Approvals", href: "/settings/approvals" },
+            });
+            // The import reminder alone opens Import, where its switch is.
+            expect(cards["reminder-done"]).toMatchObject({
+              state: "done",
+              title: "Your import reminder",
+              link: { text: "Open Import", href: "/settings/import" },
+              rows: [
+                { label: "Remind me to import again", was: "On", now: "Off" },
+              ],
             });
 
             const refused = cards["settings-refused"];
@@ -394,9 +409,10 @@ describe.skipIf(!asked)("the personal settings cards", () => {
             expect(links.map((link) => link.text)).toEqual([
               "Open Settings",
               "Open Approvals",
+              "Open Import",
               "Open Setup",
-              "Open Apps",
-              "Open Apps",
+              "Open Connectors in this Bot’s settings",
+              "Open Connectors in this Bot’s settings",
             ]);
             for (const link of links)
               expect(link).toMatchObject({
@@ -431,7 +447,10 @@ describe.skipIf(!asked)("the personal settings cards", () => {
               state: "done",
               title: "Scout",
               badge: "Changed",
-              link: { text: "Open Apps", href: "/bots/bot-scout/apps" },
+              link: {
+                text: "Open Connectors in this Bot’s settings",
+                href: "/bots/bot-scout/apps",
+              },
             });
             expect(apps?.rows).toEqual([
               { label: "Send email", was: "Off", now: "On" },
@@ -471,7 +490,10 @@ describe.skipIf(!asked)("the personal settings cards", () => {
               state: "done",
               title: "Ledger",
               rows: [{ label: "Notion", was: "Can use", now: "Can't use" }],
-              link: { text: "Open Apps", href: "/bots/bot-ledger/apps" },
+              link: {
+                text: "Open Connectors in this Bot’s settings",
+                href: "/bots/bot-ledger/apps",
+              },
             });
             // Still running: the Bot the call names, and what it asks for, in the rows' words.
             expect(cards["apps-running"]).toMatchObject({
@@ -521,7 +543,7 @@ describe.skipIf(!asked)("the personal settings cards", () => {
 type Pair = {
   /** Each row of the card: its label and what it says now. */
   rows: { label: string; now: string }[];
-  /** The screen's words, and its switches and choices by name. */
+  /** The screen's words and what its fields hold, and its switches and choices by name. */
   screen: string;
   switches: Record<string, boolean>;
   side: boolean;
@@ -544,7 +566,17 @@ function pairs(page: Page): Promise<Record<string, Pair>> {
             now: words(row.querySelector('[data-value="after"]')),
           }),
         ),
-        screen: words(screen),
+        // What the screen shows: its words, and what its fields hold (Setup edits text in place).
+        screen: [
+          words(screen),
+          ...[
+            ...(screen?.querySelectorAll<
+              HTMLInputElement | HTMLTextAreaElement
+            >("input, textarea") ?? []),
+          ].map((field) => field.value),
+        ]
+          .join(" ")
+          .trim(),
         switches: Object.fromEntries(
           [...(screen?.querySelectorAll('[role="switch"]') ?? [])].map(
             (control) => [
@@ -623,7 +655,9 @@ describe.skipIf(!asked)("each card beside the screen it changes", () => {
               "OpenDuet",
               "On",
             ]);
-            expect(general?.switches["Check-ins for all your Bots"]).toBe(true);
+            expect(general?.switches["Proactivity for all your Bots"]).toBe(
+              true,
+            );
 
             const notifications = drawn.notifications;
             expect(notifications?.rows).toEqual([

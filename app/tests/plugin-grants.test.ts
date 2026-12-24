@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import type { QueryClient } from "@tanstack/react-query";
+import { MutationObserver, QueryClient } from "@tanstack/react-query";
 import {
   grantPlugin,
   revokePlugin,
@@ -35,27 +35,6 @@ function capturingFetch(status: number, body: unknown) {
     });
   }) as unknown as typeof fetch;
   return seen;
-}
-
-function invalidationRecorder() {
-  const invalidated: unknown[] = [];
-  const queryClient = {
-    invalidateQueries: async (filter: unknown) => {
-      invalidated.push(filter);
-    },
-  } as unknown as QueryClient;
-  return { queryClient, invalidated };
-}
-
-/*
- * The context TanStack Query hands a mutation callback alongside its variables. These tests drive
- * the callbacks directly rather than through a MutationObserver, so they have to supply it. Both
- * fields are the real thing rather than a stand-in: `meta` is undefined exactly as it is for a
- * mutation declared without one, and `mutationKey` is optional and genuinely absent, because none
- * of these options factories sets one.
- */
-function mutationContext(queryClient: QueryClient) {
-  return { client: queryClient, meta: undefined };
 }
 
 test("one grant is one PUT at the grant's address under the Bot", async () => {
@@ -121,38 +100,35 @@ test("a refused grant carries the server's own sentence", async () => {
 
 test("granting one on its own still carries its refetch", async () => {
   const seen = capturingFetch(200, {});
-  const { queryClient, invalidated } = invalidationRecorder();
-  const options = setPluginGrantMutationOptions(queryClient);
-
-  await options.mutationFn?.(
-    {
-      agentId: "agent-1",
-      granted: true,
-      kind: "mcp",
-      ref: "notion/search",
-    },
-    mutationContext(queryClient),
-  );
   /*
-   * ON SETTLE RATHER THAN ON SUCCESS, which is where this refetch lives now and why this call
-   * changed. A grant (replaceBotGrant) upserts the grant and then files the trail row, with no
-   * catch over either, so a refusal from it is not evidence that the grant did not land — see
-   * `invalidatePlugins`, which makes the argument for the whole surface. `onSettled` is the one slot
-   * that runs on both outcomes; `plugin-mutation-refresh.test.ts` is where the refused half is
-   * pinned, for this write and the thirteen that share its shape.
+   * A real client, through a real `MutationObserver`: the refetch waits for the last grant in
+   * flight (`optimistically`), which only a client that is running the write can say.
    */
-  await options.onSettled?.(
-    undefined,
-    null,
-    {
-      agentId: "agent-1",
-      granted: true,
-      kind: "mcp",
-      ref: "notion/search",
-    },
-    undefined,
-    mutationContext(queryClient),
-  );
+  const queryClient = new QueryClient({
+    defaultOptions: { mutations: { retry: false } },
+  });
+  const invalidated: unknown[] = [];
+  const invalidate = queryClient.invalidateQueries.bind(queryClient);
+  queryClient.invalidateQueries = ((filters: never) => {
+    invalidated.push(filters);
+    return invalidate(filters);
+  }) as typeof queryClient.invalidateQueries;
+  /*
+   * ON SETTLE RATHER THAN ON SUCCESS. A grant (replaceBotGrant) upserts the grant and then files the
+   * trail row, with no catch over either, so a refusal from it is not evidence that the grant did
+   * not land — see `invalidatePlugins`, which makes the argument for the whole surface. `onSettled`
+   * is the one slot that runs on both outcomes; `plugin-mutation-refresh.test.ts` is where the
+   * refused half is pinned, for this write and the thirteen that share its shape.
+   */
+  await new MutationObserver(
+    queryClient,
+    setPluginGrantMutationOptions(queryClient),
+  ).mutate({
+    agentId: "agent-1",
+    granted: true,
+    kind: "mcp",
+    ref: "notion/search",
+  });
 
   expect(seen).toHaveLength(1);
   expect(invalidated).toEqual([

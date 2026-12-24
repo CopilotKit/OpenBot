@@ -1,9 +1,13 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A conversation opened while the OpenBot it is connected to can't be reached, in a real browser.
@@ -34,7 +38,7 @@ const PLACEHOLDER = "This conversation will show here when OpenBot answers.";
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "offline-conversation-layout.fixture.tsx"),
     ],
@@ -125,7 +129,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -203,7 +207,9 @@ describe.skipIf(!asked)(
                 });
               }
               const header = page.locator('[data-slot="conversation-header"]');
-              expect(await header.textContent()).toContain("Release Bot");
+              await expectSettled(() => header.textContent()).toContain(
+                "Release Bot",
+              );
               const drawn = await page
                 .getByText(PLACEHOLDER)
                 .evaluate((line) => {
@@ -224,7 +230,9 @@ describe.skipIf(!asked)(
                 sideways: false,
                 quiet: true,
               });
-              expect(await page.getByRole("alert").count()).toBe(0);
+              await expectSettled(() => page.getByRole("alert").count()).toBe(
+                0,
+              );
             } finally {
               await page.close();
             }

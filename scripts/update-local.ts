@@ -1,5 +1,13 @@
-/** Explicit source-checkout upgrades. No startup path imports or invokes this module. */
-import { createHash, randomUUID } from "node:crypto";
+/** Explicit source-checkout upgrades. No startup path applies one. scripts/start.sh imports the two
+ * database password functions, `checkDatabasePassword` and `applyDatabasePassword`, and nothing else.
+ * `ownDatabasePassword` is a command of its own in scripts/update.ts. */
+import {
+  createHash,
+  createHmac,
+  pbkdf2Sync,
+  randomBytes,
+  randomUUID,
+} from "node:crypto";
 import {
   closeSync,
   createReadStream,
@@ -32,6 +40,8 @@ export interface CommandOptions {
   env?: NodeJS.ProcessEnv;
   stdoutFile?: string;
   stdinFile?: string;
+  /** Text for the command's standard input, for what may not be in its arguments. */
+  stdin?: string;
   /** A kill deadline, only where the caller states one. Absent means the command runs to its end:
    * a migration, backup, pull or startup cut off partway is worse than one that takes long. */
   timeoutMs?: number;
@@ -56,7 +66,11 @@ export const runCommand: CommandRunner = async (command, options) => {
     const child = Bun.spawn([...command], {
       cwd: options.cwd,
       env: options.env ?? process.env,
-      stdin: input ?? "ignore",
+      stdin:
+        input ??
+        (options.stdin === undefined
+          ? "ignore"
+          : new TextEncoder().encode(options.stdin)),
       stdout: output ?? "pipe",
       stderr: "pipe",
       timeout: options.timeoutMs,
@@ -143,6 +157,7 @@ interface ComposeService {
   image?: string;
   environment?: Record<string, string>;
   volumes?: { type?: string; source?: string; target?: string }[];
+  ports?: { published?: string; target?: number }[];
 }
 interface ComposeConfiguration {
   /** Whether the Compose file this was resolved from says its server does the scheduled work
@@ -179,7 +194,10 @@ export function atomicJson(path: string, value: unknown) {
   }
   renameSync(temporary, path);
 }
-function environment(root: string): NodeJS.ProcessEnv {
+function environment(
+  root: string,
+  inherited: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv {
   const values: NodeJS.ProcessEnv = {};
   if (existsSync(join(root, ".env"))) {
     for (const line of readFileSync(join(root, ".env"), "utf8").split(
@@ -199,7 +217,7 @@ function environment(root: string): NodeJS.ProcessEnv {
       values[match[1]] = value;
     }
   }
-  return { ...values, ...process.env };
+  return { ...values, ...inherited };
 }
 export function acceptedBuildEnvironment(root: string): Record<string, string> {
   const manifest = parseReleaseManifest(
@@ -429,6 +447,35 @@ function uses(configuration: ComposeConfiguration, service: string) {
 function ownServices(configuration: ComposeConfiguration) {
   return uses(configuration, "worker") ? ["server", "worker"] : ["server"];
 }
+/** The shared computer and the supervisor: not the server's image's services, but made again with
+ * it, where the installation runs them, so all three hold the same tokens and networks. A release
+ * that changes either (this one moved the supervisor onto a network of its own and stopped falling
+ * back to published tokens) would otherwise leave them on the old ones beside a new server. Their
+ * volumes are kept; the supervisor replaces each per-Bot computer still holding an old token the
+ * next time it is asked for it, keeping that computer's volumes too. */
+const COMPANIONS = ["agent-computer", "supervisor"];
+/** The fixed values docker-compose.yml once fell back to for these two tokens, printed in the
+ * repository. Each per-Bot computer's token is derived from COMPUTER_TOKEN, so with these anybody
+ * could work out every computer's. */
+const PUBLISHED_TOKENS = new Set([
+  "openbot-dev-computer-token",
+  "openbot-dev-supervisor-token",
+]);
+/** The computer and supervisor tokens the server in `configuration` would be given that are
+ * missing or published: COMPUTER_TOKEN always, SUPERVISOR_TOKEN where it calls a supervisor. */
+export function unsetComputerTokens(
+  configuration: Pick<ComposeConfiguration, "services">,
+) {
+  const environment = configuration.services.server?.environment ?? {};
+  const needed = ["COMPUTER_TOKEN"];
+  if (environment.COMPUTER_SUPERVISOR_URL?.trim())
+    needed.push("SUPERVISOR_TOKEN");
+  return needed.filter((name) => {
+    if (!(name in environment)) return false;
+    const value = environment[name]?.trim() ?? "";
+    return !value || PUBLISHED_TOKENS.has(value);
+  });
+}
 /** `ownServices`, with `migrate` where the file uses it. Otherwise the server applies its
  * migrations when it starts. */
 function serverImageServices(configuration: ComposeConfiguration) {
@@ -503,6 +550,7 @@ function preservedState(
       "COMPUTER_NAMESPACE",
       "TENANT_PACKAGE_DIR",
       "OPENBOT_MODEL_OAUTH_FILE",
+      "OPENBOT_CHATGPT_SIGN_IN_FILE",
     ]) {
       const existing = service.environment?.[key];
       if (existing && existing !== after.services[name]?.environment?.[key])
@@ -533,6 +581,639 @@ function requireBundledBackupTarget(
       "Bundled database backup cannot guarantee the resolved DATABASE_URL target: database/user/port must match the postgres service and URI query overrides are unsupported; configure a reviewed backup path before upgrading",
     );
   }
+}
+/** The password earlier releases' Compose files name. docker-compose.yml falls back to it when
+ * POSTGRES_PASSWORD is unset. */
+const SHARED_DATABASE_PASSWORD = "openbot";
+/** The login that password belongs to: the one a bundled database is made with, a superuser. It is
+ * there also when the server uses another. */
+const SHARED_DATABASE_LOGIN = "openbot";
+/** Said in place of the stored password by a database whose login may not read it. */
+const UNREADABLE = "unreadable";
+/** The login the server uses for the bundled database, as Compose resolved it, with the
+ * POSTGRES_PASSWORD the database is `given`, or nothing when the server's database is somewhere
+ * else. */
+function bundledDatabase(configuration: ComposeConfiguration) {
+  // `docker compose config` writes each `$` of a value as `$$`.
+  const plain = (value = "") => value.replaceAll("$$", () => "$");
+  const address = plain(
+    configuration.services.server?.environment?.DATABASE_URL,
+  );
+  if (!address) return;
+  const given = plain(
+    configuration.services.postgres?.environment?.POSTGRES_PASSWORD,
+  );
+  let url: URL | undefined;
+  let password = "";
+  try {
+    url = new URL(address);
+    password = decodeURIComponent(url.password);
+  } catch {
+    // Told below, without the address: it holds the password.
+  }
+  // Only an address made from POSTGRES_PASSWORD for the bundled database is held to this. Any other
+  // that does not parse is somebody's own, such as one that names several hosts.
+  const login = address.indexOf(`:${given}@`);
+  if (
+    login >= 0 &&
+    /^postgres(:\d+)?([/?#]|$)/.test(address.slice(login + given.length + 2)) &&
+    (!url || password !== given)
+  )
+    throw new Error(
+      "The server's DATABASE_URL cannot be read. If you set POSTGRES_PASSWORD yourself, use only letters, digits and - . _ ~ in it: it becomes part of that address",
+    );
+  if (url?.hostname !== "postgres") return;
+  return {
+    user: decodeURIComponent(url.username),
+    name: decodeURIComponent(url.pathname.slice(1)),
+    password,
+    given,
+  };
+}
+/** A database address without its password, for telling whether two name the same database. */
+function databaseIdentity(address: string | undefined) {
+  if (!address) return address;
+  try {
+    const url = new URL(address);
+    if (url.hostname !== "postgres") return address;
+    url.password = "";
+    return url.href;
+  } catch {
+    return address;
+  }
+}
+/** What PostgreSQL stores for a password (RFC 5802, `SCRAM-SHA-256$<iterations>:<salt>$...`). Made
+ * here, as psql's own `\password` does, so the database is never sent the password and cannot write
+ * it in its log. */
+function scramVerifier(
+  password: string,
+  salt = randomBytes(16),
+  iterations = 4096,
+) {
+  const salted = pbkdf2Sync(
+    password.normalize("NFKC"),
+    salt,
+    iterations,
+    32,
+    "sha256",
+  );
+  const key = (name: string) =>
+    createHmac("sha256", salted).update(name).digest();
+  const stored = createHash("sha256")
+    .update(key("Client Key"))
+    .digest("base64");
+  return `SCRAM-SHA-256$${iterations}:${salt.toString("base64")}$${stored}:${key("Server Key").toString("base64")}`;
+}
+/** Whether `password` is the one behind what the database stores for `user`. */
+function opens(stored: string, password: string, user: string) {
+  const scram = /^SCRAM-SHA-256\$(\d+):([^$]+)\$/.exec(stored);
+  if (scram)
+    return (
+      scramVerifier(
+        password,
+        Buffer.from(scram[2] ?? "", "base64"),
+        Number(scram[1]),
+      ) === stored
+    );
+  return (
+    stored ===
+    `md5${createHash("md5")
+      .update(password + user)
+      .digest("hex")}`
+  );
+}
+export interface DatabasePasswordOptions {
+  root: string;
+  project?: string;
+  env?: NodeJS.ProcessEnv;
+  run?: CommandRunner;
+  /** How long the database may take to answer. */
+  timeoutSeconds?: number;
+}
+async function resolvedConfiguration({
+  root,
+  project,
+  env = process.env,
+  run = runCommand,
+}: DatabasePasswordOptions) {
+  return readConfiguration(
+    await run(
+      compose(
+        ["--profile", "openbot", "config", "--format", "json"],
+        root,
+        project,
+      ),
+      { cwd: root, env },
+    ),
+    installedComposeFile(root),
+  );
+}
+/** Refuses a database password the server could not use, before a database is made with it. */
+export async function checkDatabasePassword(options: DatabasePasswordOptions) {
+  bundledDatabase(await resolvedConfiguration(options));
+}
+/** Puts `value` for `name` in `.env`, for its owner alone. The whole file is replaced at once, and is on
+ * the disk before this returns. */
+function writeSetting(root: string, name: string, value: string) {
+  const link = join(root, ".env");
+  const path = existsSync(link) ? realpathSync(link) : link;
+  const lines = existsSync(path)
+    ? readFileSync(path, "utf8")
+        .split("\n")
+        .filter((line) => !line.startsWith(`${name}=`))
+    : [];
+  while (lines.at(-1) === "") lines.pop();
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  const descriptor = openSync(temporary, "wx", 0o600);
+  try {
+    writeFileSync(descriptor, `${[...lines, `${name}=${value}`].join("\n")}\n`);
+    fsyncSync(descriptor);
+  } finally {
+    closeSync(descriptor);
+  }
+  renameSync(temporary, path);
+}
+/** Gives an installation still on the shared password one of its own in `.env`, and in `env` for the
+ * commands that follow. Only `.env` changes here; `applyDatabasePassword` changes the database. An
+ * installation whose Compose files do not take the password from there keeps what it has. */
+async function mintDatabasePassword(
+  options: DatabasePasswordOptions & { env: NodeJS.ProcessEnv },
+) {
+  const current = bundledDatabase(await resolvedConfiguration(options));
+  // The server's own login first. With a password of its own there, the database may still be given
+  // the shared one for the login it was made with.
+  const which =
+    current?.password === SHARED_DATABASE_PASSWORD ? "password" : "given";
+  if (current?.[which] !== SHARED_DATABASE_PASSWORD) return;
+  const minted = randomBytes(32).toString("hex");
+  const env = { ...options.env, POSTGRES_PASSWORD: minted };
+  const next = bundledDatabase(
+    await resolvedConfiguration({ ...options, env }),
+  );
+  if (next?.[which] !== minted) return;
+  writeSetting(options.root, "POSTGRES_PASSWORD", minted);
+  options.env.POSTGRES_PASSWORD = minted;
+}
+/** Makes the bundled database's password the one the server is given.
+ *
+ * POSTGRES_PASSWORD counts only when the database's volume is first made, so an installation from
+ * before keeps the shared password until this changes it. THE ORDER: the new password is in `.env`,
+ * on the disk, before the database changes. Stopped between the two, `.env` has the new one and the
+ * database the shared one, which is exactly what this looks for, so the next start finishes it. The
+ * other way round, a stop would leave a database nobody has the password of.
+ *
+ * Only the shared password is ever replaced. A database that has neither it nor the server's was
+ * given its password by somebody, and is left as it is. Everything goes to the database on standard
+ * input.
+ *
+ * Only a superuser may read what the database stores. For any other login this logs in with each
+ * password instead, and where neither works it answers "unknown" and changes nothing: the server
+ * says itself whether it gets in.
+ *
+ * The login the database was made with is given POSTGRES_PASSWORD too when the server uses another
+ * one. Whichever it uses, this ends by asking the database: "open" says that login still gets in with
+ * the shared password. */
+export async function applyDatabasePassword(
+  options: DatabasePasswordOptions,
+): Promise<"changed" | "unchanged" | "unknown" | "open"> {
+  const { root, project, env = process.env, run = runCommand } = options;
+  const configuration = await resolvedConfiguration(options);
+  const database = bundledDatabase(configuration);
+  if (!database) return "unchanged";
+  const psql = (sql: string, user = database.user) =>
+    run(
+      compose(
+        [
+          "exec",
+          "-T",
+          "postgres",
+          "psql",
+          "-XqAt",
+          "--set=ON_ERROR_STOP=1",
+          "-U",
+          user,
+          "-d",
+          database.name,
+        ],
+        root,
+        project,
+      ),
+      { cwd: root, env, stdin: sql },
+    );
+  /** What the database stores as the password of `user`, asked as that login. */
+  const storedFor = async (user: string) =>
+    (
+      await psql(
+        `select has_table_privilege('pg_authid', 'select') as readable \\gset
+\\if :readable
+select rolpassword from pg_authid where rolname = current_user;
+\\else
+\\echo ${UNREADABLE}
+\\endif
+`,
+        user,
+      )
+    ).trim();
+  const deadline = Date.now() + (options.timeoutSeconds ?? 60) * 1000;
+  let stored = "";
+  for (;;)
+    try {
+      stored = await storedFor(database.user);
+      break;
+    } catch (error) {
+      if (Date.now() >= deadline) throw error;
+      // exact-wait: polls this machine's own Postgres container.
+      await Bun.sleep(1_000);
+    }
+  // From the container's own network address, where PostgreSQL asks for the password. 2 is psql's
+  // exit code for a connection it did not get.
+  const logsIn = async (password: string, user = database.user) =>
+    (
+      await run(
+        compose(
+          [
+            "exec",
+            "-T",
+            "postgres",
+            "sh",
+            "-c",
+            'IFS= read -r PGPASSWORD; export PGPASSWORD; exec psql -XqAtw -h "$(hostname)" -U "$1" -d "$2" -c "select 1"',
+            "sh",
+            user,
+            database.name,
+          ],
+          root,
+          project,
+        ),
+        { cwd: root, env, stdin: `${password}\n`, acceptExitCodes: [0, 2] },
+      )
+    ).trim() === "1";
+  const has = async (password: string) =>
+    stored === UNREADABLE
+      ? logsIn(password)
+      : opens(stored, password, database.user);
+  const give = async (user: string, password: string, as = user) => {
+    const settings = join(root, ".env");
+    if (existsSync(settings)) {
+      const descriptor = openSync(settings, "r+");
+      try {
+        fsyncSync(descriptor);
+      } finally {
+        closeSync(descriptor);
+      }
+    }
+    await psql(
+      `alter role "${user.replaceAll('"', '""')}" password '${scramVerifier(password)}';\n`,
+      as,
+    );
+  };
+  let result: "changed" | "unchanged" | "open" = "unchanged";
+  if (!(await has(database.password))) {
+    const shared = await has(SHARED_DATABASE_PASSWORD);
+    if (!shared && stored === UNREADABLE) return "unknown";
+    if (!shared)
+      throw new Error(
+        'The database has another password than the one in POSTGRES_PASSWORD, so it was left as it is. See "The database\'s password" in docs/configuration.md',
+      );
+    await give(database.user, database.password);
+    result = "changed";
+  }
+  // Both ways, because each misses a case: what is stored says nothing of a database that asks for no
+  // password, and a login can be refused for another reason than its password. That login may be
+  // gone, or have no right to log in: asking as it then fails, and so does logging in.
+  const isOpen = async () => {
+    const kept = await storedFor(SHARED_DATABASE_LOGIN).catch(() => UNREADABLE);
+    return (
+      opens(kept, SHARED_DATABASE_PASSWORD, SHARED_DATABASE_LOGIN) ||
+      (await logsIn(SHARED_DATABASE_PASSWORD, SHARED_DATABASE_LOGIN))
+    );
+  };
+  if (await isOpen()) {
+    const { given } = database;
+    if (
+      database.user !== SHARED_DATABASE_LOGIN &&
+      given &&
+      given !== SHARED_DATABASE_PASSWORD
+    )
+      // A login may always change its own password. The server's is asked where that one can't
+      // connect inside the container. Whether either worked is asked below.
+      try {
+        await give(SHARED_DATABASE_LOGIN, given);
+        result = "changed";
+      } catch {
+        await give(SHARED_DATABASE_LOGIN, given, database.user).then(
+          () => {
+            result = "changed";
+          },
+          () => {},
+        );
+      }
+    if (await isOpen()) result = "open";
+  }
+  // A DATABASE_URL for a server run outside Compose, where the installation publishes the database's
+  // port and the address names it with the shared password.
+  const address = environment(root, {}).DATABASE_URL;
+  if (address) {
+    const url = URL.canParse(address) ? new URL(address) : undefined;
+    const password =
+      url?.username === database.user
+        ? database.password
+        : url?.username === SHARED_DATABASE_LOGIN
+          ? database.given
+          : "";
+    if (
+      url &&
+      password &&
+      password !== SHARED_DATABASE_PASSWORD &&
+      ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) &&
+      url.pathname === `/${database.name}` &&
+      url.password === SHARED_DATABASE_PASSWORD &&
+      configuration.services.postgres?.ports?.some(
+        ({ published, target }) =>
+          target === 5432 && published === (url.port || "5432"),
+      )
+    ) {
+      url.password = encodeURIComponent(password);
+      writeSetting(root, "DATABASE_URL", url.href);
+    }
+  }
+  return result;
+}
+interface ServerContainer {
+  Config: { Image: string; Env: string[] | null };
+  HostConfig: {
+    PortBindings: Record<string, { HostPort: string }[] | null> | null;
+  };
+}
+/** Whether Compose, given this configuration, makes the server's container again with nothing changed but
+ * the database's password: the same image, settings and published ports. */
+function remakes(
+  container: ServerContainer,
+  configuration: ComposeConfiguration,
+) {
+  const server = configuration.services.server;
+  const has = new Set(container.Config.Env ?? []);
+  const published = Object.entries(container.HostConfig.PortBindings ?? {})
+    .flatMap(([port, hosts]) =>
+      (hosts ?? []).map(({ HostPort }) => `${HostPort}:${port.split("/")[0]}`),
+    )
+    .filter((port) => !port.startsWith(":") && !port.startsWith("0:"));
+  const wanted = (server?.ports ?? [])
+    .filter(({ published }) => published && published !== "0")
+    .map(({ published, target }) => `${published}:${target}`);
+  return (
+    server?.image === container.Config.Image &&
+    Object.entries(server.environment ?? {}).every(
+      ([name, value]) =>
+        value === null ||
+        name === "DATABASE_URL" ||
+        name === "POSTGRES_PASSWORD" ||
+        has.has(`${name}=${value.replaceAll("$$", () => "$")}`),
+    ) &&
+    [...new Set(published)].sort().join() === [...new Set(wanted)].sort().join()
+  );
+}
+/** `update.ts local database-password`: gives an installation that nothing gave a password of its own
+ * one, for a server an update from an earlier release started and for a stack started with plain
+ * `docker compose up`. The steps are the ones a start takes, in the same order, so a run cut off
+ * anywhere is finished by the next.
+ *
+ * A running server is made again with the new password, or it could not open another connection. So
+ * nothing changes unless this can make the same server again. Returns what to tell the person. */
+export async function ownDatabasePassword({
+  root,
+  env: inherited = process.env,
+  run = runCommand,
+}: DatabasePasswordOptions): Promise<string> {
+  assertLocalStartAllowed(root);
+  const env = { ...inherited };
+  // `.env` is where the password is kept and where the next start reads it.
+  if (
+    !env.POSTGRES_PASSWORD ||
+    env.POSTGRES_PASSWORD === SHARED_DATABASE_PASSWORD ||
+    environment(root, {}).POSTGRES_PASSWORD
+  )
+    delete env.POSTGRES_PASSWORD;
+  const configuration = await resolvedConfiguration({ root, env, run });
+  if (!bundledDatabase(configuration))
+    return "This installation's server uses a database of your own, so nothing was changed.";
+  const project = configuration.name;
+  const id = (
+    await run(
+      compose(
+        ["--profile", "openbot", "ps", "--quiet", "server"],
+        root,
+        project,
+      ),
+      { cwd: root, env },
+    )
+  ).trim();
+  let serverEnv = env;
+  let container: ServerContainer | undefined;
+  if (id) {
+    container = JSON.parse(
+      await run(["docker", "inspect", "--format", "{{json .}}", id], {
+        cwd: root,
+      }),
+    );
+    // Started by hand, or by an update to the accepted release's own images.
+    const starts = [env];
+    // Or by hand with `--env-file backend-images.env --env-file .env`, as docs/development.md says:
+    // the environment wins over .env, and .env over that file.
+    const tag = environment(root, env).OPENBOT_BACKEND_TAG ?? backendTag(root);
+    if (tag) starts.push({ ...env, OPENBOT_BACKEND_TAG: tag });
+    if (existsSync(join(root, ACCEPTED))) {
+      const accepted = candidateEnvironment(
+        "image",
+        parseReleaseManifest(
+          JSON.parse(readFileSync(join(root, ACCEPTED), "utf8")),
+        ),
+        environment(root, env),
+      );
+      delete accepted.POSTGRES_PASSWORD;
+      starts.push(accepted);
+    }
+    let found: NodeJS.ProcessEnv | undefined;
+    for (const start of starts)
+      if (
+        !found &&
+        container &&
+        remakes(
+          container,
+          await resolvedConfiguration({ root, env: start, run }),
+        )
+      )
+        found = start;
+    if (!found)
+      throw new Error(
+        "Nothing was changed: the running server was started with other settings than this command sees, so it could not be started again the same way. If scripts/start.sh starts your OpenBot, run that instead: it changes the password itself. Otherwise set the variables you start OpenBot with and run this again",
+      );
+    serverEnv = found;
+  }
+  await mintDatabasePassword({ root, env: { ...env }, run });
+  const own = await resolvedConfiguration({ root, env, run });
+  if (bundledDatabase(own)?.password === SHARED_DATABASE_PASSWORD)
+    throw new Error(
+      "Nothing was changed: your Compose files name the database's password themselves. Have them take it from POSTGRES_PASSWORD, as docker-compose.yml does, then give this command again",
+    );
+  await startDatabase(root, project, env, run);
+  const result = await applyDatabasePassword({ root, env, run });
+  if (result === "unknown")
+    throw new Error(
+      "The database's password could not be checked, so it was left as it is. See \"The database's password\" in docs/configuration.md",
+    );
+  const address = (
+    await resolvedConfiguration({ root, env: serverEnv, run })
+  ).services.server?.environment?.DATABASE_URL?.replaceAll("$$", () => "$");
+  const restart =
+    container && !container.Config.Env?.includes(`DATABASE_URL=${address}`);
+  if (restart)
+    await run(
+      compose(
+        [
+          "--profile",
+          "openbot",
+          "up",
+          "-d",
+          "--no-build",
+          "--no-deps",
+          "server",
+        ],
+        root,
+        project,
+      ),
+      { cwd: root, env: serverEnv },
+    );
+  if (result === "open")
+    throw new Error(
+      `The database is still open: the login ${SHARED_DATABASE_LOGIN} still opens the database with the password ${SHARED_DATABASE_PASSWORD}, which every earlier release shared.${restart ? " The server was started again with the password in .env." : ""} Give that login another password, and if your settings let anybody in without one (POSTGRES_HOST_AUTH_METHOD=trust, or a pg_hba.conf of your own), change them. Then run this again. See "The database's password" in docs/configuration.md`,
+    );
+  // Still set here only when `.env` has none: the next start would not find it.
+  const kept = env.POSTGRES_PASSWORD
+    ? " It is the POSTGRES_PASSWORD this command was given, which is not in .env: put it there, or set it at every start."
+    : "";
+  const done =
+    result === "changed"
+      ? `The database now has a password of its own${kept ? `.${kept}` : ", kept in .env as POSTGRES_PASSWORD."}`
+      : `The database already has a password of its own.${kept}`;
+  if (!container && address) {
+    // `start` and `restart` would run the stopped container as it was made.
+    const stopped = (
+      await run(
+        compose(
+          ["--profile", "openbot", "ps", "--all", "--quiet", "server"],
+          root,
+          project,
+        ),
+        { cwd: root, env },
+      )
+    ).trim();
+    const made: ServerContainer | undefined = stopped
+      ? JSON.parse(
+          await run(["docker", "inspect", "--format", "{{json .}}", stopped], {
+            cwd: root,
+          }),
+        )
+      : undefined;
+    if (made && !made.Config.Env?.includes(`DATABASE_URL=${address}`))
+      // not a download: a sentence for the person, who runs it.
+      return `${done} The server is stopped, and its container still has the earlier password. Start it with "docker compose up -d server", and the settings you start OpenBot with, so that it is made again.`;
+  }
+  return restart ? `${done} The server was started again with it.` : done;
+}
+/** Whether the backup is taken inside the bundled postgres container rather than by host tools.
+ * Image topology: when its server is pointed at that service. Host topology: when `.env` still names
+ * the bundled database at this machine's POSTGRES_PORT, as `.env.example` does, and the installed
+ * Compose file publishes no port for it, so nothing on the host could reach it there. */
+function backsUpInContainer(
+  topology: LocalUpdateOptions["topology"],
+  configuration: ComposeConfiguration,
+  env: NodeJS.ProcessEnv,
+) {
+  if (topology === "image")
+    return (
+      new URL(configuration.services.server?.environment?.DATABASE_URL ?? "")
+        .hostname === "postgres"
+    );
+  const postgres = configuration.services.postgres;
+  if (!env.DATABASE_URL || postgres?.ports?.length) return false;
+  const target = new URL(env.DATABASE_URL);
+  return (
+    ["localhost", "127.0.0.1", "[::1]"].includes(target.hostname) &&
+    (target.port || "5432") === (env.POSTGRES_PORT || "5432") &&
+    decodeURIComponent(target.username) ===
+      postgres?.environment?.POSTGRES_USER &&
+    decodeURIComponent(target.pathname.slice(1)) ===
+      postgres?.environment?.POSTGRES_DB &&
+    !target.search
+  );
+}
+/** Whether the running database container was made from another definition than the Compose file in
+ * place gives it now. Compose's own comparison: the hash it labels a container with, against the
+ * file's. It is asked of the container, not of the previous file, so a container an earlier update
+ * left as it was is found too. */
+async function databaseIsOutdated(
+  root: string,
+  project: string,
+  env: NodeJS.ProcessEnv,
+  run: CommandRunner,
+) {
+  const id = (
+    await run(compose(["ps", "--quiet", "postgres"], root, project), {
+      cwd: root,
+      env,
+    })
+  ).trim();
+  // This installation keeps its database elsewhere.
+  if (!id) return false;
+  const made = (
+    await run(
+      [
+        "docker",
+        "inspect",
+        "--format",
+        '{{index .Config.Labels "com.docker.compose.config-hash"}}',
+        id,
+      ],
+      { cwd: root },
+    )
+  ).trim();
+  const wanted = (
+    await run(compose(["config", "--hash", "postgres"], root, project), {
+      cwd: root,
+      env,
+    })
+  )
+    .trim()
+    .split(/\s+/)
+    .at(-1);
+  return made !== wanted;
+}
+/** Makes the database container again from the Compose file in place, on its own volume, and waits
+ * until it answers. */
+function startDatabase(
+  root: string,
+  project: string,
+  env: NodeJS.ProcessEnv,
+  run: CommandRunner,
+) {
+  return run(
+    compose(
+      [
+        "up",
+        "-d",
+        "--no-build",
+        "--no-deps",
+        "--timeout",
+        "30",
+        "--wait",
+        "postgres",
+      ],
+      root,
+      project,
+    ),
+    { cwd: root, env },
+  );
 }
 async function fileSha256(path: string) {
   const digest = createHash("sha256");
@@ -895,8 +1576,9 @@ async function inspect(
       const sameDatabase = (configuration: ComposeConfiguration) =>
         serverImageServices(configuration).every(
           (service) =>
-            configuration.services[service]?.environment?.DATABASE_URL ===
-            database,
+            databaseIdentity(
+              configuration.services[service]?.environment?.DATABASE_URL,
+            ) === databaseIdentity(database),
         );
       if (!database || !sameDatabase(before) || !sameDatabase(after))
         throw new Error(
@@ -906,6 +1588,13 @@ async function inspect(
       requireBundledBackupTarget(after, database);
       if (new URL(database).hostname !== "postgres")
         libpqEnvironment(database, env);
+      // Before anything stops: this release's Compose file has no fallback for either token, and the
+      // updater writes no new keys into .env.
+      const unset = unsetComputerTokens(after);
+      if (unset.length)
+        throw new Error(
+          `Set ${unset.join(" and ")} in .env to a long random value of its own (openssl rand -hex 32 makes one), then plan the update again. This release no longer falls back to the fixed ${unset.length === 1 ? "value" : "values"} earlier releases published, and the update makes the computer and the supervisor again with the new ${unset.length === 1 ? "one" : "ones"}. Nothing was stopped.`,
+        );
     } else libpqEnvironment(env.DATABASE_URL, env);
     plan.composeProject = before.name;
     for (const [name, service] of Object.entries(after.services))
@@ -938,6 +1627,7 @@ async function waitForReadiness(
     options.probe ??
     (async (url: string): Promise<ProbeResponse | undefined> => {
       try {
+        // not a download: this machine's server, polled for readiness by the loop below.
         const response = await fetch(url, {
           signal: AbortSignal.timeout(3_000),
         });
@@ -1031,7 +1721,7 @@ export async function applyLocalUpdate(
     databaseMayHaveChanged: false,
     backupDirectory,
     recovery:
-      "Before migration, restore the saved source commit and restart. After migration begins, keep writes stopped and inspect the database backup before recovery.",
+      "Before migration, restore the saved source commit and restart. After migration begins, keep writes stopped and inspect the database backup before recovery. An earlier release may need the database's earlier password: see \"The database's password\" in docs/configuration.md.",
   };
   const phase = (value: UpdateJournal["phase"]) => {
     journal.phase = value;
@@ -1096,6 +1786,30 @@ export async function applyLocalUpdate(
         ],
         { cwd: root },
       );
+    // The computer and the supervisor, where this installation runs them and the candidate defines
+    // them (COMPANIONS): pulled with the server's images, before anything stops, and made again
+    // with the server.
+    const companions: string[] = [];
+    if (options.topology === "image")
+      for (const service of COMPANIONS)
+        if (
+          verified.candidateImages[service] &&
+          (
+            await run(
+              compose(["ps", "--quiet", service], root, initial.composeProject),
+              { cwd: root, env },
+            )
+          ).trim()
+        )
+          companions.push(service);
+    // The database's image too, where the candidate names another one.
+    const pinned = [...candidateServices];
+    if (
+      verified.candidateImages.postgres &&
+      verified.candidateImages.postgres !==
+        originalConfiguration.services.postgres?.image
+    )
+      pinned.push("postgres");
     if (options.topology === "image")
       await pullCandidateImages(
         root,
@@ -1103,10 +1817,8 @@ export async function applyLocalUpdate(
         initial.composeProject,
         candidateEnv,
         run,
-        candidateServices,
-        candidateServices.map(
-          (service) => verified.candidateImages[service] ?? "",
-        ),
+        [...pinned, ...companions],
+        pinned.map((service) => verified.candidateImages[service] ?? ""),
       );
     phase("stopping");
     if (options.topology === "image")
@@ -1128,12 +1840,12 @@ export async function applyLocalUpdate(
     const dump = join(backupDirectory, "database.dump");
     writeFileSync(dump, "", { flag: "wx", mode: 0o600 });
     // Image Compose's migrate/server share its resolved URL. Host uses its existing .env URL.
-    if (
-      options.topology === "image" &&
-      new URL(
-        originalConfiguration.services.server?.environment?.DATABASE_URL ?? "",
-      ).hostname === "postgres"
-    ) {
+    const inContainer = backsUpInContainer(
+      options.topology,
+      originalConfiguration,
+      env,
+    );
+    if (inContainer) {
       await run(
         compose(
           [
@@ -1162,12 +1874,7 @@ export async function applyLocalUpdate(
     }
     if (statSync(dump).size === 0)
       throw new Error("Database backup is empty; source was not changed");
-    if (
-      options.topology === "image" &&
-      new URL(
-        originalConfiguration.services.server?.environment?.DATABASE_URL ?? "",
-      ).hostname === "postgres"
-    ) {
+    if (inContainer) {
       await run(
         compose(
           ["exec", "-T", "postgres", "pg_restore", "--list"],
@@ -1200,6 +1907,53 @@ export async function applyLocalUpdate(
       throw new Error(
         "Activated source changed Compose state identities; migration was not started",
       );
+    // Host topology's start.sh does this, and the change below, itself.
+    if (options.topology === "image")
+      await mintDatabasePassword({
+        root,
+        project: initial.composeProject,
+        env: candidateEnv,
+        run,
+      });
+    // Host topology's start.sh hands the database to Compose itself. Here, before anything migrates,
+    // so a database that does not come back is put back with the release that ran it.
+    if (
+      options.topology === "image" &&
+      (await databaseIsOutdated(
+        root,
+        initial.composeProject,
+        candidateEnv,
+        run,
+      ))
+    )
+      try {
+        await startDatabase(root, initial.composeProject, candidateEnv, run);
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        try {
+          await run(["git", "reset", "--keep", initial.currentCommit], {
+            cwd: root,
+          });
+          await startDatabase(root, initial.composeProject, env, run);
+          // The previous release's own containers, only stopped until now.
+          await run(
+            compose(
+              ["start", ...ownServices(originalConfiguration)],
+              root,
+              initial.composeProject,
+            ),
+            { cwd: root, env },
+          );
+        } catch (restoreError) {
+          throw new Error(
+            `The database container could not be made again (${reason}), and the previous release could not be started: ${restoreError instanceof Error ? restoreError.message : String(restoreError)}`,
+          );
+        }
+        installed = false;
+        throw new Error(
+          `The database container could not be made again (${reason}); the previous release is running again with its data`,
+        );
+      }
     // Image topology pulled and verified its pinned images before anything was stopped.
     if (options.topology === "host")
       await run(["bun", "install", "--frozen-lockfile"], {
@@ -1208,6 +1962,13 @@ export async function applyLocalUpdate(
       });
     journal.databaseMayHaveChanged = true;
     phase("migrating");
+    if (options.topology === "image")
+      await applyDatabasePassword({
+        root,
+        project: initial.composeProject,
+        env: candidateEnv,
+        run,
+      });
     // The host topology runs the server from the OpenBot images at the tag the activated tree names
     // (backend-images.env), so its migrations are that image's, run as the image topology runs them.
     if (options.topology === "host" && !candidateEnv.OPENBOT_BACKEND_TAG)
@@ -1243,6 +2004,9 @@ export async function applyLocalUpdate(
             "--no-build",
             "--no-deps",
             ...ownServices(activatedConfiguration),
+            ...companions.filter(
+              (service) => activatedConfiguration.services[service],
+            ),
           ],
           root,
           initial.composeProject,

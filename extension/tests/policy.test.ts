@@ -22,6 +22,7 @@ import {
 } from "../src/shared/policy";
 import { readLocal, writeLocal } from "../src/shared/storage";
 import { type ChromeFake, installChromeFake } from "./support/chrome-fake";
+import { until } from "./support/until";
 
 let fake: ChromeFake;
 beforeEach(() => {
@@ -181,17 +182,15 @@ test("a pass pointing at an unlisted gateway is refused by the policy's list the
       value: { x: 1 },
       timestamp: Date.now(),
     } as CapturedEvent);
-    const deadline = Date.now() + 5000;
-    while (
-      !statuses.some(
-        (s) =>
-          s.intelligence === "parked" &&
-          s.reason === PASS_HINTS.GATEWAY_NOT_ALLOWED,
-      )
-    ) {
-      if (Date.now() > deadline) throw new Error("never parked");
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
+    await until(
+      () =>
+        statuses.some(
+          (s) =>
+            s.intelligence === "parked" &&
+            s.reason === PASS_HINTS.GATEWAY_NOT_ALLOWED,
+        ),
+      "the stream parked",
+    );
     expect(sockets).toBe(0);
   } finally {
     await streamer?.discard().catch(() => {});

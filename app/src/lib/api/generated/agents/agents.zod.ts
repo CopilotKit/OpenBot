@@ -7,11 +7,12 @@ import * as zod from "zod";
  * Return one page of the agents the caller can see: the organization's public agents and the caller's own private ones, oldest first, and by id among agents made at the same moment. Somebody else's private agent is never among them. scope=organization lists every agent in the organization, people's private ones included, for an admin's screens; it is refused to anybody who is not an admin of the organization. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List agents
  */
+export const listBotAgentsPathOrganizationIdMin = 1;
 
 export const ListBotAgentsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listBotAgentsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
@@ -19,8 +20,10 @@ export const ListBotAgentsParams = zod.object({
 
 export const listBotAgentsQueryScopeDefault = `caller`;
 export const listBotAgentsQueryLimitDefault = 50;
+export const listBotAgentsQueryLimitMin = 1;
 export const listBotAgentsQueryLimitMax = 100;
 
+export const listBotAgentsQueryCursorMin = 1;
 export const listBotAgentsQueryCursorMax = 4096;
 
 export const listBotAgentsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
@@ -34,13 +37,13 @@ export const ListBotAgentsQueryParams = zod.object({
     ),
   limit: zod
     .int()
-    .min(1)
+    .min(listBotAgentsQueryLimitMin)
     .max(listBotAgentsQueryLimitMax)
     .default(listBotAgentsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listBotAgentsQueryCursorMin)
     .max(listBotAgentsQueryCursorMax)
     .regex(listBotAgentsQueryCursorRegExp)
     .optional()
@@ -49,15 +52,18 @@ export const ListBotAgentsQueryParams = zod.object({
     ),
 });
 
+export const listBotAgentsResponseAgentsItemSkillsItemNameMin = 1;
 export const listBotAgentsResponseAgentsItemSkillsItemNameMax = 80;
 
 export const listBotAgentsResponseAgentsItemSkillsItemNameRegExp = new RegExp(
   "\\S",
 );
+export const listBotAgentsResponseAgentsItemSkillsItemDescriptionMin = 1;
 export const listBotAgentsResponseAgentsItemSkillsItemDescriptionMax = 500;
 
 export const listBotAgentsResponseAgentsItemSkillsItemDescriptionRegExp =
   new RegExp("\\S");
+export const listBotAgentsResponseAgentsItemSkillsItemExamplesItemMin = 1;
 export const listBotAgentsResponseAgentsItemSkillsItemExamplesItemMax = 200;
 
 export const listBotAgentsResponseAgentsItemSkillsItemExamplesItemRegExp =
@@ -116,13 +122,13 @@ export const ListBotAgentsResponse = zod.object({
             .object({
               name: zod
                 .string()
-                .min(1)
+                .min(listBotAgentsResponseAgentsItemSkillsItemNameMin)
                 .max(listBotAgentsResponseAgentsItemSkillsItemNameMax)
                 .regex(listBotAgentsResponseAgentsItemSkillsItemNameRegExp)
                 .describe("The skill's name, 1 to 80 characters once trimmed."),
               description: zod
                 .string()
-                .min(1)
+                .min(listBotAgentsResponseAgentsItemSkillsItemDescriptionMin)
                 .max(listBotAgentsResponseAgentsItemSkillsItemDescriptionMax)
                 .regex(
                   listBotAgentsResponseAgentsItemSkillsItemDescriptionRegExp,
@@ -132,7 +138,9 @@ export const ListBotAgentsResponse = zod.object({
                 .array(
                   zod
                     .string()
-                    .min(1)
+                    .min(
+                      listBotAgentsResponseAgentsItemSkillsItemExamplesItemMin,
+                    )
                     .max(
                       listBotAgentsResponseAgentsItemSkillsItemExamplesItemMax,
                     )
@@ -198,31 +206,35 @@ export const ListBotAgentsResponse = zod.object({
  * Add an agent for Bots to hand work to. kind openbot runs inside OpenBot, on the model given or the organization's default. kind address runs at an AG-UI address, which the server checks before saving; a key, when given, is stored encrypted and never returned. Anybody may add a private agent, for their own Bots; only an admin of the organization may add a public one, which every member's Bots may use. A repeated request with the same Idempotency-Key and body returns the first result.
  * @summary Add an agent
  */
+export const createBotAgentPathOrganizationIdMin = 1;
 
 export const CreateBotAgentParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(createBotAgentPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const createBotAgentHeaderIdempotencyKeyMin = 1;
 export const createBotAgentHeaderIdempotencyKeyMax = 128;
 
 export const CreateBotAgentHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(createBotAgentHeaderIdempotencyKeyMin)
     .max(createBotAgentHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const createBotAgentBodyNameMin = 1;
 export const createBotAgentBodyNameMax = 80;
 
 export const createBotAgentBodyNameRegExp = new RegExp("\\S");
+export const createBotAgentBodyDescriptionMin = 1;
 export const createBotAgentBodyDescriptionMax = 1000;
 
 export const createBotAgentBodyDescriptionRegExp = new RegExp("\\S");
@@ -236,15 +248,19 @@ export const createBotAgentBodyAuthHeaderMax = 200;
 export const createBotAgentBodyAuthHeaderRegExp = new RegExp("^[A-Za-z0-9-]*$");
 export const createBotAgentBodyAuthValueMax = 8000;
 
+export const createBotAgentBodyModelMin = 1;
 export const createBotAgentBodyModelMax = 500;
 
 export const createBotAgentBodyModelRegExp = new RegExp("\\S");
+export const createBotAgentBodySkillsItemNameMin = 1;
 export const createBotAgentBodySkillsItemNameMax = 80;
 
 export const createBotAgentBodySkillsItemNameRegExp = new RegExp("\\S");
+export const createBotAgentBodySkillsItemDescriptionMin = 1;
 export const createBotAgentBodySkillsItemDescriptionMax = 500;
 
 export const createBotAgentBodySkillsItemDescriptionRegExp = new RegExp("\\S");
+export const createBotAgentBodySkillsItemExamplesItemMin = 1;
 export const createBotAgentBodySkillsItemExamplesItemMax = 200;
 
 export const createBotAgentBodySkillsItemExamplesItemRegExp = new RegExp("\\S");
@@ -256,13 +272,13 @@ export const CreateBotAgentBody = zod
   .object({
     name: zod
       .string()
-      .min(1)
+      .min(createBotAgentBodyNameMin)
       .max(createBotAgentBodyNameMax)
       .regex(createBotAgentBodyNameRegExp)
       .describe("What the agent is called, 1 to 80 characters once trimmed."),
     description: zod
       .string()
-      .min(1)
+      .min(createBotAgentBodyDescriptionMin)
       .max(createBotAgentBodyDescriptionMax)
       .regex(createBotAgentBodyDescriptionRegExp)
       .describe(
@@ -320,6 +336,7 @@ export const CreateBotAgentBody = zod
         "claude-agent-sdk",
         "openai-agents-sdk",
         "strands",
+        "strands-harness",
         "ag2",
         "langroid",
         "mastra",
@@ -330,7 +347,7 @@ export const CreateBotAgentBody = zod
       ),
     model: zod
       .string()
-      .min(1)
+      .min(createBotAgentBodyModelMin)
       .max(createBotAgentBodyModelMax)
       .regex(createBotAgentBodyModelRegExp)
       .nullish()
@@ -343,13 +360,13 @@ export const CreateBotAgentBody = zod
           .object({
             name: zod
               .string()
-              .min(1)
+              .min(createBotAgentBodySkillsItemNameMin)
               .max(createBotAgentBodySkillsItemNameMax)
               .regex(createBotAgentBodySkillsItemNameRegExp)
               .describe("The skill's name, 1 to 80 characters once trimmed."),
             description: zod
               .string()
-              .min(1)
+              .min(createBotAgentBodySkillsItemDescriptionMin)
               .max(createBotAgentBodySkillsItemDescriptionMax)
               .regex(createBotAgentBodySkillsItemDescriptionRegExp)
               .describe("What it does, 1 to 500 characters once trimmed."),
@@ -357,7 +374,7 @@ export const CreateBotAgentBody = zod
               .array(
                 zod
                   .string()
-                  .min(1)
+                  .min(createBotAgentBodySkillsItemExamplesItemMin)
                   .max(createBotAgentBodySkillsItemExamplesItemMax)
                   .regex(createBotAgentBodySkillsItemExamplesItemRegExp),
               )
@@ -381,15 +398,18 @@ export const CreateBotAgentBody = zod
     "A new agent. endpoint is required for kind address and refused for kind openbot.",
   );
 
+export const createBotAgentResponseAgentSkillsItemNameMin = 1;
 export const createBotAgentResponseAgentSkillsItemNameMax = 80;
 
 export const createBotAgentResponseAgentSkillsItemNameRegExp = new RegExp(
   "\\S",
 );
+export const createBotAgentResponseAgentSkillsItemDescriptionMin = 1;
 export const createBotAgentResponseAgentSkillsItemDescriptionMax = 500;
 
 export const createBotAgentResponseAgentSkillsItemDescriptionRegExp =
   new RegExp("\\S");
+export const createBotAgentResponseAgentSkillsItemExamplesItemMin = 1;
 export const createBotAgentResponseAgentSkillsItemExamplesItemMax = 200;
 
 export const createBotAgentResponseAgentSkillsItemExamplesItemRegExp =
@@ -441,13 +461,13 @@ export const CreateBotAgentResponse = zod.object({
           .object({
             name: zod
               .string()
-              .min(1)
+              .min(createBotAgentResponseAgentSkillsItemNameMin)
               .max(createBotAgentResponseAgentSkillsItemNameMax)
               .regex(createBotAgentResponseAgentSkillsItemNameRegExp)
               .describe("The skill's name, 1 to 80 characters once trimmed."),
             description: zod
               .string()
-              .min(1)
+              .min(createBotAgentResponseAgentSkillsItemDescriptionMin)
               .max(createBotAgentResponseAgentSkillsItemDescriptionMax)
               .regex(createBotAgentResponseAgentSkillsItemDescriptionRegExp)
               .describe("What it does, 1 to 500 characters once trimmed."),
@@ -455,7 +475,7 @@ export const CreateBotAgentResponse = zod.object({
               .array(
                 zod
                   .string()
-                  .min(1)
+                  .min(createBotAgentResponseAgentSkillsItemExamplesItemMin)
                   .max(createBotAgentResponseAgentSkillsItemExamplesItemMax)
                   .regex(
                     createBotAgentResponseAgentSkillsItemExamplesItemRegExp,
@@ -510,7 +530,9 @@ export const CreateBotAgentResponse = zod.object({
  * Return one agent the caller can see. An agent that does not exist, was deleted, or is private to somebody else is not found.
  * @summary Read one agent
  */
+export const getBotAgentPathOrganizationIdMin = 1;
 
+export const getBotAgentPathBotAgentIdMin = 1;
 export const getBotAgentPathBotAgentIdMax = 200;
 
 export const getBotAgentPathBotAgentIdRegExp = new RegExp("\\S");
@@ -518,26 +540,29 @@ export const getBotAgentPathBotAgentIdRegExp = new RegExp("\\S");
 export const GetBotAgentParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getBotAgentPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botAgentId: zod
     .string()
-    .min(1)
+    .min(getBotAgentPathBotAgentIdMin)
     .max(getBotAgentPathBotAgentIdMax)
     .regex(getBotAgentPathBotAgentIdRegExp)
     .describe("The agent's id."),
 });
 
+export const getBotAgentResponseAgentSkillsItemNameMin = 1;
 export const getBotAgentResponseAgentSkillsItemNameMax = 80;
 
 export const getBotAgentResponseAgentSkillsItemNameRegExp = new RegExp("\\S");
+export const getBotAgentResponseAgentSkillsItemDescriptionMin = 1;
 export const getBotAgentResponseAgentSkillsItemDescriptionMax = 500;
 
 export const getBotAgentResponseAgentSkillsItemDescriptionRegExp = new RegExp(
   "\\S",
 );
+export const getBotAgentResponseAgentSkillsItemExamplesItemMin = 1;
 export const getBotAgentResponseAgentSkillsItemExamplesItemMax = 200;
 
 export const getBotAgentResponseAgentSkillsItemExamplesItemRegExp = new RegExp(
@@ -590,13 +615,13 @@ export const GetBotAgentResponse = zod.object({
           .object({
             name: zod
               .string()
-              .min(1)
+              .min(getBotAgentResponseAgentSkillsItemNameMin)
               .max(getBotAgentResponseAgentSkillsItemNameMax)
               .regex(getBotAgentResponseAgentSkillsItemNameRegExp)
               .describe("The skill's name, 1 to 80 characters once trimmed."),
             description: zod
               .string()
-              .min(1)
+              .min(getBotAgentResponseAgentSkillsItemDescriptionMin)
               .max(getBotAgentResponseAgentSkillsItemDescriptionMax)
               .regex(getBotAgentResponseAgentSkillsItemDescriptionRegExp)
               .describe("What it does, 1 to 500 characters once trimmed."),
@@ -604,7 +629,7 @@ export const GetBotAgentResponse = zod.object({
               .array(
                 zod
                   .string()
-                  .min(1)
+                  .min(getBotAgentResponseAgentSkillsItemExamplesItemMin)
                   .max(getBotAgentResponseAgentSkillsItemExamplesItemMax)
                   .regex(getBotAgentResponseAgentSkillsItemExamplesItemRegExp),
               )
@@ -657,7 +682,9 @@ export const GetBotAgentResponse = zod.object({
  * Replace an agent's name, description and visibility, which are all required, and change any optional field that is present. An absent endpoint, key, model or skills leaves that setting as it is, so an edit to a name never drops a key. Only whoever may manage the agent may change it: its owner for a private one, an admin for a public one. Only an admin may make an agent public. kind cannot change. Every Bot that uses the agent runs on the change from its next turn.
  * @summary Change an agent
  */
+export const updateBotAgentPathOrganizationIdMin = 1;
 
+export const updateBotAgentPathBotAgentIdMin = 1;
 export const updateBotAgentPathBotAgentIdMax = 200;
 
 export const updateBotAgentPathBotAgentIdRegExp = new RegExp("\\S");
@@ -665,33 +692,36 @@ export const updateBotAgentPathBotAgentIdRegExp = new RegExp("\\S");
 export const UpdateBotAgentParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(updateBotAgentPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botAgentId: zod
     .string()
-    .min(1)
+    .min(updateBotAgentPathBotAgentIdMin)
     .max(updateBotAgentPathBotAgentIdMax)
     .regex(updateBotAgentPathBotAgentIdRegExp)
     .describe("The agent's id."),
 });
 
+export const updateBotAgentHeaderIdempotencyKeyMin = 1;
 export const updateBotAgentHeaderIdempotencyKeyMax = 128;
 
 export const UpdateBotAgentHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(updateBotAgentHeaderIdempotencyKeyMin)
     .max(updateBotAgentHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const updateBotAgentBodyNameMin = 1;
 export const updateBotAgentBodyNameMax = 80;
 
 export const updateBotAgentBodyNameRegExp = new RegExp("\\S");
+export const updateBotAgentBodyDescriptionMin = 1;
 export const updateBotAgentBodyDescriptionMax = 1000;
 
 export const updateBotAgentBodyDescriptionRegExp = new RegExp("\\S");
@@ -705,15 +735,19 @@ export const updateBotAgentBodyAuthHeaderMax = 200;
 export const updateBotAgentBodyAuthHeaderRegExp = new RegExp("^[A-Za-z0-9-]*$");
 export const updateBotAgentBodyAuthValueMax = 8000;
 
+export const updateBotAgentBodyModelMin = 1;
 export const updateBotAgentBodyModelMax = 500;
 
 export const updateBotAgentBodyModelRegExp = new RegExp("\\S");
+export const updateBotAgentBodySkillsItemNameMin = 1;
 export const updateBotAgentBodySkillsItemNameMax = 80;
 
 export const updateBotAgentBodySkillsItemNameRegExp = new RegExp("\\S");
+export const updateBotAgentBodySkillsItemDescriptionMin = 1;
 export const updateBotAgentBodySkillsItemDescriptionMax = 500;
 
 export const updateBotAgentBodySkillsItemDescriptionRegExp = new RegExp("\\S");
+export const updateBotAgentBodySkillsItemExamplesItemMin = 1;
 export const updateBotAgentBodySkillsItemExamplesItemMax = 200;
 
 export const updateBotAgentBodySkillsItemExamplesItemRegExp = new RegExp("\\S");
@@ -725,13 +759,13 @@ export const UpdateBotAgentBody = zod
   .object({
     name: zod
       .string()
-      .min(1)
+      .min(updateBotAgentBodyNameMin)
       .max(updateBotAgentBodyNameMax)
       .regex(updateBotAgentBodyNameRegExp)
       .describe("What the agent is called, 1 to 80 characters once trimmed."),
     description: zod
       .string()
-      .min(1)
+      .min(updateBotAgentBodyDescriptionMin)
       .max(updateBotAgentBodyDescriptionMax)
       .regex(updateBotAgentBodyDescriptionRegExp)
       .describe(
@@ -771,7 +805,7 @@ export const UpdateBotAgentBody = zod
       ),
     model: zod
       .string()
-      .min(1)
+      .min(updateBotAgentBodyModelMin)
       .max(updateBotAgentBodyModelMax)
       .regex(updateBotAgentBodyModelRegExp)
       .nullish()
@@ -784,13 +818,13 @@ export const UpdateBotAgentBody = zod
           .object({
             name: zod
               .string()
-              .min(1)
+              .min(updateBotAgentBodySkillsItemNameMin)
               .max(updateBotAgentBodySkillsItemNameMax)
               .regex(updateBotAgentBodySkillsItemNameRegExp)
               .describe("The skill's name, 1 to 80 characters once trimmed."),
             description: zod
               .string()
-              .min(1)
+              .min(updateBotAgentBodySkillsItemDescriptionMin)
               .max(updateBotAgentBodySkillsItemDescriptionMax)
               .regex(updateBotAgentBodySkillsItemDescriptionRegExp)
               .describe("What it does, 1 to 500 characters once trimmed."),
@@ -798,7 +832,7 @@ export const UpdateBotAgentBody = zod
               .array(
                 zod
                   .string()
-                  .min(1)
+                  .min(updateBotAgentBodySkillsItemExamplesItemMin)
                   .max(updateBotAgentBodySkillsItemExamplesItemMax)
                   .regex(updateBotAgentBodySkillsItemExamplesItemRegExp),
               )
@@ -822,15 +856,18 @@ export const UpdateBotAgentBody = zod
     "An agent's fields after the change. Absent optional fields stay as they are.",
   );
 
+export const updateBotAgentResponseAgentSkillsItemNameMin = 1;
 export const updateBotAgentResponseAgentSkillsItemNameMax = 80;
 
 export const updateBotAgentResponseAgentSkillsItemNameRegExp = new RegExp(
   "\\S",
 );
+export const updateBotAgentResponseAgentSkillsItemDescriptionMin = 1;
 export const updateBotAgentResponseAgentSkillsItemDescriptionMax = 500;
 
 export const updateBotAgentResponseAgentSkillsItemDescriptionRegExp =
   new RegExp("\\S");
+export const updateBotAgentResponseAgentSkillsItemExamplesItemMin = 1;
 export const updateBotAgentResponseAgentSkillsItemExamplesItemMax = 200;
 
 export const updateBotAgentResponseAgentSkillsItemExamplesItemRegExp =
@@ -882,13 +919,13 @@ export const UpdateBotAgentResponse = zod.object({
           .object({
             name: zod
               .string()
-              .min(1)
+              .min(updateBotAgentResponseAgentSkillsItemNameMin)
               .max(updateBotAgentResponseAgentSkillsItemNameMax)
               .regex(updateBotAgentResponseAgentSkillsItemNameRegExp)
               .describe("The skill's name, 1 to 80 characters once trimmed."),
             description: zod
               .string()
-              .min(1)
+              .min(updateBotAgentResponseAgentSkillsItemDescriptionMin)
               .max(updateBotAgentResponseAgentSkillsItemDescriptionMax)
               .regex(updateBotAgentResponseAgentSkillsItemDescriptionRegExp)
               .describe("What it does, 1 to 500 characters once trimmed."),
@@ -896,7 +933,7 @@ export const UpdateBotAgentResponse = zod.object({
               .array(
                 zod
                   .string()
-                  .min(1)
+                  .min(updateBotAgentResponseAgentSkillsItemExamplesItemMin)
                   .max(updateBotAgentResponseAgentSkillsItemExamplesItemMax)
                   .regex(
                     updateBotAgentResponseAgentSkillsItemExamplesItemRegExp,
@@ -951,7 +988,9 @@ export const UpdateBotAgentResponse = zod.object({
  * Delete an agent and retire its key and callback token. It is taken off every Bot that may use it. Refused, with BOT_AGENT_IN_USE, while it is the only agent of any Bot, deleted Bots aside: give that Bot another agent first. The refusal names those Bots the caller can see and only counts the rest. Only whoever may manage the agent may delete it. Task threads it worked in stay readable. An agent that is already deleted is not found.
  * @summary Delete an agent
  */
+export const deleteBotAgentPathOrganizationIdMin = 1;
 
+export const deleteBotAgentPathBotAgentIdMin = 1;
 export const deleteBotAgentPathBotAgentIdMax = 200;
 
 export const deleteBotAgentPathBotAgentIdRegExp = new RegExp("\\S");
@@ -959,24 +998,25 @@ export const deleteBotAgentPathBotAgentIdRegExp = new RegExp("\\S");
 export const DeleteBotAgentParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(deleteBotAgentPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botAgentId: zod
     .string()
-    .min(1)
+    .min(deleteBotAgentPathBotAgentIdMin)
     .max(deleteBotAgentPathBotAgentIdMax)
     .regex(deleteBotAgentPathBotAgentIdRegExp)
     .describe("The agent's id."),
 });
 
+export const deleteBotAgentHeaderIdempotencyKeyMin = 1;
 export const deleteBotAgentHeaderIdempotencyKeyMax = 128;
 
 export const DeleteBotAgentHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(deleteBotAgentHeaderIdempotencyKeyMin)
     .max(deleteBotAgentHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -989,7 +1029,9 @@ export const DeleteBotAgentResponse = zod.void();
  * Give an agent at an address a new credential for calling OpenBot's tools back, and return it this once: it is never returned again, and the audit trail records that one was issued, never what it is. Issuing one for an agent that has one replaces it, which is how a leaked token is retired. A call made with it is allowed only for a run of a Bot that may use this agent, as the person that run is for. Only whoever may manage the agent may issue one. An agent that runs inside OpenBot, or at an address OpenBot runs itself, needs none and is refused.
  * @summary Issue an agent's callback token
  */
+export const issueBotAgentCallbackTokenPathOrganizationIdMin = 1;
 
+export const issueBotAgentCallbackTokenPathBotAgentIdMin = 1;
 export const issueBotAgentCallbackTokenPathBotAgentIdMax = 200;
 
 export const issueBotAgentCallbackTokenPathBotAgentIdRegExp = new RegExp("\\S");
@@ -997,34 +1039,37 @@ export const issueBotAgentCallbackTokenPathBotAgentIdRegExp = new RegExp("\\S");
 export const IssueBotAgentCallbackTokenParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(issueBotAgentCallbackTokenPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botAgentId: zod
     .string()
-    .min(1)
+    .min(issueBotAgentCallbackTokenPathBotAgentIdMin)
     .max(issueBotAgentCallbackTokenPathBotAgentIdMax)
     .regex(issueBotAgentCallbackTokenPathBotAgentIdRegExp)
     .describe("The agent's id."),
 });
 
+export const issueBotAgentCallbackTokenHeaderIdempotencyKeyMin = 1;
 export const issueBotAgentCallbackTokenHeaderIdempotencyKeyMax = 128;
 
 export const IssueBotAgentCallbackTokenHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(issueBotAgentCallbackTokenHeaderIdempotencyKeyMin)
     .max(issueBotAgentCallbackTokenHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const issueBotAgentCallbackTokenResponseTokenMin = 1;
+
 export const IssueBotAgentCallbackTokenResponse = zod.object({
   token: zod
     .string()
-    .min(1)
+    .min(issueBotAgentCallbackTokenResponseTokenMin)
     .describe(
       "The agent's credential for calling OpenBot's tools back. Returned this once and never again.",
     ),
@@ -1034,7 +1079,9 @@ export const IssueBotAgentCallbackTokenResponse = zod.object({
  * Take away an agent's credential for calling OpenBot's tools back. It still answers in a conversation; it can't reach anything outside one. Only whoever may manage the agent may revoke it. Revoking a token that is not there changes nothing.
  * @summary Revoke an agent's callback token
  */
+export const revokeBotAgentCallbackTokenPathOrganizationIdMin = 1;
 
+export const revokeBotAgentCallbackTokenPathBotAgentIdMin = 1;
 export const revokeBotAgentCallbackTokenPathBotAgentIdMax = 200;
 
 export const revokeBotAgentCallbackTokenPathBotAgentIdRegExp = new RegExp(
@@ -1044,38 +1091,42 @@ export const revokeBotAgentCallbackTokenPathBotAgentIdRegExp = new RegExp(
 export const RevokeBotAgentCallbackTokenParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(revokeBotAgentCallbackTokenPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botAgentId: zod
     .string()
-    .min(1)
+    .min(revokeBotAgentCallbackTokenPathBotAgentIdMin)
     .max(revokeBotAgentCallbackTokenPathBotAgentIdMax)
     .regex(revokeBotAgentCallbackTokenPathBotAgentIdRegExp)
     .describe("The agent's id."),
 });
 
+export const revokeBotAgentCallbackTokenHeaderIdempotencyKeyMin = 1;
 export const revokeBotAgentCallbackTokenHeaderIdempotencyKeyMax = 128;
 
 export const RevokeBotAgentCallbackTokenHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(revokeBotAgentCallbackTokenHeaderIdempotencyKeyMin)
     .max(revokeBotAgentCallbackTokenHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const revokeBotAgentCallbackTokenResponseAgentSkillsItemNameMin = 1;
 export const revokeBotAgentCallbackTokenResponseAgentSkillsItemNameMax = 80;
 
 export const revokeBotAgentCallbackTokenResponseAgentSkillsItemNameRegExp =
   new RegExp("\\S");
+export const revokeBotAgentCallbackTokenResponseAgentSkillsItemDescriptionMin = 1;
 export const revokeBotAgentCallbackTokenResponseAgentSkillsItemDescriptionMax = 500;
 
 export const revokeBotAgentCallbackTokenResponseAgentSkillsItemDescriptionRegExp =
   new RegExp("\\S");
+export const revokeBotAgentCallbackTokenResponseAgentSkillsItemExamplesItemMin = 1;
 export const revokeBotAgentCallbackTokenResponseAgentSkillsItemExamplesItemMax = 200;
 
 export const revokeBotAgentCallbackTokenResponseAgentSkillsItemExamplesItemRegExp =
@@ -1127,7 +1178,7 @@ export const RevokeBotAgentCallbackTokenResponse = zod.object({
           .object({
             name: zod
               .string()
-              .min(1)
+              .min(revokeBotAgentCallbackTokenResponseAgentSkillsItemNameMin)
               .max(revokeBotAgentCallbackTokenResponseAgentSkillsItemNameMax)
               .regex(
                 revokeBotAgentCallbackTokenResponseAgentSkillsItemNameRegExp,
@@ -1135,7 +1186,9 @@ export const RevokeBotAgentCallbackTokenResponse = zod.object({
               .describe("The skill's name, 1 to 80 characters once trimmed."),
             description: zod
               .string()
-              .min(1)
+              .min(
+                revokeBotAgentCallbackTokenResponseAgentSkillsItemDescriptionMin,
+              )
               .max(
                 revokeBotAgentCallbackTokenResponseAgentSkillsItemDescriptionMax,
               )
@@ -1147,7 +1200,9 @@ export const RevokeBotAgentCallbackTokenResponse = zod.object({
               .array(
                 zod
                   .string()
-                  .min(1)
+                  .min(
+                    revokeBotAgentCallbackTokenResponseAgentSkillsItemExamplesItemMin,
+                  )
                   .max(
                     revokeBotAgentCallbackTokenResponseAgentSkillsItemExamplesItemMax,
                   )
@@ -1206,22 +1261,27 @@ export const RevokeBotAgentCallbackTokenResponse = zod.object({
  * Return how a Bot the caller can see works: on its own agent (mode self, every Bot made before agents were a list), or handing work to the agents it may use (mode orchestrate). The first agent is its default: a Bot in mode self runs on it, and a Bot in mode orchestrate hands it work the Bot names no agent for and every run nobody is waiting on (a routine, a check-in, a goal, another Bot's hand-off, a group conversation). Whoever uses a Bot uses its agents: an agent that is private to the Bot's owner still does the work for everybody the Bot is shared with, and to anybody else it is named Private agent, with its description withheld. An agent that was deleted, or that the Bot's owner can no longer use, is listed with available false, and the Bot hands it nothing.
  * @summary Read a Bot's delegation
  */
+export const getBotDelegationPathOrganizationIdMin = 1;
+
+export const getBotDelegationPathBotIdMin = 1;
 
 export const getBotDelegationPathBotIdRegExp = new RegExp("\\S");
 
 export const GetBotDelegationParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getBotDelegationPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(getBotDelegationPathBotIdMin)
     .regex(getBotDelegationPathBotIdRegExp)
     .describe("The Bot's id."),
 });
+
+export const getBotDelegationResponseAgentsMin = 1;
 
 export const GetBotDelegationResponse = zod
   .object({
@@ -1282,7 +1342,7 @@ export const GetBotDelegationResponse = zod
           })
           .describe("One agent a Bot may use, as the caller sees it."),
       )
-      .min(1),
+      .min(getBotDelegationResponseAgentsMin),
     canManage: zod.boolean().describe("Whether the caller may change it."),
   })
   .describe(
@@ -1293,46 +1353,54 @@ export const GetBotDelegationResponse = zod
  * Replace how a Bot works. Mode self takes exactly one agent, which the Bot runs on with its apps, as every Bot did before agents were a list. Mode orchestrate takes one to twenty agents, in order, the first being the default: the Bot then answers on its own model with only the tools for replying, reacting, finding a task's thread and handing work to an agent, plus reading the person's memory, and each agent works with the Bot's apps as the person who asked. model and effort are the Bot's own when it orchestrates, one the model catalogue offers, or null for the organization's default; they are ignored in mode self. instructions steer how it hands work out and answers, and are read only in mode orchestrate. Every agent named must be one the caller can see, or one the Bot already has. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed.
  * @summary Set a Bot's delegation
  */
+export const replaceBotDelegationPathOrganizationIdMin = 1;
+
+export const replaceBotDelegationPathBotIdMin = 1;
 
 export const replaceBotDelegationPathBotIdRegExp = new RegExp("\\S");
 
 export const ReplaceBotDelegationParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(replaceBotDelegationPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(replaceBotDelegationPathBotIdMin)
     .regex(replaceBotDelegationPathBotIdRegExp)
     .describe("The Bot's id."),
 });
 
+export const replaceBotDelegationHeaderIdempotencyKeyMin = 1;
 export const replaceBotDelegationHeaderIdempotencyKeyMax = 128;
 
 export const ReplaceBotDelegationHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(replaceBotDelegationHeaderIdempotencyKeyMin)
     .max(replaceBotDelegationHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const replaceBotDelegationBodyModelMin = 1;
 export const replaceBotDelegationBodyModelMax = 500;
 
 export const replaceBotDelegationBodyModelRegExp = new RegExp("\\S");
+export const replaceBotDelegationBodyEffortMin = 1;
 export const replaceBotDelegationBodyEffortMax = 40;
 
 export const replaceBotDelegationBodyEffortRegExp = new RegExp("\\S");
 export const replaceBotDelegationBodyInstructionsMax = 4000;
 
+export const replaceBotDelegationBodyAgentIdsItemMin = 1;
 export const replaceBotDelegationBodyAgentIdsItemMax = 200;
 
 export const replaceBotDelegationBodyAgentIdsItemRegExp = new RegExp("\\S");
+export const replaceBotDelegationBodyAgentIdsMin = 1;
 export const replaceBotDelegationBodyAgentIdsMax = 20;
 
 export const ReplaceBotDelegationBody = zod.object({
@@ -1343,7 +1411,7 @@ export const ReplaceBotDelegationBody = zod.object({
     ),
   model: zod
     .string()
-    .min(1)
+    .min(replaceBotDelegationBodyModelMin)
     .max(replaceBotDelegationBodyModelMax)
     .regex(replaceBotDelegationBodyModelRegExp)
     .nullable()
@@ -1352,7 +1420,7 @@ export const ReplaceBotDelegationBody = zod.object({
     ),
   effort: zod
     .string()
-    .min(1)
+    .min(replaceBotDelegationBodyEffortMin)
     .max(replaceBotDelegationBodyEffortMax)
     .regex(replaceBotDelegationBodyEffortRegExp)
     .nullable()
@@ -1369,16 +1437,18 @@ export const ReplaceBotDelegationBody = zod.object({
     .array(
       zod
         .string()
-        .min(1)
+        .min(replaceBotDelegationBodyAgentIdsItemMin)
         .max(replaceBotDelegationBodyAgentIdsItemMax)
         .regex(replaceBotDelegationBodyAgentIdsItemRegExp),
     )
-    .min(1)
+    .min(replaceBotDelegationBodyAgentIdsMin)
     .max(replaceBotDelegationBodyAgentIdsMax)
     .describe(
       "The agents it may use, in order, the first being its default. Exactly one in mode self.",
     ),
 });
+
+export const replaceBotDelegationResponseAgentsMin = 1;
 
 export const ReplaceBotDelegationResponse = zod
   .object({
@@ -1439,7 +1509,7 @@ export const ReplaceBotDelegationResponse = zod
           })
           .describe("One agent a Bot may use, as the caller sees it."),
       )
-      .min(1),
+      .min(replaceBotDelegationResponseAgentsMin),
     canManage: zod.boolean().describe("Whether the caller may change it."),
   })
   .describe(

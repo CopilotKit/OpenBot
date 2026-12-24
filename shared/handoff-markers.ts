@@ -18,6 +18,13 @@ export const HANDED_OVER = "Handed to ";
 export const PUT_TO = "Put to ";
 
 /**
+ * How `ask_person` starts its answer when the question was one the Bot could settle itself, a choice
+ * that is easy to undo or an answer its own tools can find, and so was put to nobody. The Bot makes
+ * the choice and says which in its reply; the transcript draws nothing for the call.
+ */
+export const NOT_ASKED = "Not asked: ";
+
+/**
  * What the message id of one Bot's answer to another starts with, when it lands in the
  * conversation that asked.
  *

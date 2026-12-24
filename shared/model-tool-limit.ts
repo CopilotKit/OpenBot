@@ -11,6 +11,6 @@
  *
  * So this is a hard limit on one API and a sensible ceiling on the others. A Bot may hold far more
  * than this; it is what one model step is sent that must stay under it, which is what tool search
- * (`server/src/agents/tool-search.ts`) arranges and the pre-flight count (`tool-limit.ts`) checks.
+ * (the server) arranges and the pre-flight count (`tool-limit.ts`) checks.
  */
 export const MODEL_TOOL_LIMIT = 128;

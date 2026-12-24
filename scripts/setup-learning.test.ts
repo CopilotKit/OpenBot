@@ -1,10 +1,13 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
 import type { ContainerProbe } from "./learning-key";
 import { setupLearning } from "./setup-learning";
+
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -164,9 +167,9 @@ test("reuses an existing verified container without creating or editing it", asy
   const f = await fixture();
   await setupLearning({
     ...f.options,
-    runCli: async (args) =>
+    runCli: async (args, cwd) =>
       args[0] === "project"
-        ? f.runCli(args)
+        ? f.runCli(args, cwd)
         : { exitCode: 0, stdout: JSON.stringify(container("get")) },
   });
   expect(
@@ -664,10 +667,10 @@ test("wrong-project or failed container results leave OpenBot unassigned", async
     await expect(
       setupLearning({
         ...f.options,
-        runCli: async (args) =>
+        runCli: async (args, cwd) =>
           args[2] === "create"
             ? { exitCode: 0, stdout: JSON.stringify(response) }
-            : f.runCli(args),
+            : f.runCli(args, cwd),
       }),
     ).rejects.toThrow("could not be verified");
     const values = parseEnv(await readFile(f.envPath, "utf8"));
@@ -682,10 +685,10 @@ test("read authorization errors do not trigger container creation", async () => 
   await expect(
     setupLearning({
       ...f.options,
-      runCli: async (args) => {
+      runCli: async (args, cwd) => {
         calls.push(args);
         return args[0] === "project"
-          ? f.runCli(args)
+          ? f.runCli(args, cwd)
           : {
               exitCode: 1,
               stdout: JSON.stringify({

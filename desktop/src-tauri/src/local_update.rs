@@ -829,9 +829,124 @@ fn ended_step(line: &[u8]) -> Option<String> {
     .then(|| step.to_owned())
 }
 
+/**
+A CLI step that failed, as its `cli.log` line says it: `{"event":"local.step","step":...,
+"outcome":"failed","exitCode":1,"reason":"timeout"}`, or from the CLI's own steps,
+`{"event":"local.step","step":...,"outcome":"failed","code":...,"message":...}`.
+
+Only `step` (an identifier, sent as a name from a closed list) and how it ended leave this computer.
+`message` is the error the CLI kept, with its credential shapes already taken out by the CLI: it is
+read here for the cause it names (`setup_cause`), and never sent.
+*/
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FailedStep {
+    pub step: String,
+    pub reason: Option<String>,
+    pub exit_code: Option<i64>,
+    pub message: Option<String>,
+}
+
+fn failed_step(line: &[u8]) -> Option<FailedStep> {
+    let entry: serde_json::Value = serde_json::from_slice(line).ok()?;
+    if entry.get("event")?.as_str()? != "local.step" || entry.get("outcome")?.as_str()? != "failed"
+    {
+        return None;
+    }
+    let step = entry.get("step")?.as_str()?;
+    let text = |key: &str| {
+        entry
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .map(|said| said.chars().take(4_000).collect::<String>())
+    };
+    Some(FailedStep {
+        step: step.chars().take(64).collect(),
+        reason: text("reason"),
+        exit_code: entry.get("exitCode").and_then(serde_json::Value::as_i64),
+        message: text("message"),
+    })
+}
+
+/**
+The last step a CLI call logged as failed, read from where `cli.log` ended when the call began
+(`at_end_of`) to where it ends now. OpenBot runs one CLI call at a time
+(`local_eval::one_at_a_time`), so the lines are the call's own.
+*/
+pub struct FailedStepLog {
+    path: PathBuf,
+    offset: u64,
+}
+
+impl FailedStepLog {
+    pub fn at_end_of(path: PathBuf) -> Self {
+        let offset = std::fs::metadata(&path).map_or(0, |metadata| metadata.len());
+        Self { path, offset }
+    }
+
+    /// The last failed step logged since `at_end_of`, if any. Reads at most the last 4 MiB the
+    /// call added: a failed step is logged as the call ends.
+    pub fn last_failed(&self) -> Option<FailedStep> {
+        const MOST: u64 = 4 << 20;
+        let mut file = std::fs::File::open(&self.path).ok()?;
+        let length = file.metadata().ok()?.len();
+        // Rotated or truncated since: what is there now is all the call's.
+        let from = if length < self.offset { 0 } else { self.offset };
+        let from = from.max(length.saturating_sub(MOST));
+        file.seek(std::io::SeekFrom::Start(from)).ok()?;
+        let mut added = Vec::new();
+        file.take(length - from).read_to_end(&mut added).ok()?;
+        added
+            .split(|byte| *byte == b'\n')
+            .rev()
+            .find_map(failed_step)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A failed step is read from the lines the call added, by the CLI's own two shapes of a
+    /// failed line, and a line from before the call, a step that succeeded or another event is
+    /// not one.
+    #[test]
+    fn the_failed_step_is_the_last_one_the_call_logged() {
+        let dir = std::env::temp_dir().join(format!("openbot-failed-step-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("cli.log");
+        std::fs::write(
+            &path,
+            "{\"level\":50,\"event\":\"local.step\",\"step\":\"cluster-create\",\"outcome\":\"failed\",\"exitCode\":1}\n",
+        )
+        .unwrap();
+        let log = FailedStepLog::at_end_of(path.clone());
+        assert_eq!(log.last_failed(), None, "a failure from before the call");
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap();
+        std::io::Write::write_all(&mut file, UPDATE_LINES.as_bytes()).unwrap();
+        assert_eq!(
+            log.last_failed(),
+            Some(FailedStep {
+                step: "dependencies-wait".into(),
+                reason: None,
+                exit_code: Some(1),
+                message: None,
+            })
+        );
+        std::io::Write::write_all(
+            &mut file,
+            b"{\"level\":50,\"event\":\"local.step\",\"step\":\"image-download\",\"outcome\":\"failed\",\"code\":\"LOCAL_COMMAND_FAILED\",\"message\":\"Error response from daemon: Get \\\"https://ghcr.io/v2/\\\": proxyconnect tcp: dial tcp 10.0.0.1:8080: connect: connection refused\"}\n{\"level\":30,\"event\":\"cli.other\",\"step\":\"x\",\"outcome\":\"failed\"}\n",
+        )
+        .unwrap();
+        let failed = log.last_failed().unwrap();
+        assert_eq!(failed.step, "image-download");
+        assert_eq!(failed.exit_code, None);
+        assert!(failed.message.unwrap().contains("proxyconnect"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn the_cli_config_folder_is_where_conf_puts_it_on_each_platform() {

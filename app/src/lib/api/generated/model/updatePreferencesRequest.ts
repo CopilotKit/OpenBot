@@ -5,11 +5,12 @@ import type { MessageListEmphasis } from "./messageListEmphasis";
 import type { NoticeId } from "./noticeId";
 import type { OnOff } from "./onOff";
 import type { SkinId } from "./skinId";
+import type { UpdateModelPicker } from "./updateModelPicker";
 
 /**
  * The preferences to change. At least one; the rest stay as they are.
  */
-export interface UpdatePreferencesRequest {
+export type UpdatePreferencesRequest = {
   messageListEmphasis?: MessageListEmphasis;
   selfHostBannerDismissed?: boolean;
   /**
@@ -20,4 +21,13 @@ export interface UpdatePreferencesRequest {
   narration?: OnOff;
   skin?: SkinId;
   proactive?: OnOff;
-}
+  modelPicker?: UpdateModelPicker;
+} & (
+  | { messageListEmphasis: MessageListEmphasis }
+  | { selfHostBannerDismissed: boolean }
+  | { dismissedNotices: NoticeId[] }
+  | { narration: OnOff }
+  | { skin: SkinId }
+  | { proactive: OnOff }
+  | { modelPicker: UpdateModelPicker }
+);

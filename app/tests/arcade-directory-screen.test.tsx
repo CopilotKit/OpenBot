@@ -153,15 +153,15 @@ test("the Arcade directory renders the coverage warning and the breadth line on 
 
   // Not pending, not a redirect: the screen itself.
   expect(view.queryByText("the plugins index")).toBeNull();
-  expect(view.getByText("Browse apps")).toBeTruthy();
+  expect(view.getByText("Browse connectors")).toBeTruthy();
 
   await waitFor(() => {
     expect(row.textContent).toContain(
-      "This provider hasn't said which of its actions only read, so each one is treated as a change. Bots ask before using it wherever changes need approval, and check-ins can't use it.",
+      "This provider hasn't said which of its actions only read, so each one is treated as a change. Bots ask before using it wherever changes need approval, and proactivity can't use it.",
     );
   });
   expect(row.textContent).toContain(
-    "This app uses 1 separate permission across 2 actions. A further 1 requests no permission of its own and becomes callable with any approval here.",
+    "This connector uses 1 separate permission across 2 actions. A further 1 requests no permission of its own and becomes callable with any approval here.",
   );
   // Arcade signs a person in to its apps and never asks them for a key, so no row says one.
   expect(row.textContent).not.toContain("Needs a key");
@@ -174,7 +174,7 @@ test("the Arcade directory redirects on a Composio deployment", async () => {
   await waitFor(() => {
     expect(view.getByText("the plugins index")).toBeTruthy();
   });
-  expect(view.queryByLabelText("Search apps")).toBeNull();
+  expect(view.queryByLabelText("Search connectors")).toBeNull();
 });
 
 test("the Arcade directory draws nothing until getAppSetup names a provider", async () => {
@@ -198,7 +198,7 @@ test("the Arcade directory draws nothing until getAppSetup names a provider", as
   }) as unknown as typeof fetch;
 
   const view = renderDirectory();
-  expect(view.queryByLabelText("Search apps")).toBeNull();
+  expect(view.queryByLabelText("Search connectors")).toBeNull();
   expect(view.queryByText("the plugins index")).toBeNull();
   expect(view.queryByRole("alert")).toBeNull();
   release();

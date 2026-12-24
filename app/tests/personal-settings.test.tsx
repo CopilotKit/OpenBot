@@ -179,7 +179,7 @@ describe("the personal pages under Settings", () => {
       </QueryClientProvider>,
     );
     // The page's back button: an anchor drawn as a button.
-    const back = await view.findByRole("button", { name: /App/ });
+    const back = await view.findByRole("button", { name: "Connector" });
     expect(back.getAttribute("href")).toBe("/connections/notion");
   });
 });
@@ -241,7 +241,11 @@ describe("the Computer page", () => {
       } as never);
       client.setQueryData(enterpriseKeys.computerMode(), computerMode);
     }
-    client.setQueryData(computerKeys.fleet(), computers);
+    // The list's first page, as the server answers it with nothing after it.
+    client.setQueryData(computerKeys.fleetPages({}), {
+      pages: [{ ...computers, nextCursor: null }],
+      pageParams: [""],
+    });
     // No Bot is hidden: a name not on the list is then a Bot that is gone.
     client.setQueryData(agentKeys.list(true), []);
     client.setQueryData(hostAccessKeys.status(), host);

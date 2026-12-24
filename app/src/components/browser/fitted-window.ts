@@ -21,17 +21,74 @@ export type FitMeasure = {
  * more of what is above and below its page, which takes more height and narrows it again, until the page is too small
  * to use. Narrowing only ever wraps more, so the width settles rather than flipping between two; the floor stops it
  * settling too small, and the space scrolls instead.
+ *
+ * `largestPage` is the widest the page can be drawn without stretching its picture, in CSS pixels (`sharpPageWidth`).
+ * A space wider than that gets a page exactly that wide, not rounded: a page a fraction of a pixel off its picture
+ * has every pixel of it resampled, which blurs every letter (a 1% stretch did, measured 4 Dec 2026).
  */
 export function fittedWidth(
   { space, frameWidth, pageWidth, fittedHeight }: FitMeasure,
   ratio: number,
   minWidth = 0,
+  largestPage = Number.POSITIVE_INFINITY,
 ): number {
   const beside = frameWidth - pageWidth;
   const bars = fittedHeight - pageWidth / ratio;
   const page = Math.min(space.width - beside, (space.height - bars) * ratio);
   const floor = Math.min(minWidth, Math.floor(space.width));
+  if (page >= largestPage) return Math.max(floor, largestPage + beside);
   return Math.max(0, floor, Math.floor(page + beside));
+}
+
+/**
+ * The widest a live screen's page can be drawn without stretching its picture, in CSS pixels: the picture's own width,
+ * `sharpest` device pixels, over the display's pixel ratio. 1280 on a display at 2, 1163.6 at 2.2 (a Mac's display
+ * zoomed to 110%).
+ *
+ * The screen is drawn one picture pixel to one display pixel only at exactly this width. Wider, the browser stretches
+ * every picture to fill it: on a display at 2 a window 1294 pixels wide stretched 2560 to 2588, 1.1%, which was enough
+ * to blur every letter of the Bot's page (the screen read as low resolution, reported 4 Dec 2026). Narrower is fine:
+ * the computer then sends pictures of the size the page is drawn at (`view-size`).
+ */
+export function sharpPageWidth(
+  sharpest: number,
+  pixelRatio = typeof window === "undefined" ? 1 : window.devicePixelRatio,
+): number {
+  return sharpest / (pixelRatio > 0 ? pixelRatio : 1);
+}
+
+/** Call `onChange` whenever the display's pixel ratio changes (a window moved to another display, or zoomed). */
+function watchPixelRatio(onChange: () => void): () => void {
+  if (typeof window === "undefined" || !window.matchMedia) return () => {};
+  let query: MediaQueryList | null = null;
+  const changed = () => {
+    listen();
+    onChange();
+  };
+  const listen = () => {
+    query?.removeEventListener("change", changed);
+    query = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+    query.addEventListener("change", changed);
+  };
+  listen();
+  return () => query?.removeEventListener("change", changed);
+}
+
+/**
+ * A window's laid-out width and height to the fraction of a pixel, before transforms: its computed size, its border
+ * included (the app's boxes are all `border-box`). `offsetWidth` and `offsetHeight` round to whole pixels, and its page
+ * is rarely a whole number of pixels tall (its width over the page's shape). The bars worked out from a rounded height
+ * were off by up to half a pixel, a little differently at each width, and in WebKit the window could flip between two
+ * widths a pixel apart for good, never coming to rest.
+ */
+function laidOut(element: HTMLElement): { width: number; height: number } {
+  const style = getComputedStyle(element);
+  const width = Number.parseFloat(style.width);
+  const height = Number.parseFloat(style.height);
+  return {
+    width: Number.isFinite(width) ? width : element.offsetWidth,
+    height: Number.isFinite(height) ? height : element.offsetHeight,
+  };
 }
 
 /**
@@ -62,11 +119,14 @@ export function useFittedWidth(
     minWidth = 0,
     page,
     below,
+    sharpest,
   }: {
     shown?: boolean;
     minWidth?: number;
     page?: RefObject<HTMLElement | null>;
     below?: RefObject<HTMLElement | null>;
+    /** The width of the sharpest picture the page is drawn from, in device pixels: the page is never wider than that draws 1:1 (`sharpPageWidth`). */
+    sharpest?: number;
   } = {},
 ): number | undefined {
   const [width, setWidth] = useState<number>();
@@ -91,7 +151,8 @@ export function useFittedWidth(
       };
       if (space.width <= 0 || space.height <= 0 || browser.clientWidth <= 0)
         return;
-      let fittedHeight = inner.offsetHeight;
+      const box = laidOut(inner);
+      let fittedHeight = box.height;
       if (browser !== inner) {
         const top = inner.getBoundingClientRect().top;
         const bottom = browser.getBoundingClientRect().bottom;
@@ -106,12 +167,13 @@ export function useFittedWidth(
       const next = fittedWidth(
         {
           space,
-          frameWidth: inner.offsetWidth,
+          frameWidth: box.width,
           pageWidth: browser.clientWidth,
           fittedHeight,
         },
         ratio,
         minWidth,
+        sharpest === undefined ? undefined : sharpPageWidth(sharpest),
       );
       setWidth((current) => (current === next ? current : next));
     };
@@ -119,9 +181,14 @@ export function useFittedWidth(
     // The window and what is under it too: in a frame of fixed height, a notice in the window changes only those.
     for (const element of [outer, inner, page?.current, below?.current])
       if (element) observer.observe(element);
+    // A display of another pixel ratio changes how wide the page can be drawn 1:1, and no size on the page with it.
+    const unwatch = sharpest === undefined ? () => {} : watchPixelRatio(fit);
     fit();
-    return () => observer.disconnect();
-  }, [area, frame, ratio, shown, minWidth, page, below]);
+    return () => {
+      observer.disconnect();
+      unwatch();
+    };
+  }, [area, frame, ratio, shown, minWidth, page, below, sharpest]);
   return width;
 }
 
@@ -137,7 +204,7 @@ export function useFullWidthHeight(
   area: RefObject<HTMLElement | null>,
   frame: RefObject<HTMLElement | null>,
   ratio: number,
-  { shown = true }: { shown?: boolean } = {},
+  { shown = true, sharpest }: { shown?: boolean; sharpest?: number } = {},
 ): number | undefined {
   const [height, setHeight] = useState<number>();
   useLayoutEffect(() => {
@@ -153,16 +220,29 @@ export function useFullWidthHeight(
         Number.parseFloat(style.paddingRight);
       if (spaceWidth <= 0 || inner.clientWidth <= 0) return;
       // The page spans the window's inner width; the window's border is beside it and its bars above it.
-      const beside = inner.offsetWidth - inner.clientWidth;
-      const bars = inner.offsetHeight - inner.clientWidth / ratio;
-      const next = Math.ceil((spaceWidth - beside) / ratio + bars);
+      const box = laidOut(inner);
+      const beside = box.width - inner.clientWidth;
+      const bars = box.height - inner.clientWidth / ratio;
+      // No wider than its page can be drawn 1:1 (`useFittedWidth`), so no taller either.
+      const pageWidth = Math.min(
+        spaceWidth - beside,
+        sharpest === undefined
+          ? Number.POSITIVE_INFINITY
+          : sharpPageWidth(sharpest),
+      );
+      const next = Math.ceil(pageWidth / ratio + bars);
       setHeight((current) => (current === next ? current : next));
     };
     const observer = new ResizeObserver(measure);
     observer.observe(outer);
     observer.observe(inner);
+    const unwatch =
+      sharpest === undefined ? () => {} : watchPixelRatio(measure);
     measure();
-    return () => observer.disconnect();
-  }, [area, frame, ratio, shown]);
+    return () => {
+      observer.disconnect();
+      unwatch();
+    };
+  }, [area, frame, ratio, shown, sharpest]);
   return height;
 }

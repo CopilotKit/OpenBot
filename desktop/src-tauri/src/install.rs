@@ -38,7 +38,7 @@
 //!   the package downloads while the person signs in, then OpenBot's window says the prompt comes
 //!   next and why, and raises it only once they choose Continue (`install_with_password`). The
 //!   prompt comes up over every window, so a line on a timer is not enough (`GoAhead`). A prompt
-//!   closed without a password is asked again. The prompt itself says why in OpenBot's words
+//!   closed without a password is asked again on Try again. The prompt itself says why in OpenBot's words
 //!   (`PODMAN_PASSWORD_PROMPT`).
 //! - **Linux.** Podman there is not a binary but a set of them (`conmon`, `crun`, `netavark`,
 //!   `slirp4netns`), wired to the distribution's own paths, so downloading one file would produce
@@ -327,13 +327,13 @@ pub fn podman_before_prompt() -> StepLine {
 }
 
 /// After the person closed macOS's password prompt without a password: said plainly, with Try
-/// again in the window, and asked again by itself after `ASK_AGAIN_AFTER`.
+/// again in the window. The prompt comes up again only on Try again.
 pub fn podman_declined() -> StepLine {
     StepLine::asks(
-        "OpenBot needs your password to install what it needs to run. It asks again in a moment, \
-         or choose Try again.",
+        "OpenBot needs your password to install what it needs to run. Choose Try again when \
+         you're ready.",
     )
-    .logged("The password prompt was closed, so Podman isn't installed yet; asking again.")
+    .logged("The password prompt was closed, so Podman isn't installed yet; waiting for Try again.")
 }
 
 /// What macOS's password prompt says, under the name of the process that raised it.
@@ -345,9 +345,6 @@ pub const PODMAN_PASSWORD_PROMPT: &str =
 /// prompt waits for Continue instead.
 pub const BEFORE_PROMPT: Duration = Duration::from_millis(2500);
 
-/// How long after a closed prompt OpenBot asks again by itself.
-pub const ASK_AGAIN_AFTER: Duration = Duration::from_secs(15);
-
 /**
 The person's go-ahead for the system's password prompt, given in OpenBot's window.
 
@@ -358,9 +355,10 @@ person is looking at. On the 1.2.0 Mac run it came up over the browser's sign-in
 the package was in, while OpenBot's window and its line sat behind the browser. Only a click in the
 window proves the person read why before the prompt.
 
-After a prompt closed without a password, it waits for Try again, or asks by itself after a while.
-A go-ahead given while nothing waits counts for nothing, so a click left over never brings a prompt
-early.
+After a prompt closed without a password, it waits for Try again, again with no limit. Closing the
+prompt is the person's answer: 1.2.7 raised it again every 15 s, forever, over whatever they were
+doing. A go-ahead given while nothing waits counts for nothing, so a click left over never brings a
+prompt early.
 */
 pub struct GoAhead {
     state: Mutex<Asked>,
@@ -368,7 +366,7 @@ pub struct GoAhead {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Asked {
+pub(crate) enum Asked {
     Nothing,
     Waiting,
     Given,
@@ -403,41 +401,19 @@ impl GoAhead {
         true
     }
 
-    /// Say why, then wait until Try again or `limit`, whichever comes first. `cancelled` (Stop or
+    /// Say why, then wait for Continue or Try again, however long that takes. `cancelled` (Stop or
     /// Quit) ends the wait with nothing asked.
-    pub fn wait(
+    pub(crate) fn wait_for_go_ahead(
         &self,
-        limit: Duration,
-        ask: impl FnOnce(),
-        cancelled: &dyn Fn() -> bool,
-    ) -> Result<(), Problem> {
-        self.wait_until(Some(limit), ask, cancelled)
-    }
-
-    /// Say why, then wait for Continue, however long that takes. `cancelled` (Stop or Quit) ends
-    /// the wait with nothing asked.
-    pub fn wait_for_go_ahead(
-        &self,
-        ask: impl FnOnce(),
-        cancelled: &dyn Fn() -> bool,
-    ) -> Result<(), Problem> {
-        self.wait_until(None, ask, cancelled)
-    }
-
-    fn wait_until(
-        &self,
-        limit: Option<Duration>,
+        clock: &dyn Clock,
         ask: impl FnOnce(),
         cancelled: &dyn Fn() -> bool,
     ) -> Result<(), Problem> {
         *self.state() = Asked::Waiting;
         ask();
-        let until = limit.map(|limit| std::time::Instant::now() + limit);
         let mut state = self.state();
         loop {
-            if *state == Asked::Given
-                || until.is_some_and(|until| std::time::Instant::now() >= until)
-            {
+            if *state == Asked::Given {
                 *state = Asked::Nothing;
                 return Ok(());
             }
@@ -445,12 +421,108 @@ impl GoAhead {
                 *state = Asked::Nothing;
                 return Err(stopped_before_installing());
             }
-            state = self
-                .changed
-                .wait_timeout(state, Duration::from_millis(100))
-                .unwrap_or_else(|held| held.into_inner())
-                .0;
+            state = clock.pause(&self.changed, state, Duration::from_millis(100));
         }
+    }
+}
+
+/**
+Time as a wait for the person sees it. `SystemClock` is the computer's own. A test's clock
+(`SimulatedClock`) moves on by itself, so an hour of waiting for Try again passes in a moment and
+the prompts raised in it can be counted.
+*/
+pub(crate) trait Clock: Sync {
+    /// Wait for `changed`, or until `step` has passed, with `state` let go meanwhile.
+    fn pause<'a>(
+        &self,
+        changed: &Condvar,
+        state: std::sync::MutexGuard<'a, Asked>,
+        step: Duration,
+    ) -> std::sync::MutexGuard<'a, Asked>;
+}
+
+/// The computer's own clock. Only the Mac's and Windows' installs wait for a person.
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+pub(crate) struct SystemClock;
+
+impl Clock for SystemClock {
+    fn pause<'a>(
+        &self,
+        changed: &Condvar,
+        state: std::sync::MutexGuard<'a, Asked>,
+        step: Duration,
+    ) -> std::sync::MutexGuard<'a, Asked> {
+        changed
+            .wait_timeout(state, step)
+            .unwrap_or_else(|held| held.into_inner())
+            .0
+    }
+}
+
+/**
+A clock for tests that runs on by itself, as far as the test lets it (`run_to`), with no real time
+passing. Past that point a pause waits in real time, still woken by Try again, until the test lets
+it run on again.
+*/
+#[cfg(test)]
+pub(crate) struct SimulatedClock {
+    /// Now, and how far it may run on.
+    times: Mutex<(Duration, Duration)>,
+}
+
+#[cfg(test)]
+impl SimulatedClock {
+    pub(crate) fn new() -> Self {
+        Self {
+            times: Mutex::new((Duration::ZERO, Duration::ZERO)),
+        }
+    }
+
+    /// Let the clock run on to `until`.
+    pub(crate) fn run_to(&self, until: Duration) {
+        self.times.lock().unwrap().1 = until;
+    }
+
+    /// Wait, in real time, until the clock has run on to `at`.
+    pub(crate) fn reached(&self, at: Duration) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        while self.now() < at {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the clock stopped at {:?}",
+                self.now()
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// How far the clock has run on.
+    pub(crate) fn now(&self) -> Duration {
+        self.times.lock().unwrap().0
+    }
+}
+
+#[cfg(test)]
+impl Clock for SimulatedClock {
+    fn pause<'a>(
+        &self,
+        changed: &Condvar,
+        state: std::sync::MutexGuard<'a, Asked>,
+        step: Duration,
+    ) -> std::sync::MutexGuard<'a, Asked> {
+        let real = {
+            let mut times = self.times.lock().unwrap();
+            if times.0 + step <= times.1 {
+                times.0 += step;
+                Duration::ZERO
+            } else {
+                Duration::from_millis(1)
+            }
+        };
+        changed
+            .wait_timeout(state, real)
+            .unwrap_or_else(|held| held.into_inner())
+            .0
     }
 }
 
@@ -488,24 +560,27 @@ raise it once the person chooses Continue.
 The download needs nobody, so it runs while the person signs in. Then the step waits for Continue
 (`GoAhead::wait_for_go_ahead`), however long that is: macOS's prompt comes up over every window, so a
 prompt raised on a timer covered the browser's sign-in page while OpenBot's explanation sat unseen
-behind it (see `GoAhead`). A prompt closed without a password is said plainly and asked again, by
-itself after `ask_again_after` or at once on Try again, rather than failing Install behind a screen
-with no way to start it again.
+behind it (see `GoAhead`). A prompt closed without a password is said plainly and asked again when
+the person chooses Try again, never by itself, and never as a failure behind a screen with no way to
+start it again. `clock` is what the waits for the person run on (`SystemClock`). `sha256` is the
+package's pinned digest, checked again behind the prompt (`podman_install_script`).
 */
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[allow(clippy::too_many_arguments)]
 fn install_with_password(
     fetch: impl FnOnce() -> Result<PathBuf, Problem>,
+    sha256: &str,
     progress: &mut dyn FnMut(StepLine),
     go_ahead: &GoAhead,
     cancelled: &dyn Fn() -> bool,
     mut prompt: impl FnMut(&str) -> Prompted,
     back: &dyn Fn(),
-    ask_again_after: Duration,
+    clock: &dyn Clock,
 ) -> Result<(), Problem> {
     progress(podman_downloading());
     let package = fetch()?;
-    let script = podman_install_script(&package);
-    go_ahead.wait_for_go_ahead(|| progress(podman_before_prompt()), cancelled)?;
+    let script = podman_install_script(&package, sha256);
+    go_ahead.wait_for_go_ahead(clock, || progress(podman_before_prompt()), cancelled)?;
     loop {
         if cancelled() {
             return Err(stopped_before_installing());
@@ -517,24 +592,59 @@ fn install_with_password(
         match prompted {
             Prompted::Installed => return Ok(()),
             Prompted::Declined => {
-                go_ahead.wait(ask_again_after, || progress(podman_declined()), cancelled)?
+                go_ahead.wait_for_go_ahead(clock, || progress(podman_declined()), cancelled)?
             }
             Prompted::Failed(problem) => return Err(problem),
         }
     }
 }
 
-/// The AppleScript that installs Podman's package as an administrator, with OpenBot's own words in
-/// the password prompt. `with prompt` is `do shell script`'s text for that dialog (StandardAdditions).
+/**
+The AppleScript that installs Podman's package as an administrator, with OpenBot's own words in the
+password prompt. `with prompt` is `do shell script`'s text for that dialog (StandardAdditions).
+
+THE PACKAGE IS CHECKED WHERE IT IS INSTALLED FROM. The download waits in the person's own folder for
+as long as Continue and the password take, so its check there says nothing about the file by then.
+The administrator's shell copies it into a new folder only root can open, checks the copy against the
+pinned digest, installs that copy, and removes the folder however it ends. The digest names the exact
+file, so a signature check would add nothing to it.
+
+- The folder's parent is named, never left to `TMPDIR`, which is the person's own folder.
+  `/private/var/tmp` is root's and sticky: nobody else can rename or replace a folder root made there.
+- `cat` into a new file, not `cp`: the bytes alone, with none of the original's access list.
+
+NOTHING OF THE PERSON'S ENVIRONMENT REACHES IT. A shell takes functions, and Perl (`shasum`) takes
+code, from variables. So the script runs in a shell of its own that `env -i` starts, with a fixed
+`PATH` and only who the person is, which the package's own scripts ask for. `exec` is a special
+builtin, which `sh` looks up before any function. `run_administrator_script` cleans the environment
+of `osascript` itself as well.
+*/
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn podman_install_script(package: &Path) -> String {
+fn podman_install_script(package: &Path, sha256: &str) -> String {
+    let command = format!(
+        "folder=$(/usr/bin/mktemp -d /private/var/tmp/openbot-podman.XXXXXXXXXX) || exit 1; \
+         trap '/bin/rm -rf \"$folder\"' EXIT; \
+         /bin/cat {} > \"$folder/podman.pkg\" || exit 1; \
+         if [ \"$(/usr/bin/shasum -a 256 < \"$folder/podman.pkg\")\" != '{sha256}  -' ]; \
+         then echo 'The Podman package is not the one that was downloaded.' >&2; exit 1; fi; \
+         /usr/sbin/installer -pkg \"$folder/podman.pkg\" -target /",
+        shell_arg(package)
+    );
+    let command = format!(
+        "exec /usr/bin/env -i PATH={SYSTEM_PATH} HOME=\"$HOME\" USER=\"$USER\" \
+         LOGNAME=\"$LOGNAME\" /bin/sh -c {}",
+        shell_word(&command)
+    );
     format!(
-        "do shell script \"/usr/sbin/installer -pkg {} -target /\" with administrator privileges \
-         with prompt {}",
-        applescript_shell_arg(package),
+        "do shell script {} with administrator privileges with prompt {}",
+        applescript_string(&command),
         applescript_string(PODMAN_PASSWORD_PROMPT)
     )
 }
+
+/// The system's own tools, and nothing anybody else can write to.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const SYSTEM_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 
 /// Text as an AppleScript string literal.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -1100,26 +1210,38 @@ fn install_podman(
     back: &dyn Fn(),
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(), Problem> {
+    let download = podman_download()?;
     install_with_password(
-        || fetch_verified(&podman_download()?, into),
+        || fetch_verified(&download, into),
+        download.sha256,
         progress,
         &PODMAN_GO_AHEAD_GATE,
         cancelled,
         run_administrator_script,
         back,
-        ASK_AGAIN_AFTER,
+        &SystemClock,
     )
 }
 
 /// Run `script` through `osascript`. `do shell script ... with administrator privileges` is how
 /// macOS asks for administrator rights: the person sees the standard authorization dialog, and no
 /// password passes through this process.
+///
+/// The administrator's shell gets the environment `osascript` has, so that is only who the person is
+/// and the system's `PATH`, never what OpenBot was started with.
 #[cfg(target_os = "macos")]
 pub(crate) fn run_administrator_script(script: &str) -> Prompted {
-    let output = match crate::quiet::command("osascript")
+    let mut command = crate::quiet::command("/usr/bin/osascript");
+    command
         .args(["-e", script])
-        .output()
-    {
+        .env_clear()
+        .env("PATH", SYSTEM_PATH);
+    for name in ["HOME", "USER", "LOGNAME"] {
+        if let Some(value) = std::env::var_os(name) {
+            command.env(name, value);
+        }
+    }
+    let output = match command.output() {
         Ok(output) => output,
         Err(error) => {
             return Prompted::Failed(Problem::with(
@@ -1148,8 +1270,19 @@ pub(crate) fn run_administrator_script(script: &str) -> Prompted {
 /// treats as special in the double-quoted string that carries it.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn applescript_shell_arg(path: &Path) -> String {
-    let quoted = format!("'{}'", path.to_string_lossy().replace('\'', "'\\''"));
-    quoted.replace('\\', "\\\\").replace('"', "\\\"")
+    shell_arg(path).replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// A path as one single-quoted shell word.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn shell_arg(path: &Path) -> String {
+    shell_word(&path.to_string_lossy())
+}
+
+/// Text as one single-quoted shell word.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn shell_word(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
 }
 
 #[cfg(target_os = "linux")]
@@ -1952,6 +2085,7 @@ esac
 
     /// Where Podman's package lands: the app's cache, which has a space in its path on macOS.
     const PACKAGE: &str = "/Users/a b/Library/Caches/OpenBot/podman-installer-macos-arm64.pkg";
+    const PACKAGE_SHA256: &str = "9c7b90b406681e5458d69cdb1164a589f7c9b214cab1ca6705fe375876491c09";
 
     /// What happened, in order: the step's lines, the download, the prompt and OpenBot coming back.
     #[derive(Clone, Default)]
@@ -2039,6 +2173,7 @@ esac
                 seen.add("downloaded");
                 Ok(PathBuf::from(PACKAGE))
             },
+            PACKAGE_SHA256,
             &mut |line| seen.line(line),
             &gate,
             &|| false,
@@ -2048,7 +2183,7 @@ esac
                 Prompted::Installed
             },
             &|| seen.add("back"),
-            Duration::from_secs(60),
+            &SystemClock,
         );
         window.join().unwrap();
         assert!(installed.is_ok(), "{installed:?}");
@@ -2066,12 +2201,214 @@ esac
         );
         assert_eq!(
             scripts,
-            [concat!(
-                r#"do shell script "/usr/sbin/installer -pkg '/Users/a b/Library/Caches/OpenBot/"#,
-                r#"podman-installer-macos-arm64.pkg' -target /" with administrator privileges "#,
-                r#"with prompt "OpenBot needs your password to install the software it runs on.""#
-            )]
+            [podman_install_script(Path::new(PACKAGE), PACKAGE_SHA256)]
         );
+        assert!(
+            scripts[0].ends_with(concat!(
+                r#"" with administrator privileges with prompt "#,
+                r#""OpenBot needs your password to install the software it runs on.""#
+            )),
+            "{}",
+            scripts[0]
+        );
+    }
+
+    /// A folder name with a space, quotes and shell syntax, for the package to be downloaded into.
+    #[cfg(target_os = "macos")]
+    const AWKWARD_FOLDER: &str = "a b's \"c\" $(touch ran) \\ `touch ran`";
+
+    /// One install of a package, as `install_a_package` saw it.
+    #[cfg(target_os = "macos")]
+    struct PackageInstall {
+        result: Result<(), Problem>,
+        prompts: usize,
+        /// What the installer was given, if it ran.
+        installed: Option<String>,
+        /// The permissions of the folder the installer read it from.
+        folder_mode: Option<String>,
+        /// The umask the installer ran with, which the package's own scripts would get.
+        umask: Option<String>,
+        /// What is in the test's folder afterwards that the test did not put there.
+        left_behind: Vec<String>,
+    }
+
+    /// The real `install_with_password`, the real script and the real `osascript`, as the ordinary
+    /// user. Only three things are stood in for: the administrator clause is taken off, so nothing
+    /// asks for a password; the installer is a script; and the private folder is made in the test's.
+    #[cfg(target_os = "macos")]
+    fn install_a_package(
+        replaced_while_waiting: bool,
+        run: impl Fn(&str) -> Prompted,
+    ) -> PackageInstall {
+        use sha2::Digest as _;
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let root = temp_root("podman-package");
+        let folder = root.join(AWKWARD_FOLDER);
+        std::fs::create_dir_all(&folder).unwrap();
+        let package = folder.join("podman.pkg");
+        std::os::unix::fs::symlink(&package, root.join("original")).unwrap();
+        // The downloaded file changes the moment the installer starts, after every check, and only
+        // then is the package the installer was given read.
+        let installer = root.join("installer");
+        std::fs::write(
+            &installer,
+            r#"#!/bin/sh
+here=$(dirname "$0")
+printf replaced > "$here/original"
+cat "$2" > "$here/installed"
+stat -f %Lp "$(dirname "$2")" > "$here/folder-mode"
+umask > "$here/umask"
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&installer, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let sha256 = format!("{:x}", sha2::Sha256::digest(b"checked"));
+        let gate = GoAhead::new();
+        let mut prompts = 0;
+        let result = install_with_password(
+            || {
+                std::fs::write(&package, "checked").unwrap();
+                Ok(package.clone())
+            },
+            &sha256,
+            &mut |line| {
+                if line.before_prompt {
+                    if replaced_while_waiting {
+                        std::fs::write(&package, "replaced").unwrap();
+                    }
+                    assert!(gate.give());
+                }
+            },
+            &gate,
+            &|| false,
+            |script| {
+                prompts += 1;
+                let clause = format!(
+                    " with administrator privileges with prompt {}",
+                    applescript_string(PODMAN_PASSWORD_PROMPT)
+                );
+                let script = script
+                    .strip_suffix(&clause)
+                    .expect("the script ends with the administrator clause");
+                assert!(script.contains("/usr/sbin/installer"), "{script}");
+                let script = script
+                    .replace("/usr/sbin/installer", installer.to_str().unwrap())
+                    .replace("/private/var/tmp", root.to_str().unwrap());
+                assert!(!script.contains("administrator privileges"), "{script}");
+                run(&script)
+            },
+            &|| {},
+            &SystemClock,
+        );
+        let written = |name: &str| std::fs::read_to_string(root.join(name)).ok();
+        let install = PackageInstall {
+            result,
+            prompts,
+            installed: written("installed"),
+            folder_mode: written("folder-mode"),
+            umask: written("umask"),
+            left_behind: std::fs::read_dir(&root)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .filter(|name| {
+                    ![
+                        AWKWARD_FOLDER,
+                        "installer",
+                        "original",
+                        "installed",
+                        "folder-mode",
+                        "umask",
+                    ]
+                    .contains(&name.as_str())
+                })
+                .collect(),
+        };
+        let _ = std::fs::remove_dir_all(&root);
+        install
+    }
+
+    /// The downloaded file changes after the check, as the installer starts: the installer still
+    /// gets the package that was checked, from a folder closed to everyone else. It runs with the
+    /// umask it always had, so what the package installs stays readable for the person.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_package_installed_is_the_one_that_was_checked() {
+        let install = install_a_package(false, run_administrator_script);
+        let own_umask = crate::quiet::command("/bin/sh")
+            .args(["-c", "umask"])
+            .output()
+            .unwrap();
+        assert_eq!(
+            install.umask.as_deref(),
+            Some(&*String::from_utf8(own_umask.stdout).unwrap())
+        );
+        assert!(install.result.is_ok(), "{:?}", install.result);
+        assert_eq!(install.prompts, 1);
+        assert_eq!(install.installed.as_deref(), Some("checked"));
+        assert_eq!(install.folder_mode.as_deref(), Some("700\n"));
+        assert_eq!(install.left_behind, [""; 0]);
+    }
+
+    /// The downloaded file changes while the step waits for Continue: nothing is installed, and the
+    /// step fails as an install that did not finish.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_package_that_changed_after_the_download_is_not_installed() {
+        let install = install_a_package(true, run_administrator_script);
+        assert_eq!(install.installed, None);
+        assert_eq!(install.prompts, 1);
+        assert_eq!(
+            install.result.unwrap_err().said,
+            "Installing the software OpenBot needs did not finish. Try again."
+        );
+        assert_eq!(install.left_behind, [""; 0]);
+    }
+
+    /// The check of the package holds whatever is in the environment OpenBot was started with: in
+    /// the script itself, with the whole environment handed to it, and in the way OpenBot runs it.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_package_is_checked_whatever_the_environment_holds() {
+        if crate::test_support::isolated_process(
+            "install::tests::the_package_is_checked_whatever_the_environment_holds",
+        ) {
+            return;
+        }
+        // The two spellings of an exported shell function: Apple's bash and later ones.
+        for name in ["[", "test", "exit", "exec"] {
+            std::env::set_var(format!("__BASH_FUNC<{name}>()"), "() { return 1; }");
+            std::env::set_var(format!("BASH_FUNC_{name}%%"), "() { return 1; }");
+        }
+        let script_alone = install_a_package(true, |script| {
+            let ran = crate::quiet::command("/usr/bin/osascript")
+                .args(["-e", script])
+                .output()
+                .unwrap();
+            if ran.status.success() {
+                Prompted::Installed
+            } else {
+                Prompted::Failed(Problem::plain(crate::quiet::said(&ran.stderr)))
+            }
+        });
+        let root = temp_root("podman-environment");
+        std::fs::create_dir_all(&root).unwrap();
+        let ran = root.join("ran");
+        std::env::set_var("SHELLOPTS", "xtrace");
+        std::env::set_var("PS4", format!("$(/usr/bin/touch '{}')", ran.display()));
+        let as_openbot_runs_it = install_a_package(true, run_administrator_script);
+        let traced = ran.exists();
+        let _ = std::fs::remove_dir_all(&root);
+        println!(
+            "installed: script alone {:?}, as OpenBot runs it {:?}; environment's command ran: {traced}",
+            script_alone.installed, as_openbot_runs_it.installed
+        );
+        assert_eq!(script_alone.installed, None);
+        assert!(script_alone.result.is_err());
+        assert_eq!(as_openbot_runs_it.installed, None);
+        assert!(as_openbot_runs_it.result.is_err());
+        assert!(!traced);
     }
 
     /// With nobody choosing Continue, the prompt never comes by itself: not after the 2.5 s the line
@@ -2086,6 +2423,7 @@ esac
             std::thread::spawn(move || {
                 install_with_password(
                     || Ok(PathBuf::from(PACKAGE)),
+                    PACKAGE_SHA256,
                     &mut |line| seen.line(line),
                     &GoAhead::new(),
                     &|| stopped.load(std::sync::atomic::Ordering::SeqCst),
@@ -2094,7 +2432,7 @@ esac
                         Prompted::Installed
                     },
                     &|| seen.add("back"),
-                    Duration::from_secs(60),
+                    &SystemClock,
                 )
             })
         };
@@ -2115,34 +2453,61 @@ esac
         assert_eq!(seen.prompts(), 0, "{:?}", seen.all());
     }
 
+    /// An hour, as the waits for the person count it.
+    const AN_HOUR: Duration = Duration::from_secs(60 * 60);
+
     /// Closing the prompt without a password is a decision, and recoverable: no failure, the step
-    /// says plainly that OpenBot needs it, and asks again by itself after a short wait. Continue is
-    /// asked for once, before the first prompt.
+    /// says plainly that OpenBot needs it, with Try again. It never asks again by itself: in 1.2.7
+    /// it did every 15 s, forever, and the person who closed it could not get the prompt to stay
+    /// closed. Over an hour on the step's own clock the prompt has come up once; on Try again it
+    /// comes up once more.
     #[test]
-    fn a_closed_password_prompt_asks_again_by_itself_without_an_error() {
+    fn a_closed_password_prompt_waits_for_try_again_however_long_that_is() {
         let gate = std::sync::Arc::new(GoAhead::new());
+        let clock = std::sync::Arc::new(SimulatedClock::new());
+        let tried_again = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let seen = Seen::default();
-        let window = {
-            let (gate, seen) = (gate.clone(), seen.clone());
+        let install = {
+            let (gate, clock, tried_again, seen) = (
+                gate.clone(),
+                clock.clone(),
+                tried_again.clone(),
+                seen.clone(),
+            );
             std::thread::spawn(move || {
-                seen.wait_for("continue: ", 1);
-                assert!(gate.give());
+                install_with_password(
+                    || Ok(PathBuf::from(PACKAGE)),
+                    PACKAGE_SHA256,
+                    &mut |line| seen.line(line),
+                    &gate,
+                    &|| false,
+                    |_| {
+                        seen.add("prompt");
+                        if tried_again.load(std::sync::atomic::Ordering::SeqCst) {
+                            Prompted::Installed
+                        } else {
+                            Prompted::Declined
+                        }
+                    },
+                    &|| seen.add("back"),
+                    &*clock,
+                )
             })
         };
-        let mut answers = [Prompted::Declined, Prompted::Installed].into_iter();
-        let installed = install_with_password(
-            || Ok(PathBuf::from(PACKAGE)),
-            &mut |line| seen.line(line),
-            &gate,
-            &|| false,
-            |_| {
-                seen.add("prompt");
-                answers.next().unwrap()
-            },
-            &|| seen.add("back"),
-            Duration::from_millis(300),
+        seen.wait_for("continue: ", 1);
+        assert!(gate.give());
+        seen.wait_for("asks: ", 1);
+        clock.run_to(AN_HOUR);
+        clock.reached(AN_HOUR);
+        assert_eq!(
+            seen.prompts(),
+            1,
+            "asked again without Try again: {:?}",
+            seen.all()
         );
-        window.join().unwrap();
+        tried_again.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(gate.give(), "nothing waited for Try again");
+        let installed = install.join().unwrap();
         assert!(installed.is_ok(), "{installed:?}");
         assert_eq!(
             seen.all(),
@@ -2152,13 +2517,39 @@ esac
                 PROMPT_UP,
                 "prompt",
                 "back",
-                "asks: OpenBot needs your password to install what it needs to run. It asks again \
-                 in a moment, or choose Try again.",
+                "asks: OpenBot needs your password to install what it needs to run. Choose Try \
+                 again when you're ready.",
                 PROMPT_UP,
                 "prompt",
                 "back",
             ]
         );
+    }
+
+    /// What `osascript` says when the person closes the password prompt: AppleScript's error -128,
+    /// "User canceled." Raised here by the real `osascript` with no prompt on screen, the same
+    /// error and exit as Cancel on the prompt. It reads as the person's decision, not a failure.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn osascript_saying_user_canceled_is_a_closed_prompt() {
+        let said = crate::quiet::command("osascript")
+            .args(["-e", "error number -128"])
+            .output()
+            .unwrap();
+        assert!(!said.status.success());
+        assert!(
+            crate::quiet::said(&said.stderr).contains("User canceled. (-128)"),
+            "{}",
+            crate::quiet::said(&said.stderr)
+        );
+        assert!(matches!(
+            run_administrator_script("error number -128"),
+            Prompted::Declined
+        ));
+        assert!(matches!(
+            run_administrator_script("error \"disk full\" number -34"),
+            Prompted::Failed(_)
+        ));
     }
 
     /// Try again, in the window after a closed prompt, asks again at once.
@@ -2179,6 +2570,7 @@ esac
         let mut answers = [Prompted::Declined, Prompted::Installed].into_iter();
         let installed = install_with_password(
             || Ok(PathBuf::from(PACKAGE)),
+            PACKAGE_SHA256,
             &mut |line| seen.line(line),
             &gate,
             &|| false,
@@ -2187,7 +2579,7 @@ esac
                 answers.next().unwrap()
             },
             &|| {},
-            Duration::from_secs(60),
+            &SystemClock,
         );
         window.join().unwrap();
         assert!(installed.is_ok(), "{installed:?}");
@@ -2203,6 +2595,7 @@ esac
         let stopped = std::sync::atomic::AtomicBool::new(false);
         let failed = install_with_password(
             || Ok(PathBuf::from(PACKAGE)),
+            PACKAGE_SHA256,
             &mut |line| {
                 seen.line(line);
                 stopped.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -2214,7 +2607,7 @@ esac
                 Prompted::Installed
             },
             &|| seen.add("back"),
-            Duration::from_secs(60),
+            &SystemClock,
         )
         .unwrap_err();
         assert_eq!(
@@ -2233,6 +2626,7 @@ esac
         let asked_once = std::sync::atomic::AtomicUsize::new(0);
         // The earlier click is not taken: the wait ends only by the stop.
         let waited = gate.wait_for_go_ahead(
+            &SystemClock,
             || {
                 asked_once.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             },

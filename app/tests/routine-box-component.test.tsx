@@ -13,6 +13,7 @@ import {
   fireEvent,
   render,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { RoutineBox } from "@/components/routines/routine-box";
@@ -21,13 +22,13 @@ import type { AgentProfile } from "@/lib/agents/queries";
 import type { RoutineDraft, RoutineReading } from "@/lib/api/generated/model";
 import { queryClient } from "@/query-client";
 import { problemResponse } from "./bots-api";
-import { CONVERSATIONS_PATH, problem, ROUTE_PATH } from "./conversations-api";
+import { CONVERSATIONS_PATH, ROUTE_PATH } from "./conversations-api";
 import { answerScheduleLists } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 
 /**
  * The Routines box: Home's message box with only its `@` menu. A sentence that names a Bot with `@`
- * is read for that Bot; one that names nobody is routed first, as Home routes it. The reading is
+ * is read for that Bot; one that names nobody goes to the default Bot, as Home's does. The reading is
  * written when it is ready, and said in the line under the box otherwise.
  */
 
@@ -83,7 +84,12 @@ function bot(id: string, name: string): AgentProfile {
   };
 }
 
-const ATLAS = bot("bot-1", "Atlas");
+// The person's own General Assistant, as the server lists it to them: the default Bot.
+const ATLAS: AgentProfile = {
+  ...bot("bot-1", "Atlas"),
+  systemOwned: false,
+  packageBotId: "general-assistant",
+};
 const SCOUT = bot("bot-2", "Scout");
 const BOTS = [ATLAS, SCOUT];
 
@@ -115,10 +121,6 @@ const ready = (draft: RoutineDraft): RoutineReading => ({
   outcome: "ready",
   draft,
 });
-
-/** The API's refusal when a sentence names a Bot more than one Bot answers to. */
-const AMBIGUOUS =
-  "More than one Bot has that name. Data Analyst, Risk Analyst. Choose one with @.";
 
 type Request = [method: string, path: string, body: unknown];
 let requests: Request[] = [];
@@ -215,12 +217,16 @@ const readBodies = () =>
   requests.filter(([, path]) => path === READ_PATH).map(([, , body]) => body);
 
 function draw({
-  bots = BOTS as readonly AgentProfile[] | undefined,
+  bots: given = BOTS,
   examples,
+  unread = false,
 }: {
   bots?: readonly AgentProfile[];
   examples?: readonly string[];
+  /** The Bots aren't read yet. */
+  unread?: boolean;
 } = {}) {
+  const bots = unread ? undefined : given;
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: ["/"] }),
     routeTree: createRootRoute({
@@ -301,7 +307,12 @@ test("a sentence that names Atlas with @ is read for Atlas, without the name, an
   expect(editor.textContent).toBe("");
 });
 
-test("a sentence that names nobody is routed once, then read for the Bot OpenBot picked", async () => {
+/*
+ * NO MODEL PICKS THE BOT (harness round, 16 Dec 2026): a sentence that names nobody goes to the
+ * default Bot, as Home's message does, with no request first. The server's router below would pick
+ * Scout, so a request to it would show.
+ */
+test("a sentence that names nobody is read for the default Bot, with no routing request first", async () => {
   serving({
     read: () => Response.json(ready(TELL_DRAFT)),
   });
@@ -310,34 +321,17 @@ test("a sentence that names nobody is routed once, then read for the Bot OpenBot
   await user.keyboard("{Enter}");
 
   const line = await view.findByRole("status");
-  expect(line.textContent).toContain("Scout took “Inbox”");
-  expect(writes()).toContain(`POST ${CHECK_INS_PATH}`);
+  expect(line.textContent).toContain("Atlas took “Inbox”");
   const sent = writes();
-  expect(sent[0]).toBe(`POST ${ROUTE_PATH}`);
-  expect(sent[1]).toBe(`POST ${READ_PATH}`);
-  expect(sent.filter((write) => write === `POST ${ROUTE_PATH}`)).toHaveLength(
-    1,
-  );
+  expect(sent).not.toContain(`POST ${ROUTE_PATH}`);
+  expect(sent[0]).toBe(`POST ${READ_PATH}`);
+  expect(sent).toContain(`POST ${CHECK_INS_PATH}`);
   expect(readBodies()).toEqual([
     expect.objectContaining({
-      botId: "bot-2",
+      botId: "bot-1",
       sentence: "Tell me about the inbox",
     }),
   ]);
-});
-
-test("a routing refusal says its sentence, reads nothing, and keeps the sentence", async () => {
-  serving({ route: () => problem(409, AMBIGUOUS, "BOT_NAME_AMBIGUOUS") });
-  const view = draw();
-  const { editor, user } = await type(view, "Ask the analyst every day at 9");
-  await user.keyboard("{Enter}");
-
-  const line = await view.findByRole("status");
-  expect(line.textContent).toContain(AMBIGUOUS);
-  expect(writes()).toEqual([`POST ${ROUTE_PATH}`]);
-  await waitFor(() =>
-    expect(editor.textContent).toBe("Ask the analyst every day at 9"),
-  );
 });
 
 test("a reading that needs more makes no routine, shows Finish, and keeps the sentence", async () => {
@@ -382,9 +376,7 @@ test("Enter twice while the read is out sends one read", async () => {
 
   release(Response.json({ outcome: "notRoutine" }));
   await waitFor(() =>
-    expect(view.getByRole("status").textContent).toContain(
-      "Couldn't read that as a routine.",
-    ),
+    expect(within(view.getByRole("status")).getByText("Atlas")).toBeTruthy(),
   );
 });
 
@@ -422,7 +414,7 @@ test("a ready check-in the Bot already has makes no routine and says so", async 
   await user.keyboard("{Enter}");
 
   const line = await view.findByRole("status");
-  expect(line.textContent).toContain("Atlas already checks in on “Inbox”.");
+  expect(line.textContent).toContain("Atlas already watches “Inbox”.");
   expect(writes()).toEqual([`POST ${READ_PATH}`]);
 });
 
@@ -470,14 +462,51 @@ test("there is no form link, no Bot picker, and no menu but @", async () => {
   ).toBeNull();
 });
 
-test("the empty box shows a sentence that names its Bot with @", async () => {
+/** The empty box's example sentence, which the editor draws over itself until something is typed. */
+function placeholder(view: View): string {
+  const input = view.container.querySelector(
+    '[data-slot="composer-input"]',
+  ) as HTMLElement;
+  return [...input.querySelectorAll('[aria-hidden="true"]')]
+    .map((part) => part.textContent ?? "")
+    .join("")
+    .trim();
+}
+
+test("the empty box's example names, with @, one of the person's own Bots", async () => {
   serving();
   const view = draw();
   await box(view);
-  expect(view.container.innerHTML).toContain(
-    "@Assistant check my email every day at 9AM",
-  );
-  expect(view.container.innerHTML).not.toContain("Ask anything");
+  const example = placeholder(view);
+  // A Bot the person has, not a fixed name like "@Assistant" that nobody here is called.
+  expect(BOTS.some((bot) => example.startsWith(`@${bot.name} `))).toBe(true);
+  expect(example).not.toBe("Ask anything");
+});
+
+test("before the Bots are read, the example names no Bot", async () => {
+  serving();
+  const view = draw({ unread: true });
+  await view.findByRole("textbox", { name: "Message" });
+  const example = placeholder(view);
+  expect(example).not.toBe("");
+  expect(example).not.toContain("@");
+});
+
+test("a sentence the Bot couldn't read says which Bot couldn't", async () => {
+  serving({ read: () => Response.json({ outcome: "notRoutine" }) });
+  const view = draw();
+  // Scout, not the Bot the box would pick by itself, so the line has to name the one it read for.
+  const { user } = await mention(view, "Scout");
+  await user.keyboard("hello there");
+  await sendable(view);
+  await user.keyboard("{Enter}");
+
+  const line = await view.findByRole("status");
+  expect(within(line).getByText("Scout")).toBeTruthy();
+  expect(within(line).queryByText("Atlas")).toBeNull();
+  // Nothing is offered beside it, and nothing was made.
+  expect(within(line).queryAllByRole("button")).toHaveLength(0);
+  expect(writes()).toEqual([`POST ${READ_PATH}`]);
 });
 
 test("pressing an example fills the box and reads nothing", async () => {

@@ -4,11 +4,12 @@
 import type {
   AcceptServiceTermsRequest,
   AccountDeletion,
+  AccountDeletionReceipt,
   AdvanceOnboardingRequest,
-  CancelledAccountDeletion,
   CompanySignIn,
   CompanySignInTicket,
   CreateCompanySignInTicketRequest,
+  DeletedAccount,
   GetPersonResponse,
   ListPeopleParams,
   OnboardingResponse,
@@ -16,14 +17,63 @@ import type {
   PersonResponse,
   Preferences,
   RequestAccountDeletionRequest,
-  ScheduledAccountDeletion,
   ServiceTerms,
+  SignOutPersonResponse,
   StandingInstructions,
+  UnexpectedErrorResponse,
   UpdatePersonRequest,
   UpdatePreferencesRequest,
 } from "../model";
 
 import { apiRequest } from "../../request";
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
+
+const jsonRequestOptions = <Method extends string>(
+  method: Method,
+  body: unknown,
+  headers: globalThis.Parameters<typeof getHeaders>[number],
+) => ({
+  method,
+  headers: getHeaders({ "Content-Type": "application/json" }, headers),
+  body: JSON.stringify(body),
+});
 
 export const getListPeopleUrl = (
   organizationId: string,
@@ -98,37 +148,11 @@ export const updatePerson = async (
   updatePersonRequest: UpdatePersonRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<PersonResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<PersonResponse>(
     getUpdatePersonUrl(organizationId, personId),
     {
       ...options,
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(updatePersonRequest),
+      ...jsonRequestOptions("PATCH", updatePersonRequest, options?.headers),
     },
   );
 };
@@ -141,7 +165,7 @@ export const getRevokePersonAccessUrl = (
 };
 
 /**
- * Remove a person from the organization. Where OpenBot keeps more than one organization (its list of organizations answers canCreate true), this ends their membership of this organization alone: they lose its Bots and conversations from their next request, and their account, sessions, API keys and any other organization they belong to are unchanged. Restoring them puts the membership back with its role and teams. Where OpenBot keeps one organization, it stops the person using OpenBot: their address can't sign in again, and the sessions, API keys and app sign-ins they hold end at once; restoring their access lets them sign in again. Either way they keep their record and their history, and the credentials they connected here are retired. Only an administrator may do this, never to themselves, never to somebody the deployment's configuration names as an administrator, and never to the organization's owner. Removing somebody already removed retires anything left and records nothing new.
+ * Remove a person from the organization. Where OpenBot keeps more than one organization (its list of organizations answers canCreate true), this ends their membership of this organization alone: they lose its Bots and conversations from their next request, and their account, sessions, API keys and any other organization they belong to are unchanged. Restoring them puts the membership back with its role and teams. Where OpenBot keeps one organization, it stops the person using OpenBot: their address can't sign in again, and the sessions, API keys and app sign-ins they hold end at once; restoring their access lets them sign in again. Either way they keep their record and their history, and the credentials they connected here are retired. Only an administrator may do this, never to themselves, never to somebody the deployment's configuration names as an administrator, and never to the organization's owner. While OpenBot has made a Windows computer for the person here, removing them is refused with 409 and the code WINDOWS_COMPUTER_STILL_THERE: an admin removes or forgets the computer first, so no billed machine is left without its owner. Removing somebody already removed retires anything left and records nothing new.
  * @summary Remove a person's access
  */
 export const revokePersonAccess = async (
@@ -183,6 +207,81 @@ export const restorePersonAccess = async (
   );
 };
 
+export const getSignOutPersonUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/sign-out`;
+};
+
+/**
+ * End a member's sign-ins, from their next request: their browser sessions, and the apps they are signed in to (the phone app, OpenBot Desktop and the command line), whose access and refresh tokens stop working together. They can sign in again. Their API keys and everything of theirs stay. Only an administrator may do this, never to themselves: they use deleteSession. For somebody who belongs to other organizations too, only the sign-ins working in this one end. The ones working in another organization are left, signedInElsewhere says so, and they can still open this organization from there. To keep a person out of this organization however they are signed in, suspend them.
+ * @summary Sign a person out of all devices
+ */
+export const signOutPerson = async (
+  organizationId: string,
+  personId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<SignOutPersonResponse> => {
+  return apiRequest<SignOutPersonResponse>(
+    getSignOutPersonUrl(organizationId, personId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+export const getSuspendPersonUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/suspend`;
+};
+
+/**
+ * Suspend a member of the organization: from their next request they have no access to it, however they are signed in, and every request they make in it answers 403 with the code MEMBERSHIP_SUSPENDED. Their open connections close, their runs stop, and nothing scheduled runs for them. Nothing of theirs is deleted: their role, teams, connections, Bots, conversations, files, settings and API keys stay as they are, and reactivatePerson gives it all back. Their other organizations are not affected. Only an administrator may do this, never to themselves, never to somebody the deployment's configuration names as an administrator, and to an owner only as an owner. Suspending somebody already suspended changes nothing and records nothing.
+ * @summary Pause a person's access
+ */
+export const suspendPerson = async (
+  organizationId: string,
+  personId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<PersonResponse> => {
+  return apiRequest<PersonResponse>(
+    getSuspendPersonUrl(organizationId, personId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+export const getReactivatePersonUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/reactivate`;
+};
+
+/**
+ * End a member's suspension. They have the access they had, with the same role, from their next request, and their scheduled work runs again. Nothing else ends a suspension: not signing in again, not a directory, and not being removed and added back. Only an administrator may do this. Reactivating somebody who is not suspended changes nothing and records nothing.
+ * @summary Give a suspended person their access back
+ */
+export const reactivatePerson = async (
+  organizationId: string,
+  personId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<PersonResponse> => {
+  return apiRequest<PersonResponse>(
+    getReactivatePersonUrl(organizationId, personId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
 export const getAdvanceOnboardingUrl = (
   organizationId: string,
   personId: string,
@@ -200,37 +299,11 @@ export const advanceOnboarding = async (
   advanceOnboardingRequest: AdvanceOnboardingRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<OnboardingResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<OnboardingResponse>(
     getAdvanceOnboardingUrl(organizationId, personId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(advanceOnboardingRequest),
+      ...jsonRequestOptions("POST", advanceOnboardingRequest, options?.headers),
     },
   );
 };
@@ -302,37 +375,15 @@ export const acceptServiceTerms = async (
   acceptServiceTermsRequest: AcceptServiceTermsRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ServiceTerms> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ServiceTerms>(
     getAcceptServiceTermsUrl(organizationId, personId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(acceptServiceTermsRequest),
+      ...jsonRequestOptions(
+        "POST",
+        acceptServiceTermsRequest,
+        options?.headers,
+      ),
     },
   );
 };
@@ -379,37 +430,11 @@ export const updateStandingInstructions = async (
   standingInstructions: StandingInstructions,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<StandingInstructions> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<StandingInstructions>(
     getUpdateStandingInstructionsUrl(organizationId, personId),
     {
       ...options,
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(standingInstructions),
+      ...jsonRequestOptions("PATCH", standingInstructions, options?.headers),
     },
   );
 };
@@ -456,37 +481,15 @@ export const updatePreferences = async (
   updatePreferencesRequest: UpdatePreferencesRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Preferences> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<Preferences>(
     getUpdatePreferencesUrl(organizationId, personId),
     {
       ...options,
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(updatePreferencesRequest),
+      ...jsonRequestOptions(
+        "PATCH",
+        updatePreferencesRequest,
+        options?.headers,
+      ),
     },
   );
 };
@@ -524,7 +527,7 @@ export const getCreateCompanySignInTicketUrl = (
 };
 
 /**
- * Return an address for a browser to link the person's company account at one of the organization's identity providers, for an app that has no browser session to carry, such as the phone. The app opens it in the system browser, and the person signs in through the provider there. Sent with returnTo app, the browser goes back to the phone app once the account is linked. The address carries a ticket, never the app's own sign-in. The ticket is the person's, for this organization and this provider, lasts two minutes, and opens once. Signing in through the provider then links the company account as a signed-in browser's sign-in does: the provider must give the person's own email address. Only the person themselves may ask, as me or by their own id, signed in to OpenBot or its app, never with an API key. It answers while the organization holds them out for not having signed in that way. providerId is one of the providers getCompanySignIn lists. Because the answer is a credential shown once, it is not kept: a retry with the same Idempotency-Key is refused as a conflict, so ask again with a new key. Where people sign in with their OpenBot by CopilotKit account (hostedSignIn in getDeployment), there is no company account to link: this answers 409 with the code HOSTED_SIGN_IN_ONLY.
+ * Return an address for a browser to link the person's company account at one of the organization's identity providers, for an app that has no browser session to carry, such as the phone. The app opens it in the system browser, and the person signs in through the provider there. Sent with returnTo app, the browser goes back to OpenBot Mobile once the account is linked. The address carries a ticket, never the app's own sign-in. The ticket is the person's, for this organization and this provider, lasts two minutes, and opens once. Signing in through the provider then links the company account as a signed-in browser's sign-in does: the provider must give the person's own email address. Only the person themselves may ask, as me or by their own id, signed in to OpenBot or its app, never with an API key. It answers while the organization holds them out for not having signed in that way. providerId is one of the providers getCompanySignIn lists. Because the answer is a credential shown once, it is not kept: a retry with the same Idempotency-Key is refused as a conflict, so ask again with a new key. Where people sign in with their OpenBot by CopilotKit account (hostedSignIn in getDeployment), there is no company account to link: this answers 409 with the code HOSTED_SIGN_IN_ONLY.
  * @summary Get a ticket to link a company account from an app
  */
 export const createCompanySignInTicket = async (
@@ -533,37 +536,15 @@ export const createCompanySignInTicket = async (
   createCompanySignInTicketRequest: CreateCompanySignInTicketRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<CompanySignInTicket> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<CompanySignInTicket>(
     getCreateCompanySignInTicketUrl(organizationId, personId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(createCompanySignInTicketRequest),
+      ...jsonRequestOptions(
+        "POST",
+        createCompanySignInTicketRequest,
+        options?.headers,
+      ),
     },
   );
 };
@@ -573,8 +554,8 @@ export const getGetAccountDeletionUrl = () => {
 };
 
 /**
- * Return whether the caller's account is scheduled to be deleted, and when, and what stops it being deleted now. An account belongs to the person, not to an organization, so this sits outside every organization's address. blockers lists each organization the person has to deal with first, as GitHub does: one where they are the only owner (only_owner), which they hand to another owner or delete, and one where they are an owner beside others (owner_must_leave), which they leave, and one with no owner where they are the only admin (only_admin, as a self-hosted OpenBot's one organization is run), where they make another member an admin. Other memberships end with the account and block nothing; so does the person's own organization when they are its only member. Once a deletion is scheduled, every other operation answers 403 with the code ACCOUNT_PENDING_DELETION until it is cancelled or the account is gone; this one, cancelAccountDeletion and requestAccountDeletion still answer, so the apps can say when the account goes and offer to cancel it or to delete it now, and so do listOrganizations and getPerson for the person themselves, so an app opened afresh knows who they are. Only the person themselves may read it, signed in to OpenBot or its app, never with an API key.
- * @summary Read where deleting the caller's account stands
+ * Return what stops the caller's account being deleted now, and whether a deletion they confirmed is still finishing. An account belongs to the person, not to an organization, so this sits outside every organization's address. blockers lists each organization the person has to deal with first, as GitHub does: one where they are the only owner (only_owner), which they hand to another owner or delete, and one where they are an owner beside others (owner_must_leave), which they leave, and one with no owner where they are the only admin (only_admin, as a self-hosted OpenBot's one organization is run), where they make another member an admin. An organization where OpenBot made the person a Windows computer, or their own organization when it holds one made for somebody who has left it, is listed too (windows_computer), until an admin removes or forgets it. Other memberships end with the account and block nothing; so does the person's own organization when they are its only member. status is deleting only when a deletion stopped partway (the server was interrupted): the server finishes it on its own, and requestAccountDeletion finishes it at once. While it is deleting, every other operation answers 403 with the code ACCOUNT_PENDING_DELETION; this one and requestAccountDeletion still answer, and so do listOrganizations and getPerson for the person themselves, so an app opened afresh knows who they are. Only the person themselves may read it, signed in to OpenBot or its app, never with an API key.
+ * @summary Read what stops the caller's account being deleted
  */
 export const getAccountDeletion = async (
   options?: Parameters<typeof apiRequest>[1],
@@ -590,42 +571,20 @@ export const getRequestAccountDeletionUrl = () => {
 };
 
 /**
- * Schedule the caller's account to be deleted, 14 days from now, or at once with immediate true. From this moment the person is signed out everywhere, their API keys, app sign-ins and connections end, their Bots, routines and computers stop, and nothing runs for them. Their memberships read as deactivated. Signing in again before the deletion is allowed only to see when it happens, to cancel it (cancelAccountDeletion), or to delete it now: asked again with immediate true, the deletion already scheduled is made due at once; asked again without it, the deletion is answered as it stands. When the wait ends, the account is deleted on its own, with everything the person owns. What they wrote in organizations shared with others stays, shown as from a deleted user, and security log entries are kept for 180 days without their name or email. The person confirms by sending the email address they sign in with and the words delete my account; either one wrong is refused with 422. The session must have signed in within the last 10 minutes: an older one is refused with 403 and the code REAUTHENTICATE, and the apps send the person through sign-in again. An organization that blocks it (getAccountDeletion's blockers) refuses it with 409 and the code ACCOUNT_DELETION_BLOCKED, listing them. Only the person themselves may do this, signed in to OpenBot or its app, never with an API key.
+ * Delete the caller's account now, in this request. There is no wait and nothing to cancel: when it answers 200 the account is gone, with every sign-in, API key and app sign-in it had, and nothing of the person's is kept to restore it. Their conversations nobody else is in, memory, Bots nobody else uses, skills, routines, saved logins, connections, files and computers are deleted for good. What other people still need stays without their name: what they said in conversations others are in, shown as from Deleted user; a Bot others use, which passes to the organization's owner; and the organization's security log, kept for 180 days. The person confirms by sending the email address they sign in with and the words delete my account, both typed by them, with immediate true; either one missing or wrong is refused with 422 and deletes nothing. A request without immediate true is an app from before deleting was immediate, whose person may have chosen a 14-day wait: it is refused with 422 and the code ACCOUNT_DELETION_NOT_CONFIRMED, saying to update OpenBot, and deletes nothing. The session must have signed in within the last 10 minutes: an older one is refused with 403 and the code REAUTHENTICATE, and the apps send the person through sign-in again. An organization that blocks it (getAccountDeletion's blockers) refuses it with 409 and the code ACCOUNT_DELETION_BLOCKED, listing them. A Windows computer OpenBot made for the person, in any organization, refuses it with 409 and the code WINDOWS_COMPUTER_STILL_THERE until an admin removes or forgets it, and so does one their own organization (which goes with the account) holds for somebody who has left it, until they remove or forget it themselves; while a deletion that stopped partway is unfinished, OpenBot makes the person none. Safe to send again: a deletion that stopped partway answers 503 with the code ACCOUNT_DELETION_INCOMPLETE, and sending it again (or the server, on its own) finishes it from where it stopped. While another request is deleting the account it answers 409 with the code ACCOUNT_DELETION_UNDER_WAY; send it again in a moment. An answer lost on the way back is followed by 401 on the next request, because the account is gone. On OpenBot Cloud the person's plan is cancelled first, at once and with no further charge. The answer may carry a receipt, and the 503 and 409 refusals its id as receiptId: both are deprecated, kept for apps from 1.2.13, and the apps no longer show them. Only the person themselves may do this, signed in to OpenBot or its app, never with an API key.
  * @summary Delete the caller's account
  */
 export const requestAccountDeletion = async (
   requestAccountDeletionRequest: RequestAccountDeletionRequest,
   options?: Parameters<typeof apiRequest>[1],
-): Promise<ScheduledAccountDeletion> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return apiRequest<ScheduledAccountDeletion>(getRequestAccountDeletionUrl(), {
+): Promise<DeletedAccount> => {
+  return apiRequest<DeletedAccount>(getRequestAccountDeletionUrl(), {
     ...options,
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...getHeaders(options?.headers),
-    },
-    body: JSON.stringify(requestAccountDeletionRequest),
+    ...jsonRequestOptions(
+      "POST",
+      requestAccountDeletionRequest,
+      options?.headers,
+    ),
   });
 };
 
@@ -634,14 +593,37 @@ export const getCancelAccountDeletionUrl = () => {
 };
 
 /**
- * Cancel a scheduled deletion of the caller's account, any time before it starts. The account is the person's again: they use OpenBot as before, their memberships are active again, and they sign in afresh on their other devices, make new API keys and reconnect what was ended when they asked. Cancelling when nothing is scheduled changes nothing. A deletion already under way can't be cancelled: that answers 409 with the code ACCOUNT_DELETION_UNDER_WAY. Only the person themselves may cancel, signed in to OpenBot or its app, never with an API key.
- * @summary Cancel deleting the caller's account
+ * Deprecated: deleting an account is immediate, so there is nothing to cancel. Kept for apps from 1.2.1 to 1.2.3, whose page for a deletion still finishing offers Cancel deletion. It always answers 409 with the code ACCOUNT_DELETION_UNDER_WAY and changes nothing; such an app shows the answer's words. Use requestAccountDeletion to finish a deletion that stopped partway. Only the person themselves may call it, signed in to OpenBot or its app, never with an API key.
+ * @deprecated
+ * @summary Cancel deleting the caller's account (deprecated)
  */
 export const cancelAccountDeletion = async (
   options?: Parameters<typeof apiRequest>[1],
-): Promise<CancelledAccountDeletion> => {
-  return apiRequest<CancelledAccountDeletion>(getCancelAccountDeletionUrl(), {
+): Promise<UnexpectedErrorResponse> => {
+  return apiRequest<UnexpectedErrorResponse>(getCancelAccountDeletionUrl(), {
     ...options,
     method: "POST",
   });
+};
+
+export const getGetAccountDeletionReceiptUrl = (receiptId: string) => {
+  return `/api/v2/account-deletion-receipts/${encodeURIComponent(String(receiptId))}`;
+};
+
+/**
+ * Deprecated: the apps no longer show a receipt. Once an account is deleted they say so and sign out. Kept for apps from 1.2.13, which open it after deleting an account; there is nothing to use instead. Return the receipt for a deleted account: for each system that held something of the person's, whether it was deleted, anonymized (kept for others without their name), kept (with why, and for how long), pending (still being done), or skipped (not done, and why). It is made when the deletion begins and filled in as it goes, so it can be read while the deletion is still finishing. Nobody is signed in to read it: the account is gone by then, and the id, random and shown only to the person, is what reading it takes. It names nobody: no address, name or id of the person. Kept for 30 days after the deletion finishes (expiresAt), then deleted; after that, and for an id that never was, it answers 404. Outside services the person's data was sent to are read when the receipt is opened, so a line can move from pending to done between two reads.
+ * @deprecated
+ * @summary Read what deleting an account did (deprecated)
+ */
+export const getAccountDeletionReceipt = async (
+  receiptId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AccountDeletionReceipt> => {
+  return apiRequest<AccountDeletionReceipt>(
+    getGetAccountDeletionReceiptUrl(receiptId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
 };

@@ -13,6 +13,8 @@ let offerFailure: unknown = null;
 let installFailure: unknown = null;
 let dismissFailure: unknown = null;
 let installRelease: (() => void) | null = null;
+/** Set while the shell's own dialog asks to move to Applications: the person's Not now. */
+let notNow: ((problem: unknown) => void) | null = null;
 const calls: { command: string; args: unknown }[] = [];
 
 async function handle(command: string, args: unknown) {
@@ -28,6 +30,13 @@ async function handle(command: string, args: unknown) {
   }
   if (command === "install_app_update") {
     if (installFailure) throw installFailure;
+    // Open from its disk image, the shell asks to move first in its own dialog, and answers only
+    // once the person has: Not now refuses with its sentence.
+    if (offer?.movesFirst) {
+      await new Promise<void>((_, reject) => {
+        notNow = reject;
+      });
+    }
     await new Promise<void>((resolve) => {
       installRelease = resolve;
     });
@@ -54,6 +63,7 @@ afterEach(() => {
   dismissFailure = null;
   installRelease?.();
   installRelease = null;
+  notNow = null;
   calls.length = 0;
   cleanup();
 });
@@ -148,6 +158,33 @@ test("installing asks the shell, and shows the shell's progress until it restart
     (view.getByRole("button", { name: "Not now" }) as HTMLButtonElement)
       .disabled,
   ).toBe(true);
+});
+
+/**
+ * Found on the Mac with OpenBot open from its disk image: Update and restart showed the app's
+ * "Move OpenBot to Applications" dialog, and behind it this button already said "Downloading…",
+ * though nothing downloads until OpenBot has moved. The offer stays as it was while the app asks,
+ * and Not now leaves it so, with no "could not install" for the person's own choice.
+ */
+test("open from its disk image, the offer keeps Update and restart while the app asks to move, and Not now leaves it as it was", async () => {
+  offer = { ...available(), movesFirst: true };
+  const view = render(<UpdateOffer />);
+  fireEvent.click(
+    await view.findByRole("button", { name: "Update and restart" }),
+  );
+  // The app's dialog is up: the shell has the call and hasn't answered.
+  await waitFor(() => expect(notNow).not.toBeNull());
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  expect(view.queryByRole("button", { name: /Downloading/ })).toBeNull();
+  const update = view.getByRole("button", {
+    name: "Update and restart",
+  }) as HTMLButtonElement;
+  expect(update.disabled).toBe(false);
+
+  notNow?.({ said: "OpenBot has to be in Applications to update." });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(view.queryByRole("alert")).toBeNull();
+  expect(view.getByRole("button", { name: "Update and restart" })).toBeTruthy();
 });
 
 test("an install that fails says so and offers it again", async () => {

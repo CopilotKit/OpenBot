@@ -1,4 +1,5 @@
 import { restrictStorageToTrustedContexts } from "../shared/storage";
+import { installBotBrowser } from "./bot-browser";
 import { installConnection } from "./connection";
 import { installLauncher } from "./launcher";
 import { installRecording } from "./recording";
@@ -12,7 +13,13 @@ import { installSetup } from "./setup";
 // Below the security floor, the controller refuses to record and nothing is sent (security-floor.ts).
 const floor = installSecurityFloor(installRecording());
 const recording = floor.recording;
-installRouter(recording);
+// A Bot using this person's own browser, on their approval (bot-browser/index.ts): polled for while connected, never
+// while the security floor holds this copy.
+const botBrowser = installBotBrowser({
+  held: async () => (await floor.hold()) !== null,
+  connectionLost: recording.connectionLost,
+});
+installRouter({ ...recording, botBrowser });
 // A connection that ends without the person's Disconnect (the keep-alive's sign-out, a policy move) also ends what it
 // still has running: the recording controller stops the live recording and the document's streams for it. One OpenBot
 // Desktop makes as the Recorder installs is followed up as an approved Connect is.

@@ -71,7 +71,7 @@ export function MemoriesScreen() {
   if (!offersMemory(capabilities.data)) return <Navigate replace to="/" />;
   return (
     <OpenDotsPage
-      action={<RememberFact />}
+      action={<RememberFact variant="ghost" />}
       description="What your Bots know about you."
       title="Memories"
     >

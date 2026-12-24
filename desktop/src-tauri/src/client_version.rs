@@ -8,8 +8,8 @@ this app is too old for that OpenBot, the person reads "Update OpenBot" and is o
 update. An OpenBot too old for this app is told as it always was (`connected::Kind::TooOld`).
 
 The rules are `shared/client-version.ts`'s, carried here in Rust. The tests hold them to every case
-in `shared/fixtures/client-version/cases.json`, the same cases the web app, the Recorder and the
-phone app run.
+in `shared/fixtures/client-version/cases.json`, the same cases the web app, the Recorder and
+OpenBot Mobile run.
 */
 
 use crate::problem::Problem;
@@ -301,6 +301,48 @@ no `deployment`, or one that does not answer at all, starts and opens exactly as
 upgrades an older one, and a missing answer is the readiness check's to report, not this one's.
 */
 pub fn local_problem(base: &str, install_token: Option<&str>) -> Option<Problem> {
+    let deployment = local_deployment(base, install_token)?;
+    let decided = fit(&deployment);
+    let Fit::App { security, .. } = decided else {
+        return None;
+    };
+    let why = why(&deployment, &decided);
+    if !security {
+        return Some(local_app_too_old(why));
+    }
+    let mut problem = Problem::with(SECURITY_UPDATE, why);
+    problem.kind = Some(APP_TOO_OLD_SECURITY);
+    Some(problem)
+}
+
+/**
+The model providers whose sign-in this app runs and the OpenBot on this computer, at `base`, then
+serves model calls on: its `deployment`'s `desktopSignIns`. None from an OpenBot that does not
+answer, or from a release before it said, so a sign-in held to this list ([`crate::provider`]) is
+offered only where the OpenBot that will be sent the model calls says it serves them.
+*/
+pub fn local_desktop_sign_ins(base: &str, install_token: Option<&str>) -> Vec<String> {
+    local_deployment(base, install_token)
+        .map(|deployment| desktop_sign_ins(&deployment))
+        .unwrap_or_default()
+}
+
+/// `desktopSignIns` of a `deployment`, or none where it names none.
+pub fn desktop_sign_ins(deployment: &Deployment) -> Vec<String> {
+    deployment
+        .get("desktopSignIns")
+        .and_then(|named| named.as_array())
+        .map(|named| {
+            named
+                .iter()
+                .filter_map(|one| one.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The `deployment` of the OpenBot on this computer, or none when it does not answer one.
+fn local_deployment(base: &str, install_token: Option<&str>) -> Option<Deployment> {
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(3))
         .redirect(reqwest::redirect::Policy::none())
@@ -324,17 +366,7 @@ pub fn local_problem(base: &str, install_token: Option<&str>) -> Option<Problem>
     let serde_json::Value::Object(deployment) = answered.json::<serde_json::Value>().ok()? else {
         return None;
     };
-    let decided = fit(&deployment);
-    let Fit::App { security, .. } = decided else {
-        return None;
-    };
-    let why = why(&deployment, &decided);
-    if !security {
-        return Some(local_app_too_old(why));
-    }
-    let mut problem = Problem::with(SECURITY_UPDATE, why);
-    problem.kind = Some(APP_TOO_OLD_SECURITY);
-    Some(problem)
+    Some(deployment)
 }
 
 #[cfg(test)]
@@ -487,6 +519,42 @@ mod tests {
             .unwrap()
             .port();
         assert!(local_problem(&format!("http://127.0.0.1:{port}"), None).is_none());
+    }
+
+    /// The sign-ins this app runs that the OpenBot on this computer serves: what it names, and
+    /// none from a release before it named any, from an answer of another shape, or from nothing
+    /// answering.
+    #[test]
+    fn the_openbot_on_this_computer_names_the_desktop_sign_ins_it_serves() {
+        for (answer, named) in [
+            (
+                serde_json::json!({"desktopSignIns": ["xai", "cloudflare"]}),
+                vec!["xai", "cloudflare"],
+            ),
+            (serde_json::json!({"desktopSignIns": []}), vec![]),
+            (serde_json::json!({"edition": "personal"}), vec![]),
+            (serde_json::json!({"desktopSignIns": "cloudflare"}), vec![]),
+            (
+                serde_json::json!({"desktopSignIns": ["xai", 7, null]}),
+                vec!["xai"],
+            ),
+        ] {
+            assert_eq!(
+                desktop_sign_ins(answer.as_object().unwrap()),
+                named,
+                "{answer}"
+            );
+        }
+        use crate::connected::fake_openbot::{FakeOpenBot, Shape};
+        // A release from before the list: it answers a deployment that names none.
+        let server = FakeOpenBot::start(Shape::Answers("v1.1.0"));
+        assert!(local_desktop_sign_ins(&server.address(), None).is_empty());
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        assert!(local_desktop_sign_ins(&format!("http://127.0.0.1:{port}"), None).is_empty());
     }
 
     /// The relay names this app after whatever the page named, and only this app when it named none.

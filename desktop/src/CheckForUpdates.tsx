@@ -2,8 +2,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import {
   DOESNT_UPDATE_ITSELF,
+  saysInstallFailure,
   type UpdateReadiness,
   updateOffered,
+  updateUnderWay,
 } from "../../shared/desktop-updates";
 import { asProblem, InlineFailure, type Problem } from "./Problem";
 import { type AppUpdate, describe } from "./UpdateOffer";
@@ -51,18 +53,20 @@ export function CheckForUpdates() {
   const [progress, setProgress] = useState<AppUpdate["installing"]>(null);
   const [installFailure, setInstallFailure] = useState<string | null>(null);
   const [ready, setReady] = useState<UpdateReadiness | null>(null);
+  const [movesFirst, setMovesFirst] = useState<boolean | undefined>();
 
   useEffect(() => {
     let current = true;
     // A read of the shell's memory, not of the feed: the feed is read only when somebody checks.
     invoke<AppUpdate>("app_update_offer")
       .then((offer) => {
-        if (current)
-          setUpdatesItself(
-            typeof offer.updatesItself === "boolean"
-              ? offer.updatesItself
-              : "unknown",
-          );
+        if (!current) return;
+        setUpdatesItself(
+          typeof offer.updatesItself === "boolean"
+            ? offer.updatesItself
+            : "unknown",
+        );
+        setMovesFirst(offer.movesFirst);
       })
       .catch(() => {
         if (current) setUpdatesItself("unknown");
@@ -130,11 +134,14 @@ export function CheckForUpdates() {
       // Returns only when it failed: on success the app restarts into the new version.
       await invoke("install_app_update");
     } catch (error) {
-      setInstallFailure(asProblem(error).said);
+      if (saysInstallFailure(movesFirst))
+        setInstallFailure(asProblem(error).said);
       setInstalling(false);
       setProgress(null);
     }
   }
+
+  const busy = updateUnderWay(installing, progress, movesFirst);
 
   if (updatesItself === false) {
     return (
@@ -158,7 +165,7 @@ export function CheckForUpdates() {
       <button
         type="button"
         className="quiet"
-        disabled={checking || installing}
+        disabled={checking || busy}
         onClick={() => void check()}
       >
         {checking ? "Checking…" : "Check for updates"}
@@ -169,12 +176,8 @@ export function CheckForUpdates() {
             {updateOffered(checked.version, ready ?? checked.ready)} You are
             running {checked.current}.
           </p>
-          <button
-            type="button"
-            disabled={installing}
-            onClick={() => void install()}
-          >
-            {installing ? describe(progress) : "Update and restart"}
+          <button type="button" disabled={busy} onClick={() => void install()}>
+            {busy ? describe(progress) : "Update and restart"}
           </button>
           {installFailure && (
             <p className="caution" role="alert">

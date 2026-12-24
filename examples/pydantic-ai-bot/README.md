@@ -16,10 +16,13 @@ Requires Python 3.10+. With [uv](https://docs.astral.sh/uv):
 
 ```sh
 cd examples/pydantic-ai-bot
-uv run --env-file ../../.env src/app.py
+uv run --frozen --env-file ../../.env src/app.py
 ```
 
-Or with a plain virtualenv:
+`--frozen` installs exactly what `uv.lock` names, the versions this example was last checked with,
+rather than whatever PyPI released that day. `uv lock --upgrade` moves them forward.
+
+Or with a plain virtualenv, which resolves the newest releases instead:
 
 ```sh
 cd examples/pydantic-ai-bot
