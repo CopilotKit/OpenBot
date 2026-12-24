@@ -12734,6 +12734,8 @@ fn native_desktop_status(
             status.app_port = tauri::Url::parse(front.origin())
                 .ok()
                 .and_then(|url| url.port());
+            // Its memory, as Regular's containers give theirs: the processes this app started.
+            status.processes = desktop_status::own_processes();
         }
     }
     // This session started it, so Restart is offered and nothing says it started before.
