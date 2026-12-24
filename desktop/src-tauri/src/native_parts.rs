@@ -260,6 +260,11 @@ fn guest_target_for(host_target: &str) -> &'static str {
     }
 }
 
+/// Whether this is a native build: a parts policy is compiled in (`build.rs`).
+pub fn compiled_in() -> bool {
+    !COMPILED_POLICY.is_empty()
+}
+
 impl PartsPolicy {
     /// The policy this build carries. `Ok(None)`: not a native build (no policy compiled in).
     pub fn compiled() -> Result<Option<Self>, DeliveryError> {

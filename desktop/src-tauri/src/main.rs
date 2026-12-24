@@ -4400,7 +4400,10 @@ fn watch_test_feed<R: tauri::Runtime>(app: &tauri::AppHandle<R>, folder: PathBuf
 fn app_update_feed<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<app_update::Feed> {
     app_update::Feed::of(
         &app.package_info().version,
-        deployment::pinned().is_some(),
+        app_update::held_by_pin(
+            deployment::pinned().is_some(),
+            openbot_desktop_lib::native_parts::compiled_in(),
+        ),
         app.config().plugins.0.get("updater"),
     )
 }
