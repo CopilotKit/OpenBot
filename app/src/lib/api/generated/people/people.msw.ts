@@ -24,6 +24,7 @@ import type {
   Preferences,
   RequestAccountDeletionRequest,
   ServiceTerms,
+  SignOutPersonResponse,
   StandingInstructions,
   UnexpectedErrorResponse,
   UpdatePersonRequest,
@@ -112,6 +113,57 @@ export const getRevokePersonAccessResponseMock = (): PersonResponse => ({
 });
 
 export const getRestorePersonAccessResponseMock = (): PersonResponse => ({
+  person: {
+    id: "2fn8w1c6y4tq7h0mbe3s",
+    email: "sam.ortiz@acme.com",
+    name: "Sam Ortiz",
+    image: null,
+    role: "member",
+    needsName: false,
+    onboarding: { step: 3, completedAt: "2026-11-05T10:02:47.000Z" },
+    providers: ["microsoft"],
+    lastSignedInAt: "2026-11-13T17:41:30.000Z",
+    revoked: false,
+    configuredAdmin: false,
+  },
+});
+
+export const getSignOutPersonResponseMock = (): SignOutPersonResponse => ({
+  person: {
+    id: "2fn8w1c6y4tq7h0mbe3s",
+    email: "sam.ortiz@acme.com",
+    name: "Sam Ortiz",
+    image: null,
+    role: "member",
+    needsName: false,
+    onboarding: { step: 3, completedAt: "2026-11-05T10:02:47.000Z" },
+    providers: ["microsoft"],
+    lastSignedInAt: "2026-11-13T17:41:30.000Z",
+    revoked: false,
+    suspended: false,
+    configuredAdmin: false,
+  },
+  signedInElsewhere: false,
+});
+
+export const getSuspendPersonResponseMock = (): PersonResponse => ({
+  person: {
+    id: "2fn8w1c6y4tq7h0mbe3s",
+    email: "sam.ortiz@acme.com",
+    name: "Sam Ortiz",
+    image: null,
+    role: "member",
+    needsName: false,
+    onboarding: { step: 3, completedAt: "2026-11-05T10:02:47.000Z" },
+    providers: ["microsoft"],
+    lastSignedInAt: "2026-11-13T17:41:30.000Z",
+    revoked: false,
+    suspended: true,
+    configuredAdmin: false,
+  },
+});
+
+export const getReactivatePersonResponseMock = (): PersonResponse => ({
   person: {
     id: "2fn8w1c6y4tq7h0mbe3s",
     email: "sam.ortiz@acme.com",
@@ -428,6 +480,96 @@ export const getRestorePersonAccessMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getRestorePersonAccessResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getSignOutPersonMockHandler = (
+  overrideResponse?:
+    | SignOutPersonResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; personId: string }>
+        >[0],
+      ) => Promise<SignOutPersonResponse> | SignOutPersonResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string; personId: string }>(
+    "*/api/v2/organizations/:organizationId/people/:personId/sign-out",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; personId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getSignOutPersonResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getSuspendPersonMockHandler = (
+  overrideResponse?:
+    | PersonResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; personId: string }>
+        >[0],
+      ) => Promise<PersonResponse> | PersonResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string; personId: string }>(
+    "*/api/v2/organizations/:organizationId/people/:personId/suspend",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; personId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getSuspendPersonResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactivatePersonMockHandler = (
+  overrideResponse?:
+    | PersonResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; personId: string }>
+        >[0],
+      ) => Promise<PersonResponse> | PersonResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string; personId: string }>(
+    "*/api/v2/organizations/:organizationId/people/:personId/reactivate",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; personId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactivatePersonResponseMock(),
         { status: 200 },
       );
     },
@@ -886,6 +1028,9 @@ export const getPeopleMock = () => [
   getUpdatePersonMockHandler(),
   getRevokePersonAccessMockHandler(),
   getRestorePersonAccessMockHandler(),
+  getSignOutPersonMockHandler(),
+  getSuspendPersonMockHandler(),
+  getReactivatePersonMockHandler(),
   getAdvanceOnboardingMockHandler(),
   getCompleteOnboardingMockHandler(),
   getGetServiceTermsMockHandler(),

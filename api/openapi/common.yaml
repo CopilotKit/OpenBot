@@ -72,6 +72,13 @@ info:
     answers, and says which providers they can use.
 
 
+    An organization's administrator can suspend a member (suspendPerson).
+    Until they are reactivated, every operation under its address answers
+    them 403 with the code MEMBERSHIP_SUSPENDED (category permission, not
+    retryable), whose detail tells them to ask an administrator, and an open
+    WebSocket into it closes with the code 4405.
+
+
     Every signed-in operation can answer 429 with the code RATE_LIMITED
     (category rate_limit, retryable) when the caller, a person, an API key
     or an organization, asks faster than this OpenBot answers for it. Wait
@@ -262,6 +269,9 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}: { $ref: './accounts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}' }
   /api/v2/organizations/{organizationId}/people/{personId}/revoke-access: { $ref: './accounts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1revoke-access' }
   /api/v2/organizations/{organizationId}/people/{personId}/restore-access: { $ref: './accounts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1restore-access' }
+  /api/v2/organizations/{organizationId}/people/{personId}/sign-out: { $ref: './accounts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1sign-out' }
+  /api/v2/organizations/{organizationId}/people/{personId}/suspend: { $ref: './accounts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1suspend' }
+  /api/v2/organizations/{organizationId}/people/{personId}/reactivate: { $ref: './accounts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1reactivate' }
   /api/v2/organizations/{organizationId}/people/{personId}/onboarding/advance: { $ref: './accounts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1onboarding~1advance' }
   /api/v2/organizations/{organizationId}/people/{personId}/onboarding/complete: { $ref: './accounts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1onboarding~1complete' }
   /api/v2/organizations/{organizationId}/people/{personId}/terms: { $ref: './accounts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1terms' }

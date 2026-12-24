@@ -60,6 +60,9 @@ dialog or a menu stays there.
 Once you send a message, the composer may offer notifications for when a Bot finishes or needs
 your approval. Press **Enable** to turn them on, or **Dismiss notifications** to close the offer.
 
+After you sign in again to OpenBot Mobile on an iPhone that allows its notifications, Chats may show
+**Turn notifications on again** with a switch. Tap the switch to turn them on.
+
 In the team edition, **Explore Bots** under the box shows up to four Bots shared with you. Press one
 to start a conversation with it. **All Bots** opens the Bots page, with the rest.
 
@@ -606,6 +609,9 @@ passkey. The Bot can also ask you to take over itself. Either way the conversati
 3. Press **Hand back**. The Bot carries on.
 
 Press **Cancel request** if you don't want to. The Bot is told nobody took over.
+
+While you're in control, paste as you would in your own browser: the page gets it as a paste, so a
+sign-in code pasted into the first of its boxes fills them all.
 
 A passkey on your own device can't be used in the Bot's browser. The site is told that no passkey was
 given, as when you cancel the passkey window in your own browser, so sign in another way if the site
@@ -1264,6 +1270,12 @@ Your recent conversations, the 20 at the top of your list and any you opened in 
 kept on the device you're on, so one opens at once, even after a reload or a restart of OpenBot
 Desktop, and then updates to what's on the server. Older ones load from the server. Signing out of a
 device removes what it kept, and a deleted conversation never opens from it.
+
+OpenBot Mobile keeps no conversations on the phone. It covers the screen while you're in another app, so
+the list of open apps shows no conversation, and when you come back it checks that the phone is still
+signed in before it shows anything. Without a connection it says **Can't reach OpenBot**: press **Try
+again** once you're back online. On a phone that was signed out, opening the app also removes its
+notifications.
 
 OpenBot keeps no password of its own. To change your password, change it on the account you use to
 get into OpenBot, or ask whoever runs your company's accounts. A website login you saved for your
