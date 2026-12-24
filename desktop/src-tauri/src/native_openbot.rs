@@ -2194,6 +2194,43 @@ mod guest_engine_tests {
         }
     }
 
+    /**
+    A Bot the person runs themselves, picked on Regular (written as Regular's Start writes it) and
+    carried by the move from Regular's folder (`scv1_move::carry_credentials`): once that folder
+    is gone, native Start gives the server that Bot's name and address, not the default engine.
+    */
+    #[test]
+    fn a_byo_pick_carried_from_regular_reaches_the_server() {
+        let base =
+            std::env::temp_dir().join(format!("ob-byo-move-{}", uuid::Uuid::new_v4().simple()));
+        let regular = base.join("regular");
+        let native = base.join("native");
+        fs::create_dir_all(&regular).unwrap();
+        fs::create_dir_all(&native).unwrap();
+        let picked = openbot_desktop_lib::env::PickedHarness::RemoteAgUi {
+            url: "https://agents.example/run".into(),
+            name: "My research agent".into(),
+            remote_agent_id: String::new(),
+        };
+        let settings = openbot_desktop_lib::env::harness_settings(
+            Some(&picked),
+            &openbot_desktop_lib::env::Ports::default(),
+        );
+        ai_connection::write_picked_harness_file(&regular, &settings).unwrap();
+        openbot_desktop_lib::scv1_move::carry_credentials(&regular, &native).unwrap();
+        fs::remove_dir_all(&regular).unwrap();
+        let environment = picked_harness_environment(&native);
+        let _ = fs::remove_dir_all(&base);
+        for expected in [
+            pair("PICKED_HARNESS_NAME", "My research agent"),
+            pair("PICKED_HARNESS_SOURCE", "byo"),
+            pair("PICKED_HARNESS_URL", "https://agents.example/run"),
+            pair("PICKED_HARNESS_KIND", "remote-ag-ui"),
+        ] {
+            assert!(environment.contains(&expected), "{environment:?}");
+        }
+    }
+
     /// No pick file is no pick. A pick file that is there but can't be read, isn't a pick, or names
     /// no engine this release installs stops the Start: the Bot never quietly runs on the default.
     #[test]

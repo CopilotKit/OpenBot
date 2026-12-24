@@ -588,6 +588,61 @@ mod tests {
         let _ = std::fs::remove_dir_all(to);
     }
 
+    /**
+    A person on Regular whose Bot is one they run themselves ("byo") moves to native: the pick, with
+    its name and address, arrives in native's folder through the move's own carry, so native Start
+    dials that Bot once the earlier folder is gone, and never the default engine.
+    */
+    #[test]
+    fn carries_a_bot_the_person_runs_themselves_into_native() {
+        let from = scv1("scv1-byo");
+        let to = temp_root("scv1-byo-native");
+        std::fs::create_dir_all(&to).unwrap();
+        let picked = crate::env::PickedHarness::RemoteAgUi {
+            url: "https://agents.example/run".into(),
+            name: "My research agent".into(),
+            remote_agent_id: String::new(),
+        };
+        // As Regular's Start writes it (`write_picked_harness_file` over `harness_settings`).
+        let settings = crate::env::harness_settings(Some(&picked), &crate::env::Ports::default());
+        crate::ai_connection::write_picked_harness_file(&from, &settings).unwrap();
+        let carried = carry_credentials(&from, &to).unwrap();
+        // The move removes the earlier folder after the import.
+        std::fs::remove_dir_all(&from).unwrap();
+        let landed = std::fs::read(to.join(crate::ai_connection::PICKED_HARNESS_FILE));
+        let _ = std::fs::remove_dir_all(&to);
+        assert!(
+            carried.contains(&crate::ai_connection::PICKED_HARNESS_FILE.to_owned()),
+            "carried: {carried:?}"
+        );
+        let landed: crate::ai_connection::PickedHarnessFile =
+            serde_json::from_slice(&landed.expect("the pick is in native's folder")).unwrap();
+        assert_eq!(
+            (
+                landed.source.as_str(),
+                landed.name.as_str(),
+                landed.url.as_str(),
+                landed.kind.as_str()
+            ),
+            (
+                "byo",
+                "My research agent",
+                "https://agents.example/run",
+                "remote-ag-ui"
+            )
+        );
+        // Nothing that names Regular's own containers comes along.
+        assert_eq!(
+            (landed.image.as_str(), landed.container_url.as_str()),
+            ("", "")
+        );
+        // Native Start takes the address as a pick in its own window takes it.
+        assert_eq!(
+            crate::harness::byo_remote_ag_ui_url(&landed.url),
+            Ok("https://agents.example/run".to_owned())
+        );
+    }
+
     /// A move cut short goes on from its journal at the next launch, for the same scv1 folder only.
     #[test]
     fn the_journal_resumes_the_same_move_only() {
