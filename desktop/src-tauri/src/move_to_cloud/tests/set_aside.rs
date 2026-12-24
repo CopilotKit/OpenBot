@@ -7,8 +7,8 @@ use crate::scv1_set_aside::{self, Kept, Source};
 
 const TOO_LARGE: &str = "a file on a Bot's computer is over 100 MB";
 
-/// The note this OpenBot gives for files it left out for their size (openbot-backend
-/// `moves/import/apply.ts`, `item-skipped`), with the other reasons it gave.
+/// The note this OpenBot gives for files it left out for their size (the server's
+/// `item-skipped`), with the other reasons it gave.
 fn left_for_size(count: u64, items: &[&str], also: Option<&str>) -> Note {
     let reasons = match also {
         Some(other) => format!("{other}; {TOO_LARGE}"),

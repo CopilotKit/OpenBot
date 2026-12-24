@@ -4,7 +4,7 @@
 #   ruby build-native-windows-input.rb --sources DIR --cache DIR --out DIR
 #
 # --sources is archive-native-windows-sources.rb's output: git archives of the OpenBot commit (this
-# script's own), the openbot-backend commit, the OpenBot commit its `openbot` submodule pins, and the
+# script's own), the server's commit, the OpenBot commit its `openbot` submodule pins, and the
 # Intelligence commit, with its sources.json. Each archive must carry the commit sources.json names
 # (`git get-tar-commit-id`) and its SHA-256. Nothing else of this machine's ships.
 #
@@ -22,7 +22,7 @@
 #                  agent, check-applied-migrations.mjs; operator-license.mjs (this repository's helper
 #                  with the commit's licence verifier); bun.exe; the commit's migrations and the
 #                  migrate.sh made from its docker-entrypoint.sh; psql.exe and its DLLs from database/.
-#   openbot/       as the backend part (scripts/native-bundle/build-backend-part.rb in openbot-backend)
+#   openbot/       as the backend part (as the server builds it)
 #                  builds it, from the commits its Dockerfile builds: openbot.exe compiled on the
 #                  official Bun 1.4.5 for Windows, the page compiler's worker, the artifacts bucket
 #                  script, esbuild.exe (@esbuild/win32-x64 at server/package.json's version, by the
@@ -65,7 +65,7 @@ TRUST_OVERRIDES = %w[BAKED_LICENSE_KEYS_JSON BAKED_MASTER_PUBLIC_KEY].freeze
 COMPILE = ["--compile", "--minify", "--target=#{BUN_TARGET}", "--no-compile-autoload-dotenv",
     "--no-compile-autoload-bunfig"].freeze
 HELPER_ENTRY = "desktop/native-vnext/operator-license.ts"
-# What the backend part copies unchanged (openbot-backend's scripts/native-bundle/backend_part_rules.rb).
+# What the backend part copies unchanged (as the server's own rules say).
 BACKEND_COPIED = {
     "openbot/shared/model-providers.json" => "openbot/engine/model-providers.json",
     "server/drizzle" => "openbot/server/drizzle",

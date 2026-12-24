@@ -29,7 +29,7 @@ REQUIRES = {
         "d6be394ff76a62f2a950aead8469f246f796e4ef" => "native's server as merged: the navigation-only switch it is started with, and the move from the earlier OpenBot with its import",
     },
     "intelligence" => {
-        "5512464ecaf383188e4f05dfe6fbb0d62bf0756f" => "native's Intelligence as merged on intelligence-next, with PR 3458 (the Learning agent's folder made at each start) and PR 3456 with the withdrawn-Skill fix",
+        "5512464ecaf383188e4f05dfe6fbb0d62bf0756f" => "native's Intelligence as merged, with PR 3458 (the Learning agent's folder made at each start) and PR 3456 with the withdrawn-Skill fix",
     },
 }.freeze
 VERIFIER_PIN = "a52a20fcccad2ae508f3c9ce909087c64854b559"

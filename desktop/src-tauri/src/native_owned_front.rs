@@ -952,7 +952,7 @@ const RECORDER_BEARER_PREFIX: &[u8] = b"Bearer obr_";
 Whether `request` is one of the Recorder's own operations, and the `Authorization` it carries.
 
 Regular's server admits these with no install token and no session, each on the Recorder's own
-credential (openbot-backend `server/src/api/recorder.ts:228-397`, `own`: the connect-code exchange,
+credential (the server, `own`: the connect-code exchange,
 whose code in the body is the credential, and `recorder-connections/current`, `recorder/me`,
 `recorder/learning`, `recorder/activity`, `recorder/browser-tasks/next` and
 `recorder/browser-tasks/{id}/result`, signed with its connection's bearer), and the capture pass in

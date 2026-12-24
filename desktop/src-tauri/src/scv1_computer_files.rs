@@ -2,8 +2,8 @@
 What of the earlier OpenBot's Bot computers lasts, and whether the move carried all of it.
 
 WHAT LASTS. scv1's shared computer (the Compose `agent-computer` service) keeps two volumes:
-`agent-workspace` at `/workspace` and `agent-profiles` at `/profiles` (openbot-backend
-`docker-compose.yml`, the service's `volumes:`). Everything else in that container is its image,
+`agent-workspace` at `/workspace` and `agent-profiles` at `/profiles` (the server's
+Compose file, the service's `volumes:`). Everything else in that container is its image,
 made again each time it starts, so it is nobody's data. A computer the supervisor made for one Bot
 or one person keeps the same two under names of its own (`<namespace>-workspace-…`,
 `<namespace>-profile-…`, supervisor `names.ts`); removing the earlier OpenBot deletes those as well

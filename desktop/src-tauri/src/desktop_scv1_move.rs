@@ -946,8 +946,8 @@ const KEPT_ASIDE_UNREAD: &str = "The files on your Bots' computers that were too
 
 /**
 What lasts on scv1's Bots' computers that the move didn't carry, by the words the window says it
-in. Every file on the shared computer's two volumes (`/workspace`, `/profiles`: openbot-backend
-`docker-compose.yml`, `agent-computer`'s `volumes:`), against the records that went
+in. Every file on the shared computer's two volumes (`/workspace`, `/profiles`: the server's
+`agent-computer` `volumes:`), against the records that went
 (`scv1_computer_files`). The volumes of a computer the supervisor made can't be read from here:
 any is named. Whatever can't be read or compared is named too: doubt keeps scv1.
 */

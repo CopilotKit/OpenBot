@@ -188,7 +188,7 @@ begin
     check.("the Computer and a Bot's shell run unprivileged", shell)
 
     # `sudo openbot-apt` is the one root command a Bot's shell has. It must be the wrapper of the
-    # release the stock Computer is pinned to, byte for byte: openbot-backend v1.3.3 docker/openbot-apt.
+    # release the stock Computer is pinned to, byte for byte: the server's v1.3.3 release.
     apt_sha256 = "980b63edc3e4d0c57439b321012366681a15229c244f3c0092e2c56f964b0dd7"
     apt = File.join(stock, "usr/local/sbin/openbot-apt")
     wrapper = []

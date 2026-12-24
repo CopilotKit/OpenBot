@@ -312,7 +312,7 @@ pub struct KeptAside {
 }
 
 /// Each kind whose files this OpenBot leaves out for their size, with the reason it gives
-/// (openbot-backend `moves/import/apply.ts`, `COMPUTER_TREES_IN`).
+/// (the server).
 pub const LEFT_FOR_SIZE: &[(&str, &str)] =
     &[("files", "a file on a Bot's computer is over 100 MB")];
 

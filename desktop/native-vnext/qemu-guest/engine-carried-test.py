@@ -188,7 +188,7 @@ def move_into(cgroup, user):
     return answer
 
 
-# Records how a packet socket behaves on the carrier's card; informational.
+# Records what a packet socket sends on the carrier's card, and what comes back; informational.
 PACKET_SYN = """
 import os, socket, struct, sys
 cgroup, destination_mac = sys.argv[1], bytes.fromhex(sys.argv[2].replace(":", ""))
@@ -229,7 +229,7 @@ def packet_socket_observation():
     sent = run("python3", "-I", "-c", PACKET_SYN, COMPUTER_SLICE, mac, namespace=GUEST, capture_output=True)
     time.sleep(1)
     after = carrier_syns()
-    print(f"     the Bot's shell (root, CAP_NET_RAW) sending a SYN to the alias's 3001 on a packet socket: "
+    print(f"     a packet socket in the Computer's slice, sending a SYN to port 3001: "
           f"{sent.stdout.strip() or sent.stderr.strip()}; the carrier side sent {after - before} TCP segment(s) back")
 
 
