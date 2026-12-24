@@ -2600,7 +2600,7 @@ describe("the desktop feed takes only a release build of the version it offers",
   });
 
   // 1.3-style releases are tagged on release/<major>.<minor>, not on main. The release line counts only while an
-  // active ruleset holds it to pull requests: release/1.0-1.3 carry no protection today.
+  // active ruleset holds it to pull requests.
   describe("a tag on its own release line", () => {
     const diverged = { status: "diverged", behind_by: 4 };
     const onLine = { status: "identical", behind_by: 0 };
