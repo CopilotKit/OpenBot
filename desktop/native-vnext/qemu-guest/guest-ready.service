@@ -1,0 +1,11 @@
+[Unit]
+Description=Report verified OpenBot guest policy to the private QEMU launch channel
+After=openbot-managed-computer.service
+ConditionPathExists=/dev/virtio-ports/openbot-vnext.ready
+
+[Service]
+Type=oneshot
+TimeoutStartSec=24s
+StandardError=journal
+ExecStart=/usr/bin/curl --fail --silent --show-error --connect-timeout 1 --max-time 2 --retry 8 --retry-connrefused --retry-max-time 10 -o /dev/null http://127.0.0.1:4100/health
+ExecStart=/usr/lib/openbot-vnext-qemu/guest-ready
