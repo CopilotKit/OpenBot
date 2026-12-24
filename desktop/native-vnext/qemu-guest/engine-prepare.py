@@ -409,7 +409,8 @@ delete table inet openbot_engine
 table inet openbot_engine {{
     chain engine_output {{
         type filter hook output priority filter - 10; policy accept;
-        meta skuid {ENGINE_UID} ct state established,related accept
+        tcp sport {ENGINE_PORTS} meta skuid != {ENGINE_UID} drop
+        meta skuid {ENGINE_UID} tcp sport {ENGINE_PORTS} ct state established,related accept
         meta skuid {ENGINE_UID} ip daddr {RELAY_ADDRESS} tcp dport {RELAY_PORT} accept
         meta skuid {ENGINE_UID} oifname "lo" ip daddr 127.0.0.1 tcp dport {ENGINE_PORTS} accept
         meta skuid {ENGINE_UID} limit rate 20/minute log prefix "openbot-engine refused: " level info
@@ -432,9 +433,13 @@ def load_rules():
     The engine's firewall, loaded before the network and before both the engine and the Computer,
     with no input of its own, so it never waits on the config disk.
 
+    - Only the engine's user answers from an engine port: anyone else who listens there first (the
+      Bot's shell, while the engine is stopped) has its replies dropped, so the host's forward
+      never reaches it.
     - The engine's user reaches the host's relay and its own port (the Claude SDK's CLI calls the
       engine's model proxy at 127.0.0.1:<port>) and nothing else: not the Computer's 4100, nothing
-      else in the guest, no other address. Replies on connections made to it pass.
+      else in the guest, no other address. It answers only from an engine port, so a listener of
+      its own on 4100 (with the Computer stopped) answers nobody.
     - The engine ports answer the host's forward (from slirp's host address) and root's health
       check, and nobody else in the guest: the Bot's shell (pwuser) is refused on every local
       address, v4 and v6, because traffic to a local address leaves through `lo` with its sender's
