@@ -27,7 +27,8 @@
 #   the receipt's: firmware is the SHA-256 of the runtime's EDK2 code image, boot_policy is the text of
 #   computer-vm/guest-policy-runtime. The web app at openbot/app/dist and the artifacts kit at
 #   openbot/artifacts-kit must be the release's: the manifest's app_commit is --release-commit, or no
-#   file under app/ differs between the two in --app-repo (this checkout by default), and its
+#   file the app is built from (app/, its workspace packages, bun.lock) differs between the two in
+#   --app-repo (this checkout by default), and its
 #   app_dist_tree_sha256 and artifacts_kit_tree_sha256 match the archive's files there.
 # guest: --image is a sealed, standalone QCOW2, checked with --qemu-img. Its firmware and boot_policy
 #   come from --runtime-receipt (the runtime it boots with) or from --firmware and --boot-policy.

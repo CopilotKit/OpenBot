@@ -1,5 +1,6 @@
 require "digest"
 require "find"
+require "json"
 require "open3"
 
 # The web app a native runtime serves and the artifacts kit its server hands to page builds, both
@@ -60,8 +61,52 @@ module NativeAppBuild
         end
     end
 
-    # nil when `app_commit` is the release commit, or no file under app/ differs between them (the
-    # rule the Regular route applies to the backend's openbot pin); otherwise why not.
+    # What the app and the kit are built from at `commit`: app/, every workspace package app/package.json
+    # depends on with "workspace:" (and theirs, in turn), and the root lockfile. Returns [paths, problem].
+    def build_inputs(repo, commit)
+        show = lambda do |path|
+            output, _, status = Open3.capture3("git", "-C", repo, "show", "#{commit}:#{path}")
+            status.success? ? JSON.parse(output) : nil
+        rescue JSON::ParserError
+            nil
+        end
+        root = show.call("package.json")
+        return [nil, "#{commit} has no readable package.json"] unless root.is_a?(Hash)
+
+        workspaces = Array(root["workspaces"].is_a?(Hash) ? root["workspaces"]["packages"] : root["workspaces"])
+        return [nil, "#{commit} has a workspace pattern this check cannot follow"] if workspaces.any?(/[*?\[{!]/)
+
+        by_name = workspaces.each_with_object({}) do |directory, found|
+            name = show.call("#{directory.delete_suffix("/")}/package.json")&.fetch("name", nil)
+            found[name] = directory.delete_suffix("/") if name
+        end
+        return [nil, "#{commit} has no readable app/package.json"] unless show.call("app/package.json").is_a?(Hash)
+
+        paths = ["app/", "bun.lock"]
+        pending = ["app"]
+        until pending.empty?
+            manifest = show.call("#{pending.shift}/package.json")
+            return [nil, "#{commit} has a workspace package with no readable package.json"] unless
+                manifest.is_a?(Hash)
+
+            %w[dependencies devDependencies peerDependencies optionalDependencies].each do |kind|
+                (manifest[kind] || {}).each do |name, version|
+                    next unless version.to_s.start_with?("workspace:")
+                    return [nil, "#{commit} depends on workspace package #{name}, which is not a workspace"] unless
+                        by_name.key?(name)
+                    next if paths.include?("#{by_name[name]}/")
+
+                    paths << "#{by_name[name]}/"
+                    pending << by_name[name]
+                end
+            end
+        end
+        [paths, nil]
+    end
+
+    # nil when `app_commit` is the release commit, or nothing the app is built from (build_inputs, at
+    # either commit) differs between them (the rule the Regular route applies to the backend's openbot
+    # pin, widened to the app's workspace packages and lockfile); otherwise why not.
     def commit_problem(repo, app_commit, release_commit)
         return "The runtime manifest has no app_commit" unless COMMIT.match?(app_commit.to_s)
         return "The release commit must be a full 40-digit commit, not #{release_commit.inspect}" unless
@@ -73,12 +118,19 @@ module NativeAppBuild
             return "The app commit #{app_commit} cannot be compared with the release commit " \
                 "#{release_commit}: #{commit} is not in #{repo}" unless status.success?
         end
+        inputs = [app_commit, release_commit].flat_map do |commit|
+            paths, problem = build_inputs(repo, commit)
+            return "The app commit #{app_commit} cannot be compared with the release commit #{release_commit}: " \
+                "#{problem}" if problem
+
+            paths
+        end.uniq
         output, error, status = Open3.capture3("git", "-C", repo, "diff", "--name-only", app_commit, release_commit,
-            "--", "app/")
+            "--", *inputs)
         return "git diff failed: #{error.strip}" unless status.success?
         return nil if output.strip.empty?
 
-        "The runtime's app was built from #{app_commit}, not the release commit #{release_commit}, and app/ " \
-            "differs between them (#{output.lines.first.strip})"
+        "The runtime's app was built from #{app_commit}, not the release commit #{release_commit}, and what the " \
+            "app is built from (#{inputs.join(", ")}) differs between them (#{output.lines.first.strip})"
     end
 end

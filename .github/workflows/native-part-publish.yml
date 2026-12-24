@@ -325,14 +325,15 @@ jobs:
             --cache "$RUNNER_TEMP/export-tools-cache" --out "$RUNNER_TEMP/export-tools"
       # The web app the runtime serves and the artifacts kit its server uses, built here from the
       # release commit this run checked out: never the input's prebuilt ones. The sign job refuses a
-      # runtime whose app_commit is not this commit (or one with the same app/).
+      # runtime whose app_commit is not this commit (or one with the same app/, app workspace packages
+      # and bun.lock).
       - uses: $/.github/actions/setup-bun
         with:
           cache: false
       - name: Build the web app and artifacts kit from the release commit
         run: |
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || { echo "::error::The checkout is not $GITHUB_SHA" >&2; exit 1; }
-          [[ -z "$(git status --porcelain -- app)" ]] || { echo "::error::app/ differs from $GITHUB_SHA" >&2; exit 1; }
+          [[ -z "$(git status --porcelain --untracked-files=no)" && -z "$(git status --porcelain -- app)" ]] || { echo "::error::The checkout differs from $GITHUB_SHA" >&2; exit 1; }
           bun install --frozen-lockfile
           rm -rf app/dist app/dist-artifacts-kit
           bun run --cwd app build

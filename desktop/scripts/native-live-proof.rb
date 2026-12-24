@@ -27,6 +27,7 @@ require "optparse"
 require "rbconfig"
 require "socket"
 require "timeout"
+require_relative "native_app_build"
 # Not a default gem since Ruby 3.0: fail here, before the half-hour build, not at step 4.
 begin
     require "webrick"
@@ -102,11 +103,13 @@ export_tools = options[:export_tools] || path("export-tools").tap do |staged|
     run!(RbConfig.ruby, File.join(REPO, "desktop/scripts/stage-native-export-tools.rb"), "--target", TARGET,
         "--cache", path("export-tools-cache"), "--out", staged)
 end
-# The web app and the artifacts kit, built here from this checkout's commit (app/ must be clean),
-# never taken from the input.
+# The web app and the artifacts kit, built here from this checkout's commit (everything they are built
+# from must be clean), never taken from the input.
 app_commit = run!("git", "-C", REPO, "rev-parse", "HEAD").strip
-abort "app/ has changes this commit does not hold; the runtime's app must be built from a commit" unless
-    run!("git", "-C", REPO, "status", "--porcelain", "--", "app").strip.empty?
+app_inputs, app_inputs_problem = NativeAppBuild.build_inputs(REPO, app_commit)
+abort app_inputs_problem if app_inputs_problem
+abort "#{app_inputs.join(", ")} have changes this commit does not hold; the runtime's app must be built from " \
+    "a commit" unless run!("git", "-C", REPO, "status", "--porcelain", "--", *app_inputs).strip.empty?
 FileUtils.rm_rf([File.join(REPO, "app/dist"), File.join(REPO, "app/dist-artifacts-kit")])
 run!("bun", "run", "--cwd", File.join(REPO, "app"), "build")
 run!("bun", "run", "artifacts:kit", chdir: REPO)

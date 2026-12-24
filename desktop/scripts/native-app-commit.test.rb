@@ -3,7 +3,7 @@
 # app/ folder, and a real Ed25519 key. A runtime ships only when its manifest names the app commit and
 # the digests of the app's and the kit's trees, each digest matches its files, and the app commit is
 # the release commit or nothing the app is built from differs between them (app/, the workspace
-# packages app/package.json depends on, the root package.json and lockfile). The same rules hold for every host
+# packages app/package.json depends on, and the root lockfile). The same rules hold for every host
 # target. Needs git, zstd and tar.
 # Usage: ruby desktop/scripts/native-app-commit.test.rb
 require "digest"
