@@ -13,6 +13,7 @@ require "open3"
 require "openssl"
 require "rbconfig"
 require "tmpdir"
+require_relative "native_runtime_shipping"
 
 SCRIPT = File.join(__dir__, "publish-native-part.rb")
 TARGETS = %w[aarch64-apple-darwin x86_64-pc-windows-msvc].freeze
@@ -86,13 +87,25 @@ def make_runtime(directory, fields, target)
             records["#{prefix}/#{relative}"] = { "sha256" => Digest::SHA256.hexdigest(bytes), "executable" => false }
         end
     end
-    manifest = { "version" => 1, "target" => target, "provider" => "embedded-postgres",
+    # What every shipping runtime carries (native_runtime_shipping.rb): the Recorder's profile, the
+    # guest policy and its egress carrier.
+    {
+        NativeRuntimeShipping::RECORDER => [NativeRuntimeShipping::RECORDER_PROFILE, false],
+        NativeRuntimeShipping::GUEST_POLICY => [NativeRuntimeShipping::GUEST_POLICY_VERSION, false],
+        NativeRuntimeShipping::EGRESS.fetch(target) => ["egress\n", true],
+    }.each do |relative, (bytes, executable)|
+        path = File.join(tree, relative)
+        FileUtils.mkdir_p(File.dirname(path))
+        File.write(path, bytes)
+        records[relative] = { "sha256" => Digest::SHA256.hexdigest(bytes), "executable" => executable }
+    end
+    manifest ={ "version" => 1, "target" => target, "provider" => "embedded-postgres",
                  "intelligence_commit" => "b" * 40 }
     fields.each { |field, value| manifest[field] = value unless value.nil? }
     manifest_bytes = JSON.pretty_generate(manifest.merge("files" => records.sort.to_h)) + "\n"
     File.write(File.join(tree, "manifest.json"), manifest_bytes)
     tar = File.join(directory, "runtime.tar")
-    run!("tar", "-c", "-f", tar, "-C", tree, "manifest.json", "openbot")
+    run!("tar", "-c", "-f", tar, "-C", tree, "manifest.json", "openbot", "computer-vm")
     archive = File.join(directory, "runtime.tar.zst")
     run!("zstd", "-q", "-o", archive, tar)
     receipt = {

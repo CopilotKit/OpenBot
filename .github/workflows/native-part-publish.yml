@@ -795,8 +795,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern container-images.json --dir "$RUNNER_TEMP"
+          tag="$(bash scripts/gh.sh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          bash scripts/retry.sh gh release download "$tag" --clobber --repo "$GITHUB_REPOSITORY" --pattern container-images.json --dir "$RUNNER_TEMP"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: The guest against that server
         env:

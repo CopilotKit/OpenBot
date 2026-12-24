@@ -2188,7 +2188,7 @@ describe("a publish dispatch reaches the publish job for every part and mode", (
       'ruby desktop/native-vnext/guest-image/release-guest-test.rb --arch "$GUEST_ARCH" --server "$SERVER" --images "$RUNNER_TEMP/container-images.json" --image "$RUNNER_TEMP/guest-run/guest-$GUEST_ARCH.qcow2"',
     );
     expect(run).not.toContain("--pins");
-    expect(run).toContain("gh release view");
+    expect(run).toContain("bash scripts/gh.sh release view");
   });
 
   test("a desktop publish runs desktop-feed and publish-desktop, and no part job", () => {
