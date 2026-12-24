@@ -672,7 +672,7 @@ export const RestorePersonAccessResponse = zod.object({
 });
 
 /**
- * End a member's sign-ins, from their next request: their browser sessions, and the apps they are signed in to (the phone app, OpenBot Desktop and the command line), whose access and refresh tokens stop working together. They can sign in again. Their API keys and everything of theirs stay. Only an administrator may do this, never to themselves: they use deleteSession. For somebody who belongs to other organizations too, only the sign-ins that work in this one end; the ones that work in another organization are left, and signedInElsewhere says so. To end a person's access to this organization however they are signed in, suspend them.
+ * End a member's sign-ins, from their next request: their browser sessions, and the apps they are signed in to (the phone app, OpenBot Desktop and the command line), whose access and refresh tokens stop working together. They can sign in again. Their API keys and everything of theirs stay. Only an administrator may do this, never to themselves: they use deleteSession. For somebody who belongs to other organizations too, only the sign-ins working in this one end. The ones working in another organization are left, signedInElsewhere says so, and they can still open this organization from there. To keep a person out of this organization however they are signed in, suspend them.
  * @summary Sign a person out of all devices
  */
 export const signOutPersonPathOrganizationIdMin = 1;
