@@ -2530,10 +2530,12 @@ mod tests {
     /// Sends `request` on `stream` and gives the first line of the answer, or "" if none came.
     fn first_line(stream: &mut std::net::TcpStream, request: &str) -> String {
         use std::io::{Read, Write};
-        stream
+        // macOS refuses the option on a socket the other end already closed (EINVAL): no answer.
+        if stream
             .set_read_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
-        if stream.write_all(request.as_bytes()).is_err() {
+            .is_err()
+            || stream.write_all(request.as_bytes()).is_err()
+        {
             return String::new();
         }
         let mut answer = Vec::new();
@@ -2626,12 +2628,21 @@ mod tests {
             &request,
         );
         println!("native front after a failed accept: waiting {first:?}, next {next:?}");
-        assert!(first.starts_with("HTTP/1.1 503"), "{first:?}");
+        // Linux leaves the waiting connection queued when accept fails with EMFILE, so the front
+        // answers it once it has a descriptor again. macOS closes that connection inside the
+        // failed accept (XNU's accept drops the socket rather than requeue it), so no server can
+        // answer it there: it is closed, never left hanging.
+        if cfg!(target_os = "macos") {
+            assert_eq!(first, "", "{first:?}");
+            assert!(closed(&mut waiting), "the waiting connection was left open");
+        } else {
+            assert!(first.starts_with("HTTP/1.1 503"), "{first:?}");
+        }
         assert!(next.starts_with("HTTP/1.1 503"), "{next:?}");
     }
 
     /// The front keeps accepting after a failed accept: the connection that was waiting is
-    /// answered, and the next one too.
+    /// answered (on macOS the kernel closes it instead), and the next one too.
     #[cfg(unix)]
     #[test]
     fn the_window_front_keeps_accepting_after_an_accept_fails() {
