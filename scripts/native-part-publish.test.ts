@@ -1575,3 +1575,28 @@ describe("the desktop feed takes only a release build of the version it offers",
 
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 });
+
+/**
+ * The runtime build's and the publish check's own Ruby tests, run here so CI runs them: the runtime
+ * carries the web app and artifacts kit built from the release commit, and publish-native-part.rb
+ * refuses one whose app commit or tree digests are missing or wrong (Mac and Windows targets).
+ * They need only Ruby, git, tar and zstd. publish-native-part.test.rb and
+ * check-native-parts-release.test.rb also need qemu-img (and WEBrick), which this runner lacks.
+ */
+describe("the native runtime's app commit checks", () => {
+  for (const file of [
+    "desktop/scripts/native-app-commit.test.rb",
+    "desktop/scripts/build-native-runtime.test.rb",
+  ]) {
+    test(
+      `${file} passes`,
+      () => {
+        const proc = Bun.spawnSync(["ruby", join(root, file)], { cwd: root });
+        const output = `${proc.stdout.toString()}${proc.stderr.toString()}`;
+        expect(output).not.toContain("FAIL");
+        expect(proc.exitCode).toBe(0);
+      },
+      180_000,
+    );
+  }
+});

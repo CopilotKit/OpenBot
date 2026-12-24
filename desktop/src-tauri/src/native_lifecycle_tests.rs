@@ -1593,7 +1593,7 @@ fn a_newer_native_build_launches_over_an_installation_an_older_build_prepared() 
         );
         let manifest = serde_json::to_vec(&serde_json::json!({
             "version": 1, "target": "aarch64-apple-darwin", "provider": "embedded-postgres",
-            "intelligence_commit": commit, "app_commit": "0fe3bb7d6b8a8e1c4d5a96b1f2f3a4b5c6d7e8f9", "app_dist_tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "files": files
+            "intelligence_commit": commit, "app_commit": "0fe3bb7d6b8a8e1c4d5a96b1f2f3a4b5c6d7e8f9", "app_dist_tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "artifacts_kit_tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "files": files
         }))
         .unwrap();
         fs::write(bundle.join("manifest.json"), &manifest).unwrap();
@@ -1772,7 +1772,7 @@ fn a_newer_windows_build_repins_the_installation_an_older_build_prepared() {
         }
         let manifest = serde_json::to_vec(&serde_json::json!({
             "version": 1, "target": "x86_64-pc-windows-msvc", "provider": "embedded-postgres",
-            "intelligence_commit": commit, "app_commit": "0fe3bb7d6b8a8e1c4d5a96b1f2f3a4b5c6d7e8f9", "app_dist_tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "files": files
+            "intelligence_commit": commit, "app_commit": "0fe3bb7d6b8a8e1c4d5a96b1f2f3a4b5c6d7e8f9", "app_dist_tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "artifacts_kit_tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "files": files
         }))
         .unwrap();
         fs::write(bundle.join("manifest.json"), &manifest).unwrap();

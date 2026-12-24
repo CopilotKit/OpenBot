@@ -97,11 +97,25 @@ def app_tree_sha256(files = APP_FILES)
     Digest::SHA256.hexdigest(files.keys.sort.map { |name| "#{Digest::SHA256.hexdigest(files.fetch(name))}  #{name}\n" }.join)
 end
 
+# The artifacts kit as `bun run artifacts:kit` leaves it (app/dist-artifacts-kit), source maps and
+# type declarations included; the runtime carries it without them, under openbot/artifacts-kit.
+KIT_FILES = { "kit.json" => "{\"version\":1}\n", "ui.js" => "export {};\n" }.freeze
+KIT_DROPPED = { "ui.js.map" => "{}\n", "ui.d.ts" => "export {};\n" }.freeze
+
+def artifacts_kit(output, files = KIT_FILES.merge(KIT_DROPPED))
+    folder = File.join(File.dirname(output), "artifacts-kit-#{File.basename(output)}")
+    files.each { |name, bytes| fixture_file(folder, name, bytes) }
+    records = KIT_FILES.select { |name, _bytes| files.key?(name) }.to_h do |name, bytes|
+        ["openbot/artifacts-kit/#{name}", { "sha256" => Digest::SHA256.hexdigest(bytes), "executable" => false }]
+    end
+    [folder, records]
+end
+
 def build(source, pin, target, sign, output, label: nil, tools: export_tools(output, target).first,
-    app: app_dist(output).first, app_commit: APP_COMMIT)
+    app: app_dist(output).first, kit: artifacts_kit(output).first, app_commit: APP_COMMIT)
     command = [RbConfig.ruby, SCRIPT, "--input", source, "--manifest-sha256", pin,
-        "--target", target, "--export-tools", tools, "--app-dist", app, "--app-commit", app_commit,
-        "--sign", sign, "--out", output]
+        "--target", target, "--export-tools", tools, "--app-dist", app, "--artifacts-kit", kit,
+        "--app-commit", app_commit, "--sign", sign, "--out", output]
     command += ["--label", label] if label
     Open3.capture3(*command)
 end
@@ -167,8 +181,10 @@ Dir.mktmpdir("openbot-native-runtime-test-") do |root|
         output = File.join(root, "mac-output")
         tools, export_records = export_tools(output, "aarch64-apple-darwin")
         app, app_records = app_dist(output)
-        records = records.merge(export_records).merge(app_records)
-        stdout, stderr, status = build(source, pin, "aarch64-apple-darwin", "adhoc", output, tools: tools, app: app)
+        kit, kit_records = artifacts_kit(output)
+        records = records.merge(export_records).merge(app_records).merge(kit_records)
+        stdout, stderr, status = build(source, pin, "aarch64-apple-darwin", "adhoc", output, tools: tools, app: app,
+            kit: kit)
         assert(status.success?, "Expected an Apple Silicon runtime: #{stderr}")
         tree = File.join(output, "runtime")
         assert(files_under(output) - files_under(tree).map { |name| "runtime/#{name}" } ==
@@ -179,9 +195,12 @@ Dir.mktmpdir("openbot-native-runtime-test-") do |root|
         manifest_path = File.join(tree, "manifest.json")
         manifest = JSON.parse(File.binread(manifest_path))
         expected_names = records.keys - [GUEST]
-        assert(manifest.keys.sort == %w[app_commit app_dist_tree_sha256 files intelligence_commit provider target version] &&
-            manifest.values_at("version", "target", "provider", "intelligence_commit", "app_commit", "app_dist_tree_sha256") ==
-            [1, "aarch64-apple-darwin", "embedded-postgres", "a" * 40, APP_COMMIT, app_tree_sha256],
+        assert(manifest.keys.sort == %w[app_commit app_dist_tree_sha256 artifacts_kit_tree_sha256 files
+            intelligence_commit provider target version] &&
+            manifest.values_at("version", "target", "provider", "intelligence_commit", "app_commit",
+                "app_dist_tree_sha256", "artifacts_kit_tree_sha256") ==
+            [1, "aarch64-apple-darwin", "embedded-postgres", "a" * 40, APP_COMMIT, app_tree_sha256,
+                app_tree_sha256(KIT_FILES)],
             "The runtime manifest header changed")
         assert(manifest.fetch("files").keys == expected_names.sort, "The manifest does not name exactly the kept files")
         assert(files_under(tree) == (expected_names + ["manifest.json"]).sort, "The tree holds undeclared files")
@@ -221,6 +240,7 @@ Dir.mktmpdir("openbot-native-runtime-test-") do |root|
             "intelligence_commit" => "a" * 40,
             "app_commit" => APP_COMMIT,
             "app_dist_tree_sha256" => app_tree_sha256,
+            "artifacts_kit_tree_sha256" => app_tree_sha256(KIT_FILES),
             "label" => nil,
             "input_manifest_sha256" => pin,
             "manifest_sha256" => digest(manifest_path),
@@ -339,16 +359,22 @@ Dir.mktmpdir("openbot-native-runtime-test-") do |root|
     output = File.join(root, "windows-output")
     tools, export_records = export_tools(output, "x86_64-pc-windows-msvc")
     app, app_records = app_dist(output)
+    kit, kit_records = artifacts_kit(output)
     records = records.reject { |name, _record| name == stale }.merge(export_records).merge(app_records)
-    _, stderr, status = build(source, pin, "x86_64-pc-windows-msvc", "none", output, tools: tools, app: app)
+        .merge(kit_records)
+    _, stderr, status = build(source, pin, "x86_64-pc-windows-msvc", "none", output, tools: tools, app: app, kit: kit)
     assert(status.success?, "Expected an unsigned Windows runtime: #{stderr}")
     tree = File.join(output, "runtime")
     manifest = JSON.parse(File.binread(File.join(tree, "manifest.json")))
     assert(manifest.fetch("files") == records.sort.to_h, "An unsigned Windows runtime changed its records")
     assert(File.binread(File.join(tree, stale)) == APP_FILES.fetch("index.html"), "The runtime kept the input's stale app")
-    assert(manifest.values_at("app_commit", "app_dist_tree_sha256") == [APP_COMMIT, app_tree_sha256],
-        "The runtime manifest does not name the app commit and tree")
-    puts "PASS the runtime carries the app built from --app-commit, not the input's, and names its commit and tree"
+    assert(manifest.values_at("app_commit", "app_dist_tree_sha256", "artifacts_kit_tree_sha256") ==
+        [APP_COMMIT, app_tree_sha256, app_tree_sha256(KIT_FILES)],
+        "The runtime manifest does not name the app commit and the app's and kit's trees")
+    assert(KIT_DROPPED.keys.none? { |name| File.exist?(File.join(tree, "openbot/artifacts-kit", name)) },
+        "The runtime carries the kit's source maps or type declarations")
+    puts "PASS the Windows runtime carries the app and kit built from --app-commit, not the input's, and names " \
+        "their commit and trees"
     receipt = JSON.parse(File.binread(File.join(output, "receipt.json")))
     assert(receipt.fetch("signing") == "none" && receipt.fetch("signed_mach_o").zero? &&
         receipt.fetch("provides") == { "firmware" => digest(File.join(tree, WINDOWS_FIRMWARE)), "boot_policy" => "stock-qemu-egress-v1" },
@@ -426,6 +452,12 @@ Dir.mktmpdir("openbot-native-runtime-test-") do |root|
     assert(!status.success? && stderr.include?("no index.html") && !File.exist?(out),
         "An app with no index.html was accepted: #{stderr}")
     puts "PASS an app with no index.html is refused"
+    out = File.join(root, "no-kit-json-output")
+    kit, = artifacts_kit(out, { "ui.js" => "export {};\n" })
+    _, stderr, status = build(source, pin, "x86_64-pc-windows-msvc", "none", out, kit: kit)
+    assert(!status.success? && stderr.include?("no kit.json") && !File.exist?(out),
+        "An artifacts kit with no kit.json was accepted: #{stderr}")
+    puts "PASS an artifacts kit with no kit.json is refused"
 
     # Export tools staged for another target are refused, leaving no output behind.
     _, pin = bundled_tree(File.join(root, "export-target-input"), "x86_64-pc-windows-msvc", WINDOWS_EXECUTABLES, WINDOWS_DATA)

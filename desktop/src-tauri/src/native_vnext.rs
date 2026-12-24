@@ -782,7 +782,7 @@ mod runtime_tree_tests {
         put("share/label.txt", b"label", false);
         let manifest = serde_json::to_vec(&serde_json::json!({
             "version": 1, "target": super::TARGET, "provider": "embedded-postgres",
-            "intelligence_commit": "a".repeat(40), "app_commit": "0fe3bb7d6b8a8e1c4d5a96b1f2f3a4b5c6d7e8f9", "app_dist_tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "files": files
+            "intelligence_commit": "a".repeat(40), "app_commit": "0fe3bb7d6b8a8e1c4d5a96b1f2f3a4b5c6d7e8f9", "app_dist_tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "artifacts_kit_tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "files": files
         }))
         .unwrap();
         fs::write(tree.join("manifest.json"), &manifest).unwrap();
@@ -813,12 +813,12 @@ mod runtime_tree_tests {
         assert!(matches!(missing, Err(TreeError::Mismatch(_))));
     }
 
-    /// The manifest names the app's commit and tree digest: a runtime whose manifest leaves either
-    /// out, or gives one that is not a full commit or SHA-256, is refused; one that names both is
-    /// accepted.
+    /// The manifest names the app's commit and the app's and artifacts kit's tree digests: a runtime
+    /// whose manifest leaves one out, or gives one that is not a full commit or SHA-256, is refused;
+    /// one that names all three is accepted.
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     #[test]
-    fn a_manifest_must_name_the_app_commit_and_tree() {
+    fn a_manifest_must_name_the_app_commit_and_trees() {
         use std::fs;
         use std::os::unix::fs::PermissionsExt as _;
         let tree = std::env::temp_dir().join(format!(
@@ -854,13 +854,19 @@ mod runtime_tree_tests {
         }
         let commit = "0fe3bb7d6b8a8e1c4d5a96b1f2f3a4b5c6d7e8f9";
         let digest = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
-        let check = |app: serde_json::Value| {
+        // The manifest with all three named, then `field` set to `value` (null: left out).
+        let check = |field: &str, value: serde_json::Value| {
             let mut manifest = serde_json::json!({
                 "version": 1, "target": super::TARGET, "provider": "embedded-postgres",
-                "intelligence_commit": "a".repeat(40), "files": files.clone()
+                "intelligence_commit": "a".repeat(40), "app_commit": commit,
+                "app_dist_tree_sha256": digest, "artifacts_kit_tree_sha256": digest,
+                "files": files.clone()
             });
-            for (field, value) in app.as_object().unwrap() {
-                manifest[field] = value.clone();
+            let object = manifest.as_object_mut().unwrap();
+            if value.is_null() {
+                object.remove(field);
+            } else {
+                object.insert(field.into(), value);
             }
             let bytes = serde_json::to_vec(&manifest).unwrap();
             fs::write(tree.join("manifest.json"), &bytes).unwrap();
@@ -872,23 +878,33 @@ mod runtime_tree_tests {
             let pin = format!("{:x}", Sha256::digest(&bytes));
             verify_runtime_tree(&tree, &pin, "embedded-postgres")
         };
-        let named =
-            check(serde_json::json!({ "app_commit": commit, "app_dist_tree_sha256": digest }));
-        let no_commit = check(serde_json::json!({ "app_dist_tree_sha256": digest }));
-        let no_tree = check(serde_json::json!({ "app_commit": commit }));
-        let short_commit = check(
-            serde_json::json!({ "app_commit": &commit[..12], "app_dist_tree_sha256": digest }),
-        );
-        let short_tree = check(
-            serde_json::json!({ "app_commit": commit, "app_dist_tree_sha256": &digest[..40] }),
-        );
+        let named = check("app_commit", commit.into());
+        let refused = [
+            ("no commit", check("app_commit", serde_json::Value::Null)),
+            ("short commit", check("app_commit", commit[..12].into())),
+            (
+                "no app tree",
+                check("app_dist_tree_sha256", serde_json::Value::Null),
+            ),
+            (
+                "short app tree",
+                check("app_dist_tree_sha256", digest[..40].into()),
+            ),
+            (
+                "no kit tree",
+                check("artifacts_kit_tree_sha256", serde_json::Value::Null),
+            ),
+            (
+                "short kit tree",
+                check("artifacts_kit_tree_sha256", digest[..40].into()),
+            ),
+        ];
         fs::remove_dir_all(&tree).unwrap();
-        println!(
-            "named: {named:?}\nno commit: {no_commit:?}\nno tree: {no_tree:?}\nshort commit: {short_commit:?}\nshort tree: {short_tree:?}"
-        );
+        println!("named: {named:?}");
         assert!(named.is_ok());
-        for refused in [no_commit, no_tree, short_commit, short_tree] {
-            assert!(matches!(refused, Err(TreeError::Mismatch(_))));
+        for (name, result) in refused {
+            println!("{name}: {result:?}");
+            assert!(matches!(result, Err(TreeError::Mismatch(_))), "{name}");
         }
     }
 
@@ -940,7 +956,7 @@ mod runtime_tree_tests {
         put("share/label.txt", b"label", false);
         let manifest = serde_json::to_vec(&serde_json::json!({
             "version": 1, "target": super::TARGET, "provider": "embedded-postgres",
-            "intelligence_commit": "a".repeat(40), "app_commit": "0fe3bb7d6b8a8e1c4d5a96b1f2f3a4b5c6d7e8f9", "app_dist_tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "files": files
+            "intelligence_commit": "a".repeat(40), "app_commit": "0fe3bb7d6b8a8e1c4d5a96b1f2f3a4b5c6d7e8f9", "app_dist_tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "artifacts_kit_tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "files": files
         }))
         .unwrap();
         fs::write(tree.join("manifest.json"), &manifest).unwrap();
@@ -1291,7 +1307,7 @@ pub(super) mod testing {
         let manifest = serde_json::to_vec(&serde_json::json!({
             "version": 1, "target": TARGET, "provider": provider,
             "intelligence_commit": "a52a20fcccad2ae508f3c9ce909087c64854b559",
-            "app_commit": "0fe3bb7d6b8a8e1c4d5a96b1f2f3a4b5c6d7e8f9", "app_dist_tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "app_commit": "0fe3bb7d6b8a8e1c4d5a96b1f2f3a4b5c6d7e8f9", "app_dist_tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "artifacts_kit_tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
             "files": manifest
         }))
         .unwrap();
