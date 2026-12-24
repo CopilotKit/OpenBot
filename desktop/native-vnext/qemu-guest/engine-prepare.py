@@ -2,14 +2,15 @@
 
 Desktop pulls the picked engine's image by the digest the signed app names, flattens its layers into
 one tar, and attaches that tar as a read-only virtio disk (serial `openbot-engine-v1`). With it, a
-small read-only config disk (serial `openbot-engine-cfg-v1`), written for this start alone, says
+small read-only config disk (serial `openbot-engcfg-v1`), written for this start alone, says
 what the tar is and how to run it, with this start's tokens. This program:
 
 - `prepare`: checks the whole tar against the sha256 and size the config names before reading any of it
   as a tar; unpacks it into a new root-owned folder, refusing absolute paths, `..`, device files and
   links that lead outside, and dropping setuid, setgid and file capabilities; renames that folder to
   the digest; binds it read-only, nosuid and nodev at `/run/openbot-engine/root`; and writes the
-  engine's environment (a fixed list of names, no line breaks in any value) to a 0600 file.
+  engine's environment (a fixed list of names, no line break, quote or backslash in any value) to a
+  0600 file.
 - `settle`: once the engine answers its health route, removes the folders of earlier digests.
 
 The engine itself runs as `openbot-engine`, never root, with no capabilities (the unit).
@@ -84,7 +85,9 @@ ALLOWED_KEYS = RUN_KEYS | IMAGE_KEYS | FIXED_KEYS
 
 DIGEST = re.compile(r"\A[0-9a-f]{64}\Z")
 WORD = re.compile(r"\A[A-Za-z0-9._/:=+@-]+\Z")
-VALUE = re.compile(r"\A[^\x00\r\n]*\Z")
+# systemd's EnvironmentFile= reads quotes and backslashes: a trailing backslash joins the next line
+# to this value, so a value could set another name. None of the settings needs either.
+VALUE = re.compile(r"\A[^\x00\r\n\"'\\]*\Z")
 
 
 class Refused(Exception):
