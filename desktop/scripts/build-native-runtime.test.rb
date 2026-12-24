@@ -79,11 +79,38 @@ def export_tools(output, target, record_target: target)
     [folder, records]
 end
 
-def build(source, pin, target, sign, output, label: nil, tools: export_tools(output, target).first)
+def build(source, pin, target, sign, output, label: nil, tools: export_tools(output, target).first, extra: [])
     command = [RbConfig.ruby, SCRIPT, "--input", source, "--manifest-sha256", pin,
         "--target", target, "--export-tools", tools, "--sign", sign, "--out", output]
     command += ["--label", label] if label
-    Open3.capture3(*command)
+    Open3.capture3(*command, *extra)
+end
+
+# A minimal PE32+ image (the layout Windows and signtool read): a DOS header pointing at the PE
+# signature, a COFF header, an optional header with 16 data directories, then `body`.
+def pe_image(body)
+    dos = "MZ".b + ("\0" * 58).b + [0x40].pack("V")
+    coff = [0x8664, 0, 0, 0, 0, 240, 0x22].pack("vvVVVvv")
+    optional = ("\0" * 240).b
+    optional[0, 2] = [0x20b].pack("v")
+    optional[108, 4] = [16].pack("V")
+    dos + "PE\0\0".b + coff + optional + body.b
+end
+
+# What Authenticode signing does to a PE, as signtool and AzureSignTool write it: pad the file to 8
+# bytes, append a WIN_CERTIFICATE, point the Certificate Table data directory (index 4) at it, and
+# set the checksum.
+def authenticode_sign(bytes, certificate = "fixture PKCS#7 signature")
+    signed = bytes.b.dup
+    signed << ("\0" * ((8 - signed.bytesize % 8) % 8)).b
+    offset = signed.bytesize
+    blob = [8 + certificate.bytesize, 0x0200, 0x0002].pack("Vvv") + certificate.b
+    blob << ("\0" * ((8 - blob.bytesize % 8) % 8)).b
+    signed << blob
+    optional = signed.unpack1("V", offset: 0x3c) + 24
+    signed[optional + 112 + 4 * 8, 8] = [offset, blob.bytesize].pack("VV")
+    signed[optional + 64, 4] = [0x1234].pack("V")
+    signed
 end
 
 # Checks a built tree against its manifest and receipt the way a consumer would.
@@ -394,4 +421,96 @@ Dir.mktmpdir("openbot-native-runtime-test-") do |root|
     assert(!status.success? && stderr.include?("not --target") && (!File.exist?(out) || Dir.empty?(out)),
         "Export tools for another target were accepted: #{stderr}")
     puts "PASS export tools staged for another target are refused"
+
+    # A Windows runtime signed with Authenticode before its manifest is written. Stage 1 (no keys)
+    # builds it unsigned and exports every PE file that carries no signature; the signing job signs
+    # exactly those; stage 2 rebuilds the same input with the signed files in place, so the manifest,
+    # and the descriptor's pin over it, name the signed bytes.
+    pe_programs = %w[openbot/bin/openbot.exe database/bin/postgres.exe computer-vm/bin/qemu-system-x86_64.exe]
+    vendor_signed = "intelligence/bin/psql.exe"
+    pe_bytes = pe_programs.to_h { |name| [name, pe_image("program #{name}\n")] }
+    pe_bytes[vendor_signed] = authenticode_sign(pe_image("vendor program\n"), "vendor signature")
+    win_source = File.join(root, "authenticode-input")
+    _, win_pin = bundled_tree(win_source, "x86_64-pc-windows-msvc", WINDOWS_EXECUTABLES, WINDOWS_DATA, programs: pe_bytes)
+    win_tools = lambda do |out|
+        folder, records = export_tools(out, "x86_64-pc-windows-msvc")
+        fixture_file(folder, "export/python/python.exe", pe_image("python\n"), 0o755)
+        [folder, records]
+    end
+    stage1 = File.join(root, "authenticode-stage1")
+    exported = File.join(root, "authenticode-unsigned-pe")
+    tools1, = win_tools.call(stage1)
+    _, stderr, status = build(win_source, win_pin, "x86_64-pc-windows-msvc", "none", stage1, tools: tools1,
+        extra: ["--export-pe", exported])
+    assert(status.success?, "Stage 1 of an Authenticode runtime failed: #{stderr}")
+    want = (pe_programs + ["export/python/python.exe"]).sort
+    assert(files_under(exported) == want, "Stage 1 exported #{files_under(exported)}, not the unsigned PE files #{want}")
+    assert(JSON.parse(File.binread(File.join(stage1, "receipt.json"))).fetch("signing") == "none",
+        "Stage 1's unsigned runtime does not say it is unsigned")
+    puts "PASS stage 1 exports exactly the PE files that carry no signature"
+
+    signed_dir = File.join(root, "authenticode-signed-pe")
+    want.each do |name|
+        fixture_file(signed_dir, name, authenticode_sign(File.binread(File.join(exported, name))), 0o644)
+    end
+    stage2 = File.join(root, "authenticode-stage2")
+    tools2, = win_tools.call(stage2)
+    _, stderr, status = build(win_source, win_pin, "x86_64-pc-windows-msvc", "authenticode", stage2, tools: tools2,
+        extra: ["--presigned", signed_dir])
+    assert(status.success?, "Stage 2 of an Authenticode runtime failed: #{stderr}")
+    receipt = recheck(stage2)
+    assert(receipt.fetch("signing") == "authenticode" && receipt.fetch("signed_pe") == want.size &&
+        receipt.fetch("signed_mach_o").zero?, "The Authenticode receipt is wrong: #{receipt}")
+    tree = File.join(stage2, "runtime")
+    want.each do |name|
+        assert(File.binread(File.join(tree, name)) == File.binread(File.join(signed_dir, name)),
+            "#{name} in the runtime is not its signed file")
+    end
+    assert(File.binread(File.join(tree, vendor_signed)) == pe_bytes[vendor_signed], "The vendor-signed program changed")
+    unpacked = File.join(root, "authenticode-unpacked")
+    unpack(File.join(stage2, "runtime.tar.zst"), unpacked)
+    want.each do |name|
+        assert(File.binread(File.join(unpacked, name)) == File.binread(File.join(signed_dir, name)),
+            "#{name} in the archive is not its signed file")
+    end
+    puts "PASS stage 2 writes the manifest and archive over the Authenticode-signed files"
+
+    presigned_refused = lambda do |name, expected, sign: "authenticode", target: "x86_64-pc-windows-msvc", &tweak|
+        dir = File.join(root, "presigned-#{name.tr(' ', '-')}")
+        FileUtils.cp_r(signed_dir, dir)
+        tweak&.call(dir)
+        out = File.join(root, "presigned-#{name.tr(' ', '-')}-out")
+        tools, = win_tools.call(out)
+        _, stderr, status = build(win_source, win_pin, target, sign, out, tools: tools, extra: ["--presigned", dir])
+        assert(!status.success? && stderr.include?(expected),
+            "#{name}: expected #{expected.inspect}, got #{status.success? ? 'success' : stderr.strip.inspect}")
+        assert(!File.exist?(out) || Dir.empty?(out), "#{name}: a refused build left a partial result")
+        puts "PASS a presigned set with #{name} is refused"
+    end
+    presigned_refused.call("a file missing", "The signed PE files are not exactly the runtime's unsigned ones") do |dir|
+        File.unlink(File.join(dir, pe_programs.first))
+    end
+    presigned_refused.call("an extra file", "The signed PE files are not exactly the runtime's unsigned ones") do |dir|
+        fixture_file(dir, "openbot/bin/extra.exe", authenticode_sign(pe_image("extra\n")))
+    end
+    presigned_refused.call("an unsigned file", "carries no Authenticode signature") do |dir|
+        File.binwrite(File.join(dir, pe_programs.first), pe_image("program #{pe_programs.first}\n"))
+    end
+    presigned_refused.call("other code under a signature", "is not the runtime's own file signed") do |dir|
+        File.binwrite(File.join(dir, pe_programs.first), authenticode_sign(pe_image("other code\n")))
+    end
+    presigned_refused.call("no PE at all", "is not a PE file") do |dir|
+        File.binwrite(File.join(dir, pe_programs.first), "not a program\n")
+    end
+    presigned_refused.call("no Authenticode signing", "--presigned is only for --sign authenticode", sign: "none")
+    _, stderr, status = build(win_source, win_pin, "x86_64-pc-windows-msvc", "authenticode", File.join(root, "no-presigned"),
+        tools: win_tools.call(File.join(root, "no-presigned")).first)
+    assert(!status.success? && stderr.include?("--sign authenticode needs --presigned"),
+        "Authenticode signing without the signed files was accepted: #{stderr}")
+    puts "PASS --sign authenticode without --presigned is refused"
+    _, stderr, status = build(win_source, win_pin, "x86_64-pc-windows-msvc", "authenticode", File.join(root, "export-signed"),
+        tools: win_tools.call(File.join(root, "export-signed")).first, extra: ["--presigned", signed_dir, "--export-pe", File.join(root, "x")])
+    assert(!status.success? && stderr.include?("--export-pe is only for --sign none"),
+        "--export-pe on a signed build was accepted: #{stderr}")
+    puts "PASS --export-pe on a signed build is refused"
 end
