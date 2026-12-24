@@ -48,6 +48,9 @@ enum Upstream {
     Socket(HeaderValue),
     /// A request to the artifacts host: named to the server by that host, with no credential.
     Artifacts,
+    /// One of the Recorder's own operations (`recorder_call`): its own `Authorization`, if it sent
+    /// one, and nothing of the install's or the window's.
+    Recorder(Option<HeaderValue>),
 }
 
 pub struct NativeOwnedFront {
@@ -85,8 +88,32 @@ struct Entry {
 
 impl NativeOwnedFront {
     pub fn reserve() -> io::Result<Self> {
-        let (accepting, reservation, host) = loopback_port()?;
-        let (artifacts_accepting, artifacts_reservation, artifacts) = loopback_port()?;
+        Self::reserve_at(0, 0)
+    }
+
+    /**
+    [`NativeOwnedFront::reserve`], with the app on `app` and the artifacts host on `artifacts` when
+    each is free, as Regular publishes them on its recorded `APP_PORT` and `ARTIFACTS_PORT`
+    (`env::Ports`). The app's origin is where the WebView keeps what it stores for the app (saved
+    drafts, the chosen Bot, skins) and where a sign-in comes back to; every artifact's link is on the
+    artifacts host. So both stay the same across a relaunch. A port something else holds (or 0)
+    gives way to one of the system's, which the caller records for the next launch, as Regular's
+    Start records the port it moved to.
+    */
+    pub fn reserve_at(app: u16, artifacts: u16) -> io::Result<Self> {
+        let preferred = |port: u16| {
+            (port != 0 && !crate::env::something_listens(port))
+                .then(|| loopback_port(port).ok())
+                .flatten()
+        };
+        let (accepting, reservation, host) = match preferred(app) {
+            Some(reserved) => reserved,
+            None => loopback_port(0)?,
+        };
+        let (artifacts_accepting, artifacts_reservation, artifacts) = match preferred(artifacts) {
+            Some(reserved) => reserved,
+            None => loopback_port(0)?,
+        };
         let origin = reqwest::Url::parse(&format!("http://{}", host.to_str().unwrap()))
             .map_err(io::Error::other)?;
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -128,6 +155,20 @@ impl NativeOwnedFront {
     /// The artifacts host, `127.0.0.1:<port>`, as the server is told it (`ARTIFACTS_PUBLIC_HOST`).
     pub fn artifacts_host(&self) -> &str {
         self.shared.artifacts.to_str().unwrap()
+    }
+
+    /// The app's port, as `APP_PORT` records it for the next launch.
+    pub fn app_port(&self) -> u16 {
+        self._reservation
+            .local_addr()
+            .map_or(0, |address| address.port())
+    }
+
+    /// The artifacts host's port, as `ARTIFACTS_PORT` records it for the next launch.
+    pub fn artifacts_port(&self) -> u16 {
+        self._artifacts_reservation
+            .local_addr()
+            .map_or(0, |address| address.port())
     }
 
     pub fn attach(&self, child: Arc<Mutex<OwnedChild>>, install_token: &str) -> io::Result<()> {
@@ -272,12 +313,13 @@ impl Run {
     }
 }
 
-/// A loopback port of this process's own, listening: the socket the runtime accepts on, a
-/// duplicate that keeps the port reserved, and the port as a `Host` names it (`127.0.0.1:<port>`).
-fn loopback_port() -> io::Result<(TcpListener, TcpListener, HeaderValue)> {
+/// A loopback port of this process's own, listening (`port`, or one of the system's for 0): the
+/// socket the runtime accepts on, a duplicate that keeps the port reserved, and the port as a
+/// `Host` names it (`127.0.0.1:<port>`).
+fn loopback_port(port: u16) -> io::Result<(TcpListener, TcpListener, HeaderValue)> {
     // std's SO_REUSEADDR would allow a duplicate loopback bind on macOS.
     let socket = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP))?;
-    socket.bind(&SocketAddr::from((Ipv4Addr::LOCALHOST, 0)).into())?;
+    socket.bind(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)).into())?;
     socket.listen(64)?;
     socket.set_nonblocking(true)?;
     let accepting = TcpListener::from(socket);
@@ -333,8 +375,38 @@ async fn handle(
     if request.uri().scheme().is_some()
         || request.uri().authority().is_some()
         || !local_destination(request.uri().path())
-        || !same_origin(front, &request)
     {
+        return refuse(StatusCode::FORBIDDEN);
+    }
+    // The Recorder's own operations, and its native host's connect code with the install's token:
+    // each as Regular's server admits it, with no window session (`recorder_call`,
+    // `install_token_caller`, `connect_code_request`).
+    if let Some(authorization) = recorder_call(&request) {
+        let Some(run) = front.run.lock().unwrap().clone() else {
+            return refuse(StatusCode::SERVICE_UNAVAILABLE);
+        };
+        let upstream = Upstream::Recorder(authorization);
+        let Ok(response) = send(front, &run, request.map(stream_body), upstream).await else {
+            return refuse(StatusCode::BAD_GATEWAY);
+        };
+        return recorder_answer(front, response);
+    }
+    if request.headers().contains_key(INSTALL_HEADER) {
+        let Some(run) = front.run.lock().unwrap().clone() else {
+            return refuse(StatusCode::SERVICE_UNAVAILABLE);
+        };
+        if !install_token_caller(front, &run, &request) || !connect_code_request(&request) {
+            return refuse(StatusCode::FORBIDDEN);
+        }
+        let response = send(front, &run, request.map(stream_body), Upstream::Protected).await;
+        let Ok(response) = response else {
+            return refuse(StatusCode::BAD_GATEWAY);
+        };
+        return answer(front, response, false);
+    }
+    let same_origin = same_origin(front, &request);
+    let returning = browser_return(&request);
+    if !same_origin && !returning {
         return refuse(StatusCode::FORBIDDEN);
     }
     let Some(run) = front.run.lock().unwrap().clone() else {
@@ -344,11 +416,21 @@ async fn handle(
         return enter(front, &run, request).await;
     }
     let path = request.uri().path();
-    if path == "/api/install"
-        || path.starts_with("/api/install/")
-        || !has_session(front, &run, request.headers())
-    {
+    if path == "/api/install" || path.starts_with("/api/install/") {
         return refuse(StatusCode::FORBIDDEN);
+    }
+    // The window's own request only from the window's own page, as before.
+    if !(same_origin && has_session(front, &run, request.headers())) {
+        if !returning {
+            return refuse(StatusCode::FORBIDDEN);
+        }
+        // The person's own browser, back from an app's sign-in: as Regular's reaches the server,
+        // with no credential of the install's (the server ties the return to its sign-in).
+        let Ok(response) = send(front, &run, request.map(stream_body), Upstream::Public).await
+        else {
+            return refuse(StatusCode::BAD_GATEWAY);
+        };
+        return answer(front, response, true);
     }
     // Every socket the page opens goes to the server, as Regular's window reaches it directly: an
     // artifact's events, a conversation's, voice, the Computer's screen and terminal.
@@ -366,6 +448,13 @@ async fn handle(
     let Ok(response) = response else {
         return refuse(StatusCode::BAD_GATEWAY);
     };
+    answer(front, response, false)
+}
+
+/// The server's answer, as the window or the person's browser gets it. A redirect stays on this
+/// origin: a path, or, back from an app's sign-in (`own_origin`), this origin's own address too,
+/// which is how the server names the page it sends that browser to (`OPENBOT_APP_URL`).
+fn answer(front: &Front, response: Response<Incoming>, own_origin: bool) -> Response<Body> {
     let (mut parts, body) = response.into_parts();
     let set_cookies = server_set_cookies(front, &parts.headers);
     strip_headers(&mut parts.headers, false);
@@ -376,12 +465,61 @@ async fn handle(
         let Ok(location) = location.to_str() else {
             return refuse(StatusCode::BAD_GATEWAY);
         };
-        if !local_destination(location) {
+        let path = if own_origin {
+            location
+                .strip_prefix(front.origin.as_str().trim_end_matches('/'))
+                .unwrap_or(location)
+        } else {
+            location
+        };
+        if !local_destination(path) {
             return refuse(StatusCode::BAD_GATEWAY);
         }
     }
     no_store(&mut parts.headers);
     Response::from_parts(parts, stream_body(body))
+}
+
+/// Where the person's own browser comes back to from an app's sign-in, as Regular's does: the
+/// server's own landings for it (`plugins/routes.ts`: the OAuth callback, Arcade's verifier,
+/// Composio's return and verifier), and the page that hands the person back to the window with the
+/// files it loads. The vendor sends that browser here, so it has neither the window's session nor a
+/// same-origin request. Each landing admits a browser without the install token only on this
+/// machine, for the one person, and ties the return to the sign-in that started it (its sealed state
+/// or start). Reads only, never a socket, and a file's path only as it is written, with no `..` or
+/// escape in it.
+const BROWSER_RETURNS: [&str; 5] = [
+    "/api/plugins/oauth/callback",
+    "/api/plugins/arcade/verify",
+    "/api/plugins/composio/return",
+    "/api/plugins/composio/verify",
+    "/desktop-return",
+];
+
+/// The files outside `/assets/` that the app's page names in its `<head>` (`app/index.html`).
+const PAGE_FILES: [&str; 3] = [
+    "/favicon.ico",
+    "/apple-touch-icon.png",
+    "/manifest.webmanifest",
+];
+
+fn browser_return(request: &Request<Incoming>) -> bool {
+    let path = request.uri().path();
+    let file = |rest: &str| {
+        !rest.is_empty()
+            && rest.split('/').all(|segment| {
+                !segment.is_empty()
+                    && !segment.starts_with('.')
+                    && segment
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+            })
+    };
+    matches!(*request.method(), Method::GET | Method::HEAD)
+        && !request.headers().contains_key(header::UPGRADE)
+        && (BROWSER_RETURNS.contains(&path)
+            || PAGE_FILES.contains(&path)
+            || path.strip_prefix("/assets/").is_some_and(file))
 }
 
 /**
@@ -684,12 +822,18 @@ async fn send(
             let headers = request.headers_mut();
             // The server's own cookies go on to it, as from Regular's window; the artifacts host
             // gets none (it is another origin, with no session).
-            let cookies = (!matches!(upstream, Upstream::Artifacts))
+            let cookies = (!matches!(upstream, Upstream::Artifacts | Upstream::Recorder(_)))
                 .then(|| server_cookies(front, headers))
                 .flatten();
             strip_headers(headers, true);
             if let Some(cookies) = cookies {
                 headers.insert(header::COOKIE, cookies);
+            }
+            // The Recorder signs its own operations with its connection's bearer.
+            if let Upstream::Recorder(Some(authorization)) = &upstream {
+                let mut authorization = authorization.clone();
+                authorization.set_sensitive(true);
+                headers.insert(header::AUTHORIZATION, authorization);
             }
             let host = if matches!(upstream, Upstream::Artifacts) {
                 &front.artifacts
@@ -734,6 +878,184 @@ fn same_origin(front: &Front, request: &Request<Incoming>) -> bool {
             None => read || origin.is_some(),
             _ => false,
         }
+}
+
+/// The Recorder's bearer, as the server's Recorder guard reads it (`shared/recorder-api.ts`
+/// RECORDER_TOKEN_PREFIX, `recorder/guard.ts` RECORDER_BEARER_PREFIX).
+const RECORDER_BEARER_PREFIX: &[u8] = b"Bearer obr_";
+
+/**
+Whether `request` is one of the Recorder's own operations, and the `Authorization` it carries.
+
+Regular's server admits these with no install token and no session, each on the Recorder's own
+credential (openbot-backend `server/src/api/recorder.ts:228-397`, `own`: the connect-code exchange,
+whose code in the body is the credential, and `recorder-connections/current`, `recorder/me`,
+`recorder/learning`, `recorder/activity`, `recorder/browser-tasks/next` and
+`recorder/browser-tasks/{id}/result`, signed with its connection's bearer), and the capture pass in
+the runtime only with that bearer (`server/src/app.ts:2029-2039`, which lets past the single-user gate
+only a request whose `Authorization` starts with RECORDER_BEARER_PREFIX). These exact methods and
+paths, and a CORS preflight to them, and nothing else: never a socket, a query only where the
+operation takes one. Each only with its own credential: the bearer (an `Authorization` that is not
+`Bearer obr_…` is refused), or for the exchange none and the extension's Origin.
+
+Only with no `Origin` or the Recorder extension's own (`recorder_install::allowed_origins`, its fixed
+id and its store ids): the origins of the extension that `trustedOrigin` (`server/src/request-trust.ts:
+134-143`) admits beside the deployment's pages, which are this front's own and need no exception. The
+server answers CORS for them as Regular's does (`corsOrigin`, request-trust.ts:149-154), and only them.
+*/
+fn recorder_call(request: &Request<Incoming>) -> Option<Option<HeaderValue>> {
+    let headers = request.headers();
+    let mut origins = headers.get_all(header::ORIGIN).iter();
+    let origin = origins.next();
+    if origins.next().is_some()
+        || headers.contains_key(header::UPGRADE)
+        || origin.is_some_and(|origin| {
+            !crate::recorder_install::allowed_origins()
+                .iter()
+                .any(|allowed| origin.as_bytes() == allowed.trim_end_matches('/').as_bytes())
+        })
+    {
+        return None;
+    }
+    let mut authorizations = headers.get_all(header::AUTHORIZATION).iter();
+    let authorization = authorizations.next().cloned();
+    // The Recorder's own bearer, or none; any other `Authorization` is not the Recorder's.
+    if authorizations.next().is_some()
+        || authorization
+            .as_ref()
+            .is_some_and(|value| !value.as_bytes().starts_with(RECORDER_BEARER_PREFIX))
+    {
+        return None;
+    }
+    let path = request.uri().path();
+    let query = request.uri().query().is_some();
+    let uuid = |id: &str| id.len() == 36 && uuid::Uuid::parse_str(id).is_ok();
+    // Every operation but the exchange is signed with the bearer; the exchange carries none, and
+    // comes from the extension (the code in its body is the credential, its Origin who asks).
+    let mut exchange = false;
+    let method = if let Some(id) = path
+        .strip_prefix("/api/copilotkit/trajectory/")
+        .and_then(|rest| rest.strip_suffix("/connect"))
+    {
+        // A trajectory's id, as the guest's relay takes it (`native_recorder.rs` guest_method).
+        uuid(id).then_some(Method::POST)?
+    } else {
+        let rest = path.strip_prefix("/api/v2/organizations/")?;
+        let (organization, operation) = rest.split_once('/')?;
+        if organization.is_empty()
+            || !organization
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+        {
+            return None;
+        }
+        match operation {
+            "recorder-connections" => {
+                exchange = true;
+                Method::POST
+            }
+            "recorder-connections/current" => Method::DELETE,
+            "recorder/me" | "recorder/learning" => Method::GET,
+            "recorder/activity" => Method::POST,
+            "recorder/browser-tasks/next" => Method::GET,
+            _ => {
+                let id = operation
+                    .strip_prefix("recorder/browser-tasks/")?
+                    .strip_suffix("/result")?;
+                uuid(id).then_some(Method::POST)?
+            }
+        }
+    };
+    let takes_query = path.ends_with("/recorder/browser-tasks/next");
+    // A preflight comes from the extension itself, and carries nothing of the Recorder's.
+    let preflight = *request.method() == Method::OPTIONS && origin.is_some();
+    let credential = if preflight {
+        authorization.is_none()
+    } else if exchange {
+        authorization.is_none() && origin.is_some()
+    } else {
+        authorization.is_some()
+    };
+    ((*request.method() == method || preflight) && (!query || takes_query) && credential)
+        .then_some(authorization)
+}
+
+/// The server's answer to one of the Recorder's operations: as `answer` passes any, with the CORS
+/// headers the server set for the extension's origin kept (`corsOrigin`), and no cookie either way.
+fn recorder_answer(front: &Front, response: Response<Incoming>) -> Response<Body> {
+    let cors: Vec<(HeaderName, HeaderValue)> = response
+        .headers()
+        .iter()
+        .filter(|(name, _)| name.as_str().starts_with("access-control-"))
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect();
+    let mut answered = answer(front, response, false);
+    let headers = answered.headers_mut();
+    headers.remove(header::SET_COOKIE);
+    for (name, value) in cors {
+        headers.append(name, value);
+    }
+    answered
+}
+
+/**
+Whether `request` carries this install's token in its header, as a program of the person's on this
+machine sends it to Regular's server (the Recorder's native host among them, asking for a connect
+code). Regular's server admits that request as the install's own (`server/src/request-trust.ts:
+101-126`, `installTokenOf` and `isInstallToken`: the `x-openbot-install-token` header, compared as
+SHA-256 digests in constant time; `singleUserRefusal` 302-313), and refuses it as another site's when a
+browser made it from one (`crossSiteRequest` 173-185): an `Origin` that is not this front's own, or none
+and `Sec-Fetch-Site` saying `cross-site` or `same-site`. The front's listener is loopback only and its
+`Host` is checked first, which stands for that function's address checks.
+*/
+fn install_token_caller(front: &Front, run: &Run, request: &Request<Incoming>) -> bool {
+    let headers = request.headers();
+    let mut sent = headers.get_all(INSTALL_HEADER).iter();
+    let (Some(token), None) = (sent.next(), sent.next()) else {
+        return false;
+    };
+    let token = token.to_str().map(str::trim).unwrap_or_default();
+    let given: [u8; 32] = Sha256::digest(token.as_bytes()).into();
+    let expected: [u8; 32] = Sha256::digest(run.install_token.as_bytes()).into();
+    let matches = !token.is_empty()
+        && given
+            .iter()
+            .zip(expected.iter())
+            .fold(0u8, |differs, (a, b)| differs | (a ^ b))
+            == 0;
+    let mut origins = headers.get_all(header::ORIGIN).iter();
+    let origin = origins.next();
+    let site = headers
+        .get(HeaderName::from_static("sec-fetch-site"))
+        .map(|value| value.as_bytes().to_ascii_lowercase());
+    let cross_site = match origin {
+        Some(origin) => {
+            origin.as_bytes() != front.origin.as_str().trim_end_matches('/').as_bytes()
+                || site.as_deref() == Some(b"cross-site")
+        }
+        None => matches!(site.as_deref(), Some(b"cross-site" | b"same-site")),
+    };
+    matches && origins.next().is_none() && !cross_site && !headers.contains_key(header::UPGRADE)
+}
+
+/// The one request the Recorder's native host makes with the install's token: a connect code for the
+/// person (`POST .../people/me/recorder-connect-codes`, recorder.ts:106, `recorder_host.rs`). Regular's
+/// server takes the token on any request; the front takes it on this one only.
+fn connect_code_request(request: &Request<Incoming>) -> bool {
+    *request.method() == Method::POST
+        && request.uri().query().is_none()
+        && request
+            .uri()
+            .path()
+            .strip_prefix("/api/v2/organizations/")
+            .and_then(|rest| rest.split_once('/'))
+            .is_some_and(|(organization, rest)| {
+                !organization.is_empty()
+                    && organization
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+                    && rest == "people/me/recorder-connect-codes"
+            })
 }
 
 fn has_session(front: &Front, run: &Run, headers: &HeaderMap) -> bool {
@@ -975,6 +1297,34 @@ mod tests {
                         "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{cookie}",
                         cookie.len()
                     )
+                } else if line.contains("/recorder")
+                    || line.starts_with("POST /api/copilotkit/trajectory/")
+                    || line.starts_with("OPTIONS /api/copilotkit/trajectory/")
+                {
+                    // As the server answers the Recorder: CORS for the Recorder's origin only
+                    // (`corsOrigin`), and what came with the request.
+                    let origin = named("origin");
+                    let cors = if crate::recorder_install::allowed_origins()
+                        .iter()
+                        .any(|allowed| allowed.trim_end_matches('/') == origin)
+                    {
+                        format!("Access-Control-Allow-Origin: {origin}\r\n")
+                    } else {
+                        String::new()
+                    };
+                    let seen = |name: &str| {
+                        if named(name).is_empty() {
+                            "none".to_owned()
+                        } else {
+                            named(name)
+                        }
+                    };
+                    format!(
+                        "HTTP/1.1 200 OK\r\n{cors}X-Fixture-Install-Token: {}\r\nX-Fixture-Authorization: {}\r\nX-Fixture-Cookie: {}\r\nContent-Length: 2\r\n\r\n{{}}",
+                        seen(INSTALL_HEADER),
+                        seen("authorization"),
+                        seen("cookie")
+                    )
                 } else if line.starts_with(&format!("POST {CODES_PATH} ")) {
                     let body = format!(r#"{{"code":"{}"}}"#, URL_SAFE_NO_PAD.encode([7u8; 32]));
                     format!(
@@ -983,6 +1333,19 @@ mod tests {
                     )
                 } else if line.starts_with(&format!("GET {ENTRY_PATH}?")) {
                     "HTTP/1.1 303 See Other\r\nLocation: /\r\nContent-Length: 0\r\n\r\n".into()
+                } else if line.starts_with("GET /api/plugins/oauth/callback?") {
+                    // As the server's callback answers: back to the app's own address
+                    // (`OPENBOT_APP_URL`, the front's origin), to the page that hands back to the
+                    // window. It says whether the installation's token came with the request.
+                    let install = if named(INSTALL_HEADER).is_empty() {
+                        "none"
+                    } else {
+                        "sent"
+                    };
+                    format!(
+                        "HTTP/1.1 303 See Other\r\nLocation: http://{}/desktop-return?app=gmail&status=success\r\nX-Fixture-Install-Token: {install}\r\nContent-Length: 0\r\n\r\n",
+                        named("host")
+                    )
                 } else {
                     "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}".into()
                 };
@@ -1377,6 +1740,680 @@ mod tests {
         assert_eq!(socket_status, "HTTP/1.1 101 Switching Protocols");
         assert_eq!(set_cookies, ["server_pref=blue"]);
         assert_eq!(echoed, "server_pref=blue");
+    }
+
+    /**
+    FOUND REVIEWING #4300 (Dave, Dec 23). Connecting an app by browser sign-in got a 403 under
+    native Self-Contained. The window opens the app's sign-in in the person's own browser, and the
+    vendor sends that browser back to OpenBot: the server's callback (`/api/plugins/oauth/callback`,
+    or Arcade's verifier), and then the page that hands the person back to the window
+    (`/desktop-return`). That browser never has the window's session, and a vendor's redirect is
+    cross-site, so the front refused both. Regular's browser reaches the same addresses with no
+    credential of the install's, and the server ties each return to the sign-in that started it.
+    Now the front lets exactly those reads through as Regular does, with no installation token, and
+    still refuses everything else without the window's session.
+    */
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_apps_sign_in_comes_back_through_the_persons_browser_and_nothing_else_does() {
+        use crate::native_vnext_process::Launch;
+        use std::os::unix::fs::DirBuilderExt;
+        // `lsof` on a busy Mac takes seconds; the ownership check waits for it.
+        crate::native_vnext_process::set_test_patience(120);
+        let root = std::env::temp_dir().join(format!(
+            "openbot-native-front-{}",
+            URL_SAFE_NO_PAD.encode(rand::random::<[u8; 9]>())
+        ));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&root)
+            .unwrap();
+        let root = root.canonicalize().unwrap();
+        let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let module = module_path!().split_once("::").unwrap().1;
+        let child = OwnedChild::launch(Launch {
+            executable: &std::env::current_exe().unwrap().canonicalize().unwrap(),
+            directory: &root,
+            args: &[
+                "--exact".into(),
+                format!("{module}::fixture_serves_a_page").into(),
+            ],
+            env: &[(PAGE_FIXTURE_PORT.into(), port.to_string().into())],
+            port,
+            health_path: "/health",
+            timeout: Duration::from_secs(10),
+            log: None,
+        })
+        .unwrap();
+        let child = Arc::new(Mutex::new(child));
+        let front = NativeOwnedFront::reserve().unwrap();
+        front
+            .attach(child.clone(), "fixture-install-token")
+            .unwrap();
+        let origin = front.origin().to_owned();
+        // The person's own browser: none of the window's cookies, sent here by the vendor's page.
+        let browser = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(30))
+            .build()
+            .unwrap();
+        let navigate = |method: Method, path: &str| {
+            browser
+                .request(method, format!("{origin}{path}"))
+                .header("sec-fetch-site", "cross-site")
+                .header("sec-fetch-mode", "navigate")
+                .send()
+                .unwrap()
+        };
+        let callback = navigate(
+            Method::GET,
+            "/api/plugins/oauth/callback?code=ac.vendor&state=sealed",
+        );
+        let callback_status = callback.status().as_u16();
+        let callback_location = callback
+            .headers()
+            .get(header::LOCATION)
+            .map(|value| value.to_str().unwrap().to_owned());
+        let callback_install = callback
+            .headers()
+            .get("x-fixture-install-token")
+            .map(|value| value.to_str().unwrap().to_owned());
+        let returned = navigate(Method::GET, "/desktop-return?app=gmail&status=success")
+            .status()
+            .as_u16();
+        let asset = browser
+            .get(format!("{origin}/assets/index-3f2a.js"))
+            .header("sec-fetch-site", "same-origin")
+            .send()
+            .unwrap()
+            .status()
+            .as_u16();
+        let verified = [
+            "/api/plugins/arcade/verify?flow_id=f1",
+            "/api/plugins/composio/return?start=s1",
+            "/api/plugins/composio/verify?session_uri=u1",
+            "/manifest.webmanifest",
+        ]
+        .into_iter()
+        .map(|path| navigate(Method::GET, path).status().as_u16())
+        .max()
+        .unwrap();
+        // And nothing else, without the window's session.
+        let refused: Vec<(String, u16)> = [
+            (Method::GET, "/"),
+            (Method::GET, "/connections"),
+            (Method::GET, "/api/v2/organizations/default/people/me"),
+            (Method::GET, "/api/plugins/oauth/callbackx"),
+            (Method::GET, "/sw.js"),
+            (Method::GET, "/api/plugins/call"),
+            (
+                Method::GET,
+                "/assets/../api/v2/organizations/default/people/me",
+            ),
+            (Method::GET, "/assets/%2e%2e/api/me"),
+            (Method::POST, "/api/plugins/oauth/callback?code=c&state=s"),
+            (Method::GET, "/api/install/codes"),
+            // The Recorder's routes, without the Recorder's own credential.
+            (Method::GET, "/api/v2/organizations/default/recorder/me"),
+            (
+                Method::POST,
+                "/api/v2/organizations/default/people/me/recorder-connect-codes",
+            ),
+            (
+                Method::POST,
+                "/api/copilotkit/trajectory/3f2a7c1e-9b4d-4e8a-a1c2-5d6e7f8091a2/connect",
+            ),
+        ]
+        .into_iter()
+        .map(|(method, path)| {
+            (
+                format!("{method} {path}"),
+                navigate(method, path).status().as_u16(),
+            )
+        })
+        .collect();
+        // With the Recorder's own bearer, a Recorder route reaches the server, and never with the
+        // install's token or a cookie: what reaches the front without the window's session never
+        // holds the token.
+        let recorder = browser
+            .get(format!("{origin}/api/v2/organizations/default/recorder/me"))
+            .header("authorization", "Bearer obr_fixture")
+            .header("cookie", "server_pref=blue")
+            .send()
+            .unwrap();
+        let recorder_seen = (
+            recorder.status().as_u16(),
+            ["x-fixture-install-token", "x-fixture-cookie"].map(|name| {
+                recorder
+                    .headers()
+                    .get(name)
+                    .map(|value| value.to_str().unwrap().to_owned())
+            }),
+        );
+        println!(
+            "native front, the person's browser: callback {callback_status} -> {callback_location:?} (install token {callback_install:?}), desktop-return {returned}, asset {asset}, verifier {verified}; recorder {recorder_seen:?}; refused {refused:?}"
+        );
+        front.detach();
+        child.lock().unwrap().stop().unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(callback_status, 303);
+        assert_eq!(
+            callback_location.as_deref(),
+            Some(format!("{origin}/desktop-return?app=gmail&status=success").as_str())
+        );
+        // As Regular's browser: no credential of the install's goes with it.
+        assert_eq!(callback_install.as_deref(), Some("none"));
+        assert_eq!((returned, asset, verified), (200, 200, 200));
+        assert_eq!(
+            recorder_seen,
+            (200, [Some("none".to_owned()), Some("none".to_owned())])
+        );
+        assert!(
+            refused.iter().all(|(_, status)| *status == 403),
+            "{refused:?}"
+        );
+    }
+
+    /**
+    FOUND IN THE PARITY AUDIT (row 3). The Recorder in the person's own Chrome reached Regular's
+    server and never native's: the front refused every request with no window session, so the
+    extension's own operations and its native host's connect code got 403.
+
+    Now the front admits what Regular's server admits from the Recorder (`recorder_call`,
+    `connect_code_request`) and nothing more: the Recorder's routes from its own origin or none,
+    with its bearer and nothing of the install's or the window's, CORS only for its origin; the
+    connect code only with this install's token. A wrong or missing token, another origin, another
+    route, another method, a query or a socket stays refused.
+    */
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_recorder_reaches_its_own_routes_through_the_front_and_nothing_else_does() {
+        use crate::native_vnext_process::Launch;
+        use std::os::unix::fs::DirBuilderExt;
+        // `lsof` on a busy Mac takes seconds; the ownership check waits for it.
+        crate::native_vnext_process::set_test_patience(120);
+        let root = std::env::temp_dir().join(format!(
+            "openbot-native-front-{}",
+            URL_SAFE_NO_PAD.encode(rand::random::<[u8; 9]>())
+        ));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&root)
+            .unwrap();
+        let root = root.canonicalize().unwrap();
+        let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let module = module_path!().split_once("::").unwrap().1;
+        let child = OwnedChild::launch(Launch {
+            executable: &std::env::current_exe().unwrap().canonicalize().unwrap(),
+            directory: &root,
+            args: &[
+                "--exact".into(),
+                format!("{module}::fixture_serves_a_page").into(),
+            ],
+            env: &[(PAGE_FIXTURE_PORT.into(), port.to_string().into())],
+            port,
+            health_path: "/health",
+            timeout: Duration::from_secs(10),
+            log: None,
+        })
+        .unwrap();
+        let child = Arc::new(Mutex::new(child));
+        let front = NativeOwnedFront::reserve().unwrap();
+        let token = "fixture-install-token";
+        front.attach(child.clone(), token).unwrap();
+        let origin = front.origin().to_owned();
+        let extension = crate::recorder_install::extension_origin()
+            .trim_end_matches('/')
+            .to_owned();
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(30))
+            .build()
+            .unwrap();
+        let me = "/api/v2/organizations/default/recorder/me";
+        let codes = "/api/v2/organizations/default/people/me/recorder-connect-codes";
+        let pass = "/api/copilotkit/trajectory/3f2a7c1e-9b4d-4e8a-a1c2-5d6e7f8091a2/connect";
+        let ask = |method: Method, path: &str, headers: &[(&str, &str)]| {
+            let mut request = client.request(method, format!("{origin}{path}"));
+            for (name, value) in headers {
+                request = request.header(*name, *value);
+            }
+            let answer = request.send().unwrap();
+            let header = |name: &str| {
+                answer
+                    .headers()
+                    .get(name)
+                    .map(|value| value.to_str().unwrap().to_owned())
+            };
+            (
+                answer.status().as_u16(),
+                header("access-control-allow-origin"),
+                header("x-fixture-authorization"),
+                header("x-fixture-install-token"),
+                header("x-fixture-cookie"),
+            )
+        };
+        let bearer = "Bearer obr_fixture";
+        let from_extension = [("origin", extension.as_str()), ("authorization", bearer)];
+        // The Recorder's own: its bearer goes on, nothing of the install's or the window's.
+        let recorder = ask(
+            Method::GET,
+            me,
+            &[
+                ("origin", extension.as_str()),
+                ("authorization", bearer),
+                ("cookie", "server_pref=blue"),
+            ],
+        );
+        let preflight = ask(
+            Method::OPTIONS,
+            me,
+            &[
+                ("origin", extension.as_str()),
+                ("access-control-request-method", "GET"),
+            ],
+        );
+        let capture = ask(Method::POST, pass, &from_extension);
+        let exchange = ask(
+            Method::POST,
+            "/api/v2/organizations/default/recorder-connections",
+            &[("origin", extension.as_str())],
+        );
+        // The native host's connect code, with no Origin, as `recorder_host.rs` asks for it.
+        let code = ask(Method::POST, codes, &[(INSTALL_HEADER, token)]);
+        println!(
+            "native front, the Recorder: me {recorder:?}, preflight {preflight:?}, pass {capture:?}, exchange {exchange:?}, code {code:?}"
+        );
+        // And nothing else.
+        let wrong = "a".repeat(token.len());
+        let refused = vec![
+            (
+                "code, wrong token",
+                ask(Method::POST, codes, &[(INSTALL_HEADER, wrong.as_str())]),
+            ),
+            ("code, no token", ask(Method::POST, codes, &[])),
+            (
+                "code, empty token",
+                ask(Method::POST, codes, &[(INSTALL_HEADER, "")]),
+            ),
+            (
+                "code, another origin",
+                ask(
+                    Method::POST,
+                    codes,
+                    &[(INSTALL_HEADER, token), ("origin", "https://evil.example")],
+                ),
+            ),
+            (
+                "code, cross-site",
+                ask(
+                    Method::POST,
+                    codes,
+                    &[(INSTALL_HEADER, token), ("sec-fetch-site", "cross-site")],
+                ),
+            ),
+            (
+                "token, another route",
+                ask(
+                    Method::GET,
+                    "/api/v2/organizations/default/people/me",
+                    &[(INSTALL_HEADER, token)],
+                ),
+            ),
+            (
+                "token, install codes",
+                ask(Method::POST, CODES_PATH, &[(INSTALL_HEADER, token)]),
+            ),
+            (
+                "me, another origin",
+                ask(
+                    Method::GET,
+                    me,
+                    &[
+                        ("origin", "https://evil.example"),
+                        ("authorization", bearer),
+                    ],
+                ),
+            ),
+            (
+                "me, another extension",
+                ask(
+                    Method::GET,
+                    me,
+                    &[
+                        (
+                            "origin",
+                            "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
+                        ),
+                        ("authorization", bearer),
+                    ],
+                ),
+            ),
+            ("me, wrong method", ask(Method::POST, me, &from_extension)),
+            (
+                "me, a query",
+                ask(Method::GET, &format!("{me}?x=1"), &from_extension),
+            ),
+            (
+                "me, a socket",
+                ask(
+                    Method::GET,
+                    me,
+                    &[
+                        ("origin", extension.as_str()),
+                        ("authorization", bearer),
+                        ("connection", "upgrade"),
+                        ("upgrade", "websocket"),
+                    ],
+                ),
+            ),
+            (
+                "another route, the extension",
+                ask(
+                    Method::GET,
+                    "/api/v2/organizations/default/people/me",
+                    &from_extension,
+                ),
+            ),
+            (
+                "me, no bearer",
+                ask(Method::GET, me, &[("origin", extension.as_str())]),
+            ),
+            (
+                "me, another bearer",
+                ask(
+                    Method::GET,
+                    me,
+                    &[
+                        ("origin", extension.as_str()),
+                        ("authorization", "Bearer obk_key"),
+                    ],
+                ),
+            ),
+            (
+                "me, basic",
+                ask(Method::GET, me, &[("authorization", "Basic b2JyXzp4")]),
+            ),
+            (
+                "exchange, a bearer",
+                ask(
+                    Method::POST,
+                    "/api/v2/organizations/default/recorder-connections",
+                    &from_extension,
+                ),
+            ),
+            (
+                "exchange, no origin",
+                ask(
+                    Method::POST,
+                    "/api/v2/organizations/default/recorder-connections",
+                    &[],
+                ),
+            ),
+            (
+                "pass, not a trajectory id",
+                ask(
+                    Method::POST,
+                    "/api/copilotkit/trajectory/t-1/connect",
+                    &from_extension,
+                ),
+            ),
+            (
+                "pass, no bearer",
+                ask(Method::POST, pass, &[("origin", extension.as_str())]),
+            ),
+            (
+                "pass, another bearer",
+                ask(
+                    Method::POST,
+                    pass,
+                    &[
+                        ("origin", extension.as_str()),
+                        ("authorization", "Bearer obk_key"),
+                    ],
+                ),
+            ),
+        ];
+        println!("native front, refused: {refused:?}");
+        front.detach();
+        child.lock().unwrap().stop().unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        let none = || Some("none".to_owned());
+        assert_eq!(
+            recorder,
+            (
+                200,
+                Some(extension.clone()),
+                Some(bearer.to_owned()),
+                none(),
+                none()
+            )
+        );
+        assert_eq!(preflight.0, 200);
+        assert_eq!(preflight.1, Some(extension.clone()));
+        assert_eq!(preflight.2, none());
+        assert_eq!(
+            capture,
+            (
+                200,
+                Some(extension.clone()),
+                Some(bearer.to_owned()),
+                none(),
+                none()
+            )
+        );
+        assert_eq!(
+            exchange,
+            (200, Some(extension.clone()), none(), none(), none())
+        );
+        // The front sends the install's own token on, as the window's protected requests carry it.
+        assert_eq!(code, (200, None, none(), Some(token.to_owned()), none()));
+        for (what, answer) in &refused {
+            assert_eq!(answer.0, 403, "{what}: {answer:?}");
+            assert_eq!(answer.1, None, "{what}: {answer:?}");
+        }
+    }
+
+    /**
+    The same sign-in's way back, against the real OpenBot server behind the real front, started as
+    the native profile starts it (`native_openbot.rs`: personal edition, single user, the install
+    token, the front's origin as its address, the built app). Not run in CI: it needs the server's
+    source and a PostgreSQL. `OPENBOT_REAL_SERVER_DIR` is the server's `server/` folder (run with
+    `bun src/index.ts`), `OPENBOT_REAL_DATABASE_URL` its database, `OPENBOT_REAL_APP_DIST` the built
+    app, `OPENBOT_REAL_ROOT` a private folder for its home and log.
+
+    The person's browser, with no cookie of the window's, brings each landing back the way a vendor
+    sends it (cross-site), then loads `/desktop-return` and every file its page names. Each must
+    reach the server and be answered by it, never refused by the front; every other address still is.
+    */
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "needs the real OpenBot server and a database; see the doc comment"]
+    fn an_apps_sign_in_comes_back_through_the_front_to_the_real_server() {
+        use crate::native_vnext_process::Launch;
+        let named = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
+        let server = std::path::PathBuf::from(named("OPENBOT_REAL_SERVER_DIR"));
+        let root = std::path::PathBuf::from(named("OPENBOT_REAL_ROOT"));
+        let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let front = NativeOwnedFront::reserve().unwrap();
+        let origin = front.origin().to_owned();
+        let install_token = "a".repeat(64);
+        let env: Vec<(std::ffi::OsString, std::ffi::OsString)> = [
+            ("PATH", "/opt/homebrew/bin:/usr/bin:/bin".to_owned()),
+            ("HOME", root.display().to_string()),
+            ("DATABASE_URL", named("OPENBOT_REAL_DATABASE_URL")),
+            ("KEY_ENCRYPTION_KEY", STANDARD.encode([9u8; 32])),
+            ("OPENBOT_MANAGEMENT_ENABLED", "false".into()),
+            ("OPENBOT_EDITION", "personal".into()),
+            ("OPENBOT_SINGLE_USER", "true".into()),
+            ("OPENBOT_NATIVE_SELF_CONTAINED", "true".into()),
+            ("OPENBOT_INTELLIGENCE_PLATFORM_V2", "true".into()),
+            // Nothing answers there: no landing of a sign-in asks Intelligence or a computer.
+            ("INTELLIGENCE_API_URL", "http://127.0.0.1:9".into()),
+            ("INTELLIGENCE_GATEWAY_WS_URL", "ws://127.0.0.1:9".into()),
+            ("CPK_INTELLIGENCE_API_KEY", "cpk-unanswered".into()),
+            ("AGENT_COMPUTER_URL", "http://127.0.0.1:9".into()),
+            ("COMPUTER_TOKEN", "c".repeat(64)),
+            ("OPENBOT_DESKTOP_HOST_TOKEN", "d".repeat(64)),
+            ("OPENBOT_INSTALL_TOKEN", install_token.clone()),
+            ("OPENBOT_PUBLIC_URL", origin.clone()),
+            ("OPENBOT_APP_URL", origin.clone()),
+            ("TRUSTED_ORIGINS", origin.clone()),
+            ("OPENBOT_DEFAULT_BOT_ENGINE", "built-in".into()),
+            ("OPENBOT_MODEL_CAPABILITIES_URL", "off".into()),
+            ("APP_DIST_DIR", named("OPENBOT_REAL_APP_DIST")),
+            (
+                "TENANT_PACKAGE_DIR",
+                server
+                    .join("../openbot/examples/personal")
+                    .display()
+                    .to_string(),
+            ),
+            ("OTEL_SDK_DISABLED", "true".into()),
+            ("PORT", port.to_string()),
+            ("SERVER_PORT", port.to_string()),
+        ]
+        .into_iter()
+        .map(|(key, value)| (key.into(), value.into()))
+        .collect();
+        let log = crate::native_log::Log::open(&root, crate::native_log::Part::OpenBot).unwrap();
+        println!("real server log: {}", log.path().display());
+        let child = OwnedChild::launch(Launch {
+            executable: &std::path::Path::new("/opt/homebrew/bin/bun")
+                .canonicalize()
+                .unwrap(),
+            // A private folder of its own, as the native profile's; the server is named in full.
+            directory: &root.canonicalize().unwrap(),
+            args: &[server.join("src/index.ts").into()],
+            env: &env,
+            port,
+            health_path: "/health",
+            timeout: Duration::from_secs(120),
+            log: Some(&log),
+        })
+        .unwrap();
+        let child = Arc::new(Mutex::new(child));
+        front.attach(child.clone(), &install_token).unwrap();
+        let browser = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(30))
+            .build()
+            .unwrap();
+        let navigate = |method: Method, path: &str| {
+            browser
+                .request(method, format!("{origin}{path}"))
+                .header("sec-fetch-site", "cross-site")
+                .header("sec-fetch-mode", "navigate")
+                .send()
+                .unwrap()
+        };
+        let landed = |path: &str| {
+            let answer = navigate(Method::GET, path);
+            let location = answer
+                .headers()
+                .get(header::LOCATION)
+                .map(|value| value.to_str().unwrap().to_owned());
+            (path.to_owned(), answer.status().as_u16(), location)
+        };
+        let landings = [
+            landed("/api/plugins/oauth/callback?code=ac.vendor&state=not-sealed-here"),
+            landed("/api/plugins/composio/return?start=unknown&status=success"),
+            landed("/api/plugins/composio/verify?session_uri=unknown"),
+            landed("/api/plugins/arcade/verify?flow_id=f1"),
+        ];
+        let page = navigate(Method::GET, "/desktop-return?app=gmail&status=success");
+        let page_status = page.status().as_u16();
+        let html = page.text().unwrap();
+        // Every file the page names by a path on this origin, as its <script>, <link> and <img>.
+        let files: Vec<String> = html
+            .split(['"', '\''])
+            .filter(|part| part.starts_with('/') && !part.starts_with("//"))
+            .filter(|part| {
+                let last = part.rsplit('/').next().unwrap_or_default();
+                last.contains('.') && !part.contains(' ')
+            })
+            .map(str::to_owned)
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let loaded: Vec<(String, u16)> = files
+            .iter()
+            .map(|file| {
+                let status = browser
+                    .get(format!("{origin}{file}"))
+                    .header("sec-fetch-site", "same-origin")
+                    .send()
+                    .unwrap()
+                    .status()
+                    .as_u16();
+                (file.clone(), status)
+            })
+            .collect();
+        let refused: Vec<(String, u16)> = [
+            (Method::GET, "/"),
+            (Method::GET, "/connections"),
+            (Method::GET, "/api/v2/organizations/default/people/me"),
+            (Method::GET, "/api/me"),
+            (Method::POST, "/api/plugins/oauth/callback?code=c&state=s"),
+        ]
+        .into_iter()
+        .map(|(method, path)| {
+            (
+                format!("{method} {path}"),
+                navigate(method, path).status().as_u16(),
+            )
+        })
+        .collect();
+        println!(
+            "real server behind the native front, the person's browser:\n  landings {landings:#?}\n  desktop-return {page_status}, names {} files: {loaded:?}\n  refused {refused:?}",
+            files.len()
+        );
+        // A person can look at the page in a real browser while it holds (bounded).
+        if let Ok(hold) = std::env::var("OPENBOT_REAL_HOLD_FILE") {
+            std::fs::write(&hold, &origin).unwrap();
+            let until = Instant::now() + Duration::from_secs(600);
+            while std::path::Path::new(&hold).exists() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        }
+        front.detach();
+        child.lock().unwrap().stop().unwrap();
+        for (path, status, location) in &landings {
+            assert!(
+                matches!(status, 302 | 303),
+                "{path} answered {status}, not the server's redirect"
+            );
+            let location = location.as_deref().unwrap_or_default();
+            assert!(
+                location.starts_with('/') || location.starts_with(&format!("{origin}/")),
+                "{path} went to {location}"
+            );
+        }
+        assert_eq!(page_status, 200);
+        assert!(!loaded.is_empty());
+        assert!(
+            loaded.iter().all(|(_, status)| *status == 200),
+            "{loaded:?}"
+        );
+        assert!(
+            refused.iter().all(|(_, status)| *status == 403),
+            "{refused:?}"
+        );
     }
 
     /// The artifacts host is a port of its own on 127.0.0.1, never the app's origin, and answers

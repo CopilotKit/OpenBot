@@ -1,11 +1,16 @@
 //! Managed Computer in an owned Linux guest: Apple Silicon under HVF, Windows x64 under WHPX.
 
+mod app_relays;
+pub(crate) mod size;
+
 #[cfg(windows)]
 pub(super) use self::windows_host::random_hex;
 #[cfg(windows)]
-pub(crate) use self::windows_host::RecorderEndpoint;
+use self::windows_host::{credential, free_port, pair, run};
 #[cfg(windows)]
-use self::windows_host::{credential, free_port, pair, run, GuestRecorderRelay, GUEST_PORT};
+pub(crate) use crate::native_intelligence::recorder::RecorderEndpoint;
+#[cfg(windows)]
+use crate::native_intelligence::recorder::{GuestRecorderRelay, GUEST_PORT};
 #[cfg(unix)]
 use crate::native_intelligence::{
     credential, free_port, pair, random_hex,
@@ -82,8 +87,7 @@ mod host {
     pub(super) const VARIABLES: &str = "computer-vm/share/edk2-arm-vars.fd";
     pub(super) const RESOURCE_DIRECTORIES: &[&str] =
         &["computer-vm/bin", "computer-vm/lib", "computer-vm/share"];
-    pub(super) const MACHINE: [&str; 6] =
-        ["-machine", "virt,accel=hvf", "-cpu", "host", "-smp", "4"];
+    pub(super) const MACHINE: [&str; 4] = ["-machine", "virt,accel=hvf", "-cpu", "host"];
 }
 
 #[cfg(windows)]
@@ -95,14 +99,7 @@ mod host {
     // Windows QEMU keeps its DLLs beside the executables.
     pub(super) const RESOURCE_DIRECTORIES: &[&str] = &["computer-vm/bin", "computer-vm/share"];
     // SSE4.2 is the stock Computer's floor; Nehalem is the oldest model WHPX exposes with it.
-    pub(super) const MACHINE: [&str; 6] = [
-        "-machine",
-        "q35,accel=whpx",
-        "-cpu",
-        "Nehalem-v1",
-        "-smp",
-        "2",
-    ];
+    pub(super) const MACHINE: [&str; 4] = ["-machine", "q35,accel=whpx", "-cpu", "Nehalem-v1"];
 }
 
 /// Where the Computer's system image comes from: bundled in the app, or downloaded into the
@@ -121,11 +118,102 @@ pub(super) struct ManagedComputer {
     stopped: bool,
     /// One set per running guest, so every broker shares its one control connection and monitor.
     ports: Arc<ComputerPorts>,
+    /// The picked engine's settings disk and relay: taken by `stop` only once QEMU has ended.
+    engine: Option<EngineAttached>,
+}
+
+/// The picked engine, when it runs in the guest from its own image (every engine but LangGraph's).
+pub(super) struct EngineLaunch {
+    /// The image flattened to one tar (`native_engine_image::ensure_engine_tar`).
+    pub(super) tar: PathBuf,
+    /// The engine's port in the guest, from `shared/harnesses.json` (4200-4299).
+    pub(super) guest_port: u16,
+    /// This start's settings document for the guest (`native_engine_config`).
+    pub(super) document: zeroize::Zeroizing<Vec<u8>>,
+    /// The server's port on 127.0.0.1, which the engine's relay reaches.
+    pub(super) server_port: u16,
+}
+
+struct EngineAttached {
+    host_port: u16,
+    config: crate::native_engine_config::EngineConfig,
+    _relay: crate::native_engine_relay::EngineRelay,
+}
+
+/// How this host's guest reaches the engine's relay: a Unix socket in the run's scratch folder on
+/// the Mac; on Windows the Recorder's guest bridge, to a token-checked loopback port.
+type RelayStart =
+    fn(&Path, u16) -> io::Result<(crate::native_engine_relay::EngineRelay, String)>;
+
+#[cfg(unix)]
+const ENGINE_RELAY: RelayStart = |scratch, server_port| {
+    crate::native_engine_relay::EngineRelay::start(&scratch.join("engine-relay"), server_port)
+};
+
+#[cfg_attr(unix, allow(dead_code))]
+fn bridged_engine_relay(
+    scratch: &Path,
+    server_port: u16,
+) -> io::Result<(crate::native_engine_relay::EngineRelay, String)> {
+    crate::native_engine_relay::EngineRelay::start_bridged(
+        &plain(&std::env::current_exe()?),
+        &plain(&scratch.join("engine-bridge-token")),
+        server_port,
+    )
+}
+
+#[cfg(windows)]
+const ENGINE_RELAY: RelayStart = bridged_engine_relay;
+
+/// The engine's QEMU arguments and its two forwards on the primary network: the host's forward to
+/// the engine's port (on 127.0.0.1 only) and the guest's one way out, to the relay (`relay`).
+fn attach_engine(
+    state: &Path,
+    scratch: &Path,
+    engine: EngineLaunch,
+    relay: RelayStart,
+) -> Result<(EngineAttached, Vec<String>, Vec<OsString>), Problem> {
+    if !(4200..=4299).contains(&engine.guest_port) {
+        return Err(problem("The engine's port is outside 4200-4299."));
+    }
+    if !fs::symlink_metadata(&engine.tar)
+        .map_err(problem)?
+        .file_type()
+        .is_file()
+    {
+        return Err(problem("The engine's image is not a file."));
+    }
+    let config = crate::native_engine_config::EngineConfig::write(state, &engine.document)?;
+    let host_port = free_port()?;
+    let (relay, relay_forward) = relay(scratch, engine.server_port)
+        .map_err(|error| problem(format!("Start the engine's relay: {error}")))?;
+    let mut args = vec![
+        "-drive".into(),
+        drive("if=none,id=engine,format=raw,readonly=on", &engine.tar)?,
+        "-device".into(),
+        "virtio-blk-pci,drive=engine,serial=openbot-engine-v1".into(),
+    ];
+    args.extend(config.drive_args()?);
+    let forwards = vec![
+        format!("hostfwd=tcp:127.0.0.1:{host_port}-:{}", engine.guest_port),
+        relay_forward,
+    ];
+    Ok((
+        EngineAttached {
+            host_port,
+            config,
+            _relay: relay,
+        },
+        forwards,
+        args,
+    ))
 }
 
 impl ManagedComputer {
     /// Launch the Computer from `profile`, the runtime this Start launched from. A runtime without
-    /// a bundled image takes it from this build's parts store (`select_guest`).
+    /// a bundled image takes it from this build's parts store (`select_guest`). Tests only: a Start
+    /// uses `launch_relaying`.
+    #[cfg(test)]
     pub(super) fn launch(
         profile: &Runtime,
         root: &Path,
@@ -135,13 +223,41 @@ impl ManagedComputer {
         Self::launch_on(None, profile, root, token, recorder)
     }
 
+    /// As `launch`, with the Bot's browser able to open the app at its own address: each of
+    /// `app_ports` is relayed from the guest's loopback to the same port on this computer
+    /// (`app_relays`), as Regular relays the app's and server's ports (`env::loopback_relays`).
+    /// With `engine`, the picked engine runs in the guest from its own image.
+    pub(super) fn launch_relaying(
+        profile: &Runtime,
+        root: &Path,
+        token: &str,
+        recorder: Option<&RecorderEndpoint>,
+        app_ports: &[u16],
+        engine: Option<EngineLaunch>,
+    ) -> Result<Self, Problem> {
+        Self::launch_with(None, profile, root, token, recorder, app_ports, engine)
+    }
+
     /// As `launch`, with the parts store of `native` (tests) in place of this build's.
+    #[cfg(test)]
     pub(super) fn launch_on(
         native: Option<&NativeHost>,
         profile: &Runtime,
         root: &Path,
         token: &str,
         recorder: Option<&RecorderEndpoint>,
+    ) -> Result<Self, Problem> {
+        Self::launch_with(native, profile, root, token, recorder, &[], None)
+    }
+
+    fn launch_with(
+        native: Option<&NativeHost>,
+        profile: &Runtime,
+        root: &Path,
+        token: &str,
+        recorder: Option<&RecorderEndpoint>,
+        app_ports: &[u16],
+        engine: Option<EngineLaunch>,
     ) -> Result<Self, Problem> {
         // The setup window's step: the image downloaded, checked and installed (`Part::Guest`).
         native_part_progress::step(Step::ComputerParts);
@@ -276,6 +392,12 @@ impl ManagedComputer {
             .map(|endpoint| GuestRecorderRelay::start(endpoint, &scratch.0.join("recorder-sock")))
             .transpose()
             .map_err(problem)?;
+        let relays_marker = app_relays::marker(&initialized);
+        let relays = app_relays::ports(
+            app_ports,
+            governed,
+            boot_seed || private_file_exists(&relays_marker)?,
+        );
         if boot_seed {
             let instance = credential(root, "NATIVE_OPENBOT_COMPUTER_INSTANCE", random_hex)?;
             if instance.len() != 64 || !instance.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -285,18 +407,32 @@ impl ManagedComputer {
             }
             scratch.seed(token, &instance, guest_recorder.is_some(), governed)?;
         }
+        // The engine's settings disk, its relay to the server and its host forward. Declared before
+        // the QEMU child, so a failed start ends QEMU before the settings file goes.
+        let engine = engine
+            .map(|engine| attach_engine(&state, &scratch.0, engine, ENGINE_RELAY))
+            .transpose()?;
         let port = free_port()?;
-        let mut network =
-            format!("user,id=network,restrict=on,ipv6=off,hostfwd=tcp:127.0.0.1:{port}-:4100");
+        let mut extras: Vec<&str> = Vec::new();
         if let Some((_, forward)) = &guest_recorder {
-            network.push(',');
-            network.push_str(forward);
+            extras.push(forward);
         }
+        if let Some((_, forwards, _)) = &engine {
+            extras.extend(forwards.iter().map(String::as_str));
+        }
+        let extras = extras.join(",");
+        let network = primary_network(port, (!extras.is_empty()).then_some(extras.as_str()));
         let mut args: Vec<OsString> = host::MACHINE.into_iter().map(OsString::from).collect();
+        // Sized from this computer, as Regular sizes its Podman machine, or as the person resized it.
+        let size = size::chosen(root);
+        args.extend([
+            "-smp".into(),
+            size.cpus.to_string().into(),
+            "-m".into(),
+            size.memory_mib.to_string().into(),
+        ]);
         args.extend(
             [
-                "-m",
-                "4096",
                 "-display",
                 "none",
                 "-monitor",
@@ -365,6 +501,9 @@ impl ManagedComputer {
                 format!("virtio-blk-pci,drive=data,serial={serial}").into(),
             ]);
         }
+        if let Some((_, _, engine_args)) = &engine {
+            args.extend(engine_args.iter().cloned());
+        }
         if let Some((_carrier, readiness)) = &pending_egress {
             #[cfg(unix)]
             let (egress_address, ready_chardev) = {
@@ -429,6 +568,12 @@ impl ManagedComputer {
             )
             .into(),
         ]);
+        // The app ports for the guest's relay unit, on the same bus (`app_relays`).
+        let mut port_list = app_relays::PortList::listen(&scratch.0, &relays)
+            .map_err(|error| problem(format!("Prepare the app relays: {error}")))?;
+        if let Some(port_list) = &port_list {
+            args.extend(port_list.arguments());
+        }
         if boot_seed {
             args.extend([
                 "-device".into(),
@@ -469,17 +614,22 @@ impl ManagedComputer {
             timeout: boot_limit(boot_seed),
             log: Some(&log),
         };
-        let recorder_ports: &[u16] = if guest_recorder.is_some() {
-            &[GUEST_PORT]
-        } else {
-            &[]
-        };
+        // The loopback port the stock Computer must hold: the Recorder's. The app relays' ports
+        // are allowed, not required: a guest that never reads its list starts without them.
+        let recorder_ports: Vec<u16> = guest_recorder.iter().map(|_| GUEST_PORT).collect();
         let (child, egress) = if let Some((mut carrier, readiness)) = pending_egress {
             let (child, verified) =
                 OwnedChild::launch_with_vm_registration(spec, |pid, deadline| {
+                    // The one host relay (qemu-egress), open only for these ports.
+                    carrier.relay_host_ports(&relays);
                     carrier.expect_owned_qemu(pid)?;
                     carrier.wait_for_link(deadline)?;
-                    readiness.verify(pid, deadline, recorder_ports)
+                    if let Some(port_list) = port_list.take() {
+                        if let Err(error) = port_list.deliver(pid, deadline) {
+                            log::warn!("[guest] the Bot's browser has no app relay: {error}");
+                        }
+                    }
+                    readiness.verify(pid, deadline, &recorder_ports, &relays)
                 })
                 .map_err(|error| problem(format!("Verify governed QEMU guest: {error}")))?;
             (child, Some((carrier, verified)))
@@ -513,6 +663,7 @@ impl ManagedComputer {
             scratch,
             stopped: false,
             ports,
+            engine: engine.map(|(attached, _, _)| attached),
         };
         {
             let mut child = managed
@@ -558,6 +709,12 @@ impl ManagedComputer {
                     .sync_all()
                     .map_err(problem)?;
             }
+            // This root's seed holds the relay unit (`app_relays::seed`), so later Starts relay too.
+            if governed {
+                private_record(&relays_marker)?
+                    .sync_all()
+                    .map_err(problem)?;
+            }
             private_record(&initialized)?.sync_all().map_err(problem)?;
         }
         if let Some((data, false)) = &data {
@@ -565,6 +722,7 @@ impl ManagedComputer {
                 .sync_all()
                 .map_err(problem)?;
         }
+        managed.settle_engine_config(&state)?;
         managed.listener = Some(ComputerListener::start(Arc::clone(&managed.child))?);
         if let Some((mut carrier, verified)) = egress {
             carrier
@@ -573,6 +731,48 @@ impl ManagedComputer {
             managed.egress = Some(Mutex::new(carrier));
         }
         Ok(managed)
+    }
+
+    /// This QEMU is up and holds the Computer's disks, so no earlier QEMU of this state is alive:
+    /// the settings files earlier starts left behind go now (a failure is logged, never blocks the
+    /// start). This start's own goes too on macOS, once QEMU's monitor shows it holds the file
+    /// read-only; on Windows it goes when QEMU has ended (`stop`).
+    fn settle_engine_config(&mut self, state: &Path) -> Result<(), Problem> {
+        if let Some(engine) = &mut self.engine {
+            let path = engine.config.path().to_path_buf();
+            let mut child = self
+                .child
+                .lock()
+                .map_err(|_| problem("Computer ownership was interrupted."))?;
+            let drives = open_monitor(&self.scratch.0, &mut child)
+                .and_then(|mut monitor| monitor.command("query-block", json!({})))
+                .map_err(|error| problem(format!("Read the guest monitor's disks: {error}")))?;
+            if !holds_read_only(&drives, "enginecfg", &path) {
+                return Err(problem("QEMU does not hold the engine's settings disk."));
+            }
+            #[cfg(unix)]
+            engine.config.release_after_open()?;
+        }
+        let keep = self
+            .engine
+            .as_ref()
+            .filter(|_| cfg!(windows))
+            .map(|engine| engine.config.path().to_path_buf());
+        if let Err(error) = crate::native_engine_config::EngineConfig::sweep(state, keep.as_deref())
+        {
+            log::warn!(
+                "[engine] an earlier start's settings file was not removed: {}",
+                error.detail.unwrap_or(error.said)
+            );
+        }
+        Ok(())
+    }
+
+    /// Where the host reaches the picked engine: its forward on 127.0.0.1.
+    pub(super) fn engine_origin(&self) -> Option<String> {
+        self.engine
+            .as_ref()
+            .map(|engine| format!("http://127.0.0.1:{}", engine.host_port))
     }
 
     pub(super) fn origin(&self) -> String {
@@ -645,6 +845,8 @@ impl ManagedComputer {
                 log::warn!("[stop] the managed Computer required an immediate stop");
             }
         }
+        // QEMU has ended: the engine's settings file and relay go now, never before.
+        self.engine.take();
         self.stopped = true;
         Ok(())
     }
@@ -652,8 +854,25 @@ impl ManagedComputer {
 
 impl Drop for ManagedComputer {
     fn drop(&mut self) {
-        let _ = self.stop();
+        if self.stop().is_err() {
+            // QEMU may still run: its settings file stays for the next start's sweep.
+            if let Some(engine) = self.engine.take() {
+                std::mem::forget(engine.config);
+            }
+        }
     }
+}
+
+/// Whether QEMU's `query-block` answer shows drive `id` inserted, read-only, from `file`.
+fn holds_read_only(drives: &serde_json::Value, id: &str, file: &Path) -> bool {
+    let file = plain(file);
+    drives.as_array().is_some_and(|drives| {
+        drives.iter().any(|drive| {
+            drive["device"] == id
+                && drive["inserted"]["ro"] == true
+                && drive["inserted"]["file"].as_str() == file.to_str()
+        })
+    })
 }
 
 fn drive(options: &str, file: &Path) -> Result<OsString, Problem> {
@@ -1184,6 +1403,21 @@ impl Scratch {
         recorder: bool,
         governed: bool,
     ) -> Result<(), Problem> {
+        let user = Self::user_data(token, recorder, governed)?;
+        let mut metadata = serde_json::to_vec(&json!({
+            "instance-id": instance, "local-hostname": "openbot-computer"
+        }))
+        .map_err(problem)?;
+        metadata.push(b'\n');
+        self.write_seed(&user, &metadata)
+    }
+
+    /// The seed's cloud-config: the Computer's environment, its unit drop-ins, and its first start.
+    fn user_data(
+        token: &str,
+        recorder: bool,
+        governed: bool,
+    ) -> Result<Zeroizing<Vec<u8>>, Problem> {
         let mut environment = Zeroizing::new(format!(
             "PORT=4100\nCOMPUTER_BROWSER_MODE=headed\nOPENBOT_EDITION=personal\nCOMPUTER_PERSON_ID=personal\nCOMPUTER_SEPARATE_WORKSPACES=on\nCOMPUTER_TOKEN={token}\n"
         ));
@@ -1196,8 +1430,10 @@ impl Scratch {
         let governed_recorder = recorder && governed;
         let environment_path = "/etc/openbot-computer/managed.env";
         let pending_environment_path = "/etc/openbot-computer/managed.env.pending";
+        // A governed guest always gets the app relays' unit, so its Computer starts after it.
+        let pending = governed;
         let mut write_files = vec![json!({
-            "path": if governed_recorder { pending_environment_path } else { environment_path },
+            "path": if pending { pending_environment_path } else { environment_path },
             "owner": "root:root",
             "permissions": "0600",
             "content": &*environment
@@ -1218,6 +1454,13 @@ impl Scratch {
                     "[Service]\nExecStartPre=+/usr/sbin/bpftool map update pinned /sys/fs/bpf/openbot-vnext/${{INVOCATION_ID}}/maps/openbot_rec key hex {key} value hex 01 00 00 00\n"
                 )
             }));
+        }
+        if governed {
+            write_files.extend(app_relays::seed(
+                recorder.then(GuestRecorderRelay::seed_relay).as_deref(),
+            ));
+        }
+        if pending {
             start.push(vec!["systemctl", "daemon-reload"]);
             // The enabled stock unit can start as soon as its environment path exists.
             start.push(vec![
@@ -1242,12 +1485,7 @@ impl Scratch {
         )
         .map_err(problem)?;
         user.push(b'\n');
-        let mut metadata = serde_json::to_vec(&json!({
-            "instance-id": instance, "local-hostname": "openbot-computer"
-        }))
-        .map_err(problem)?;
-        metadata.push(b'\n');
-        self.write_seed(&user, &metadata)
+        Ok(user)
     }
 
     /// NoCloud media: an ISO 9660 volume labelled `cidata` holding the two documents.
@@ -1595,6 +1833,142 @@ pub(super) fn power_down_fixture_guest(monitor: &Path) {
         .unwrap();
 }
 
+/// The guest's primary network: QEMU's user network with `restrict=on`, so the guest opens nothing
+/// on the host but the guestfwd relays it is given, and every host forward on loopback alone.
+///
+/// `restrict=on` is what refuses a call from inside the guest to a forwarded port by way of
+/// slirp's host address (10.0.2.2), which would come back in as the host's forward; the guest's
+/// own rules (qemu-guest/engine-prepare.py) refuse it again. `extra` is the Recorder's guestfwd and
+/// the engine's host forward and relay (`attach_engine`).
+fn primary_network(port: u16, extra: Option<&str>) -> String {
+    let mut network =
+        format!("user,id=network,restrict=on,ipv6=off,hostfwd=tcp:127.0.0.1:{port}-:4100");
+    if let Some(forward) = extra {
+        network.push(',');
+        network.push_str(forward);
+    }
+    network
+}
+
+/// Security condition (the 10.0.2.2 loop): fails when `restrict=on` leaves the QEMU arguments, or a
+/// host forward listens anywhere but loopback.
+#[test]
+fn the_primary_network_is_restricted_and_forwards_on_loopback_only() {
+    for extra in [
+        None,
+        Some("guestfwd=tcp:10.0.2.100:17648-cmd:/usr/bin/nc -U /tmp/recorder-sock"),
+    ] {
+        let network = primary_network(45202, extra);
+        let options: Vec<&str> = network.split(',').collect();
+        assert_eq!(options.first(), Some(&"user"), "{network}");
+        assert_eq!(
+            options
+                .iter()
+                .filter(|option| option.starts_with("restrict="))
+                .collect::<Vec<_>>(),
+            [&"restrict=on"],
+            "{network}"
+        );
+        let forwards: Vec<&&str> = options
+            .iter()
+            .filter(|option| option.starts_with("hostfwd="))
+            .collect();
+        assert!(!forwards.is_empty(), "{network}");
+        for forward in forwards {
+            assert!(
+                forward.starts_with("hostfwd=tcp:127.0.0.1:"),
+                "{forward} listens beyond loopback"
+            );
+        }
+    }
+}
+
+/// An engine's Start: its image and its settings attach read-only by the serials the guest finds
+/// them by, its host forward goes through the primary network on loopback alone, and its one way
+/// out is the relay's socket in this run's scratch folder.
+#[cfg(unix)]
+#[test]
+fn an_engine_attaches_read_only_and_forwards_on_loopback_and_to_its_relay_only() {
+    let state = std::env::temp_dir().join(format!("ob-engine-state-{}", uuid::Uuid::new_v4().simple()));
+    create_private(&state, false).unwrap();
+    let scratch = Path::new("/private/tmp").join(format!("ob-vm-{}", uuid::Uuid::new_v4().simple()));
+    fs::create_dir(&scratch).unwrap();
+    let tar = state.join("engine.tar");
+    fs::write(&tar, [0u8; 512]).unwrap();
+    let launch = || EngineLaunch {
+        tar: tar.clone(),
+        guest_port: 4202,
+        document: zeroize::Zeroizing::new(br#"{"version":1}"#.to_vec()),
+        server_port: 3999,
+    };
+    let (attached, forwards, args) =
+        attach_engine(&state, &scratch, launch(), ENGINE_RELAY).unwrap();
+    let args: Vec<String> = args.iter().map(|arg| arg.to_string_lossy().into_owned()).collect();
+    let config = attached.config.path().to_str().unwrap().to_owned();
+    assert_eq!(
+        args,
+        [
+            "-drive".to_owned(),
+            format!("if=none,id=engine,format=raw,readonly=on,file={}", tar.display()),
+            "-device".into(),
+            "virtio-blk-pci,drive=engine,serial=openbot-engine-v1".into(),
+            "-drive".into(),
+            format!("if=none,id=enginecfg,format=raw,readonly=on,file={config}"),
+            "-device".into(),
+            "virtio-blk-pci,drive=enginecfg,serial=openbot-engcfg-v1".into(),
+        ]
+    );
+    let network = primary_network(45202, Some(&forwards.join(",")));
+    let options: Vec<&str> = network.split(',').collect();
+    let host: Vec<&&str> = options.iter().filter(|option| option.starts_with("hostfwd=")).collect();
+    assert_eq!(host.len(), 2, "{network}");
+    for forward in host {
+        assert!(forward.starts_with("hostfwd=tcp:127.0.0.1:"), "{forward} listens beyond loopback");
+    }
+    assert!(network.contains(&format!("-:4202")), "{network}");
+    let guest: Vec<&&str> = options.iter().filter(|option| option.starts_with("guestfwd=")).collect();
+    assert_eq!(
+        guest,
+        [&format!(
+            "guestfwd=tcp:10.0.2.100:3001-cmd:/usr/bin/nc -U {}/engine-relay",
+            scratch.display()
+        )
+        .as_str()]
+    );
+    // The relay answers on its socket, owner-only.
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let socket = fs::metadata(scratch.join("engine-relay")).unwrap();
+        assert_eq!(socket.permissions().mode() & 0o777, 0o600);
+    }
+    // Outside the engines' range, or no image: nothing is attached, and no settings file is left.
+    let mut outside = launch();
+    outside.guest_port = 4100;
+    assert!(attach_engine(&state, &scratch, outside, ENGINE_RELAY).is_err());
+    let mut missing = launch();
+    missing.tar = state.join("absent.tar");
+    assert!(attach_engine(&state, &scratch, missing, ENGINE_RELAY).is_err());
+    drop(attached);
+    assert_eq!(fs::read_dir(state.join("engine-config")).unwrap().count(), 0);
+}
+
+/// QEMU holds the settings disk only when its monitor lists that very file, read-only.
+#[test]
+fn the_settings_disk_counts_as_held_only_read_only_and_by_its_own_file() {
+    let file = Path::new("/state/engine-config/a.img");
+    let held = json!([
+        {"device": "primary", "inserted": {"file": "/state/root.qcow2", "ro": false}},
+        {"device": "enginecfg", "inserted": {"file": "/state/engine-config/a.img", "ro": true}},
+    ]);
+    assert!(holds_read_only(&held, "enginecfg", file));
+    let writable = json!([{"device": "enginecfg", "inserted": {"file": "/state/engine-config/a.img", "ro": false}}]);
+    assert!(!holds_read_only(&writable, "enginecfg", file));
+    let other = json!([{"device": "enginecfg", "inserted": {"file": "/state/engine-config/b.img", "ro": true}}]);
+    assert!(!holds_read_only(&other, "enginecfg", file));
+    let ejected = json!([{"device": "enginecfg"}]);
+    assert!(!holds_read_only(&ejected, "enginecfg", file));
+}
+
 /// Regression (guest timed out in 5 of 6 Starts): the egress NIC sat in the PCI slot whose
 /// predictable name is the one the guest's netplan gives the primary NIC, so the primary NIC's
 /// rename raced the egress NIC's and, when it lost, the Computer never became reachable.
@@ -1609,6 +1983,148 @@ fn egress_nic_never_takes_the_primary_nic_name() {
     // Every auto-placed device comes before slot 0x10: primary disk, primary NIC, data disk,
     // guest-policy serial bus and the seed bus take slots 1 to 5.
     assert!(slot > 5);
+}
+
+/// The guest's CPUs and memory come from this computer at each launch (`size::chosen`), never from
+/// a fixed machine line, so a resize takes effect at the next start.
+#[test]
+fn the_machine_line_fixes_no_guest_size() {
+    assert!(!host::MACHINE.contains(&"-smp") && !host::MACHINE.contains(&"-m"));
+}
+
+/// A governed guest's seed always carries the app relays' unit, Recorder or not, and holds the
+/// stock Computer back until the unit is in place, as it does for the Recorder's.
+#[test]
+fn a_governed_seed_relays_the_app_without_the_recorder() {
+    let user = Scratch::user_data(&"a".repeat(64), false, true).unwrap();
+    let text = std::str::from_utf8(&user).unwrap();
+    let config: Value =
+        serde_json::from_str(text.strip_prefix("#cloud-config\n").unwrap()).unwrap();
+    let paths: Vec<&str> = config["write_files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|file| file["path"].as_str().unwrap())
+        .collect();
+    assert!(
+        paths.contains(&"/etc/openbot-computer/managed.env.pending"),
+        "{paths:?}"
+    );
+    assert!(
+        paths.contains(
+            &"/etc/systemd/system/openbot-managed-computer.service.d/31-vnext-app-relays.conf"
+        ),
+        "{paths:?}"
+    );
+    assert!(
+        paths.contains(&"/etc/openbot-computer/app-relays.sh"),
+        "{paths:?}"
+    );
+    let commands: Vec<String> = config["runcmd"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|command| {
+            command
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|part| part.as_str().unwrap())
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect();
+    assert_eq!(
+        commands,
+        [
+            "systemctl daemon-reload",
+            "/usr/bin/mv -- /etc/openbot-computer/managed.env.pending /etc/openbot-computer/managed.env",
+            "systemctl start openbot-managed-computer.service",
+        ]
+    );
+    // An ungoverned guest has no carrier to relay through, so its seed is as before.
+    let plain = Scratch::user_data(&"a".repeat(64), false, false).unwrap();
+    assert!(!std::str::from_utf8(&plain).unwrap().contains("app-relays"));
+}
+
+/// What a Bot's shell has in Regular's computer container, in a real governed guest: `ping` (with
+/// CAP_NET_RAW, after `sudo openbot-apt install iputils-ping`), UDP DNS at the gateway and to the
+/// internet, and the app's own loopback port relayed to this computer.
+///
+/// Needs an Apple Silicon Mac with HVF and network, and a native bundle (OPENBOT_TEST_NATIVE_BUNDLE)
+/// whose guest image is built from this branch's recipe (guest-image/build-image.rb, on Linux) and
+/// whose qemu-egress is built from this branch.
+#[cfg(all(test, unix))]
+#[test]
+#[ignore = "requires a built native OpenBot bundle with this branch's guest and carrier"]
+fn bot_shell_has_ping_udp_and_the_app_relay() {
+    let bundle = std::env::var_os("OPENBOT_TEST_NATIVE_BUNDLE").expect("set the real bundle path");
+    let resources = PathBuf::from(bundle).join("Contents/Resources/native-vnext");
+    let manifest = fs::read(resources.join("manifest.json")).unwrap();
+    let profile = Runtime::verify(
+        &resources,
+        &format!("{:x}", Sha256::digest(manifest)),
+        "embedded-postgres",
+    )
+    .unwrap();
+    let app = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let app_port = app.local_addr().unwrap().port();
+    thread::spawn(move || {
+        for mut connection in app.incoming().flatten() {
+            let _ = connection.read(&mut [0; 1024]);
+            let _ = connection.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\napp-relay!",
+            );
+        }
+    });
+    let installation = Scratch::new().unwrap();
+    let token = random_hex();
+    let mut computer =
+        ManagedComputer::launch_relaying(&profile, &installation.0, &token, None, &[app_port], None)
+            .unwrap();
+    let client = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(180))
+        .build()
+        .unwrap();
+    let exec = |command: String| -> Value {
+        client
+            .post(format!("{}/exec", computer.origin()))
+            .bearer_auth(&token)
+            .header("x-openbot-bot-id", "vm-parity-fixture")
+            .json(&json!({ "command": command }))
+            .send()
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .unwrap()
+    };
+    let ran = exec("sudo openbot-apt install -y iputils-ping && ping -c 1 -W 3 1.1.1.1".into());
+    println!("ping: {ran}");
+    assert_eq!(ran["exitCode"], 0, "ping from a Bot's shell: {ran}");
+    let dns = r#"const dgram = require("node:dgram");
+const query = Buffer.from("000101000001000000000000076578616d706c6503636f6d0000010001", "hex");
+const ask = (host) => new Promise((done, fail) => {
+  const socket = dgram.createSocket("udp4");
+  const timer = setTimeout(() => { socket.close(); fail(new Error(host + " gave no answer")); }, 4000);
+  socket.on("message", (answer) => { clearTimeout(timer); socket.close(); done(answer.length); });
+  socket.send(query, 53, host);
+});
+console.log(await ask("192.0.2.1"), await ask("1.1.1.1"));"#;
+    let ran = exec(format!("bun -e '{dns}'"));
+    println!("udp: {ran}");
+    assert_eq!(ran["exitCode"], 0, "UDP DNS from a Bot's shell: {ran}");
+    let ran = exec(format!(
+        "bun -e 'console.log(await (await fetch(\"http://127.0.0.1:{app_port}/\")).text())'"
+    ));
+    println!("relay: {ran}");
+    assert_eq!(
+        ran["stdout"].as_str().map(str::trim),
+        Some("app-relay!"),
+        "{ran}"
+    );
+    computer.stop().unwrap();
 }
 
 #[cfg(all(test, unix))]
@@ -1825,30 +2341,12 @@ mod windows_host {
     use openbot_desktop_lib::{problem::Problem, quiet};
     use std::{
         ffi::{OsStr, OsString},
-        io,
         net::{Ipv4Addr, TcpListener},
         path::Path,
         process::{Command, Output},
         time::Duration,
     };
     use zeroize::Zeroizing;
-
-    /// The Recorder relay is Mac-only; a Windows Computer never receives an endpoint.
-    pub(crate) enum RecorderEndpoint {}
-
-    pub(crate) struct GuestRecorderRelay;
-
-    pub(crate) const GUEST_PORT: u16 = 0;
-
-    impl GuestRecorderRelay {
-        pub(crate) fn start(endpoint: &RecorderEndpoint, _: &Path) -> io::Result<(Self, String)> {
-            match *endpoint {}
-        }
-
-        pub(crate) fn seed_relay() -> String {
-            String::new()
-        }
-    }
 
     pub(crate) fn free_port() -> Result<u16, Problem> {
         TcpListener::bind((Ipv4Addr::LOCALHOST, 0))

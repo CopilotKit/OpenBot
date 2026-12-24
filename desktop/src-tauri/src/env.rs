@@ -125,24 +125,13 @@ impl Ports {
         harness: Option<u16>,
         patience: std::time::Duration,
     ) -> std::io::Result<Self> {
-        let mut waiting: Vec<u16> = self
+        let waiting: Vec<u16> = self
             .settings()
             .values()
             .filter_map(|value| value.parse::<u16>().ok())
             .filter(|port| own.contains(port) && !ours.contains(port))
             .collect();
-        waiting.sort_unstable();
-        waiting.dedup();
-        let deadline = std::time::Instant::now() + patience;
-        loop {
-            // A bind, as `available` decides, so a port in TIME_WAIT counts as held too.
-            waiting.retain(|port| bind_loopbacks(*port).is_err());
-            if waiting.is_empty() || std::time::Instant::now() >= deadline {
-                break;
-            }
-            // exact-wait: waits for this machine's own ports to free.
-            std::thread::sleep(std::time::Duration::from_millis(250));
-        }
+        wait_for_own_ports(waiting, patience);
         self.available(ours, harness)
     }
 
@@ -277,6 +266,26 @@ impl Ports {
     }
 }
 
+/**
+Wait, for at most `patience`, until each of `ports` can be bound again: ports this deployment's own
+last run left behind, still letting go ([`Ports::for_start`] says why). Answers those still held.
+Self-Contained waits the same way for its artifacts host's recorded port.
+*/
+pub fn wait_for_own_ports(mut waiting: Vec<u16>, patience: std::time::Duration) -> Vec<u16> {
+    waiting.sort_unstable();
+    waiting.dedup();
+    let deadline = std::time::Instant::now() + patience;
+    loop {
+        // A bind, as `available` decides, so a port in TIME_WAIT counts as held too.
+        waiting.retain(|port| bind_loopbacks(*port).is_err());
+        if waiting.is_empty() || std::time::Instant::now() >= deadline {
+            return waiting;
+        }
+        // exact-wait: waits for this machine's own ports to free.
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+}
+
 fn parse_port(key: &str, value: &str) -> std::io::Result<u16> {
     value
         .parse::<u16>()
@@ -316,7 +325,7 @@ fn bind_loopbacks(port: u16) -> std::io::Result<Vec<std::net::TcpListener>> {
 }
 
 /// Whether anything accepts a connection on this port on either loopback right now.
-fn something_listens(port: u16) -> bool {
+pub(crate) fn something_listens(port: u16) -> bool {
     [
         std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, port)),
         std::net::SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, port)),

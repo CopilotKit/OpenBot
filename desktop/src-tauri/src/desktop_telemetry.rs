@@ -303,7 +303,7 @@ fn context(version: &str) -> Option<telemetry::Context> {
 /// was handed the identity as it stood; a link that changes it reaches the runtime at the next
 /// Start. The handshake yields to required CLI work and is bounded by the CLI's own budget (two
 /// calls of eight seconds each, plus termination grace), so it holds nothing up after it either.
-#[cfg(not(openbot_native))]
+/// Regular's Start and native's both (`native_start_said`).
 pub fn link_account_after_start<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     let app = app.clone();
     spawn_link(move || link_account_background(&app));
@@ -635,8 +635,8 @@ pub fn record<R: tauri::Runtime>(app: &tauri::AppHandle<R>, event: telemetry::Ev
 }
 
 /// OpenBot started on this computer: `activated` as ever, then, the one time it is kept,
-/// `setup_finished` `this_computer` (`Telemetry::record_activated`).
-#[cfg(not(openbot_native))]
+/// `setup_finished` `this_computer` (`Telemetry::record_activated`). Regular's Start and native's
+/// both (`native_start_said`).
 pub fn activated<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     saved_then_sent(app, |emitter| emitter.record_activated());
 }

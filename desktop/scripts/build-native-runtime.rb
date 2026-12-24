@@ -4,7 +4,8 @@
 #   ruby build-native-runtime.rb --input DIR --manifest-sha256 PIN \
 #       --target aarch64-apple-darwin|x86_64-pc-windows-msvc \
 #       --export-tools DIR --app-dist DIR --artifacts-kit DIR --app-commit SHA \
-#       --sign adhoc|developer-id:IDENTITY|none --out DIR [--label TEXT]
+#       --sign adhoc|developer-id:IDENTITY|none|authenticode --out DIR [--label TEXT] \
+#       [--export-pe DIR [--export-signed-pe DIR]] [--presigned DIR]
 #
 # --app-dist is the web app (`bun run --cwd app build`'s app/dist) and --artifacts-kit the artifacts
 # kit (`bun run artifacts:kit`'s app/dist-artifacts-kit; its source maps and type declarations are
@@ -12,6 +13,23 @@
 # openbot/app/dist and openbot/artifacts-kit, and the runtime manifest records app_commit,
 # app_dist_tree_sha256 and artifacts_kit_tree_sha256 (NativeAppBuild.tree_sha256 over each tree's
 # files), which publish-native-part.rb checks against the release commit and the archive.
+#
+# A Windows runtime is signed with Authenticode in two builds of the same input, so the manifest
+# (and the descriptor's pin over it) names the signed bytes (native-part-publish.yml):
+#   1. --sign none --export-pe DIR --export-signed-pe DIR2: build it unsigned, and copy every PE
+#      file that carries no Authenticode signature into DIR, and every one that already carries one
+#      into DIR2, each at its path in the runtime. A job with no keys runs this.
+#   2. The signing job (windows-signing) checks each file in DIR2 is validly signed, timestamped and
+#      committed by its SHA-256 and signer (native-runtime-pe-publishers.json), then signs exactly the files in DIR and checks each the same way,
+#      with the Windows Desktop's own publisher.
+#   3. --sign authenticode --presigned DIR: build again, and put each signed file in place of its
+#      unsigned one before the manifest is written. The signed set must be exactly the unsigned PE
+#      files, each signed (its Certificate Table is not empty), and each the same program: with the
+#      signature, the padding before it and the checksum taken out, the bytes are the unsigned file's.
+#      So a signed file can never bring other code. The chain itself is checked by the signing job
+#      on Windows (Get-AuthenticodeSignature); this side checks the structure.
+# Every PE in the tree is either signed here or has its signature checked, so a helper added to the
+# Windows input later is handled with the rest, unchanged here.
 #
 # Steps (spec section 7.1, steps 1-5):
 #   1. Verify the input: the pinned manifest, then every file's SHA-256 and mode. On Apple
@@ -23,7 +41,8 @@
 #      Regular's image has them. They pass the same Mac checks as the input.
 #   3. Sign every Mach-O file (Apple Silicon), each with its own entitlements, and check it
 #      (hardened runtime for Developer ID; see sign_mac_tree for ad hoc).
-#      A Windows runtime is signed by the signing workflow, so this script builds it unsigned.
+#      A Windows runtime is signed by the signing workflow: this script exports its PE files
+#      unsigned (--export-pe), then puts the signed ones in place (--presigned), as above.
 #   4. Write a new manifest over the signed bytes and check the tree against it.
 #   5. Archive the tree as tar, then zstd level 19 with a 128 MiB window.
 # Writes OUT/runtime/, OUT/runtime.tar.zst and OUT/receipt.json, all or nothing.
@@ -42,6 +61,8 @@ ENTITLEMENTS = File.join(__dir__, "native-runtime-entitlements")
 MAC_TARGET = "aarch64-apple-darwin"
 WINDOWS_TARGET = "x86_64-pc-windows-msvc"
 GUEST_POLICY_MARKER = "computer-vm/guest-policy-runtime"
+RECORDER_MARKER = "computer-vm/recorder-runtime"
+RECORDER_PROFILE = "recorder-vnext-trajectory-v1\n"
 ARCHIVE = "runtime.tar.zst"
 # An optional label file, so builds of the same input (proof runtimes N and N+1) differ in their
 # manifest digest.
@@ -61,8 +82,79 @@ EXPORT_WEAK_IMPORTS_UNREAD = %r{\A#{EXPORT}/ms-playwright/chromium_headless_shel
 def usage
     "Usage: ruby build-native-runtime.rb --input DIR --manifest-sha256 PIN " \
         "--target #{PROFILES.keys.join('|')} --export-tools DIR --app-dist DIR --artifacts-kit DIR --app-commit SHA " \
-        "--sign adhoc|developer-id:IDENTITY|none " \
-        "--out DIR [--label TEXT]"
+        "--sign adhoc|developer-id:IDENTITY|none|authenticode --out DIR [--label TEXT] " \
+        "[--export-pe DIR [--export-signed-pe DIR]] [--presigned DIR]"
+end
+
+# A PE image's layout, or nil when the bytes are not one: where its checksum and Certificate Table
+# data directory (index 4) are, and what that table holds (file offset and size; 0 and 0 unsigned).
+def pe_layout(bytes)
+    return nil if bytes.bytesize < 0x40 || bytes.byteslice(0, 2) != "MZ"
+
+    header = bytes.unpack1("V", offset: 0x3c)
+    return nil if header + 24 > bytes.bytesize || bytes.byteslice(header, 4) != "PE\0\0".b
+
+    optional = header + 24
+    size = bytes.unpack1("v", offset: header + 20)
+    magic = bytes.unpack1("v", offset: optional) if optional + 2 <= bytes.bytesize
+    directories, count_at = case magic
+    when 0x10b then [optional + 96, optional + 92]
+    when 0x20b then [optional + 112, optional + 108]
+    else return nil
+    end
+    entry = directories + 4 * 8
+    return nil if entry + 8 > optional + size || entry + 8 > bytes.bytesize ||
+        bytes.unpack1("V", offset: count_at) < 5
+
+    offset, length = bytes.unpack("VV", offset: entry)
+    { checksum: optional + 64, entry: entry, offset: offset, length: length }
+end
+
+def pe_file?(path)
+    File.open(path, "rb") { |file| (head = file.read(0x40)) && head.bytesize == 0x40 && head.start_with?("MZ") } &&
+        !pe_layout(File.binread(path)).nil?
+end
+
+def authenticode_signed?(layout)
+    layout[:length].positive? && layout[:offset].positive?
+end
+
+# The program a PE holds, without its Authenticode signature: the Certificate Table and the padding
+# signing put before it cut off, its data directory and the checksum zeroed. An unsigned file and
+# the same file signed give the same bytes.
+def pe_program(bytes)
+    layout = pe_layout(bytes)
+    program = bytes.b.dup
+    if authenticode_signed?(layout)
+        abort "A PE file's Certificate Table is not at its end" unless layout[:offset] + layout[:length] == program.bytesize
+        program = program.byteslice(0, layout[:offset])
+    end
+    program[layout[:checksum], 4] = "\0\0\0\0".b
+    program[layout[:entry], 8] = ("\0" * 8).b
+    last = program.rindex(/[^\0]/n)
+    last ? program.byteslice(0, last + 1) : "".b
+end
+
+# The tree's PE files that carry no Authenticode signature (signed: false), or that carry one
+# (signed: true), by path in the runtime.
+def pe_files(tree, signed:)
+    Find.find(tree).filter_map do |path|
+        next unless File.lstat(path).file? && pe_file?(path)
+
+        path.delete_prefix("#{tree}/") if authenticode_signed?(pe_layout(File.binread(path))) == signed
+    end.sort
+end
+
+def unsigned_pe_files(tree)
+    pe_files(tree, signed: false)
+end
+
+def files_in(root)
+    Find.find(root).filter_map do |path|
+        info = File.lstat(path)
+        abort "#{path} is neither a file nor a folder" unless info.file? || info.directory?
+        path.delete_prefix("#{root}/") if info.file?
+    end.sort
 end
 
 def run(*command, env: {})
@@ -150,6 +242,9 @@ parser = OptionParser.new do |opts|
     opts.on("--app-dist DIR") { |value| options[:app_dist] = value }
     opts.on("--artifacts-kit DIR") { |value| options[:artifacts_kit] = value }
     opts.on("--app-commit SHA") { |value| options[:app_commit] = value }
+    opts.on("--export-pe DIR") { |value| options[:export_pe] = value }
+    opts.on("--presigned DIR") { |value| options[:presigned] = value }
+    opts.on("--export-signed-pe DIR") { |value| options[:export_signed_pe] = value }
 end
 begin
     parser.parse!(ARGV)
@@ -182,17 +277,32 @@ end
 app_fields = app_trees.to_h { |tree, built| [tree.field, built.fetch(:sha256)] }
 
 sign = options[:sign]
+authenticode = sign == "authenticode"
 identity = case sign
 when "adhoc" then "-"
 when /\Adeveloper-id:(.+)\z/ then Regexp.last_match(1)
-when "none" then nil
+when "none", "authenticode" then nil
 else abort "Unsupported --sign #{sign}\n#{usage}"
 end
 if target == MAC_TARGET && identity.nil?
     abort "An Apple Silicon runtime must be signed: use --sign adhoc or --sign developer-id:IDENTITY"
 end
 if target == WINDOWS_TARGET && identity
-    abort "A Windows runtime is signed by the signing workflow (Authenticode); build it with --sign none"
+    abort "A Windows runtime is signed by the signing workflow (Authenticode); build it with --sign none, " \
+        "then --sign authenticode --presigned"
+end
+abort "--presigned is only for --sign authenticode" if options[:presigned] && !authenticode
+abort "--sign authenticode needs --presigned DIR: the files the signing job signed" if authenticode && !options[:presigned]
+abort "--export-pe is only for --sign none" if options[:export_pe] && sign != "none"
+abort "--export-pe is only for a Windows runtime" if options[:export_pe] && target != WINDOWS_TARGET
+abort "--export-signed-pe goes with --export-pe" if options[:export_signed_pe] && !options[:export_pe]
+presigned = File.realpath(options[:presigned]) if options[:presigned]
+export_pe = File.expand_path(options[:export_pe]) if options[:export_pe]
+export_signed_pe = File.expand_path(options[:export_signed_pe]) if options[:export_signed_pe]
+[[export_pe, "--export-pe"], [export_signed_pe, "--export-signed-pe"]].each do |dir, name|
+    if dir && File.exist?(dir) && !(File.directory?(dir) && Dir.empty?(dir))
+        abort "#{name} must be an empty directory: #{dir}"
+    end
 end
 
 source = File.realpath(options[:input])
@@ -288,6 +398,17 @@ Dir.mktmpdir(".build-native-runtime-", output) do |work|
         abort "The #{app_tree.name} changed while it was copied" unless
             NativeAppBuild.tree_sha256(NativeAppBuild.from_records(records, app_tree)) == built.fetch(:sha256)
     end
+    # The Recorder's profile, which Desktop launches the native Recorder by (`native_intelligence`):
+    # a Mac input carries it already; a Windows one is given it here, so Windows has the Recorder.
+    if target == WINDOWS_TARGET && !records.key?(RECORDER_MARKER)
+        destination = File.join(tree, RECORDER_MARKER)
+        FileUtils.mkdir_p(File.dirname(destination))
+        File.binwrite(destination, RECORDER_PROFILE)
+        File.chmod(0o644, destination)
+        records = records.merge(RECORDER_MARKER => {
+            "sha256" => Digest::SHA256.file(destination).hexdigest, "executable" => false,
+        })
+    end
     Dir.glob("**/", base: tree).each { |relative| File.chmod(0o755, File.join(tree, relative)) }
     File.chmod(0o755, tree)
     File.unlink(File.join(tree, MANIFEST))
@@ -295,6 +416,48 @@ Dir.mktmpdir(".build-native-runtime-", output) do |work|
 
     # 3. Sign. The sizes and digests of signed files change here, so step 4 records them anew.
     signed = identity ? sign_mac_tree(tree, identity) : 0
+    # A Windows runtime: hand out the unsigned PE files, or take them back signed.
+    unsigned_pe = target == WINDOWS_TARGET ? unsigned_pe_files(tree) : []
+    signed_pe = 0
+    if export_pe
+        exported = File.join(work, "export-pe")
+        unsigned_pe.each do |relative|
+            destination = File.join(exported, relative)
+            FileUtils.mkdir_p(File.dirname(destination))
+            FileUtils.cp(File.join(tree, relative), destination)
+        end
+        # The PE files that already carry a signature, as they are: the signing job checks each is
+        # valid, timestamped and committed by its SHA-256 and signer. A certificate table alone proves nothing.
+        if export_signed_pe
+            pe_files(tree, signed: true).each do |relative|
+                destination = File.join(work, "export-signed-pe", relative)
+                FileUtils.mkdir_p(File.dirname(destination))
+                FileUtils.cp(File.join(tree, relative), destination)
+            end
+        end
+    end
+    if presigned
+        given = files_in(presigned)
+        abort "The signed PE files are not exactly the runtime's unsigned ones: missing " \
+            "#{(unsigned_pe - given).inspect}, extra #{(given - unsigned_pe).inspect}" unless given == unsigned_pe
+        unsigned_pe.each do |relative|
+            bytes = File.binread(File.join(presigned, relative))
+            layout = pe_layout(bytes)
+            abort "The signed #{relative} is not a PE file" unless layout
+            abort "The signed #{relative} carries no Authenticode signature" unless authenticode_signed?(layout)
+            abort "The signed #{relative} is not the runtime's own file signed" unless
+                pe_program(bytes) == pe_program(File.binread(File.join(tree, relative)))
+        end
+        unsigned_pe.each do |relative|
+            destination = File.join(tree, relative)
+            mode = File.stat(destination).mode & 0o755
+            FileUtils.cp(File.join(presigned, relative), destination)
+            File.chmod(mode, destination)
+        end
+        signed_pe = unsigned_pe.size
+        left = unsigned_pe_files(tree)
+        abort "PE files are still unsigned: #{left.inspect}" unless left.empty?
+    end
 
     if label
         abort "The input already holds #{LABEL_FILE}" if records.key?(LABEL_FILE)
@@ -350,8 +513,9 @@ Dir.mktmpdir(".build-native-runtime-", output) do |work|
         "input_manifest_sha256" => options[:pin],
         "manifest_sha256" => runtime_manifest_sha256,
         "file_count" => runtime_records.size,
-        "signing" => identity ? sign.split(":").first : "none",
+        "signing" => identity || authenticode ? sign.split(":").first : "none",
         "signed_mach_o" => signed,
+        "signed_pe" => signed_pe,
         "format" => "tar.zst",
         "sha256" => Digest::SHA256.file(archive).hexdigest,
         "byte_length" => File.size(archive),
@@ -366,5 +530,17 @@ Dir.mktmpdir(".build-native-runtime-", output) do |work|
     File.rename(tree, File.join(output, "runtime"))
     File.rename(archive, File.join(output, ARCHIVE))
     File.rename(File.join(work, "receipt.json"), File.join(output, "receipt.json"))
+    if export_pe
+        FileUtils.mkdir_p(File.join(work, "export-pe"))
+        FileUtils.mkdir_p(File.dirname(export_pe))
+        FileUtils.rm_rf(export_pe) if File.directory?(export_pe) && Dir.empty?(export_pe)
+        FileUtils.mv(File.join(work, "export-pe"), export_pe)
+    end
+    if export_signed_pe
+        FileUtils.mkdir_p(File.join(work, "export-signed-pe"))
+        FileUtils.mkdir_p(File.dirname(export_signed_pe))
+        FileUtils.rm_rf(export_signed_pe) if File.directory?(export_signed_pe) && Dir.empty?(export_signed_pe)
+        FileUtils.mv(File.join(work, "export-signed-pe"), export_signed_pe)
+    end
     puts receipt_bytes
 end

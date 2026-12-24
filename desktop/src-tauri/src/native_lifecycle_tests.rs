@@ -125,13 +125,15 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         .unwrap_err()["said"],
         "Connecting a separate backend is unavailable for this native installation."
     );
+    // Native connects apps for its own installation only, never the folder the window names, and
+    // one not yet prepared is left for Start to connect.
     assert_eq!(
         invoke(
             "connect_copilotkit_apps",
             serde_json::json!({"root": legacy, "attempt": "native-apps"}),
         )
-        .unwrap_err()["said"],
-        "Automatic app setup is unavailable for this native installation."
+        .unwrap(),
+        serde_json::Value::Null
     );
     assert_eq!(
         invoke(
@@ -224,6 +226,49 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         openbot_desktop_lib::vault::remember(directory, "NATIVE_OPERATOR_LICENSE", license.trim())
             .unwrap();
         assert_eq!(status().unwrap()["status"], "valid");
+        // `OPENBOT_TEST_NATIVE_PICK`: the Bot engine a moved Bot runs on (its name, "CrewAI"),
+        // written as the move from Regular writes it (`scv1_move::carry_picked_harness`). With
+        // `OPENBOT_TEST_NATIVE_ENGINE_CACHE`, that engine's tar and record (S2's cache layout) are
+        // put in this HOME's cache first, so the Start does not pull 1 GB again.
+        let pick = std::env::var("OPENBOT_TEST_NATIVE_PICK").ok();
+        if let Some(name) = &pick {
+            let settings = std::collections::BTreeMap::from([
+                ("PICKED_HARNESS_NAME".to_string(), name.clone()),
+                ("PICKED_HARNESS_SOURCE".to_string(), "installed".to_string()),
+            ]);
+            openbot_desktop_lib::ai_connection::write_picked_harness_file(directory, &settings)
+                .unwrap();
+            if let Some(cache) = std::env::var_os("OPENBOT_TEST_NATIVE_ENGINE_CACHE") {
+                let into = openbot_desktop_lib::native_dirs::data_under_home(&home)
+                    .join("engine-images");
+                fs::create_dir_all(&into).unwrap();
+                for entry in fs::read_dir(cache).unwrap() {
+                    let from = entry.unwrap().path();
+                    let to = into.join(from.file_name().unwrap());
+                    if fs::hard_link(&from, &to).is_err() {
+                        fs::copy(&from, &to).unwrap();
+                    }
+                }
+            }
+        }
+        let engine_configs = || -> Vec<PathBuf> {
+            fn walk(at: &Path, found: &mut Vec<PathBuf>) {
+                let Ok(entries) = fs::read_dir(at) else { return };
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.is_dir() {
+                        if path.file_name().is_some_and(|name| name == "engine-config") {
+                            found.extend(fs::read_dir(&path).unwrap().flatten().map(|e| e.path()));
+                        } else {
+                            walk(&path, found);
+                        }
+                    }
+                }
+            }
+            let mut found = Vec::new();
+            walk(&home, &mut found);
+            found
+        };
         let start_openbot = |aimock: &str| {
             invoke(
                 "start_stack",
@@ -253,6 +298,22 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
             assert!(intelligence_status().is_err());
             let start = start_openbot(aimock);
             println!("ordinary native Desktop first Start after verified enrollment {start:?}");
+            // `OPENBOT_TEST_NATIVE_PICK_REFUSED`: the picked engine can't start. The person is told
+            // which and why, and nothing runs: no QEMU, no settings file, no Bot on another engine.
+            if std::env::var_os("OPENBOT_TEST_NATIVE_PICK_REFUSED").is_some() {
+                let refused = start.expect_err("a Start whose engine can't start must fail");
+                let name = pick.as_deref().expect("set OPENBOT_TEST_NATIVE_PICK");
+                assert_eq!(
+                    refused["said"],
+                    format!("The Bot engine you picked, {name}, could not start.")
+                );
+                println!("picked engine refused, as the person sees it: {refused}");
+                #[cfg(unix)]
+                assert!(live_fixture_children().is_empty(), "a refused Start left QEMU running");
+                assert_eq!(engine_configs(), Vec::<PathBuf>::new());
+                assert!(intelligence_status().is_err());
+                return;
+            }
             start.expect("first Start should launch the enrolled native installation");
             if profile.declares_resource("computer-vm/base.qcow2").unwrap() {
                 fixture_computer_monitor(profile);
@@ -296,6 +357,12 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
                 if std::env::var_os("OPENBOT_TEST_NATIVE_ARTIFACTS").is_some() {
                     prove_native_artifacts(&proven.0, &proven.1, &proven.2, directory);
                 }
+                if pick.is_some() {
+                    prove_native_picked_turn(&proven.0, &proven.1, &proven.2);
+                    // On macOS the settings file goes once QEMU holds it.
+                    #[cfg(target_os = "macos")]
+                    assert_eq!(engine_configs(), Vec::<PathBuf>::new());
+                }
                 front = Some(proven);
             }
             #[cfg(unix)]
@@ -329,6 +396,10 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         )
         .unwrap();
         assert_eq!(stopped["readiness"], "stopped");
+        if pick.is_some() {
+            assert_eq!(engine_configs(), Vec::<PathBuf>::new(), "a settings file outlived Stop");
+            println!("after Stop no engine settings file is left under the test HOME");
+        }
         if let Some((client, app_url, cookie)) = &front {
             let status = client
                 .get(app_url.join("/api/me").unwrap())
@@ -743,6 +814,47 @@ fn prove_native_front(
     assert_eq!(replay.status(), 403);
     println!("owned frontend accepted a one-time code, served app HTML and /api/me 200; raw install cookie absent, replay refused 403");
     (client, origin, cookie)
+}
+
+/// A moved Bot on its picked engine answers: a turn to the picked harness's Bot goes from the
+/// server to the engine in the Computer's guest, which reaches the model through the relay and the
+/// server's gateway (aimock here), and streams an answer back with no run error.
+fn prove_native_picked_turn(client: &reqwest::blocking::Client, origin: &tauri::Url, cookie: &str) {
+    let response = client
+        .post(origin.join("/api/copilotkit/agent/picked-harness/run").unwrap())
+        .timeout(patient(300))
+        .header(reqwest::header::COOKIE, cookie)
+        .header(reqwest::header::ORIGIN, origin.origin().ascii_serialization())
+        .header("OpenBot-Organization", "default")
+        .json(&serde_json::json!({
+            "threadId": uuid::Uuid::new_v4().to_string(),
+            "runId": uuid::Uuid::new_v4().to_string(),
+            "state": {}, "tools": [], "context": [], "forwardedProps": {},
+            "messages": [{"id": uuid::Uuid::new_v4().to_string(), "role": "user", "content":
+                "In two short plain sentences with no formatting, how often should I water basil growing in a pot on a sunny balcony?"}]
+        }))
+        .send()
+        .unwrap();
+    let status = response.status();
+    let text = response.text().unwrap();
+    assert_eq!(status, 200, "the picked engine's Bot refused the turn: {text}");
+    let events: Vec<serde_json::Value> = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .filter(|body| body.starts_with('{'))
+        .filter_map(|body| serde_json::from_str(body).ok())
+        .collect();
+    if let Some(error) = events.iter().find(|event| event["type"] == "RUN_ERROR") {
+        panic!("the picked engine's turn failed: {}", error["message"]);
+    }
+    let answer: String = events
+        .iter()
+        .filter(|event| event["type"] == "TEXT_MESSAGE_CONTENT")
+        .filter_map(|event| event["delta"].as_str())
+        .collect();
+    assert!(!answer.is_empty(), "the picked engine streamed no answer: {text}");
+    assert!(events.iter().any(|event| event["type"] == "RUN_FINISHED"));
+    println!("the moved Bot answered on its picked engine: {answer:?}");
 }
 
 fn prove_native_front_turn(client: &reqwest::blocking::Client, origin: &tauri::Url, cookie: &str) {
@@ -3957,6 +4069,338 @@ fn native_restart_applies_a_ready_runtime_update() {
         native_vnext::testing::remove_home(&home);
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/**
+SCv1/SCv2 PARITY, ON A REAL NATIVE START: three things Regular does that native did not.
+
+1. CAPABILITY DATA. Regular's server reads models.dev beside the provider's listing, so each model
+   it lists says how hard it can think. Native set `OPENBOT_MODEL_CAPABILITIES_URL=off`: a listed
+   model said nothing. `OPENBOT_TEST_MODELS_ENDPOINT` is an OpenAI-compatible base URL that lists
+   models (`/models`), which the connection names; models.dev itself must answer.
+2. A SHARE LINK AFTER A RELAUNCH. Every artifact's link is on the artifacts host. Regular keeps its
+   port (`ARTIFACTS_PORT`) across Starts; native took a port of the system's once per app process,
+   so a link copied before a relaunch led nowhere after it. The relaunch here is a Stop and a Start
+   with the front given back, as a quit and an open of the app leave it.
+3. RESTART TO UPDATE. An update check gets a newer runtime ready beside the running one; the update
+   offer the page reads (`update_offer`) must say so (`restartToUpdate`), and the page's Restart
+   (`desktop_page::restart`, the banner's button) must apply it, after which nothing waits.
+   `OPENBOT_TEST_PUBLISH_NEWER_RUNTIME` publishes runtime N+1, as for
+   `native_restart_applies_a_ready_runtime_update`.
+
+As `native_restart_keeps_the_database_and_an_update_stop_ends_every_child`:
+`OPENBOT_TEST_PARTS_POLICY`, `OPENBOT_TEST_NATIVE_LICENSE`, `OPENBOT_TEST_KEEP_HOME`.
+*/
+#[cfg(unix)]
+#[test]
+#[ignore = "requires a keyed parts policy, its feed serving a runtime and a guest, a newer runtime to publish, a license, a models endpoint and models.dev"]
+fn native_matches_regular_on_capabilities_share_links_and_restart_to_update() {
+    use openbot_desktop_lib::native_parts::{self, PartKind};
+    openbot_desktop_lib::native_vnext_process::set_test_patience(patience_secs());
+    let env = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
+    let publish = env("OPENBOT_TEST_PUBLISH_NEWER_RUNTIME");
+    let endpoint = env("OPENBOT_TEST_MODELS_ENDPOINT");
+    let home = test_support::temp_root("native-parity-misc");
+    fs::create_dir_all(&home).unwrap();
+    std::env::set_var("HOME", &home);
+    let host = native_vnext::testing::feed_host();
+    let shell = Shell::default();
+    assert!(shell
+        .native_host
+        .set(Ok(Some(native_vnext::testing::feed_host())))
+        .is_ok());
+    let app = tauri::test::mock_builder()
+        .manage(shell)
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .unwrap();
+    let shell = app.state::<Shell>();
+    let _stop_on_panic = StopNativeOnPanic(|| {
+        let _ = stop_native_intelligence(&app.state::<Shell>());
+    });
+    let root = host.root(None).unwrap();
+    prepare_native(&shell, &host, &root).unwrap();
+    let (root, verifier) = native_operator_license_commands::license_verifier(&host, Some(&root))
+        .unwrap()
+        .unwrap();
+    verifier
+        .import(
+            &root,
+            zeroize::Zeroizing::new(
+                fs::read_to_string(env("OPENBOT_TEST_NATIVE_LICENSE"))
+                    .unwrap()
+                    .trim()
+                    .to_owned(),
+            ),
+            None,
+        )
+        .unwrap();
+    let model: ChosenModel = serde_json::from_value(serde_json::json!({
+        "provider": "openai-compatible",
+        "login": "endpoint",
+        "baseUrl": endpoint,
+        "model": "gpt-5",
+        "apiKey": "synthetic-models-fixture",
+    }))
+    .unwrap();
+    native_start_locked(&shell, || start_native(&shell, &host, &root, model.clone())).unwrap();
+
+    let server = || {
+        let servers = live_fixture_children()
+            .into_iter()
+            .filter(|(_, program)| program.ends_with("openbot/bin/openbot"))
+            .map(|(pid, _)| pid)
+            .collect::<Vec<_>>();
+        match servers.as_slice() {
+            [pid] => *pid,
+            other => panic!("expected one OpenBot server, found {other:?}"),
+        }
+    };
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    // The person, signed in through the front as the window is: its one-time entry, then the
+    // cookies it sets, by hand (this crate's reqwest keeps none).
+    let signed_in = || {
+        let front = shell.native_front.lock().unwrap().clone().unwrap();
+        let origin = front.origin().to_owned();
+        let mut url = tauri::async_runtime::block_on(front.issue_entry("/"))
+            .unwrap()
+            .to_string();
+        let mut cookies = std::collections::BTreeMap::new();
+        for _ in 0..6 {
+            let jar = cookies
+                .iter()
+                .map(|(name, value)| format!("{name}={value}"))
+                .collect::<Vec<_>>()
+                .join("; ");
+            let answer = client.get(&url).header("Cookie", jar).send().unwrap();
+            for set in answer.headers().get_all("set-cookie") {
+                let pair = set.to_str().unwrap().split(';').next().unwrap();
+                if let Some((name, value)) = pair.split_once('=') {
+                    cookies.insert(name.trim().to_owned(), value.trim().to_owned());
+                }
+            }
+            match answer.headers().get("location") {
+                Some(next) => {
+                    let next = next.to_str().unwrap();
+                    url = if next.starts_with('/') {
+                        format!("{origin}{next}")
+                    } else {
+                        next.to_owned()
+                    };
+                }
+                None => break,
+            }
+        }
+        let jar = cookies
+            .iter()
+            .map(|(name, value)| format!("{name}={value}"))
+            .collect::<Vec<_>>()
+            .join("; ");
+        (origin, jar)
+    };
+    let (origin, jar) = signed_in();
+    let api = |method: reqwest::Method, path: &str, body: Option<serde_json::Value>| {
+        let write = method != reqwest::Method::GET;
+        let mut request = client
+            .request(method, format!("{origin}{path}"))
+            .header("Cookie", &jar)
+            .header("Origin", &origin);
+        if write {
+            request = request.header("Idempotency-Key", uuid::Uuid::new_v4().to_string());
+        }
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        let answer = request.send().unwrap();
+        let status = answer.status().as_u16();
+        let text = answer.text().unwrap();
+        (
+            status,
+            serde_json::from_str::<serde_json::Value>(&text).unwrap_or(text.into()),
+        )
+    };
+    let mut wrong = Vec::new();
+
+    // 1. Capability data, in the composer's model list.
+    println!(
+        "[1] server OPENBOT_MODEL_CAPABILITIES_URL={:?}",
+        server_setting(server(), "OPENBOT_MODEL_CAPABILITIES_URL")
+    );
+    let models_path = "/api/v2/organizations/default/model-catalogue";
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
+    let models = loop {
+        let models = api(reqwest::Method::GET, models_path, None);
+        if has_key(&models.1, "efforts") || std::time::Instant::now() >= deadline {
+            break models;
+        }
+        // exact-wait: the server reads the listing and models.dev in the background after start
+        std::thread::sleep(std::time::Duration::from_secs(3));
+    };
+    let shown = models.1.to_string();
+    println!(
+        "[1] GET model-catalogue: {} {}",
+        models.0,
+        &shown[..shown.len().min(700)]
+    );
+    if !has_key(&models.1, "efforts") {
+        wrong.push("[1] no listed model carries capability data (efforts)".to_owned());
+    }
+
+    // 2. A share link, then a relaunch.
+    let made = api(
+        reqwest::Method::POST,
+        "/api/v2/organizations/default/artifacts",
+        Some(serde_json::json!({
+            "title": "Parity share link",
+            "kind": "document",
+            "content": { "markdown": "# Shared before the relaunch" },
+        })),
+    );
+    let artifact = find_string(&made.1, "id").unwrap_or_else(|| panic!("no artifact: {made:?}"));
+    let sharing = api(
+        reqwest::Method::GET,
+        &format!("/api/v2/organizations/default/artifacts/{artifact}/sharing"),
+        None,
+    );
+    let link = find_link(&sharing.1, &artifact).unwrap_or_else(|| {
+        let host = server_setting(server(), "ARTIFACTS_PUBLIC_HOST").unwrap();
+        format!("http://{host}/{artifact}")
+    });
+    let open = |link: &str| match client.get(link).send() {
+        Ok(answer) => format!("{}", answer.status().as_u16()),
+        Err(error) => format!("unreachable ({error})"),
+    };
+    let before = open(&link);
+    println!(
+        "[2] artifact {artifact} sharing {} link {link}: {before}",
+        sharing.0
+    );
+    let _ = stop_native_intelligence(&shell);
+    // Quitting the app gives its front, and the port its links are on, back, once everything it
+    // started has exited.
+    drop(shell.native_front.lock().unwrap().take());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    while live_fixture_children()
+        .iter()
+        .any(|(_, program)| !program.ends_with("bin/ps"))
+        && std::time::Instant::now() < deadline
+    {
+        // exact-wait: polls this process's own children after Stop, as a quit waits for them
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    native_start_locked(&shell, || start_native(&shell, &host, &root, model.clone())).unwrap();
+    let after = open(&link);
+    println!(
+        "[2] after the relaunch: artifacts host {:?}, the link: {after}",
+        server_setting(server(), "ARTIFACTS_PUBLIC_HOST")
+    );
+    if after != before {
+        wrong.push(format!(
+            "[2] the share link answered {before} before the relaunch and {after} after it"
+        ));
+    }
+
+    // 3. Restart to update.
+    let offer = || {
+        serde_json::to_value(tauri::async_runtime::block_on(desktop_page::update_offer(
+            app.handle().clone(),
+        )))
+        .unwrap()["restartToUpdate"]
+            .clone()
+    };
+    let parts = host.parts_root().unwrap();
+    let active = || {
+        native_parts::read_active(&parts, PartKind::Runtime)
+            .unwrap()
+            .unwrap()
+            .current
+    };
+    let started_on = active();
+    let nothing_ready = offer();
+    let mut words = publish.split_whitespace();
+    let published = std::process::Command::new(words.next().unwrap())
+        .args(words)
+        .status()
+        .unwrap();
+    assert!(published.success(), "publishing runtime N+1 failed");
+    let (runtime, _) = native_lifecycle::refresh_parts(&host, &root);
+    let ready = runtime
+        .unwrap()
+        .expect("the update check found no newer runtime");
+    let offered = offer();
+    println!(
+        "[3] runtime {} active; offer restartToUpdate before {nothing_ready}, with {ready} ready {offered}",
+        started_on.sequence
+    );
+    if nothing_ready != serde_json::json!(false) || offered != serde_json::json!(true) {
+        wrong.push(format!(
+            "[3] the offer said restartToUpdate {nothing_ready} with nothing ready and {offered} with runtime {ready} ready"
+        ));
+    }
+    let restarted = tauri::async_runtime::block_on(desktop_page::restart(app.handle().clone()));
+    let now_on = active();
+    let afterwards = offer();
+    println!(
+        "[3] the page's Restart: {restarted:?}; runtime {} active; offer restartToUpdate {afterwards}",
+        now_on.sequence
+    );
+    if restarted.is_err() || now_on.sequence != ready || afterwards != serde_json::json!(false) {
+        wrong.push(format!(
+            "[3] Restart {restarted:?} left runtime {} active (ready {ready}), offer {afterwards}",
+            now_on.sequence
+        ));
+    }
+
+    let _ = stop_native_intelligence(&shell);
+    if std::env::var_os("OPENBOT_TEST_KEEP_HOME").is_some() {
+        println!("kept HOME {}", home.display());
+    } else {
+        native_vnext::testing::remove_home(&home);
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The first string under `key` anywhere in `value`.
+fn find_string(value: &serde_json::Value, key: &str) -> Option<String> {
+    match value {
+        serde_json::Value::Object(map) => map
+            .get(key)
+            .and_then(|found| found.as_str().map(str::to_owned))
+            .or_else(|| map.values().find_map(|inner| find_string(inner, key))),
+        serde_json::Value::Array(items) => items.iter().find_map(|inner| find_string(inner, key)),
+        _ => None,
+    }
+}
+
+/// Whether `key` holds a non-empty array anywhere in `value`.
+fn has_key(value: &serde_json::Value, key: &str) -> bool {
+    match value {
+        serde_json::Value::Object(map) => {
+            map.get(key)
+                .and_then(serde_json::Value::as_array)
+                .is_some_and(|found| !found.is_empty())
+                || map.values().any(|inner| has_key(inner, key))
+        }
+        serde_json::Value::Array(items) => items.iter().any(|inner| has_key(inner, key)),
+        _ => false,
+    }
+}
+
+/// The first address in `value` that names `artifact`: its link.
+fn find_link(value: &serde_json::Value, artifact: &str) -> Option<String> {
+    match value {
+        serde_json::Value::String(text) if text.starts_with("http") && text.contains(artifact) => {
+            Some(text.clone())
+        }
+        serde_json::Value::Object(map) => map.values().find_map(|inner| find_link(inner, artifact)),
+        serde_json::Value::Array(items) => {
+            items.iter().find_map(|inner| find_link(inner, artifact))
+        }
+        _ => None,
+    }
 }
 
 /// The port a server this process started answers on: the `PORT` it was started with.

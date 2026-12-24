@@ -260,6 +260,11 @@ fn guest_target_for(host_target: &str) -> &'static str {
     }
 }
 
+/// Whether this is a native build: a parts policy is compiled in (`build.rs`).
+pub fn compiled_in() -> bool {
+    !COMPILED_POLICY.is_empty()
+}
+
 impl PartsPolicy {
     /// The policy this build carries. `Ok(None)`: not a native build (no policy compiled in).
     pub fn compiled() -> Result<Option<Self>, DeliveryError> {
@@ -461,8 +466,8 @@ impl PartsPolicy {
         !self.keys.is_empty()
     }
 
-    /// The HTTPS client for every part request: HTTPS only, no redirects, no proxy, with the proof
-    /// root added only when the policy carries one (proof builds).
+    /// The HTTPS client for every part request: HTTPS only, no redirects, the early downloads'
+    /// proxy, with the proof root added only when the policy carries one (proof builds).
     pub fn client(&self) -> Result<Client, DeliveryError> {
         let mut builder = early_downloads::immutable_client();
         if let Some(pem) = self.proof_root_ca() {

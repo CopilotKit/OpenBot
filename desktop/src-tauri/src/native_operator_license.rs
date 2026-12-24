@@ -54,12 +54,19 @@ enum Verification {
         /// A 30-day local evaluation licence from CopilotKit sign-in, not an operator's.
         #[serde(default)]
         evaluation: bool,
+        /// Whether the licence grants Learning (its `learning` feature). A helper that predates it
+        /// says nothing, and Learning stays off.
+        #[serde(default)]
+        learning: bool,
     },
     Expired {
         org_id: String,
         expires_at: String,
         #[serde(default)]
         evaluation: bool,
+        /// Said for an expired licence too; nothing launches on one.
+        #[serde(default, rename = "learning")]
+        _learning: bool,
     },
     Invalid,
 }
@@ -70,6 +77,8 @@ pub struct VerifiedLicense {
     pub expires_at: String,
     /// The local evaluation licence: the owned API binds it to this installation's evidence.
     pub evaluation: bool,
+    /// The licence grants Learning: the native backend runs it as SCv1's server does.
+    pub learning: bool,
     token: Zeroizing<String>,
 }
 
@@ -197,11 +206,13 @@ impl Verifier {
                 org_id,
                 expires_at,
                 evaluation: true,
+                ..
             } => (org_id, expires_at, true),
             Verification::Expired {
                 org_id,
                 expires_at,
                 evaluation: true,
+                ..
             } => (org_id, expires_at, false),
             _ => return Ok(None),
         };
@@ -226,6 +237,7 @@ impl Verifier {
             org_id,
             expires_at,
             evaluation,
+            learning,
         } = self.verify(bounded_token(&token)?)?
         else {
             return Err(credential_refused());
@@ -235,6 +247,7 @@ impl Verifier {
             organization_id: org_id,
             expires_at,
             evaluation,
+            learning,
             token,
         })
     }

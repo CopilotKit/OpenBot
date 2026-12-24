@@ -414,6 +414,53 @@ pub fn write_picked_harness_file(
     crate::env::write_private_file(&path, &bytes).map_err(|error| failed(error.to_string()))
 }
 
+/**
+The Bot engine picked, as native Self-Contained's start reads it from its own folder
+([`native_picked_harness`]): which engine, and where it came from. Nothing that names a place (an
+image, an address): Regular's name containers and ports native doesn't have, and native finds its
+own.
+*/
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativePickedHarness {
+    /// The engine's name as this release's list has it (`harness::catalogue`), e.g. "CrewAI".
+    pub name: String,
+    /// Always "installed": an engine this release publishes. A Bot somebody brought themselves
+    /// ("byo") names an address, which this carries none of.
+    pub source: String,
+}
+
+impl NativePickedHarness {
+    /// `file`, when it names an engine this release installs; nothing for anything else.
+    pub fn known(file: &PickedHarnessFile) -> Option<Self> {
+        if file.source != "installed" {
+            return None;
+        }
+        crate::harness::catalogue()
+            .into_iter()
+            .find(|row| row.image.is_some() && row.name == file.name)
+            .map(|row| Self {
+                name: row.name,
+                source: "installed".into(),
+            })
+    }
+
+    /// The settings the server is started with: the engine's name and its source, nothing more.
+    pub fn settings(&self) -> BTreeMap<String, String> {
+        BTreeMap::from([
+            ("PICKED_HARNESS_NAME".into(), self.name.clone()),
+            ("PICKED_HARNESS_SOURCE".into(), self.source.clone()),
+        ])
+    }
+}
+
+/// The Bot engine picked in `root` ([`PICKED_HARNESS_FILE`]), when the file is there, reads, and
+/// names an engine this release installs.
+pub fn native_picked_harness(root: &Path) -> Option<NativePickedHarness> {
+    let bytes = std::fs::read(root.join(PICKED_HARNESS_FILE)).ok()?;
+    let file: PickedHarnessFile = serde_json::from_slice(&bytes).ok()?;
+    NativePickedHarness::known(&file)
+}
+
 /// The secrets the engines this changes are started with, from the credential store. No plan's
 /// token: no engine holds one, the server carries a plan's model calls.
 fn engine_secrets(root: &Path) -> Result<Secrets, Problem> {

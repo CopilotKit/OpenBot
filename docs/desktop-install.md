@@ -125,9 +125,16 @@ run waits for Open OpenBot. Any other saved state,
 including an installation that an earlier app connected to a hosted Platform, starts at the
 first screen and keeps its finished install.
 
-### Native Self-Contained on Apple silicon
+### Native Self-Contained on Apple silicon and Windows x64
 
-A package built for the native profile runs the same window with these differences. The
+A package built for the native profile, for Apple silicon (`aarch64-apple-darwin`) or Windows x64
+(`x86_64-pc-windows-msvc`), runs the same window with these differences. No native build is
+released yet. Once native releases start, a stable release is to sign both from its tag after it
+is published (`release-signing.yml` with `native`). Each build compiles
+in its target's committed stable parts policy and its release's container-images.json, and keeps
+its updater, which reads the native feed (`native/desktop/<target>/latest/latest.json`). So an
+update brings the next release's app and its images together. Windows needs Windows Hypervisor
+Platform (`win::native_blocker`). The
 person-facing steps are in [Set up OpenBot Desktop with no container
 engine](using-openbot.md#set-up-openbot-desktop-with-no-container-engine).
 
@@ -176,6 +183,13 @@ engine](using-openbot.md#set-up-openbot-desktop-with-no-container-engine).
   Settings → Computer nor the Status window shows **Software OpenBot runs on**, because native runs
   on no container engine, and Copy diagnostics leaves out the engine. About says
   **OpenBot (Self-Contained)** once the installation is prepared.
+- **Network policy in the Computer.** The person's network policy applies to a Bot's TCP, through
+  the Computer's filter, as in Regular. It does not apply to UDP, DNS or ping: as in Regular's
+  container, a Bot can send those out without root, also under **deny all** or an allowlist. A
+  process that gets root or `CAP_NET_RAW` in the guest could also get around the TCP filter, as a
+  process in a container can with a raw socket (see [Architecture](architecture.md)). Desktop's
+  carrier still keeps every guest packet from this computer's own addresses, its networks'
+  broadcast, loopback and cloud metadata addresses.
 - **First-Start Computer download.** The installer does not carry the Computer image. The first
   Start downloads and verifies the signed image (`GuestCache::select` → `acquire_candidate`)
   under the startup lock. Stop and Quit end the download (`stop_guest_download`). The next Start
@@ -190,14 +204,87 @@ engine](using-openbot.md#set-up-openbot-desktop-with-no-container-engine).
   download belongs to Start. After that, it downloads a newer image beside the running Computer,
   and the next Start uses it. A newer backend runtime is downloaded the same way.
 - **Restart applies a ready update.** When a newer runtime or Computer image is ready (Desktop's
-  log says "Restart to update OpenBot"; the app shows no notice of it yet), **Restart** (Settings
-  → Computer, the Status window) stops OpenBot and starts it again, so Start switches to the new
+  log says "Restart to update OpenBot"), the bar at the top of OpenBot says "An OpenBot update is
+  ready." with **Restart to update** (`restartToUpdate` in the update offer,
+  `native_restart_to_update` in `main.rs`). That button, like **Restart** (Settings → Computer,
+  the Status window), stops OpenBot and starts it again, so Start switches to the new
   part, with its checks and its rollback. Its data stays; PostgreSQL itself stops and starts
   again, and a new runtime may migrate it, so this Restart takes longer than a plain one. With no
   update ready, Restart starts only the OpenBot server again (`restart_openbot_now` in
   `main.rs`). Whether a part is ready is read from the parts store's records alone: a ready
   Computer image the running runtime cannot use still makes Restart stop and start, and Start then
   keeps the image it has.
+- **The picked Bot engine comes from its own image.** Every engine but LangGraph (TypeScript), the
+  default, runs in the Computer's guest from the same image Regular runs as its `agent-harness`
+  (`guest_engine` in `native_openbot.rs`). Start takes the image's digest from the
+  `container-images.json` compiled into the signed app (`deployment::pinned`) and from nothing
+  else, and only from `ghcr.io/copilotkit/openbot-agent-*`. The host checks the index, the
+  manifest, the config and every layer against the digest and size that names it, and streams the
+  layers, decompressed and in order, into one tar, each layer opened by an empty
+  `.wh..wh..layer` marker (`native_engine_image.rs`). The tar is kept beside a record of its sha256
+  and size and hashed again before every start; one that no longer matches is pulled again. The
+  host unpacks nothing.
+- **The guest unpacks it into a read-only digest folder.** QEMU attaches the tar as a read-only
+  disk (serial `openbot-engine-v1`). `openbot-engine-prepare.service` (`engine-prepare.py
+  prepare`, as root) checks the whole disk against the sha256 and size in the config before it
+  reads any of it as a tar, unpacks it into a new root-owned folder, applying OCI whiteouts layer
+  by layer and refusing absolute paths, `..`, device files and links that lead outside, drops
+  setuid, setgid and file capabilities, flushes it to disk and renames it to the digest under
+  `/var/lib/openbot-engine`. That folder is bound read-only, nosuid and nodev at
+  `/run/openbot-engine/root`, the engine's root.
+- **Earlier images go only after the engine answers.** Start waits up to five minutes for the
+  engine's health path on its host forward (`confirm_engine`). Only then does the host remove the
+  tars of engines this build's image list no longer names (`sweep_engine_images`), and
+  `openbot-engine-settle.service` (`engine-prepare.py settle`) remove the guest's folders of
+  earlier digests. A start that fails keeps every image it had.
+- **How the engine runs.** `openbot-engine.service` runs the image's Entrypoint and Cmd from
+  `/app` as its own user, `openbot-engine`, never root and never the Bot's `pwuser`, with no
+  capabilities, `NoNewPrivileges`, a system-call filter that fails a refused call with EPERM (as
+  Docker's default profile does for Regular), IPv4 and IPv6 sockets only (no Unix socket), and
+  limits of 1536 MB of memory (1280 MB high), 512 tasks and three of the guest's four CPUs. Its
+  environment is a fixed list of names (`RUN_KEYS` and `IMAGE_KEYS`, checked on the host in
+  `native_engine_config.rs` and again in the guest), with no quote, backslash or line break in any
+  value, written to a 0600 file. Every engine's telemetry is off in its own settings: litellm's
+  bundled cost map, `CREWAI_DISABLE_TELEMETRY`, `OTEL_SDK_DISABLED`, `MASTRA_TELEMETRY_DISABLED`
+  and `DO_NOT_TRACK`.
+- **The engine's firewall.** `openbot-engine-rules.service` loads an nft table before the network,
+  the engine and the Computer start (`engine-prepare.py rules`). Engine ports are 4200-4299
+  (`shared/harnesses.json`), and the host reaches the engine through a forward on `127.0.0.1`
+  only. Only the engine's user answers from an engine port. The engine's user reaches the relay
+  and its own port on loopback, and nothing else. An engine port answers the host's forward and
+  root's health check, and nobody else in the guest. Nobody but the engine reaches the relay.
+- **The engine's one way out is the relay.** The guest reaches the server at `10.0.2.100:3001`, as
+  Regular's engine reaches `server:3001`. QEMU's `guestfwd` hands each connection to
+  `native_engine_relay.rs`, on a private Unix socket in the run's scratch folder, which passes only
+  `/api/model-provider/*` and `/api/agent-tools/call` to the server on `127.0.0.1` and refuses
+  everything else before the server sees it. The server checks the engine's own tokens as it does
+  in Regular.
+- **The engine's settings are a read-only disk for one start.** `native_engine_config.rs` writes
+  the tar's digest and size, the port, the command and the environment with this start's three
+  tokens to a file that is owner-only before any byte goes in, and QEMU attaches it read-only
+  (serial `openbot-engcfg-v1`). The model keys carry the gateway token only, never a provider's
+  key or a plan's sign-in. On macOS the file is removed as soon as QEMU holds it; otherwise it is
+  removed at Stop, and any a crash left is removed at the next Start.
+- **A pick moved from Regular comes along.** The move from Regular (`scv1_move.rs`,
+  `carry_picked_harness`) carries the Bot engine pick into native's folder before native Start
+  and before the Bots are imported, so a Bot on that engine keeps it. Only an engine this release
+  installs is carried, by name and source (`ai_connection::native_picked_harness`), never
+  Regular's image or addresses, and never over a pick native already has. The server gets
+  `PICKED_HARNESS_NAME` and `PICKED_HARNESS_SOURCE`, as in Regular. A Bot the person runs
+  themselves (`byo`) moves with its address: http or https with a host, never one of this start's
+  own ports on loopback. The server alone dials it; no guest engine, settings disk or token of
+  this start goes with it.
+- **An engine that can't start stops the Start.** No pick file is no pick. A pick file that can't
+  be read, names an engine this release does not install, has no image in this build, or whose
+  engine never answers its health path, stops the Start with "The Bot engine you picked, <name>,
+  could not start." and the cause (`engine_problem`). Start never falls back to the default
+  engine.
+- **On Windows, the relay goes through the Recorder's guest bridge.** QEMU on Windows has no Unix
+  socket to hand a `guestfwd` to, so it runs Desktop's own executable as the guest bridge for each
+  connection, as the Recorder's relay does there (`EngineRelay::start_bridged`). The bridge dials
+  the relay's port on `127.0.0.1` and opens with a per-run token read from a private file in the
+  run's folder, never from a command line. A connection without the token is closed unanswered.
+  The image on 64-bit Windows is the index's `linux/amd64` one; on a Mac it is `linux/arm64`.
 
 ## Usage data and account attribution
 
@@ -483,6 +570,7 @@ installation on another release to that pin, as it does for a stable app's own r
 | Compose and processes | `desktop/src-tauri/src/stack.rs` |
 | Downloads | `desktop/src-tauri/src/early_downloads.rs`, `early_images.rs`, `pull_metrics.rs`, `desktop/src/SetupProgress.tsx` |
 | Secrets | `desktop/src-tauri/src/vault.rs`, `saved_intent.rs` |
+| Native Bot engines | `desktop/src-tauri/src/native_engine_image.rs`, `native_engine_config.rs`, `native_engine_relay.rs`, `native_openbot.rs`, `desktop/native-vnext/qemu-guest/engine-prepare.py`, `engine*.service` |
 | Windows installer hooks | `desktop/src-tauri/windows/hooks.nsh` |
 
 ## Testing a change

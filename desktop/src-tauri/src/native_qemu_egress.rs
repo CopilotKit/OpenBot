@@ -55,6 +55,62 @@ pub(super) struct EgressCarrier {
     qemu_pid: Option<u32>,
     linked: bool,
     admitted: bool,
+    host_ports: Vec<u16>,
+}
+
+/// OpenBot's own folders, as the system names them: the app (its bundle on a Mac, its folder on
+/// Windows) and the native data folder, which holds the runtime and the database. A listener whose
+/// program lies in one is OpenBot's, whoever started it. Empty when either can't be read, and the
+/// relay then stays off.
+fn openbot_folders() -> Vec<String> {
+    let app = std::env::current_exe().ok().and_then(|program| {
+        program
+            .ancestors()
+            .find(|folder| {
+                folder
+                    .extension()
+                    .is_some_and(|extension| extension == "app")
+            })
+            .or_else(|| program.parent())
+            .map(Path::to_path_buf)
+    });
+    let data = openbot_desktop_lib::native_dirs::current().map(|layout| layout.data.path());
+    let (Some(app), Some(data)) = (app, data) else {
+        return Vec::new();
+    };
+    let mut folders = Vec::new();
+    for folder in [app, data] {
+        match resolved_folder(&folder) {
+            Some(folder) => folders.push(folder),
+            None => return Vec::new(),
+        }
+    }
+    folders
+}
+
+/// `folder` as the system names a program running from it: every link, junction and short name
+/// resolved. None when it can't be resolved, or on Windows names a network share, and the relay
+/// then stays off.
+fn resolved_folder(folder: &Path) -> Option<String> {
+    let resolved = folder.canonicalize().ok()?;
+    plain_folder(resolved.to_str()?)
+}
+
+/// Windows names a running program by its plain path, never a `\\?\` one; a share (`\\?\UNC\`)
+/// is never OpenBot's folder.
+fn plain_folder(resolved: &str) -> Option<String> {
+    if cfg!(windows) {
+        if resolved.starts_with(r"\\?\UNC\") {
+            return None;
+        }
+        return Some(
+            resolved
+                .strip_prefix(r"\\?\")
+                .unwrap_or(resolved)
+                .to_owned(),
+        );
+    }
+    Some(resolved.to_owned())
 }
 
 impl EgressCarrier {
@@ -96,6 +152,7 @@ impl EgressCarrier {
             qemu_pid: None,
             linked: false,
             admitted: false,
+            host_ports: Vec::new(),
         };
         carrier.control = carrier.child.stdin.take();
         carrier.read_control(READY, Instant::now() + START_TIMEOUT)?;
@@ -163,6 +220,7 @@ impl EgressCarrier {
             qemu_pid: None,
             linked: false,
             admitted: false,
+            host_ports: Vec::new(),
         };
         let ready = carrier
             .output
@@ -194,6 +252,13 @@ impl EgressCarrier {
         self.port
     }
 
+    /// OpenBot's ports the guest may reach at `host.docker.internal` (at most four: the native
+    /// front's app port), as Regular's Computer reaches the app. Set before `expect_owned_qemu`;
+    /// none keeps the relay off, and the guest starts either way.
+    pub(super) fn relay_host_ports(&mut self, ports: &[u16]) {
+        self.host_ports = ports.iter().copied().take(4).collect();
+    }
+
     /// The caller obtains this PID from its direct, live QEMU child handle.
     pub(super) fn expect_owned_qemu(&mut self, pid: u32) -> io::Result<()> {
         if !(2..=i32::MAX as u32).contains(&pid) || self.qemu_pid.is_some() {
@@ -202,7 +267,21 @@ impl EgressCarrier {
                 "Invalid QEMU carrier peer registration.",
             ));
         }
-        self.send(&format!("{{\"operation\":\"expect\",\"pid\":{pid}}}\n"))?;
+        // `owner`, this Desktop, with OpenBot's folders and the ports named with
+        // `relay_host_ports`, turns on the guest's `host.docker.internal` relay to this
+        // computer's loopback: every port of this Desktop's process tree, or of a program in one
+        // of the folders, refused but the named ones (qemu-egress addresses.go). The carrier keeps
+        // it off unless `owner` is its parent, and without folders or ports.
+        let mut message = serde_json::json!({ "operation": "expect", "pid": pid });
+        if !self.host_ports.is_empty() {
+            let folders = openbot_folders();
+            if !folders.is_empty() {
+                message["owner"] = std::process::id().into();
+                message["folders"] = folders.into();
+                message["ports"] = self.host_ports.clone().into();
+            }
+        }
+        self.send(&format!("{message}\n"))?;
         self.qemu_pid = Some(pid);
         Ok(())
     }
@@ -464,5 +543,41 @@ fn wait_for_exit(child: &mut Child, timeout: Duration) -> io::Result<bool> {
         }
         // exact-wait: waits for this installation's owned QEMU carrier.
         thread::sleep(remaining.min(INTERVAL));
+    }
+}
+
+#[cfg(test)]
+mod folder_tests {
+    use super::*;
+
+    /// The data folder behind a link is named by where it really is, as the program running from
+    /// it is; a folder that can't be resolved turns the relay off.
+    #[test]
+    fn openbots_folders_are_named_as_the_programs_in_them_are() {
+        let base = std::env::temp_dir().join(format!("openbot-folder-test-{}", std::process::id()));
+        let real = base.join("real");
+        std::fs::create_dir_all(&real).unwrap();
+        let linked = base.join("linked");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&real, &linked).unwrap();
+        #[cfg(windows)]
+        let linked = if std::os::windows::fs::symlink_dir(&real, &linked).is_ok() {
+            linked
+        } else {
+            // Creating a link needs Developer Mode or elevation; the resolution still applies.
+            real.clone()
+        };
+        let expected = plain_folder(real.canonicalize().unwrap().to_str().unwrap()).unwrap();
+        assert_eq!(resolved_folder(&linked).as_deref(), Some(expected.as_str()));
+        assert!(!expected.starts_with(r"\\?\"));
+        assert_eq!(resolved_folder(&base.join("missing")), None);
+        if cfg!(windows) {
+            assert_eq!(plain_folder(r"\\?\UNC\server\share\OpenBot"), None);
+            assert_eq!(
+                plain_folder(r"\\?\C:\Users\Person\AppData\Local\OpenBot").as_deref(),
+                Some(r"C:\Users\Person\AppData\Local\OpenBot")
+            );
+        }
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

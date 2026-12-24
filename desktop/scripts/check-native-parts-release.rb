@@ -2,14 +2,26 @@
 # policy that build compiled in. It passes only when an installed Desktop with that policy would find
 # something to download and accept it, and the policy is one for real people.
 #
-#   ruby desktop/scripts/check-native-parts-release.rb --policy POLICY.json
+#   ruby desktop/scripts/check-native-parts-release.rb --policy POLICY.json --expect-public-key KEY
+#
+# KEY is the parts public key the release trusts, the repository variable
+# OPENBOT_NATIVE_PARTS_PUBLIC_KEY. The key a Desktop trusts is the one committed in its policy, which a
+# pull request review approves; the variable only has to agree with it, so changing the variable alone
+# can stop a release but never swaps the key.
 #
 # Refused without any download, every reason listed:
 #   - a policy Desktop's reader refuses (fields, kind, version, host target, provider, keys, origins,
 #     descriptor URLs, capabilities), read as strictly as native_parts.rs reads it;
 #   - a proof policy: `proof_root_ca`, a channel named `proof`, or an origin that is loopback, private,
 #     link-local or an IP address at all (releases are served from a host name);
+#   - an origin that is not the release origin, https://downloads.copilotkit.ai (another account's
+#     bucket has a public host name too);
 #   - a CI build's policy: `ci_no_keys`, or no keys;
+#   - no release key given (the variable is empty), the key placeholder still in the policy, or keys
+#     that are not exactly the release key (a proof key, a test key, or one nobody approved);
+#   - a channel other than `stable`, or a `stable` policy that is not, byte for byte, the committed
+#     stable policy for its host target
+#     (desktop/src-tauri/native-parts-policy.stable.json, native-parts-policy.windows.stable.json);
 #   - a descriptor URL that is not the hosting layout's channel descriptor on one of the origins.
 #
 # Then, for every part the policy names (runtime and guest, on its one host target): fetch the channel's
@@ -18,6 +30,8 @@
 #   - no key in the policy signed it, or it is not a descriptor Desktop accepts for this part, host
 #     target and channel (publish-native-part.rb --check-upload makes those checks);
 #   - its asset is not on one of the policy's origins at the part's object path;
+#   - the policy's minimum is below the descriptor's floor (minimum_eligible_sequence), which a new
+#     install, with no floor of its own, would then not keep to;
 #   - its sequence is below the policy's minimum, or its compatibility is not this Desktop's: a newer
 #     launcher, another database layout, another guest data layout, or a guest whose firmware and boot
 #     policy are not what the runtime provides;
@@ -28,6 +42,7 @@
 # Test-only flags, refused when CI is set so a workflow step can never use them:
 #   --connect-to ORIGIN=BASE  send requests for ORIGIN to BASE (an HTTPS origin), same path
 #   --ca-file PEM             trust this root instead of the system's
+#   --committed-dir DIR       read the committed stable policies from DIR instead of src-tauri/
 require "base64"
 require "digest"
 require "ipaddr"
@@ -45,11 +60,22 @@ PUBLISHER = File.join(__dir__, "publish-native-part.rb")
 POLICY_LIMIT = 64 * 1024
 DOCUMENT_LIMIT = 64 * 1024
 NAME = /\A[a-z0-9][a-z0-9.-]{0,63}\z/
+# The committed stable policy for each host target: a stable release compiles in exactly these bytes.
+COMMITTED_DIR = File.expand_path("../src-tauri", __dir__)
+STABLE_POLICIES = {
+    "aarch64-apple-darwin" => "native-parts-policy.stable.json",
+    "x86_64-pc-windows-msvc" => "native-parts-policy.windows.stable.json",
+}.freeze
+KEY_PLACEHOLDER = "REPLACE_WITH_"
+# The one origin a release's parts are served from (downloads-sync.yml, native-part-publish.yml).
+RELEASE_ORIGIN = "https://downloads.copilotkit.ai"
 
 options = { connect_to: {} }
 parser = OptionParser.new do |opts|
-    opts.banner = "Usage: ruby check-native-parts-release.rb --policy POLICY.json"
+    opts.banner = "Usage: ruby check-native-parts-release.rb --policy POLICY.json --expect-public-key KEY"
     opts.on("--policy PATH") { |value| options[:policy] = value }
+    opts.on("--expect-public-key KEY") { |value| options[:release_key] = value }
+    opts.on("--committed-dir DIR") { |value| options[:committed_dir] = value }
     opts.on("--connect-to MAPPING") do |value|
         from, to = value.split("=", 2)
         abort "--connect-to takes ORIGIN=BASE, not #{value.inspect}" unless from && to
@@ -64,8 +90,8 @@ rescue OptionParser::ParseError => error
 end
 abort "Unexpected arguments: #{ARGV.join(' ')}\n#{parser.banner}" unless ARGV.empty?
 abort parser.banner unless options[:policy]
-if ENV["CI"].to_s != "" && (!options[:connect_to].empty? || options[:ca_file])
-    abort "--connect-to and --ca-file are for local tests only; they are refused when CI is set"
+if ENV["CI"].to_s != "" && (!options[:connect_to].empty? || options[:ca_file] || options[:committed_dir])
+    abort "--connect-to, --ca-file and --committed-dir are for local tests only; they are refused when CI is set"
 end
 
 def say(status, text)
@@ -159,8 +185,34 @@ if !keys.is_a?(Array) || keys.empty?
     keys = []
 end
 keys.each do |key|
+    if key.is_a?(String) && key.start_with?(KEY_PLACEHOLDER)
+        refuse.call("the policy still holds the key placeholder #{key.inspect}: commit the real parts public key")
+        next
+    end
     raw = key.is_a?(String) ? (Base64.strict_decode64(key) rescue "") : ""
     refuse.call("the policy key #{key.inspect} is not 32 bytes of base64") unless raw.bytesize == 32
+end
+
+# The release key: the repository variable, which must name the key the policy commits, and only it.
+release_key = options[:release_key].to_s
+if release_key.empty?
+    refuse.call("no release key was given: OPENBOT_NATIVE_PARTS_PUBLIC_KEY is empty or unset")
+elsif keys != [release_key]
+    refuse.call("the policy's keys #{keys.inspect} are not exactly the release key #{release_key.inspect}: " \
+        "a proof or test key, or one the repository variable does not name")
+end
+
+# A release is on stable, and its policy is the committed one for its host target, byte for byte.
+if channel != "stable" && channel != "proof"
+    refuse.call("a release is on channel stable, not #{channel.inspect}")
+elsif channel == "stable"
+    name = STABLE_POLICIES[host_target]
+    committed = name && File.join(options[:committed_dir] || COMMITTED_DIR, name)
+    if committed.nil? || !File.file?(committed)
+        refuse.call("there is no committed stable policy for #{host_target.inspect}")
+    elsif File.binread(committed) != bytes
+        refuse.call("a stable policy must be the committed #{name}, and this one differs from it")
+    end
 end
 
 origins = policy["origins"]
@@ -174,7 +226,12 @@ origins.each do |origin|
         next
     end
     problem = release_host_problem(URI(origin).host)
-    refuse.call("the origin #{origin} #{problem}: it is a proof feed, not a release") if problem
+    if problem
+        refuse.call("the origin #{origin} #{problem}: it is a proof feed, not a release")
+    elsif origin != RELEASE_ORIGIN
+        # A public host name is not enough: a bucket's own address in any account is one too.
+        refuse.call("the origin #{origin} is not the release origin #{RELEASE_ORIGIN}")
+    end
 end
 
 descriptors = policy["descriptors"]
@@ -287,6 +344,13 @@ NativePartsFormat::PARTS.each do |part|
     end
     minimum = policy.fetch("minimum_#{part}_sequence")
     failed.call("#{part}: sequence #{sequence} is below the policy's minimum #{minimum}") if sequence < minimum
+    # A new install has no floor of its own: it takes anything at or above the policy's minimum. So the
+    # minimum is raised with the channel's floor at every release, and a minimum below it is refused.
+    floor = payload.fetch("minimum_eligible_sequence")
+    if minimum < floor
+        failed.call("#{part}: the policy's minimum_#{part}_sequence #{minimum} is below the published floor #{floor}: " \
+            "raise it in the committed policy, or a new install takes a part the channel has retired")
+    end
     if compatibility.fetch("minimum_launcher") > capabilities.fetch("launcher")
         failed.call("#{part}: it needs launcher #{compatibility['minimum_launcher']}; this Desktop has " \
             "#{capabilities['launcher']}")

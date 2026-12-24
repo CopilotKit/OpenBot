@@ -3,11 +3,17 @@ name: Native part publish
 # Publishes one native part to downloads.copilotkit.ai, where native Self-Contained Desktop downloads it
 # (desktop/src-tauri/src/native_parts.rs; spec §2.3, §7.1, §7.2, §7.5):
 #
-#   runtime  the backend runtime: built from the approved native input on the macOS signing runner,
-#            every Mach-O signed with Developer ID and the archive's contents notarized
-#            (build-native-runtime.rb), then signed into a descriptor (publish-native-part.rb).
-#   guest    a sealed Agent Computer guest, given as an HTTPS URL pinned by its SHA-256. Its firmware and
-#            boot policy are read from the channel's published runtime, so the two always match.
+#   runtime  the backend runtime: built from the approved native input. Apple silicon: on the macOS
+#            signing runner, every Mach-O signed with Developer ID and the archive's contents
+#            notarized. Windows x64: built unsigned (runtime-windows-stage), every PE file signed
+#            with Authenticode in windows-signing (runtime-windows-sign), then built again with the
+#            signed files (runtime-windows), so its manifest names the signed bytes
+#            (build-native-runtime.rb). Then signed into a descriptor (publish-native-part.rb).
+#   guest    an Agent Computer guest built by a successful Guest image run on main (guest-image.yml),
+#            named by guest_run_id: its image, receipt and SHA256SUMS must agree, and match the sha256
+#            desktop/native-vnext/guest-image/pinned.json pins, and its Computer must be the current
+#            OpenBot release. Its firmware and boot policy are read from the channel's published
+#            runtime, so the two always match.
 #   desktop  the native Desktop's own update feed: a native signing run's updater archive and
 #            native/desktop/<host_target>/latest/latest.json (publish-native-desktop-update.rb), which
 #            stock builds never read.
@@ -30,9 +36,9 @@ name: Native part publish
 # anything is published. The signing key and AWS role live in the protected native-part-publish
 # environment; the Developer ID and notary keys stay in macos-signing, on a job that never holds the
 # parts key.
-#
-# A Windows runtime is refused for now: build-native-runtime.rb builds it unsigned and has no step that
-# lets Authenticode sign the files before it writes the manifest.
+# The Windows Authenticode certificate stays in windows-signing, on a job that only signs files and
+# never holds the parts key; the Windows input is named by OPENBOT_NATIVE_WINDOWS_INPUT_RUN_ID,
+# OPENBOT_NATIVE_WINDOWS_INPUT_ARTIFACT_ID and OPENBOT_NATIVE_WINDOWS_STAGE_SPEC_SHA256.
 on:
   workflow_dispatch:
     inputs:
@@ -87,12 +93,8 @@ on:
         type: string
         default: split-data-v1
         required: false
-      guest_url:
-        description: HTTPS URL of the sealed guest QCOW2 (guest publish)
-        type: string
-        required: false
-      guest_sha256:
-        description: SHA-256 of the sealed guest QCOW2 (guest publish)
+      guest_run_id:
+        description: The successful Guest image run (guest-image.yml on main) whose image this publishes; its receipt must match guest-image/pinned.json (guest publish)
         type: string
         required: false
       republish_from:
@@ -153,8 +155,7 @@ jobs:
       HOST_TARGET: ${{ inputs.host_target }}
       SEQUENCE: ${{ inputs.sequence }}
       MINIMUM: ${{ inputs.minimum_eligible_sequence }}
-      GUEST_URL: ${{ inputs.guest_url }}
-      GUEST_SHA256: ${{ inputs.guest_sha256 }}
+      GUEST_RUN_ID: ${{ inputs.guest_run_id }}
       REPUBLISH_FROM: ${{ inputs.republish_from }}
       REPUBLISH_PUBLIC_KEY: ${{ inputs.republish_public_key }}
       DESKTOP_RUN_ID: ${{ inputs.desktop_run_id }}
@@ -177,11 +178,7 @@ jobs:
             exit 0
           fi
           if [[ "$PART" == guest ]]; then
-            [[ "$GUEST_URL" == https://* ]] || refuse "guest_url must be HTTPS"
-            [[ "$GUEST_SHA256" =~ ^[0-9a-f]{64}$ ]] || refuse "guest_sha256 must be 64 lowercase hex"
-          fi
-          if [[ "$PART" == runtime && "$HOST_TARGET" != aarch64-apple-darwin ]]; then
-            refuse "A $HOST_TARGET runtime cannot be published yet: build-native-runtime.rb has no Authenticode step before its manifest"
+            [[ "$GUEST_RUN_ID" =~ ^[1-9][0-9]*$ ]] || refuse "guest needs guest_run_id, a Guest image run"
           fi
           echo "Publishing $PART for $HOST_TARGET ($MODE)"
 
@@ -327,10 +324,12 @@ jobs:
       # release commit this run checked out: never the input's prebuilt ones. The sign job refuses a
       # runtime whose app_commit is not this commit (or one with the same app/, app workspace packages
       # and bun.lock).
-      - uses: $/.github/actions/setup-bun
+      - &setup-bun
+        uses: $/.github/actions/setup-bun
         with:
           cache: false
-      - name: Build the web app and artifacts kit from the release commit
+      - &build-app
+        name: Build the web app and artifacts kit from the release commit
         run: |
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || { echo "::error::The checkout is not $GITHUB_SHA" >&2; exit 1; }
           [[ -z "$(git status --porcelain --untracked-files=no)" && -z "$(git status --porcelain -- app)" ]] || { echo "::error::The checkout differs from $GITHUB_SHA" >&2; exit 1; }
@@ -390,19 +389,337 @@ jobs:
             security delete-keychain "$SIGNING_KEYCHAIN" || true
           fi
 
+  # A Windows runtime is Authenticode-signed before its manifest is written, so the manifest and the
+  # descriptor's pin over it name the signed bytes (build-native-runtime.rb, two builds of one
+  # input). Stage 1 builds it unsigned and hands out its PE files: the unsigned ones to sign, and the
+  # ones the input already carries signed, to check. It holds no key. Every PE file is either signed
+  # or checked, so helpers added to the Windows input later are handled with no change here.
+  runtime-windows-stage:
+    name: Build the Windows runtime unsigned, for its PE files
+    needs: check
+    if: inputs.part == 'runtime' && inputs.mode == 'publish' && inputs.host_target == 'x86_64-pc-windows-msvc'
+    # The approved input is unpacked with the same BSD tar flags as runtime-mac's.
+    runs-on: depot-macos-15
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read # the approved native input artifact
+    outputs:
+      # Each handed-out file's SHA-256, which the signing job checks before it signs anything.
+      pe_sha256: ${{ steps.pe.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The approved Windows input, checked as runtime-mac checks the Mac one.
+      - &windows-native-input
+        name: Prepare approved native runtime input
+        id: native_input
+        shell: ruby {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_RUN_ID: ${{ vars.OPENBOT_NATIVE_WINDOWS_INPUT_RUN_ID }}
+          INPUT_ARTIFACT_ID: ${{ vars.OPENBOT_NATIVE_WINDOWS_INPUT_ARTIFACT_ID }}
+          SPEC_PIN: ${{ vars.OPENBOT_NATIVE_WINDOWS_STAGE_SPEC_SHA256 }}
+        run: |
+          require "digest"
+          require "fileutils"
+          require "find"
+          require "json"
+          require "open3"
+          require "tmpdir"
+
+          run_id, artifact_id, pin = ENV.values_at("INPUT_RUN_ID", "INPUT_ARTIFACT_ID", "SPEC_PIN")
+          abort "Approved native input artifact and spec pin are required" unless
+              [run_id, artifact_id].all? { |id| /\A[1-9][0-9]*\z/.match?(id.to_s) } &&
+              /\A[0-9a-f]{64}\z/.match?(pin.to_s)
+          repo_id = Integer(ENV.fetch("GITHUB_REPOSITORY_ID"))
+          api = "repos/#{ENV.fetch("GITHUB_REPOSITORY")}/actions/artifacts/#{artifact_id}"
+          output, status = Open3.capture2("bash", "scripts/gh.sh", "api", api)
+          abort "Could not read native input artifact metadata" unless status.success?
+          artifact = JSON.parse(output)
+          run = artifact.fetch("workflow_run")
+          zip_pin = artifact.fetch("digest")
+          abort "Native input artifact does not belong to the approved same-repository run" unless
+              artifact["id"] == Integer(artifact_id) && artifact["expired"] == false &&
+              run["id"] == Integer(run_id) && run["repository_id"] == repo_id &&
+              run["head_repository_id"] == repo_id && /\Asha256:[0-9a-f]{64}\z/.match?(zip_pin)
+
+          File.umask(0o077)
+          root = Dir.mktmpdir("openbot-native-runtime-", File.realpath(ENV.fetch("RUNNER_TEMP")))
+          begin
+              zip = File.join(root, "artifact.zip")
+              File.open(zip, "wb") { |file| system("bash", "scripts/gh.sh", "api", "#{api}/zip", out: file, exception: true) }
+              abort "Native input artifact digest changed" unless "sha256:#{Digest::SHA256.file(zip).hexdigest}" == zip_pin
+              clean_env = { "PATH" => "/usr/bin:/bin" }
+              archive = File.join(root, "native-guest-inputs.tar")
+              system(clean_env, "/usr/bin/tar", "-xf", zip, "-C", root, "native-guest-inputs.tar",
+                  unsetenv_others: true, exception: true)
+              abort "Expected a regular native input archive" unless File.lstat(archive).file?
+              input = File.join(root, "input")
+              Dir.mkdir(input, 0o700)
+              system(clean_env, "/usr/bin/tar", "-xpf", archive, "-C", input, "--no-same-owner", "--no-acls",
+                  "--no-xattrs", "--no-fflags", unsetenv_others: true, exception: true)
+              Find.find(input) do |path|
+                  entry = File.lstat(path)
+                  abort "Native input contains unexpected file attributes" unless
+                      (entry.file? || entry.directory?) && (entry.mode & 0o7000).zero?
+              end
+              spec = File.join(input, "stage-spec.json")
+              abort "Native stage spec differs from its approved SHA-256" unless
+                  File.lstat(spec).file? && Digest::SHA256.file(spec).hexdigest == pin
+              record = JSON.parse(File.binread(spec))
+              abort "Native stage spec does not identify the artifact source revision" unless
+                  record["source_sha"] == run.fetch("head_sha")
+              abort "Native stage spec is not for x86_64-pc-windows-msvc" unless record["target"] == "x86_64-pc-windows-msvc"
+              resources = record.fetch("bundled_resources")
+              manifest_pin = record.fetch("bundled_manifest_sha256")
+              abort "Native stage spec names no bundled resources and pin" unless
+                  /\A[a-z0-9-]+\z/.match?(resources) && /\A[0-9a-f]{64}\z/.match?(manifest_pin)
+              File.open(ENV.fetch("GITHUB_OUTPUT"), "a") do |file|
+                  file.puts("root=#{root}", "input=#{File.join(input, resources)}", "pin=#{manifest_pin}")
+              end
+          ensure
+              FileUtils.remove_entry_secure(root) if $!
+          end
+      - &windows-export-tools
+        name: Stage the export tools
+        run: |
+          ruby desktop/scripts/stage-native-export-tools.rb --target x86_64-pc-windows-msvc \
+            --cache "$RUNNER_TEMP/export-tools-cache" --out "$RUNNER_TEMP/export-tools"
+      # The web app and artifacts kit from the release commit, as runtime-mac builds them.
+      - *setup-bun
+      - *build-app
+      - name: Build the runtime unsigned, and export its unsigned PE files
+        env:
+          INPUT: ${{ steps.native_input.outputs.input }}
+          PIN: ${{ steps.native_input.outputs.pin }}
+        run: |
+          command -v zstd >/dev/null || { echo "::error::zstd is not on the runner" >&2; exit 1; }
+          ruby desktop/scripts/build-native-runtime.rb --input "$INPUT" --manifest-sha256 "$PIN" \
+            --target x86_64-pc-windows-msvc --export-tools "$RUNNER_TEMP/export-tools" \
+            --app-dist app/dist --artifacts-kit app/dist-artifacts-kit --app-commit "$GITHUB_SHA" \
+            --sign none --export-pe "$RUNNER_TEMP/pe/unsigned" --export-signed-pe "$RUNNER_TEMP/pe/signed" \
+            --out "$RUNNER_TEMP/runtime-unsigned"
+      - name: Record the handed-out PE files' SHA-256
+        id: pe
+        shell: ruby {0}
+        run: |
+          require "digest"
+          require "find"
+          require "json"
+          root = File.join(ENV.fetch("RUNNER_TEMP"), "pe")
+          hashes = {}
+          Find.find(root) do |path|
+              next unless File.file?(path)
+              hashes[path.delete_prefix("#{root}/")] = Digest::SHA256.file(path).hexdigest.upcase
+          end
+          abort "No PE file was handed out" if hashes.empty?
+          File.open(ENV.fetch("GITHUB_OUTPUT"), "a") { |file| file.puts("sha256=#{JSON.generate(hashes.sort.to_h)}") }
+          puts "#{hashes.size} PE files handed out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-runtime-unsigned-pe-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pe
+          if-no-files-found: error
+          retention-days: 1
+      - &remove-native-input
+        name: Remove the native input
+        if: always() && steps.native_input.outputs.root != ''
+        shell: ruby {0}
+        env:
+          NATIVE_INPUT_ROOT: ${{ steps.native_input.outputs.root }}
+        run: |
+          require "fileutils"
+          FileUtils.remove_entry_secure(ENV.fetch("NATIVE_INPUT_ROOT"))
+
+  # Stage 2: the Windows Desktop's own Authenticode certificate (Azure Key Vault), in the
+  # windows-signing environment, signs each unsigned file. Before it signs anything, every handed-out
+  # file must be the one stage 1 recorded, and every file the input already carries signed must be
+  # Valid, timestamped, and listed in desktop/native-runtime-pe-publishers.json by its path with its
+  # exact SHA-256 and its signer certificate (subject, issuer, serial, SHA-256).
+  # After, each file it signed must be Valid, timestamped and the Windows Desktop's own publisher.
+  # This job only signs: it runs none of the files, and it never holds the parts key.
+  runtime-windows-sign:
+    name: Sign the Windows runtime's PE files (Authenticode)
+    needs: [check, runtime-windows-stage]
+    if: >-
+      inputs.part == 'runtime' && inputs.mode == 'publish' && inputs.host_target == 'x86_64-pc-windows-msvc' &&
+      github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
+    environment: windows-signing
+    # It signs files one by one, over the network: 4 cores, as desktop-signing.yml's checks.
+    runs-on: depot-windows-2025-4
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write # sign in to Azure for the Key Vault certificate
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      AZURE_KEY_VAULT_URL: ${{ vars.AZURE_KEY_VAULT_URL }}
+      CODE_SIGNING_CERT_NAME: ${{ vars.CODE_SIGNING_CERT_NAME }}
+      WINDOWS_SIGNING: keyvault
+      AZURE_CORE_OUTPUT: none
+      PE_SHA256: ${{ needs.runtime-windows-stage.outputs.pe_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            desktop/scripts/sign-windows.ps1
+            desktop/scripts/verify-runtime-pe.ps1
+            desktop/native-runtime-pe-publishers.json
+            scripts/check-runner-tools.sh
+          sparse-checkout-cone-mode: false
+      # Every tool this job runs that the runner image could lack (scripts/runner-tools.test.ts).
+      - name: Check the runner image's tools
+        shell: bash
+        run: bash scripts/check-runner-tools.sh bash az
+      - name: Check signing configuration
+        run: |
+          foreach ($name in @('AZURE_CLIENT_ID', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID', 'AZURE_KEY_VAULT_URL', 'CODE_SIGNING_CERT_NAME')) {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
+              throw "Missing windows-signing environment variable: $name"
+            }
+          }
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Check certificate access
+        run: |
+          az keyvault certificate show --id "$env:AZURE_KEY_VAULT_URL/certificates/$env:CODE_SIGNING_CERT_NAME" --query id --output tsv --only-show-errors
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read signing certificate.' }
+      - name: Install pinned AzureSignTool
+        run: |
+          $toolDirectory = Join-Path $env:RUNNER_TEMP 'azuresigntool-7.0.1'
+          New-Item -ItemType Directory -Path $toolDirectory -Force | Out-Null
+          $tool = Join-Path $toolDirectory 'AzureSignTool.exe'
+          for ($attempt = 1; ; $attempt++) {
+            try {
+              # not cached: a release signing job, with no caches (scripts/ci-tool-cache.test.ts)
+              Invoke-WebRequest 'https://github.com/vcsjones/AzureSignTool/releases/download/v7.0.1/AzureSignTool-x64.exe' -OutFile $tool -MaximumRetryCount 5 -RetryIntervalSec 5
+              break
+            } catch {
+              if ($attempt -ge 5) { throw }
+              Write-Host "Downloading AzureSignTool failed (try $attempt of 5): $_"
+              Start-Sleep -Seconds (2 * $attempt)
+            }
+          }
+          if ((Get-FileHash -LiteralPath $tool -Algorithm SHA256).Hash -ne 'DC85A3F24BCD5978C63FCFD167A9B41313AF9116722B99B831400F05F387FCBA') {
+            throw 'AzureSignTool download hash mismatch.'
+          }
+          $toolDirectory | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-runtime-unsigned-pe-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/runtime-pe
+      - name: Check the PE files are the ones stage 1 handed out
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'runtime-pe'
+          $expected = $env:PE_SHA256 | ConvertFrom-Json -AsHashtable
+          if ($null -eq $expected -or $expected.Count -eq 0) { throw 'Stage 1 recorded no PE file.' }
+          $found = @{}
+          foreach ($file in @(Get-ChildItem -LiteralPath $root -Recurse -File)) {
+            $name = [System.IO.Path]::GetRelativePath($root, $file.FullName).Replace('\', '/')
+            $found[$name] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+          }
+          $names = @(@($expected.Keys) + @($found.Keys) | Sort-Object -Unique)
+          $wrong = @($names | Where-Object { $expected[$_] -cne $found[$_] })
+          if ($wrong.Count -gt 0) { throw "Not the PE files stage 1 handed out: $($wrong -join ', ')" }
+          Write-Host "$($found.Count) PE files are the ones stage 1 handed out"
+      - name: Check the PE files the input already carries signed
+        run: |
+          & desktop/scripts/verify-runtime-pe.ps1 -Root (Join-Path $env:RUNNER_TEMP 'runtime-pe/signed') -Allowed desktop/native-runtime-pe-publishers.json
+      - name: Sign and verify each PE file
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'runtime-pe/unsigned'
+          $files = @(Get-ChildItem -LiteralPath $root -Recurse -File)
+          if ($files.Count -eq 0) { throw 'The unsigned PE artifact holds no file.' }
+          foreach ($file in $files) {
+            & pwsh -NoProfile -File desktop/scripts/sign-windows.ps1 -Path $file.FullName
+            if ($LASTEXITCODE -ne 0) { throw "Signing failed for $($file.FullName)." }
+          }
+          # Valid, timestamped, and the Windows Desktop's own publisher, as verify-windows-signatures.ps1
+          # checks the Desktop's own files.
+          & desktop/scripts/verify-runtime-pe.ps1 -Root $root -Publisher 'Tawkit, Inc.'
+          Write-Host "Signed and verified $($files.Count) PE files"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-runtime-signed-pe-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/runtime-pe/unsigned
+          if-no-files-found: error
+          retention-days: 1
+
+  # Stage 3: the same input built again, the signed files put in place of their unsigned ones, then
+  # the manifest over the signed bytes and the archive. build-native-runtime.rb refuses a signed set
+  # that is not exactly the unsigned PE files, a file with no signature, and a signed file whose
+  # program is not the runtime's own. Its artifact is what `sign` signs a descriptor for.
+  runtime-windows:
+    name: Build the Windows runtime with its signed PE files
+    needs: [check, runtime-windows-sign]
+    if: inputs.part == 'runtime' && inputs.mode == 'publish' && inputs.host_target == 'x86_64-pc-windows-msvc'
+    runs-on: depot-macos-15
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read # the approved native input artifact
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - *windows-native-input
+      - *windows-export-tools
+      - *setup-bun
+      - *build-app
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-runtime-signed-pe-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/signed-pe
+      - name: Build the runtime
+        env:
+          INPUT: ${{ steps.native_input.outputs.input }}
+          PIN: ${{ steps.native_input.outputs.pin }}
+        run: |
+          command -v zstd >/dev/null || { echo "::error::zstd is not on the runner" >&2; exit 1; }
+          ruby desktop/scripts/build-native-runtime.rb --input "$INPUT" --manifest-sha256 "$PIN" \
+            --target x86_64-pc-windows-msvc --export-tools "$RUNNER_TEMP/export-tools" \
+            --app-dist app/dist --artifacts-kit app/dist-artifacts-kit --app-commit "$GITHUB_SHA" \
+            --sign authenticode --presigned "$RUNNER_TEMP/signed-pe" --out "$RUNNER_TEMP/runtime-out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-runtime-${{ inputs.host_target }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/runtime-out/runtime.tar.zst
+            ${{ runner.temp }}/runtime-out/receipt.json
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+      - *remove-native-input
+
   sign:
     name: Sign the part and its descriptor
-    needs: [check, runtime-mac]
-    # Main's code only: this job holds the parts signing key Desktop trusts.
+    needs: [check, runtime-mac, runtime-windows]
+    # Main's code only: this job holds the parts signing key Desktop trusts. A Windows runtime
+    # publish needs its signed build: runtime-windows skipped there means a stage before it failed.
     if: >-
       !cancelled() && needs.check.result == 'success' && inputs.part != 'desktop' &&
       (needs.runtime-mac.result == 'success' || needs.runtime-mac.result == 'skipped') &&
+      (needs.runtime-windows.result == 'success' || (needs.runtime-windows.result == 'skipped' &&
+       !(inputs.part == 'runtime' && inputs.mode == 'publish' && inputs.host_target == 'x86_64-pc-windows-msvc'))) &&
       github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 60
     environment: native-part-publish
     permissions:
       contents: read
+      # Read the Guest image run named by guest_run_id, and download its artifact.
+      actions: read
     env:
       PART: ${{ inputs.part }}
       MODE: ${{ inputs.mode }}
@@ -413,8 +730,8 @@ jobs:
       LAUNCHER: ${{ inputs.launcher }}
       DATABASE_LAYOUT: ${{ inputs.database_layout }}
       DATA_LAYOUT: ${{ inputs.data_layout }}
-      GUEST_URL: ${{ inputs.guest_url }}
-      GUEST_SHA256: ${{ inputs.guest_sha256 }}
+      GUEST_RUN_ID: ${{ inputs.guest_run_id }}
+      GUEST_ARCH: ${{ inputs.host_target == 'x86_64-pc-windows-msvc' && 'amd64' || 'arm64' }}
       REPUBLISH_FROM: ${{ inputs.republish_from }}
       REPUBLISH_PUBLIC_KEY: ${{ inputs.republish_public_key }}
       PUBLIC_KEY: ${{ vars.OPENBOT_NATIVE_PARTS_PUBLIC_KEY }}
@@ -439,14 +756,54 @@ jobs:
         with:
           name: native-runtime-${{ inputs.host_target }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/runtime-out
-      - name: Download the sealed guest
+      # A guest is published only as a Guest image run on main built it: never from a URL or a sha256
+      # typed into the dispatch. Its receipt must match the sha256 the repository pins.
+      - name: The guest run is a successful Guest image run on main
         if: inputs.part == 'guest' && inputs.mode == 'publish'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          # not cached: a sealed guest given by hand for this one run, not a tool CI installs
-          curl --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 600 --connect-timeout 20 \
-            --fail --silent --show-error --proto '=https' \
-            --output "$RUNNER_TEMP/guest.qcow2" "$GUEST_URL"
-          echo "$GUEST_SHA256  $RUNNER_TEMP/guest.qcow2" | sha256sum --check --strict
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GUEST_RUN_ID" > "$RUNNER_TEMP/guest-run.json"
+          ruby -rjson -e '
+            run = JSON.parse(File.read(ARGV[0]))
+            problems = []
+            problems << "is #{run["path"]}" unless run["path"] == ".github/workflows/guest-image.yml"
+            problems << "ran on #{run["head_branch"]}" unless run["head_branch"] == "main" && run["event"] == "workflow_dispatch"
+            problems << "came from #{run.dig("head_repository", "full_name")}" unless run.dig("head_repository", "full_name") == ENV["GITHUB_REPOSITORY"]
+            problems << "ended #{run["conclusion"]}" unless run["conclusion"] == "success"
+            abort "::error::Run #{run["id"]} is not a successful Guest image run on main: it #{problems.join(", ")}" unless problems.empty?
+            puts "Guest image run #{run["id"]} at #{run["head_sha"]}"
+          ' "$RUNNER_TEMP/guest-run.json"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.part == 'guest' && inputs.mode == 'publish'
+        with:
+          name: guest-image-${{ env.GUEST_ARCH }}
+          run-id: ${{ inputs.guest_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/guest-run
+      - name: The guest is the build's own, and the one the repository pins
+        if: inputs.part == 'guest' && inputs.mode == 'publish'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ruby -rjson -rdigest -e '
+            dir, arch, run_id, pin_file = ARGV
+            image = File.join(dir, "guest-#{arch}.qcow2")
+            receipt = JSON.parse(File.read(File.join(dir, "guest-#{arch}.receipt.json")))
+            pinned = JSON.parse(File.read(pin_file)).fetch(arch)
+            actual = Digest::SHA256.file(image).hexdigest
+            sums = File.read(File.join(dir, "SHA256SUMS")).split
+            problems = []
+            problems << "the image is #{actual}, its receipt says #{receipt["sha256"]}" unless actual == receipt["sha256"]
+            problems << "SHA256SUMS says #{sums.first}" unless sums.first == actual
+            problems << "the receipt is from run #{receipt.dig("workflowRun", "runId")}" unless receipt.dig("workflowRun", "runId") == run_id.to_i
+            problems << "pinned.json pins #{pinned["sha256"]}" unless pinned["sha256"] == actual
+            problems << "pinned.json pins manifest #{pinned["manifestSha256"]}, the receipt has #{receipt["manifestSha256"]}" unless pinned["manifestSha256"] == receipt["manifestSha256"]
+            abort "::error::Refusing to publish this guest: #{problems.join("; ")}" unless problems.empty?
+            puts "guest-#{arch}.qcow2 #{actual}: run #{run_id}, receipt and pinned.json agree"
+          ' "$RUNNER_TEMP/guest-run" "$GUEST_ARCH" "$GUEST_RUN_ID" desktop/native-vnext/guest-image/pinned.json
+          ruby desktop/native-vnext/guest-image/check-release-pin.rb "$RUNNER_TEMP/guest-run/guest-$GUEST_ARCH.receipt.json"
+          mv "$RUNNER_TEMP/guest-run/guest-$GUEST_ARCH.qcow2" "$RUNNER_TEMP/guest.qcow2"
       # A guest boots with the channel's runtime: its firmware and boot policy are that runtime's
       # provides, read from the published runtime descriptor once its signature is checked.
       - name: Read the published runtime's provides
@@ -466,12 +823,16 @@ jobs:
       - name: Download the object to republish
         if: inputs.mode == 'republish'
         run: |
+          # Only our own descriptor and object, published under a retired key committed in
+          # desktop/src-tauri/native-parts-republish-keys.json: never an address or key typed in alone.
+          source_check=(ruby desktop/scripts/check-republish-source.rb --origin "$DOWNLOADS_ORIGIN" --part "$PART"
+            --host-target "$HOST_TARGET" --public-key "$REPUBLISH_PUBLIC_KEY")
+          "${source_check[@]}" --descriptor-url "$REPUBLISH_FROM"
           # not cached: the descriptor and object being signed again, read fresh for this one run
           curl --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 300 --connect-timeout 20 \
             --fail --silent --show-error --proto '=https' \
             --output "$RUNNER_TEMP/republish-from.json" "$REPUBLISH_FROM"
-          asset=$(ruby -rjson -rbase64 -e 'puts JSON.parse(Base64.strict_decode64(JSON.parse(File.read(ARGV[0])).fetch("payload"))).fetch("asset").fetch("uri")' "$RUNNER_TEMP/republish-from.json")
-          [[ "$asset" == https://* ]] || { echo "The descriptor's asset is not HTTPS" >&2; exit 1; }
+          asset=$("${source_check[@]}" --descriptor "$RUNNER_TEMP/republish-from.json")
           # not cached: the published object being signed again, read fresh for this one run
           curl --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 600 --connect-timeout 20 \
             --fail --silent --show-error --proto '=https' \
@@ -507,6 +868,15 @@ jobs:
             source=(--republish "$RUNNER_TEMP/republish-from.json" --republish-public-key "$REPUBLISH_PUBLIC_KEY"
               --object "$RUNNER_TEMP/republish-object")
           elif [[ "$PART" == runtime ]]; then
+            # Only a runtime whose code is signed for its platform: Developer ID on a Mac, every PE
+            # file Authenticode-signed on Windows, before its manifest was written.
+            ruby -rjson -e '
+              receipt = JSON.parse(File.read(ARGV[0]))
+              want = { "aarch64-apple-darwin" => "developer-id", "x86_64-pc-windows-msvc" => "authenticode" }.fetch(ARGV[1])
+              abort "The runtime is for #{receipt["target"]}, not #{ARGV[1]}" unless receipt["target"] == ARGV[1]
+              abort "The runtime is signed #{receipt["signing"].inspect}, not #{want}" unless receipt["signing"] == want
+              abort "The Windows runtime signed no PE file" if want == "authenticode" && !receipt["signed_pe"].to_i.positive?
+            ' "$RUNNER_TEMP/runtime-out/receipt.json" "$HOST_TARGET"
             source=(--receipt "$RUNNER_TEMP/runtime-out/receipt.json" --launcher "$LAUNCHER"
               --database-layout "$DATABASE_LAYOUT" --release-commit "$GITHUB_SHA")
           else

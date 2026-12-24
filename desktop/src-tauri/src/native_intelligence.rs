@@ -1,45 +1,10 @@
 //! The verified Self-Contained adapter owns only its direct PostgreSQL and Intelligence children.
 
-#[cfg(unix)]
 #[path = "native_recorder.rs"]
 pub(super) mod recorder;
 #[cfg(windows)]
 #[path = "native_intelligence_windows.rs"]
 mod windows;
-
-/// The native Recorder relay is Mac-only: a Windows Start never launches it.
-#[cfg(windows)]
-pub(super) mod recorder {
-    pub(crate) use crate::native_computer_vm::RecorderEndpoint;
-    use openbot_desktop_lib::native_vnext_process::OwnedChild;
-    use std::{
-        ffi::OsString,
-        io,
-        sync::{Arc, Mutex},
-    };
-
-    impl RecorderEndpoint {
-        pub(crate) fn environment(&self) -> [(OsString, OsString); 2] {
-            match *self {}
-        }
-
-        pub(crate) fn attach(&self, _: &Arc<Mutex<OwnedChild>>) -> io::Result<()> {
-            match *self {}
-        }
-    }
-
-    pub(in crate::native_intelligence) enum RecorderRelay {}
-
-    impl RecorderRelay {
-        pub(in crate::native_intelligence) fn start(_: Arc<Mutex<OwnedChild>>) -> io::Result<Self> {
-            Err(io::ErrorKind::Unsupported.into())
-        }
-
-        pub(in crate::native_intelligence) fn endpoint(&self) -> RecorderEndpoint {
-            match *self {}
-        }
-    }
-}
 
 #[cfg(unix)]
 pub(super) const BUN: &str = "intelligence/bin/bun";
@@ -56,11 +21,13 @@ const API: &str = "intelligence/bin/intelligence-api.exe";
 
 use crate::{
     native_lifecycle::{create_private, enrollment_blocker, installation_id, private_record},
-    native_openbot::{Connection, OpenBot},
+    native_openbot::{Connection, OpenBot, ServerLearning},
     native_vnext::{NativeHost, Runtime},
 };
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use openbot_desktop_lib::{
+    env::ModelCredential,
+    learning_model,
     local_eval::{Licence, Outcome, Readiness, Report, Stack, Urls},
     native_log,
     native_operator_license::{Status, Verifier},
@@ -397,25 +364,32 @@ pub(super) struct Intelligence {
     organization: String,
     /// The runtime this backend was launched from. OpenBot starts from the same one (spec §2.5).
     runtime: Runtime,
+    /// The OpenBot server's port, which the Learning agent's plan endpoint names.
+    openbot_port: u16,
+    /// The installation's Learning secret, when the licence has Learning (`learning_model::TOKEN`).
+    learning_token: Option<Zeroizing<String>>,
 }
 
 impl Intelligence {
     /// Launch from `runtime`, the active runtime the caller resolved (fully checked) for this Start.
+    /// `credential` is the sign-in OpenBot starts on, which the Learning agent's model comes from.
     pub(super) fn launch(
         host: &NativeHost,
         runtime: Runtime,
         root: &Path,
+        credential: &ModelCredential,
     ) -> Result<Self, Problem> {
-        if cfg!(unix) && runtime.declares_resource("computer-vm/recorder-runtime")? {
-            return Self::launch_with_recorder(host, runtime, root);
+        if runtime.declares_resource("computer-vm/recorder-runtime")? {
+            return Self::launch_with_recorder(host, runtime, root, credential);
         }
-        Self::launch_selected(host, runtime, root, false)
+        Self::launch_selected(host, runtime, root, false, credential)
     }
 
     fn launch_with_recorder(
         host: &NativeHost,
         runtime: Runtime,
         root: &Path,
+        credential: &ModelCredential,
     ) -> Result<Self, Problem> {
         let marker = runtime.verified_resource("computer-vm/recorder-runtime", false)?;
         if runtime.provider_name() != "embedded-postgres"
@@ -423,7 +397,7 @@ impl Intelligence {
         {
             return Err(lifecycle("Unsupported native Recorder profile."));
         }
-        Self::launch_selected(host, runtime, root, true)
+        Self::launch_selected(host, runtime, root, true, credential)
     }
 
     fn launch_selected(
@@ -431,6 +405,7 @@ impl Intelligence {
         launched_from: Runtime,
         root: &Path,
         recorder: bool,
+        sign_in: &ModelCredential,
     ) -> Result<Self, Problem> {
         let profile = &launched_from;
         // The setup window's step (again, after a rollback): the database, then Intelligence's data.
@@ -533,7 +508,10 @@ impl Intelligence {
         }
         let port = free_port()?;
         let capture_port = recorder.then(free_port).transpose()?;
-        if capture_port == Some(port) {
+        // The OpenBot server's port, chosen now: a plan's Learning endpoint is on it.
+        let openbot_port = free_port()?;
+        if capture_port == Some(port) || openbot_port == port || Some(openbot_port) == capture_port
+        {
             return Err(lifecycle(
                 "Could not reserve distinct native backend ports.",
             ));
@@ -568,7 +546,6 @@ impl Intelligence {
                 "APP_API_SOCKETS_ENABLED",
                 if recorder { "true" } else { "false" },
             ),
-            pair("APP_DASHBOARD_ENABLED", "false"),
             pair("AUTH_COOKIE_SECURE", "false"),
             pair("AUTH_TRUST_HOST", "true"),
             pair("AUTH_SECRET", random_hex()),
@@ -585,13 +562,42 @@ impl Intelligence {
             pair("APP_LOCAL_DEMO_NATIVE_INSTALLATION", &id),
         ]);
         if let Some(capture_port) = capture_port {
-            env.extend([
-                pair("APP_API_SOCKET_PORT", capture_port.to_string()),
-                pair("LEARNING_RUNTIME_ENABLED", "true"),
-                pair("LEARNING_ENABLED", "true"),
-                pair("APP_API_LEARNING_MODEL_CONFIGURED", "false"),
-            ]);
+            env.push(pair("APP_API_SOCKET_PORT", capture_port.to_string()));
         }
+        let dashboard_files = if profile.declares_resource(DASHBOARD_INDEX)? {
+            let index = profile.verified_resource(DASHBOARD_INDEX, false)?;
+            index.parent().map(Path::to_path_buf)
+        } else {
+            None
+        };
+        let (dashboard_env, dashboard) = dashboard_settings(dashboard_files.as_deref(), &origin);
+        env.extend(dashboard_env);
+        // Learning as SCv1 runs it, for a licence with Learning: the model `learning_model` gives
+        // SCv1's agent for this sign-in, a plan's through the OpenBot server's port on loopback.
+        let learning_token = license
+            .learning
+            .then(|| credential(root, learning_model::TOKEN, random_hex))
+            .transpose()?;
+        let learning = match &learning_token {
+            Some(token) => learning_model::for_credential(
+                sign_in,
+                std::net::SocketAddrV4::new(Ipv4Addr::LOCALHOST, openbot_port),
+                token,
+            ),
+            None => learning_model::Learning::Keep,
+        };
+        let agent_entry = if license.learning && profile.declares_resource(LEARNING_AGENT)? {
+            Some(profile.verified_resource(LEARNING_AGENT, false)?)
+        } else {
+            None
+        };
+        env.extend(learning_environment(
+            license.learning,
+            recorder,
+            &id,
+            &learning,
+            agent_entry.as_deref(),
+        ));
         // Use the native verifier's restricted capability. The temporary environment is
         // private to this launch and never stored in the installation or under OpenBot's env.
         let mut credentials = Command::new(&api_path);
@@ -631,7 +637,7 @@ impl Intelligence {
                 step: "intelligence-ready".into(),
                 urls: Urls {
                     api: origin,
-                    dashboard: String::new(),
+                    dashboard,
                     gateway: String::new(),
                 },
                 has_failed_step: false,
@@ -661,6 +667,8 @@ impl Intelligence {
             project_key: key,
             organization: license.organization_id,
             runtime: launched_from,
+            openbot_port,
+            learning_token,
         })
     }
 
@@ -745,6 +753,7 @@ impl Intelligence {
         root: &Path,
         connection: Connection,
         front: Arc<NativeOwnedFront>,
+        usage: crate::native_openbot::UsageEnvironment,
     ) -> Result<(), Problem> {
         let report = self.report()?;
         let stack = report
@@ -771,9 +780,89 @@ impl Intelligence {
             connection,
             front,
             self.recorder.as_ref().map(RecorderRelay::endpoint),
+            ServerLearning {
+                port: self.openbot_port,
+                token: self.learning_token.as_deref().map(String::as_str),
+            },
+            usage,
         )?);
         Ok(())
     }
+}
+
+/// The bundled Learning agent the owned API runs as its child, with the bundled Bun
+/// (`APP_API_WORKER_CHILD_BUN_PATH`).
+const LEARNING_AGENT: &str = "intelligence/learning-agent/server.mjs";
+
+/// The dashboard's built web app, when the runtime part carries it.
+const DASHBOARD_INDEX: &str = "intelligence/dashboard/index.html";
+
+/**
+FOUND IN THE SCv1/SCv2 PARITY AUDIT. Regular offers the back end's local dashboard (the app page's
+"open the back end's local dashboard", `intelligence_bridge.rs`); native turned it off. The API
+serves the dashboard itself (Intelligence `dashboard-files.ts`), on the API's own loopback origin
+(HOST=127.0.0.1), so it is on there and reported as that address, as Regular reports its
+dashboard. A runtime part without the dashboard's files keeps it off and reports none, as before:
+APP_DASHBOARD_ENABLED=true with no files would stop the API from starting.
+*/
+fn dashboard_settings(files: Option<&Path>, origin: &str) -> (Vec<(OsString, OsString)>, String) {
+    match files {
+        Some(directory) => (
+            vec![
+                pair("APP_DASHBOARD_ENABLED", "true"),
+                pair("APP_DASHBOARD_DIRECTORY", spelled(directory)),
+            ],
+            origin.to_owned(),
+        ),
+        None => (vec![pair("APP_DASHBOARD_ENABLED", "false")], String::new()),
+    }
+}
+
+/**
+Learning's settings for the owned API, the same Learning SCv1 runs (Regular Desktop on local
+Intelligence's cluster):
+
+- A licence with Learning (`licensed`, the licence's `learning` feature, which SCv1's server gates
+  Learning on) runs the whole pipeline in the API: Learning, its automation and its evidence, kept
+  under this installation's id.
+- Its agent thinks with the model `learning_model` gives SCv1's agent for the same sign-in, in the
+  settings the CLI makes of it there (`learning_model::agent_environment`).
+- Without Learning in the licence, the Recorder alone keeps the capture it had, with no model.
+*/
+pub(super) fn learning_environment(
+    licensed: bool,
+    recorder: bool,
+    installation: &str,
+    learning: &learning_model::Learning,
+    agent_entry: Option<&Path>,
+) -> Vec<(OsString, OsString)> {
+    if !licensed {
+        return if recorder {
+            vec![
+                pair("LEARNING_RUNTIME_ENABLED", "true"),
+                pair("LEARNING_ENABLED", "true"),
+                pair("APP_API_LEARNING_MODEL_CONFIGURED", "false"),
+            ]
+        } else {
+            Vec::new()
+        };
+    }
+    let model = learning_model::agent_environment(learning);
+    let mut env = vec![
+        pair("LEARNING_RUNTIME_ENABLED", "true"),
+        pair("LEARNING_ENABLED", "true"),
+        pair("LEARNING_AUTOMATION_ENABLED", "true"),
+        pair("APP_LEARNING_EVIDENCE_PREFIX", installation),
+        pair(
+            "APP_API_LEARNING_MODEL_CONFIGURED",
+            if model.is_empty() { "false" } else { "true" },
+        ),
+    ];
+    if let Some(entry) = agent_entry {
+        env.push(pair("APP_LEARNING_AGENT_ENTRY", spelled(entry)));
+    }
+    env.extend(model.into_iter().map(|(name, value)| pair(name, value)));
+    env
 }
 
 #[cfg(unix)]
@@ -2332,6 +2421,155 @@ mod data_folder_argument_tests {
         );
         // The program's own name is not an argument.
         assert_eq!(data_folder_argument(&[joined("-D")]), None);
+    }
+}
+
+#[cfg(test)]
+mod dashboard_tests {
+    use super::*;
+
+    /// The dashboard is on, on the API's loopback origin, and reported there when the runtime part
+    /// carries its files; off, and reported as none, when it does not.
+    #[test]
+    fn the_dashboard_is_served_on_loopback_and_reported_as_regular_reports_it() {
+        let origin = "http://127.0.0.1:45001";
+        let (env, url) =
+            dashboard_settings(Some(Path::new("/runtime/intelligence/dashboard")), origin);
+        assert_eq!(url, origin);
+        assert!(env.contains(&pair("APP_DASHBOARD_ENABLED", "true")));
+        assert!(env.contains(&pair(
+            "APP_DASHBOARD_DIRECTORY",
+            "/runtime/intelligence/dashboard"
+        )));
+        let (env, url) = dashboard_settings(None, origin);
+        assert_eq!(url, "");
+        assert_eq!(env, vec![pair("APP_DASHBOARD_ENABLED", "false")]);
+    }
+}
+
+#[cfg(test)]
+mod learning_environment_tests {
+    use super::*;
+    use openbot_desktop_lib::env::ModelCredential;
+    use std::collections::BTreeMap;
+
+    fn settings(env: Vec<(OsString, OsString)>) -> BTreeMap<String, String> {
+        env.into_iter()
+            .map(|(name, value)| {
+                (
+                    name.to_string_lossy().into_owned(),
+                    value.to_string_lossy().into_owned(),
+                )
+            })
+            .collect()
+    }
+
+    fn built(licensed: bool, credential: &ModelCredential) -> BTreeMap<String, String> {
+        // The OpenBot server's port this backend reserved for it, and the installation's secret.
+        let server = std::net::SocketAddrV4::new(Ipv4Addr::LOCALHOST, 41234);
+        let learning = learning_model::for_credential(credential, server, "per-install-secret");
+        settings(learning_environment(
+            licensed,
+            false,
+            "installation-1",
+            &learning,
+            Some(Path::new("/runtime/intelligence/learning-agent/server.mjs")),
+        ))
+    }
+
+    /**
+    SCv1 parity (Regular Desktop gives local Intelligence's Learning agent its model through the
+    CLI, `learning_model`): for a licence with Learning, the owned API runs the whole Learning
+    pipeline and its agent gets the same model SCv1's gets, from the same `learning_model` choice.
+    Without Learning in the licence, none of it. Seen in review: native set Learning on only with
+    the Recorder and never gave the agent a model, so the API sealed and erased evidence unread.
+    */
+    #[test]
+    fn a_licence_with_learning_runs_learning_on_the_model_scv1_gives_it() {
+        let key = built(
+            true,
+            &ModelCredential::OpenAi {
+                api_key: "sk-person".into(),
+            },
+        );
+        println!("OpenAI key, licensed: {:?}", key.keys().collect::<Vec<_>>());
+        let common = [
+            ("LEARNING_RUNTIME_ENABLED", "true"),
+            ("LEARNING_ENABLED", "true"),
+            ("LEARNING_AUTOMATION_ENABLED", "true"),
+            ("APP_LEARNING_EVIDENCE_PREFIX", "installation-1"),
+            ("APP_API_LEARNING_MODEL_CONFIGURED", "true"),
+            (
+                "APP_LEARNING_AGENT_ENTRY",
+                "/runtime/intelligence/learning-agent/server.mjs",
+            ),
+        ];
+        let mut expected: BTreeMap<String, String> = common
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect();
+        expected.extend([
+            (
+                "LEARNING_AGENT_MODEL".into(),
+                learning_model::OPENAI_MODEL.into(),
+            ),
+            ("OPENAI_API_KEY".into(), "sk-person".into()),
+            ("LEARNING_AGENT_ENV_NAMES".into(), "OPENAI_API_KEY".into()),
+        ]);
+        assert_eq!(key, expected);
+
+        let plan = built(
+            true,
+            &ModelCredential::ClaudePlan {
+                token: "plan-token".into(),
+            },
+        );
+        println!(
+            "Claude plan, licensed: {:?}",
+            plan.keys().collect::<Vec<_>>()
+        );
+        let mut expected: BTreeMap<String, String> = common
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect();
+        expected.extend([
+            (
+                "LEARNING_AGENT_MODEL".into(),
+                learning_model::CLAUDE_PLAN_MODEL.into(),
+            ),
+            (
+                "LEARNING_AGENT_MODEL_BASE_URL".into(),
+                "http://127.0.0.1:41234/api/learning-model/v1".into(),
+            ),
+            (
+                "LEARNING_AGENT_MODEL_API_KEY".into(),
+                "per-install-secret".into(),
+            ),
+            (
+                "LEARNING_AGENT_MODEL_CONTEXT_WINDOW".into(),
+                "200000".into(),
+            ),
+            ("LEARNING_AGENT_MODEL_MAX_TOKENS".into(), "64000".into()),
+        ]);
+        assert_eq!(
+            plan, expected,
+            "the plan token itself never reaches Learning"
+        );
+
+        let unlicensed = built(
+            false,
+            &ModelCredential::OpenAi {
+                api_key: "sk-person".into(),
+            },
+        );
+        println!(
+            "OpenAI key, unlicensed: {:?}",
+            unlicensed.keys().collect::<Vec<_>>()
+        );
+        assert!(
+            unlicensed.is_empty(),
+            "a licence without Learning gets no Learning: {unlicensed:?}"
+        );
     }
 }
 

@@ -281,6 +281,166 @@ pub struct Part {
     pub memory_bytes: Option<u64>,
 }
 
+/**
+FOUND IN THE SCv1/SCv2 PARITY AUDIT. Native Self-Contained's memory, for Settings -> Computer's
+"N in use" as Regular shows it from its containers: every process this app started and theirs (the
+server, the front, the engine, native Platform, PostgreSQL, each Bot's QEMU and its carrier), each
+at its resident size (its working set on Windows). The app's own process is left out, as Regular's
+figure leaves it out. Empty where it can't be read.
+*/
+pub fn own_processes() -> Vec<Part> {
+    descendants_of(std::process::id())
+}
+
+#[cfg(target_os = "macos")]
+fn descendants_of(root: u32) -> Vec<Part> {
+    use std::{collections::BTreeMap, mem::size_of};
+    // SAFETY: a null buffer asks only for the count; the second call writes at most `bytes`.
+    let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
+    if count <= 0 {
+        return Vec::new();
+    }
+    let mut pids = vec![0 as libc::pid_t; count as usize * 2];
+    let bytes = (pids.len() * size_of::<libc::pid_t>()) as libc::c_int;
+    let listed = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes) };
+    if listed <= 0 {
+        return Vec::new();
+    }
+    pids.truncate(listed as usize);
+    let mut children: BTreeMap<u32, Vec<(u32, String)>> = BTreeMap::new();
+    for pid in pids {
+        let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+        let size = size_of::<libc::proc_bsdinfo>() as libc::c_int;
+        // SAFETY: `info` is a writable proc_bsdinfo of `size` bytes.
+        let read = unsafe {
+            libc::proc_pidinfo(
+                pid,
+                libc::PROC_PIDTBSDINFO,
+                0,
+                (&mut info as *mut libc::proc_bsdinfo).cast(),
+                size,
+            )
+        };
+        if read != size {
+            continue;
+        }
+        let name = unsafe { std::ffi::CStr::from_ptr(info.pbi_name.as_ptr()) }
+            .to_string_lossy()
+            .into_owned();
+        children
+            .entry(info.pbi_ppid)
+            .or_default()
+            .push((info.pbi_pid, name));
+    }
+    let mut parts = Vec::new();
+    let mut next = vec![root];
+    while let Some(parent) = next.pop() {
+        for (pid, name) in children.remove(&parent).unwrap_or_default() {
+            let mut task: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
+            let size = size_of::<libc::proc_taskinfo>() as libc::c_int;
+            // SAFETY: `task` is a writable proc_taskinfo of `size` bytes.
+            let read = unsafe {
+                libc::proc_pidinfo(
+                    pid as libc::c_int,
+                    libc::PROC_PIDTASKINFO,
+                    0,
+                    (&mut task as *mut libc::proc_taskinfo).cast(),
+                    size,
+                )
+            };
+            parts.push(Part {
+                name,
+                memory_bytes: (read == size).then_some(task.pti_resident_size),
+            });
+            next.push(pid);
+        }
+    }
+    parts
+}
+
+/// Windows: the process list (Tool Help) for the tree, each process's working set for its memory,
+/// as Task Manager shows it.
+#[cfg(windows)]
+fn descendants_of(root: u32) -> Vec<Part> {
+    use std::{
+        collections::{BTreeMap, BTreeSet},
+        mem::size_of,
+    };
+    use windows::Win32::{
+        Foundation::CloseHandle,
+        System::{
+            Diagnostics::ToolHelp::{
+                CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+                TH32CS_SNAPPROCESS,
+            },
+            ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
+            Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+        },
+    };
+    // SAFETY: a process snapshot; the handle is closed below.
+    let Ok(snapshot) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
+        return Vec::new();
+    };
+    let mut children: BTreeMap<u32, Vec<(u32, String)>> = BTreeMap::new();
+    let mut entry = PROCESSENTRY32W {
+        dwSize: size_of::<PROCESSENTRY32W>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `entry` is a PROCESSENTRY32W with its size set, as Tool Help requires.
+    let mut more = unsafe { Process32FirstW(snapshot, &mut entry) }.is_ok();
+    while more {
+        let length = entry
+            .szExeFile
+            .iter()
+            .position(|unit| *unit == 0)
+            .unwrap_or(entry.szExeFile.len());
+        let name = String::from_utf16_lossy(&entry.szExeFile[..length]);
+        children
+            .entry(entry.th32ParentProcessID)
+            .or_default()
+            .push((entry.th32ProcessID, name));
+        more = unsafe { Process32NextW(snapshot, &mut entry) }.is_ok();
+    }
+    let _ = unsafe { CloseHandle(snapshot) };
+    let mut parts = Vec::new();
+    // A parent's PID can be reused once it exits, so each process is counted once.
+    let mut seen = BTreeSet::from([root]);
+    let mut next = vec![root];
+    while let Some(parent) = next.pop() {
+        for (pid, name) in children.remove(&parent).unwrap_or_default() {
+            if !seen.insert(pid) {
+                continue;
+            }
+            // SAFETY: a query-only handle, closed below; the counters are sized for the call.
+            let memory = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
+                .ok()
+                .and_then(|process| {
+                    let mut counters = PROCESS_MEMORY_COUNTERS::default();
+                    let read = unsafe {
+                        GetProcessMemoryInfo(
+                            process,
+                            &mut counters,
+                            size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+                        )
+                    };
+                    let _ = unsafe { CloseHandle(process) };
+                    read.ok().map(|()| counters.WorkingSetSize as u64)
+                });
+            parts.push(Part {
+                name,
+                memory_bytes: memory,
+            });
+            next.push(pid);
+        }
+    }
+    parts
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn descendants_of(_: u32) -> Vec<Part> {
+    Vec::new()
+}
+
 /// Docker's `MemUsage` column ("123.4MiB / 7.66GiB"): the used half, in bytes.
 pub fn memory_in_use(column: &str) -> Option<u64> {
     let used = column.split('/').next()?.trim();
@@ -332,6 +492,43 @@ pub fn containers(stats: &str, owned: &[String], stack: Option<&str>) -> (Vec<Pa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Native Self-Contained's memory figure counts what this app started, at its real size: a
+    /// child started here is listed with the memory it holds, and the app itself is not.
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn native_memory_counts_the_processes_this_app_started() {
+        #[cfg(target_os = "macos")]
+        let (mut child, name) = (
+            std::process::Command::new("/bin/sleep")
+                .arg("30")
+                .spawn()
+                .unwrap(),
+            "sleep",
+        );
+        #[cfg(windows)]
+        let (mut child, name) = (
+            std::process::Command::new("ping.exe")
+                .args(["-n", "30", "127.0.0.1"])
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .unwrap(),
+            "ping.exe",
+        );
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let parts = own_processes();
+        let _ = child.kill();
+        let _ = child.wait();
+        let started = parts
+            .iter()
+            .find(|part| part.name.eq_ignore_ascii_case(name));
+        assert!(
+            started.is_some_and(|part| part.memory_bytes.is_some_and(|bytes| bytes > 0)),
+            "{parts:?}"
+        );
+        let total: u64 = parts.iter().filter_map(|part| part.memory_bytes).sum();
+        assert!(total > 0);
+    }
 
     /// An engine that counts the processes each call would start on a Mac with Docker: `version`
     /// to find it, one `stats` or `ps` to list the running containers, a `ps` and one `container

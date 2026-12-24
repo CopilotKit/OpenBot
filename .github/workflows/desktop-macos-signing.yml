@@ -33,7 +33,7 @@ on:
         default: false
         required: false
       native:
-        description: Build the native Self-Contained app for Apple Silicon with the checked-in CI parts policy (a qualification build, never published)
+        description: Build the native Self-Contained app for Apple Silicon (the CI parts policy on a qualification run; the committed stable policy on a release's tag)
         type: boolean
         default: false
         required: false
@@ -136,7 +136,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: desktop-macos-signing-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  # A native run (Release signing, on the release's tag) has a group of its own, so it never holds
+  # up or replaces Regular's signing of the same tag.
+  group: desktop-macos-signing-${{ inputs.native == true && 'native-' || '' }}${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   # A pull request's newer push replaces its dry run, freeing a macOS runner. Signing runs (tags,
   # main, dispatch) never cancel, and every commit on main keeps its own run. A reopen or a re-run
   # on the same commit waits for the run in progress (scripts/workflow-concurrency.test.ts).
@@ -375,6 +377,10 @@ jobs:
             arch: x64
             rust-target: x86_64-apple-darwin
             lipo-arch: x86_64
+        # A native run builds the Apple silicon app alone: there is no native Intel app, and a stock
+        # Intel build in a native run would be signed and kept for nothing. The whole entry, so it
+        # matches exactly. Empty for every other run.
+        exclude: ${{ fromJSON(inputs.native == true && '[{"platform":{"runner":"depot-macos-15","target":"darwin-x86_64","arch":"x64","rust-target":"x86_64-apple-darwin","lipo-arch":"x86_64"}}]' || '[]') }}
     env:
       SIGNING_SOURCE_SHA: ${{ github.sha }}
       # Where Tauri leaves a build that names its Rust target, as signed-build.ts makes every Mac
@@ -511,11 +517,12 @@ jobs:
           bun desktop/scripts/desktop-version.ts "$(bash scripts/release-build-kind.sh)"
           cat desktop/build-version.json
       # A native Self-Contained build carries only the app and its compiled parts policy: the app
-      # downloads its backend runtime and its Computer at setup. This one compiles in the checked-in
-      # CI policy, which names no signing key, so it is a qualification build and is never published
-      # (`publish` skips it). signed-build.ts checks the policy against its SHA-256 and its target.
-      # `release` says whether a release would ship this build: a tag or a release PR's branch
-      # (scripts/release-build-kind.sh), or a run that attaches to a release.
+      # downloads its backend runtime and its Computer at setup. signed-build.ts checks the policy
+      # against its SHA-256 and its target. `release` says whether a release would ship this build:
+      # a tag or a release PR's branch (scripts/release-build-kind.sh), or a run that attaches to a
+      # release. A release build compiles in the committed stable policy, whose key a pull request
+      # review approved; any other is a qualification build with the CI policy, which names no
+      # signing key and is never published (`publish` skips it, the native feed refuses it).
       - name: Name the native parts policy
         id: native
         if: inputs.native == true && matrix.platform.arch == 'arm64'
@@ -523,13 +530,14 @@ jobs:
           RELEASE_TAG: ${{ inputs.release-tag }}
         run: |
           set -euo pipefail
-          policy="$PWD/desktop/src-tauri/native-parts-policy.ci.json"
-          pin="$(shasum -a 256 "$policy" | cut -d ' ' -f 1)"
           kind="$(bash scripts/release-build-kind.sh)"
           release=false
+          policy="$PWD/desktop/src-tauri/native-parts-policy.ci.json"
           if [ "$kind" = release ] || [ -n "$RELEASE_TAG" ]; then
             release=true
+            policy="$PWD/desktop/src-tauri/native-parts-policy.stable.json"
           fi
+          pin="$(shasum -a 256 "$policy" | cut -d ' ' -f 1)"
           {
             echo "policy=$policy"
             echo "pin=$pin"
@@ -538,14 +546,15 @@ jobs:
       # The native release gate (desktop/scripts/check-native-parts-release.rb), before anything is
       # built. A native build a release would ship must compile in a policy for real people, whose
       # channel has a signed runtime and guest that this Desktop accepts. It refuses a proof policy, a
-      # loopback or IP origin, a channel with nothing published, and the CI policy above
-      # (`ci_no_keys`). So a release run fails here until a release policy exists; a qualification
-      # build is not gated.
+      # loopback or IP origin, a channel with nothing published, a CI policy (`ci_no_keys`), a stable
+      # policy that is not the committed one, and keys that are not exactly the repository's parts
+      # public key (OPENBOT_NATIVE_PARTS_PUBLIC_KEY; empty refuses). A qualification build is not gated.
       - name: Native parts release gate
         if: steps.native.outputs.release == 'true'
         env:
           POLICY: ${{ steps.native.outputs.policy }}
-        run: ruby desktop/scripts/check-native-parts-release.rb --policy "$POLICY"
+          RELEASE_KEY: ${{ vars.OPENBOT_NATIVE_PARTS_PUBLIC_KEY }}
+        run: ruby desktop/scripts/check-native-parts-release.rb --policy "$POLICY" --expect-public-key "$RELEASE_KEY"
       # The overlay carries `createUpdaterArtifacts` and the `app, dmg` targets, and only this job
       # passes it. The .dmg is what a person downloads and the .app is what becomes the
       # `.app.tar.gz` the updater installs; asking for the dmg alone would leave no .app to verify,
@@ -561,7 +570,8 @@ jobs:
           ARCH: ${{ matrix.platform.arch }}
           OPENBOT_NATIVE_PARTS_POLICY: ${{ steps.native.outputs.policy }}
           OPENBOT_NATIVE_PARTS_POLICY_SHA256: ${{ steps.native.outputs.pin }}
-          # To read the release's container-images.json when this build is a candidate.
+          # To read the release's container-images.json when this build is a candidate, or a native
+          # release build.
           GH_TOKEN: ${{ github.token }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
@@ -663,6 +673,19 @@ jobs:
             ruby desktop/scripts/check-no-homebrew.rb "$app"
             "$app/Contents/MacOS/openbot-desktop" --self-contained-native-preflight
           fi
+      # A native app is built with requireSignedVersion: its updater archive is signed again, with
+      # the version under the signature, which `tauri build` does not put there.
+      - name: Install minisign
+        if: steps.native.outputs.policy != '' && steps.build.outputs.updater == 'true'
+        run: bash scripts/retry.sh brew install minisign
+      - name: Sign the native updater archive with its version
+        if: steps.native.outputs.policy != '' && steps.build.outputs.updater == 'true'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          desktop/scripts/sign-update-archive.sh "$BUNDLE/macos/OpenBot.app.tar.gz" \
+            "$(jq -r '.version' desktop/build-version.json)" desktop/src-tauri/tauri.macos-signing.conf.json
       # Named by architecture because both builds produce `OpenBot.app.tar.gz`, and latest.json
       # points at one URL per platform. A pinned build made no updater archive.
       - name: Collect the artifacts

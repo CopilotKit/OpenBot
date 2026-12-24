@@ -88,6 +88,8 @@ const policyEnv = "OPENBOT_NATIVE_PARTS_POLICY";
 const policyPinEnv = "OPENBOT_NATIVE_PARTS_POLICY_SHA256";
 const MAC_CI_POLICY = "src-tauri/native-parts-policy.ci.json";
 const WINDOWS_CI_POLICY = "src-tauri/native-parts-policy.windows.ci.json";
+const MAC_STABLE_POLICY = "src-tauri/native-parts-policy.stable.json";
+const WINDOWS_STABLE_POLICY = "src-tauri/native-parts-policy.windows.stable.json";
 const sha256 = (bytes: string | Buffer) =>
   createHash("sha256").update(bytes).digest("hex");
 
@@ -136,6 +138,10 @@ function fakeRun(
   };
   return { run, calls };
 }
+
+/** The runner a native stable release build needs: its release carries its own images. */
+const stableRelease = () =>
+  fakeRun({ version: "v0.3.0", commit: SHA, images: {} });
 
 function plan(
   dir: string,
@@ -196,15 +202,55 @@ test("a signed build never inherits the proof-build flag", () => {
   const env = { PATH: "/bin", OPENBOT_NATIVE_PROOF_BUILD: "1" };
   expect(buildEnv(env, plan(dir, run))).toEqual({ PATH: "/bin" });
   const native = nativeFor("darwin", "arm64", MAC_CI_POLICY);
-  const nativeEnv = buildEnv(env, plan(dir, run, "darwin", native));
+  const nativeEnv = buildEnv(
+    env,
+    plan(dir, stableRelease().run, "darwin", native),
+  );
   expect(nativeEnv).not.toHaveProperty("OPENBOT_NATIVE_PROOF_BUILD");
+});
+
+// A proof build is never shipped: a signed build named as one, or given a proof parts policy (one
+// with a proof root), fails before anything is built.
+test("a signed build fails on the proof-build flag or a proof parts policy", () => {
+  for (const value of ["1", "0", ""]) {
+    expect(() =>
+      nativeBuild("darwin", "arm64", {
+        PATH: "/bin",
+        OPENBOT_NATIVE_PROOF_BUILD: value,
+      }),
+    ).toThrow(/never a proof build/);
+    expect(() =>
+      nativeBuild("win32", "x64", {
+        ...policyEnvFor(WINDOWS_CI_POLICY),
+        OPENBOT_NATIVE_PROOF_BUILD: value,
+      }),
+    ).toThrow(/never a proof build/);
+  }
+  const dir = mkdtempSync(join(tmpdir(), "signed-build-proof-"));
+  temps.push(dir);
+  const path = join(dir, "native-parts-policy.proof.json");
+  const proof = `${JSON.stringify({
+    ...JSON.parse(real(MAC_CI_POLICY)),
+    proof_root_ca: "-----BEGIN CERTIFICATE-----\n",
+  })}\n`;
+  writeFileSync(path, proof);
+  expect(() =>
+    nativeBuild("darwin", "arm64", {
+      [policyEnv]: path,
+      [policyPinEnv]: sha256(proof),
+    }),
+  ).toThrow(/never a proof build/);
+  // The checked-in policies are not proof policies.
+  expect(
+    nativeBuild("darwin", "arm64", policyEnvFor(MAC_CI_POLICY)),
+  ).toBeDefined();
 });
 
 // The native installer is the app and its compiled policy. Before, it also carried the backend
 // runtime, `native-vnext/` (1.67 GB), which made a 652 MB DMG.
 test("the native Mac build compiles in its parts policy, carries no native-vnext, and updates from the native feed", () => {
   const dir = desktop(stable);
-  const { run, calls } = fakeRun();
+  const { run, calls } = stableRelease();
   const native = nativeFor("darwin", "arm64", MAC_CI_POLICY);
   expect(native).toEqual({
     target: "aarch64-apple-darwin",
@@ -238,6 +284,7 @@ test("the native Mac build compiles in its parts policy, carries no native-vnext
     endpoints: [
       "https://downloads.copilotkit.ai/native/desktop/aarch64-apple-darwin/latest/latest.json",
     ],
+    requireSignedVersion: true,
   });
   expect(overlay.bundle).toEqual(stock.bundle);
   // The updater key and the checked policy reach the build, which compiles the policy in.
@@ -257,10 +304,14 @@ test("the native Mac build compiles in its parts policy, carries no native-vnext
     PATH: "/bin",
     TAURI_SIGNING_PRIVATE_KEY: "fixture",
     TAURI_SIGNING_PRIVATE_KEY_PASSWORD: "fixture",
+    OPENBOT_PINNED_DEPLOYMENT: join(dir, "work", "container-images.json"),
     [policyEnv]: native.policy,
     [policyPinEnv]: native.pin,
   });
-  expect(calls).toEqual([]);
+  // The one call: its release's images.
+  expect(calls.map((call) => call.slice(0, 4))).toEqual([
+    ["gh", "release", "download", "v0.3.0"],
+  ]);
 });
 
 test("a native candidate is pinned like any candidate and carries no updater", () => {
@@ -278,6 +329,95 @@ test("a native candidate is pinned like any candidate and carries no updater", (
   ]);
 });
 
+// A native engine runs only from the images the build compiles in (native_engine_image.rs), so a
+// stable native build that carried none could Start only langgraph-ts: a CrewAI or Agno pick made in
+// Regular would not Start. So a native stable release compiles in its own release's images, as a
+// candidate does, and keeps its updater: an update is a newer app with that newer release's images,
+// so the app and its images always move together.
+for (const [platform, arch, policy, feedTarget] of [
+  ["darwin", "arm64", MAC_STABLE_POLICY, "aarch64-apple-darwin"],
+  ["win32", "x64", WINDOWS_STABLE_POLICY, "x86_64-pc-windows-msvc"],
+] as const) {
+  test(`a native ${platform} stable release is pinned to its own release's images and keeps its updater`, () => {
+    const dir = desktop(stable);
+    const { run, calls } = fakeRun({
+      version: "v0.3.0",
+      commit: SHA,
+      images: {},
+    });
+    const native = nativeFor(platform, arch, policy);
+    const result = plan(dir, run, platform, native);
+    expect(calls[0]).toEqual([
+      "gh",
+      "release",
+      "download",
+      "v0.3.0",
+      "--repo",
+      "CopilotKit/OpenBot",
+      "--pattern",
+      "container-images.json",
+      "--dir",
+      join(dir, "work"),
+      "--clobber",
+    ]);
+    // The images, compiled in.
+    expect(result.env.OPENBOT_PINNED_DEPLOYMENT).toBe(
+      join(dir, "work", "container-images.json"),
+    );
+    expect(result.images).toBe("v0.3.0");
+    // And the updater: not a pinned build, the key kept, the native feed in the overlay.
+    expect(result.pinned).toBeNull();
+    expect(result.updater).toBe(true);
+    expect(result.unset).toEqual([]);
+    const overlay = JSON.parse(readFileSync(join(dir, PINNED_OVERLAY), "utf8"));
+    expect(overlay.plugins.updater.endpoints).toEqual([
+      `https://downloads.copilotkit.ai/native/desktop/${feedTarget}/latest/latest.json`,
+    ]);
+    // latest.json is not signed: the native app takes an update only when its signature names the
+    // version the feed announces, so an older signed app is never offered as a newer one.
+    expect(overlay.plugins.updater.requireSignedVersion).toBe(true);
+    const env = buildEnv(
+      { PATH: "/bin", TAURI_SIGNING_PRIVATE_KEY: "fixture" },
+      result,
+    );
+    expect(env.TAURI_SIGNING_PRIVATE_KEY).toBe("fixture");
+    expect(env.OPENBOT_PINNED_DEPLOYMENT).toBe(
+      join(dir, "work", "container-images.json"),
+    );
+    // The record says which images it carries, and never `pinned`, which the signing and attach
+    // scripts read as "no updater" (sign-windows-update.sh, publish-signed-*.sh).
+    const record = JSON.parse(
+      readFileSync(join(dir, "build-version.json"), "utf8"),
+    );
+    expect(record.pinned).toBeUndefined();
+    expect(record.pinnedImages).toBe("v0.3.0");
+  });
+}
+
+test("a native stable release refuses images from another commit or release, and one with no release", () => {
+  const native = nativeFor("darwin", "arm64", MAC_STABLE_POLICY);
+  const other = fakeRun({ version: "v0.3.0", commit: OTHER_SHA, images: {} });
+  expect(() => plan(desktop(stable), other.run, "darwin", native)).toThrow(
+    /Sign the release from its tag/,
+  );
+  const wrong = fakeRun({ version: "v0.2.9", commit: SHA, images: {} });
+  expect(() => plan(desktop(stable), wrong.run, "darwin", native)).toThrow(
+    /names v0.2.9, not v0.3.0/,
+  );
+  const none = fakeRun();
+  expect(() => plan(desktop(stable), none.run, "darwin", native)).toThrow(
+    /release not found/,
+  );
+});
+
+test("a stock stable release is still built from no images and asks GitHub nothing", () => {
+  const { run, calls } = fakeRun();
+  const result = plan(desktop(stable), run);
+  expect(result.images).toBeNull();
+  expect(result.env.OPENBOT_PINNED_DEPLOYMENT).toBeUndefined();
+  expect(calls).toEqual([]);
+});
+
 test("a native build refuses a signing overlay with no downloads-mirror feed to put its own beside", () => {
   const dir = desktop(stable);
   const overlay = "src-tauri/tauri.macos-signing.conf.json";
@@ -286,7 +426,7 @@ test("a native build refuses a signing overlay with no downloads-mirror feed to 
     "https://github.com/CopilotKit/OpenBot/releases/latest/download/latest.json",
   ];
   writeFileSync(join(dir, overlay), JSON.stringify(signing));
-  const { run } = fakeRun();
+  const { run } = stableRelease();
   const native = nativeFor("darwin", "arm64", MAC_CI_POLICY);
   expect(() => plan(dir, run, "darwin", native)).toThrow(
     /names no \/latest\/latest\.json feed/,
@@ -351,7 +491,7 @@ test("a native build refuses a half-named, changed or foreign parts policy befor
 
 test("the native Windows build names its target and identifier, carries no native-vnext, and updates from its native feed", () => {
   const dir = desktop(stable);
-  const { run } = fakeRun();
+  const { run } = stableRelease();
   const native = nativeFor("win32", "x64", WINDOWS_CI_POLICY);
   expect(native.target).toBe("x86_64-pc-windows-msvc");
   const result = plan(dir, run, "win32", native);
@@ -376,12 +516,14 @@ test("the native Windows build names its target and identifier, carries no nativ
     endpoints: [
       "https://downloads.copilotkit.ai/native/desktop/x86_64-pc-windows-msvc/latest/latest.json",
     ],
+    requireSignedVersion: true,
   });
   expect(
     buildEnv({ PATH: "/bin", TAURI_SIGNING_PRIVATE_KEY: "fixture" }, result),
   ).toEqual({
     PATH: "/bin",
     TAURI_SIGNING_PRIVATE_KEY: "fixture",
+    OPENBOT_PINNED_DEPLOYMENT: join(dir, "work", "container-images.json"),
     [policyEnv]: native.policy,
     [policyPinEnv]: native.pin,
   });
@@ -938,7 +1080,9 @@ test("a native Windows release run leaves the artifact the native Desktop feed p
     );
   }
 
-  // `tauri signer sign` writes `<installer>.sig`: base64 of a minisign signature (prehashed Ed25519).
+  // A native installer is signed by sign-update-archive.sh with minisign itself, the version in the
+  // trusted comment (requireSignedVersion), and its .sig is base64 of the minisign signature
+  // (prehashed Ed25519). Here minisign writes this one, signed with a throwaway key.
   const { privateKey } = generateKeyPairSync("ed25519");
   const keyId = Buffer.from("0123456789abcdef", "hex");
   const signature = signBytes(
@@ -946,30 +1090,32 @@ test("a native Windows release run leaves the artifact the native Desktop feed p
     createHash("blake2b512").update(installerBytes).digest(),
     privateKey,
   );
-  const trusted = `timestamp:1\tfile:${installer}`;
+  const trusted = `timestamp:1\tfile:${installer}\tversion:${version}`;
   const global = signBytes(
     null,
     Buffer.concat([signature, Buffer.from(trusted)]),
     privateKey,
   );
-  const sig = Buffer.from(
-    `untrusted comment: signature from tauri secret key\n${Buffer.concat([Buffer.from("ED"), keyId, signature]).toString("base64")}\ntrusted comment: ${trusted}\n${global.toString("base64")}\n`,
-  ).toString("base64");
+  const minisig = `untrusted comment: signature from tauri secret key\n${Buffer.concat([Buffer.from("ED"), keyId, signature]).toString("base64")}\ntrusted comment: ${trusted}\n${global.toString("base64")}\n`;
+  const sig = Buffer.from(minisig).toString("base64");
   const stubs = join(dir, "stubs");
   mkdirSync(stubs);
-  writeFileSync(join(dir, "fixture.sig"), sig);
+  writeFileSync(join(dir, "fixture.minisig"), minisig);
+  // minisign -S writes the fixture to its -x path (reading the password from standard input); -V
+  // stands in for the check against the app's public key.
   writeFileSync(
-    join(stubs, "tauri"),
-    `#!/bin/sh\ncp "${join(dir, "fixture.sig")}" "$3.sig"\n`,
+    join(stubs, "minisign"),
+    `#!/bin/bash\nout=""\nsign=false\nwhile [ $# -gt 0 ]; do case "$1" in -S) sign=true ;; -x) out="$2"; shift ;; esac; shift; done\nif $sign; then cat > /dev/null; cp "${join(dir, "fixture.minisig")}" "$out"; fi\nexit 0\n`,
     { mode: 0o755 },
   );
-  writeFileSync(join(stubs, "minisign"), "#!/bin/sh\nexit 0\n", {
-    mode: 0o755,
-  });
+  const step = signing.jobs["sign-update"]?.steps?.find(
+    (entry) => entry.name === "Sign and verify against the app's public key",
+  );
+  expect(step?.env?.NATIVE).toBe(expression("inputs.native == true"));
   const env = {
     PATH: `${stubs}:${process.env.PATH ?? ""}`,
-    TAURI: join(stubs, "tauri"),
-    TAURI_SIGNING_PRIVATE_KEY: "fixture",
+    TAURI_SIGNING_PRIVATE_KEY: Buffer.from("fixture key").toString("base64"),
+    NATIVE: "true",
     RUNNER_TEMP: dir,
   };
   const signed = bash(

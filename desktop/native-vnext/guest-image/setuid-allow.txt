@@ -1,0 +1,31 @@
+# Every setuid or setgid file the guest image may hold: mode, then path. build-image.rb and
+# check-image.rb fail on any other. The guest's own come from Ubuntu's packages (packages-*.lock);
+# those under /opt/openbot-managed-stock are the released OpenBot Computer image's, unchanged.
+# A new entry needs a reason in the pull request that adds it.
+2755 /opt/openbot-managed-stock/usr/bin/chage
+2755 /opt/openbot-managed-stock/usr/bin/expiry
+2755 /opt/openbot-managed-stock/usr/sbin/pam_extrausers_chkpwd
+2755 /opt/openbot-managed-stock/usr/sbin/unix_chkpwd
+2755 /usr/bin/chage
+2755 /usr/bin/expiry
+2755 /usr/sbin/pam_extrausers_chkpwd
+2755 /usr/sbin/unix_chkpwd
+4754 /usr/lib/dbus-1.0/dbus-daemon-launch-helper
+4755 /opt/openbot-managed-stock/package/admin/s6-overlay-helpers-0.1.2.0/command/s6-overlay-suexec
+4755 /opt/openbot-managed-stock/usr/bin/chfn
+4755 /opt/openbot-managed-stock/usr/bin/chsh
+4755 /opt/openbot-managed-stock/usr/bin/gpasswd
+4755 /opt/openbot-managed-stock/usr/bin/mount
+4755 /opt/openbot-managed-stock/usr/bin/newgrp
+4755 /opt/openbot-managed-stock/usr/bin/passwd
+4755 /opt/openbot-managed-stock/usr/bin/su
+4755 /opt/openbot-managed-stock/usr/bin/sudo
+4755 /opt/openbot-managed-stock/usr/bin/umount
+4755 /usr/bin/chfn
+4755 /usr/bin/chsh
+4755 /usr/bin/gpasswd
+4755 /usr/bin/mount
+4755 /usr/bin/newgrp
+4755 /usr/bin/passwd
+4755 /usr/bin/su
+4755 /usr/bin/umount

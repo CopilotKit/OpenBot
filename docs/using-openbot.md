@@ -831,10 +831,14 @@ restart** brings the new version of both.
 
 ## Set up OpenBot Desktop with no container engine
 
-Some OpenBot Desktop builds for Apple silicon Macs run OpenBot (Self-Contained) natively, with
-no container engine. They get their license the same way as other builds: you sign in to
-CopilotKit and accept the evaluation agreement, and OpenBot gets the free 30-day license for you.
-Setup goes like this:
+These builds are not released yet: this section describes how they will work. Builds of OpenBot
+Desktop for Apple silicon Macs and for Windows x64 PCs will run OpenBot (Self-Contained) natively,
+with no container engine. On Windows they need Windows Hypervisor
+Platform turned on: if it is off, setup says so and shows how to turn it on. The installer holds
+only OpenBot Desktop. OpenBot downloads and checks the rest at the first Start. These builds get
+their license the same way as other builds: you sign in to CopilotKit and accept the evaluation
+agreement, and OpenBot gets the free 30-day license for you. They update like other builds:
+**Update and restart** brings the new version of the app. Setup goes like this:
 
 1. **Where OpenBot runs.** Choose **OpenBot (Self-Contained)**. Under **What this computer needs**,
    these builds ask for **10 GB of free disk space for setup** on a first setup. Other builds,

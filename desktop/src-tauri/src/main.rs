@@ -29,6 +29,11 @@ mod local_openbot;
 // Windows: the Computer launcher only, until its Intelligence and OpenBot sidecars exist there.
 #[cfg_attr(target_os = "windows", allow(dead_code))]
 mod native_computer_vm;
+// Used once a Start picks an engine other than LangGraph's (`native_openbot`).
+#[allow(dead_code)]
+mod native_engine_config;
+#[allow(dead_code)]
+mod native_engine_relay;
 #[cfg(all(
     openbot_native_proof,
     any(
@@ -159,6 +164,13 @@ struct Shell {
     ))]
     native_front:
         Mutex<Option<std::sync::Arc<openbot_desktop_lib::native_owned_front::NativeOwnedFront>>>,
+    /// The usage-data settings the native server is started with, as Regular's server is
+    /// (`desktop_telemetry::runtime_env`), set once the app's telemetry is (`native_openbot::UsageEnvironment`).
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    native_usage: std::sync::OnceLock<native_openbot::UsageEnvironment>,
     /// A native OpenBot server a test says runs, in place of `native_intelligence`'s
     /// (`local_openbot::testing`).
     #[cfg(all(
@@ -2322,11 +2334,41 @@ fn launch_native(
     root: &Path,
     model: NativeConnection,
 ) -> Result<(), Problem> {
+    // The connection first: the backend gives its Learning agent the model it comes to.
+    let connection = native_connection(root, model)?;
     let intelligence = owned.insert(native_intelligence::Intelligence::launch(
-        host, runtime, root,
+        host,
+        runtime,
+        root,
+        connection.credential(),
     )?);
     remember_selected_root(shell, root);
-    start_native_openbot(shell, intelligence, root, model)
+    start_native_openbot(
+        shell,
+        intelligence,
+        root,
+        NativeConnection::Kept(connection),
+    )
+}
+
+/// The connection `model` comes to: the setup window's choice, resolved and kept, or the one kept.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn native_connection(
+    root: &Path,
+    model: NativeConnection,
+) -> Result<native_openbot::Connection, Problem> {
+    Ok(match model {
+        NativeConnection::Chosen(model) => {
+            let model = start_stack_credential(root, model)?;
+            persist_native_model_choice(root, &model)?;
+            connect_apps_at_start(root);
+            native_openbot::Connection::chosen(model)
+        }
+        NativeConnection::Kept(connection) => connection,
+    })
 }
 
 /// OpenBot and its Computer, on the running backend `intelligence`.
@@ -2340,29 +2382,136 @@ fn start_native_openbot(
     root: &Path,
     model: NativeConnection,
 ) -> Result<(), Problem> {
-    let connection = match model {
-        NativeConnection::Chosen(model) => {
-            let model = start_stack_credential(root, model)?;
-            persist_native_model_choice(root, &model)?;
-            native_openbot::Connection::chosen(model)
-        }
-        NativeConnection::Kept(connection) => connection,
-    };
+    let connection = native_connection(root, model)?;
     let mut stored_front = shell.native_front.lock().unwrap();
     if stored_front.is_none() {
-        let front = openbot_desktop_lib::native_owned_front::NativeOwnedFront::reserve().map_err(
-            |error| {
-                Problem::with(
-                    "Could not reserve the native OpenBot address.",
-                    error.to_string(),
-                )
-            },
-        )?;
+        let front = reserve_native_front(root)?;
         *stored_front = Some(std::sync::Arc::new(front));
     }
     let front = stored_front.as_ref().unwrap().clone();
     drop(stored_front);
-    intelligence.start_openbot(root, connection, front)
+    // With no app telemetry (the headless proof build), the server is told nothing, as before.
+    let usage = shell
+        .native_usage
+        .get()
+        .cloned()
+        .unwrap_or_else(|| std::sync::Arc::new(std::collections::BTreeMap::new));
+    intelligence.start_openbot(root, connection, front, usage)
+}
+
+/**
+The native front, with the app on the installation's `APP_PORT` and its artifacts host on its
+`ARTIFACTS_PORT`, as Regular publishes them (`env::Ports`, 3010 and 3011 until a Start records
+others), and the ports it got recorded there for the next launch. The app's origin is where the
+WebView keeps the app's stored state (saved drafts, the chosen Bot, skins) and where a sign-in comes
+back to; every artifact's link (a share link among them) is on the artifacts host. On a port of the
+system's each launch, both were lost at every relaunch. A port the last run recorded is waited for
+while it lets go, as Regular's Start waits (`Ports::for_start`).
+*/
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn reserve_native_front(
+    root: &Path,
+) -> Result<openbot_desktop_lib::native_owned_front::NativeOwnedFront, Problem> {
+    let ports = openbot_env::Ports::read(root).unwrap_or_default();
+    let (app, artifacts) = (ports.app, ports.artifacts);
+    if let Ok(own) = openbot_env::Ports::recorded(root) {
+        let waiting = [app, artifacts]
+            .into_iter()
+            .filter(|port| own.contains(port))
+            .collect();
+        openbot_env::wait_for_own_ports(waiting, openbot_env::OWN_PORTS_PATIENCE);
+    }
+    let front =
+        openbot_desktop_lib::native_owned_front::NativeOwnedFront::reserve_at(app, artifacts)
+            .map_err(|error| {
+                Problem::with(
+                    "Could not reserve the native OpenBot address.",
+                    error.to_string(),
+                )
+            })?;
+    let ports = std::collections::BTreeMap::from([
+        ("APP_PORT".to_owned(), front.app_port().to_string()),
+        (
+            "ARTIFACTS_PORT".to_owned(),
+            front.artifacts_port().to_string(),
+        ),
+    ]);
+    openbot_env::write(&root.join(".env"), &ports, &Default::default()).map_err(|error| {
+        Problem::with(
+            "OpenBot could not record the app's address for its next start.",
+            error.to_string(),
+        )
+    })?;
+    Ok(front)
+}
+
+#[cfg(all(
+    test,
+    any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )
+))]
+mod native_front_ports {
+    /**
+    FOUND IN THE SCv1/SCv2 PARITY AUDIT. The native front took a port of the system's for the app
+    at every launch, so the app's origin, and everything the WebView keeps for it (saved drafts, the
+    chosen Bot, skins), was new each time, and the OAuth return address moved. Regular keeps its
+    `APP_PORT`. Native now does too: the recorded port again on the next launch, and when somebody
+    else holds it, another one, recorded for the launch after.
+    */
+    #[test]
+    fn the_app_keeps_its_address_across_launches_and_moves_off_a_port_somebody_holds() {
+        let root = crate::test_support::temp_root("native-front-app-port");
+        std::fs::create_dir_all(&root).unwrap();
+        let free = || {
+            std::net::TcpListener::bind(("127.0.0.1", 0))
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port()
+        };
+        let (app, artifacts) = (free(), free());
+        std::fs::write(
+            root.join(".env"),
+            format!("APP_PORT={app}\nARTIFACTS_PORT={artifacts}\n"),
+        )
+        .unwrap();
+        let port_of = |front: &openbot_desktop_lib::native_owned_front::NativeOwnedFront| {
+            front
+                .origin()
+                .rsplit(':')
+                .next()
+                .unwrap()
+                .parse::<u16>()
+                .unwrap()
+        };
+        for launch in 0..2 {
+            let front = super::reserve_native_front(&root).unwrap();
+            assert_eq!(port_of(&front), app, "launch {launch}");
+            assert_eq!(front.artifacts_port(), artifacts, "launch {launch}");
+        }
+        // The last front lets its port go a moment after it is dropped, as a quit process does.
+        let patience = super::openbot_env::OWN_PORTS_PATIENCE;
+        assert!(super::openbot_env::wait_for_own_ports(vec![app], patience).is_empty());
+        let somebody = std::net::TcpListener::bind(("127.0.0.1", app)).unwrap();
+        let moved = super::reserve_native_front(&root).unwrap();
+        let elsewhere = port_of(&moved);
+        assert_ne!(elsewhere, app);
+        assert_eq!(
+            super::openbot_env::Ports::read(&root).unwrap().app,
+            elsewhere
+        );
+        drop(moved);
+        drop(somebody);
+        let after = super::reserve_native_front(&root).unwrap();
+        assert_eq!(port_of(&after), elsewhere);
+        drop(after);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }
 
 /**
@@ -4255,7 +4404,10 @@ fn watch_test_feed<R: tauri::Runtime>(app: &tauri::AppHandle<R>, folder: PathBuf
 fn app_update_feed<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<app_update::Feed> {
     app_update::Feed::of(
         &app.package_info().version,
-        deployment::pinned().is_some(),
+        app_update::held_by_pin(
+            deployment::pinned().is_some(),
+            openbot_desktop_lib::native_parts::compiled_in(),
+        ),
         app.config().plugins.0.get("updater"),
     )
 }
@@ -4420,13 +4572,59 @@ fn app_update_status<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> app_update
     // An offer closed before comes back once the company's OpenBot moves past this app.
     follow_company_release(app);
     let config = app.path().app_config_dir().ok();
-    app_update::status(
+    let mut status = app_update::status(
         &app.state::<Shell>().app_update,
         &app.package_info().version,
         config.as_deref(),
         app_update_feed(app).is_some(),
         this_app_place(app).needs_move(),
-    )
+    );
+    status.restart_to_update = native_restart_to_update(app);
+    status
+}
+
+/**
+Whether the OpenBot running here would apply a ready update on Restart (`native_update_to_apply`):
+the banner then offers Restart to update. A native update downloads beside the running one and is
+switched to by the next Start, so until now it waited, unsaid, for a Restart nobody was asked for.
+Never waits on a Start or a Stop that holds the native backend: the banner asks again in a minute.
+*/
+fn native_restart_to_update<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    {
+        let shell = app.state::<Shell>();
+        if !matches!(shell.local(), local_openbot::LocalOpenBot::Native { .. }) {
+            return false;
+        }
+        let running = shell
+            .native_intelligence
+            .try_lock()
+            .ok()
+            .and_then(|intelligence| intelligence.as_ref()?.openbot_connection())
+            .is_some();
+        // On a thread of its own: the parts store holds a blocking HTTP client, whose runtime must
+        // not be dropped on the async runtime the page's command runs on.
+        running
+            && native_host(app).ok().flatten().is_some_and(|host| {
+                std::thread::scope(|scope| {
+                    scope
+                        .spawn(|| native_lifecycle::update_waiting(host))
+                        .join()
+                        .unwrap_or(false)
+                })
+            })
+    }
+    #[cfg(not(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )))]
+    {
+        let _ = app;
+        false
+    }
 }
 
 /// Close the offer on `version` until a newer one comes out.
@@ -6711,6 +6909,8 @@ async fn start_stack<R: tauri::Runtime>(
                 ));
             }
             let status_app = app.clone();
+            let failures = desktop_telemetry::failures_recorded(&app);
+            setup_phase("start");
             let started = tauri::async_runtime::spawn_blocking(move || {
                 if harness.is_some() {
                     return Err(Problem::refusal(
@@ -6721,11 +6921,13 @@ async fn start_stack<R: tauri::Runtime>(
             })
             .await;
             ask_status_window_to_read(&status_app);
-            // The database, as it came up or as Start left it, as after Regular's Start.
-            desktop_telemetry::check_database(&status_app);
-            return started.map_err(|error| {
+            let started = started.map_err(|error| {
                 Problem::with("Native OpenBot Start failed.", error.to_string())
             })?;
+            native_start_said(&status_app, failures, &started);
+            // The database, as it came up or as Start left it, as after Regular's Start.
+            desktop_telemetry::check_database(&status_app);
+            return started;
         }
         #[cfg(not(any(
             all(target_os = "macos", target_arch = "aarch64"),
@@ -6740,6 +6942,49 @@ async fn start_stack<R: tauri::Runtime>(
     }
     #[cfg(not(openbot_native))]
     start_regular(app, root, api_url, gateway_ws_url, model, harness).await
+}
+
+/// A native Start in usage data, said as Regular's Start says it (`start_regular`,
+/// `start_stack_now`): `activated`, then the account link in the background, once it started; one
+/// `setup_failed` when it failed and no step said why; nothing for a refusal.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn native_start_said<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    failures: u64,
+    started: &Result<(), Problem>,
+) {
+    match started {
+        Ok(()) => {
+            desktop_telemetry::activated(app);
+            desktop_telemetry::link_account_after_start(app);
+        }
+        Err(problem) => desktop_telemetry::unreported_failure(
+            app,
+            failures,
+            current_setup_phase(),
+            problem,
+            refused_not_failed(problem),
+        ),
+    }
+}
+
+/// The native server is started with the usage-data settings Regular's server is started with,
+/// as they stand at each start (`native_openbot::UsageEnvironment`).
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn native_usage_follows_telemetry<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let telemetry = app.clone();
+    let _ = app
+        .state::<Shell>()
+        .native_usage
+        .set(std::sync::Arc::new(move || {
+            desktop_telemetry::runtime_env(&telemetry)
+        }));
 }
 
 /// Native Start on `connection` under the startup lock, then local folder access, as Regular's
@@ -8235,8 +8480,9 @@ where
 /**
 The Windows uninstaller's stop (`uninstall`, run from `windows/hooks.nsh`): what OpenBot runs for the
 installation it last launched is stopped, and OpenBot's machine removed when the person chose to
-delete OpenBot's data. Each line goes to stdout, which the uninstaller shows in its details. Answers
-0 when everything stopped, 1 otherwise; the uninstaller goes on either way.
+delete OpenBot's data. A native build removes native's own data instead (`uninstall_as_built`).
+Each line goes to stdout, which the uninstaller shows in its details. Answers 0 when everything
+stopped, 1 otherwise; the uninstaller goes on either way.
 */
 fn stop_for_uninstall(asked: uninstall::Asked) -> i32 {
     // The details go to OpenBot's own log, as the app's would; the uninstaller shows plain words.
@@ -8251,14 +8497,133 @@ fn stop_for_uninstall(asked: uninstall::Asked) -> i32 {
         println!("OpenBot didn't finish stopping in time. Uninstalling anyway.");
         std::process::exit(1);
     });
-    let root = last_launched_root().unwrap_or_else(stack::default_root);
-    let failures = uninstall::stop_with(&mut ThisComputerAtUninstall, &root, asked, &mut |line| {
+    let failures = uninstall_as_built(native_provider_as_built(), asked, &mut |line| {
         println!("{line}")
     });
     for failure in &failures {
         println!("{failure} {}", uninstall::UNINSTALLING_ANYWAY);
     }
     i32::from(!failures.is_empty())
+}
+
+/// The native provider this build runs (`NativeHost::from_build`), `None` in a Regular build. The
+/// error is why a native package can't run here.
+fn native_provider_as_built() -> Result<Option<&'static str>, String> {
+    native_vnext::NativeHost::from_build()
+        .map(|host| host.map(|host| host.provider_name()))
+        .map_err(|problem| problem.detail.unwrap_or(problem.said))
+}
+
+/**
+What the uninstaller's stop does for the build it belongs to: `native` is
+`native_provider_as_built`. Every failed step's plain line is returned.
+
+A Regular build stops and removes its installation (`uninstall::stop_with`). A native build removes
+only native's own data (`remove_native_for_uninstall`): a Regular or older OpenBot on the same PC,
+its folder, engine and machine, is not this build's and stays. A native package that can't run here
+never set anything up, so it touches nothing.
+*/
+fn uninstall_as_built(
+    native: Result<Option<&str>, String>,
+    asked: uninstall::Asked,
+    say: &mut dyn FnMut(&str),
+) -> Vec<String> {
+    match native {
+        Ok(None) => {
+            let root = last_launched_root().unwrap_or_else(stack::default_root);
+            uninstall::stop_with(&mut ThisComputerAtUninstall, &root, asked, say)
+        }
+        Ok(Some(provider)) => remove_native_for_uninstall(
+            openbot_desktop_lib::native_dirs::current().as_ref(),
+            provider,
+            asked,
+            say,
+        ),
+        Err(problem) => {
+            log::warn!(
+                "[uninstall] this native package can't run here ({problem}); nothing removed"
+            );
+            Vec::new()
+        }
+    }
+}
+
+/**
+Native Self-Contained's own data removed, when the person ticked "Delete the application data":
+the provider's installation in `layout` (its database, the Computer's disk, the DPAPI secrets and
+its record, through `uninstall::remove_native_installation`, which takes the record last), its
+logs and the parts store, as the move to OpenBot Cloud removes native (`desktop_move`). Then the
+native folders around them, only when nothing else is left in them. Without the tick nothing goes,
+for a reinstall to find. Native's processes are gone already: they run in the app's job, which
+Windows ends with the app, and the uninstaller closed it first.
+*/
+fn remove_native_for_uninstall(
+    layout: Option<&openbot_desktop_lib::native_dirs::Layout>,
+    provider: &str,
+    asked: uninstall::Asked,
+    say: &mut dyn FnMut(&str),
+) -> Vec<String> {
+    if !asked.delete_data {
+        log::info!("[uninstall] native {provider}: its data stays");
+        return Vec::new();
+    }
+    let files = "Couldn't remove all of OpenBot's files.".to_owned();
+    let Some(layout) = layout else {
+        log::warn!("[uninstall] this account has no folder for native's data");
+        return vec![files];
+    };
+    let owned = layout.owned_by(provider);
+    let mut failures = Vec::new();
+    say("Removing OpenBot's files.");
+    let installation = &owned.installation;
+    let recorded = std::fs::symlink_metadata(installation.join(uninstall::NATIVE_RECORD))
+        .is_ok_and(|found| found.is_file());
+    // Without its record the folder is still native's alone, and one native refuses to use again.
+    let removed = if recorded {
+        uninstall::remove_native_installation(installation, dirs::home_dir().as_deref())
+    } else {
+        remove_native_path(installation)
+    };
+    let logs = remove_native_path(&owned.logs);
+    for (step, result) in [("installation", removed), ("logs", logs)] {
+        match result {
+            Ok(()) => log::info!("[uninstall] native {provider}: removed its {step}"),
+            Err(error) => {
+                log::warn!("[uninstall] native {provider}: removing its {step} failed: {error}");
+                if !failures.contains(&files) {
+                    failures.push(files.clone());
+                }
+            }
+        }
+    }
+    say("Removing OpenBot's software.");
+    match remove_native_path(&owned.parts) {
+        Ok(()) => log::info!("[uninstall] removed {}", owned.parts.display()),
+        Err(error) => {
+            log::warn!("[uninstall] removing native's parts failed: {error}");
+            failures.push("Couldn't remove all of OpenBot's software.".to_owned());
+        }
+    }
+    // Fails, and changes nothing, when anything is left in them.
+    let _ = std::fs::remove_dir(&layout.logs);
+    let _ = std::fs::remove_dir(layout.data.path());
+    failures
+}
+
+/// `path` removed: a folder with everything in it, a file, or a link as a link, never followed.
+/// Nothing there is no failure.
+fn remove_native_path(path: &Path) -> Result<(), String> {
+    let removed = match std::fs::symlink_metadata(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => Err(error),
+        // A link to a folder is a directory entry on Windows, a file elsewhere.
+        Ok(found) if found.file_type().is_symlink() => {
+            std::fs::remove_file(path).or_else(|_| std::fs::remove_dir(path))
+        }
+        Ok(found) if found.is_dir() => std::fs::remove_dir_all(path),
+        Ok(_) => std::fs::remove_file(path),
+    };
+    removed.map_err(|error| format!("{}: {error}", path.display()))
 }
 
 /// The app's identifier as built, the name of each folder Tauri keeps for it. Beside an installed
@@ -9000,7 +9365,8 @@ fn start_environment_with<R: tauri::Runtime>(
 }
 
 /**
-The app broker's settings, read where the person keeps them and handed over at runtime only.
+The app broker's settings, read where the person keeps them and handed over at runtime only, to
+Regular's server and to the native one (`native_openbot::server_environment`).
 
 None of them is written, moved or purged. A Composio key in `.env` stays in `.env` and wins; a
 provisioned one stays in the protected store. Pinning them also beats a blank value inherited from
@@ -9056,17 +9422,27 @@ fn persist_start_environment(
      * failed. Asks nobody when a key is supplied or already kept. Never fatal.
      */
     if local_eval_state::read(root, None).is_some() {
-        static STARTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let attempt = format!(
-            "apps-start-{}",
-            STARTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        );
-        if let Err(problem) = connect_apps(root, &attempt) {
-            log::warn!("[apps] {}", problem.said);
-        }
+        connect_apps_at_start(root);
     }
     secrets.extend(broker_runtime(root));
     Ok((settings, secrets))
+}
+
+/**
+Start's own attempt at this installation's Composio project (`connect_apps`), for an installation
+signed in to CopilotKit: Regular's Start when its stack is recorded, and every native Start, which
+the licence from that sign-in already gates. Asks nobody when a key is supplied or already kept.
+Never fatal.
+*/
+fn connect_apps_at_start(root: &Path) {
+    static STARTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let attempt = format!(
+        "apps-start-{}",
+        STARTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    );
+    if let Err(problem) = connect_apps(root, &attempt) {
+        log::warn!("[apps] {}", problem.said);
+    }
 }
 
 fn cleanup_before_start<R, C>(
@@ -12466,6 +12842,8 @@ fn native_desktop_status(
             status.app_port = tauri::Url::parse(front.origin())
                 .ok()
                 .and_then(|url| url.port());
+            // Its memory, as Regular's containers give theirs: the processes this app started.
+            status.processes = desktop_status::own_processes();
         }
     }
     // This session started it, so Restart is offered and nothing says it started before.
@@ -13486,22 +13864,141 @@ fn last_launched_root() -> Option<PathBuf> {
 fn recorder_host_environment() -> recorder_host::HostEnvironment {
     let root = last_launched_root();
     if let Some(url) = recorder_host_test_app_url() {
-        let port = reqwest::Url::parse(&url)
-            .ok()
-            .and_then(|url| url.port_or_known_default());
-        return recorder_host::HostEnvironment {
-            installed: Box::new(|| true),
-            app_answers: Box::new(move || port.is_some_and(recorder_ping_app_answers)),
-            app_url: Box::new(move || Some(url.clone())),
-            // The test's own OpenBot, given its token the way start.sh gives it, in the environment.
-            install_token: Box::new(|| {
-                std::env::var(openbot_desktop_lib::install_token::NAME)
-                    .ok()
-                    .filter(|token| !token.is_empty())
-            }),
-            // The test's own OpenBot is not one Start mints for.
-            token_put_in_address: Box::new(|| {}),
-        };
+        return recorder_host_test_environment(url);
+    }
+    recorder_host_environment_at(root)
+}
+
+// In its own file, beside the host's environment it drives.
+#[cfg(test)]
+mod recorder_host_native_tests;
+
+/// The native server's install token, as Start keeps it in the installation's vault
+/// (`native_openbot`): what the native front adds to the server's protected requests.
+const NATIVE_INSTALL_TOKEN: &str = "NATIVE_OPENBOT_INSTALL_TOKEN";
+
+/// Whether every listener on `port` is a process running this very program, OpenBot Desktop, as the
+/// native front is (`native_owned_front`, on `Ports.app`). The host is a process of its own, run by
+/// the browser from the same executable, and holds no front: this is its proof that a token it sends
+/// to the port reaches this Desktop and nothing else. On the Mac only this user's processes count.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn native_front_held_by_this_desktop(port: u16) -> bool {
+    let Ok(me) = std::env::current_exe().and_then(|exe| exe.canonicalize()) else {
+        return false;
+    };
+    match openbot_desktop_lib::native_vnext_process::listener_executables(port) {
+        Ok(Some(found)) => {
+            !found.is_empty()
+                && found
+                    .iter()
+                    .all(|exe| exe.canonicalize().is_ok_and(|exe| exe == me))
+        }
+        Ok(None) => false,
+        Err(error) => {
+            eprintln!("[recorder-host] could not see who holds the app's port: {error}");
+            false
+        }
+    }
+}
+
+#[cfg(not(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+)))]
+fn native_front_held_by_this_desktop(_: u16) -> bool {
+    false
+}
+
+/**
+The host's environment for a native Self-Contained installation at `root`: its OpenBot is the front
+this Desktop holds on `Ports.app`, which passes the install's token on to the server as Regular's
+server takes it. So a handoff is Regular's: the front's address, once the port is proved this
+Desktop's, then a connect code asked of it with the token from the native vault.
+*/
+fn native_recorder_host_environment(root: PathBuf) -> recorder_host::HostEnvironment {
+    let app = move |root: &Path| openbot_env::Ports::read(root).ok().map(|ports| ports.app);
+    let ping_root = root.clone();
+    let token_root = root.clone();
+    // The token is read only once `app_url` proved the port this Desktop's.
+    let proved = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let proving = proved.clone();
+    recorder_host::HostEnvironment {
+        installed: Box::new(|| true),
+        // The front answers nothing without the window's session, so a ping asks only whether
+        // something takes connections on the port: it proves nothing and sends nothing.
+        app_answers: Box::new(move || {
+            app(&ping_root).is_some_and(|port| {
+                std::net::TcpStream::connect_timeout(
+                    &(std::net::Ipv4Addr::LOCALHOST, port).into(),
+                    recorder_host::PING_PROBE_PATIENCE,
+                )
+                .is_ok()
+            })
+        }),
+        app_url: Box::new(move || {
+            let port = app(&root)?;
+            if !native_front_held_by_this_desktop(port) {
+                return None;
+            }
+            proving.store(true, std::sync::atomic::Ordering::SeqCst);
+            Some(format!("http://127.0.0.1:{port}"))
+        }),
+        install_token: Box::new(move || {
+            if !proved.load(std::sync::atomic::Ordering::SeqCst) {
+                return None;
+            }
+            openbot_desktop_lib::vault::recall(&token_root, NATIVE_INSTALL_TOKEN).unwrap_or_else(
+                |error| {
+                    eprintln!(
+                        "[recorder-host] could not read the install's token: {}",
+                        error.said
+                    );
+                    None
+                },
+            )
+        }),
+        // The native front is entered by a code the window gets; no address carries the token.
+        token_put_in_address: Box::new(|| {}),
+    }
+}
+
+/// Whether `root` is a native Self-Contained installation: its vault holds the native server's
+/// install token, which only a native Start writes.
+fn native_installation(root: &Path) -> bool {
+    matches!(
+        openbot_desktop_lib::vault::recall(root, NATIVE_INSTALL_TOKEN),
+        Ok(Some(_))
+    )
+}
+
+/// The host's environment for a test's own OpenBot at `url` (`recorder_host_test_app_url`).
+fn recorder_host_test_environment(url: String) -> recorder_host::HostEnvironment {
+    let port = reqwest::Url::parse(&url)
+        .ok()
+        .and_then(|url| url.port_or_known_default());
+    recorder_host::HostEnvironment {
+        installed: Box::new(|| true),
+        app_answers: Box::new(move || port.is_some_and(recorder_ping_app_answers)),
+        app_url: Box::new(move || Some(url.clone())),
+        // The test's own OpenBot, given its token the way start.sh gives it, in the environment.
+        install_token: Box::new(|| {
+            std::env::var(openbot_desktop_lib::install_token::NAME)
+                .ok()
+                .filter(|token| !token.is_empty())
+        }),
+        // The test's own OpenBot is not one Start mints for.
+        token_put_in_address: Box::new(|| {}),
+    }
+}
+
+/// The host's environment for the installation at `root`, the one last launched.
+fn recorder_host_environment_at(root: Option<PathBuf>) -> recorder_host::HostEnvironment {
+    // A native installation's OpenBot is this Desktop's front, not a container.
+    if let Some(native) = root.clone().filter(|root| native_installation(root)) {
+        return native_recorder_host_environment(native);
     }
     let installed = root.is_some();
     let ping_root = root.clone();
@@ -14995,11 +15492,15 @@ async fn local_eval_room() -> Option<local_eval::Shortfall> {
 /// it isn't a Podman machine on a Mac, or a bigger one isn't the answer.
 #[tauri::command]
 async fn podman_machine_plan(short: machine_size::Short) -> Option<machine_size::Plan> {
-    // A native build runs no Podman machine to resize.
+    // A native build has no Podman machine: its Computer's guest is sized and resized the same way.
     #[cfg(openbot_native)]
     {
-        let _ = short;
-        None
+        tauri::async_runtime::spawn_blocking(move || {
+            native_computer_vm::size::plan(&native_guest_root()?, &short)
+        })
+        .await
+        .ok()
+        .flatten()
     }
     #[cfg(not(openbot_native))]
     tauri::async_runtime::spawn_blocking(move || machine_size::plan_here(&short))
@@ -15024,17 +15525,35 @@ struct ResizeStopped {
 /// A failure is said plainly; Podman's own words are in the log.
 #[tauri::command]
 async fn resize_podman_machine(cpus: u64, memory_mib: u64) -> Result<(), ResizeStopped> {
-    // A native build runs no Podman machine to resize.
+    // A native build resizes its Computer's guest, from the Computer's next start.
     #[cfg(openbot_native)]
     {
-        let _ = (cpus, memory_mib);
-        Err(ResizeStopped {
-            said: regular_removed().said,
-            resized: false,
+        tauri::async_runtime::spawn_blocking(move || {
+            let root = native_guest_root().ok_or("no native installation")?;
+            native_computer_vm::size::resize(&root, machine_size::Size { cpus, memory_mib })
+        })
+        .await
+        .unwrap_or_else(|error| Err(error.to_string()))
+        .map_err(|error| {
+            log::warn!("[machine-size] could not resize the native Computer: {error}");
+            ResizeStopped {
+                said: "OpenBot couldn't resize its Computer.".to_string(),
+                resized: false,
+            }
         })
     }
     #[cfg(not(openbot_native))]
     resize_regular_podman_machine(cpus, memory_mib).await
+}
+
+/// The native installation whose Computer guest is sized (`native_computer_vm::size`).
+#[cfg(openbot_native)]
+fn native_guest_root() -> Option<std::path::PathBuf> {
+    native_vnext::NativeHost::from_build()
+        .ok()
+        .flatten()?
+        .root(None)
+        .ok()
 }
 
 #[cfg(not(openbot_native))]
@@ -15239,8 +15758,12 @@ async fn native_intelligence_command<R: tauri::Runtime>(
                             "Start OpenBot to finish its update before starting its local backend alone.",
                         ));
                     }
+                    // The backend alone: no sign-in yet, so its Learning agent has no model.
                     *owned = Some(native_intelligence::Intelligence::launch(
-                        host, runtime, &root,
+                        host,
+                        runtime,
+                        &root,
+                        &openbot_desktop_lib::env::ModelCredential::None,
                     )?);
                     remember_selected_root(&shell, &root);
                 }
@@ -15366,10 +15889,17 @@ async fn connect_copilotkit_apps<R: tauri::Runtime>(
 ) -> Result<(), Problem> {
     if native_build_selected(&app) {
         desktop_connected::local_only(&app)?;
-        native_host(&app)?;
-        return Err(Problem::refusal(
-            "Automatic app setup is unavailable for this native installation.",
-        ));
+        let host = native_host(&app)?.ok_or_else(apps_unavailable)?;
+        let selected = app.state::<Shell>().selected_root.lock().unwrap().clone();
+        let root = host.root(selected.as_deref())?;
+        // Signed in before the installation is prepared: nothing to keep a key in yet. Start
+        // connects it, as every Start does (`connect_apps_at_start`).
+        if !native_lifecycle::prepared_at(&root, host, None)? {
+            return Ok(());
+        }
+        return tauri::async_runtime::spawn_blocking(move || connect_apps(&root, &attempt))
+            .await
+            .map_err(|_| apps_unavailable())?;
     }
     let root = stack::root_from(&root);
     if !root.is_absolute() {
@@ -18723,6 +19253,18 @@ fn main() {
     if notice::launched_by_link(args.iter().map(|arg| arg.to_string_lossy().into_owned())) {
         notice::let_running_openbot_come_forward();
     }
+    // QEMU starting the Recorder's guest bridge for one guest connection (Windows native; see
+    // `GuestRecorderRelay::start`): carry it and exit, before anything of the app.
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    if args
+        .get(1)
+        .is_some_and(|argument| argument == native_intelligence::recorder::BRIDGE_FLAG)
+    {
+        std::process::exit(native_intelligence::recorder::guest_bridge(&args[2..]));
+    }
     // Chrome, Edge or Chromium starting the Recorder's native messaging host: answer it and exit, before
     // anything of the app (the single-instance plugin would forward this launch to a running app).
     if let Some(origin) = recorder_host::caller_origin(&args) {
@@ -19157,6 +19699,11 @@ fn main() {
             watch_for_app_updates(app.handle());
             get_updates_ready(app.handle());
             desktop_telemetry::initialize(app.handle());
+            #[cfg(any(
+                all(target_os = "macos", target_arch = "aarch64"),
+                all(target_os = "windows", target_arch = "x86_64")
+            ))]
+            native_usage_follows_telemetry(app.handle());
             desktop_stall::initialize(app.handle(), setup_page_stuck);
             // Connected to an OpenBot that runs elsewhere, no installation here is looked for.
             let connected = desktop_connected::is_connected(app.handle());
@@ -19657,7 +20204,7 @@ mod check_for_updates_tests {
         let entry = &entry[..entry.find("\n}\n").unwrap()];
         assert!(entry.contains("install_token::carries_token(&entered)"));
         assert!(entry.contains("install_token::note_put_in_address(root)"));
-        let host = &main[main.find("\nfn recorder_host_environment(").unwrap()..];
+        let host = &main[main.find("\nfn recorder_host_environment_at(").unwrap()..];
         let host = &host[..host.find("\n}\n").unwrap()];
         assert!(host.contains("install_token::note_put_in_address(root)"));
     }
@@ -31167,6 +31714,217 @@ fn main() {
             .collect()
     }
 
+    /// Native Start says in usage data what Regular's Start says, and its server is started with
+    /// the usage-data settings Regular's is. Before, a native Start that failed sent no
+    /// `setup_failed`, one that started no `activated`, and the server was told neither that it
+    /// runs on Desktop (so a brief missed while the Mac slept was skipped, not caught up) nor the
+    /// opt-out.
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[test]
+    fn native_start_says_what_regular_start_says_in_usage_data() {
+        use std::os::unix::fs::PermissionsExt as _;
+        if crate::test_support::isolated_process(
+            "tests::native_start_says_what_regular_start_says_in_usage_data",
+        ) {
+            return;
+        }
+        std::env::remove_var("COPILOTKIT_TELEMETRY_DISABLED");
+        std::env::remove_var("DO_NOT_TRACK");
+        let home = temp_root("native-start-usage-home");
+        std::fs::create_dir_all(&home).unwrap();
+        std::env::set_var("HOME", &home);
+        let host = native_vnext::testing::host("embedded-postgres");
+        // A prepared installation, as Prepare leaves it, with no runtime in the parts store: Start
+        // gets past the installation and fails choosing the runtime.
+        let root = host.root(None).unwrap();
+        std::fs::create_dir_all(root.join("postgres")).unwrap();
+        let record = root.join(".openbot-native-vnext.json");
+        std::fs::write(
+            &record,
+            serde_json::to_vec(&serde_json::json!({
+                "version": 1, "provider": "embedded-postgres",
+                "manifest_sha256": "a".repeat(64),
+                "installation_id": uuid::Uuid::new_v4().to_string()
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        for (path, mode) in [
+            (&root, 0o700),
+            (&root.join("postgres"), 0o700),
+            (&record, 0o600),
+        ] {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+        let shell = Shell::default();
+        assert!(shell.native_host.set(Ok(Some(host))).is_ok());
+        let app = tauri::test::mock_builder()
+            .manage(shell)
+            .manage(desktop_telemetry::DesktopTelemetry::for_tests(
+                temp_root("native-start-usage-telemetry"),
+                true,
+            ))
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        native_usage_follows_telemetry(app.handle());
+        let usage = || (app.state::<Shell>().native_usage.get().unwrap())();
+
+        // The server is told what Regular's is told: Desktop, and the installation's identity.
+        assert_eq!(usage(), desktop_telemetry::runtime_env(app.handle()));
+        assert_eq!(
+            usage().get("OPENBOT_DISTRIBUTION").map(String::as_str),
+            Some("desktop")
+        );
+        assert!(usage().contains_key("CPK_TELEMETRY_ID"), "{:?}", usage());
+
+        // A Start that failed is one `setup_failed`, through the app's own command.
+        start_through_the_command(&app, &root).expect_err("no runtime to start");
+        assert_eq!(setup_failures(&app).len(), 1, "{:?}", setup_failures(&app));
+        // A Start that started is `activated`; a refusal says nothing.
+        native_start_said(app.handle(), 0, &Ok(()));
+        native_start_said(
+            app.handle(),
+            desktop_telemetry::failures_recorded(app.handle()),
+            &Err(Problem::refusal(
+                "Finish updating OpenBot before starting native services.",
+            )),
+        );
+        let state = app.state::<desktop_telemetry::DesktopTelemetry>();
+        assert!(state
+            .queued()
+            .iter()
+            .any(|event| matches!(event, telemetry::EventData::Activated)));
+        assert_eq!(setup_failures(&app).len(), 1, "a refusal is not a failure");
+
+        // Usage data turned off: the next start hands the server the opt-out and no identity.
+        desktop_telemetry::set_usage_data_in(
+            &temp_root("native-start-usage-settings"),
+            Some(&state),
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            usage()
+                .get("COPILOTKIT_TELEMETRY_DISABLED")
+                .map(String::as_str),
+            Some("1")
+        );
+        assert!(!usage().contains_key("CPK_TELEMETRY_ID"), "{:?}", usage());
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    /// By hand only: a native Start through the app's own command on a prepared, licensed
+    /// installation in `OPENBOT_TEST_LIVE_HOME`, with usage data sent to the loopback sink
+    /// `OPENBOT_TEST_LIVE_SINK` and the AI on the aimock at `OPENBOT_TEST_LIVE_AIMOCK`. It writes
+    /// the server's address and install token to the private file `OPENBOT_TEST_LIVE_API`, holds
+    /// the installation until `OPENBOT_TEST_LIVE_STOP` exists (at most 30 minutes), and stops it.
+    /// `OPENBOT_TEST_LIVE_OPT_OUT` turns usage data off in Settings first.
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[test]
+    #[ignore = "drives a real prepared native installation (OPENBOT_TEST_LIVE_HOME)"]
+    fn live_native_start_usage_data() {
+        use std::io::Write as _;
+        use std::os::unix::fs::OpenOptionsExt as _;
+        let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
+        let home = PathBuf::from(var("OPENBOT_TEST_LIVE_HOME"));
+        std::env::set_var("HOME", &home);
+        std::env::set_var("COPILOTKIT_TELEMETRY_URL", var("OPENBOT_TEST_LIVE_SINK"));
+        std::env::remove_var("COPILOTKIT_TELEMETRY_DISABLED");
+        std::env::remove_var("DO_NOT_TRACK");
+        // The build's own parts policy (`OPENBOT_NATIVE_PARTS_POLICY`), the one that prepared it.
+        let host = native_vnext::NativeHost::from_build()
+            .unwrap()
+            .expect("build with OPENBOT_NATIVE_PARTS_POLICY");
+        let root = host.root(None).unwrap();
+        let shell = Shell::default();
+        assert!(shell.native_host.set(Ok(Some(host))).is_ok());
+        let app = tauri::test::mock_builder()
+            .manage(shell)
+            .manage(desktop_telemetry::DesktopTelemetry::for_tests_sending(
+                home.join("desktop-telemetry"),
+                true,
+                var("OPENBOT_TEST_LIVE_SINK"),
+            ))
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        // `OPENBOT_TEST_LIVE_BASE`: the server gets what it got before, no usage environment.
+        if std::env::var_os("OPENBOT_TEST_LIVE_BASE").is_none() {
+            native_usage_follows_telemetry(app.handle());
+        }
+        let telemetry = app.state::<desktop_telemetry::DesktopTelemetry>();
+        if std::env::var_os("OPENBOT_TEST_LIVE_OPT_OUT").is_some() {
+            desktop_telemetry::set_usage_data_in(
+                &home.join("desktop-settings"),
+                Some(&telemetry),
+                false,
+            )
+            .unwrap();
+        }
+        let started = tauri::async_runtime::block_on(start_stack(
+            app.handle().clone(),
+            root.display().to_string(),
+            String::new(),
+            String::new(),
+            ChosenModel {
+                provider: "openai-compatible".into(),
+                login: "endpoint".into(),
+                api_key: Some("synthetic-aimock-fixture".into()),
+                base_url: Some(var("OPENBOT_TEST_LIVE_AIMOCK")),
+                container_base_url: None,
+                model: Some("gpt-5.6-terra".into()),
+                token: None,
+                saved: Some(false),
+            },
+            None,
+        ));
+        println!(
+            "LIVE native Start: {:?}",
+            started
+                .as_ref()
+                .map_err(|problem| (&problem.said, &problem.detail))
+        );
+        telemetry.deliver();
+        if started.is_ok() {
+            let (api, token) = app
+                .state::<Shell>()
+                .native_intelligence
+                .lock()
+                .unwrap()
+                .as_ref()
+                .and_then(|intelligence| intelligence.openbot_api())
+                .unwrap();
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(var("OPENBOT_TEST_LIVE_API"))
+                .unwrap();
+            writeln!(file, "{api}\n{token}").unwrap();
+            println!("LIVE native server at {api}");
+            let stop = PathBuf::from(var("OPENBOT_TEST_LIVE_STOP"));
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(30 * 60);
+            while !stop.exists() && std::time::Instant::now() < until {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+            }
+        }
+        if let Some(mut intelligence) = app
+            .state::<Shell>()
+            .native_intelligence
+            .lock()
+            .unwrap()
+            .take()
+        {
+            println!(
+                "LIVE native Stop: {:?}",
+                intelligence
+                    .stop()
+                    .map(|_| ())
+                    .map_err(|problem| problem.said)
+            );
+        }
+        telemetry.deliver();
+    }
+
     /// A failed row's window says a fixed sentence ("This part stopped."), and the real error goes
     /// to the log. The label was read from the sentence, so every machine step went out as
     /// `engine_unavailable` with no cause, whatever Podman or WSL said, and every other row as
@@ -35288,5 +36046,179 @@ fn main() {
         );
         none_outlived(&bin, asked);
         let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[cfg(test)]
+mod uninstall_tests {
+    use super::*;
+
+    const PROVIDER: &str = "embedded-postgres";
+
+    /// A native installation's data, as Start leaves it: the record, the database, the Computer's
+    /// disk, the DPAPI secrets, the parts and the logs. Each path returned.
+    fn native_data(data: &Path, logs: &Path) -> Vec<PathBuf> {
+        let root = data.join(PROVIDER);
+        let files = vec![
+            root.join(uninstall::NATIVE_RECORD),
+            root.join("postgres").join("data").join("PG_VERSION"),
+            root.join("computer-vm").join("data.qcow2"),
+            root.join(".secrets").join("KEY_ENCRYPTION_KEY.dpapi"),
+            data.join("parts").join("runtime").join("manifest.json"),
+            logs.join(PROVIDER).join("desktop.log"),
+        ];
+        for file in &files {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, b"native").unwrap();
+        }
+        files
+    }
+
+    /// An older (Regular) OpenBot's installation folder: its record and its settings.
+    fn older_openbot(root: &Path) -> Vec<PathBuf> {
+        let files = vec![root.join(".openbot-deployment"), root.join(".env")];
+        std::fs::create_dir_all(root).unwrap();
+        for file in &files {
+            std::fs::write(file, b"older").unwrap();
+        }
+        files
+    }
+
+    fn present(files: &[PathBuf]) -> Vec<&PathBuf> {
+        files.iter().filter(|file| file.exists()).collect()
+    }
+
+    /// The native removal's path choice on a real file system, in a home of the test's own laid out
+    /// as Windows lays it out: with the tick, exactly native's data goes (its folders too, once
+    /// empty), and an older OpenBot's folder and a file of the person's beside native's stay.
+    /// Without it, nothing goes.
+    #[test]
+    fn a_native_uninstall_removes_exactly_natives_data_and_only_with_the_tick() {
+        use openbot_desktop_lib::native_dirs;
+        let home =
+            std::env::temp_dir().join(format!("openbot-native-uninstall-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let local = home.join("AppData").join("Local");
+        std::fs::create_dir_all(&local).unwrap();
+        let layout =
+            native_dirs::layout(native_dirs::System::Windows, &home, Some(&local)).unwrap();
+        let native = native_data(&layout.data.path(), &layout.logs);
+        let mut older = older_openbot(&stack::default_root_in(&home));
+        // Beside native's folder, the person's own file and Tauri's folder for the app.
+        let theirs = local.join("OpenBot").join("notes.txt");
+        std::fs::write(&theirs, b"mine").unwrap();
+        let tauri = local.join(APP_IDENTIFIER).join("logs").join("openbot.log");
+        std::fs::create_dir_all(tauri.parent().unwrap()).unwrap();
+        std::fs::write(&tauri, b"log").unwrap();
+        older.extend([theirs, tauri]);
+        let mut said = Vec::new();
+
+        let kept = remove_native_for_uninstall(
+            Some(&layout),
+            PROVIDER,
+            uninstall::Asked { delete_data: false },
+            &mut |line| said.push(line.to_owned()),
+        );
+        assert!(kept.is_empty() && said.is_empty(), "{kept:?} {said:?}");
+        assert_eq!(present(&native).len(), native.len());
+        assert_eq!(present(&older).len(), older.len());
+
+        let deleted = remove_native_for_uninstall(
+            Some(&layout),
+            PROVIDER,
+            uninstall::Asked { delete_data: true },
+            &mut |line| said.push(line.to_owned()),
+        );
+        assert!(deleted.is_empty(), "{deleted:?}");
+        assert_eq!(present(&native), Vec::<&PathBuf>::new());
+        assert!(
+            !layout.data.path().exists(),
+            "native's emptied folder stays"
+        );
+        assert_eq!(present(&older).len(), older.len(), "{:?}", present(&older));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// A native package that can't run here set nothing up, so its uninstall touches nothing; a
+    /// native build never falls back to Regular's stop.
+    #[test]
+    fn an_unusable_native_package_uninstalls_without_touching_anything() {
+        let mut said = Vec::new();
+        let failures = uninstall_as_built(
+            Err("This native package requires Apple Silicon.".into()),
+            uninstall::Asked { delete_data: true },
+            &mut |line| said.push(line.to_owned()),
+        );
+        assert!(
+            failures.is_empty() && said.is_empty(),
+            "{failures:?} {said:?}"
+        );
+    }
+
+    /**
+    Dave's review of #4300: the Windows uninstaller's stop had no native case. On a PC with a native
+    Self-Contained OpenBot and an older OpenBot's folder, "Delete the application data" removed the
+    older one's folder (`~\OpenBot`) and left native's data. Run on a throwaway Windows box only: it
+    writes and removes the real `%LOCALAPPDATA%\OpenBot\Self-Contained` and `%USERPROFILE%\OpenBot`.
+    `OPENBOT_TEST_THROWAWAY_BOX=1` and `--ignored` run it.
+    */
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "writes the real native and Regular folders: a throwaway Windows box only"]
+    fn a_native_uninstall_with_the_data_removes_natives_data_and_nothing_else() {
+        assert_eq!(
+            std::env::var("OPENBOT_TEST_THROWAWAY_BOX").as_deref(),
+            Ok("1"),
+            "a throwaway box only"
+        );
+        let layout = openbot_desktop_lib::native_dirs::current().unwrap();
+        let native = native_data(&layout.data.path(), &layout.logs);
+        let older = older_openbot(&stack::default_root());
+        let mut said = Vec::new();
+
+        // Without "Delete the application data": nothing goes.
+        let kept = uninstall_as_built(
+            Ok(Some(PROVIDER)),
+            uninstall::Asked { delete_data: false },
+            &mut |line| said.push(line.to_owned()),
+        );
+        println!("KEEP: failures={kept:?} said={said:?}");
+        println!(
+            "KEEP: native present {}/{}",
+            present(&native).len(),
+            native.len()
+        );
+        println!(
+            "KEEP: older present {}/{}",
+            present(&older).len(),
+            older.len()
+        );
+        assert_eq!(present(&native).len(), native.len(), "native's data stays");
+        assert_eq!(
+            present(&older).len(),
+            older.len(),
+            "the older OpenBot stays"
+        );
+
+        said.clear();
+        let deleted = uninstall_as_built(
+            Ok(Some(PROVIDER)),
+            uninstall::Asked { delete_data: true },
+            &mut |line| said.push(line.to_owned()),
+        );
+        println!("DELETE: failures={deleted:?} said={said:?}");
+        println!("DELETE: native present {:?}", present(&native));
+        println!("DELETE: older present {:?}", present(&older));
+        assert_eq!(
+            present(&older).len(),
+            older.len(),
+            "the older OpenBot's data was removed"
+        );
+        assert_eq!(
+            present(&native),
+            Vec::<&PathBuf>::new(),
+            "native's data stayed"
+        );
+        assert!(deleted.is_empty(), "{deleted:?}");
     }
 }

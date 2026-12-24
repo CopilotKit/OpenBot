@@ -352,14 +352,12 @@ pub(crate) enum ImmutableTransferError {
     Invalid(String),
 }
 
+/// The native parts' client: the early downloads' (`download_client`, so the same proxy), HTTPS
+/// only and with no redirects. The signed digest still decides what is kept.
 pub(crate) fn immutable_client() -> reqwest::blocking::ClientBuilder {
-    reqwest::blocking::Client::builder()
-        .user_agent("openbot-desktop")
+    download_client()
         .https_only(true)
         .redirect(reqwest::redirect::Policy::none())
-        .no_proxy()
-        .connect_timeout(CONNECT_TIMEOUT)
-        .timeout(STALL_TIMEOUT)
 }
 
 pub(crate) struct ImmutableAsset<'a> {
@@ -577,11 +575,17 @@ fn download_resuming(
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const STALL_TIMEOUT: Duration = Duration::from_secs(30);
 
-fn client() -> Result<reqwest::blocking::Client, Failed> {
+/// Every download's client, early and native: the proxy the environment names (`HTTPS_PROXY`,
+/// `HTTP_PROXY`, `ALL_PROXY`, less `NO_PROXY`), as reqwest reads it by default.
+fn download_client() -> reqwest::blocking::ClientBuilder {
     reqwest::blocking::Client::builder()
         .user_agent("openbot-desktop")
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(STALL_TIMEOUT)
+}
+
+fn client() -> Result<reqwest::blocking::Client, Failed> {
+    download_client()
         .build()
         .map_err(|error| Failed::ForGood(format!("could not prepare the download: {error}")))
 }

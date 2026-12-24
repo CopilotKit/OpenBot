@@ -1,0 +1,4 @@
+{
+  "_about": "Retired native parts public keys whose objects Native part publish may sign again (mode republish). Republish reads a descriptor only from downloads.copilotkit.ai and only under a key listed here: desktop/scripts/check-republish-source.rb. Add a key in the pull request that retires it.",
+  "keys": []
+}

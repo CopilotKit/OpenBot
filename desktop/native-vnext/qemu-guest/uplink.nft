@@ -4,6 +4,24 @@ table inet openbot_vnext_uplink {
         iifname "openbot-egress" ct mark 0x4f42 ct state established,related meta mark set 0x4f42
     }
 
+    # A Bot's UDP and ICMP (ping), as its shell has them in Regular's computer container. The
+    # guest policy marks only the stock Computer's own TCP at connect; these are marked here, from
+    # the Computer's slice alone, and routed again through the private uplink (table 121). Loopback,
+    # link-local, multicast and the user-mode network stay where they were.
+    chain guest_datagrams {
+        type route hook output priority mangle; policy accept;
+        meta l4proto { udp, icmp } ip daddr != { 127.0.0.0/8, 10.0.2.0/24, 169.254.0.0/16, 224.0.0.0/4, 255.255.255.255 } socket cgroupv2 level 1 "openbotvnext.slice" meta mark set 0x4f42
+        meta l4proto udp ip6 daddr != { ::1, fe80::/10, ff00::/8 } socket cgroupv2 level 1 "openbotvnext.slice" meta mark set 0x4f42
+        icmpv6 type { echo-request } ip6 daddr != { ::1, fe80::/10, ff00::/8 } socket cgroupv2 level 1 "openbotvnext.slice" meta mark set 0x4f42
+    }
+
+    # A datagram routed again keeps the user-mode network's source; the carrier takes only the
+    # guest's own uplink address.
+    chain guest_source {
+        type nat hook postrouting priority srcnat; policy accept;
+        oifname "openbot-egress" meta mark 0x4f42 ip saddr != 192.0.2.15 snat ip to 192.0.2.15
+    }
+
     chain guest_input {
         type filter hook input priority filter; policy accept;
         iifname "openbot-egress" ct mark 0x4f42 ct state established,related accept

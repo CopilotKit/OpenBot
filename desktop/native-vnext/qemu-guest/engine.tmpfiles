@@ -1,0 +1,5 @@
+# The engine's root exists before its unit sets up its namespace: systemd resolves RootDirectory=
+# for the root-run ExecStartPre too, before engine-prepare.py binds the image there.
+d /run/openbot-engine 0700 root root -
+d /run/openbot-engine/root 0755 root root -
+d /var/lib/openbot-engine 0700 root root -

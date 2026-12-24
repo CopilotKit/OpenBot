@@ -81,6 +81,16 @@
       "why": "Depot's macOS 27 runner, its only size: the native runtime is signed and notarized with codesign and notarytool. Run by hand, rarely.",
       "runs": []
     },
+    "native-part-publish.yml:runtime-windows-stage": {
+      "cores": 7,
+      "why": "Depot's macOS 15 runner, its only size: the Windows runtime's approved input is unpacked with the same BSD tar as runtime-mac's. Run by hand, rarely.",
+      "runs": []
+    },
+    "native-part-publish.yml:runtime-windows": {
+      "cores": 7,
+      "why": "Depot's macOS 15 runner, its only size: the same input as runtime-windows-stage, built again with its signed files. Run by hand, rarely.",
+      "runs": []
+    },
     "native-live.yml:proof": {
       "cores": 8,
       "why": "Depot's macOS 27 runner, its only size: the native app's live proof needs Apple silicon and its hypervisor for the managed guest. Run by hand or by label, rarely.",

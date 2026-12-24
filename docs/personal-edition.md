@@ -74,6 +74,14 @@ and the server's ports to the server's container, and a local Platform gateway's
 `host.docker.internal`. The computer listens on those ports at its own loopback and passes each
 connection on. Unset, it relays nothing.
 
+A Bot's computer can reach services on your computer that listen locally without a password. It
+reaches your computer as `host.docker.internal`, in the Self-Contained setup as with Docker or
+Podman. Through that name, Self-Contained refuses every port OpenBot itself listens on (its server,
+the engine, the Platform, the database, the computers' own ports, and any of these left running by
+an earlier start), except the app's port, which the computer's browser opens as in the other setups.
+A service of yours that runs under another account of the computer (for example a database with a
+user of its own) is not reachable that way.
+
 An installation from an earlier OpenBot Desktop, which ran the team edition, becomes the personal
 edition on its next Start. Its Bots and conversations stay in the database. The team edition's
 settings stored there are not read (see [What is fixed](#what-is-fixed)). The package keeps the
@@ -234,7 +242,10 @@ has a container of its own. There is no one to share with, so **Ask to share** i
 **Approve new skills automatically** is on from the start, so you don't have to review each one. It
 approves what OpenBot proposes from your recordings and conversations. It runs when Skills opens,
 every 15 minutes, and when you switch it on. Turn it off on Skills to review each skill
-yourself. **Your recordings** on Teach a Bot lists what you have recorded, which needs the Platform
+yourself. Turning it off keeps the skills already published: remove one under **Your skills**. The
+switch shows the change only once it is saved, and says so when it couldn't be. On OpenBot
+Desktop, the Platform approves and publishes by your choice itself, and turning the switch back on
+doesn't approve what was learned while it was off. **Your recordings** on Teach a Bot lists what you have recorded, which needs the Platform
 0.16 with recordings switched on. Recordings can't be deleted from OpenBot.
 
 ### Admin

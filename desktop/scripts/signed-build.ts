@@ -27,8 +27,12 @@
  *   the policy into the app; the installer carries no backend runtime and no Computer image, which
  *   the app downloads at setup. The build adds the native identifier and, for Windows, names
  *   `x86_64-pc-windows-msvc`, so a Mac can cross-build it.
- * - An unpinned native build carries the updater with the stock key and archives, on a feed of its
- *   own (`native/desktop/<host_target>/latest/latest.json` on the downloads mirror), so native and
+ * - A native stable release compiles in its own release's `container-images.json` too, since a
+ *   native engine runs only from the images the build carries, and keeps its updater: an update is
+ *   the next release's app with that release's images. Its record names them as `pinnedImages`,
+ *   never `pinned`, which means "no updater" to the signing and attach scripts.
+ * - A native build with the updater carries the stock key and archives, on a feed of its own
+ *   (`native/desktop/<host_target>/latest/latest.json` on the downloads mirror), so native and
  *   stock never update into each other.
  *
  * Usage, from anywhere, after desktop-version.ts has written desktop/build-version.json:
@@ -36,7 +40,8 @@
  *   bun desktop/scripts/signed-build.ts <darwin|win32> <arm64|x64> <overlay> [tauri build args...]
  *
  * `overlay` is the signing overlay, relative to desktop/. Writes `pinned` (the release tag, or
- * empty) and `updater` (`true` or `false`) to $GITHUB_OUTPUT when it is set.
+ * empty), `images` (the release whose images it carries, or empty) and `updater` (`true` or
+ * `false`) to $GITHUB_OUTPUT when it is set.
  */
 import { createHash } from "node:crypto";
 import {
@@ -63,8 +68,13 @@ export type Runner = (
 export type Plan = {
   /** The Rust target triple Tauri builds for, or null to build for the runner's own. */
   target: string | null;
-  /** The release this build is pinned to, or null for an ordinary build. */
+  /** The release this build is pinned to, with no updater, or null for an ordinary build. */
   pinned: string | null;
+  /**
+   * The release whose images the build compiles in (OPENBOT_PINNED_DEPLOYMENT), or null for none:
+   * a pinned build's, or a native stable release's, which keeps its updater.
+   */
+  images: string | null;
   /** Whether the build carries the updater and makes updater archives. */
   updater: boolean;
   /** The config paths and inline overrides in the order Tauri merges them. */
@@ -84,6 +94,7 @@ const NATIVE_WINDOWS_OVERLAY = "src-tauri/tauri.native-vnext-windows.conf.json";
 /** The parts policy a native build compiles in (build.rs `native_parts_policy`), and its pin. */
 const NATIVE_POLICY = "OPENBOT_NATIVE_PARTS_POLICY";
 const NATIVE_POLICY_PIN = "OPENBOT_NATIVE_PARTS_POLICY_SHA256";
+const PROOF_BUILD = "OPENBOT_NATIVE_PROOF_BUILD";
 const NATIVE_TARGET = "aarch64-apple-darwin";
 const NATIVE_WINDOWS_TARGET = "x86_64-pc-windows-msvc";
 const NATIVE_PROVIDER = "embedded-postgres";
@@ -153,6 +164,13 @@ export function nativeBuild(
   arch: Arch,
   env: Record<string, string | undefined>,
 ): NativeBuild | undefined {
+  // A proof build is a local proof feed's (build.rs `native_parts_policy`), never shipped: a
+  // signed build that is named as one fails here, set to any value.
+  if (env[PROOF_BUILD] !== undefined) {
+    throw new Error(
+      `A signed build is never a proof build: unset ${PROOF_BUILD}.`,
+    );
+  }
   const policy = env[NATIVE_POLICY];
   const pin = env[NATIVE_POLICY_PIN];
   if (!policy && !pin) return;
@@ -174,7 +192,13 @@ export function nativeBuild(
       "The native parts policy differs from its approved SHA-256.",
     );
   }
-  const hostTarget = parseJson(bytes.toString("utf8"), path).host_target;
+  const document = parseJson(bytes.toString("utf8"), path);
+  if ("proof_root_ca" in document) {
+    throw new Error(
+      "A signed build is never a proof build: its parts policy carries a proof root.",
+    );
+  }
+  const hostTarget = document.host_target;
   if (hostTarget !== target) {
     throw new Error(
       `The native parts policy is for ${String(hostTarget)}, not ${target}.`,
@@ -273,6 +297,10 @@ export function withNativeUpdater(overlay: Json, hostTarget: string): Json {
     );
   }
   updater.endpoints = native;
+  // latest.json is not signed. The native app takes an update only when its signature names the
+  // version the feed announces (sign-update-archive.sh signs it so), so an older signed app is never
+  // offered as a newer one. Native has no installed base whose older signatures this would refuse.
+  updater.requireSignedVersion = true;
   return copy;
 }
 
@@ -347,19 +375,32 @@ export function planSignedBuild(options: {
   const plan: Plan = {
     target: rustTarget(platform, arch),
     pinned: null,
+    images: null,
     updater: false,
     configs: [],
     env: {},
     unset: [],
   };
+  const native = options.native;
+  if (native && native.target !== nativeTargetFor(platform, arch)) {
+    throw new Error(
+      `A native ${native.target} build cannot be a ${platform}/${arch} build.`,
+    );
+  }
+  // An internal build's version is not a release version, so it is asked only of a release build.
+  const prerelease = record.channel === "release" && isPrerelease(version);
 
-  // A release build of a candidate or beta. An internal build is named after its commit and has
-  // no release to pin to.
-  if (record.channel === "release" && isPrerelease(version)) {
+  // A release build of a candidate or beta, or of a native stable release: each compiles in its own
+  // release's images. A native engine runs only from images the build compiles in
+  // (native_engine_image.rs), so a native stable build without them could Start no engine but
+  // langgraph-ts. A native stable build keeps its updater: an update is the next release's app with
+  // that release's images, so the app and its images always move together. An internal build is
+  // named after its commit and has no release to pin to.
+  if (record.channel === "release" && (prerelease || native)) {
     const tag = `v${version}`;
     if (!repository) {
       throw new Error(
-        `${tag} is a candidate, and pinning it needs GITHUB_REPOSITORY to find its release.`,
+        `${tag} is a release build, and pinning its images needs GITHUB_REPOSITORY to find its release.`,
       );
     }
     mkdirSync(workDir, { recursive: true });
@@ -395,22 +436,25 @@ export function planSignedBuild(options: {
         `The container-images.json on ${tag} was built from ${String(manifest.commit)}, but this build is ${String(record.sourceSha)}. Sign the release from its tag.`,
       );
     }
-    plan.pinned = tag;
+    plan.images = tag;
     plan.env.OPENBOT_PINNED_DEPLOYMENT = manifestPath;
-    plan.unset.push(...UPDATER_KEYS);
-    writeFileSync(
-      recordPath,
-      `${JSON.stringify({ ...record, pinned: tag }, null, 2)}\n`,
-    );
-  }
-
-  const native = options.native;
-  if (native) {
-    if (native.target !== nativeTargetFor(platform, arch)) {
-      throw new Error(
-        `A native ${native.target} build cannot be a ${platform}/${arch} build.`,
+    if (prerelease) {
+      // `pinned` in the record is what the signing and attach scripts read as "no updater".
+      plan.pinned = tag;
+      plan.unset.push(...UPDATER_KEYS);
+      writeFileSync(
+        recordPath,
+        `${JSON.stringify({ ...record, pinned: tag }, null, 2)}\n`,
+      );
+    } else {
+      writeFileSync(
+        recordPath,
+        `${JSON.stringify({ ...record, pinnedImages: tag }, null, 2)}\n`,
       );
     }
+  }
+
+  if (native) {
     // Named, so build.rs checks the policy for this target wherever it is built (a Mac
     // cross-builds the Windows installer).
     plan.target = native.target;
@@ -577,7 +621,7 @@ export function buildEnv(
   const dropped = [
     NATIVE_POLICY,
     NATIVE_POLICY_PIN,
-    "OPENBOT_NATIVE_PROOF_BUILD",
+    PROOF_BUILD,
     ...plan.unset,
   ];
   const env: Record<string, string> = {};
@@ -646,13 +690,15 @@ function build(
   console.log(
     plan.pinned
       ? `Pinned to ${plan.pinned}, with no updater.`
-      : `Not pinned. Updater: ${plan.updater}.`,
+      : plan.images
+        ? `Carries the images of ${plan.images}. Updater: ${plan.updater}.`
+        : `Not pinned. Updater: ${plan.updater}.`,
   );
   if (plan.target) console.log(`Rust target: ${plan.target}.`);
   if (process.env.GITHUB_OUTPUT) {
     appendFileSync(
       process.env.GITHUB_OUTPUT,
-      `pinned=${plan.pinned ?? ""}\nupdater=${plan.updater}\n`,
+      `pinned=${plan.pinned ?? ""}\nimages=${plan.images ?? ""}\nupdater=${plan.updater}\n`,
     );
   }
   const command = buildCommand(bun, plan, extra);
