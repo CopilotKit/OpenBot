@@ -43,7 +43,7 @@ SystemCallFilter=@system-service
 SystemCallFilter=~@privileged
 # As Docker's default profile does for Regular: a refused call fails with EPERM, it does not kill.
 SystemCallErrorNumber=EPERM
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictAddressFamilies=AF_INET AF_INET6
 UMask=0077
 MemoryMax=1536M
 MemoryHigh=1280M
