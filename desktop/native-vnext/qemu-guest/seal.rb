@@ -35,6 +35,8 @@ ACCEL = LINUX ? "kvm" : "hvf"
 TTY = "/dev/ttyAMA0"
 SEALED = "OPENBOT_GUEST_SEALED_#{SecureRandom.hex(8)}"
 ASSETS = "/usr/lib/openbot-vnext-qemu"
+# The guest's own users, made by sysusers in the seal boot.
+USERS = %w[openbot-share openbot-engine].freeze
 
 def now = Time.now.strftime("%-I:%M:%S %p %Z")
 
@@ -77,10 +79,13 @@ seed = {
         ["rm", "-rf", "#{ASSETS}/__pycache__"],
         ["systemd-sysusers"],
         *tmpfiles.map { |file| ["systemd-tmpfiles", "--create", file] },
-        "for user in openbot-share openbot-engine; do printf 'USER %s\\n' \"$(id $user)\"; done > #{TTY}",
+        # Each check is its own assignment, so a missing user or a unit that is not enabled stops the
+        # script (set -e) before the seal line; the host checks the printed lines as well.
+        "for user in #{USERS.join(' ')}; do uid=\"$(id -u $user)\"; printf 'USER %s %s\\n' $user \"$uid\"; done > #{TTY}",
         ["systemctl", "daemon-reload"],
         ["systemctl", "enable", *units],
-        "for unit in #{units.join(' ')}; do printf 'ENABLED %s %s\\n' $unit \"$(systemctl is-enabled $unit)\"; done > #{TTY}",
+        "for unit in #{units.join(' ')}; do state=\"$(systemctl is-enabled $unit)\"; test \"$state\" = enabled; " \
+            "printf 'ENABLED %s %s\\n' $unit \"$state\"; done > #{TTY}",
         ["cloud-init", "clean", "--logs", "--seed", "--machine-id"],
         ["sync"],
         "printf '%s\\n' '#{SEALED}' > #{TTY}",
@@ -127,6 +132,11 @@ Dir.chdir(work) do
     serial.each_line { |line| puts line if line.match?(/\A(USER|ENABLED) /) }
     raise "QEMU exited unsuccessfully: #{File.read('qemu.log')}" unless finished&.success?
     raise "The seal did not complete; see #{OUTPUT}.seal.log" unless serial.include?("#{SEALED}\r\n") || serial.include?("#{SEALED}\n")
+    lines = serial.each_line.map(&:chomp).map { |line| line.delete_suffix("\r") }
+    missing = USERS.reject { |user| lines.any? { |line| line.match?(/\AUSER #{Regexp.escape(user)} [0-9]+\z/) } }
+    raise "The sealed guest has no user #{missing.join(', ')}; see #{OUTPUT}.seal.log" unless missing.empty?
+    disabled = units.reject { |unit| lines.include?("ENABLED #{unit} enabled") }
+    raise "Not enabled in the sealed guest: #{disabled.join(', ')}; see #{OUTPUT}.seal.log" unless disabled.empty?
     puts "#{now} sealed in the guest; committing"
     # A copy of the base takes the boot's changes; the base itself stays as it was.
     run!("/bin/cp", LINUX ? "--reflink=auto" : "-c", BASE, "sealed.qcow2")
