@@ -1127,6 +1127,40 @@ fn the_earlier_openbot_stays_unless_everything_it_held_arrived() {
             assert_eq!(outcome.unwrap_err().kind(), "move-mismatch", "{case}");
         }
     }
+    // Artifacts this OpenBot left behind, though it keeps them (its store is always set up), and
+    // called a match: only something broken does that, and the earlier OpenBot stays, named.
+    let mut local = MemoryLocal::new(bundle(&[100, 50]));
+    local.counts = all().into_iter().chain([count("artifacts", 2)]).collect();
+    let everything_else = arrived(None);
+    let mut kinds = vec![("artifacts", 2, 0, 2)];
+    kinds.extend(
+        everything_else
+            .kinds
+            .iter()
+            .map(|kind| (kind.kind.as_str(), kind.expected, kind.found, kind.left_out)),
+    );
+    let mut cloud = MemoryCloud {
+        verification: Some(verification(true, &kinds)),
+        ..MemoryCloud::default()
+    };
+    let mut regular = SameComputer(here());
+    let outcome = run(
+        &mut local,
+        &mut cloud,
+        &mut regular,
+        &asked(),
+        &mut Steps::default(),
+    );
+    assert!(!regular.0.removed, "artifacts left behind: {outcome:?}");
+    assert!(!regular.0.moved, "artifacts left behind: {outcome:?}");
+    let failure = outcome.unwrap_err();
+    assert_eq!(failure.kind(), "move-mismatch");
+    assert!(
+        failure.detail().starts_with("artifacts:"),
+        "{}",
+        failure.detail()
+    );
+    assert_eq!(regular.0.held, 7_000_000_000);
     // A move to Cloud keeps Cloud's own rule: what it left out on purpose, as its notes say.
     let mut local = MemoryLocal::new(bundle(&[100, 50]));
     local.counts = all();

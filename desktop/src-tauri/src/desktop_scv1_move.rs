@@ -750,6 +750,10 @@ fn move_into_native(
             log::warn!("[scv1 move] {}: {}", failure.kind(), failure.detail());
             let mut problem = match &failure {
                 moving::Failure::Stopped { said } => Problem::plain(said.clone()),
+                moving::Failure::Mismatch { detail } => match not_here_said(detail) {
+                    Some(said) => Problem::with(said, detail.clone()),
+                    None => Problem::with(here_said(&failure), detail.clone()),
+                },
                 _ => Problem::with(here_said(&failure), failure.detail().to_owned()),
             };
             problem.kind = Some(failure.kind());
@@ -764,6 +768,50 @@ fn move_into_native(
         .notes
         .extend(before_start_notes(&names, &delivery.set_again, &triggers));
     Ok((moved, delivery))
+}
+
+/**
+What didn't all arrive, named in the window's words, from the check's own shortfall (`detail`, each
+`kind: found of expected here`): None when it names no kind, and the general sentence says it.
+Nothing of the earlier OpenBot is deleted then, whatever this OpenBot's check called a match.
+*/
+fn not_here_said(detail: &str) -> Option<String> {
+    let mut named: Vec<&str> = Vec::new();
+    for part in detail.split("; ") {
+        // Only what arrived short (`kind: found of expected here`), not a kind left uncounted.
+        let Some((kind, shortfall)) = part.split_once(':') else {
+            continue;
+        };
+        if !shortfall.trim_end().ends_with(" here") || !shortfall.contains(" of ") {
+            continue;
+        }
+        let kind = kind.trim();
+        let words = match kind {
+            "bots" => "Bots",
+            "skills" => "skills",
+            "memories" => "memories",
+            "routines" => "routines",
+            "goals" => "goals",
+            "check-ins" => "check-ins",
+            "artifacts" => "artifacts",
+            "conversations" => "conversations",
+            "messages" => "messages",
+            "files" => "files",
+            "settings" => "settings",
+            scv1_profiles::KIND => "saved sign-ins",
+            _ => continue,
+        };
+        if !named.contains(&words) {
+            named.push(words);
+        }
+    }
+    (!named.is_empty()).then(|| {
+        format!(
+            "Some of your things didn't arrive in this OpenBot: {}. Nothing was deleted from your \
+             earlier OpenBot. Try again.",
+            named.join(", ")
+        )
+    })
 }
 
 /// scv1, for the move: kept as moved before anything goes, then removed once the check passed
@@ -1566,6 +1614,56 @@ mod tests {
             remove_if_carried(true, || Removal::Removed(Vec::new())),
             Removal::Removed(_)
         ));
+    }
+
+    /// A conversation this OpenBot left out, and artifacts it left behind, called a match all the
+    /// same: the earlier OpenBot stays (`moving::not_all_here`), and the window names what didn't
+    /// arrive in its own words, not only in the technical details.
+    #[test]
+    fn what_didnt_arrive_keeps_the_earlier_openbot_and_is_named() {
+        // As the export counts them: every kind it lists, these with something in them.
+        let exported: Vec<moving::Count> = moving::SAME_COMPUTER_ARRIVES
+            .iter()
+            .map(|arrives| moving::Count {
+                kind: arrives.kind.to_owned(),
+                count: match arrives.kind {
+                    "conversations" => 12,
+                    "messages" => 40,
+                    "artifacts" => 2,
+                    _ => 0,
+                },
+            })
+            .collect();
+        let verified = moving::Verification {
+            matches: true,
+            kinds: [
+                ("conversations", 12, 11, 1),
+                ("messages", 40, 40, 0),
+                ("artifacts", 2, 0, 2),
+            ]
+            .map(|(kind, expected, found, left_out)| moving::VerifiedKind {
+                kind: kind.to_owned(),
+                expected,
+                found,
+                left_out,
+            })
+            .to_vec(),
+            notes: Vec::new(),
+            reconnect: Vec::new(),
+            carried: Vec::new(),
+        };
+        let detail = moving::not_all_here(&exported, &verified, moving::SAME_COMPUTER_ARRIVES)
+            .expect("what didn't arrive keeps the earlier OpenBot");
+        let said = not_here_said(&detail).expect("named in the window's words");
+        assert!(said.contains("conversations"), "{said}");
+        assert!(said.contains("artifacts"), "{said}");
+        assert!(!said.contains("messages"), "{said}");
+        assert!(said.contains("Nothing was deleted"), "{said}");
+        assert_eq!(
+            not_here_said("runs since the export started: bot_runs"),
+            None
+        );
+        assert_eq!(not_here_said("files: the export didn't count them"), None);
     }
 
     /// A carry of the AI keys that failed is tried again by the removal's own Retry, and only that
