@@ -4677,7 +4677,9 @@ mod tests {
      */
     #[test]
     fn taking_a_folder_away_forgets_always_allow_for_it() {
-        let takings: [(&str, fn(&Inner)); 3] = [
+        /// A way of taking the folder away, and its name.
+        type Taking = (&'static str, fn(&Inner));
+        let takings: [Taking; 3] = [
             ("a revoke of the grant", |inner| {
                 let mut revoke = shown_command("op-revoke", 0);
                 revoke.kind = HostOperationKind::Cancel;
