@@ -1241,12 +1241,12 @@ mod tests {
         assert_eq!(answer.unwrap().status(), 503);
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     const PAGE_FIXTURE_PORT: &str = "OPENBOT_NATIVE_TEST_PAGE_PORT";
 
     /// The OpenBot server a page load goes through the front to, run as the owned child: an
     /// installation code, the entry's redirect, health, and any asset or request of the page.
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     #[test]
     fn fixture_serves_a_page() {
         use std::io::{Read, Write};
@@ -1287,6 +1287,18 @@ mod tests {
                     let accept = STANDARD.encode(digest.finish().as_ref());
                     let _ = stream.write_all(format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n").as_bytes());
                     std::thread::sleep(Duration::from_secs(2));
+                    return;
+                }
+                // A response that streams, as the server's events do: a part each second.
+                if line.starts_with("GET /api/stream ") {
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n");
+                    for _ in 0..STREAM_PARTS {
+                        std::thread::sleep(Duration::from_secs(1));
+                        if stream.write_all(b"5\r\ntick\n\r\n").is_err() {
+                            return;
+                        }
+                    }
+                    let _ = stream.write_all(b"0\r\n\r\n");
                     return;
                 }
                 let answer = if line.starts_with("GET /api/set-cookie ") {
@@ -2441,5 +2453,262 @@ mod tests {
             ),
             421
         );
+    }
+
+    /// The parts `/api/stream` of the page fixture sends, one a second: longer than the time a
+    /// connection has to send its request's headers.
+    #[cfg(unix)]
+    const STREAM_PARTS: usize = 14;
+
+    /// The front's connections at once (`serve`).
+    const SLOTS: usize = 64;
+
+    /// Sends `request` on `stream` and gives the first line of the answer, or "" if none came.
+    fn first_line(stream: &mut std::net::TcpStream, request: &str) -> String {
+        use std::io::{Read, Write};
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        if stream.write_all(request.as_bytes()).is_err() {
+            return String::new();
+        }
+        let mut answer = Vec::new();
+        let mut chunk = [0; 512];
+        while !answer.windows(2).any(|end| end == b"\r\n") {
+            match stream.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(read) => answer.extend_from_slice(&chunk[..read]),
+            }
+        }
+        String::from_utf8_lossy(&answer)
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .to_owned()
+    }
+
+    /// Whether the other end closed `stream`, within half a second.
+    fn closed(stream: &mut std::net::TcpStream) -> bool {
+        use std::io::Read;
+        stream
+            .set_read_timeout(Some(Duration::from_millis(500)))
+            .unwrap();
+        let mut chunk = [0; 512];
+        loop {
+            match stream.read(&mut chunk) {
+                Ok(0) => return true,
+                Ok(_) => continue,
+                Err(error) => {
+                    return !matches!(
+                        error.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                    )
+                }
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    const ACCEPT_ERROR_CHILD: &str = "OPENBOT_NATIVE_TEST_ACCEPT_ERROR";
+
+    /// Run by the test below, in a process of its own: the front's accept fails because the process
+    /// has no file descriptor left (EMFILE), and then it has again.
+    #[cfg(unix)]
+    #[test]
+    fn an_accept_fails_in_a_process_of_its_own() {
+        if std::env::var(ACCEPT_ERROR_CHILD).is_err() {
+            return;
+        }
+        let front = NativeOwnedFront::reserve().unwrap();
+        let address: SocketAddr = front
+            .origin()
+            .trim_start_matches("http://")
+            .parse()
+            .unwrap();
+        let request = format!("GET / HTTP/1.1\r\nHost: {address}\r\n\r\n");
+        // The socket first: with no descriptor left, the connection is made, but the front cannot
+        // accept it.
+        let waiting = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP)).unwrap();
+        let mut saved = libc::rlimit {
+            rlim_cur: 0,
+            rlim_max: 0,
+        };
+        assert_eq!(
+            unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut saved) },
+            0
+        );
+        let none = libc::rlimit {
+            rlim_cur: 0,
+            rlim_max: saved.rlim_max,
+        };
+        let lowered = unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &none) };
+        let connected = waiting.connect(&address.into());
+        std::thread::sleep(Duration::from_millis(500));
+        let restored = unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &saved) };
+        assert_eq!((lowered, restored), (0, 0));
+        connected.unwrap();
+        let mut waiting = std::net::TcpStream::from(waiting);
+        let first = first_line(&mut waiting, &request);
+        let next = first_line(
+            &mut std::net::TcpStream::connect(address).unwrap(),
+            &request,
+        );
+        println!("native front after a failed accept: waiting {first:?}, next {next:?}");
+        assert!(first.starts_with("HTTP/1.1 503"), "{first:?}");
+        assert!(next.starts_with("HTTP/1.1 503"), "{next:?}");
+    }
+
+    /// The front keeps accepting after a failed accept: the connection that was waiting is
+    /// answered, and the next one too.
+    #[cfg(unix)]
+    #[test]
+    fn the_window_front_keeps_accepting_after_an_accept_fails() {
+        let module = module_path!().split_once("::").unwrap().1;
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                &format!("{module}::an_accept_fails_in_a_process_of_its_own"),
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(ACCEPT_ERROR_CHILD, "1")
+            .output()
+            .unwrap();
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        println!("{said}");
+        assert!(
+            output.status.success() && said.contains("1 passed"),
+            "{said}"
+        );
+    }
+
+    /// Late headers close the connection and free its slot: with every slot held by a connection
+    /// whose headers are not yet in, each is closed after the deadline and the next connection is
+    /// answered.
+    #[test]
+    fn late_headers_close_the_connection_and_free_its_slot() {
+        use std::io::Write;
+        let front = NativeOwnedFront::reserve().unwrap();
+        let address = front.origin().trim_start_matches("http://").to_owned();
+        let request = format!("GET / HTTP/1.1\r\nHost: {address}\r\n\r\n");
+        let mut slow: Vec<std::net::TcpStream> = (0..SLOTS)
+            .map(|_| std::net::TcpStream::connect(&address).unwrap())
+            .collect();
+        let started = Instant::now();
+        let mut sent = 0;
+        while started.elapsed() < Duration::from_secs(14) {
+            for connection in &mut slow {
+                let _ = connection.write_all(&request.as_bytes()[sent..sent + 1]);
+            }
+            sent += 1;
+            std::thread::sleep(Duration::from_secs(2));
+        }
+        let next = first_line(
+            &mut std::net::TcpStream::connect(&address).unwrap(),
+            &request,
+        );
+        let dropped = slow
+            .iter_mut()
+            .map(|stream| closed(stream))
+            .filter(|gone| *gone)
+            .count();
+        println!(
+            "native front, {SLOTS} connections with late headers after {} s ({sent} bytes each): {dropped} closed, next {next:?}",
+            started.elapsed().as_secs()
+        );
+        assert_eq!(dropped, SLOTS);
+        assert!(next.starts_with("HTTP/1.1 503"), "{next:?}");
+    }
+
+    /**
+    The other side of the same limit: a request whose headers came in time and whose answer streams
+    for longer than that, as the server's events do, is never cut.
+    */
+    #[cfg(unix)]
+    #[test]
+    fn a_response_that_streams_past_the_header_deadline_is_never_cut() {
+        use crate::native_vnext_process::Launch;
+        use std::os::unix::fs::DirBuilderExt;
+        crate::native_vnext_process::set_test_patience(120);
+        let root = std::env::temp_dir().join(format!(
+            "openbot-native-front-{}",
+            URL_SAFE_NO_PAD.encode(rand::random::<[u8; 9]>())
+        ));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&root)
+            .unwrap();
+        let root = root.canonicalize().unwrap();
+        let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let module = module_path!().split_once("::").unwrap().1;
+        let child = OwnedChild::launch(Launch {
+            executable: &std::env::current_exe().unwrap().canonicalize().unwrap(),
+            directory: &root,
+            args: &[
+                "--exact".into(),
+                format!("{module}::fixture_serves_a_page").into(),
+            ],
+            env: &[(PAGE_FIXTURE_PORT.into(), port.to_string().into())],
+            port,
+            health_path: "/health",
+            timeout: Duration::from_secs(10),
+            log: None,
+        })
+        .unwrap();
+        let child = Arc::new(Mutex::new(child));
+        let front = NativeOwnedFront::reserve().unwrap();
+        front
+            .attach(child.clone(), "fixture-install-token")
+            .unwrap();
+        let entry = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(front.issue_entry("/"))
+            .unwrap();
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(60))
+            .build()
+            .unwrap();
+        let entered = client.get(entry).send().unwrap();
+        assert_eq!(entered.status(), 303);
+        let cookie = entered
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .map(|value| value.split(';').next().unwrap().to_owned())
+            .collect::<Vec<_>>()
+            .join("; ");
+        let started = Instant::now();
+        let answer = client
+            .get(format!("{}/api/stream", front.origin()))
+            .header(header::COOKIE, &cookie)
+            .send()
+            .unwrap();
+        let status = answer.status().as_u16();
+        let body = answer.text();
+        let took = started.elapsed();
+        println!(
+            "native front, a streamed answer: {status}, {} of {STREAM_PARTS} parts in {} ms ({:?})",
+            body.as_deref()
+                .map_or(0, |body| body.matches("tick").count()),
+            took.as_millis(),
+            body.as_ref().err()
+        );
+        front.detach();
+        child.lock().unwrap().stop().unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(status, 200);
+        assert_eq!(body.unwrap().matches("tick").count(), STREAM_PARTS);
+        assert!(took >= Duration::from_secs(STREAM_PARTS as u64 - 1));
     }
 }
