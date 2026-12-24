@@ -660,20 +660,7 @@ fn move_into_native(
             detail,
         )
     })?;
-    // What a person set there that no move carries stays there, and the result says so.
-    let ownerless = stack::database_answer(
-        &engine,
-        scv1,
-        &scv1_tables::ownerless_rules_query(),
-        DATABASE_WITHIN,
-    );
-    if let Err(detail) = &ownerless {
-        log::warn!(
-            "[scv1 move] the approval rules that belong to no one couldn't be counted: {detail}"
-        );
-    }
-    let left_there = scv1_tables::left_there(&held, ownerless.as_deref().map_err(String::as_str));
-    // So is anyone else who uses it, or doubt about who does: it is never removed for them.
+    // So does anyone else who uses it, or doubt about who does: it is never removed for them.
     let mut kinds = scv1_tables::blocking(&held);
     let people = scv1_people(&engine, scv1);
     if let Some(others) = scv1_tables::others(people.as_deref().map_err(String::as_str), None) {
@@ -757,10 +744,6 @@ fn move_into_native(
     moved
         .notes
         .extend(before_start_notes(&names, &delivery.set_again, &triggers));
-    if let Some(said) = scv1_tables::left_there_said(&left_there) {
-        log::info!("[scv1 move] {said}");
-        moved.notes.push(said);
-    }
     Ok((moved, delivery))
 }
 

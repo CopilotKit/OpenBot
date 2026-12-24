@@ -13,11 +13,16 @@ with how the move treats it:
   before the move, or on the list of apps to connect again).
 - `history`: system history and runtime state. Never a person's work, and never in the way.
 - `blocks`: what a person made that no move carries yet. Any such row keeps scv1, named in plain
-  words.
+  words. A retired table whose rows were copied into a carried one counts only the rows the copy
+  didn't take.
+
+Every table that isn't `exported` or `read-here` says `why` its rows aren't carried as its own.
 
 `person`, where given, says which rows a person made, so a default OpenBot wrote at setup (a
 component the build made, the Chief of Staff made at setup) doesn't keep scv1 forever while a
 person's own change does. Where scv1's database lacks a column the condition reads, every row counts.
+A table read here whose question reads every row the condition counts (`READ_WHOLE`) is held to
+that count too: a row the question didn't read keeps scv1.
 
 FAIL CLOSED. A table scv1's database has and the list doesn't name keeps scv1 too, as "other things".
 A table that is carried keeps scv1 unless the check shows every row that left arrived: the rows the
@@ -65,6 +70,10 @@ pub struct Entry {
     /// Which rows a person made, as a condition on its columns. Every row when absent.
     #[serde(default)]
     pub person: Option<String>,
+    /// Why the move doesn't carry it as rows of its own, for every table that isn't `exported` or
+    /// `read-here`.
+    #[serde(default)]
+    pub why: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -84,27 +93,41 @@ pub fn tables() -> &'static BTreeMap<String, Entry> {
 
 /// SQL's words in a `person` condition, which aren't columns.
 const SQL_WORDS: &[&str] = &[
-    "and", "or", "not", "is", "null", "distinct", "from", "like", "in", "coalesce", "true", "false",
+    "and", "or", "not", "is", "null", "distinct", "from", "like", "in", "coalesce", "true",
+    "false", "select", "where",
 ];
 
-/// The columns a `person` condition reads: its plain words outside quotes.
+/// The columns of its own table a `person` condition reads: its plain words outside quotes, less
+/// SQL's words, the names of tables and the columns named after one (`table.column`): a condition
+/// may ask another table, as a copy's check does, and a column missing there is an error, which
+/// keeps the earlier OpenBot as any unanswered question does.
 fn columns_of(condition: &str) -> Vec<String> {
     let mut columns = Vec::new();
     let mut quoted = false;
     let mut word = String::new();
+    let mut qualified = false;
+    let mut before = ' ';
     for c in condition.chars().chain(std::iter::once(' ')) {
         if c == '\'' {
             quoted = !quoted;
             word.clear();
+            before = c;
             continue;
         }
         if !quoted && (c.is_ascii_alphanumeric() || c == '_') {
+            if word.is_empty() {
+                qualified = before == '.';
+            }
             word.push(c);
+            before = c;
             continue;
         }
+        before = c;
         if !word.is_empty()
+            && !qualified
             && word.starts_with(|c: char| c.is_ascii_lowercase())
             && !SQL_WORDS.contains(&word.as_str())
+            && !tables().contains_key(&word)
             && !columns.contains(&word)
         {
             columns.push(word.clone());
@@ -329,60 +352,27 @@ pub fn others(answer: Result<&str, &str>, person: Option<&str>) -> Option<&'stat
 }
 
 /**
-Tables a person may have set things in that no move carries, and that never keep scv1 (`history`
-in the list), by the words the move's result names them in. Their rows stay in scv1.
+The `read-here` tables whose every row a person made must leave, not only arrive: the rows `held`
+counts by the list's condition against the rows that left. A rule read for nobody is still a rule.
 */
-pub const LEFT_THERE: &[(&str, &str)] = &[
-    ("user_instructions", "your own instructions to your Bots"),
-    ("approval_team_rules", "your team's approval rules"),
-];
-/// Said for approval rules in force that belong to no one: `approval_rules` carries only a person's.
-pub const OWNERLESS_RULES_SAID: &str = "approval rules that belong to no one";
+pub const READ_WHOLE: &[&str] = &["approval_rules"];
 
-/// The question asked of scv1's database, read only, for how many approval rules in force belong to
-/// no one. `0` where its `approval_rules` lacks the columns that say so.
-pub fn ownerless_rules_query() -> String {
-    "select case when (select count(*) from information_schema.columns where table_schema = \
-     'public' and table_name = 'approval_rules' and column_name in ('revoked_at', \
-     'owner_user_id')) = 2 then (xpath('/row/c/text()', query_to_xml('select count(*) as c from \
-     approval_rules where revoked_at is null and owner_user_id is null', false, true, '')))[1]::text \
-     else '0' end"
-        .to_owned()
-}
-
-/**
-What stays in scv1 and doesn't come with the move, by the result's words: each `LEFT_THERE` table
-with rows in `held`, and the approval rules that belong to no one (`ownerless`, the
-`ownerless_rules_query` answer). An answer that couldn't be read names them too.
-*/
-pub fn left_there(held: &BTreeMap<String, u64>, ownerless: Result<&str, &str>) -> Vec<String> {
+/// Of `READ_WHOLE`, each table more of whose rows `held` counts than left, by the window's words.
+fn not_read(held: &BTreeMap<String, u64>, carried: &HashMap<String, u64>) -> Vec<String> {
     let mut said = Vec::new();
-    for (table, words) in LEFT_THERE {
-        if held.get(*table).is_some_and(|rows| *rows > 0) {
+    for table in READ_WHOLE {
+        let there = held.get(*table).copied().unwrap_or(0);
+        let left = carried.get(*table).copied().unwrap_or(0);
+        if there > left {
+            log::info!("[scv1 move] {table}: {there} there, {left} left");
+            let words = tables()
+                .get(*table)
+                .and_then(|entry| entry.said.as_deref())
+                .unwrap_or(OTHER);
             add(&mut said, words);
         }
     }
-    let ownerless = ownerless
-        .ok()
-        .and_then(|answer| answer.trim().parse::<u64>().ok());
-    if ownerless != Some(0) {
-        add(&mut said, OWNERLESS_RULES_SAID);
-    }
     said
-}
-
-/// The note the move's result says for what stays in scv1 (`left_there`), or None.
-pub fn left_there_said<S: AsRef<str>>(kinds: &[S]) -> Option<String> {
-    (!kinds.is_empty()).then(|| {
-        format!(
-            "These stay in your earlier OpenBot and didn't come here: {}.",
-            kinds
-                .iter()
-                .map(AsRef::as_ref)
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
-    })
 }
 
 /// The kind the import answers a moved table's rows under.
@@ -441,9 +431,10 @@ pub fn not_arrived(carried: &HashMap<String, u64>, verification: &Verification) 
 
 /**
 THE ONE DECISION. What keeps scv1 on this computer once the check matched, by the window's words:
-what its database holds that no move carries (`blocking`, from `held`, asked as the move began), and
-what of every carried table's rows that left the check doesn't show arrived (`not_arrived`). Empty,
-and scv1 may be removed. `carried` is None when what left couldn't be read: that keeps it.
+what its database holds that no move carries (`blocking`, from `held`, asked as the move began), what
+of a `READ_WHOLE` table it holds that didn't leave (`not_read`), and what of every carried table's rows
+that left the check doesn't show arrived (`not_arrived`). Empty, and scv1 may be removed. `carried` is
+None when what left couldn't be read: that keeps it.
 */
 pub fn keeps(
     held: &BTreeMap<String, u64>,
@@ -452,7 +443,11 @@ pub fn keeps(
 ) -> Vec<String> {
     let mut said = blocking(held);
     let short = match carried {
-        Some(carried) => not_arrived(carried, verification),
+        Some(carried) => {
+            let mut short = not_read(held, carried);
+            short.extend(not_arrived(carried, verification));
+            short
+        }
         None => vec![OTHER.to_owned()],
     };
     for what in short {
@@ -496,6 +491,16 @@ pub fn holders(
             short.sort();
             for table in short {
                 add(&mut holders, table);
+            }
+            for table in READ_WHOLE {
+                if !not_read(
+                    &BTreeMap::from([(table.to_string(), held.get(*table).copied().unwrap_or(0))]),
+                    carried,
+                )
+                .is_empty()
+                {
+                    add(&mut holders, table);
+                }
             }
         }
         None => add(&mut holders, OTHER),
@@ -1123,7 +1128,10 @@ pub fn rows_query(table: &str, person: &str) -> Result<String, String> {
     let mut from = format!("{table} r");
     let mut also = String::new();
     let filter = match table {
-        "approval_rules" => format!("{owner} and r.revoked_at is null"),
+        // Their own rules and the rules for everybody, which become theirs (import/apply.ts).
+        "approval_rules" => format!(
+            "r.revoked_at is null and (r.owner_user_id = {person} or r.owner_user_id is null)"
+        ),
         "approval_tool_permissions" => owner,
         "bot_switch_offs" => format!("r.agent_id in ({own_bots}) and r.bot_id in ({own_bots})"),
         "chiefs_of_staff" => {
@@ -1608,32 +1616,120 @@ mod tests {
         );
     }
 
-    #[test]
-    fn what_stays_in_the_earlier_openbot_is_named_in_the_result() {
-        let held = held("user_instructions=2\napproval_team_rules=0\nagents=1\n").unwrap();
-        assert_eq!(
-            left_there(&held, Ok("1\n")),
-            vec![
-                "your own instructions to your Bots".to_owned(),
-                OWNERLESS_RULES_SAID.to_owned()
-            ]
-        );
-        assert_eq!(left_there(&held, Err("no answer")).len(), 2);
-        let none = held_none();
-        assert_eq!(left_there(&none, Ok("0")), Vec::<String>::new());
-        assert_eq!(left_there_said::<&str>(&[]), None);
-        assert!(left_there_said(&["a", "b"]).unwrap().contains("a, b"));
-        // Every table named is in the list, and is one no move carries.
-        for (table, _) in LEFT_THERE {
-            assert_eq!(
-                tables().get(*table).map(|entry| entry.class),
-                Some(Class::History)
-            );
-        }
+    /// What the check after the move decides, from what scv1 held, what left and what arrived.
+    fn removal_kept_for(
+        answer: &str,
+        left: &[(&str, u64)],
+        arrived: &[(&str, u64)],
+    ) -> Vec<String> {
+        let carried: HashMap<String, u64> = left
+            .iter()
+            .map(|(table, rows)| ((*table).to_owned(), *rows))
+            .collect();
+        keeps(&held(answer).unwrap(), Some(&carried), &verified(arrived))
     }
 
-    fn held_none() -> BTreeMap<String, u64> {
-        held("user_instructions=0\nagents=3\n").unwrap()
+    /// A table this version's list doesn't name, with one row: nothing is removed.
+    #[test]
+    fn an_unknown_table_with_one_row_stops_the_removal() {
+        assert_eq!(
+            removal_kept_for(
+                "agents=1\nsome_later_table=1\n",
+                &[("agents", 1)],
+                &[("rows:agents", 1)]
+            ),
+            vec![OTHER.to_owned()]
+        );
+        assert_eq!(
+            removal_kept_for(
+                "agents=1\nsome_later_table=0\n",
+                &[("agents", 1)],
+                &[("rows:agents", 1)]
+            ),
+            Vec::<String>::new()
+        );
+    }
+
+    /// A person's own instructions that the copy into their settings didn't take: nothing is removed.
+    #[test]
+    fn instructions_not_in_the_persons_settings_stop_the_removal() {
+        assert_eq!(
+            removal_kept_for(
+                "agents=1\nuser_instructions=1\n",
+                &[("agents", 1)],
+                &[("rows:agents", 1)]
+            ),
+            vec!["your own instructions to your Bots".to_owned()]
+        );
+        assert_eq!(
+            removal_kept_for(
+                "agents=1\nuser_instructions=0\n",
+                &[("agents", 1)],
+                &[("rows:agents", 1)]
+            ),
+            Vec::<String>::new()
+        );
+    }
+
+    /// A team rule that isn't among the rules for everybody, which the move carries: nothing is removed.
+    #[test]
+    fn team_rules_not_among_the_rules_for_everybody_stop_the_removal() {
+        assert_eq!(
+            removal_kept_for(
+                "agents=1\napproval_team_rules=1\n",
+                &[("agents", 1)],
+                &[("rows:agents", 1)]
+            ),
+            vec!["your team's approval rules".to_owned()]
+        );
+        assert_eq!(
+            removal_kept_for(
+                "agents=1\napproval_team_rules=0\n",
+                &[("agents", 1)],
+                &[("rows:agents", 1)]
+            ),
+            Vec::<String>::new()
+        );
+    }
+
+    /// Approval rules that belong to no one are counted with the person's: one that didn't leave stops
+    /// the removal, even when everything that left arrived.
+    #[test]
+    fn a_rule_for_everybody_that_didnt_leave_stops_the_removal() {
+        assert_eq!(
+            removal_kept_for(
+                "approval_rules=2\n",
+                &[("approval_rules", 1)],
+                &[("rows:approval_rules", 1)]
+            ),
+            vec!["your approval rules".to_owned()]
+        );
+        assert_eq!(
+            removal_kept_for(
+                "approval_rules=2\n",
+                &[("approval_rules", 2)],
+                &[("rows:approval_rules", 2)]
+            ),
+            Vec::<String>::new()
+        );
+        // Its condition counts every rule in force, the person's and everybody's.
+        assert_eq!(
+            tables()["approval_rules"].person.as_deref(),
+            Some("revoked_at is null")
+        );
+    }
+
+    /// Every table the move doesn't carry says why, on the list itself.
+    #[test]
+    fn every_table_not_carried_says_why() {
+        for (table, entry) in tables() {
+            let carried = matches!(entry.class, Class::Exported | Class::ReadHere);
+            let why = entry.why.as_deref().map(str::trim).unwrap_or("");
+            if carried {
+                continue;
+            }
+            assert!(!why.is_empty(), "{table} says no why");
+        }
     }
 
     #[test]
@@ -1641,7 +1737,9 @@ mod tests {
         assert!(rows_query("approval_rules", "ada'; drop table x; --").is_err());
         assert!(rows_query("agents", "ada").is_err());
         let query = rows_query("approval_rules", "ada").unwrap();
-        assert!(query.contains("r.owner_user_id = 'ada' and r.revoked_at is null"));
+        assert!(query.contains(
+            "r.revoked_at is null and (r.owner_user_id = 'ada' or r.owner_user_id is null)"
+        ));
         let row = row_of(
             "approval_rules",
             r#"{"id":"r1","owner_user_id":"ada","bot_id":"*","tool_ref":"gmail/send","effect":"write","scope":"*","behaviour":"ask","organization_id":"default","revoked_at":null,"created_at":"2026-11-02T10:00:00+00:00","secret":"x"}"#,
@@ -1719,7 +1817,9 @@ mod tests {
                      approval_team_tool_permissions where tool_ref like 'scv1t-%'; delete from \
                      chief_of_staff_instructions where owner_user_id = 'scv1t-ada'; delete from \
                      users where id in ('scv1t-ada', 'scv1t-bob'); delete from channels where \
-                     id = 'scv1t-chat'";
+                     id = 'scv1t-chat'; delete from approval_team_rules where id like 'scv1t-%'; \
+                     delete from user_instructions where user_id = 'scv1t-ada'; delete from \
+                     person_settings where user_id = 'scv1t-ada'";
         ask(&url, clean, false);
         ask(
             &url,
@@ -1965,6 +2065,75 @@ mod tests {
                 );
             }
         }
+
+        // A rule for everybody is read with the person's own, and counted as one that must leave.
+        let rules_before = held(&ask(&url, &held_query(), true)).unwrap()["approval_rules"];
+        ask(
+            &url,
+            "insert into approval_rules (id, owner_user_id, bot_id, tool_ref, effect, scope, \
+             behaviour) values ('scv1t-all', null, '*', 'gmail/send_email', 'write', '*', 'ask')",
+            false,
+        );
+        let held_now = held(&ask(&url, &held_query(), true)).unwrap();
+        assert_eq!(held_now["approval_rules"], rules_before + 1);
+        let read = ask(
+            &url,
+            &rows_query("approval_rules", "scv1t-ada").unwrap(),
+            true,
+        );
+        let ids: Vec<String> = read
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| row_of("approval_rules", line).unwrap()["row"]["id"].to_string())
+            .collect();
+        assert!(ids.contains(&"\"scv1t-all\"".to_owned()), "{read}");
+        let one_short =
+            HashMap::from([("approval_rules".to_owned(), held_now["approval_rules"] - 1)]);
+        let arrived = verified(&[("rows:approval_rules", held_now["approval_rules"] - 1)]);
+        assert!(keeps(&held_now, Some(&one_short), &arrived)
+            .contains(&"your approval rules".to_owned()));
+
+        // What the copy into today's tables didn't take is counted, and keeps the earlier OpenBot:
+        // team rules not among the rules for everybody, instructions newer than the person's settings.
+        let copied = held_now.get("approval_team_rules").copied().unwrap_or(0);
+        ask(
+            &url,
+            "insert into approval_team_rules (id, bot_id, tool_ref, effect, scope, behaviour) \
+             values ('scv1t-all', '*', 'gmail/send_email', 'write', '*', 'ask'), ('scv1t-lost', \
+             '*', 'gmail/x', 'write', '*', 'ask'); insert into user_instructions (user_id, \
+             instructions) values ('scv1t-ada', 'Write in British English.')",
+            false,
+        );
+        let with_old = held(&ask(&url, &held_query(), true)).unwrap();
+        assert_eq!(with_old["approval_team_rules"], copied + 1);
+        assert_eq!(with_old["user_instructions"], 1);
+        let kept = blocking(&with_old);
+        assert!(
+            kept.contains(&"your team's approval rules".to_owned()),
+            "{kept:?}"
+        );
+        assert!(
+            kept.contains(&"your own instructions to your Bots".to_owned()),
+            "{kept:?}"
+        );
+        ask(
+            &url,
+            "insert into approval_rules (id, owner_user_id, bot_id, tool_ref, effect, scope, \
+             behaviour) values ('scv1t-lost', null, '*', 'gmail/x', 'write', '*', 'ask'); insert \
+             into person_settings (user_id, instructions, updated_at) values ('scv1t-ada', \
+             'Write in British English.', now() + interval '1 second')",
+            false,
+        );
+        let taken = held(&ask(&url, &held_query(), true)).unwrap();
+        assert_eq!(taken["approval_team_rules"], copied);
+        assert_eq!(taken["user_instructions"], 0);
+        ask(
+            &url,
+            "delete from approval_team_rules where id like 'scv1t-%'; delete from \
+             user_instructions where user_id = 'scv1t-ada'; delete from person_settings where \
+             user_id = 'scv1t-ada'",
+            false,
+        );
         ask(&url, clean, false);
     }
 
@@ -2063,6 +2232,15 @@ mod tests {
         assert_eq!(
             columns_of("schedule_chosen_at is not null"),
             vec!["schedule_chosen_at".to_owned()]
+        );
+        // A copy's check asks another table: only its own table's columns decide whether it holds.
+        assert_eq!(
+            columns_of(tables()["approval_team_rules"].person.as_deref().unwrap()),
+            vec!["id".to_owned()]
+        );
+        assert_eq!(
+            columns_of(tables()["user_instructions"].person.as_deref().unwrap()),
+            vec!["user_id".to_owned()]
         );
         let query = held_query();
         assert!(query.contains("'chief_of_staff_apps', 'enabled = false'"));
