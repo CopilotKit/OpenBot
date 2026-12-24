@@ -296,7 +296,7 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
     let people = scv1_people_now(&app, &scv1).await;
     tauri::async_runtime::spawn_blocking(move || {
         let done = finish_removal(&folder, &scv1, || {
-            remove_scv1(&scv1, Some(&folder), move || people, None)
+            remove_scv1(&scv1, Some((&native, &folder)), move || people, None)
         });
         // Not removed: stopped, and nothing of it deleted.
         if done.is_err() {
@@ -1244,10 +1244,12 @@ impl moving::Here for Scv1Here {
         let engine = self.engine.clone();
         let root = self.root.clone();
         let person = self.person();
-        let folder = native_places(&self.app).ok().map(|(_, folder)| folder);
+        let places = native_places(&self.app).ok();
         match remove_scv1(
             &self.root,
-            folder.as_deref(),
+            places
+                .as_ref()
+                .map(|(native, folder)| (native.as_path(), folder.as_path())),
             move || scv1_people(&engine, &root),
             person.as_deref(),
         ) {
@@ -1400,12 +1402,14 @@ before anything goes (`begin_removal`). Without a journal to record it in, nothi
 */
 fn remove_scv1(
     root: &Path,
-    folder: Option<&Path>,
+    places: Option<(&Path, &Path)>,
     people: impl FnOnce() -> Result<String, String>,
     person: Option<&str>,
 ) -> Removal {
-    let carried =
-        folder.is_some_and(|folder| Journal::for_source(folder, root).has(Step::Credentials));
+    let folder = places.map(|(_, folder)| folder);
+    let carried = places.is_some_and(|(native, folder)| {
+        ai_carried(folder, root, || scv1_move::carry_credentials(root, native))
+    });
     remove_if_carried(carried, || {
         remove_if_alone(
             people,
@@ -1421,6 +1425,41 @@ fn remove_scv1(
 
 /// Said for scv1's AI keys and sign-ins when their carry isn't on record.
 const AI_NOT_CARRIED: &str = "your AI keys and sign-ins";
+
+/**
+scv1's AI keys and sign-ins on record as carried in the journal in `folder`, carried now (`carry`)
+and put on record when they weren't: Retry after a carry that failed repeats only that step, and
+the removal then goes on without moving anything again. Nothing to carry is a carry done.
+*/
+fn ai_carried(
+    folder: &Path,
+    root: &Path,
+    carry: impl FnOnce() -> Result<Vec<String>, Problem>,
+) -> bool {
+    let mut journal = Journal::for_source(folder, root);
+    if journal.has(Step::Credentials) {
+        return true;
+    }
+    match carry() {
+        Ok(carried) => {
+            log::info!("[scv1 move] carried over: {}", carried.join(", "));
+            match journal.record(folder, Step::Credentials) {
+                Ok(()) => true,
+                Err(error) => {
+                    log::warn!("[scv1 move] the AI keys' carry couldn't be put on record: {error}");
+                    false
+                }
+            }
+        }
+        Err(problem) => {
+            log::warn!(
+                "[scv1 move] the AI keys and sign-ins couldn't be carried: {}",
+                logging_said(&problem)
+            );
+            false
+        }
+    }
+}
 
 /**
 The removal only once scv1's AI keys and sign-ins were carried into this OpenBot (`scv1_move_carry`,
@@ -1527,6 +1566,26 @@ mod tests {
             remove_if_carried(true, || Removal::Removed(Vec::new())),
             Removal::Removed(_)
         ));
+    }
+
+    /// A carry of the AI keys that failed is tried again by the removal's own Retry, and only that
+    /// step: once it works, even with nothing to carry, it is on record and the removal goes on.
+    #[test]
+    fn a_failed_ai_carry_is_tried_again_by_the_removal_alone() {
+        let (base, scv1, folder) = moved_journal(false);
+        let failed = ai_carried(&folder, &scv1, || {
+            Err(Problem::plain("the vault is locked"))
+        });
+        let nothing_to_carry = ai_carried(&folder, &scv1, || Ok(Vec::new()));
+        let journal = Journal::for_source(&folder, &scv1);
+        let again = ai_carried(&folder, &scv1, || panic!("carried twice"));
+        let _ = std::fs::remove_dir_all(&base);
+
+        assert!(!failed, "a carry that failed counted as carried");
+        assert!(nothing_to_carry, "the carry tried again didn't count");
+        assert!(journal.has(Step::Credentials), "{journal:?}");
+        assert_eq!(journal.next(), Next::RemoveOnly, "the move would run again");
+        assert!(again);
     }
 
     /// Docker Desktop removed, or OpenBot's Podman machine that won't start: waking it fails, and
