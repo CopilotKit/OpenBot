@@ -8,6 +8,153 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 1.3.3
+
+**Before upgrading.**
+
+- **If you run OpenBot yourself, the bundled database no longer opens a port by default.** OpenBot does not need one, and your data stays where it is. If a tool of your own needs a port, add it in `docker-compose.override.yml` as `docs/configuration.md` shows.
+- **Each installation gets its own database password.** `scripts/start.sh` makes it at the next start and keeps it in `.env` as `POSTGRES_PASSWORD`. Your data stays where it is, and a password you chose is kept. If a tool of your own connects to the database, give it the password from `.env`. Keep `.env` when you move an installation. Before you go back to an older release, follow "The database's password" in `docs/configuration.md`.
+- **If you start OpenBot with your own `docker compose up`, or update its image from 1.3.2 or earlier,** run `bun --no-env-file scripts/update.ts local database-password` once after the update. Until you run it, the database keeps the old shared password, and after an image update its port stays open too. The command sets a new password and closes that port. `docs/configuration.md` has the details.
+- **If `scripts/start.sh` starts your OpenBot, update the checkout:** `git fetch --tags`, `git checkout` the release, then `bash scripts/start.sh`. Don't use `scripts/update.ts local` with `--topology host`: it ends with "Candidate did not become ready within the configured deadline", in 1.3.2 too. `docs/local-updates.md` says how to get out of it.
+- **An image update with `scripts/update.ts local --topology image` needs `COMPOSE_PROFILES=openbot` in `.env`.** Without it the update refuses and changes nothing.
+- **If you use an app alias with a route you made yourself,** send `/client/websocket` on the alias to the same place as on your main address. The chart does this for every host it knows about.
+
+**API.**
+
+- **Added: the Windows VMs left behind.** `GET /api/v2/organizations/{organizationId}/windows-computers/left-behind` lists, for an admin, the VMs OpenBot made whose removal failed, so they can be deleted at the cloud provider.
+- `POST /api/v2/attribution/first-touch` (`recordFirstTouch`): OpenBot's website reports which visit brought a new OpenBot Desktop installation. OpenBot Cloud keeps it for up to 30 days while its product telemetry is on; one that joined is then cut down to the proof the installation converted, kept until the account is deleted, so it counts once. Every other server answers it and keeps nothing.
+- `CheckInItem` gains `nextSteps`, `replyBotId` and `foundBy`; `workOnCheckInItem` takes an optional `reply`; `getDeployment` says `itemConversations`; `TurnOrigin` gains `reply`.
+- `getConversationRun` says why a run failed: `ConversationRun` gains an optional `failure`, with the sentence the conversation showed and what kind of failure it was.
+- `updateApprovalMode`, `getBotApprovalMode` and `updateBotApprovalMode` turn Skip approvals on or off for a conversation or a Bot. `getApprovalMode` says whether it's on, and `ApprovalSettings` gains `skipApprovalsAvailable`.
+- `getLicence` says which license this OpenBot runs on and when it ends. `requestLicenceExtension` asks for more time.
+- `renewsItself`, on `getLicence`, says whether a paid license is known to renew by itself.
+- `DeploymentCapabilities` gains an optional `licenceStatus`.
+
+**Docs.**
+
+- A refused embedded sign-in token sent as a bearer gets the same `EMBED_*` code under `/api/v2` as on `/api/copilotkit`.
+
+**OpenBot app.**
+
+- **Settings and Admin settings on the sidebar rail.** Switch directly between both areas from the rail.
+- **Plugins brings Skills and Connectors together.** Each view offers its own search and Add menu.
+
+**Bots' computers.**
+
+- **Fixed: a site that asks for a passkey could leave you stuck in a Bot's browser.** Some sites, such as Gusto, show their other ways to sign in only once the passkey request fails, and in a Bot's browser it never did. The site is now told that no passkey was given, as when you cancel the passkey window in your own browser. The note on the screen no longer names a button the page may not have.
+- **Fixed: a Bot's computer could turn off while you watched it.** On Kubernetes, an open screen or terminal now keeps it on for up to four hours, and using it by hand starts the four hours again, except from OpenBot Mobile. After that, the screen says why it stopped and offers Retry.
+- **Fixed: Stop could be lost just as a command started in a Bot's shell.** It now takes effect as soon as the shell can act on it.
+- **Fixed: failed daily copies of a computer counted toward the seven kept,** so the good ones could be deleted. Only finished copies count now, and the newest finished copy is never deleted.
+- **Windows VMs left behind are removed by themselves.** OpenBot records each VM before creating it, and removes the ones whose computer is gone. Deleting an organization removes its VMs first.
+
+**Self-hosting.**
+
+- **Fixed: removing someone now lasts with embedded sign-in and identity-provider sign-in.** The next token from the app OpenBot is part of is refused with `EMBED_REFUSED_REVOKED`. Signing in through the organization's identity provider no longer makes them a member again. An admin can bring them back with **Restore**. A new invitation they accept, or your directory (SCIM) making them active again, can too.
+
+**App.**
+
+- A Bot's key panel starts fresh when the page moves to another Bot: a dialog opened for one Bot closes, and a key shown for it is no longer shown.
+- A Bot's diagram keeps its own styles: they no longer change how the rest of the page looks, and it can't draw outside its own box. Its styles are held to stricter rules about what they load.
+
+**Conversations.**
+
+- **Fixed: clicking the message box could hide the cursor.** A click on any blank part of the box, not only on its text, now puts the cursor in it.
+- **Fixed: typing went nowhere while a notice was showing.** With the cursor outside the message box, what you type now lands in the box while a notice is up, as it does the rest of the time.
+- **Fixed: a page a Bot made could keep the keyboard.** After you clicked in some pages, clicking the message box showed no cursor and your typing went to the page. The box now takes it.
+- **Fixed: your answer to a Bot's question could be lost.** If the conversation was busy when you answered, the answer now waits up to half an hour for its turn. If it never reaches the Bot, the Bot says so and asks again. If the Bot had it and couldn't finish, the conversation says that. Messages to several Bots, shared conversations, tasks and a Bot's own follow-ups wait the same way.
+- **Fixed: stopping a task left your last answer on its way.** Stop now withdraws it, so the task doesn't start again later.
+- **Fixed: an answer given very quickly could be missed in a group conversation.** An answer that arrives before its card is saved is now kept.
+- **Fixed: a message could be answered twice** when the server stopped just after the Bot replied.
+- **Fixed: a conversation Claude refused stayed stuck.** OpenBot now sends it again without the part Claude can't read, and leaves that part out from then on. A routine that is still refused runs once without the earlier messages, and says so.
+- **Fixed: a Claude conversation could be refused at every message** because it mentioned a tool the Bot no longer has.
+- **Fixed: a conversation carried on by another agent on Gemini could be refused at every message.** Conversations already stuck this way work again from their next message.
+
+**Web app and OpenBot Desktop.**
+
+- Clicking a question, an approval or something a Bot found in Needs you opens it in a panel beside the list. Something a Bot found shows what it found, where it came from and the replies it suggests; your first reply starts a conversation about it and takes it off Needs you. Questions and approvals are answered in the same panel.
+- The Bots panel has a + on every Bot to start a conversation. Clicking a Bot's name opens its page, the arrow beside it shows its conversations, and several Bots can stay open at once.
+- Needs you lists what can't wait first, then everything newest first, and each row says when it last changed.
+- Each message in a conversation shows when it was written, on hover. Messages read back show it with an Intelligence from 19 Dec 2026 or later.
+- Onboarding's Sign out no longer sits on the preview, and Your preferences offers Ask before as one switch, Ask before every change.
+- When an AI provider turns a turn down, the conversation says why when you reload or come back to it, not only as it happens.
+- Continue no longer shows when carrying on can't work. When a new conversation is needed, New conversation opens one.
+
+**Models.**
+
+- **Fixed: long conversations on Gemini 3.6 Flash keep their newest tool results.** OpenBot now uses the model's full window of 1,048,576 input tokens. Before, where the provider's model list gave no window, a conversation above 183,500 tokens could lose the newest tool result. Nothing to do.
+- **Fixed: a model that never starts its reply is given up on, and named.** `BOT_MODEL_SILENCE_SECONDS` now counts the wait for a reply to begin, 295 seconds by default, as well as silence in the middle of one. The Bot asks once more, then says the model provider didn't respond in time. Before, the wait could end with no provider named, or be tried many more times. Raise it only for a model that is slow to begin, such as a large one on your own hardware.
+- **Fixed: a model your account can't use ended the run.** If you didn't pick the model yourself, OpenBot now tries the provider's other models that your admin allows, and the model picker shows the one it moved to. If none answers, the message says so and what to check.
+- **Gemini 3.8 Flash falls back to Gemini 3.6 Flash** when Google keeps saying it is overloaded, instead of ending the run.
+- **Fixed: reaching Google's daily limit for one Gemini model blocked every model on that key.** Now only that model is affected. The message says when the limit resets.
+- **Fixed: chats stayed refused for up to ten minutes after an AI server came back.** OpenBot now checks again after 30 seconds, and says the server isn't answering instead of saying it turned the request down.
+
+**Web app.**
+
+- Interactive badges limit transitions to visual state changes and respect the reduced motion preference.
+- A read the app cancels on purpose (asked again while loading, or its screen closed) is no longer reported as a crash.
+- **Changed: OpenBot Cloud's sign-in passes on open.bot's ad click.** The `ft_` fields on a link go to the hosted sign-in, even on a long link, and the person lands back without them. A company's own OpenBot is unchanged.
+
+**OpenBot Desktop.**
+
+- Bots can run on a model server on your own computer, such as Ollama or LM Studio, at its `localhost` address, with no key.
+- The OpenBot database no longer opens a port on your computer.
+- OpenBot Desktop now gives each installation its own database password, automatically. Your data stays where it is, and there is nothing for you to do.
+- If you added the OpenBot browser extension by hand, reload it once.
+- OpenBot Desktop now asks once, for each server, before it syncs your Claude Code, Codex or Cursor conversations to it.
+- Nothing is synced until you choose Send. If you said no and change your mind, choose **Sync Coding Agents…** in the app's menu.
+- **A folder with a comma or a quote in its name can be approved.** If an approved folder was moved, renamed or replaced by a link, nothing runs there and the Bot asks you to choose it again.
+- **A ChatGPT sign-in in OpenBot keeps its port until it is done, stopped or times out.** A request from another program, such as the Codex CLI asking for the port, no longer ends it.
+
+**Approvals.**
+
+- **Fixed: Auto-review never leaves a change for you to do yourself.** With Auto-review on, a change a Bot could make for you, such as turning on Share conversations, could come back as "something you should do yourself" with no way to allow it. It asks now, with **Allow once** and **Deny**. A password typed on a website, a rule that hands a step off, and a kind an admin set to **Members do it themselves** are still yours to do.
+- Skip approvals lets your Bots run without asking, in one conversation or for one Bot. The conversation shows it the whole time, with Turn off. Deleting, paying, sign-in details and security settings still ask.
+- In a team it's off until an admin turns it on in Admin → Approvals.
+- Allow for this conversation also covers the subagents working for that conversation, so they don't ask again for what you just allowed.
+
+**OpenBot Mobile.**
+
+- **Fixed: needless requests in group conversations.** The app no longer keeps asking the server for a live view that a group doesn't have.
+- A conversation you open again says why its last run failed.
+- Turn on Skip approvals for a conversation from the message box. A line shows while it's on, with Turn off.
+
+**Connectors.**
+
+- Apps is now Connectors in OpenBot, including Bot and organization settings. Existing links, accounts and access continue to work.
+
+**Fixed**
+
+- A model you connect yourself, such as GPT-4 Turbo with a prefix of your own, is compacted inside its real context window when its name or its provider's model list gives that window, rather than refused for length first.
+
+**Management agent.**
+
+- On a trial license, the agent reports usage counts and health. On any other license it sends what it did before.
+- An upgrade that stopped and then finished by itself is recorded, so later upgrades go on. When Flux gave up because servers started slowly, the agent asks it once to finish.
+
+**Self-hosted OpenBot.**
+
+- Admins see when a trial or a license ends, on a bar and on the new License page, and can ask for more time there or through a Bot.
+- **Before you upgrade on a trial license:** a trial always reports to CopilotKit, so OpenBot doesn't start while a setting turns that off, and names the setting. Stop and Disconnect aren't offered. If you installed the `openbot-agent` release separately, upgrade it before OpenBot.
+- A connected OpenBot renews its license by itself, with no restart. An older Intelligence stays on its first key, and some memory goes missing once that key ends, until you upgrade it or give it the new key and restart it. On a paid license, the License page says when renewal is automatic.
+- On a trial license, OpenBot reports usage counts and health to CopilotKit. Admin → Managed updates lists what is shared and what never is. A paid license can turn sharing off, as before.
+- The docs now name the events CopilotKit's runtime sends by itself, on any license, and the setting that turns them off.
+
+**Bots.**
+
+- **Subagents wait for your approval.** When a subagent reaches a step that needs your approval while you're watching, it shows its own card and carries on once you answer. Before, it stopped and handed the step back to its Bot. A Bot handing work to another Bot waits the same way. This works for built-in Bots and Bots you connect, and Stop closes the card.
+- **Fixed: a connected Bot could be judged finished, or not, by the wrong text.** On the first message, the check read OpenBot's instructions instead of what you wrote.
+- **Fixed: a Chief of Staff with very many Bots could skip some,** or tell you a Bot couldn't read any connected app when it hadn't been able to check.
+
+**Signing in.**
+
+- **Clearer messages when a sign-in is refused.** If your account opens from another app, the page now says to open OpenBot from there or use a different email. Before, it sent you to an admin who couldn't help.
+
+**Running OpenBot.**
+
+- **Fixed: on an app alias, a chat said "Reconnecting" and then that the Bot had stopped,** although the run finished.
+- **Fixed: very long messages, and Bots with thousands of app actions, could make the server pause for everyone.**
+- **When the server container refuses to start, the reason is now the last line of its log.**
+
 ## 1.3.2
 
 **Self-hosting.**
