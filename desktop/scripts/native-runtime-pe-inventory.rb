@@ -1,0 +1,98 @@
+# Lists every PE file in a Windows runtime tree with its Authenticode publisher and whether its
+# signature carries a timestamp, for the committed publisher list
+# (desktop/native-runtime-pe-publishers.json) and its review.
+#
+#   ruby native-runtime-pe-inventory.rb --tree DIR [--source TEXT]
+#
+# It reads the signature's structure only: the signer certificate's common name, and an
+# Authenticode (1.2.840.113549.1.9.6) or RFC 3161 (1.3.6.1.4.1.311.3.3.1) timestamp among the
+# signer's unsigned attributes. Whether the chain is valid is the signing job's check, on Windows
+# (desktop/scripts/verify-runtime-pe.ps1). It prints JSON: one entry per PE file, by path.
+require "find"
+require "json"
+require "openssl"
+require "optparse"
+
+COUNTER_SIGNATURE = "1.2.840.113549.1.9.6"
+RFC3161_TIMESTAMP = "1.3.6.1.4.1.311.3.3.1"
+WIN_CERT_PKCS_SIGNED_DATA = 0x0002
+
+options = {}
+OptionParser.new do |opts|
+    opts.on("--tree DIR") { |value| options[:tree] = value }
+    opts.on("--source TEXT") { |value| options[:source] = value }
+end.parse!(ARGV)
+abort "Usage: ruby native-runtime-pe-inventory.rb --tree DIR [--source TEXT]" unless options[:tree]
+tree = File.realpath(options[:tree])
+
+# The Certificate Table (data directory 4) of a PE image: [offset, length], or nil when not a PE.
+def certificate_table(bytes)
+    return nil unless bytes.bytesize >= 64 && bytes.byteslice(0, 2) == "MZ"
+
+    pe = bytes.byteslice(0x3c, 4).unpack1("V")
+    return nil unless pe && bytes.byteslice(pe, 4) == "PE\0\0"
+
+    optional = pe + 24
+    magic = bytes.byteslice(optional, 2)&.unpack1("v")
+    directories = case magic
+    when 0x10b then optional + 96
+    when 0x20b then optional + 112
+    else return nil
+    end
+    entry = bytes.byteslice(directories + 4 * 8, 8)
+    return [0, 0] unless entry && entry.bytesize == 8
+
+    entry.unpack("VV")
+end
+
+# Every OID in a DER structure, depth first.
+def oids(node, found = [])
+    found << node.oid if node.is_a?(OpenSSL::ASN1::ObjectId)
+    node.value.each { |child| oids(child, found) } if node.respond_to?(:value) && node.value.is_a?(Array)
+    found
+end
+
+def signature(bytes, offset, length)
+    return { "signed" => false } if offset.zero? || length.zero?
+
+    entry = bytes.byteslice(offset, length)
+    size, _revision, type = entry.unpack("VvV")
+    return { "signed" => true, "problem" => "certificate entry is not PKCS#7 signed data" } unless
+        type == WIN_CERT_PKCS_SIGNED_DATA && size <= length
+
+    der = entry.byteslice(8, size - 8)
+    pkcs7 = OpenSSL::PKCS7.new(der)
+    signer = pkcs7.signers.first
+    certificate = pkcs7.certificates.to_a.find do |cert|
+        cert.serial == signer.serial && cert.issuer.to_s == signer.issuer.to_s
+    end
+    name = certificate&.subject&.to_a&.find { |key, _, _| key == "CN" }&.at(1)
+    found = oids(OpenSSL::ASN1.decode(der))
+    {
+        "signed" => true,
+        "publisher" => name,
+        "timestamped" => found.include?(COUNTER_SIGNATURE) || found.include?(RFC3161_TIMESTAMP),
+    }
+rescue OpenSSL::PKCS7::PKCS7Error, OpenSSL::ASN1::ASN1Error, ArgumentError, NoMethodError => error
+    { "signed" => true, "problem" => "#{error.class}: #{error.message}" }
+end
+
+files = []
+Find.find(tree) do |path|
+    next unless File.lstat(path).file?
+
+    bytes = File.binread(path)
+    table = certificate_table(bytes)
+    next unless table
+
+    files << { "file" => path.delete_prefix("#{tree}/") }.merge(signature(bytes, *table))
+end
+files.sort_by! { |entry| entry["file"] }
+publishers = files.select { |entry| entry["timestamped"] }.map { |entry| entry["publisher"] }.compact.uniq.sort
+puts JSON.pretty_generate({
+    "source" => options[:source],
+    "pe_files" => files.size,
+    "signed" => files.count { |entry| entry["signed"] },
+    "signed_and_timestamped_publishers" => publishers,
+    "files" => files,
+})
