@@ -11,8 +11,9 @@ record; the import writes it into the container that one became (server learning
 
 Only scv1's own Intelligence on this computer (127.0.0.1, ::1 or localhost) is asked, only for these
 containers, and only to read. The key is `Zeroizing`, and never in an argument, a log or a file.
-A container with nothing learned, or an Intelligence without Learning, has nothing to carry; any
-other answer stops the move, which then keeps scv1.
+A container with nothing learned, or an Intelligence that serves no learned skills, has nothing to
+carry, and only a 404 whose code says so counts (`NOTHING_LEARNED`); any other answer stops the
+move, which then keeps scv1.
 */
 
 use std::collections::BTreeSet;
@@ -27,6 +28,19 @@ use zeroize::Zeroizing;
 /// The container OpenBot learns into for everyone when nothing else is set (server
 /// learning/ensure-container.ts `OPENBOT_CONTAINER`).
 pub const SHARED_CONTAINER: &str = "openbot";
+
+/**
+The codes of a 404 that mean nothing was learned in a container: it was never made, nothing is
+published in it yet, or this Intelligence serves no learned skills at all. Only these count as
+nothing to carry. Every other answer, and one whose code can't be read, may stand for skills that
+exist (delivery switched off for the container, Learning not in the licence, a withdrawn
+revision), so the move stops and scv1 stays.
+*/
+const NOTHING_LEARNED: [&str; 3] = [
+    "CONTAINER_NOT_FOUND",
+    "REVISION_NOT_FOUND",
+    "ROUTE_NOT_FOUND",
+];
 
 /// The containers to read: the shared one, and every one the person's Learning rows name.
 pub fn containers(rows: &[Value]) -> Vec<String> {
@@ -179,25 +193,38 @@ pub fn learned_skills(scv1_root: &Path, containers: &[String]) -> Result<Vec<Val
                     .map_err(|_| "your earlier OpenBot's backend didn't answer".to_owned())?;
                 records.extend(records_of(container, &bytes)?);
             }
-            // Nothing learned there, or no Learning at all: nothing to carry. A revoked revision is
-            // not nothing: what was learned there can't be read, so the move says so.
-            403 | 404 => {
+            status => {
                 let body: Value = answer
                     .bytes()
                     .ok()
                     .and_then(|bytes| serde_json::from_slice(&bytes).ok())
                     .unwrap_or(Value::Null);
-                if body["error"]["code"].as_str() == Some("REVISION_REVOKED") {
-                    return Err(
-                        "what your Bots learned there was withdrawn, so it can't be read"
-                            .to_owned(),
-                    );
+                match (status, body["error"]["code"].as_str()) {
+                    (404, Some(code)) if NOTHING_LEARNED.contains(&code) => {}
+                    (_, Some("REVISION_REVOKED")) => {
+                        return Err(
+                            "what your Bots learned there was withdrawn, so it can't be read"
+                                .to_owned(),
+                        )
+                    }
+                    (_, Some("DELIVERY_DISABLED")) => {
+                        return Err(
+                            "what your Bots learned there is switched off in your earlier OpenBot, so it can't be read"
+                                .to_owned(),
+                        )
+                    }
+                    (_, Some("ENTITLEMENT_REQUIRED")) => {
+                        return Err(
+                            "your earlier OpenBot's licence doesn't include Learning now, so what your Bots learned can't be read"
+                                .to_owned(),
+                        )
+                    }
+                    _ => {
+                        return Err(format!(
+                            "your earlier OpenBot's backend answered {status} for what your Bots learned"
+                        ))
+                    }
                 }
-            }
-            status => {
-                return Err(format!(
-                    "your earlier OpenBot's backend answered {status} for what your Bots learned"
-                ))
             }
         }
     }
@@ -266,9 +293,13 @@ mod tests {
                     .unwrap();
                     stream.write_all(&zip).unwrap();
                 } else {
-                    stream
-                        .write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
-                        .unwrap();
+                    let body = problem("CONTAINER_NOT_FOUND", "not_found");
+                    write!(
+                        stream,
+                        "HTTP/1.1 404 Not Found\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .unwrap();
                 }
             }
             asked
@@ -424,29 +455,110 @@ mod tests {
 
     #[test]
     fn a_revoked_revision_there_is_an_error_never_nothing_learned() {
+        // The shared space: nothing learned. The person's: its revision withdrawn.
+        let error = asked_with(vec![
+            (404, problem("CONTAINER_NOT_FOUND", "not_found")),
+            (410, problem("REVISION_REVOKED", "permission")),
+        ])
+        .unwrap_err();
+        assert!(error.contains("withdrawn"), "{error}");
+    }
+
+    /// An error as scv1's Intelligence answers it on this route: `{"error":{"code",...}}`.
+    fn problem(code: &str, category: &str) -> String {
+        format!(
+            r#"{{"error":{{"code":"{code}","message":"From the backend.","category":"{category}","retryable":false}},"requestId":"req","traceId":"trace"}}"#
+        )
+    }
+
+    /// scv1's Intelligence answering each request in turn with `(status, body)`.
+    fn answer_in_turn(answers: Vec<(u16, String)>) -> (u16, std::thread::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let server = std::thread::spawn(move || {
-            // The shared space: nothing learned. The person's: its revision withdrawn.
-            for body in ["", r#"{"error":{"code":"REVISION_REVOKED"}}"#] {
+        let handle = std::thread::spawn(move || {
+            for (status, body) in answers {
                 let (mut stream, _) = listener.accept().unwrap();
                 let mut buffer = [0u8; 8192];
                 let _ = stream.read(&mut buffer).unwrap();
+                let reason = match status {
+                    403 => "Forbidden",
+                    404 => "Not Found",
+                    410 => "Gone",
+                    _ => "Other",
+                };
                 write!(
                     stream,
-                    "HTTP/1.1 404 Not Found\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    "HTTP/1.1 {status} {reason}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
                     body.len()
                 )
                 .unwrap();
             }
         });
+        (port, handle)
+    }
+
+    fn asked_with(answers: Vec<(u16, String)>) -> Result<Vec<Value>, String> {
+        let count = answers.len();
+        let (port, server) = answer_in_turn(answers);
         let root = root(&format!(
             "INTELLIGENCE_API_URL=http://127.0.0.1:{port}\nCPK_INTELLIGENCE_API_KEY=made-up-key\n"
         ));
-        let error =
-            learned_skills(&root, &["openbot".to_owned(), "user-abc".to_owned()]).unwrap_err();
-        assert!(error.contains("withdrawn"), "{error}");
+        let wanted: Vec<String> = ["openbot", "user-abc"][..count]
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect();
+        let read = learned_skills(&root, &wanted);
+        // A stop on the first answer leaves the second unasked: let the server go.
+        if read.is_err() && count == 2 {
+            let _ = std::net::TcpStream::connect(("127.0.0.1", port));
+        }
         server.join().unwrap();
+        read
+    }
+
+    #[test]
+    fn skills_kept_with_delivery_off_or_without_learning_in_the_licence_keep_the_earlier_openbot() {
+        for code in ["DELIVERY_DISABLED", "ENTITLEMENT_REQUIRED"] {
+            let read = asked_with(vec![(403, problem(code, "permission"))]);
+            assert!(
+                read.is_err(),
+                "{code} was read as nothing learned: {read:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_answer_that_cant_be_read_keeps_the_earlier_openbot() {
+        for (status, body) in [
+            (404, String::new()),
+            (404, "<html>Not Found</html>".to_owned()),
+            (403, String::new()),
+            (404, r#"{"error":{}}"#.to_owned()),
+        ] {
+            let read = asked_with(vec![(status, body.clone())]);
+            assert!(
+                read.is_err(),
+                "{status} {body:?} was read as nothing learned: {read:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_install_that_never_learned_has_nothing_to_carry() {
+        // The shared space never made, the person's made with nothing published yet.
+        assert_eq!(
+            asked_with(vec![
+                (404, problem("CONTAINER_NOT_FOUND", "not_found")),
+                (404, problem("REVISION_NOT_FOUND", "not_found")),
+            ])
+            .unwrap(),
+            Vec::<Value>::new()
+        );
+        // An Intelligence that serves no learned skills at all.
+        assert_eq!(
+            asked_with(vec![(404, problem("ROUTE_NOT_FOUND", "not_found"))]).unwrap(),
+            Vec::<Value>::new()
+        );
     }
 
     #[test]
