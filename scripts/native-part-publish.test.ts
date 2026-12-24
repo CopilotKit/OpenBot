@@ -20,7 +20,7 @@
  *   412 counts as "already published".
  */
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { generateKeyPairSync, sign as signBytes } from "node:crypto";
+import { createHash, generateKeyPairSync, sign as signBytes } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
@@ -276,7 +276,7 @@ describe("a Windows runtime is signed before its manifest is written", () => {
     return { ok: proc.exitCode === 0, out: proc.stdout.toString() + proc.stderr.toString() };
   };
 
-  test("a file the input already carries signed is refused unless Valid, timestamped and from a committed publisher", () => {
+  test("a file the input already carries signed is refused unless Valid, timestamped and committed by its SHA-256 and signer", () => {
     if (!pwsh) {
       console.log("SKIP PowerShell is not installed");
       return;
@@ -291,52 +291,106 @@ describe("a Windows runtime is signed before its manifest is written", () => {
     expect(runOf("runtime-windows-sign", "Check the PE files the input already carries signed")).toContain(
       "desktop/native-runtime-pe-publishers.json",
     );
+    // The committed list is format 2: each file by its path, its SHA-256 and its signer certificate.
+    const committed = JSON.parse(readFileSync(join(root, "desktop/native-runtime-pe-publishers.json"), "utf8"));
+    expect(committed.format).toBe(2);
+    expect(committed).not.toHaveProperty("publishers");
+    for (const [path, entry] of Object.entries(committed.files as Record<string, Record<string, unknown>>)) {
+      expect(path).toMatch(/^[^\\]+$/);
+      expect(entry.sha256).toMatch(/^[0-9a-f]{64}$/);
+      expect(entry.signer).toMatchObject({
+        subject: expect.stringContaining("CN="),
+        issuer: expect.stringContaining("CN="),
+        serial: expect.stringMatching(/^[0-9A-F]+$/),
+        certificate_sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+      });
+    }
     const at = mkdtempSync(join(tmpdir(), "runtime-pe-"));
     temps.push(at);
-    for (const name of ["good.exe", "foreign.exe", "untimed.exe", "invalid.exe", "policy.exe"])
-      writeFileSync(join(at, name), name);
+    mkdirSync(join(at, "lib"));
+    const names = ["lib/good.dll", "foreign.exe", "unlisted.exe", "changed.exe", "untimed.exe", "invalid.exe", "policy.exe"];
+    for (const name of names) writeFileSync(join(at, name), name);
     const tools = mkdtempSync(join(tmpdir(), "runtime-pe-tools-"));
     temps.push(tools);
     const signtool = join(tools, "signtool.ps1");
     writeFileSync(signtool, "if ($args[-1] -like '*policy.exe') { exit 1 }\nexit 0\n");
-    // Get-AuthenticodeSignature, by file name: status, signer and whether it is timestamped.
+    const vendor = {
+      subject: "CN=Python Software Foundation, O=Python Software Foundation, C=US",
+      issuer: "CN=Some CA, O=Some CA, C=US",
+      serial: "0A1B",
+      certificate_sha256: "ab".repeat(32),
+    };
+    const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+    // Every file but unlisted.exe is listed; changed.exe with other bytes' SHA-256.
+    const list = {
+      format: 2,
+      files: Object.fromEntries(
+        names
+          .filter((name) => name !== "unlisted.exe")
+          .map((name) => [name, { sha256: sha(name === "changed.exe" ? "other bytes" : name), signer: vendor }]),
+      ),
+    };
+    const listFile = join(tools, "publishers.json");
+    writeFileSync(listFile, JSON.stringify(list));
+    // Get-AuthenticodeSignature, by file name: status, signer subject and whether it is timestamped.
+    // unlisted.exe and changed.exe are Valid and signed by the listed vendor's own certificate: a
+    // listed publisher alone must not let them through.
     const stand = `
       function Get-AuthenticodeSignature([string]$LiteralPath) {
+        $vendor = '${vendor.subject}'
         $table = @{
-          'good.exe' = @('Valid', 'Python Software Foundation', $true)
-          'foreign.exe' = @('Valid', 'Someone Else', $true)
-          'untimed.exe' = @('Valid', 'Python Software Foundation', $false)
-          'invalid.exe' = @('HashMismatch', 'Python Software Foundation', $true)
-          'policy.exe' = @('Valid', 'Python Software Foundation', $true)
+          'good.dll' = @('Valid', $vendor, $true)
+          'foreign.exe' = @('Valid', 'CN=Someone Else', $true)
+          'unlisted.exe' = @('Valid', $vendor, $true)
+          'changed.exe' = @('Valid', $vendor, $true)
+          'untimed.exe' = @('Valid', $vendor, $false)
+          'invalid.exe' = @('HashMismatch', $vendor, $true)
+          'policy.exe' = @('Valid', $vendor, $true)
         }
         $row = $table[[System.IO.Path]::GetFileName($LiteralPath)]
-        $signer = [pscustomobject]@{ Name = $row[1] }
+        $signer = [pscustomobject]@{ Subject = $row[1]; Issuer = '${vendor.issuer}'; SerialNumber = '0a1b'
+          Name = ($row[1] -replace '^CN=([^,]*).*$', '$1') }
         $signer | Add-Member -MemberType ScriptMethod -Name GetNameInfo -Value { param($type, $issuer) $this.Name }
+        $signer | Add-Member -MemberType ScriptMethod -Name GetCertHashString -Value { param($algorithm) '${vendor.certificate_sha256.toUpperCase()}' }
         [pscustomobject]@{ Status = $row[0]; StatusMessage = 'stood in'; SignerCertificate = $signer
           TimeStamperCertificate = $(if ($row[2]) { 'timestamp' } else { $null }) }
       }`;
-    const run = (publishers: string) =>
-      powershell(
-        `${stand}\n& ./desktop/scripts/verify-runtime-pe.ps1 -Root '${at}' -Publisher ${publishers} -SignToolPath '${signtool}'`,
-        {},
-      );
-    const refused = run("'Python Software Foundation'");
+    const run = (by: string) =>
+      powershell(`${stand}\n& ./desktop/scripts/verify-runtime-pe.ps1 -Root '${at}' ${by} -SignToolPath '${signtool}'`, {});
+    const refused = run(`-Allowed '${listFile}'`);
     expect(refused.ok).toBe(false);
-    expect(refused.out).toContain("foreign.exe: signed by 'Someone Else'");
+    expect(refused.out).toContain("foreign.exe: signer subject 'CN=Someone Else' is not the listed");
+    expect(refused.out).toContain(`unlisted.exe: not in ${listFile}`);
+    expect(refused.out).toContain(`changed.exe: SHA-256 ${sha("changed.exe")} is not the listed ${sha("other bytes")}`);
     expect(refused.out).toContain("untimed.exe: the signature has no timestamp");
     expect(refused.out).toContain("invalid.exe: the signature is HashMismatch");
     expect(refused.out).toContain("policy.exe: SignTool verification failed");
-    expect(refused.out).not.toContain("good.exe");
-    expect(refused.out).toContain("4 of 5 PE files");
-    // Nobody listed: even a good signature is refused.
-    const none = run("@()");
+    expect(refused.out).not.toContain("good.dll");
+    expect(refused.out).toContain("6 problems in 7 PE files");
+    // By name (the files the job signed itself): nobody given refuses even a good signature.
+    const none = run("-Publisher @()");
     expect(none.ok).toBe(false);
-    expect(none.out).toContain("good.exe: signed by 'Python Software Foundation', not one of");
-    // Only the good one: passes.
-    for (const name of ["foreign.exe", "untimed.exe", "invalid.exe", "policy.exe"]) rmSync(join(at, name));
-    const passed = run("'Python Software Foundation'");
+    expect(none.out).toContain("lib/good.dll: signed by 'Python Software Foundation', not one of");
+    // Only the good one left: a listed file that is not among the signed ones (missing, or it
+    // arrived unsigned and would get our certificate) is refused.
+    for (const name of names.slice(1)) rmSync(join(at, name));
+    const missing = run(`-Allowed '${listFile}'`);
+    expect(missing.ok).toBe(false);
+    expect(missing.out).toContain(`foreign.exe: listed in ${listFile} but not among the signed files`);
+    expect(missing.out).not.toContain("lib/good.dll");
+    // Listing only the good one: passes, by its listing and by its signer's name.
+    const onlyGood = join(tools, "only-good.json");
+    writeFileSync(onlyGood, JSON.stringify({ format: 2, files: { "lib/good.dll": list.files["lib/good.dll"] } }));
+    const passed = run(`-Allowed '${onlyGood}'`);
     expect(passed.out).toContain("Checked 1 PE files");
     expect(passed.ok).toBe(true);
+    expect(run("-Publisher 'Python Software Foundation'").ok).toBe(true);
+    // An empty signed folder is refused with -Allowed, whatever the list.
+    rmSync(join(at, "lib/good.dll"));
+    const empty = run(`-Allowed '${onlyGood}'`);
+    expect(empty.ok).toBe(false);
+    expect(empty.out).toContain("No PE files under");
+    expect(run("-Publisher 'Python Software Foundation'").ok).toBe(true);
   }, POWERSHELL_TIMEOUT);
 
   test("the signing job signs nothing unless every file is the one stage 1 recorded", () => {

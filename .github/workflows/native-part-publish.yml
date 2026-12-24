@@ -513,7 +513,8 @@ jobs:
   # Stage 2: the Windows Desktop's own Authenticode certificate (Azure Key Vault), in the
   # windows-signing environment, signs each unsigned file. Before it signs anything, every handed-out
   # file must be the one stage 1 recorded, and every file the input already carries signed must be
-  # Valid, timestamped and from a publisher committed in desktop/native-runtime-pe-publishers.json.
+  # Valid, timestamped, and listed in desktop/native-runtime-pe-publishers.json by its path with its
+  # exact SHA-256 and its signer certificate (subject, issuer, serial, SHA-256).
   # After, each file it signed must be Valid, timestamped and the Windows Desktop's own publisher.
   # This job only signs: it runs none of the files, and it never holds the parts key.
   runtime-windows-sign:
@@ -611,8 +612,7 @@ jobs:
           Write-Host "$($found.Count) PE files are the ones stage 1 handed out"
       - name: Check the PE files the input already carries signed
         run: |
-          $publishers = @((Get-Content -Raw desktop/native-runtime-pe-publishers.json | ConvertFrom-Json).publishers)
-          & desktop/scripts/verify-runtime-pe.ps1 -Root (Join-Path $env:RUNNER_TEMP 'runtime-pe/signed') -Publisher $publishers
+          & desktop/scripts/verify-runtime-pe.ps1 -Root (Join-Path $env:RUNNER_TEMP 'runtime-pe/signed') -Allowed desktop/native-runtime-pe-publishers.json
       - name: Sign and verify each PE file
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'runtime-pe/unsigned'

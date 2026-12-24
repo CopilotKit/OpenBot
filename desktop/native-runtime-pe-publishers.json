@@ -1,10 +1,1519 @@
 {
-  "_about": "Publishers whose Authenticode signature a PE file in the Windows runtime's input may already carry. native-part-publish.yml (runtime-windows-sign) refuses any such file whose signature is not Valid, has no timestamp, or is from a publisher not listed here (desktop/scripts/verify-runtime-pe.ps1). Add a publisher, by the signer's simple name, in a reviewed pull request. Built from desktop/scripts/native-runtime-pe-inventory.rb over each input, from its pinned sources: the files there that are signed and timestamped. native-runtime-pe-inventory.export-tools.json is the Windows export tools; native-runtime-pe-inventory.embedded-postgres.json is the bundled Windows input built by build-native-windows-input.rb (EnterpriseDB Corporation: PostgreSQL 18 and the psql closure; Universität Mannheim: QEMU's qemu-system-x86_64.exe and qemu-img.exe; Codeblog CORP: Bun's bun.exe). Files listed there as unsigned (openbot.exe, the compiled Intelligence programs, esbuild.exe, rustfs.exe, qemu-egress.exe, pgvector's vector.dll and QEMU's DLLs) are signed by the signing job with the Desktop's own certificate.",
-  "publishers": [
-    "Codeblog CORP",
-    "EnterpriseDB Corporation",
-    "Microsoft Windows Software Compatibility Publisher",
-    "Python Software Foundation",
-    "Universität Mannheim"
-  ]
+  "_about": "The PE files a Windows runtime's input may already carry signed, each by its path in the runtime, its exact SHA-256 and its signer certificate (subject, issuer and serial number as .NET's X509Certificate2 reads them, and the certificate's SHA-256). native-part-publish.yml (runtime-windows-sign) refuses a signed file that is not listed here, whose SHA-256 or signer differs, or whose signature is not Valid or has no timestamp (desktop/scripts/verify-runtime-pe.ps1 -Allowed). A publisher's name alone lets no file through. Each entry was read from the file in its pinned source, checked against the pin and the publisher's sums: EDB's PostgreSQL 18.7-4 Windows binaries (database/, and the psql closure in intelligence/bin), Bun 1.4.4's Windows release (intelligence/bin/bun.exe), and CPython 3.12.16 from python-build-standalone 20261215 (export/python). QEMU's qemu-system-x86_64.exe and qemu-img.exe are not listed: their certificate had expired when they were signed, so build-native-windows-input.rb removes that signature (by pinned SHA-256) and the signing job signs them with the Windows Desktop's own certificate, as it signs every unsigned file. Change an entry only in a reviewed pull request, from the file in its pinned source.",
+  "format": 2,
+  "files": {
+    "database/bin/clusterdb.exe": {
+      "sha256": "0aea316ff5e3041d7a041aba13e95e30eb41058399a31275637eef3d0bced1b0",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/createdb.exe": {
+      "sha256": "afb2b6287d2548b98e8ff0631d05811fea8d861ac5fc323699de0277bbbb62cc",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/createuser.exe": {
+      "sha256": "4c642f4a1805aab9c9e5696989fa9798474673146f50e922aa4e9b2b62a9e89f",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/dropdb.exe": {
+      "sha256": "e23504a3f171d3afedb45cc43e5b335c52f54d65e74d0a08c39dd0e8c2312e6e",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/dropuser.exe": {
+      "sha256": "83f5fb71043a80bda74f88e2a94dc5f8a6e6275153654f3232283f070153c2cc",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/ecpg.exe": {
+      "sha256": "76c046ec182e3cf60b2b00e8fa63b5e85fde9339c25ae438b7577c8b332a5d3f",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/icudt77.dll": {
+      "sha256": "cc0eefd6de09ab3bb8fd6f76bff983d39fa693b3dd28845e749a307ddda13f80",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/icuin77.dll": {
+      "sha256": "96e69a824d5412bc4253824ecc8bcf2818fe2a43d4b3eddbe368c8d42829190c",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/icuio77.dll": {
+      "sha256": "d0666a4bbf735fa8ac83e45b5b976df9f0f33dd03a6a3fb495ab7134b0868e0b",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/icutu77.dll": {
+      "sha256": "9d6aa79984baf6a8702cd8924950077d3a5364211e1a103f3ea8022073504f46",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/icuuc77.dll": {
+      "sha256": "2bc45879db837404237aed274deb6a0320b48735cbdc3aaf947cafb0365eb587",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/initdb.exe": {
+      "sha256": "350eb672f0ec0babc6fe22a788be0b5c97aa923951ee2bc6bedde70e02dc4395",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/libcrypto-3-x64.dll": {
+      "sha256": "fac1d62c42f14823b691117881b32cb2fe8dcd4fde6b26a53cd37a1dc61ef7c2",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/libcurl.dll": {
+      "sha256": "19204d710bd0e2d0285651ec5e026daeea8acb1013e85d2f566ecc00b217b649",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/libecpg.dll": {
+      "sha256": "1779bf6beaaafd2f24a58d55defd90904cc17e83db9383f41ee18f0989bfcb14",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/libecpg_compat.dll": {
+      "sha256": "5b2c1c66c144e32411cbf725d4015bb3a02e9d1533fbc0191e24771a1d6f56e0",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/libiconv-2.dll": {
+      "sha256": "7db273aa4a8b721f6161cdf07b9fe53e447633dc33fdf90f07908a10fb84bad1",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/libintl-9.dll": {
+      "sha256": "9acbd68b8b12b69e06ec7149b72a235935c1f3e4db3ba05d61109ec2c35d358c",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/liblz4.dll": {
+      "sha256": "a266308dc4fd1e192d969707ddad706d73e2f94f4e924df769b9d90e78414813",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/libpgtypes.dll": {
+      "sha256": "535f7aa4789bb7ba93ecd8d2e382fa0d702020d340345b45a0b8c96889bba1e5",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/libpq.dll": {
+      "sha256": "db25bd66698754b81651513f99c259d16f37b08b1b5f40c6db95fcdbfda7dbd9",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/libssl-3-x64.dll": {
+      "sha256": "4e2ce1823b8f6667a3e601ffc94dd5ba12efe0e2b7744d7f29b368e3d5f2615b",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/libxml2.dll": {
+      "sha256": "cc4b5b41791c58b92b580d0a6a8ecb5aa7116506b978e6f506c9b46493026a88",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/libxslt.dll": {
+      "sha256": "bc2cf4d58b5766b0f6a1f4f494c0aad4c1d8a110fd4d6d0fb4591081a1e45003",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/libzstd.dll": {
+      "sha256": "e28fc80155d81ff050fc8d22c5f69d9e1b4608b6aeda525b7bf2505202f23788",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/oid2name.exe": {
+      "sha256": "2d057b59ec541d68479664202fd23f71caad33a86c60880ae3eac31f68248767",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/pg_amcheck.exe": {
+      "sha256": "300247187911ae0e0655dfd5769099e889a28346f6b5b1f650a3b9dd6acae54b",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/pg_archivecleanup.exe": {
+      "sha256": "26e34ba8c51211391567348a1a49454a5bb5e6928a3cce70636e34ccef827804",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/pg_basebackup.exe": {
+      "sha256": "cee088cdd916a3396d11b026b5b46ea22a8a530ce5f8e7ec28d7432263a58f8c",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/pg_checksums.exe": {
+      "sha256": "b1aa21153d0e6320d04f9589f2ca95eee2610cc0c95c585299d6b1d743f4a9d2",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/pg_combinebackup.exe": {
+      "sha256": "cd064bb71c7190d59c90022d2dbb8b8b5ab58079e3c9303da43350ba5afe7977",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/pg_config.exe": {
+      "sha256": "043890fbdda0c8cc1c77cbeba1b3c588fdb16941c9eba86b8174d5e9d8314539",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/pg_controldata.exe": {
+      "sha256": "313c675810a62711157e30efa618218c2807cc06da4b8e1b358dde6d5deeeeef",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/pg_createsubscriber.exe": {
+      "sha256": "84dc65a6e301ac40564b7cbcabbaae25a0cf4f844201e8be6f022830f5489c54",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/pg_ctl.exe": {
+      "sha256": "cdf49ffe412bb7c069fc13bfec008d03631f469a3c0bc9b48031dd92d8d769b1",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/pg_dump.exe": {
+      "sha256": "ba7bb43c55ca8200edf44a0a886ba89b3b392366d86c515b5c1f1238be26d628",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/pg_dumpall.exe": {
+      "sha256": "93d5282b3f00fba60875e18791dc9ac0fa827e8cb65282e82d553953c4c9f76f",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/pg_isready.exe": {
+      "sha256": "23672967a27b732ed09bb3cfeb00971ecf03465866b9b0e366c4608ed28b9f4b",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/pg_receivewal.exe": {
+      "sha256": "7cd0c3f1f627dbc6f99e736f4b9937f370ecb9076148c3361fcd8ae66296f6a8",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/pg_recvlogical.exe": {
+      "sha256": "d0a3c06306c081bab85418df0fc573d80495bbfd3967dbd5db660bde4b28dda6",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/pg_resetwal.exe": {
+      "sha256": "b97b47336a8522aa8b6e9a90239b09873a24eefd47c7f544fd2303e768a03ad7",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/pg_restore.exe": {
+      "sha256": "fb48ae22e904b645e471498207a419cff77f2049804e80ba8eeb008e8f22b79f",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/pg_rewind.exe": {
+      "sha256": "8efff42d89149eebbbc014980e107f451adf1edfa017a40ee6e1f52810e72db5",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/pg_test_fsync.exe": {
+      "sha256": "6bebaf29feddd37424265a2ffb0633ccc47ff97381d287f3e97fe55fef87dc23",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/pg_test_timing.exe": {
+      "sha256": "5d7e966bbdda54ab9f4499dce23c051967af21145b4354598795d372d9dd3828",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/pg_upgrade.exe": {
+      "sha256": "bbbc945585e1a5b20dda32eb0c5c0c285f13d1a47b03c3e02dd38548567ee4d4",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/pg_verifybackup.exe": {
+      "sha256": "50fcc182184105a5bb97a8ee4cd0dcf81b3992f58e74e059689564c18f6bbf6d",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/pg_waldump.exe": {
+      "sha256": "230e0f53dd76b4e51e30301575cd95864fb429cd968bf8c87a439b9764cacd47",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/pg_walsummary.exe": {
+      "sha256": "0a0e2280b950f15722b293bb5b61ffa316934af99474b7fffb332d034a6ab503",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/pgbench.exe": {
+      "sha256": "3e3120fc9795e15163fcfefcf289dd51dfa1558df1d522e67c4f0902201033a4",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/postgres.exe": {
+      "sha256": "c8eda3a509db83f95c0dcb40bd5f861790c50cc50c5cbf8d2f837ba26a7e9ffd",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/psql.exe": {
+      "sha256": "703ae0acb1d447361ce02705dadc2b35bb50117b0d194edc0ffe332327a6343d",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/reindexdb.exe": {
+      "sha256": "8f3cf6c7987d2556f7285b456e4e4c7a8712f389f4c678fc468421bf67702d59",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/stackbuilder.exe": {
+      "sha256": "a24af72eb51357f9eb3c36b929067e686945c055df51684374803eac9472864b",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/test_cloexec.exe": {
+      "sha256": "f127d00e672e8d9a975e02a2a36ed469debf9cee5eba0e2d62acb3cd85b6b9f8",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/testplug.dll": {
+      "sha256": "9fa22e5543833da444862ad29f1cb85ffb9fbb369c99c410e47a5470ebf3f3a1",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/vacuumdb.exe": {
+      "sha256": "1226e30ec18b567df8ec3494114ed02441aa147e47b84878d3e1f3354f55d63d",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/vacuumlo.exe": {
+      "sha256": "bf93edcc965222588f33f9ef407dab1d8c55673402270f3e520949b9db22dc0c",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/wxbase3212u_net_vc_x64_custom.dll": {
+      "sha256": "d1766d2d1742dc1207f8b8aeff428b35fd8fcbe1b9f16c852de2ce815ba37960",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/wxbase3212u_vc_x64_custom.dll": {
+      "sha256": "73e75ba00445db572b127cc8cbe434f2c6435c7b451dedb3b7747c92fa7a734a",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/wxbase3212u_xml_vc_x64_custom.dll": {
+      "sha256": "b197ca5cceb6df286a780b4bae677d6b8bb6cd8efd51ade160b66f1194bed365",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/wxmsw3212u_adv_vc_x64_custom.dll": {
+      "sha256": "371c5668ca43346e22bd6ae1992ab5eb38fb2aaf0a31c5ac2a1916a501635d55",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/wxmsw3212u_aui_vc_x64_custom.dll": {
+      "sha256": "915036ec65014fd3b5961a617ea697a8eae2ed7fcb4b642183359bba20708354",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/wxmsw3212u_core_vc_x64_custom.dll": {
+      "sha256": "e8891da8c91e356c8118d4e11380a0cfa50805c946e3dc0a9081a713e4a11375",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/wxmsw3212u_html_vc_x64_custom.dll": {
+      "sha256": "b1f31d43278c2c19ab8baa7585dc2705b767062b3174d550939910b4a37e5054",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/wxmsw3212u_xrc_vc_x64_custom.dll": {
+      "sha256": "c411c002ae1ad17d4f778348efb03d887c446295581effebbc75aa99d0113b08",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/bin/zlib1.dll": {
+      "sha256": "70ddbd7f0ae2f4ee397edd00625ffa933ba089e5ac66f5492aaa00b8d19e6646",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/_int.dll": {
+      "sha256": "a18272a0f0de923004b38482a43f426e87f3ef439d59101db3c335b7eeec310a",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/amcheck.dll": {
+      "sha256": "93a7c5b93886a94e57bd891dff503bad2672793bcc42721babe447cd19b0e3f7",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/auth_delay.dll": {
+      "sha256": "664bd86822a87c9426ef17c8793156f29ed846aad1f785b93f293d9c0c931ba3",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/auto_explain.dll": {
+      "sha256": "d6fc838b8a2a9dc82c231e12b65976eda26273a3bc35ff3dfd56946ec33f4fe4",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/autoinc.dll": {
+      "sha256": "4a5bc88019c626c04d9b7a85ebefdcbf448039331e48ad98259732f35f3895ae",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/basebackup_to_shell.dll": {
+      "sha256": "8d2fa76baaf4fbeba8de6059eec012882e934e33313e6cb557785536d01189a2",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/basic_archive.dll": {
+      "sha256": "53ebfaa1d1ca55e817d73691dc6e962522b52985797ce1de392b697354347123",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/bloom.dll": {
+      "sha256": "75bfd9b96e94ee3e04c7cb300c6c4be55c06040c537b1e0518641fdccf9e35f0",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/bool_plperl.dll": {
+      "sha256": "40306ef9b6d57abc56900bb6df2d5d3896d8e008d960910f5b9d12a5972a3212",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/btree_gin.dll": {
+      "sha256": "a03c8d2a8f31e2953468b3c871442a85c5fcd4a27a856be298df00f7a6308fb5",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/btree_gist.dll": {
+      "sha256": "7e676a8c216d0abed1c688e25701e19b032c00b2873b1c79707af567a60dc1be",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/citext.dll": {
+      "sha256": "1f7ffb63a0f6485e62dc628db4a40b332b1cf7e8a5434da5dfeb7bfb4e906e69",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/cube.dll": {
+      "sha256": "e691ea7e34eb1daad1e07fe83a5966fddf4991ee32ad7843353836bd390bc5c0",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/cyrillic_and_mic.dll": {
+      "sha256": "24aaaa39a97e48b9671e991f730ff479a1876f78b598674e6ed5fde310bfc1f9",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/dblink.dll": {
+      "sha256": "3629c873c4e75541412ab9e5c4b1dfd9d1349d5ac4f33820bc891aed75293cc4",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/dict_int.dll": {
+      "sha256": "6e2452390d1238a7201536877969e8491fa05ed542a7f2122e187587c7a04e25",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/dict_snowball.dll": {
+      "sha256": "80ae223e57f51edbdd8f33b2f5f7770fd5605f2d3105acf051239ad54e7392f2",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/dict_xsyn.dll": {
+      "sha256": "773f0b779a11bfe20ab99b8699b803c6b59fd1c91c25dd1ec22d4c9db4ff99e7",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/earthdistance.dll": {
+      "sha256": "68658449757a23f62768cba85d8720b419ea13b65ca8c23f43e01e2c74791dc4",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/euc2004_sjis2004.dll": {
+      "sha256": "c6c5427ba73a72b544b2bb2ecf9baab10e5053efb21c67cdc6b309131d27aca9",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/euc_cn_and_mic.dll": {
+      "sha256": "6f4fe44db109ab77538e5f34d577e4384e73a0a9b56a2e8d5e0a8266ef5f1938",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/euc_jp_and_sjis.dll": {
+      "sha256": "f5bccfb77657f05bc2d8a9e0040ce40f7b6baa4fdd2d423606d6f6e00edc2461",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/euc_kr_and_mic.dll": {
+      "sha256": "c01fa4538fa6d44209ab573747d9f34093688741976ba8163e1b014179c94edf",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/euc_tw_and_big5.dll": {
+      "sha256": "967a80bb0b6a56250ced671427408424df6b9f745bb8d110eeab2153ef7eb913",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/file_fdw.dll": {
+      "sha256": "949c5e82cea5a57277d2dcf87d47592001d1c02b81a513763d09f10c6775bc38",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/fuzzystrmatch.dll": {
+      "sha256": "b8d188a331cfc1b8a0ae5b3cb5c8b9e1079e4ba5370cff4c5300c5e3c5cf0a2c",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/hstore.dll": {
+      "sha256": "07fcd8e888d6c50a0dc507d908f408619fc98d9290415aaa6d8d055c4545ccfe",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/hstore_plperl.dll": {
+      "sha256": "48e0f31c9ed1d5d35511ad241e6dee00649da2662885a6c1f92ffe7881517ae5",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/hstore_plpython3.dll": {
+      "sha256": "28b4520df39d1a32a9997b94956473bb99516b400301f269008b21f0fc40ea82",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/insert_username.dll": {
+      "sha256": "ba1ae915bf4c676413fec2290bb8fc84d8c4f5b7b5873b559ad294220a845e05",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/isn.dll": {
+      "sha256": "2cda4d5b8614f5568a87eea326ff426f31fe6877a68c67c1ef6437b667ba2a6f",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/jsonb_plperl.dll": {
+      "sha256": "85ebb3acf41abc02070bc7d6ccf1d0a87cfcc50020d6c48d4917cbfdb00b675d",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/jsonb_plpython3.dll": {
+      "sha256": "f3877516e27e77134a5e8f233673f0c243d7aff1b18221b55063d737409a8ff8",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/latin2_and_win1250.dll": {
+      "sha256": "2e6514fe668467595eacb7751caaaa4c81da6fc0d2bed5b57a9813aff828810b",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/latin_and_mic.dll": {
+      "sha256": "00b3ce20b91b1f7497baee369388f9aff209013ac5ccdf5f67bd50f2540fd022",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/libpqwalreceiver.dll": {
+      "sha256": "4b1ac56782b13c4c15f849921c24708a53c2d72481dc10e033866cb75fb88f4c",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/lo.dll": {
+      "sha256": "8e2cb1fff5770f55a68aa73fa1bca45adcb5a0a01cd69caa7f5039ba35abb017",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/ltree.dll": {
+      "sha256": "e7a7c28fcb6db3c1ab1949f6a612a6a62172beaa22e97b822e8d3c291602d606",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/ltree_plpython3.dll": {
+      "sha256": "8b0a8564442e87117815eb981a622292a072b105c09231645d9302ed89b8cfa2",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/moddatetime.dll": {
+      "sha256": "0b999686c784f703b6cafd7e1e3f64a7d658c1ec54d4ad1b4f66bcde4e71f667",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/pageinspect.dll": {
+      "sha256": "ee3b391b826f07de3efea058ebf497f4756e4da043bfdbf1dc3ea6c0be0d2573",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/passwordcheck.dll": {
+      "sha256": "85e5a60a20c5cdd3401e39681569c6be2e2592ff0dabbb2dd3d874b68694929d",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/pg_buffercache.dll": {
+      "sha256": "92b7154953c46b5364f1600639f9b64c715f5fc53d3924161c8fb46ea13bb122",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/pg_freespacemap.dll": {
+      "sha256": "d1eb073a453a433dfbf995182d7d242da95cc727b003a2d8ed12243785299a28",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/pg_logicalinspect.dll": {
+      "sha256": "f2588f0b42391d4d960c72eb0fab628e6289a17f327d38150f7a7dcc16c8b398",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/pg_overexplain.dll": {
+      "sha256": "9af53f2306346fd4d23255bac0c8e50023351da0d18fac7cbb0fb62aeadfcab0",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/pg_prewarm.dll": {
+      "sha256": "cc5ac04314ed6cbf682ef3bf7522da9ae56450b0f9a79b43537127ca3ac9f761",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/pg_stat_statements.dll": {
+      "sha256": "34c8b066772bb161538d81219c305d174658faadfbfb65817a30369152a4185a",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/pg_surgery.dll": {
+      "sha256": "cfa929c966a1362b6ec3e673ec37770ab59259f24907a789679f2138d8e3ecd4",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/pg_trgm.dll": {
+      "sha256": "51d93cfc593679ab0a3005a126207e9000e9435e598d96211b7f5a860e72064f",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/pg_visibility.dll": {
+      "sha256": "beb1f1ddc84443d438cc0d1d75f4aaa323f878852a37a4c6f27e571df99c79ff",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/pg_walinspect.dll": {
+      "sha256": "c304763a874c3325869443496975797fd4e0cec68f8a570367071563262655a2",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/pgcrypto.dll": {
+      "sha256": "43486a14617c717ed2c6f5e7bb8433b6cc548e10e166751afa079f6ed53a27d3",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/pgevent.dll": {
+      "sha256": "3a4a69fa25fc803f9938a8859f538e1bcc30eaad7ce98e1b13e8789d8eaa4469",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/pgoutput.dll": {
+      "sha256": "65fb3b954f64dfbbf73d42a70e009111ec2c25c65df46d9c0addb592235d07eb",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/pgrowlocks.dll": {
+      "sha256": "2404ebc1cb66f0a01c714b78ca32ed55a1d770cf686c8267d32d74c43d4ea041",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/pgstattuple.dll": {
+      "sha256": "5f76c1f25cab4d6e3a9ce195315870e259e1570bf699273f46b4fd008e4efb34",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/pgxml.dll": {
+      "sha256": "053eca7dd49a9edcf406f4a37a4d1af3cb5472999740aec9b6c69b2bbd40b3e5",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/plperl.dll": {
+      "sha256": "bf0976acedb1b94aa4b83e827782f9f20732805caab8c196a5f28cf5958b4b0f",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/plpgsql.dll": {
+      "sha256": "30e916dbab810cf88939ae6dc3c91d8a120542736ecfa67f341dbd30e84a01bd",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/plpython3.dll": {
+      "sha256": "8d6592c5bc127b5d6f2d622a542428ef5c9678f9b05cbfab04453d45f4305c5c",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/pltcl.dll": {
+      "sha256": "6651b8ceb99ef178a07f550fca65b7f660a4003a28bd531f9001d3588d80f7e6",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/plugin_debugger.dll": {
+      "sha256": "a0458380e0a202b953417ed32769604947713af7cf6a1ad6399ac9445f54338e",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/postgres_fdw.dll": {
+      "sha256": "df32e889e8020bfcfdee71f1034a385ad18afcf8f2da9f5e8a4bcbfbb4bb5510",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/refint.dll": {
+      "sha256": "4c6b2543b649ab7efa08350a8e809353a41981d718eb2fb607bad7cf2dc422fb",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/seg.dll": {
+      "sha256": "fc256f575b422803d60b3ba7cb8175b9c17fff243eed83832db1185b642b26f9",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/sslinfo.dll": {
+      "sha256": "c733779d8fc16a296b535d6232dc0799e37525fd51bdc53b467c59029f397fd5",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/system_stats.dll": {
+      "sha256": "9ed24fbcd8d50e8821c03e44b717aa6709ea49dc4c8a2369b95ee9eda3dd8164",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/tablefunc.dll": {
+      "sha256": "5691482e338dfc4e0f177b55f9e9a7c9223aa8ad9e61676776f71bec770d364c",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/tcn.dll": {
+      "sha256": "45560535253c6e69c11fbf9098b89da1cf427d37e07e8eee811bf4ba015ba112",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/test_decoding.dll": {
+      "sha256": "e502081d827f7a7cd85b538bab32c6a3ceeed32d55f8c03a123ada0b22802eaa",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/tsm_system_rows.dll": {
+      "sha256": "d843719af3f823c22043ab1448dbe4a0cd15f5b2390f6d12a112aa49d86e512b",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/tsm_system_time.dll": {
+      "sha256": "cdc3a372764cb0e3ae2e6a3aeaa4e189ddb3c7567bf1f78463585d52e1332899",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/unaccent.dll": {
+      "sha256": "cb11ff26d52c4465d11ebd8a23c5b94c1f03d2357c196180f043215536c7cfa8",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/utf8_and_big5.dll": {
+      "sha256": "ac73dfba10bf1c836ad744c14e6dd54a6035dea6163b223debbc03e9132dc8ea",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/utf8_and_cyrillic.dll": {
+      "sha256": "c04bae08d750f448704a7a18563cfa0d97f380bc064a42bbffde47ef6da935ab",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/utf8_and_euc2004.dll": {
+      "sha256": "34fdd7e28486f9776c80c547bed89196485fdc6315de2cf9a0d3d562d060df73",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/utf8_and_euc_cn.dll": {
+      "sha256": "ef58f65b8f330882f4269aac7a913faab3ea67fb4cac879383b9e466d9b2c2cc",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/utf8_and_euc_jp.dll": {
+      "sha256": "f35befec0070b0567cc563887e66eed6bc826b0a9085fecebd84f5f8024118cd",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/utf8_and_euc_kr.dll": {
+      "sha256": "c1d787036a024bc674072b7a409a378c796e0bf67ed28bfed5a2a3cede12f930",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/utf8_and_euc_tw.dll": {
+      "sha256": "e262dd98028841d616ddaadaf55bc593b8bcca33fdded652095dd41b974c41f9",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/utf8_and_gb18030.dll": {
+      "sha256": "f87001616cf4259604bd9dd311a62a6e10e61adf2cc63363b921606dc67ca519",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/utf8_and_gbk.dll": {
+      "sha256": "2b34567ff50dd4563ad5fc6cd274f5d8f776f5f6733cd4a46777b3406d383708",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/utf8_and_iso8859.dll": {
+      "sha256": "dcceba97298751326761c3a7369cb8a291a144953c1a44ca3cd5ed5b6a8cf096",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/utf8_and_iso8859_1.dll": {
+      "sha256": "492c786323f6c290848bb80b59413a9a27321d84a7e99aa5db6bc6d1d05ce58e",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/utf8_and_johab.dll": {
+      "sha256": "3beb674c8e5ca3ed997a43075e2f88624ec2e665d73a71f8fd55bdd6fc3b1070",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/utf8_and_sjis.dll": {
+      "sha256": "43ad8d73d8912654d6b2e7218c6e187dce7d095d8ded83fcfcd9e842a38a85cb",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/utf8_and_sjis2004.dll": {
+      "sha256": "b7e46fa05a060db4625b31c66f5b677ea5a34078a792125d6f0d766572d9ba1b",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/utf8_and_uhc.dll": {
+      "sha256": "55f22df60dec16dbb38e0c47e7211a3419cd89742e9a999c62a085ebeb985e3b",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/utf8_and_win.dll": {
+      "sha256": "e12e1fcb88f2d8a374c994eed75692d98a15ac1c9e16e1c2671a00dd4ac89898",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "database/lib/uuid-ossp.dll": {
+      "sha256": "fd7e7bdf5f58020418f230b853ca65388563be4712a78d9ca885fbfadf25dc40",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "export/python/DLLs/zlib1.dll": {
+      "sha256": "1dd27f0411ebb31bd148a61589cee254410915f1e6c37aa3ffa52fac71a5426c",
+      "signer": {
+        "subject": "CN=Python Software Foundation, O=Python Software Foundation, L=Beaverton, S=Oregon, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "071F141B8B300D25F314EB230CD0D1DD",
+        "certificate_sha256": "6045e624888e299179d5ae0ceda57c9874ff6ccf889fa14b2d50f751bfb9e2f8"
+      }
+    },
+    "export/python/vcruntime140.dll": {
+      "sha256": "d5e4d9a3e835fa679450145d6a7d94e36573a509317111904d9b3712c30d9066",
+      "signer": {
+        "subject": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+        "issuer": "CN=Microsoft Windows Third Party Component CA 2013, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+        "serial": "330000010DC4E7BBF4AFF8F09000000000010D",
+        "certificate_sha256": "3fca21bb42a1f796c8535be8eec19e66823f5649c5f242bd81b4dd236e430a75"
+      }
+    },
+    "export/python/vcruntime140_1.dll": {
+      "sha256": "1f2d41c4aa5db0bc33ebf7b66d72943a817d7ce6cbe880502a9403823633093f",
+      "signer": {
+        "subject": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+        "issuer": "CN=Microsoft Windows Third Party Component CA 2013, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+        "serial": "330000010DC4E7BBF4AFF8F09000000000010D",
+        "certificate_sha256": "3fca21bb42a1f796c8535be8eec19e66823f5649c5f242bd81b4dd236e430a75"
+      }
+    },
+    "intelligence/bin/bun.exe": {
+      "sha256": "cb1d8e6564e655e49d30cead359750a1cbbd12f42651caa4b62244d7bd93c244",
+      "signer": {
+        "subject": "CN=Codeblog CORP, O=Codeblog CORP, L=San Francisco, S=California, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0BADAC367B758E9EFF4F9E4362E35287",
+        "certificate_sha256": "ad921b287dbe4dd82a1c687c81c2a2df4219154fa3463b2e28d3a1d834652fa0"
+      },
+      "note": "signer of the official file, relation to Oven not proven"
+    },
+    "intelligence/bin/libcrypto-3-x64.dll": {
+      "sha256": "fac1d62c42f14823b691117881b32cb2fe8dcd4fde6b26a53cd37a1dc61ef7c2",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "intelligence/bin/libiconv-2.dll": {
+      "sha256": "7db273aa4a8b721f6161cdf07b9fe53e447633dc33fdf90f07908a10fb84bad1",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "intelligence/bin/libintl-9.dll": {
+      "sha256": "9acbd68b8b12b69e06ec7149b72a235935c1f3e4db3ba05d61109ec2c35d358c",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "intelligence/bin/libpq.dll": {
+      "sha256": "db25bd66698754b81651513f99c259d16f37b08b1b5f40c6db95fcdbfda7dbd9",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "intelligence/bin/libssl-3-x64.dll": {
+      "sha256": "4e2ce1823b8f6667a3e601ffc94dd5ba12efe0e2b7744d7f29b368e3d5f2615b",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    },
+    "intelligence/bin/psql.exe": {
+      "sha256": "703ae0acb1d447361ce02705dadc2b35bb50117b0d194edc0ffe332327a6343d",
+      "signer": {
+        "subject": "CN=EnterpriseDB Corporation, O=EnterpriseDB Corporation, L=Wilmington, S=Delaware, C=US",
+        "issuer": "CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US",
+        "serial": "0DE96C819D6A32A561DFCE5FBDD486AC",
+        "certificate_sha256": "558b34d97944a53cefc13c031ea46845be00f0b9bb87f47dc3110eaee07f82d3"
+      }
+    }
+  }
 }
