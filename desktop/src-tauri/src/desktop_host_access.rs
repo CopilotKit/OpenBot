@@ -1,8 +1,8 @@
 //! Owner approval is collected by native dialogs, never by an app/tool-provided answer.
 use openbot_desktop_lib::host_access::{
-    command_approval, ApprovedFolder, ChooseFolderPrompt, CommandApproval, CommandPolicy,
-    CommandPrompt, HostAccessError, HostAccessResult, HostApprovalUi, LapsedAction, LapsedApproval,
-    LocalCommandAllowList, WritePrompt,
+    command_approval, ApprovedFolder, ChooseFolderPrompt, CommandAllowed, CommandApproval,
+    CommandPolicy, CommandPrompt, HostAccessError, HostAccessResult, HostApprovalUi, LapsedAction,
+    LapsedApproval, LocalCommandAllowList, WritePrompt,
 };
 use openbot_desktop_lib::paths;
 use std::path::Path;
@@ -303,7 +303,7 @@ impl<R: tauri::Runtime> HostApprovalUi for NativeApproval<R> {
         )
     }
 
-    fn confirm_command(&self, request: &CommandPrompt) -> HostAccessResult<()> {
+    fn confirm_command(&self, request: &CommandPrompt) -> HostAccessResult<CommandAllowed> {
         reviewable(&request.command)?;
         let list = self.allow_list()?;
         let allowed_here = list.allows(&request.bot_id, &request.root);
@@ -312,7 +312,7 @@ impl<R: tauri::Runtime> HostApprovalUi for NativeApproval<R> {
                 CommandApproval::Refuse => {
                     return Err(refused("Commands on this computer are set to never run."))
                 }
-                CommandApproval::Proceed => return Ok(()),
+                CommandApproval::Proceed => return Ok(CommandAllowed::Once),
                 CommandApproval::Ask { offer_always } => offer_always,
             };
         let bot = bot_label(request.bot_name.as_deref(), &request.bot_id);
@@ -346,7 +346,9 @@ impl<R: tauri::Runtime> HostApprovalUi for NativeApproval<R> {
             &setting,
         )?;
         if !offer_always {
-            return self.confirm("Allow this command?", message);
+            return self
+                .confirm("Allow this command?", message)
+                .map(|()| CommandAllowed::Once);
         }
         let window = self.window()?;
         let result = self
@@ -362,11 +364,17 @@ impl<R: tauri::Runtime> HostApprovalUi for NativeApproval<R> {
             ))
             .parent(&window)
             .blocking_show_with_result();
+        // "Always allow" is saved by the broker once it has checked the folder is still granted
+        // (`remember_always`), never here, so it is saved together with the grant.
         match command_choice(&result) {
-            CommandChoice::Once => Ok(()),
-            CommandChoice::Always => list.remember(&request.bot_id, &request.root),
+            CommandChoice::Once => Ok(CommandAllowed::Once),
+            CommandChoice::Always => Ok(CommandAllowed::AlwaysHere),
             CommandChoice::Deny => Err(refused(DECLINED)),
         }
+    }
+
+    fn remember_always(&self, bot_id: &str, root: &Path) -> HostAccessResult<()> {
+        self.allow_list()?.remember(bot_id, root)
     }
 
     fn grant_revoked(&self, bot_id: &str, root: &Path) {

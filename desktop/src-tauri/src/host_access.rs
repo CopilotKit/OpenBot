@@ -251,7 +251,13 @@ pub type HostAccessResult<T> = Result<T, HostAccessError>;
 pub trait HostApprovalUi: Send + Sync + 'static {
     fn choose_folder(&self, request: &ChooseFolderPrompt) -> HostAccessResult<ApprovedFolder>;
     fn confirm_write(&self, request: &WritePrompt) -> HostAccessResult<()>;
-    fn confirm_command(&self, request: &CommandPrompt) -> HostAccessResult<()>;
+    /// What the person allowed. "Always allow" is only reported here; the broker saves it
+    /// (`remember_always`) once it has checked the folder is still theirs.
+    fn confirm_command(&self, request: &CommandPrompt) -> HostAccessResult<CommandAllowed>;
+    /// Keep "Always allow" for `bot_id`'s read-only commands in `root`. Nothing by default.
+    fn remember_always(&self, _bot_id: &str, _root: &Path) -> HostAccessResult<()> {
+        Ok(())
+    }
     /// The person allowed an action after OpenBot had stopped waiting for the answer, so it did
     /// not run. Told so they do not believe it did. Nothing by default.
     ///
@@ -264,6 +270,15 @@ pub trait HostApprovalUi: Send + Sync + 'static {
     /// and folder beyond the grant ("Always allow" for its commands) ends with it. Nothing by
     /// default.
     fn grant_revoked(&self, _bot_id: &str, _root: &Path) {}
+}
+
+/// What the person allowed on "Allow this command?".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommandAllowed {
+    /// This command, this once (or no dialog was needed).
+    Once,
+    /// This command, and from now on the Bot's read-only commands in this folder.
+    AlwaysHere,
 }
 
 /// An action the person allowed too late. See `HostApprovalUi::approval_lapsed`.
@@ -295,7 +310,7 @@ impl HostApprovalUi for DenyAllApprovalUi {
         ))
     }
 
-    fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<()> {
+    fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<CommandAllowed> {
         Err(HostAccessError::Denied(
             "Native command approval is not wired.".into(),
         ))
@@ -897,6 +912,11 @@ impl Inner {
         }
     }
 
+    /// Ends every folder when the server failed: it stayed away past `server_away_grace`, it came
+    /// back and failed to take the folders back, or it answered a poll with an error (`broker_loop`,
+    /// its only caller). Nobody chose to take a folder away, so "Always allow" is
+    /// kept, as it is when Desktop stops or quits (`HostAccess::stop`). A person's revoke and Stop
+    /// come from the server as operations (`cancel_or_stop`), and those forget it.
     fn revoke_all_and_stop(&self) -> HostAccessResult<()> {
         self.end_work(true)
     }
@@ -1501,8 +1521,18 @@ impl Inner {
                 command_policy,
             });
             self.keep_shown_deadline(shown);
-            answered?;
+            let allowed = answered?;
             self.ensure_approved_in_time(operation, &grant, LapsedAction::Command)?;
+            // Saved only after the check that the folder is still granted, so "Always allow" ends
+            // with the grant. A revoke between the check and the save is caught by the look after it.
+            if allowed == CommandAllowed::AlwaysHere {
+                self.approval
+                    .remember_always(&operation.bot_id, &grant.root)?;
+                if !self.grant_still_held(&grant) {
+                    self.approval.grant_revoked(&operation.bot_id, &grant.root);
+                    return Err(HostAccessError::Denied("Host grant was revoked.".into()));
+                }
+            }
         }
         let command_directory = if let Some(directory) = working_directory {
             let relative = host_relative(&grant.root, &directory)?;
@@ -1708,6 +1738,15 @@ impl Inner {
         self.waiting_for_turn
             .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
         turn
+    }
+
+    fn grant_still_held(&self, grant: &LocalGrant) -> bool {
+        self.state
+            .lock()
+            .expect("host state poisoned")
+            .grants
+            .get(&grant.id)
+            .is_some_and(|current| !current.revoked)
     }
 
     /// After the person allowed an action: whether it may still run. When the server stopped
@@ -3120,7 +3159,7 @@ mod tests {
             unreachable!("choose_folder regression must not ask for write approval")
         }
 
-        fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<()> {
+        fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<CommandAllowed> {
             unreachable!("choose_folder regression must not ask for command approval")
         }
     }
@@ -4039,12 +4078,12 @@ mod tests {
             unreachable!("only commands are asked about here")
         }
 
-        fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<()> {
+        fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<CommandAllowed> {
             let first = self.asked.fetch_add(1, Ordering::SeqCst) == 0;
             self.asked_tx.lock().unwrap().send(()).unwrap();
             if first {
                 self.release_rx.lock().unwrap().recv().unwrap();
-                return Ok(());
+                return Ok(CommandAllowed::Once);
             }
             Err(HostAccessError::Denied(
                 "Declined in OpenBot Desktop.".into(),
@@ -4336,7 +4375,7 @@ mod tests {
             ))
         }
 
-        fn confirm_command(&self, request: &CommandPrompt) -> HostAccessResult<()> {
+        fn confirm_command(&self, request: &CommandPrompt) -> HostAccessResult<CommandAllowed> {
             assert!(
                 request.writable,
                 "only commands that change files are asked here"
@@ -4584,7 +4623,7 @@ mod tests {
         fn confirm_write(&self, _: &WritePrompt) -> HostAccessResult<()> {
             unreachable!("only commands are asked about here")
         }
-        fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<()> {
+        fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<CommandAllowed> {
             *self.asked_at.lock().unwrap() = Some(Instant::now());
             Err(HostAccessError::Denied(
                 "Declined in OpenBot Desktop.".into(),
@@ -4661,7 +4700,7 @@ mod tests {
             unreachable!("no file is changed")
         }
 
-        fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<()> {
+        fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<CommandAllowed> {
             unreachable!("no command is run")
         }
 
@@ -4726,6 +4765,83 @@ mod tests {
         assert!(
             kept.is_empty(),
             "\"Always allow\" outlived taking the folder away by: {kept:?}"
+        );
+    }
+
+    /// "Allow this command?" held on screen until the test lets the person press "Always allow in
+    /// this folder", with "Always allow" kept in a real allow-list file.
+    struct AlwaysAllowLaterUi {
+        list: LocalCommandAllowList,
+        shown_tx: Mutex<mpsc::Sender<()>>,
+        press_rx: Mutex<mpsc::Receiver<()>>,
+    }
+
+    impl HostApprovalUi for AlwaysAllowLaterUi {
+        fn choose_folder(&self, _: &ChooseFolderPrompt) -> HostAccessResult<ApprovedFolder> {
+            unreachable!("the grant is made by the test")
+        }
+
+        fn confirm_write(&self, _: &WritePrompt) -> HostAccessResult<()> {
+            unreachable!("no file is changed")
+        }
+
+        // As `NativeApproval` answers "Always allow in this folder", and saves it.
+        fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<CommandAllowed> {
+            self.shown_tx.lock().unwrap().send(()).unwrap();
+            self.press_rx.lock().unwrap().recv().unwrap();
+            Ok(CommandAllowed::AlwaysHere)
+        }
+
+        fn remember_always(&self, bot_id: &str, root: &Path) -> HostAccessResult<()> {
+            self.list.remember(bot_id, root)
+        }
+
+        fn grant_revoked(&self, bot_id: &str, root: &Path) {
+            self.list.forget(bot_id, root).unwrap();
+        }
+    }
+
+    /*
+     * "Always allow" is saved only after the check that the folder is still the person's. The
+     * folder is revoked while "Allow this command?" is on screen, then "Always allow" is pressed:
+     * nothing is saved, and the command does not run.
+     */
+    #[test]
+    fn always_allow_is_saved_only_while_the_folder_is_granted() {
+        let directory = temp_root("host-access-always-late");
+        let list = LocalCommandAllowList::new(directory.join("approvals.json"));
+        let (shown_tx, shown_rx) = mpsc::channel();
+        let (press_tx, press_rx) = mpsc::channel();
+        let server = ShownServer::start(404, "{}".into());
+        let inner = Arc::new(shown_inner(
+            &server.base_url,
+            Arc::new(AlwaysAllowLaterUi {
+                list: list.clone(),
+                shown_tx: Mutex::new(shown_tx),
+                press_rx: Mutex::new(press_rx),
+            }),
+        ));
+        let root = inner.state.lock().unwrap().grants["grant"].root.clone();
+        let mut command = shown_command("op-always", u64::try_from(now_millis()).unwrap() + 60_000);
+        command.command_policy = Some("allow".into());
+        let asking = inner.clone();
+        let asked = thread::spawn(move || asking.handle_operation(&command));
+
+        shown_rx.recv_timeout(Duration::from_secs(20)).unwrap();
+        let mut revoke = shown_command("op-revoke", 0);
+        revoke.kind = HostOperationKind::Cancel;
+        revoke.target_operation_id = Some("op-other".into());
+        inner.cancel_or_stop(&revoke).unwrap();
+        press_tx.send(()).unwrap();
+        let answered = asked.join().unwrap();
+
+        let saved = list.allows("bot-a", &root);
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(directory).unwrap();
+        assert!(answered.is_err(), "the command ran on a revoked folder");
+        assert!(
+            !saved,
+            "\"Always allow\" was saved for a folder revoked while asking"
         );
     }
 
@@ -5784,8 +5900,8 @@ mod live {
         fn confirm_write(&self, _: &WritePrompt) -> HostAccessResult<()> {
             Ok(())
         }
-        fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<()> {
-            Ok(())
+        fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<CommandAllowed> {
+            Ok(CommandAllowed::Once)
         }
     }
 
