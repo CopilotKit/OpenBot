@@ -1,0 +1,13 @@
+{
+  "comment": "The guest images native-part-publish.yml may publish. Each entry is copied from a successful Guest image run's receipt (guest-<arch>.receipt.json): its sha256 and manifestSha256. Until a run on main replaces them, these are the sandbox proof builds of this recipe (snapshot 20261223T000000Z, Computer v1.2.24), which no workflow run reproduces, so publishing refuses them.",
+  "arm64": {
+    "sha256": "ac9a62a8cd7799e9817787c1c4681a143ccfdb9a674e12be8d663a220be4b001",
+    "manifestSha256": "da83ba76045d1dab097640194383cb03f58fb9f4b56daf98c5e97cc7d321afba",
+    "workflowRun": null
+  },
+  "amd64": {
+    "sha256": "080ebe0ac3ba218eade0983984403d5e112c0099bf4f775285b8b0ab951208ef",
+    "manifestSha256": "2dab9151265780a4182fdae0796536b9512a556886b1a5678141eef3a7ed0bac",
+    "workflowRun": null
+  }
+}
