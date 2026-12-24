@@ -21,8 +21,9 @@
 //! newer than the app is never moved back: its database is already migrated past what the app's
 //! release knows, and the app's own update offer catches the app up instead.
 //!
-//! Untouched throughout: `.env`, keys, credentials, profiles, volumes, override files and every
-//! other file the installation keeps for itself. Only the paths in `KEPT` move.
+//! Untouched throughout: keys, credentials, profiles, volumes, override files and every other file
+//! the installation keeps for itself. Only the paths in `KEPT` move. The settings Start rewrites
+//! (`SETTINGS`: `.env` and the saved choices) are copied first, and put back if the upgrade is undone.
 
 use std::path::{Path, PathBuf};
 
@@ -61,6 +62,19 @@ pub const KEPT: [&str; 9] = [
     "shared",
     "extension",
 ];
+
+/// The settings a Start writes, copied (never moved) into `PREVIOUS/settings` before an upgrade
+/// changes anything, and put back when it is undone: the new version's Start rewrites them before it
+/// can fail, and the version put back starts with what it had.
+const SETTINGS: [&str; 2] = [".env", crate::saved_intent::FILE];
+
+/// Where `SETTINGS` wait, inside `PREVIOUS`.
+const SETTINGS_KEPT: &str = "settings";
+
+/// Lines of `.env` the database's own password lives in. An upgrade's Start may have given the
+/// database a password of its own (`stack::database_password`), so these keep what the file says
+/// now when the rest of it goes back.
+const DATABASE_SETTINGS: [&str; 2] = ["POSTGRES_PASSWORD", "DATABASE_URL"];
 
 /// The release this app runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -579,6 +593,18 @@ fn keep(root: &Path) -> Result<(), String> {
         .copied()
         .filter(|name| root.join(name).symlink_metadata().is_ok())
         .collect();
+    // Copied before the record is written, so every undo that reads the record finds them.
+    let settings = previous.join(SETTINGS_KEPT);
+    std::fs::create_dir_all(&settings)
+        .map_err(|error| format!("{}: {error}", settings.display()))?;
+    for name in SETTINGS {
+        match std::fs::read(root.join(name)) {
+            Ok(bytes) => crate::env::write_private_file(&settings.join(name), &bytes)
+                .map_err(|error| format!("could not keep a copy of {name}: {error}"))?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("could not read {name}: {error}")),
+        }
+    }
     let record = serde_json::to_vec(&present).map_err(|e| e.to_string())?;
     write_synced(&previous.join(MOVED), &record)?;
     for name in present {
@@ -612,7 +638,33 @@ fn put_back(root: &Path) -> Result<bool, String> {
             remove(&target)?;
         }
     }
+    put_settings_back(root)?;
     Ok(true)
+}
+
+/// Put back the copies `keep` made of `SETTINGS`, keeping the database's password lines of `.env` as
+/// they are now. One with no copy (none when it was taken) stays as it is.
+fn put_settings_back(root: &Path) -> Result<(), String> {
+    let settings = root.join(PREVIOUS).join(SETTINGS_KEPT);
+    for name in SETTINGS {
+        let Ok(bytes) = std::fs::read(settings.join(name)) else {
+            continue;
+        };
+        let target = root.join(name);
+        let database = if name == ".env" {
+            crate::env::read_already_set(&target, &DATABASE_SETTINGS)
+                .map_err(|error| format!("could not read {name}: {error}"))?
+        } else {
+            Default::default()
+        };
+        crate::env::write_private_file(&target, &bytes)
+            .map_err(|error| format!("could not put {name} back: {error}"))?;
+        if !database.is_empty() {
+            crate::env::write(&target, &database, &Default::default())
+                .map_err(|error| format!("could not put {name} back: {error}"))?;
+        }
+    }
+    Ok(())
 }
 
 /// Done with `PREVIOUS`. The record goes first: without it, whatever is left is stale and nothing
