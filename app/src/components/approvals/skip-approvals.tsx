@@ -1,12 +1,13 @@
 import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { useId } from "react";
 import {
   IconChevronDown,
   IconSettings,
   IconShieldCheck,
   IconShieldExclamation,
 } from "@/components/icons";
+import type { KeptPick } from "@/components/channels/composer/use-draft-picks";
 import { PageRows } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -232,14 +233,16 @@ export function SkipApprovalsLine({ threadId }: { threadId: string }) {
 
 /**
  * The choice for a conversation that doesn't exist yet: Home's box and a new conversation's. Kept
- * here until the first message makes the conversation, and saved with it before that message runs
- * (`useStartChannel`). Until the person chooses, it follows the Bots the message goes to.
+ * with the unsent message until it makes the conversation, and saved with that before the message
+ * runs (`useStartChannel`). Until the person chooses, it follows the Bots the message goes to.
  */
-export function useDraftSkipApprovals(botIds: readonly string[]) {
-  const [choice, setChoice] = useState<boolean | null>(null);
-  const available =
-    useQuery(approvalSettingsOptions()).data?.team?.skipApprovalsAvailable ===
-    true;
+export function useDraftSkipApprovals(
+  botIds: readonly string[],
+  [kept, keep]: KeptPick<boolean>,
+) {
+  const choice = kept ?? null;
+  const settings = useQuery(approvalSettingsOptions()).data;
+  const available = settings?.team?.skipApprovalsAvailable === true;
   const mode = useApprovalMode();
   const botSkips = useQueries({
     queries: botIds.map((id) => ({
@@ -249,14 +252,14 @@ export function useDraftSkipApprovals(botIds: readonly string[]) {
     combine: (reads) => reads.some((read) => read.data?.skipApprovals === true),
   });
   return {
-    /** What to save with the conversation: null follows the Bot's own setting. */
-    choice: available ? choice : null,
+    /**
+     * What to save with the conversation: null follows the Bot's own setting. A choice kept from
+     * before a reload holds while the settings are still being read, so a message sent at once
+     * never runs asking less than the person chose.
+     */
+    choice: available || !settings ? choice : null,
     picker: available ? (
-      <SkipApprovalsMenu
-        mode={mode}
-        on={choice ?? botSkips}
-        onChange={setChoice}
-      />
+      <SkipApprovalsMenu mode={mode} on={choice ?? botSkips} onChange={keep} />
     ) : null,
   };
 }
