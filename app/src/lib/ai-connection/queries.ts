@@ -13,6 +13,7 @@ import {
   listPersonalAiConnections,
 } from "@/lib/api/generated/models/models";
 import { organizationId } from "@/lib/api/request";
+import { asksOrganization } from "@/lib/auth/held-out";
 import { ClientError } from "@/lib/client";
 import { invokeDesktop } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
@@ -166,6 +167,7 @@ export function personalAiConnectionInQueryOptions(organizationId: string) {
         throw error;
       }
     },
+    ...asksOrganization(organizationId),
   });
 }
 
