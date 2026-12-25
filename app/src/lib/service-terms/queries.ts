@@ -4,6 +4,7 @@ import { getServiceTerms } from "@/lib/api/generated/people/people";
 import { organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { unavailableSaid } from "@/lib/load-failure";
+import { KEPT_WHILE_OPEN } from "@/lib/route-data";
 
 /**
  * The terms of service a person agrees to before they use OpenBot (getServiceTerms): the version in
@@ -43,6 +44,8 @@ function olderOpenBot(error: unknown): boolean {
 export function serviceTermsQueryOptions() {
   return queryOptions({
     queryKey: serviceTermsKeys.mine,
+    // The gate decides on it at every move, so it is never dropped and asked for again (route-data.ts).
+    gcTime: KEPT_WHILE_OPEN,
     queryFn: async ({ signal }): Promise<ServiceTerms> => {
       try {
         return await getServiceTerms(organizationId(), "me", {
@@ -56,6 +59,9 @@ export function serviceTermsQueryOptions() {
     },
   });
 }
+
+/** How old the gate's answer about the terms gets before a move reads it again, behind itself. */
+const TERMS_READ_AGAIN_AFTER_MS = 5 * 60_000;
 
 /**
  * Whether the person has to see the terms before anything else, for the signed-in gate: the
@@ -71,13 +77,22 @@ export function serviceTermsQueryOptions() {
  * somebody who agreed long ago was shown "Agree to the terms". It is thrown on, so the gate's page
  * says the hold calmly ("Back in a moment") and goes on by itself once OpenBot answers, as every
  * other page does. Nobody gets in without the answer.
+ *
+ * The gate runs on every move, so it decides from the answer it has and never waits for the terms
+ * again once it has them (route-data.ts). Terms published while the app is open are read behind a
+ * move once the answer is five minutes old, and the next move takes the person to them.
  */
 export async function serviceTermsRequired(
   queryClient: QueryClient,
 ): Promise<boolean> {
   try {
-    return (await queryClient.ensureQueryData(serviceTermsQueryOptions()))
-      .acceptanceNeeded;
+    return (
+      await queryClient.ensureQueryData({
+        ...serviceTermsQueryOptions(),
+        staleTime: TERMS_READ_AGAIN_AFTER_MS,
+        revalidateIfStale: true,
+      })
+    ).acceptanceNeeded;
   } catch (error) {
     if (unavailableSaid(error) !== undefined) throw error;
     return true;
