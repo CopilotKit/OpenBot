@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import { PlanBanner } from "@/components/layout/plan-banner";
@@ -104,6 +104,101 @@ test("a member of an organization with no card is told to ask an admin, with not
     "You've used your free trial. Ask an admin to add a card to keep your Bots running.",
   );
   expect(view.queryAllByRole("link")).toHaveLength(0);
+});
+
+const dana = {
+  id: "user_dana",
+  email: "dana@acme.test",
+  name: "Dana Reyes",
+  image: null,
+  role: "owner",
+} as const;
+const sam = {
+  id: "user_sam",
+  email: "sam@acme.test",
+  name: null,
+  image: null,
+  role: "admin",
+} as const;
+const bo = {
+  ...dana,
+  id: "user_bo",
+  email: "bo@acme.test",
+  name: "Bo Park",
+  role: "member",
+} as const;
+const cy = {
+  ...bo,
+  id: "user_cy",
+  email: "cy@acme.test",
+  name: "Cy Lane",
+} as const;
+
+test("a held-back member is told who to ask by name, each a link to write to them", async () => {
+  answer({ ...none(null), admins: [dana, sam] });
+  const view = draw();
+
+  const admins = await view.findByRole("list", { name: "Admins to ask" });
+  const links = within(admins).getAllByRole("link");
+  expect(links.map((link) => link.textContent)).toEqual([
+    "Dana Reyes",
+    // No name chosen yet: the address is the name.
+    "sam@acme.test",
+  ]);
+  expect(links.map((link) => link.getAttribute("href"))).toEqual([
+    expect.stringMatching(/^mailto:dana@acme\.test\?subject=/),
+    expect.stringMatching(/^mailto:sam@acme\.test\?subject=/),
+  ]);
+  // The address beside a name, so it can be copied as well as followed.
+  expect(admins.textContent).toContain("dana@acme.test");
+  // Still nothing a member can pay with.
+  expect(view.queryByRole("link", { name: "Add a card" })).toBeNull();
+});
+
+test("an admin whose own runs go on is told how many members wait on the card, by name, with Add a card", async () => {
+  answer({
+    required: true,
+    status: "free",
+    freeRunsUsedPercent: 10,
+    trialEndsAt: null,
+    renewsAt: null,
+    addCardUrl: ADD_CARD,
+    heldBack: [bo, cy],
+    heldBackCount: 5,
+  });
+  const view = draw();
+
+  const bar = await view.findByRole("complementary", { name: "Plan" });
+  expect(within(bar).getByRole("status").textContent).toBe(
+    "5 people can't run Bots until a card is added.",
+  );
+  expect(bar.textContent).toContain("Bo Park, Cy Lane and 3 more");
+  expect(
+    within(bar).getByRole("link", { name: "Add a card" }).getAttribute("href"),
+  ).toBe(ADD_CARD);
+  // Her own runs go on: the button beside a refused run doesn't show.
+  expect(view.getAllByRole("link", { name: "Add a card" })).toHaveLength(1);
+});
+
+test("an admin whose own runs wait too is counted in", async () => {
+  answer({ ...none(ADD_CARD), heldBack: [bo], heldBackCount: 1 });
+  const view = draw();
+
+  const bar = await view.findByRole("complementary", { name: "Plan" });
+  expect(within(bar).getByRole("status").textContent).toBe(
+    "You and 1 other person can't run Bots until a card is added.",
+  );
+  expect(bar.textContent).toContain("Bo Park");
+});
+
+test("an admin with nobody waiting reads the bar as before", async () => {
+  answer({ ...none(ADD_CARD), heldBack: [], heldBackCount: 0 });
+  const view = draw();
+
+  const bar = await view.findByRole("complementary", { name: "Plan" });
+  expect(within(bar).getByRole("status").textContent).toBe(
+    "You've used your free trial. Add a card to keep your Bots running.",
+  );
 });
 
 test("a failed payment asks an admin to update the card", async () => {
