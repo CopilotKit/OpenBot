@@ -130,6 +130,22 @@ pub struct RegularBefore {
     pub machine: Option<bool>,
     /// Whether any of Regular's containers ran.
     pub services: bool,
+    /// Whether Regular's last Start installed its picked Bot here (`.env`'s
+    /// `PICKED_HARNESS_SOURCE=installed`), so its services come back with that Bot.
+    #[serde(default)]
+    pub harness: bool,
+}
+
+/// Whether the `.env` Regular's last Start wrote in `root` installs its picked Bot here: the
+/// `PICKED_HARNESS_SOURCE` it writes (`env::harness_settings`) is `installed`. Err when `.env`
+/// can't be read.
+pub fn installed_harness(root: &Path) -> Result<bool, String> {
+    crate::env::read_already_set(&root.join(".env"), &["PICKED_HARNESS_SOURCE"])
+        .map(|set| {
+            set.get("PICKED_HARNESS_SOURCE")
+                .is_some_and(|source| source.trim() == "installed")
+        })
+        .map_err(|error| format!("its .env couldn't be read: {error}"))
 }
 
 /// Said when the move's journal is on disk but can't be read: nothing is moved or deleted.
