@@ -1959,6 +1959,9 @@ mod tests {
         let Ok(url) = std::env::var("SCV1_TABLES_DATABASE_URL") else {
             return;
         };
+        let _one = ONE_DATABASE_TEST
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let clean = "delete from approval_rules where id like 'scv1t-%'; delete from \
                      approval_tool_permissions where owner_user_id = 'scv1t-ada'; delete from \
                      approval_team_tool_permissions where tool_ref like 'scv1t-%'; delete from \
@@ -2310,6 +2313,9 @@ mod tests {
         verified(&kinds)
     }
 
+    /// The tests on the database take turns: they share one scratch database and its rows.
+    static ONE_DATABASE_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     const D1_CLEAN: &str = "delete from identity_links where id like 'scv1t-d1-%'; delete from \
                             credentials where id = '00000000-0000-4000-8000-0000000d1c01'; \
                             delete from group_messages where id like 'scv1t-d1-%'; delete from \
@@ -2332,6 +2338,9 @@ mod tests {
         let Ok(url) = std::env::var("SCV1_TABLES_DATABASE_URL") else {
             return;
         };
+        let _one = ONE_DATABASE_TEST
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         ask(&url, D1_CLEAN, false);
         ask(
             &url,
@@ -2384,6 +2393,9 @@ mod tests {
         let Ok(url) = std::env::var("SCV1_TABLES_DATABASE_URL") else {
             return;
         };
+        let _one = ONE_DATABASE_TEST
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         ask(&url, D1_CLEAN, false);
         ask(
             &url,
@@ -2442,6 +2454,9 @@ mod tests {
         let Ok(url) = std::env::var("SCV1_TABLES_DATABASE_URL") else {
             return;
         };
+        let _one = ONE_DATABASE_TEST
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         ask(&url, D1_CLEAN, false);
         ask(
             &url,
@@ -2522,6 +2537,9 @@ mod tests {
         let Ok(url) = std::env::var("SCV1_TABLES_DATABASE_URL") else {
             return;
         };
+        let _one = ONE_DATABASE_TEST
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let clean = "drop policy if exists scv1t_users on users; drop policy if exists \
                      scv1t_members on members; alter table users disable row level security; \
                      alter table members disable row level security; delete from users where id \
