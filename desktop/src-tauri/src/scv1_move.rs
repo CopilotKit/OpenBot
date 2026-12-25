@@ -196,7 +196,13 @@ impl Journal {
     /// The journal for a move from `source`: the one on record when it is for the same folder,
     /// else a new one. An unreadable one stays unreadable, whatever its folder.
     pub fn for_source(folder: &Path, source: &Path) -> Journal {
-        let kept = Journal::read(folder);
+        Journal::read(folder).switched_to(source)
+    }
+
+    /// This journal, when it is for a move from `source` or can't be read; else a new one for
+    /// `source`.
+    fn switched_to(self, source: &Path) -> Journal {
+        let kept = self;
         if kept.unreadable.is_some() || kept.source.as_deref() == Some(source) {
             kept
         } else {
@@ -230,19 +236,75 @@ impl Journal {
         }
     }
 
-    /// `step` done, kept in `folder` before anything goes on.
-    pub fn record(&mut self, folder: &Path, step: Step) -> std::io::Result<()> {
+    /// `step` done, in this journal only (`update` puts it on record).
+    pub fn mark(&mut self, step: Step) {
         if !self.has(step) {
             self.done.push(step);
             self.done.sort();
         }
-        self.write(folder)
     }
 
-    /// Written whole: to a file beside it, flushed to disk, renamed over it, and the folder flushed,
-    /// so a power loss leaves the old journal or the new one. Never over a journal that couldn't be
-    /// read (`unreadable`).
+    /// `step` done, and this journal written whole over the one on record, whatever that says now:
+    /// for tests that set a journal up. The app puts steps on record only through `update`, which
+    /// reads what is on record first.
+    pub fn record(&mut self, folder: &Path, step: Step) -> std::io::Result<()> {
+        let _held = JOURNAL_HELD
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.mark(step);
+        self.store(folder)
+    }
+
+    /// The journal on record in `folder`, changed by `change` and written whole, with nothing else
+    /// in this app changing it between the read and the write. What `change` gave back. Err, with
+    /// nothing written, when the journal on record can't be read.
+    pub fn change<T>(
+        folder: &Path,
+        change: impl FnOnce(&mut Journal) -> T,
+    ) -> std::io::Result<(Journal, T)> {
+        let _held = JOURNAL_HELD
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut journal = Journal::read(folder);
+        let given = change(&mut journal);
+        journal.store(folder)?;
+        Ok((journal, given))
+    }
+
+    /// `change` on the journal for a move from `source` (`for_source`).
+    pub fn update<T>(
+        folder: &Path,
+        source: &Path,
+        change: impl FnOnce(&mut Journal) -> T,
+    ) -> std::io::Result<(Journal, T)> {
+        Journal::change(folder, |journal| {
+            *journal = std::mem::take(journal).switched_to(source);
+            change(journal)
+        })
+    }
+
+    /// How the earlier OpenBot was before the move from `scv1` comes off the record: it is back.
+    pub fn forget_regular_before(&mut self, scv1: &Path) {
+        if self.source.as_deref() == Some(scv1) {
+            self.regular_before = None;
+        }
+    }
+
+    /// This journal written whole over the one on record, whatever that says. The app changes the
+    /// journal only through `change` and `update`.
+    #[cfg(test)]
     pub fn write(&self, folder: &Path) -> std::io::Result<()> {
+        let _held = JOURNAL_HELD
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.store(folder)
+    }
+
+    /// Written whole: to a file of its own beside it (only the owner may read it, from the start),
+    /// flushed to disk, renamed over it, and the folder flushed, so a power loss leaves the old
+    /// journal or the new one. Then what an earlier write cut short left there is cleared. Never
+    /// over a journal that couldn't be read (`unreadable`). Only with `JOURNAL_HELD` held.
+    fn store(&self, folder: &Path) -> std::io::Result<()> {
         use std::io::Write;
         if let Some(detail) = &self.unreadable {
             return Err(std::io::Error::other(format!(
@@ -251,13 +313,62 @@ impl Journal {
         }
         std::fs::create_dir_all(folder)?;
         let path = folder.join(JOURNAL);
-        let partial = folder.join(format!("{JOURNAL}.partial"));
-        let mut file = std::fs::File::create(&partial)?;
-        file.write_all(&serde_json::to_vec_pretty(self)?)?;
-        file.sync_all()?;
-        drop(file);
-        std::fs::rename(&partial, &path)?;
-        sync_folder(folder)
+        let partial = folder.join(format!(
+            "{JOURNAL}.{}-{}{PARTIAL}",
+            std::process::id(),
+            NEXT_PARTIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let written = (|| {
+            let mut file = options.open(&partial)?;
+            file.write_all(&serde_json::to_vec_pretty(self)?)?;
+            file.sync_all()?;
+            drop(file);
+            std::fs::rename(&partial, &path)
+        })();
+        if let Err(error) = written {
+            let _ = std::fs::remove_file(&partial);
+            return Err(error);
+        }
+        sync_folder(folder)?;
+        clear_partials(folder);
+        Ok(())
+    }
+}
+
+/// Every change to the move's journal in this app, one at a time (`Journal::change`): the move,
+/// the window's carry and the put-back after a failed move each read it, change it and write it.
+static JOURNAL_HELD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// What a journal's own file beside it ends with (`Journal::store`).
+const PARTIAL: &str = ".partial";
+
+/// Numbers each journal write's own file in this app.
+static NEXT_PARTIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The files writes cut short left beside the journal in `folder`, removed. Never read as the
+/// journal. One that can't be removed stays, and is tried again at the next write.
+fn clear_partials(folder: &Path) {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    let prefix = format!("{JOURNAL}.");
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if name.starts_with(&prefix) && name.ends_with(PARTIAL) {
+            if let Err(error) = std::fs::remove_file(entry.path()) {
+                log::warn!("[scv1 move] a journal write cut short couldn't be cleared: {error}");
+            }
+        }
     }
 }
 
@@ -907,6 +1018,82 @@ mod tests {
         let other = Journal::for_source(&folder, Path::new("/Users/a/Elsewhere"));
         assert!(other.done.is_empty());
         let _ = std::fs::remove_dir_all(folder.parent().unwrap().parent().unwrap());
+    }
+
+    /// Two writers at once (the window's carry and the put-back after a failed move), each changing
+    /// its own part of the journal many times: every change of both is on record, and the journal
+    /// can still be read.
+    #[test]
+    fn journal_writers_at_once_lose_nothing() {
+        let folder = temp_root("scv1-journal-at-once");
+        let source = PathBuf::from("/Users/a/OpenBot");
+        const EACH: usize = 200;
+        let writer = |field: &'static str| {
+            let (folder, source) = (folder.clone(), source.clone());
+            std::thread::spawn(move || {
+                for n in 0..EACH {
+                    Journal::update(&folder, &source, |journal| match field {
+                        "left" => journal.left_behind.push(format!("left {n}")),
+                        _ => journal.kept_for.push(format!("kept {n}")),
+                    })
+                    .unwrap();
+                }
+            })
+        };
+        let (left, kept) = (writer("left"), writer("kept"));
+        let ended = [left.join(), kept.join()];
+        let journal = Journal::read(&folder);
+        println!(
+            "writers ended {:?}; unreadable {:?}, left_behind {}, kept_for {}",
+            ended.iter().map(Result::is_ok).collect::<Vec<_>>(),
+            journal.unreadable,
+            journal.left_behind.len(),
+            journal.kept_for.len()
+        );
+        let _ = std::fs::remove_dir_all(&folder);
+        assert!(ended.iter().all(Result::is_ok), "a write failed");
+        assert_eq!(journal.unreadable, None);
+        assert_eq!(journal.left_behind.len(), EACH, "changes lost");
+        assert_eq!(journal.kept_for.len(), EACH, "changes lost");
+    }
+
+    /// A write cut short by a crash leaves its file beside the journal: it is never read as the
+    /// journal, and the next write clears it. The journal is only ever the owner's to read.
+    #[test]
+    fn a_write_cut_short_is_ignored_then_cleared() {
+        let folder = temp_root("scv1-journal-leftover");
+        let source = PathBuf::from("/Users/a/OpenBot");
+        Journal::update(&folder, &source, |journal| journal.mark(Step::Licence)).unwrap();
+        let leftovers = [
+            folder.join(format!("{JOURNAL}.partial")),
+            folder.join(format!("{JOURNAL}.4242-7.partial")),
+        ];
+        for leftover in &leftovers {
+            std::fs::write(leftover, b"{\"source\": \"/Us").unwrap();
+        }
+        let read = Journal::read(&folder);
+        Journal::update(&folder, &source, |journal| journal.mark(Step::Credentials)).unwrap();
+        let left: Vec<_> = leftovers.iter().filter(|path| path.exists()).collect();
+        #[cfg(unix)]
+        let mode = {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::metadata(folder.join(JOURNAL))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777
+        };
+        #[cfg(not(unix))]
+        let mode = 0o600;
+        println!(
+            "read with leftovers: unreadable {:?}, done {:?}; left after a write {left:?}; mode {mode:o}",
+            read.unreadable, read.done
+        );
+        let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!(read.unreadable, None);
+        assert_eq!(read.done, [Step::Licence]);
+        assert!(left.is_empty(), "leftovers not cleared: {left:?}");
+        assert_eq!(mode, 0o600, "the journal is readable by others");
     }
 
     /// Only a missing journal is a move not yet begun. One that is there and can't be read or parsed

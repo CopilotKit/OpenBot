@@ -160,7 +160,7 @@ pub(crate) async fn scv1_move_carry(
         let host = native_host(&app)?
             .ok_or_else(|| Problem::refusal("This build doesn't run OpenBot Self-Contained."))?;
         let (native, folder) = native_places(&app)?;
-        let mut journal = Journal::for_source(&folder, &scv1);
+        let journal = Journal::for_source(&folder, &scv1);
         let licence = if journal.has(Step::Licence) {
             None
         } else {
@@ -170,16 +170,14 @@ pub(crate) async fn scv1_move_carry(
             let carried = crate::native_operator_license_commands::carry_scv1_licence(
                 &licensed, &verifier, &scv1,
             )?;
-            journal
-                .record(&folder, Step::Licence)
+            Journal::update(&folder, &scv1, |journal| journal.mark(Step::Licence))
                 .map_err(journal_problem)?;
             carried
         };
         if !journal.has(Step::Credentials) {
             let carried = scv1_move::carry_credentials(&scv1, &native)?;
             log::info!("[scv1 move] carried over: {}", carried.join(", "));
-            journal
-                .record(&folder, Step::Credentials)
+            Journal::update(&folder, &scv1, |journal| journal.mark(Step::Credentials))
                 .map_err(journal_problem)?;
         }
         Ok(Carried {
@@ -333,7 +331,7 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
         };
         // `moved()` recorded Moved before anything was removed; `remove()` ran after. A check that
         // didn't pass removed nothing: scv1 is stopped, and the window offers Retry, never Done.
-        let mut journal = Journal::for_source(&folder, &scv1);
+        let journal = Journal::for_source(&folder, &scv1);
         if let Some(said) = journal.kept.clone() {
             let (stopping, put_in, putting) = (scv1.clone(), folder.clone(), app.clone());
             let added = tauri::async_runtime::spawn_blocking(move || {
@@ -352,10 +350,12 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
                 None => problem,
             });
         } else {
-            journal.left_behind = moved.left_behind.clone();
-            journal
-                .record(&folder, Step::Removed)
-                .map_err(journal_problem)?;
+            let left_behind = moved.left_behind.clone();
+            Journal::update(&folder, &scv1, |journal| {
+                journal.left_behind = left_behind;
+                journal.mark(Step::Removed);
+            })
+            .map_err(journal_problem)?;
         }
         return Ok(Done {
             notes: moved.notes,
@@ -422,15 +422,15 @@ fn finish_removal(
 ) -> Result<Done, Problem> {
     let removal = remove();
     // Read after: the removal puts its beginning on record (`begin_removal`).
-    let mut journal = Journal::for_source(folder, scv1);
     match removal {
         Removal::Removed(left) => {
-            journal.left_behind = left.clone();
-            journal.kept = None;
-            journal.kept_for.clear();
-            journal
-                .record(folder, Step::Removed)
-                .map_err(journal_problem)?;
+            Journal::update(folder, scv1, |journal| {
+                journal.left_behind = left.clone();
+                journal.kept = None;
+                journal.kept_for.clear();
+                journal.mark(Step::Removed);
+            })
+            .map_err(journal_problem)?;
             Ok(Done {
                 notes: Vec::new(),
                 left_behind: left,
@@ -439,14 +439,17 @@ fn finish_removal(
             })
         }
         Removal::Kept { said, holder, .. } => {
-            let said = if journal.removal_begun {
-                PARTLY_REMOVED.to_owned()
-            } else {
+            let (_, said) = Journal::update(folder, scv1, |journal| {
+                let said = if journal.removal_begun {
+                    PARTLY_REMOVED.to_owned()
+                } else {
+                    said
+                };
+                journal.kept = Some(said.clone());
+                journal.kept_for = vec![holder.to_owned()];
                 said
-            };
-            journal.kept = Some(said.clone());
-            journal.kept_for = vec![holder.to_owned()];
-            journal.write(folder).map_err(journal_problem)?;
+            })
+            .map_err(journal_problem)?;
             Err(Problem::plain(said))
         }
     }
@@ -1687,16 +1690,18 @@ fn moved_on_record(
     holders: &[String],
     export_started: Option<&str>,
 ) -> std::io::Result<()> {
-    let mut journal = Journal::for_source(folder, root);
-    if let Some(started) = export_started {
-        journal.export_started = Some(started.to_owned());
-    }
-    journal.kept = stays.map(str::to_owned);
-    journal.kept_for = match stays {
-        Some(_) => holders.to_vec(),
-        None => Vec::new(),
-    };
-    journal.record(folder, Step::Moved)
+    Journal::update(folder, root, |journal| {
+        if let Some(started) = export_started {
+            journal.export_started = Some(started.to_owned());
+        }
+        journal.kept = stays.map(str::to_owned);
+        journal.kept_for = match stays {
+            Some(_) => holders.to_vec(),
+            None => Vec::new(),
+        };
+        journal.mark(Step::Moved);
+    })
+    .map(|_| ())
 }
 
 /// Said when the removal had begun and the check now deletes nothing more.
@@ -1706,9 +1711,9 @@ const PARTLY_REMOVED: &str = "Your earlier OpenBot was only partly removed, and 
 
 /// The removal begun, on record in the journal in `folder` before anything of scv1 is deleted.
 fn begin_removal(folder: &Path, scv1: &Path) -> Result<(), String> {
-    let mut journal = Journal::for_source(folder, scv1);
-    journal.removal_begun = true;
-    journal.write(folder).map_err(|error| error.to_string())
+    Journal::update(folder, scv1, |journal| journal.removal_begun = true)
+        .map(|_| ())
+        .map_err(|error| error.to_string())
 }
 
 /// The removal of this move from `scv1` on record as begun in the journal in `folder`, read whole.
@@ -1886,15 +1891,14 @@ fn ai_carried(
     root: &Path,
     carry: impl FnOnce() -> Result<Vec<String>, Problem>,
 ) -> bool {
-    let mut journal = Journal::for_source(folder, root);
-    if journal.has(Step::Credentials) {
+    if Journal::for_source(folder, root).has(Step::Credentials) {
         return true;
     }
     match carry() {
         Ok(carried) => {
             log::info!("[scv1 move] carried over: {}", carried.join(", "));
-            match journal.record(folder, Step::Credentials) {
-                Ok(()) => true,
+            match Journal::update(folder, root, |journal| journal.mark(Step::Credentials)) {
+                Ok(_) => true,
                 Err(error) => {
                     log::warn!("[scv1 move] the AI keys' carry couldn't be put on record: {error}");
                     false
@@ -2097,7 +2101,7 @@ fn record_regular_before(
     scv1: &Path,
     here: &mut dyn RegularHere,
 ) -> Result<(), Problem> {
-    let mut journal = Journal::for_source(folder, scv1);
+    let journal = Journal::for_source(folder, scv1);
     if let Some(detail) = journal.unreadable.clone() {
         return Err(Problem::with(scv1_move::JOURNAL_UNREADABLE, detail));
     }
@@ -2113,11 +2117,12 @@ fn record_regular_before(
         hold_token(scv1, here.host_token(scv1).map_err(unknown)?);
     }
     log::info!("[scv1 move] the earlier OpenBot before the move: {now:?}");
-    journal.regular_before = Some(now);
-    journal.write(folder).map_err(|error| {
-        drop_token(scv1);
-        journal_problem(error)
-    })
+    Journal::update(folder, scv1, |journal| journal.regular_before = Some(now))
+        .map(|_| ())
+        .map_err(|error| {
+            drop_token(scv1);
+            journal_problem(error)
+        })
 }
 
 /**
@@ -2132,7 +2137,7 @@ started. A Regular whose removal had begun (`Next::RemoveOnly`) stays stopped.
 The sentence to add to the failure when the restart itself failed (`START_IT_YOURSELF`), else None.
 */
 fn put_back(folder: &Path, scv1: &Path, here: &mut dyn RegularHere) -> Option<String> {
-    let mut journal = Journal::read(folder);
+    let journal = Journal::read(folder);
     if let Some(detail) = &journal.unreadable {
         log::warn!(
             "[scv1 move] the journal can't be read; the earlier OpenBot is left as it is: {detail}"
@@ -2177,8 +2182,9 @@ fn put_back(folder: &Path, scv1: &Path, here: &mut dyn RegularHere) -> Option<St
         Ok(()) => {
             log::info!("[scv1 move] the earlier OpenBot is back as it was: {before:?}");
             drop_token(scv1);
-            journal.regular_before = None;
-            if let Err(error) = journal.write(folder) {
+            if let Err(error) =
+                Journal::change(folder, |journal| journal.forget_regular_before(scv1))
+            {
                 log::warn!("[scv1 move] putting the earlier OpenBot back isn't on record: {error}");
             }
             None
@@ -2234,9 +2240,9 @@ fn put_back_at_launch(
                 log::info!(
                     "[scv1 move] the earlier OpenBot runs, started since the move; it is left as it is"
                 );
-                let mut journal = Journal::read(folder);
-                journal.regular_before = None;
-                if let Err(error) = journal.write(folder) {
+                if let Err(error) =
+                    Journal::change(folder, |journal| journal.forget_regular_before(scv1))
+                {
                     log::warn!("[scv1 move] clearing how it was before the move failed: {error}");
                 }
                 drop_token(scv1);
