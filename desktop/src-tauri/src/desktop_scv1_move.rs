@@ -2131,8 +2131,9 @@ After a failed move: Regular put back as the journal in `folder` says it was bef
 again (`Next::Move`), the machine is started if it ran, and the services raised if they ran. What
 didn't run stays stopped. Once put back, the state comes off the record.
 
-With the journal unreadable, for another folder, or with no state on record, nothing is stopped or
-started. A Regular whose removal had begun (`Next::RemoveOnly`) stays stopped.
+How it was is on record by folder (`Journal::regular_before_of`), so a move from another folder
+since doesn't lose it. With the journal unreadable, or no state on record for `scv1`, nothing is
+stopped or started. A Regular whose removal had begun (`Next::RemoveOnly`) stays stopped.
 
 The sentence to add to the failure when the restart itself failed (`START_IT_YOURSELF`), else None.
 */
@@ -2144,19 +2145,15 @@ fn put_back(folder: &Path, scv1: &Path, here: &mut dyn RegularHere) -> Option<St
         );
         return None;
     }
-    if journal.source.as_deref() != Some(scv1) {
+    let Some((before, next)) = journal.regular_before_of(scv1) else {
         log::warn!(
-            "[scv1 move] no move from {} on record; the earlier OpenBot is left as it is",
+            "[scv1 move] how the earlier OpenBot in {} was isn't on record; it is left as it is",
             scv1.display()
         );
         return None;
-    }
-    let Some(before) = journal.regular_before else {
-        log::warn!("[scv1 move] how the earlier OpenBot was isn't on record; it is left as it is");
-        return None;
     };
     here.stop(scv1);
-    if journal.next() != Next::Move {
+    if next != Next::Move {
         return None;
     }
     let mut restarted = Ok(());
@@ -2199,11 +2196,9 @@ fn put_back(folder: &Path, scv1: &Path, here: &mut dyn RegularHere) -> Option<St
 /// Whether a launch puts the earlier OpenBot back (`put_back`): a move from `scv1` that is still to
 /// run again (`Next::Move`), with how scv1 was before it on record and not yet put back.
 fn put_back_due(folder: &Path, scv1: &Path) -> bool {
-    let journal = Journal::read(folder);
-    journal.unreadable.is_none()
-        && journal.source.as_deref() == Some(scv1)
-        && journal.regular_before.is_some()
-        && journal.next() == Next::Move
+    Journal::read(folder)
+        .regular_before_of(scv1)
+        .is_some_and(|(_, next)| next == Next::Move)
 }
 
 /// What a launch did about putting the earlier OpenBot back (`put_back_at_launch`).
@@ -3424,6 +3419,47 @@ mod tests {
         assert_eq!(seen[1], Ok(false));
         assert_eq!(seen[2], Ok(false));
         assert_eq!(seen[3], Ok(true));
+    }
+
+    /// Moves from two scv1 folders, each failed with its put-back not done: each is still put back
+    /// as it was, by its own folder. A folder with nothing on record is neither stopped nor started.
+    #[test]
+    fn each_earlier_folder_is_put_back_and_an_unknown_one_is_left_alone() {
+        let (base, first, folder) = regular_folders();
+        let second = base.join("Elsewhere");
+        let never = base.join("Never");
+        std::fs::create_dir_all(&second).unwrap();
+        record_regular_before(&folder, &first, &mut FakeRegular::new(Some(true), true)).unwrap();
+        record_regular_before(&folder, &second, &mut FakeRegular::new(Some(true), false)).unwrap();
+        let due = [&first, &second, &never].map(|scv1| put_back_due(&folder, scv1));
+        let (at_first, at_second, at_never) = (
+            FakeRegular::new(Some(false), false),
+            FakeRegular::new(Some(false), false),
+            FakeRegular::new(Some(false), false),
+        );
+        let said = [
+            put_back(&folder, &first, &mut at_first.clone()),
+            put_back(&folder, &second, &mut at_second.clone()),
+            put_back(&folder, &never, &mut at_never.clone()),
+        ];
+        let done = [at_first.done(), at_second.done(), at_never.done()];
+        let due_after = [&first, &second].map(|scv1| put_back_due(&folder, scv1));
+        println!(
+            "due (first, second, never) {due:?}; said {said:?}; done {done:?}; raised first {:?}; due after {due_after:?}",
+            at_first.raised()
+        );
+        let _ = std::fs::remove_dir_all(&base);
+        assert_eq!(due, [true, true, false]);
+        assert_eq!(
+            done[0],
+            vec!["stopped", "machine started", "services started"],
+            "the first folder wasn't put back"
+        );
+        assert_eq!(at_first.raised(), vec![(true, REGULAR_TOKEN.to_owned())]);
+        assert_eq!(done[1], vec!["stopped", "machine started"]);
+        assert!(done[2].is_empty(), "a folder with no record was touched");
+        assert_eq!(said, [None, None, None]);
+        assert_eq!(due_after, [false, false], "a put-back stayed on record");
     }
 
     /// The move cut short, then the person started the earlier OpenBot by hand: the launch stops

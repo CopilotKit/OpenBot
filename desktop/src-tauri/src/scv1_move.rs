@@ -115,6 +115,11 @@ pub struct Journal {
     /// then nothing of Regular is stopped or started for a failure.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub regular_before: Option<RegularBefore>,
+    /// `regular_before` of earlier scv1 folders whose move failed and that aren't put back yet, by
+    /// folder: kept when a move from another folder takes the journal over (`for_source`), so each
+    /// is still put back (`regular_before_of`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub regular_before_elsewhere: std::collections::BTreeMap<PathBuf, RegularBefore>,
     /// The journal on disk couldn't be read: why, in plain words. Then nothing is known of the move,
     /// so nothing moves, nothing is removed, and this journal is never written over it
     /// (`Journal::read`, `next`, `write`). Never on disk itself.
@@ -194,22 +199,32 @@ impl Journal {
     }
 
     /// The journal for a move from `source`: the one on record when it is for the same folder,
-    /// else a new one. An unreadable one stays unreadable, whatever its folder.
+    /// else a new one. An unreadable one stays unreadable, whatever its folder. A new one keeps how
+    /// each earlier folder's OpenBot was while it is still to be put back
+    /// (`regular_before_elsewhere`), and takes `source`'s own back from there.
     pub fn for_source(folder: &Path, source: &Path) -> Journal {
         Journal::read(folder).switched_to(source)
     }
 
     /// This journal, when it is for a move from `source` or can't be read; else a new one for
-    /// `source`.
+    /// `source` (`for_source`).
     fn switched_to(self, source: &Path) -> Journal {
         let kept = self;
         if kept.unreadable.is_some() || kept.source.as_deref() == Some(source) {
-            kept
-        } else {
-            Journal {
-                source: Some(source.to_path_buf()),
-                ..Journal::default()
+            return kept;
+        }
+        let mut elsewhere = kept.regular_before_elsewhere.clone();
+        // Only a move still to run again puts its folder back (`regular_before_of`).
+        if let (Some(old), Some(before)) = (&kept.source, kept.regular_before) {
+            if kept.next() == Next::Move {
+                elsewhere.insert(old.clone(), before);
             }
+        }
+        Journal {
+            source: Some(source.to_path_buf()),
+            regular_before: elsewhere.remove(source),
+            regular_before_elsewhere: elsewhere,
+            ..Journal::default()
         }
     }
 
@@ -283,11 +298,28 @@ impl Journal {
         })
     }
 
-    /// How the earlier OpenBot was before the move from `scv1` comes off the record: it is back.
+    /// How the earlier OpenBot in `scv1` was before its move, if on record, and what comes next for
+    /// that move: this journal's own `next` when it is for `scv1`, else `Next::Move` (only a move
+    /// still to run again is kept for another folder). None when nothing of it is on record, or the
+    /// journal can't be read.
+    pub fn regular_before_of(&self, scv1: &Path) -> Option<(RegularBefore, Next)> {
+        if self.unreadable.is_some() {
+            return None;
+        }
+        if self.source.as_deref() == Some(scv1) {
+            return self.regular_before.map(|before| (before, self.next()));
+        }
+        self.regular_before_elsewhere
+            .get(scv1)
+            .map(|before| (*before, Next::Move))
+    }
+
+    /// How the earlier OpenBot in `scv1` was before its move comes off the record: it is back.
     pub fn forget_regular_before(&mut self, scv1: &Path) {
         if self.source.as_deref() == Some(scv1) {
             self.regular_before = None;
         }
+        self.regular_before_elsewhere.remove(scv1);
     }
 
     /// This journal written whole over the one on record, whatever that says. The app changes the
@@ -1055,6 +1087,50 @@ mod tests {
         assert_eq!(journal.unreadable, None);
         assert_eq!(journal.left_behind.len(), EACH, "changes lost");
         assert_eq!(journal.kept_for.len(), EACH, "changes lost");
+    }
+
+    /// Moves from two earlier folders that failed and weren't put back, then a move from a third:
+    /// how each earlier OpenBot was stays on record by its own folder, and a folder never on
+    /// record has nothing.
+    #[test]
+    fn each_earlier_folder_keeps_how_it_was() {
+        let folder = temp_root("scv1-journal-by-folder");
+        let (first, second, third, never) = (
+            PathBuf::from("/Users/a/OpenBot"),
+            PathBuf::from("/Users/a/Elsewhere"),
+            PathBuf::from("/Users/a/Third"),
+            PathBuf::from("/Users/a/Never"),
+        );
+        let ran = RegularBefore {
+            machine: Some(true),
+            services: true,
+            harness: true,
+        };
+        let stopped = RegularBefore {
+            machine: Some(false),
+            services: false,
+            harness: false,
+        };
+        for (source, before) in [(&first, ran), (&second, stopped)] {
+            Journal::update(&folder, source, |journal| {
+                journal.mark(Step::Licence);
+                journal.regular_before = Some(before);
+            })
+            .unwrap();
+        }
+        Journal::update(&folder, &third, |journal| journal.mark(Step::Licence)).unwrap();
+        let journal = Journal::read(&folder);
+        let seen = [&first, &second, &third, &never].map(|scv1| journal.regular_before_of(scv1));
+        println!("on record by folder (first, second, third, never): {seen:?}");
+        let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!(seen[0], Some((ran, Next::Move)), "the first folder's lost");
+        assert_eq!(
+            seen[1],
+            Some((stopped, Next::Move)),
+            "the second folder's lost"
+        );
+        assert_eq!(seen[2], None);
+        assert_eq!(seen[3], None);
     }
 
     /// A write cut short by a crash leaves its file beside the journal: it is never read as the
