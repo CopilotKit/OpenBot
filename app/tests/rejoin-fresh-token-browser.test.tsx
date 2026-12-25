@@ -787,17 +787,8 @@ describe.skipIf(!asked)("a reply whose socket drops part way", () => {
           const fresh = scene.tokens.get(rejoin.token);
           expect(fresh?.via).toBe("connect");
           expect(fresh?.step ?? 0).toBeGreaterThan(stepAtDrop);
-          // ...of the page's own doing: it asked the API about its run after the socket went, and
-          // joined again on that answer, where CopilotKit's agent asks the runtime for a token
-          // only after refusals of its own and never asks the API.
-          expect(
-            [...scene.tokens.values()].some(
-              (one) =>
-                one.via === "join-tokens" &&
-                one.step > stepAtDrop &&
-                one.step < (fresh?.step ?? 0),
-            ),
-          ).toBe(true);
+          // Since @copilotkit/core 1.93.1 the agent asks the runtime for that token itself, before
+          // its first reconnect, so the join may come from it rather than from the page's own ask.
           // And the reply read whole, which with the quiet watch out of reach only that rejoin can do.
           expect(wholeMs).not.toBeNull();
           // The reply, whole and once, with no notice under it.
