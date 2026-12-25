@@ -47,10 +47,9 @@
       "said": "your Bots"
     },
     "ai_connections": {
-      "class": "reconnect",
+      "class": "read-here",
       "said": "the AI connection you changed in Settings",
-      "person": "changed_by is not null",
-      "why": "The AI connection the Bots run on. OpenBot Desktop carries the one chosen in setup, with its keys and sign-in files, before the move; one changed in Settings since is named on the list to connect again."
+      "person": "changed_by is not null"
     },
     "api_deprecated_use": {
       "class": "history",

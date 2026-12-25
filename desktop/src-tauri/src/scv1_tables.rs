@@ -113,7 +113,9 @@ fn counted(table: &str) -> Option<&str> {
         // The vault entries a connection, a linked chat account or a routine's trigger uses.
         "credentials" => Some(
             "revoked_at is null and id in (select additional_ai_connections.credential_id from \
-             additional_ai_connections union select identity_links.credential_id from \
+             additional_ai_connections union select ai_connections.credential_id from \
+             ai_connections where ai_connections.changed_by is not null union select \
+             identity_links.credential_id from \
              identity_links union select responsibility_triggers.credential_id from \
              responsibility_triggers union select responsibility_source_bindings.credential_id \
              from responsibility_source_bindings)",
@@ -913,6 +915,16 @@ fn columns(table: &str) -> Option<&'static [Column]> {
         time("connected_at", "connectedAt"),
         column("changed_by", "changedBy"),
     ];
+    const AI_CONNECTIONS: &[Column] = &[
+        column("provider", "provider"),
+        column("login", "login"),
+        column("model", "model"),
+        column("base_url", "baseUrl"),
+        column("credential_id", "credentialId"),
+        column("shared_sign_in_person_id", "sharedSignInPersonId"),
+        time("changed_at", "changedAt"),
+        column("changed_by", "changedBy"),
+    ];
     const IDENTITY_LINKS: &[Column] = &[
         column("id", "id"),
         column("provider", "provider"),
@@ -1111,6 +1123,7 @@ fn columns(table: &str) -> Option<&'static [Column]> {
         "saved_logins" => Some(SAVED_LOGINS),
         "credentials" => Some(CREDENTIALS),
         "additional_ai_connections" => Some(ADDITIONAL_AI_CONNECTIONS),
+        "ai_connections" => Some(AI_CONNECTIONS),
         "identity_links" => Some(IDENTITY_LINKS),
         "api_keys" => Some(API_KEYS),
         "push_devices" => Some(PUSH_DEVICES),
@@ -1288,10 +1301,13 @@ pub fn rows_query(table: &str, person: &str) -> Result<String, String> {
         // The components they wrote; one personal OpenBot's are all its one person's.
         "sandboxed_components" => format!("(r.authored_by = {person} or r.authored_by is null)"),
         "additional_ai_connections" => "true".to_owned(),
+        // The one connection the Bots run on, where someone changed it in Settings.
+        "ai_connections" => "r.changed_by is not null".to_owned(),
         "identity_links" => format!("r.user_id = {person}"),
         "credentials" => format!(
             "r.revoked_at is null and r.id in (select a.credential_id from \
-             additional_ai_connections a union select l.credential_id from identity_links l where \
+             additional_ai_connections a union select c.credential_id from ai_connections c \
+             where c.changed_by is not null union select l.credential_id from identity_links l where \
              l.user_id = {person} union select t.credential_id from responsibility_triggers t \
              where t.owner_user_id = {person} union select b.credential_id from \
              responsibility_source_bindings b where b.owner_user_id = {person})"
@@ -1614,7 +1630,7 @@ mod tests {
             "windows_computers=1\nwindows_computer_vms=1\nwindows_computer_machines=1\n\
              windows_computer_enrollment_codes=1\nrecorder_connections=1\npersonal_ai_keys=2\n\
              personal_ai_connections=1\npersonal_additional_ai_connections=1\n\
-             personal_ai_sign_ins=1\nimport_sync_connections=1\nai_connections=1\n\
+             personal_ai_sign_ins=1\nimport_sync_connections=1\n\
              organization_ai_sign_in_credentials=1\n",
         )
         .unwrap();
@@ -1623,7 +1639,7 @@ mod tests {
         assert_eq!(blocking(&left), Vec::<String>::new());
         assert_eq!(
             said.len(),
-            9,
+            8,
             "one line for the four Windows tables: {said:?}"
         );
         assert!(said.contains(&"your Windows computer".to_owned()));
@@ -1635,6 +1651,32 @@ mod tests {
             to_reconnect(&held("personal_ai_keys=0\nwindows_computers=0\n").unwrap()),
             Vec::<String>::new()
         );
+    }
+
+    /// The AI connection the person changed in Settings is read and carried with the vault entry its
+    /// key is in, never put on the list to connect again; the one chosen in setup (no one named) is
+    /// carried before the move instead, and isn't read here.
+    #[test]
+    fn the_connection_changed_in_settings_is_carried_with_its_key() {
+        let left = held("ai_connections=1\n").unwrap();
+        assert_eq!(to_reconnect(&left), Vec::<String>::new());
+        assert!(read_here().contains(&"ai_connections"));
+        let rows = rows_query("ai_connections", "scv1t-ada").unwrap();
+        assert!(rows.contains("r.changed_by is not null"), "{rows}");
+        let keys = rows_query("credentials", "scv1t-ada").unwrap();
+        assert!(
+            keys.contains("from ai_connections c where c.changed_by is not null"),
+            "{keys}"
+        );
+        let row = row_of(
+            "ai_connections",
+            r#"{"provider":"openai-compatible","login":"endpoint","model":"m","base_url":"http://localhost:4010/v1","credential_id":"c1","shared_sign_in_person_id":null,"changed_at":"2026-12-01T10:00:00+00:00","changed_by":"p1"}"#,
+        )
+        .unwrap();
+        println!("ai_connections row: {row}");
+        assert_eq!(row["row"]["baseUrl"], "http://localhost:4010/v1");
+        assert_eq!(row["row"]["credentialId"], "c1");
+        assert_eq!(row["row"]["changedBy"], "p1");
     }
 
     #[test]
