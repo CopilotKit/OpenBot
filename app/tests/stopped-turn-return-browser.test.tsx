@@ -1,17 +1,18 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Server } from "bun";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotDelegationResponseMock } from "@/lib/api/generated/agents/agents.msw";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { RUN_ENDED_UNHEARD } from "@/lib/copilot/quiet-run";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { addStyle } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -33,6 +34,11 @@ import { test } from "./renderer-crash";
  * conversation came back with nothing said. A reload on a slow link was the same, with no agent
  * kept to have heard anything: the server now names the thread's last run and how it ended on the
  * join token (`lastRun`), so a last run that failed is said there too.
+ *
+ * Most of each test is waiting: for a run to break while the person is elsewhere, and for a notice
+ * that may still come (`settled`). So each test has a thread and a server of its own (`stage`), and
+ * they wait side by side: one after another they took 2.8 minutes, past the 2.5 a file may take
+ * (scripts/browser-timings.ts, MAX_FILE_MINUTES).
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/stopped-turn-return-browser.test.tsx
  *
@@ -117,7 +123,6 @@ const fresh = (over: Partial<Scene> = {}): Scene => ({
   last: null,
   ...over,
 });
-let scene: Scene = fresh();
 
 const json = (body: unknown, status = 200) =>
   Response.json(body, {
@@ -152,11 +157,14 @@ function stream(events: unknown[], at: number, ms: number): Response {
  * next, starts its next step, and its model's stream breaks, so the run ends in the scene's
  * sentence. Recorded as the runtime records it, for the join to replay.
  */
-function run(input: {
-  threadId: string;
-  runId: string;
-  messages: { id: string; role: string }[];
-}): Response {
+function run(
+  scene: Scene,
+  input: {
+    threadId: string;
+    runId: string;
+    messages: { id: string; role: string }[];
+  },
+): Response {
   scene.runs += 1;
   const { threadId, runId } = input;
   const opening = `opening-${runId}`;
@@ -280,7 +288,10 @@ function run(input: {
 }
 
 /** What the server answers at the API's and the runtime's addresses. */
-async function answer(request: Request): Promise<Response | undefined> {
+async function answer(
+  scene: Scene,
+  request: Request,
+): Promise<Response | undefined> {
   const path = new URL(request.url).pathname;
   if (path === "/api/copilotkit/info")
     return json({
@@ -295,7 +306,7 @@ async function answer(request: Request): Promise<Response | undefined> {
     if (scene.replayAfterMs > 0) await sleep(scene.replayAfterMs);
     return stream(scene.recorded, scene.recorded.length, 0);
   }
-  if (path.endsWith("/run")) return run(await request.json());
+  if (path.endsWith("/run")) return run(scene, await request.json());
   if (path.startsWith(`${ORGANIZATION}/people/me/approval-modes/`))
     return json({ asksEveryStep: false });
   if (/\/agent\/[^/]+\/stop\//.test(path)) return json({ stopped: true });
@@ -446,14 +457,16 @@ async function stylesheet(classes: string[]): Promise<string> {
 }
 
 const browsers = new Map<string, Browser>();
-let server: Server<undefined> | undefined;
-let origin = "";
+let script = "";
+let inter = "";
 
-beforeAll(async () => {
-  if (!asked) return;
-  const script = await bundle();
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
-  server = Bun.serve({
+/**
+ * A test's own thread, and a server of its own answering for it: the page, and the API's and the
+ * runtime's addresses. No test reads or resets another's, so they run side by side.
+ */
+function stage(over: Partial<Scene> = {}) {
+  const scene = fresh(over);
+  const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     idleTimeout: 0,
@@ -467,7 +480,9 @@ beforeAll(async () => {
       if (path.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (path.startsWith("/api/"))
-        return (await answer(request)) ?? json({ detail: "Not found." }, 404);
+        return (
+          (await answer(scene, request)) ?? json({ detail: "Not found." }, 404)
+        );
       const theme = new URL(request.url).searchParams.get("theme") ?? "light";
       return new Response(
         `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/conversation.js"></script></body></html>`,
@@ -475,7 +490,17 @@ beforeAll(async () => {
       );
     },
   });
-  origin = `http://127.0.0.1:${server.port}`;
+  return {
+    origin: `http://127.0.0.1:${server.port}`,
+    scene,
+    stop: () => server.stop(true),
+  };
+}
+
+beforeAll(async () => {
+  if (!asked) return;
+  script = await bundle();
+  inter = join(packageDir("@fontsource-variable/inter"), "files");
   const playwright = await import("playwright-core");
   for (const engine of engines) {
     const type: BrowserType = playwright[engine];
@@ -489,7 +514,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-  await server?.stop(true);
 }, BROWSER_TEARDOWN_MS);
 
 async function shoot(page: Page, name: string) {
@@ -498,7 +522,7 @@ async function shoot(page: Page, name: string) {
       ...element.classList,
     ]),
   );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await addStyle(page, await stylesheet([...new Set(classes)]));
   await still(page);
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
@@ -576,7 +600,8 @@ async function quietStop(page: Page) {
   };
 }
 
-describe.skipIf(!asked)("a turn that ended in an error", () => {
+describe.concurrent.skipIf(!asked)("a turn that ended in an error", () => {
+  endWaitsAfterAll();
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const)
       for (const window of [
@@ -585,7 +610,7 @@ describe.skipIf(!asked)("a turn that ended in an error", () => {
       ])
         test(`says so with Continue when the person comes back after it failed, the join slow, and after a reload, in ${engine}, ${theme}, ${window.width}px`, async () => {
           // The model's stream breaks three seconds into the run, while the person is elsewhere.
-          scene = fresh({ breaksAfterMs: 3_000 });
+          const { origin, scene, stop } = stage({ breaksAfterMs: 3_000 });
           const browser = browsers.get(engine);
           if (!browser) throw new Error(`no ${engine}`);
           const page = await browser.newPage({
@@ -641,6 +666,7 @@ describe.skipIf(!asked)("a turn that ended in an error", () => {
             });
           } finally {
             await page.close();
+            await stop();
           }
         }, 120_000);
 
@@ -670,7 +696,7 @@ describe.skipIf(!asked)("a turn that ended in an error", () => {
         ["declined", DECLINED, "declined", "declined"],
       ] as const)
         test(`a run its provider ${kind} says why, live and after a slow reload, in ${engine}, ${theme}`, async () => {
-          scene = fresh({ ending, refusalKind });
+          const { origin, scene, stop } = stage({ ending, refusalKind });
           const page = await phone(engine, theme);
           const shown = async () => ({
             ...(await notice(page)),
@@ -709,13 +735,14 @@ describe.skipIf(!asked)("a turn that ended in an error", () => {
             }
           } finally {
             await page.close();
+            await stop();
           }
         }, 120_000);
 
   /* A server from before it said why a run failed: the turn says it stopped part way, as before. */
   for (const engine of engines)
     test(`against a server that doesn't say why, a slow reload says the turn stopped part way, in ${engine}`, async () => {
-      scene = fresh({ saysWhy: false });
+      const { origin, scene, stop } = stage({ saysWhy: false });
       const page = await phone(engine);
       try {
         await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
@@ -731,6 +758,7 @@ describe.skipIf(!asked)("a turn that ended in an error", () => {
         });
       } finally {
         await page.close();
+        await stop();
       }
     }, 120_000);
 
@@ -741,7 +769,7 @@ describe.skipIf(!asked)("a turn that ended in an error", () => {
    */
   for (const engine of engines)
     test(`a run that was stopped says so quietly, live and after a slow reload, in ${engine}`, async () => {
-      scene = fresh({ ending: null });
+      const { origin, scene, stop } = stage({ ending: null });
       const page = await phone(engine);
       try {
         await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
@@ -767,6 +795,7 @@ describe.skipIf(!asked)("a turn that ended in an error", () => {
         });
       } finally {
         await page.close();
+        await stop();
       }
     }, 120_000);
 
@@ -777,7 +806,10 @@ describe.skipIf(!asked)("a turn that ended in an error", () => {
    */
   for (const engine of engines)
     test(`against a server that doesn't name the last run, coming back still says so, in ${engine}`, async () => {
-      scene = fresh({ breaksAfterMs: 3_000, saysLastRun: false });
+      const { origin, scene, stop } = stage({
+        breaksAfterMs: 3_000,
+        saysLastRun: false,
+      });
       const page = await phone(engine);
       try {
         await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
@@ -799,6 +831,7 @@ describe.skipIf(!asked)("a turn that ended in an error", () => {
         expect((await notice(page)).count).toBe(0);
       } finally {
         await page.close();
+        await stop();
       }
     }, 120_000);
 });
