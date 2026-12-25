@@ -107,7 +107,10 @@ export function readAgUiStream(body: string) {
       };
       if (event.type === "RUN_ERROR") failed = true;
       if (event.type === "RUN_FINISHED") finished = true;
-      if (event.type === "TEXT_MESSAGE_CONTENT" && typeof event.delta === "string")
+      if (
+        event.type === "TEXT_MESSAGE_CONTENT" &&
+        typeof event.delta === "string"
+      )
         parts.push(event.delta);
     } catch {
       /* A non-JSON data line is ignored; the turn may still have yielded text. */

@@ -58,7 +58,8 @@ export function createTelegramApi(input: {
       do {
         let end = Math.min(offset + 4096, text.length);
         // A UTF-16 boundary may split a surrogate pair.
-        if (end < text.length && /[\uDC00-\uDFFF]/.test(text.charAt(end))) end--;
+        if (end < text.length && /[\uDC00-\uDFFF]/.test(text.charAt(end)))
+          end--;
         const sent = await call<{ message_id: number }>("sendMessage", {
           chat_id: chatId,
           text: text.slice(offset, end),

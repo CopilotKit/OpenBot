@@ -102,15 +102,24 @@ describe("Telegram replies", () => {
       fetch: async (input, init) => {
         const url = String(input);
         if (url.endsWith("/getMe"))
-          return Response.json({ ok: true, result: { id: 1, username: "bot" } });
+          return Response.json({
+            ok: true,
+            result: { id: 1, username: "bot" },
+          });
         if (url.endsWith("/agent"))
           return new Response(
-            events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
+            events
+              .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+              .join(""),
             { headers: { "content-type": "text/event-stream" } },
           );
-        if (!url.endsWith("/sendMessage")) throw new Error("Unexpected request");
+        if (!url.endsWith("/sendMessage"))
+          throw new Error("Unexpected request");
         replies.push(JSON.parse(String(init?.body)).text);
-        return Response.json({ ok: true, result: { message_id: replies.length } });
+        return Response.json({
+          ok: true,
+          result: { message_id: replies.length },
+        });
       },
     });
     await channel.onTelegramUpdate({
@@ -125,7 +134,7 @@ describe("Telegram replies", () => {
   }
 
   test("only sends visible message text, including the end of long replies", async () => {
-    const text = "a".repeat(4095) + "😀 and the rest";
+    const text = `${"a".repeat(4095)}😀 and the rest`;
     const { replies } = await sendTurn([
       { type: "TOOL_CALL_ARGS", delta: "tool arguments" },
       { type: "REASONING_MESSAGE_CONTENT", delta: "internal" },

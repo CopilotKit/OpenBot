@@ -1,10 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  channelUserId,
-  linkCodeIn,
-  runInput,
-  readAgUiStream,
-} from "./opentag";
+import { channelUserId, linkCodeIn, readAgUiStream, runInput } from "./opentag";
 
 describe("OpenTag-shaped Telegram helpers", () => {
   test("names the sender as telegram:bot:chat", () => {

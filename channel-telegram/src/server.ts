@@ -93,7 +93,11 @@ export function createChannelTelegram(config: ChannelConfig) {
       ),
     });
     const body = await response.text();
-    return { status: response.status, ok: response.ok, ...readAgUiStream(body) };
+    return {
+      status: response.status,
+      ok: response.ok,
+      ...readAgUiStream(body),
+    };
   }
 
   async function onTelegramUpdate(update: TelegramUpdate) {
