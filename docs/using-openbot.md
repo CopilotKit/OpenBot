@@ -74,6 +74,14 @@ line above the box names the Bot your message goes to. A Bot only mentioned alon
 tell Research") isn't chosen. If your message names two Bots, OpenBot asks you to pick one with @. A
 skill picked with / that your default Bot doesn't have goes to the first of your Bots that has it.
 
+### Leave a message for later
+
+A message you haven't sent waits for you on this device for 30 days, through a reload, a trip to
+another page (adding a card, say) and back. It comes back with its files and with what you picked for
+it: the Bot, the model, its effort and its AI connection, **Skip approvals**, and everybody in **To:**.
+If the model you picked is no longer offered, the box shows the default instead. Once you send it, the
+next new message starts on the defaults.
+
 ### Links that open a Bot with a message ready
 
 A link can open OpenBot with a message already typed in the box. Nothing is sent until you send it.
