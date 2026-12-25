@@ -203,6 +203,47 @@ fn has_endpoint_key(api_key: &str) -> bool {
     !api_key.trim().is_empty() && api_key.trim() != crate::env::NO_KEY_NEEDED
 }
 
+/**
+The move from Regular, for an endpoint whose key and address Regular's `.env` held together: the
+stored credential for that key at exactly that address, and native's record naming it, so native
+Start uses the key there and nowhere else. Nothing when there is no key, when the record is not for
+an endpoint, or when it already names another address. Whether anything was written.
+*/
+pub fn carry_endpoint_key(
+    native: &Path,
+    base_url: &str,
+    api_key: &str,
+    remember: &mut dyn FnMut(&Path, &str, &str) -> Result<(), Problem>,
+) -> Result<bool, Problem> {
+    let base_url = base_url.trim();
+    let mut intent = SavedIntent::read(native);
+    if base_url.is_empty()
+        || !has_endpoint_key(api_key)
+        || intent.model != Some(ModelIntent::CompatibleEndpoint)
+        || intent
+            .compatible_endpoint
+            .as_deref()
+            .is_some_and(|named| named.trim() != base_url)
+    {
+        return Ok(false);
+    }
+    let record = serde_json::to_string(&CompatibleCredential {
+        base_url: base_url.to_string(),
+        api_key: api_key.trim().to_string(),
+    })
+    .map_err(|_| Problem::plain("OpenBot could not prepare the endpoint key for saving."))?;
+    remember(native, COMPATIBLE_CREDENTIAL, &record)?;
+    intent.categories.insert(Category::CompatibleEndpointApiKey);
+    intent.compatible_endpoint = Some(base_url.to_string());
+    intent.write(native).map_err(|error| {
+        Problem::with(
+            "OpenBot couldn't keep your AI sign-in.",
+            format!("{}: {error}", native.join(FILE).display()),
+        )
+    })?;
+    Ok(true)
+}
+
 pub fn compatible_key_from_record(base_url: &str, record: &str) -> Result<String, Problem> {
     let saved = serde_json::from_str::<CompatibleCredential>(record).ok();
     match saved {

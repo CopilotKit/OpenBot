@@ -329,10 +329,40 @@ pub fn carry_credentials_with(
         })?;
         carried.push(file.to_owned());
     }
+    if carry_endpoint_key(scv1, native, recall, remember)? {
+        carried.push(crate::saved_intent::COMPATIBLE_CREDENTIAL.to_owned());
+    }
     if carry_picked_harness(scv1, native)? {
         carried.push(crate::ai_connection::PICKED_HARNESS_FILE.to_owned());
     }
     Ok(carried)
+}
+
+/**
+An endpoint key Regular kept in its `.env` beside the endpoint's address, as earlier releases and
+hand edits leave it: its record names the endpoint connection with no key for it, so native Start
+would ask for the key again. The key and the address must both be in that same `.env`; it is then
+bound to exactly that address (`saved_intent::carry_endpoint_key`). Only where native holds no
+endpoint credential of its own. Whether it was carried.
+*/
+fn carry_endpoint_key(
+    scv1: &Path,
+    native: &Path,
+    recall: Recall<'_>,
+    remember: Remember<'_>,
+) -> Result<bool, Problem> {
+    let name = crate::saved_intent::COMPATIBLE_CREDENTIAL;
+    if recall(native, name)?.is_some_and(|there| !there.trim().is_empty()) {
+        return Ok(false);
+    }
+    let env =
+        crate::env::read_already_set(&scv1.join(".env"), &["OPENAI_BASE_URL", "OPENAI_API_KEY"])
+            .unwrap_or_default();
+    let (Some(base_url), Some(api_key)) = (env.get("OPENAI_BASE_URL"), env.get("OPENAI_API_KEY"))
+    else {
+        return Ok(false);
+    };
+    crate::saved_intent::carry_endpoint_key(native, base_url, api_key, remember)
 }
 
 /**
@@ -904,6 +934,124 @@ mod tests {
         };
         assert_eq!(kept.next(), Next::Move);
         let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// What native Start does with a saved endpoint key (`main.rs`, `ChosenModel::into_credential`,
+    /// "openai-compatible"/"endpoint" with `saved`): the record must name the key for this address,
+    /// and the stored credential must be for this address.
+    fn saved_endpoint_key(
+        native: &Path,
+        base_url: &str,
+        store: &BTreeMap<(PathBuf, String), String>,
+    ) -> Result<String, String> {
+        if !SavedIntent::read(native).has_compatible_key_for(base_url) {
+            return Err(
+                "That saved endpoint key does not belong to this address. Enter its API key again."
+                    .into(),
+            );
+        }
+        let record = store
+            .get(&(
+                native.to_path_buf(),
+                crate::saved_intent::COMPATIBLE_CREDENTIAL.into(),
+            ))
+            .cloned()
+            .unwrap_or_default();
+        crate::saved_intent::compatible_key_from_record(base_url, &record)
+            .map_err(|problem| problem.said)
+    }
+
+    /// A Regular folder as 1.3.2 leaves it when its endpoint key and address are in `.env`: the
+    /// record names the endpoint connection, with no key category and no address.
+    fn regular_1_3_2(label: &str, env: &str, record: &str) -> PathBuf {
+        let root = scv1(label);
+        std::fs::write(root.join(".env"), env).unwrap();
+        std::fs::write(root.join(crate::saved_intent::FILE), record).unwrap();
+        root
+    }
+
+    const RECORD_1_3_2: &str =
+        r#"{"version":1,"categories":["intelligence"],"model":"compatible-endpoint"}"#;
+
+    /// Moves `from` into a new native folder with an in-memory store holding `OPENAI_API_KEY` for
+    /// Regular, and answers what native Start then gets for `base_url`.
+    fn move_and_start(from: &Path, base_url: &str) -> Result<String, String> {
+        let to = temp_root("scv1-endpoint-key-native");
+        std::fs::create_dir_all(&to).unwrap();
+        let store = std::cell::RefCell::new(BTreeMap::from([(
+            (from.to_path_buf(), "OPENAI_API_KEY".to_owned()),
+            "sk-endpoint".to_owned(),
+        )]));
+        carry_credentials_with(
+            from,
+            &to,
+            &mut |root, name| {
+                Ok(store
+                    .borrow()
+                    .get(&(root.to_path_buf(), name.to_owned()))
+                    .cloned())
+            },
+            &mut |root, name, value| {
+                store
+                    .borrow_mut()
+                    .insert((root.to_path_buf(), name.to_owned()), value.to_owned());
+                Ok(())
+            },
+        )
+        .unwrap();
+        let answer = saved_endpoint_key(&to, base_url, &store.borrow());
+        let _ = std::fs::remove_dir_all(&to);
+        answer
+    }
+
+    /**
+    A person on 1.3.2 whose endpoint's key and address are in Regular's `.env` moves to native:
+    native Start uses the key for that same address, without asking for it again.
+    */
+    #[test]
+    fn an_endpoint_key_in_regulars_env_works_after_the_move() {
+        let from = regular_1_3_2(
+            "scv1-endpoint-key",
+            "OPENAI_BASE_URL=http://localhost:4010/v1\nOPENAI_API_KEY=sk-endpoint\nBOT_MODEL=gpt-5.6-terra\n",
+            RECORD_1_3_2,
+        );
+        let base_url = chosen_connection(&from).unwrap().base_url.unwrap();
+        let answer = move_and_start(&from, &base_url);
+        let _ = std::fs::remove_dir_all(&from);
+        println!("native Start for {base_url}: {answer:?}");
+        assert_eq!(answer, Ok("sk-endpoint".to_owned()));
+    }
+
+    /// The key goes to no other address: a record that names another address, or a `.env` without
+    /// the key or the address, leaves native asking for the key again.
+    #[test]
+    fn an_endpoint_key_is_carried_only_with_its_own_address() {
+        for (label, env, record, base_url) in [
+            (
+                "other-address",
+                "OPENAI_BASE_URL=http://localhost:4010/v1\nOPENAI_API_KEY=sk-endpoint\nBOT_MODEL=m\n",
+                r#"{"version":1,"categories":["intelligence"],"model":"compatible-endpoint","compatible_endpoint":"https://other.example/v1"}"#,
+                "http://localhost:4010/v1",
+            ),
+            (
+                "no-key",
+                "OPENAI_BASE_URL=http://localhost:4010/v1\nBOT_MODEL=m\n",
+                RECORD_1_3_2,
+                "http://localhost:4010/v1",
+            ),
+            (
+                "no-address",
+                "OPENAI_API_KEY=sk-endpoint\nBOT_MODEL=m\n",
+                RECORD_1_3_2,
+                "http://localhost:4010/v1",
+            ),
+        ] {
+            let from = regular_1_3_2(&format!("scv1-endpoint-key-{label}"), env, record);
+            let answer = move_and_start(&from, base_url);
+            let _ = std::fs::remove_dir_all(&from);
+            println!("{label}: {answer:?}");
+            assert!(answer.is_err(), "{label}: {answer:?}");
+        }
     }
 
     /// Found at each launch until it moved and was removed.
