@@ -85,15 +85,11 @@ function Blocked({ plan }: { plan: PlanStatus }) {
       {/* A list of its own, not `contents`: Safari drops a list's role with its box. */}
       <ul
         aria-label="Admins to ask"
-        className="flex min-w-0 flex-wrap items-baseline gap-x-1.5"
+        className="flex min-w-0 flex-wrap items-baseline gap-x-4"
       >
-        {shown.map((admin, index) => (
+        {/* Apart by space alone: a dot between them starts the line when the second one wraps. */}
+        {shown.map((admin) => (
           <li className="flex min-w-0 items-baseline gap-x-1.5" key={admin.id}>
-            {index > 0 ? (
-              <span aria-hidden="true" className="text-muted-foreground">
-                ·
-              </span>
-            ) : null}
             <a className={BAR_LINK} href={askHref(admin, plan)}>
               {personName(admin)}
             </a>
