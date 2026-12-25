@@ -548,20 +548,50 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
   /*
    * Seen on a Mac: the key the earlier OpenBot ran on was refused at Start, and Back opened
    * "Connect your AI" with no API key field, so no other key could be given.
+   *
+   * A Start that fails on the AI connection (`connection: "model"`) says nothing more the window can
+   * tell apart: a provider's refusal with its own answer, which can hold part of the key, and a saved
+   * credential that couldn't be read (the Keychain denied) look the same. Each is said in OpenBot's
+   * own neutral words, never "refused", and never with the answer.
    */
-  for (const [name, connection] of [
-    ["an Anthropic key", { provider: "anthropic", login: "api-key" }],
+  const providerAnswer = {
+    said: "Incorrect API key provided: sk-ant-api03-Zq7Xw9RAWKEYTAIL",
+    detail:
+      '401 {"error":{"message":"invalid x-api-key sk-ant-api03-Zq7Xw9RAWKEYTAIL"}}',
+    connection: "model",
+  };
+  const keychainDenied = {
+    said: "macOS didn't let OpenBot read the saved key from the Keychain.",
+    connection: "model",
+  };
+  for (const [name, connection, problem] of [
     [
-      "an endpoint",
+      "an Anthropic key the provider refused",
+      { provider: "anthropic", login: "api-key" },
+      providerAnswer,
+    ],
+    [
+      "an endpoint the provider refused",
       {
         provider: "openai-compatible",
         login: "endpoint",
         baseUrl: "http://127.0.0.1:4010/v1",
         model: "gpt-5.6-terra",
       },
+      providerAnswer,
+    ],
+    [
+      "a key the Keychain didn't give",
+      { provider: "anthropic", login: "api-key" },
+      keychainDenied,
+    ],
+    [
+      "a Claude sign-in",
+      { provider: "anthropic", login: "plan" },
+      providerAnswer,
     ],
   ] as const)
-    test(`Back from a refused carried key shows the API key field (${name})`, async () => {
+    test(`Back from a failed carried AI connection says why in our words (${name})`, async () => {
       const page = await browser.newPage({
         viewport: { width: 1000, height: 633 },
       });
@@ -582,27 +612,34 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
         });
       `);
         await open(page, "", served);
-        await page.evaluate((connection) => {
-          const control = globalThis.__workbench;
-          control?.setAnswer("native_operator_license_status", {
-            mode: "value",
-            value: { status: "valid" },
-          });
-          control?.setAnswer("scv1_move_carry", {
-            mode: "value",
-            value: { licence: null, connection },
-          });
-          // The provider's own answer, as a refusal can carry it: with part of the key in it.
-          control?.setAnswer("start_stack", {
-            mode: "fail",
-            problem: {
-              said: "Incorrect API key provided: sk-ant-api03-Zq7Xw9RAWKEYTAIL",
-              detail:
-                '401 {"error":{"message":"invalid x-api-key sk-ant-api03-Zq7Xw9RAWKEYTAIL"}}',
-              connection: "model",
-            },
-          });
-        }, connection);
+        await page.evaluate(
+          ({ connection, problem }) => {
+            const control = globalThis.__workbench;
+            control?.setAnswer("native_operator_license_status", {
+              mode: "value",
+              value: { status: "valid" },
+            });
+            control?.setAnswer("scv1_move_carry", {
+              mode: "value",
+              value: { licence: null, connection },
+            });
+            control?.setAnswer("start_stack", { mode: "fail", problem });
+          },
+          { connection, problem },
+        );
+        const NEUTRAL_AT_START =
+          "OpenBot couldn't use your saved AI connection. Select Back to check it, then try again.";
+        const NEUTRAL_AT_AI =
+          "OpenBot couldn't use your saved AI connection. Check it, then try again.";
+        // What the page says, and whether "refused" is anywhere in it.
+        const says = (sentence: string) =>
+          page.evaluate(
+            (sentence) => ({
+              sentence: document.body.innerText.includes(sentence),
+              refused: /refused/i.test(document.body.innerText),
+            }),
+            sentence,
+          );
         // Anywhere in the page, shown or not: text, attributes, the details' folded output.
         const leaked = () =>
           page.evaluate(() =>
@@ -616,6 +653,7 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
           .waitFor({ timeout: 10_000 });
         await settled(page);
         const leakedAtStart = await leaked();
+        const atStart = await says(NEUTRAL_AT_START);
         await page.getByRole("button", { name: "Back", exact: true }).click();
         await page
           .getByRole("heading", { name: /Connect your AI|AI connection/ })
@@ -624,7 +662,7 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
         const shots = process.env.OPENBOT_APP_SHOTS;
         if (shots)
           await page.screenshot({
-            path: `${shots}/scv1-key-refused-back-${connection.login}.png`,
+            path: `${shots}/scv1-ai-failed-back-${name.replaceAll(" ", "-")}.png`,
           });
         // In view, not only in the page: below the fold of the 1000x633 window it looked absent.
         const keyFields = await page.evaluate(
@@ -649,21 +687,21 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
           ),
         );
         const leakedAtAi = await leaked();
-        // Why, in OpenBot's own words, where the new key goes.
-        const reason = await page
-          .getByText("That key was refused. Check it and enter it again.", {
-            exact: true,
-          })
-          .count();
+        // Why, in OpenBot's own words, on the AI step too.
+        const atAi = await says(NEUTRAL_AT_AI);
         console.log(
-          `back from a refused key: ${JSON.stringify({ keyFields, reason, leakedAtStart, leakedAtAi, buttons })}`,
+          `back from a failed AI connection (${name}): ${JSON.stringify({ keyFields, atStart, atAi, leakedAtStart, leakedAtAi, buttons })}`,
         );
-        expect({ keyFields, reason, leakedAtStart, leakedAtAi }).toEqual({
-          keyFields: 1,
-          reason: 1,
-          leakedAtStart: false,
-          leakedAtAi: false,
-        });
+        expect({ keyFields, atStart, atAi, leakedAtStart, leakedAtAi }).toEqual(
+          {
+            // A sign-in has no key to enter.
+            keyFields: connection.login === "plan" ? 0 : 1,
+            atStart: { sentence: true, refused: false },
+            atAi: { sentence: true, refused: false },
+            leakedAtStart: false,
+            leakedAtAi: false,
+          },
+        );
       } finally {
         await page.close();
       }

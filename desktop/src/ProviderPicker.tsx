@@ -203,7 +203,7 @@ export function ProviderPicker({
   onInstallRequired,
   onBack,
   revealKey = false,
-  keyRefused = false,
+  connectionFailed = false,
   returning = false,
   busy: starting = false,
   status,
@@ -235,10 +235,11 @@ export function ProviderPicker({
    */
   revealKey?: boolean;
   /**
-   * That Start was refused for this connection's key. Said under the key field in OpenBot's own
-   * words, never the provider's answer, which can hold part of the key.
+   * That Start failed on this AI connection: refused by the provider, or its saved credential
+   * couldn't be read, which the window can't tell apart. Said in OpenBot's own neutral words, never
+   * the provider's answer, which can hold part of the key.
    */
-  keyRefused?: boolean;
+  connectionFailed?: boolean;
   returning?: boolean;
   busy?: boolean;
   /** One line about work running behind this screen. */
@@ -1079,8 +1080,7 @@ export function ProviderPicker({
 
               {login === "api-key" && (
                 <>
-                  {/* Not offered as what will be used once it was refused. */}
-                  {savedApiKey && !apiKey && !keyRefused ? (
+                  {savedApiKey && !apiKey ? (
                     <p className="lede">
                       A saved {row.name} API key will be used.
                     </p>
@@ -1115,7 +1115,7 @@ export function ProviderPicker({
                       different endpoint, enter its Base URL and key.
                     </p>
                   )}
-                  {savedEndpointKey && !apiKey && !keyRefused && (
+                  {savedEndpointKey && !apiKey && (
                     <p className="lede">
                       A saved API key for this endpoint will be used.{" "}
                       {!fixedPreset && (
@@ -1245,10 +1245,11 @@ export function ProviderPicker({
                 </>
               )}
 
-              {keyRefused && (login === "api-key" || login === "endpoint") && (
+              {connectionFailed && (
                 <div className="inline-failure" role="alert">
                   <p className="caution">
-                    That key was refused. Check it and enter it again.
+                    OpenBot couldn't use your saved AI connection. Check it,
+                    then try again.
                   </p>
                 </div>
               )}

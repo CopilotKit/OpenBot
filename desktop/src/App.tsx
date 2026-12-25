@@ -2111,7 +2111,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           returning={returningToInstallation}
           // Back from a native Start that failed on this connection, as on a refused saved key.
           revealKey={nativeLaunch?.at === "failed"}
-          keyRefused={
+          connectionFailed={
             nativeLaunch?.at === "failed" &&
             nativeLaunch.problem.connection === "model"
           }
@@ -2253,13 +2253,15 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
         )}
         {nativeLaunch.at === "failed" && (
           <>
-            {/* A refused AI connection in OpenBot's own words: the provider's answer can hold
-                part of the key, so neither it nor its details are shown. */}
+            {/* A failure on the AI connection in OpenBot's own neutral words. It can be the
+                provider's refusal, whose answer can hold part of the key, or a saved credential
+                that couldn't be read, and nothing here tells them apart: neither the answer nor
+                its details are shown. */}
             <InlineFailure
               problem={
                 nativeLaunch.problem.connection === "model"
                   ? {
-                      said: "Your AI provider refused the saved key. Select Back to enter it again.",
+                      said: "OpenBot couldn't use your saved AI connection. Select Back to check it, then try again.",
                     }
                   : nativeLaunch.problem
               }
