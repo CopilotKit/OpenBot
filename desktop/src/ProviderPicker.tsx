@@ -272,6 +272,9 @@ export function ProviderPicker({
       ? endpointProvider(initialChoice.baseUrl)
       : (initialChoice?.provider ?? null);
   const [open, setOpen] = useState<string | null>(initialOpen);
+  // The carried connection that failed is the one this screen opened on; its notice says
+  // nothing about any other provider the person opens instead.
+  const [failedRow] = useState(initialOpen);
   /*
    * The rows after the first six show once Show more is pressed, and from the start where the row
    * to open is one of them, so nothing the person chose before is behind it.
@@ -1245,7 +1248,7 @@ export function ProviderPicker({
                 </>
               )}
 
-              {connectionFailed && (
+              {connectionFailed && open === failedRow && (
                 <div className="inline-failure" role="alert">
                   <p className="caution">
                     OpenBot couldn't use your saved AI connection. Check it,

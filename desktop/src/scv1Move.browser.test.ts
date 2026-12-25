@@ -1188,6 +1188,80 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
       }
     });
 
+  test("the failed carried AI connection's notice stays with its own row", async () => {
+    const page = await browser.newPage({
+      viewport: { width: 1000, height: 633 },
+    });
+    try {
+      const served = await buildWindow({ VITE_OPENBOT_NATIVE: "true" });
+      await page.addInitScript(`
+        let control;
+        Object.defineProperty(globalThis, "__workbench", {
+          configurable: true,
+          get: () => control,
+          set: (next) => {
+            control = next;
+            next.setAnswer("scv1_move_pending", {
+              mode: "value",
+              value: { root: ${JSON.stringify(ROOT)} },
+            });
+          },
+        });
+      `);
+      await open(page, "", served);
+      await page.evaluate(
+        ({ problem }) => {
+          const control = globalThis.__workbench;
+          control?.setAnswer("native_operator_license_status", {
+            mode: "value",
+            value: { status: "valid" },
+          });
+          control?.setAnswer("scv1_move_carry", {
+            mode: "value",
+            value: {
+              licence: null,
+              connection: { provider: "anthropic", login: "api-key" },
+            },
+          });
+          control?.setAnswer("start_stack", { mode: "fail", problem });
+        },
+        { problem: providerAnswer },
+      );
+      const NEUTRAL_AT_AI =
+        "OpenBot couldn't use your saved AI connection. Check it, then try again.";
+      const shown = () =>
+        page.evaluate(
+          (sentence) => document.body.innerText.includes(sentence),
+          NEUTRAL_AT_AI,
+        );
+      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await page
+        .getByRole("button", { name: "Back", exact: true })
+        .waitFor({ timeout: 10_000 });
+      await page.getByRole("button", { name: "Back", exact: true }).click();
+      await page
+        .getByRole("heading", { name: /Connect your AI|AI connection/ })
+        .waitFor({ timeout: 10_000 });
+      await settled(page);
+      const onFailedRow = await shown();
+      // Another provider: the notice is about the carried connection, not this one.
+      await page
+        .getByRole("button", { name: "Choose a different provider" })
+        .click();
+      await page
+        .locator('label:has(> input[name="provider"][value="openai"])')
+        .click();
+      await settled(page);
+      const onOtherRow = await shown();
+      expect({ onFailedRow, onOtherRow }).toEqual({
+        onFailedRow: true,
+        onOtherRow: false,
+      });
+    } finally {
+      await page.close();
+    }
+  });
+
   test("a failure after everything moved offers only Retry", async () => {
     const page = await browser.newPage({
       viewport: { width: 900, height: 750 },
