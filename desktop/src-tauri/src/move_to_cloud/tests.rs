@@ -284,6 +284,31 @@ fn only_a_full_match_lets_the_move_remove_anything() {
     );
 }
 
+/// A check that didn't match because a table of the earlier OpenBot's database is short names that
+/// table and its counts, and never OpenBot Cloud: the same check runs for a move on this computer.
+/// One kept here on purpose and said so counts as there.
+#[test]
+fn a_short_table_is_named_with_its_counts() {
+    let exported = [count("bots", 3)];
+    let said = short_of(
+        &exported,
+        &verification(
+            false,
+            &[
+                ("bots", 3, 3, 0),
+                ("rows:enterprise_settings", 18, 16, 0),
+                ("rows:approval_rules", 2, 1, 1),
+            ],
+        ),
+    );
+    println!("short_of: {said:?}");
+    assert_eq!(
+        said.as_deref(),
+        Some("the check didn't match; rows:enterprise_settings: 16 of 18")
+    );
+    assert!(!said.unwrap_or_default().contains("OpenBot Cloud"));
+}
+
 // ------------------------------------------------------------------------------------------------
 // The move, with each side in memory.
 

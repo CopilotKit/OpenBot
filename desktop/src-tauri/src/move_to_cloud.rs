@@ -1024,7 +1024,19 @@ own count. A kind the export counted that Cloud doesn't list at all is short.
 pub fn short_of(exported: &[Count], verification: &Verification) -> Option<String> {
     let mut short = Vec::new();
     if !verification.matches {
-        short.push("OpenBot Cloud's check didn't match".to_owned());
+        short.push("the check didn't match".to_owned());
+        // Why: each table of the earlier OpenBot's database the check counted short, by name and
+        // count. With a check that matched, a short table keeps the earlier OpenBot another way.
+        for kind in verification
+            .kinds
+            .iter()
+            .filter(|kind| kind.kind.starts_with("rows:"))
+        {
+            let there = kind.found + kind.left_out;
+            if there < kind.expected {
+                short.push(format!("{}: {there} of {}", kind.kind, kind.expected));
+            }
+        }
     }
     for count in exported.iter().filter(|count| count.count > 0) {
         let there = verification
