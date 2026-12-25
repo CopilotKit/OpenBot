@@ -118,11 +118,9 @@ pub(crate) async fn scv1_move_pending(app: tauri::AppHandle) -> Option<Pending> 
     // out of native's store now, before native's server starts, so it never answers beside the
     // earlier OpenBot (`take_back_delivery`).
     if !moving {
-        let (taking, taken_from) = (folder.clone(), found.root.clone());
-        let _ = tauri::async_runtime::spawn_blocking(move || {
-            take_back_delivery(&taking, &taken_from, &native)
-        })
-        .await;
+        let taking = folder.clone();
+        let _ = tauri::async_runtime::spawn_blocking(move || take_back_delivery(&taking, &native))
+            .await;
     }
     // A move that failed, or was cut short by a close or a crash, before the earlier OpenBot was
     // put back as it was: put back now, in the background (`begin_put_back`), so this answers at
@@ -423,7 +421,7 @@ fn move_undone(
     native: &Path,
     here: &mut dyn RegularHere,
 ) -> Option<String> {
-    take_back_delivery(folder, scv1, native);
+    take_back_delivery(folder, native);
     put_back(folder, scv1, here)
 }
 
@@ -471,7 +469,7 @@ fn settle_after_move(
                     );
                 }
             }
-            take_back_delivery(folder, scv1, native);
+            take_back_delivery(folder, native);
             let problem = Problem::plain(said);
             Err(match put_back_as(folder, scv1, here, Some(true)) {
                 Some(added) => with_sentence(problem, &added),
@@ -1590,10 +1588,11 @@ starts with them, now or at its next launch. Only native's copies go; the earlie
 settings are never touched. One that couldn't be taken out stays on record, for the next try. Once
 the move has happened (`Moved`), they are native's, and stay.
 */
-fn take_back_delivery(folder: &Path, scv1: &Path, native: &Path) {
+fn take_back_delivery(folder: &Path, native: &Path) {
+    // The list is native's store's, kept across a move from another folder (`switched_to`): taken
+    // back whichever folder's move is on record, while that move is still to run again.
     let due = |journal: &Journal| {
         journal.unreadable.is_none()
-            && journal.source.as_deref() == Some(scv1)
             && journal.next() == Next::Move
             && !journal.delivery_carried.is_empty()
     };
@@ -3829,7 +3828,7 @@ mod tests {
         let regular = FakeRegular::new(Some(true), true);
         let (base, scv1, folder, native) = move_with_delivery(&regular);
         // The launch: delivery first (`scv1_move_pending`), then the put-back.
-        take_back_delivery(&folder, &scv1, &native);
+        take_back_delivery(&folder, &native);
         let launched = put_back_at_launch(&folder, &scv1, &mut regular.clone(), true);
         let answers = who_answers(&regular, &scv1, &native);
         let still_carried = Journal::read(&folder).delivery_carried;
@@ -3843,7 +3842,7 @@ mod tests {
         let moved = FakeRegular::new(Some(true), true);
         let (base, scv1, folder, native) = move_with_delivery(&moved);
         Journal::update(&folder, &scv1, |journal| journal.mark(Step::Moved)).unwrap();
-        take_back_delivery(&folder, &scv1, &native);
+        take_back_delivery(&folder, &native);
         let native_keeps = scv1_delivery::environment(&native).unwrap().len();
         println!("moved, removal cut short: native keeps {native_keeps} delivery settings");
         let _ = std::fs::remove_dir_all(&base);
@@ -3884,7 +3883,7 @@ mod tests {
             })
         }));
         assert!(closed.is_err());
-        take_back_delivery(&folder, &scv1, &native);
+        take_back_delivery(&folder, &native);
         put_back_at_launch(&folder, &scv1, &mut crashed.clone(), true);
         let after_crash = who_answers(&crashed, &scv1, &native);
         println!("(a) closed after storing, before recording: answering {after_crash:?}");
@@ -3959,7 +3958,23 @@ mod tests {
         let never = base.join("Never");
         std::fs::create_dir_all(&second).unwrap();
         record_regular_before(&folder, &first, &mut FakeRegular::new(Some(true), true)).unwrap();
+        // The first folder's move carried its delivery into native, and failed with it not taken
+        // back; then a move from the second folder began.
+        let native = base.join("native");
+        std::fs::write(first.join(".env"), REGULAR_DELIVERY).unwrap();
+        carry_on_record(&folder, &first, &native, || carry_delivery(&first, &native)).unwrap();
         record_regular_before(&folder, &second, &mut FakeRegular::new(Some(true), false)).unwrap();
+        take_back_delivery(&folder, &native);
+        let native_holds: Vec<&str> = CARRIED
+            .into_iter()
+            .filter(|setting| {
+                openbot_desktop_lib::vault::stored(&native, &scv1_delivery::stored_name(setting))
+            })
+            .collect();
+        let native_starts_with = scv1_delivery::environment(&native).unwrap().len();
+        println!(
+            "first folder's delivery after a move from the second began: native holds {native_holds:?}, starts with {native_starts_with}"
+        );
         let due = [&first, &second, &never].map(|scv1| put_back_due(&folder, scv1));
         let (at_first, at_second, at_never) = (
             FakeRegular::new(Some(false), false),
@@ -3989,6 +4004,10 @@ mod tests {
         assert!(done[2].is_empty(), "a folder with no record was touched");
         assert_eq!(said, [None, None, None]);
         assert_eq!(due_after, [false, false], "a put-back stayed on record");
+        assert!(
+            native_holds.is_empty() && native_starts_with == 0,
+            "the first folder's delivery stayed in native: {native_holds:?}"
+        );
     }
 
     /// The move cut short, then the person started the earlier OpenBot by hand: the launch stops

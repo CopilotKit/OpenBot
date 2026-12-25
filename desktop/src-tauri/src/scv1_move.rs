@@ -230,6 +230,9 @@ impl Journal {
             source: Some(source.to_path_buf()),
             regular_before: elsewhere.remove(source),
             regular_before_elsewhere: elsewhere,
+            // In native's one store, not a folder's: kept, so a move that doesn't happen still
+            // takes it back.
+            delivery_carried: kept.delivery_carried,
             ..Journal::default()
         }
     }
@@ -1121,13 +1124,19 @@ mod tests {
             Journal::update(&folder, source, |journal| {
                 journal.mark(Step::Licence);
                 journal.regular_before = Some(before);
+                if source == &first {
+                    journal.delivery_carried = vec!["SLACK_BOT_TOKEN".to_owned()];
+                }
             })
             .unwrap();
         }
         Journal::update(&folder, &third, |journal| journal.mark(Step::Licence)).unwrap();
         let journal = Journal::read(&folder);
         let seen = [&first, &second, &third, &never].map(|scv1| journal.regular_before_of(scv1));
-        println!("on record by folder (first, second, third, never): {seen:?}");
+        println!(
+            "on record by folder (first, second, third, never): {seen:?}; delivery carried {:?}",
+            journal.delivery_carried
+        );
         let _ = std::fs::remove_dir_all(&folder);
         assert_eq!(seen[0], Some((ran, Next::Move)), "the first folder's lost");
         assert_eq!(
@@ -1137,6 +1146,11 @@ mod tests {
         );
         assert_eq!(seen[2], None);
         assert_eq!(seen[3], None);
+        assert_eq!(
+            journal.delivery_carried,
+            vec!["SLACK_BOT_TOKEN".to_owned()],
+            "the delivery in native's store was lost at the switch"
+        );
     }
 
     /// A write cut short by a crash leaves its file beside the journal: it is never read as the
