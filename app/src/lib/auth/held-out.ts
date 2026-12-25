@@ -11,6 +11,25 @@ export const SSO_REQUIRED_CLOSE = 4403;
 export const HELD_OUT_NOW =
   "This organization now requires signing in through your company. Link your company account to continue.";
 
+/** The server's code for a member an organization's admin suspended: no access to it until they are reactivated. */
+export const MEMBERSHIP_SUSPENDED = "MEMBERSHIP_SUSPENDED";
+
+/** The close code the server ends the app's sockets with when an admin suspends the person. */
+export const MEMBERSHIP_SUSPENDED_CLOSE = 4405;
+
+/** What the paused page says when it was found out from a socket closing. */
+export const SUSPENDED_NOW =
+  "Your access to this organization is paused. Ask an admin of the organization to reactivate it.";
+
+/** Whether a failure is that the person is suspended in the organization: an answer, as {@link heldOutBySso} is. */
+export function suspendedHere(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { code?: unknown }).code === MEMBERSHIP_SUSPENDED
+  );
+}
+
 /**
  * Whether a failure is the organization holding the person out until they sign in through their company's identity
  * provider (Require SSO). An answer, not a fault: every request in the organization says the same until they link
@@ -34,18 +53,24 @@ export function heldOutBySso(error: unknown): boolean {
  *
  * Kept for the organization it was found in: working in another (query-client.ts) lets it go.
  */
-let held: string | undefined;
+let held: Hold | undefined;
 const listeners = new Set<() => void>();
 
-/** The sentence the held page says, from the refusal that found the hold out; undefined while nothing holds. */
-export function heldOutRefusal(): string | undefined {
+/** Why the organization holds the person out, and the sentence the page in its place says. */
+export type Hold = { why: "company-sign-in" | "suspended"; refusal: string };
+
+/** The hold, from the refusal that found it out; undefined while nothing holds. */
+export function currentHold(): Hold | undefined {
   return held;
 }
 
 /** The organization holds the person out from now: the first refusal's sentence is kept. */
-export function holdOut(refusal: string): void {
+export function holdOut(
+  refusal: string,
+  why: Hold["why"] = "company-sign-in",
+): void {
   if (held !== undefined) return;
-  held = refusal;
+  held = { why, refusal };
   for (const listener of [...listeners]) listener();
 }
 
