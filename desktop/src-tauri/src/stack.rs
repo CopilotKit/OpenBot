@@ -5339,16 +5339,20 @@ pub fn computer_namespace_for(project: &str) -> Option<&str> {
     (project == DESKTOP_PROJECT || project == desktop_project()).then_some(project)
 }
 
+/// How long the put-back's questions wait for the engine, as the engine's `version` question
+/// waits: a stalled engine (see `services_publishing_within`) is an error, not a wait for good.
+pub const ENGINE_ANSWERS_WITHIN: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Whether any container of this installation runs, by the Compose project label as
 /// `running_containers_of` finds them. Err when the engine can't be asked: never taken for none.
 pub fn any_running_of(engine: &Address, root: &Path) -> Result<bool, String> {
     let project = recorded_project(root);
-    let listed = engine
-        .command()
+    let mut listing = engine.command();
+    listing
         .current_dir(root)
         .args(["ps", "--quiet", "--filter", "status=running", "--filter"])
-        .arg(format!("label=com.docker.compose.project={project}"))
-        .output()
+        .arg(format!("label=com.docker.compose.project={project}"));
+    let listed = crate::quiet::output_within(&mut listing, ENGINE_ANSWERS_WITHIN)
         .map_err(|error| format!("the engine couldn't list containers: {error}"))?;
     if !listed.status.success() {
         return Err(format!(
@@ -5362,9 +5366,9 @@ pub fn any_running_of(engine: &Address, root: &Path) -> Result<bool, String> {
 /// Whether this installation's `server` service runs, as Compose lists its running services. Err
 /// when Compose can't be asked: never taken for not running.
 pub fn server_running(engine: &Address, root: &Path) -> Result<bool, String> {
-    let listed = compose_command(engine, root, &Secrets::new())
-        .args(["ps", "--status", "running", "--services"])
-        .output()
+    let mut listing = compose_command(engine, root, &Secrets::new());
+    listing.args(["ps", "--status", "running", "--services"]);
+    let listed = crate::quiet::output_within(&mut listing, ENGINE_ANSWERS_WITHIN)
         .map_err(|error| format!("could not list the Compose services: {error}"))?;
     if !listed.status.success() {
         return Err(command_said(&listed.stderr));
@@ -8922,6 +8926,12 @@ fn main() {
         writeln!(file, "{}\t{}", cwd.display(), joined).unwrap();
     }
     let scenario = std::env::var("OPENBOT_FAKE_ENGINE_SCENARIO").unwrap();
+    // A stalled engine: it answers nothing for far longer than anyone waits, then says no
+    // containers run, as an engine whose machine was stalled can.
+    if scenario == "stalled" {
+        std::thread::sleep(std::time::Duration::from_secs(40));
+        return;
+    }
     // A `server` the engine keeps restarting. `compose ps` answers each ask with the next row of
     // `.fixture-server-rows` (the last again once they run out), as an engine sampled at that moment
     // would, and `logs` writes `.fixture-server-stderr` to stderr.
@@ -9857,6 +9867,51 @@ fn main() {
 
     fn ask_refusal(engine: &Address, root: &Path) -> Problem {
         server_publishing_within(engine, root, std::time::Duration::from_secs(20)).unwrap_err()
+    }
+
+    /// The put-back asks whether anything of this installation runs, and whether its server runs.
+    /// A stalled engine is an error within `ENGINE_ANSWERS_WITHIN`, never a wait until the app
+    /// quits, and never taken for "nothing runs".
+    #[test]
+    fn a_stalled_engine_is_an_error_in_time_for_the_put_back() {
+        if crate::test_support::isolated_process(
+            "stack::tests::a_stalled_engine_is_an_error_in_time_for_the_put_back",
+        ) {
+            return;
+        }
+        let _fixture = PathFixture::with_fake_engine("stalled");
+        let root = temp_root("openbot-stalled-engine");
+        std::fs::create_dir_all(&root).unwrap();
+        // An installation that has recorded its project, as one the put-back finds has.
+        crate::preparation::write_checkpoint(
+            &root,
+            PROJECT_FILE,
+            &SavedProject {
+                project: desktop_project(),
+            },
+        )
+        .unwrap();
+        let engine = Address::new(crate::engine::Engine::Docker, None);
+        let in_time = ENGINE_ANSWERS_WITHIN + std::time::Duration::from_secs(10);
+
+        let asked = std::time::Instant::now();
+        let any = any_running_of(&engine, &root);
+        assert!(any.is_err(), "any_running_of: {any:?}");
+        assert!(
+            asked.elapsed() < in_time,
+            "any_running_of waited {:?}",
+            asked.elapsed()
+        );
+
+        let asked = std::time::Instant::now();
+        let server = server_running(&engine, &root);
+        assert!(server.is_err(), "server_running: {server:?}");
+        assert!(
+            asked.elapsed() < in_time,
+            "server_running waited {:?}",
+            asked.elapsed()
+        );
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
