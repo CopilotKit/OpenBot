@@ -60,6 +60,9 @@ dialog or a menu stays there.
 Once you send a message, the composer may offer notifications for when a Bot finishes or needs
 your approval. Press **Enable** to turn them on, or **Dismiss notifications** to close the offer.
 
+After you sign in again to OpenBot Mobile on an iPhone that allows its notifications, Chats may show
+**Turn notifications on again** with a switch. Tap the switch to turn them on.
+
 In the team edition, **Explore Bots** under the box shows up to four Bots shared with you. Press one
 to start a conversation with it. **All Bots** opens the Bots page, with the rest.
 
@@ -70,6 +73,14 @@ plan my week"), say hi to it by name ("hi Research, …"), or ask it by name ("a
 line above the box names the Bot your message goes to. A Bot only mentioned along the way ("don't
 tell Research") isn't chosen. If your message names two Bots, OpenBot asks you to pick one with @. A
 skill picked with / that your default Bot doesn't have goes to the first of your Bots that has it.
+
+### Leave a message for later
+
+A message you haven't sent waits for you on this device for 30 days, through a reload, a trip to
+another page (adding a card, say) and back. It comes back with its files and with what you picked for
+it: the Bot, the model, its effort and its AI connection, **Skip approvals**, and everybody in **To:**.
+If the model you picked is no longer offered, the box shows the default instead. Once you send it, the
+next new message starts on the defaults.
 
 ### Links that open a Bot with a message ready
 
@@ -1271,6 +1282,14 @@ device removes what it kept, and a deleted conversation never opens from it.
 OpenBot keeps no password of its own. To change your password, change it on the account you use to
 get into OpenBot, or ask whoever runs your company's accounts. A website login you saved for your
 Bots is another thing: it's in your Vault.
+
+### On your phone
+
+OpenBot Mobile keeps no conversations on the phone. It covers the screen while you're in another app, so
+the list of open apps shows no conversation, and when you come back it checks that the phone is still
+signed in before it shows anything. Without a connection it says **Can't reach OpenBot**: press **Try
+again** once you're back online. On a phone that was signed out, opening the app also removes its
+notifications.
 
 ## Suspend a member, or sign them out of their devices
 

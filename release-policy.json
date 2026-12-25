@@ -1,12 +1,13 @@
 {
   "$schema": "./shared/release-policy.schema.json",
-  "version": "v1.3.3",
+  "version": "v1.3.4",
   "compatibility": {
     "launcherApi": 1,
     "configSchema": 1,
     "extensionApi": 1,
     "database": {
       "from": [
+        "0333_licence_renewals",
         "0323_approval_requests_owner_created_index",
         "0322_item_work_conversation_index",
         "0319_support_access_goes_with_organization",
@@ -43,13 +44,14 @@
         "0082_routine_goal",
         "0077_channel_opening"
       ],
-      "to": "0333_licence_renewals",
+      "to": "0334_leases",
       "rollbackCompatible": false
     },
     "intelligenceCapabilities": []
   },
   "upgrade": {
     "fromVersions": [
+      "v1.3.3",
       "v1.3.2",
       "v1.3.1",
       "v1.3.0",

@@ -26,6 +26,7 @@ import {
   type Pull,
   type Run,
   readMain,
+  readStatuses,
   redRuns,
   type StatusCommit,
   stale,
@@ -264,6 +265,32 @@ describe("the check's answer, from main's runs as GitHub listed them", () => {
     expect(statusVerdicts(REPO, journeys("FAILURE"), []).size).toBe(0);
   });
 
+  test("a red status stays in sight behind a merge that brought more commits than a page", () => {
+    // The merge's own status is still pending; its branch's commits, newer than the red one, have none.
+    const [head, ...rest] = journeys("FAILURE");
+    const branch: StatusCommit[] = Array.from({ length: 150 }, (_, n) => ({
+      oid: String(n).padStart(40, "b"),
+      status: null,
+    }));
+    const listed = [head as StatusCommit, ...branch, ...rest];
+    const asked: Record<string, string>[] = [];
+    const query = <T>(_: string, variables: Record<string, string>): T => {
+      asked.push(variables);
+      const from = Number(variables.after ?? 0);
+      const history = {
+        nodes: listed.slice(from, from + 100),
+        pageInfo: {
+          hasNextPage: from + 100 < listed.length,
+          endCursor: String(from + 100),
+        },
+      };
+      return { data: { repository: { ref: { target: { history } } } } } as T;
+    };
+    const red = redRuns(readStatuses(REPO, WATCHED_STATUSES, query));
+    expect(red.map((run) => run.head_sha)).toEqual([MAIN[1] as string]);
+    expect(asked).toHaveLength(2);
+  });
+
   test("the sweep runs a check again only where main changed its answer", () => {
     const run = (sha: string, id: number, conclusion: string): Run =>
       ({
@@ -316,7 +343,11 @@ const err = (status, message) => { process.stderr.write("gh: " + message + " (HT
 if (args[1] === "graphql") {
   const vars = Object.fromEntries(args.filter((a, i) => args[i - 1] === "-f").map((a) => [a.slice(0, a.indexOf("=")), a.slice(a.indexOf("=") + 1)]));
   if (vars.owner + "/" + vars.name !== state.repo || !vars.query.includes("history(first: ")) err(400, "Bad query");
-  out({ data: { repository: { ref: { target: { history: { nodes: state.commits ?? [] } } } } } });
+  const size = Number(/history\\(first: (\\d+)/.exec(vars.query)[1]);
+  const [from, commits] = [Number(vars.after ?? 0), state.commits ?? []];
+  const nodes = commits.slice(from, from + size);
+  const pageInfo = { hasNextPage: from + size < commits.length, endCursor: nodes.length ? String(from + nodes.length) : null };
+  out({ data: { repository: { ref: { target: { history: { nodes, pageInfo } } } } } });
 }
 const m = /^repos\\/([^/]+\\/[^/]+)\\/(.+)$/.exec(path ?? "");
 if (!m || m[1] !== state.repo) err(404, "Not Found");

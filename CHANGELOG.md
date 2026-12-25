@@ -8,6 +8,43 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 1.3.4
+
+**OpenBot Desktop.**
+
+- Fixes Sign in with ChatGPT on Windows (#4383).  OpenBot now sets Windows permissions on its sign-in files, and the server no longer checks Linux file modes that Windows doesn't have.
+- **Fixed: after you changed an OpenAI-compatible endpoint in OpenBot's Settings, the next Start from OpenBot Desktop failed with "Enter a valid http:// or https:// address for your model endpoint."** Desktop now starts on the endpoint set in Settings, after Stop and Start and after an update. Its AI screen names that endpoint.
+- **Fixed: an update that failed and went back could leave the settings its own Start had changed.** Going back now also puts back the earlier settings.
+- **Fixed: going back after a failed update could keep the earlier database connection settings if Desktop stopped part way.** Desktop now puts the earlier settings back in a single step.
+
+**API.**
+
+- A Bot's screen's `text` message takes an optional `paste: true`, which delivers the text to the page as a paste rather than typing it in.
+
+**Bots' computers.**
+
+- **Fixed: pasting into a Bot's browser.** A sign-in code pasted into the first of its boxes now fills them all, and pages that handle a paste themselves get it, on the web, OpenBot Desktop and a phone. Before, only the first character landed.
+
+**Conversations.**
+
+- **Fixed: a connected Bot could do the same thing twice** when its connection broke or the server restarted while it was working. OpenBot now sends each run to it once, and tells you if the answer was cut off.
+- **Fixed: work could stop or start twice when a server restarted.** A server that is shutting down finishes what it has and takes nothing new, and another server takes work over only once the first has surely stopped.
+
+**Bots.**
+
+- **Fixed: a morning brief could come twice in one day.** You now get one a day, and one that was missed is caught up once.
+- **Work a person set up stops when they leave the organization.** Their routines, check-ins and approved steps no longer run there.
+
+**Signing in.**
+
+- **See the apps you're signed in with.** The list of where you're signed in now shows OpenBot Desktop, OpenBot Mobile and the command line beside your browsers. Signing one out signs that app out on every device you use it on.
+
+**Running OpenBot.**
+
+- **Deleting an organization now removes its Bots' computers,** with their files and saved copies. If one can't be removed, the deletion stays open and is tried again.
+- **Fixed: deleting an account or an organization could stop part way** while something else was still being saved. It now carries on until nothing is left.
+- **Fixed: one stuck account deletion could hold up other work on the same server.**
+
 ## 1.3.3
 
 **Before upgrading.**
