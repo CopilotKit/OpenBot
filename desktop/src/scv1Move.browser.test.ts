@@ -545,6 +545,315 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
     }
   });
 
+  /** Whether `text` is on screen at 1000x633: in the page, and where a click on it lands on it. */
+  const onScreen = (page: Page, text: string) =>
+    page.evaluate((text) => {
+      const holder = [...document.querySelectorAll("p, li, span, div")].find(
+        (element) =>
+          element.children.length === 0 && element.textContent?.includes(text),
+      );
+      if (!holder) return "missing";
+      const box = holder.getBoundingClientRect();
+      if (box.top < 0 || box.bottom > innerHeight) return "out of view";
+      const hit = document.elementFromPoint(
+        box.left + Math.min(box.width / 2, 20),
+        box.top + box.height / 2,
+      );
+      return hit && (hit === holder || holder.contains(hit))
+        ? "on screen"
+        : "covered";
+    }, text);
+
+  /*
+   * What the move keeps and leaves out of the earlier OpenBot's settings, by name only, said while
+   * the move runs, before anything of the earlier OpenBot is removed (`scv1_move_status`). On
+   * screen at 1000x633, and still beside a failure and its Retry pinned in the foot.
+   */
+  test("the settings kept and left out are named before removal, at 1000x633", async () => {
+    const page = await browser.newPage({
+      viewport: { width: 1000, height: 633 },
+    });
+    try {
+      const served = await buildWindow({ VITE_OPENBOT_NATIVE: "true" });
+      await page.addInitScript(`
+        let control;
+        Object.defineProperty(globalThis, "__workbench", {
+          configurable: true,
+          get: () => control,
+          set: (next) => {
+            control = next;
+            next.setAnswer("scv1_move_pending", {
+              mode: "value",
+              value: { root: ${JSON.stringify(ROOT)} },
+            });
+          },
+        });
+      `);
+      await open(page, "", served);
+      await page.evaluate(() => {
+        const control = globalThis.__workbench;
+        control?.setAnswer("native_operator_license_status", {
+          mode: "value",
+          value: { status: "valid" },
+        });
+        control?.setAnswer("scv1_move_carry", {
+          mode: "value",
+          value: {
+            licence: null,
+            connection: { provider: "anthropic", login: "api-key" },
+          },
+        });
+        control?.setAnswer("start_stack", { mode: "value", value: null });
+        control?.setAnswer("scv1_move_run", { mode: "never" });
+        control?.setAnswer("scv1_move_status", {
+          mode: "value",
+          value: { putBack: null, settings: null },
+        });
+      });
+      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await page
+        .getByRole("heading", { name: "Moving your earlier OpenBot here" })
+        .waitFor({ timeout: 10_000 });
+      // The import checked: the settings are named, removal not begun.
+      await page.evaluate(() => {
+        const control = globalThis.__workbench;
+        for (const [step, detail] of [
+          ["scv1-engine", "Your earlier OpenBot's engine is running"],
+          ["scv1-update", "Your earlier OpenBot is updated to this release"],
+          ["scv1-start", "Your earlier OpenBot started"],
+        ])
+          control?.emit("setup:progress", { step, ok: true, detail });
+        control?.emit(
+          "scv1:reconnect",
+          "Your Slack and Telegram delivery move, but each has to be connected again here after the move.",
+        );
+        control?.setAnswer("scv1_move_status", {
+          mode: "value",
+          value: {
+            putBack: null,
+            settings: {
+              kept: [
+                "SLACK_BOT_TOKEN",
+                "SLACK_SIGNING_SECRET",
+                "OPENAI_BASE_URL",
+              ],
+              leftOut: ["TELEGRAM_BOT_TOKEN"],
+            },
+          },
+        });
+      });
+      await page
+        .getByText("TELEGRAM_BOT_TOKEN", { exact: false })
+        .waitFor({ timeout: 5_000 });
+      await settled(page);
+      const shots = process.env.OPENBOT_APP_SHOTS;
+      if (shots)
+        await page.screenshot({
+          path: `${shots}/scv1-move-settings-named-1000x633.png`,
+        });
+      const whileMoving = {
+        kept: await onScreen(page, "SLACK_SIGNING_SECRET"),
+        leftOut: await onScreen(page, "TELEGRAM_BOT_TOKEN"),
+      };
+      // The move fails after that: the names stay in view beside the failure and its Retry.
+      await page.evaluate(() => {
+        globalThis.__workbench?.setAnswer("scv1_move_run", {
+          mode: "fail",
+          problem: {
+            said: "Some of your things didn't arrive in this OpenBot: conversations, files. Nothing was deleted from your earlier OpenBot.",
+          },
+        });
+      });
+      // The run waiting is answered by the new answer; Retry asks again.
+      await page
+        .getByRole("button", { name: "Retry", exact: true })
+        .waitFor({ timeout: 10_000 });
+      await settled(page);
+      if (shots)
+        await page.screenshot({
+          path: `${shots}/scv1-move-settings-named-failed-1000x633.png`,
+        });
+      const afterFailure = {
+        kept: await onScreen(page, "SLACK_SIGNING_SECRET"),
+        leftOut: await onScreen(page, "TELEGRAM_BOT_TOKEN"),
+        retry: (await failureWhere(page)).retry,
+      };
+      console.log(
+        `settings named: ${JSON.stringify({ whileMoving, afterFailure })}`,
+      );
+      expect({ whileMoving, afterFailure }).toEqual({
+        whileMoving: { kept: "on screen", leftOut: "on screen" },
+        afterFailure: {
+          kept: "on screen",
+          leftOut: "on screen",
+          retry: "reachable",
+        },
+      });
+    } finally {
+      await page.close();
+    }
+  });
+
+  /*
+   * A launch after a move that failed or was cut short puts the earlier OpenBot back first
+   * (`putBack` on `scv1_move_pending` and `scv1_move_status`). While it runs the window says so and
+   * Retry can't be pressed; a restart that failed says how to start it; one that worked says so.
+   */
+  test("putting the earlier OpenBot back is said, and Retry waits for it, at 1000x633", async () => {
+    const page = await browser.newPage({
+      viewport: { width: 1000, height: 633 },
+    });
+    const FAILED =
+      "OpenBot couldn't start your earlier OpenBot again. Open Docker Desktop, then open your earlier OpenBot from its folder.";
+    try {
+      const served = await buildWindow({ VITE_OPENBOT_NATIVE: "true" });
+      await page.addInitScript(`
+        let control;
+        Object.defineProperty(globalThis, "__workbench", {
+          configurable: true,
+          get: () => control,
+          set: (next) => {
+            control = next;
+            const restoring = {
+              state: "restoring",
+              said: "Starting your earlier OpenBot again.",
+            };
+            next.setAnswer("scv1_move_pending", {
+              mode: "value",
+              value: { root: ${JSON.stringify(ROOT)}, resumes: true, putBack: restoring },
+            });
+            next.setAnswer("scv1_move_status", {
+              mode: "value",
+              value: { putBack: restoring, settings: null },
+            });
+            next.setAnswer("scv1_move_carry", {
+              mode: "value",
+              value: {
+                licence: null,
+                connection: { provider: "anthropic", login: "api-key" },
+              },
+            });
+            next.setAnswer("already_running", { mode: "value", value: false });
+            next.setAnswer("start_stack", { mode: "value", value: null });
+            // As the shell answers a move asked for while the put-back runs.
+            next.setAnswer("scv1_move_run", {
+              mode: "fail",
+              problem: {
+                said: "Your earlier OpenBot is being started again. Wait for that to finish.",
+              },
+            });
+          },
+        });
+      `);
+      await open(page, "", served);
+      await page
+        .getByText("Starting your earlier OpenBot again…", { exact: true })
+        .waitFor({ timeout: 10_000 });
+      await settled(page);
+      const shots = process.env.OPENBOT_APP_SHOTS;
+      if (shots)
+        await page.screenshot({
+          path: `${shots}/scv1-put-back-restoring-1000x633.png`,
+        });
+      const retryEnabled = () =>
+        page.evaluate(() =>
+          [...document.querySelectorAll("button")].some(
+            (button) => button.textContent === "Retry" && !button.disabled,
+          ),
+        );
+      const restoring = {
+        said: await onScreen(page, "Starting your earlier OpenBot again…"),
+        retryEnabled: await retryEnabled(),
+      };
+      await page.evaluate((said) => {
+        globalThis.__workbench?.setAnswer("scv1_move_status", {
+          mode: "value",
+          value: { putBack: { state: "failed", said }, settings: null },
+        });
+      }, FAILED);
+      await page.getByText(FAILED, { exact: true }).waitFor({ timeout: 5_000 });
+      await settled(page);
+      if (shots)
+        await page.screenshot({
+          path: `${shots}/scv1-put-back-failed-1000x633.png`,
+        });
+      const failed = {
+        said: await onScreen(page, FAILED),
+        retryEnabled: await retryEnabled(),
+      };
+      await page.evaluate(() => {
+        globalThis.__workbench?.setAnswer("scv1_move_status", {
+          mode: "value",
+          value: {
+            putBack: {
+              state: "restored",
+              said: "Your earlier OpenBot is back as it was before the move.",
+            },
+            settings: null,
+          },
+        });
+      });
+      await page
+        .getByText("Your earlier OpenBot is back as it was before the move.", {
+          exact: true,
+        })
+        .waitFor({ timeout: 5_000 });
+      await settled(page);
+      if (shots)
+        await page.screenshot({
+          path: `${shots}/scv1-put-back-restored-1000x633.png`,
+        });
+      const runs = () =>
+        page.evaluate(
+          () =>
+            globalThis.__workbench
+              ?.calls()
+              .filter(({ command }) => command === "scv1_move_run").length ?? 0,
+        );
+      const restored = {
+        said: await onScreen(
+          page,
+          "Your earlier OpenBot is back as it was before the move.",
+        ),
+        retryEnabled: await retryEnabled(),
+        movesBeforeRetry: await runs(),
+      };
+      // Retry moves again, and the put-back's line gives way to the move's own.
+      await page.evaluate(() => {
+        globalThis.__workbench?.setAnswer("scv1_move_run", { mode: "never" });
+      });
+      await page.getByRole("button", { name: "Retry", exact: true }).click();
+      await page
+        .getByText("Your earlier OpenBot is back as it was before the move.", {
+          exact: true,
+        })
+        .waitFor({ state: "hidden", timeout: 5_000 });
+      await settled(page);
+      const afterRetry = {
+        moves: await runs(),
+        putBackSaid: await onScreen(
+          page,
+          "Your earlier OpenBot is back as it was before the move.",
+        ),
+      };
+      console.log(
+        `put back: ${JSON.stringify({ restoring, failed, restored, afterRetry })}`,
+      );
+      expect({ restoring, failed, restored, afterRetry }).toEqual({
+        restoring: { said: "on screen", retryEnabled: false },
+        failed: { said: "on screen", retryEnabled: true },
+        restored: {
+          said: "on screen",
+          retryEnabled: true,
+          movesBeforeRetry: 0,
+        },
+        afterRetry: { moves: 1, putBackSaid: "missing" },
+      });
+    } finally {
+      await page.close();
+    }
+  });
+
   /*
    * Seen on a Mac: the key the earlier OpenBot ran on was refused at Start, and Back opened
    * "Connect your AI" with no API key field, so no other key could be given.

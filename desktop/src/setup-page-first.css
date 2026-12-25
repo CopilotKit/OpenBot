@@ -103,7 +103,8 @@ main > .sheet.standalone-layout {
   overflow-y: auto;
 }
 
-.standalone-layout > .setup-footer > .inline-failure + .row {
+/* Whatever the foot says above its action (a failure, a status line) keeps apart from it. */
+.standalone-layout > .setup-footer > * + .row {
   margin-top: 16px;
 }
 

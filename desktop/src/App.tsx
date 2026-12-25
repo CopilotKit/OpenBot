@@ -2211,6 +2211,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
       <Scv1MoveRun
         root={scv1.root}
         starting={steps}
+        putBack={scv1.putBack}
         onDone={() => {
           setSteps([]);
           setScv1(null);

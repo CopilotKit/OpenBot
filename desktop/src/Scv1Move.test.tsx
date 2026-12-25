@@ -119,7 +119,10 @@ test("the move's screen says what isn't moved before anything is removed", async
   await view.findByText(
     "Your earlier OpenBot's activity log, usage history and recorded Bot actions aren't moved. They're deleted when your earlier OpenBot is removed. Bots ask again for anything you had allowed for one conversation only.",
   );
-  expect(invokeCalls).toEqual(["scv1_move_run"]);
+  // Only the move ran: its status is read beside it, and changes nothing.
+  expect(invokeCalls.filter((call) => call !== "scv1_move_status")).toEqual([
+    "scv1_move_run",
+  ]);
   await act(async () =>
     moving.resolve({ notes: [], leftBehind: [], removedBytes: null }),
   );

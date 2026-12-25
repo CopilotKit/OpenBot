@@ -30,7 +30,31 @@ export type Scv1Pending = {
   root: string;
   /** The move began at an earlier launch (its journal has steps done): the relaunch resumes it. */
   resumes?: boolean;
+  /** Putting the earlier OpenBot back at this launch, as `scv1_move_status` says it. */
+  putBack?: Scv1PutBack | null;
 };
+
+/**
+ * Putting the earlier OpenBot back after a move that failed or was cut short. `said` is the shell's
+ * own sentence: for `failed`, how to start the earlier OpenBot.
+ */
+export type Scv1PutBack = {
+  state: "restoring" | "restored" | "failed";
+  said: string;
+};
+
+/**
+ * What `scv1_move_status` says of the move: the put-back, and the earlier OpenBot's settings the
+ * move kept and left out, by name only, named once the import is checked and before anything of
+ * the earlier OpenBot is removed.
+ */
+export type Scv1MoveStatus = {
+  putBack: Scv1PutBack | null;
+  settings: { kept: string[]; leftOut: string[] } | null;
+};
+
+/** How often the move's screen reads `scv1_move_status` while it is up. */
+const STATUS_EVERY_MS = 1000;
 
 export type Scv1Carried = {
   licence: { status: string } | null;
@@ -195,6 +219,15 @@ export function Scv1MoveResult({
   );
 }
 
+/** Putting the earlier OpenBot back, in a line: under way, done, or how to start it by hand. */
+function PutBackLine({ putBack }: { putBack: Scv1PutBack }) {
+  if (putBack.state === "restoring")
+    return <StatusLine>Starting your earlier OpenBot again…</StatusLine>;
+  if (putBack.state === "failed")
+    return <InlineFailure problem={{ said: putBack.said }} />;
+  return <StatusLine working={false}>{putBack.said}</StatusLine>;
+}
+
 /**
  * The move, with this OpenBot running. `starting` are the earlier OpenBot's own start rows (its
  * engine, its update to this release), as Start's rows say them. A move that isn't verified says
@@ -204,15 +237,46 @@ export function Scv1MoveResult({
 export function Scv1MoveRun({
   root,
   starting,
+  putBack: putBackAtLaunch = null,
   onDone,
 }: {
   root: string;
   starting: Progress[];
+  /** The put-back `scv1_move_pending` said at launch, until `scv1_move_status` says more. */
+  putBack?: Scv1PutBack | null;
   onDone: (moved: Scv1Moved) => void;
 }) {
   const [stages, setStages] = useState<Stages>(scv1Stages);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [putBack, setPutBack] = useState<Scv1PutBack | null>(putBackAtLaunch);
+  const [settings, setSettings] = useState<Scv1MoveStatus["settings"]>(null);
+  // The move waits while the earlier OpenBot is put back: the shell refuses one beside it.
+  const restoring = putBack?.state === "restoring";
+  // A launch that put the earlier OpenBot back after a move that failed doesn't move again on its
+  // own: the person presses Retry once it's back (or once they've started it themselves).
+  const fromPutBack =
+    putBackAtLaunch !== null && putBack !== null && attempt === 0;
+
+  useEffect(() => {
+    let alive = true;
+    const read = () =>
+      invoke<Scv1MoveStatus | null>("scv1_move_status").then(
+        (status) => {
+          if (!alive || !status) return;
+          setPutBack(status.putBack);
+          // Names only. Kept once said: a Retry clears them in the shell until named again.
+          if (status.settings) setSettings(status.settings);
+        },
+        (error) => console.warn("scv1_move_status", error),
+      );
+    void read();
+    const every = setInterval(read, STATUS_EVERY_MS);
+    return () => {
+      alive = false;
+      clearInterval(every);
+    };
+  }, []);
   // What moves but must be connected again here, said as the move begins.
   const [reconnect, setReconnect] = useState<string | null>(null);
   // The move done, with something to say before Start: what to sign in to or set again, or a
@@ -223,6 +287,7 @@ export function Scv1MoveRun({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` runs it again on Retry.
   useEffect(() => {
+    if (fromPutBack || restoring) return;
     let alive = true;
     setProblem(null);
     setStages(scv1Stages());
@@ -249,7 +314,7 @@ export function Scv1MoveRun({
       stop.then((unlisten) => unlisten());
       reconnecting.then((unlisten) => unlisten());
     };
-  }, [root, attempt]);
+  }, [root, attempt, fromPutBack, restoring]);
 
   if (result)
     return (
@@ -261,11 +326,16 @@ export function Scv1MoveRun({
     <SetupPage
       heading="Moving your earlier OpenBot here"
       footer={
-        problem && (
+        ((fromPutBack && putBack) || problem) && (
           <>
-            <InlineFailure problem={problem} />
+            {fromPutBack && putBack && <PutBackLine putBack={putBack} />}
+            {problem && <InlineFailure problem={problem} />}
             <div className="row">
-              <button type="button" onClick={() => setAttempt((n) => n + 1)}>
+              <button
+                type="button"
+                disabled={restoring}
+                onClick={() => setAttempt((n) => n + 1)}
+              >
                 Retry
               </button>
             </div>
@@ -273,6 +343,17 @@ export function Scv1MoveRun({
         )
       }
     >
+      {/* First, so they're in view before the earlier OpenBot is removed: names, never values. */}
+      {settings && settings.kept.length > 0 && (
+        <StatusLine working={false}>
+          Settings kept from your earlier OpenBot: {settings.kept.join(", ")}.
+        </StatusLine>
+      )}
+      {settings && settings.leftOut.length > 0 && (
+        <StatusLine working={false}>
+          Settings left out, to set again here: {settings.leftOut.join(", ")}.
+        </StatusLine>
+      )}
       <StatusLine working={false}>{SCV1_NOT_MOVED}</StatusLine>
       {reconnect && <StatusLine working={false}>{reconnect}</StatusLine>}
       <SetupProgress
