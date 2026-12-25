@@ -11,9 +11,8 @@ record; the import writes it into the container that one became (server learning
 
 Only scv1's own Intelligence on this computer (127.0.0.1, ::1 or localhost) is asked, only for these
 containers, and only to read. The key is `Zeroizing`, and never in an argument, a log or a file.
-A container with nothing learned, or an Intelligence that serves no learned skills, has nothing to
-carry, and only a 404 whose code says so counts (`NOTHING_LEARNED`); any other answer stops the
-move, which then keeps scv1.
+A container with nothing learned has nothing to carry, and only a 404 whose code says so counts
+(`NOTHING_LEARNED`); any other answer stops the move, which then keeps scv1.
 */
 
 use std::collections::BTreeSet;
@@ -30,17 +29,12 @@ use zeroize::Zeroizing;
 pub const SHARED_CONTAINER: &str = "openbot";
 
 /**
-The codes of a 404 that mean nothing was learned in a container: it was never made, nothing is
-published in it yet, or this Intelligence serves no learned skills at all. Only these count as
-nothing to carry. Every other answer, and one whose code can't be read, may stand for skills that
-exist (delivery switched off for the container, Learning not in the licence, a withdrawn
-revision), so the move stops and scv1 stays.
+The codes of a 404 that mean nothing was learned in a container: it was never made, or nothing is
+published in it yet. Only these count as nothing to carry. Every other answer, and one whose code
+can't be read, may stand for skills that exist (delivery switched off for the container, Learning
+not in the licence, a withdrawn revision, the route not served), so the move stops and scv1 stays.
 */
-const NOTHING_LEARNED: [&str; 3] = [
-    "CONTAINER_NOT_FOUND",
-    "REVISION_NOT_FOUND",
-    "ROUTE_NOT_FOUND",
-];
+const NOTHING_LEARNED: [&str; 2] = ["CONTAINER_NOT_FOUND", "REVISION_NOT_FOUND"];
 
 /// The containers to read: the shared one, and every one the person's Learning rows name.
 pub fn containers(rows: &[Value]) -> Vec<String> {
@@ -534,6 +528,9 @@ mod tests {
             (404, "<html>Not Found</html>".to_owned()),
             (403, String::new()),
             (404, r#"{"error":{}}"#.to_owned()),
+            // Every Intelligence an earlier OpenBot installed serves this route, so a 404 saying
+            // it isn't there is not a sign that nothing was learned.
+            (404, problem("ROUTE_NOT_FOUND", "not_found")),
         ] {
             let read = asked_with(vec![(status, body.clone())]);
             assert!(
@@ -552,11 +549,6 @@ mod tests {
                 (404, problem("REVISION_NOT_FOUND", "not_found")),
             ])
             .unwrap(),
-            Vec::<Value>::new()
-        );
-        // An Intelligence that serves no learned skills at all.
-        assert_eq!(
-            asked_with(vec![(404, problem("ROUTE_NOT_FOUND", "not_found"))]).unwrap(),
             Vec::<Value>::new()
         );
     }
