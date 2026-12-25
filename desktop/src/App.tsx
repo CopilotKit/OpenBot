@@ -512,7 +512,9 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
   useEffect(() => {
     let alive = true;
     void scv1Pending().then((found) => {
-      if (alive) setScv1(found);
+      // This check can answer after a later one: it must not drop a put-back that one saw.
+      if (alive)
+        setScv1((seen) => (found ? keepLaunchPutBack(seen, found) : seen));
     });
     return () => {
       alive = false;
