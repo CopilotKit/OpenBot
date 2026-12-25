@@ -933,7 +933,7 @@ export const CancelOrganizationInvitationHeader = zod.object({
 export const CancelOrganizationInvitationResponse = zod.void();
 
 /**
- * Say whether this OpenBot needs an organization to be on a plan before its Bots run, and where this organization stands for the caller: on the free allowance with runs left, on the plan, behind on a payment, or needing a card. The free allowance is a number of runs each person gets, across every organization they are in, so freeRunsUsedPercent and freeRunsUsed are the caller's own. An OpenBot that needs no plan (every self-hosted install and OpenBot Desktop) answers not_required. Any member can read it. addCardUrl is where an owner or an admin goes, in the browser, to add a card and start or keep the plan; it is null for everyone else.
+ * Say whether this OpenBot needs an organization to be on a plan before its Bots run, and where this organization stands for the caller: on the free allowance with runs left, on the plan, behind on a payment, or needing a card. The free allowance is a number of runs each person gets, across every organization they are in, so freeRunsUsedPercent and freeRunsUsed are the caller's own. An OpenBot that needs no plan (every self-hosted install and OpenBot Desktop) answers not_required. Any member can read it. addCardUrl is where an owner or an admin goes, in the browser, to add a card and start or keep the plan; it is null for everyone else. While runs wait for a card, a member whose own runs are held back is told who the organization's owners and admins are (admins), and an owner or an admin is told whose runs are held back (heldBack).
  * @summary Read an organization's plan
  */
 export const getOrganizationPlanPathOrganizationIdMin = 1;
@@ -957,6 +957,16 @@ export const getOrganizationPlanResponseFreeRunsLimitMin = 1;
 export const getOrganizationPlanResponseFreeRunsAllowanceMin = 1;
 
 export const getOrganizationPlanResponseAddCardUrlMax = 2048;
+
+export const getOrganizationPlanResponseAdminsItemIdMin = 1;
+
+export const getOrganizationPlanResponseAdminsMax = 100;
+
+export const getOrganizationPlanResponseHeldBackItemIdMin = 1;
+
+export const getOrganizationPlanResponseHeldBackMax = 100;
+
+export const getOrganizationPlanResponseHeldBackCountMin = 0;
 
 export const GetOrganizationPlanResponse = zod
   .object({
@@ -1023,6 +1033,77 @@ export const GetOrganizationPlanResponse = zod
       .nullable()
       .describe(
         "Where an owner or an admin goes in the browser to add a card, or to update it after a failed payment. A page to open, not an API call. Null for a member, and when the organization needs no card.",
+      ),
+    admins: zod
+      .array(
+        zod
+          .object({
+            id: zod
+              .string()
+              .min(getOrganizationPlanResponseAdminsItemIdMin)
+              .describe("The person's id."),
+            email: zod.string().describe("Their address."),
+            name: zod
+              .string()
+              .nullable()
+              .describe("What OpenBot calls them. Null until they choose."),
+            image: zod
+              .string()
+              .nullable()
+              .describe("Their picture's address, when they have one."),
+            role: zod
+              .string()
+              .describe(
+                "The person's role as a member of the organization, as the server answers it. An owner or an admin governs it: its people, its sign-in and its policy. A member uses it. The list can grow: a client reads a role it doesn't know as a member.",
+              ),
+          })
+          .describe(
+            "One person in the organization, as the plan names them: who to ask for a card, or whose runs wait for one.",
+          ),
+      )
+      .max(getOrganizationPlanResponseAdminsMax)
+      .optional()
+      .describe(
+        "The organization's owners and then its admins, so a member whose runs are held back knows whom to ask and how to reach them. Present only to a reader who is neither an owner nor an admin, while required is true and the reader's own runs can't start until a card is added or updated: status is none, or past_due with every free run used (freeRunsUsedPercent 100), or past_due where this OpenBot gives no free runs. Absent otherwise, and from a server that predates it. Only ever the reader's own organization's people.",
+      ),
+    heldBack: zod
+      .array(
+        zod
+          .object({
+            id: zod
+              .string()
+              .min(getOrganizationPlanResponseHeldBackItemIdMin)
+              .describe("The person's id."),
+            email: zod.string().describe("Their address."),
+            name: zod
+              .string()
+              .nullable()
+              .describe("What OpenBot calls them. Null until they choose."),
+            image: zod
+              .string()
+              .nullable()
+              .describe("Their picture's address, when they have one."),
+            role: zod
+              .string()
+              .describe(
+                "The person's role as a member of the organization, as the server answers it. An owner or an admin governs it: its people, its sign-in and its policy. A member uses it. The list can grow: a client reads a role it doesn't know as a member.",
+              ),
+          })
+          .describe(
+            "One person in the organization, as the plan names them: who to ask for a card, or whose runs wait for one.",
+          ),
+      )
+      .max(getOrganizationPlanResponseHeldBackMax)
+      .optional()
+      .describe(
+        "The members whose runs can't start until a card is added or updated, so an owner or an admin is told in the app without anyone asking: every free run of theirs used, while the organization is not on the plan (none) or its last payment failed (past_due). The reader is left out; their own standing is in status. At most 100, those who most recently used their last free run first; heldBackCount says how many there are in all. Present only to an owner or an admin, while required is true and the organization is none or past_due, and then possibly empty. Absent otherwise, and from a server that predates it.",
+      ),
+    heldBackCount: zod
+      .int()
+      .min(getOrganizationPlanResponseHeldBackCountMin)
+      .optional()
+      .describe(
+        "How many members' runs can't start until a card is added or updated, the reader left out: heldBack's people, and any past its first 100. Present exactly when heldBack is.",
       ),
   })
   .describe(
