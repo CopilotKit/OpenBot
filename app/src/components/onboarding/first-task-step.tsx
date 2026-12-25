@@ -10,6 +10,7 @@ import {
 import * as React from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { Composer, toAgentOptions } from "@/components/channels/composer";
+import { NAMED_CONTROL } from "@/components/channels/composer/frame";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import {
   ComposerColumn,
@@ -449,7 +450,10 @@ export function FirstTaskStep({ finish }: StepProps) {
                        */}
                       {bot ? (
                         <Button
-                          className="h-8 min-w-0 shrink gap-1 px-2 font-normal text-muted-foreground"
+                          className={cn(
+                            NAMED_CONTROL,
+                            "h-8 gap-1 px-2 font-normal text-muted-foreground",
+                          )}
                           disabled
                           size="sm"
                           type="button"

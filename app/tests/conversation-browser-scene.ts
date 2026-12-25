@@ -82,6 +82,8 @@ export type ConversationServer = {
   firstRunInCreate: (on: boolean) => void;
   /** Whether this OpenBot has a license of its own (`licenceStatus`), from here on. No to begin with. */
   ownLicence: (on: boolean) => void;
+  /** Whether a run stays under way once it has begun, so Stop stays on screen, from here on. */
+  holdsRuns: (on: boolean) => void;
   stop: () => Promise<void>;
 };
 
@@ -104,6 +106,7 @@ export async function startConversationServer({
 }): Promise<ConversationServer> {
   let firstRunInCreate = false;
   let licenceStatus = false;
+  let holdsRuns = false;
   let scene = freshScene();
   let origin = "";
   let minted = 0;
@@ -157,6 +160,7 @@ export async function startConversationServer({
       emit(run, { type: "RUN_STARTED" });
       emit(run, { type: "TEXT_MESSAGE_START", messageId, role: "assistant" });
       emit(run, { type: "TEXT_MESSAGE_CONTENT", messageId, delta: answered });
+      if (holdsRuns) return;
       emit(run, { type: "TEXT_MESSAGE_END", messageId });
       emit(run, { type: "RUN_FINISHED" });
       run.over = true;
@@ -399,6 +403,9 @@ export async function startConversationServer({
     },
     ownLicence: (on) => {
       licenceStatus = on;
+    },
+    holdsRuns: (on) => {
+      holdsRuns = on;
     },
     stop: () => server.stop(true),
   };

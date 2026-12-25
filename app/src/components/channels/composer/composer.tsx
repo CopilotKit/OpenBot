@@ -83,7 +83,7 @@ import {
   enforceSingleAgent,
   toDraft,
 } from "./draft";
-import { MESSAGE_BOX_FRAME } from "./frame";
+import { CONTROLS_ROW, MESSAGE_BOX_FRAME } from "./frame";
 import { keepLinesAsTyped } from "./line-breaks";
 import {
   attachesPaste,
@@ -2625,7 +2625,10 @@ export function Composer({
     <Button
       aria-label={sendLabel}
       className={
-        sendingAnswer ? "h-8 shrink-0 px-2.5 text-xs" : actionClassName
+        sendingAnswer
+          ? // In a phone's row the words don't fit beside the rest: the arrow, still named so.
+            "h-8 shrink-0 px-2.5 text-xs @max-sm/composer-row:w-8 @max-sm/composer-row:rounded-full @max-sm/composer-row:p-0"
+          : actionClassName
       }
       data-slot="composer-send"
       disabled={!canSend}
@@ -2638,7 +2641,10 @@ export function Composer({
           data-testid="composer-sending"
         />
       ) : sendingAnswer ? (
-        "Send answer"
+        <>
+          <span className="@max-sm/composer-row:hidden">Send answer</span>
+          <IconArrowUp className="size-3.5 @sm/composer-row:hidden" />
+        </>
       ) : (
         <IconArrowUp className="size-3.5" />
       )}
@@ -2828,7 +2834,7 @@ export function Composer({
                 value={shownValue}
               />
             </div>
-            <div className="mt-2 flex items-center justify-between gap-2">
+            <div className={cn("mt-2", CONTROLS_ROW)}>
               <div className="flex min-w-0 items-center gap-1">
                 {attachmentsEnabled ? (
                   <Button
@@ -2936,7 +2942,12 @@ export function Composer({
               </div>
             </div>
 
-            <div className="flex items-center justify-between">
+            {/* Beside the words the row is as wide as its controls, so it can't be the container. */}
+            <div
+              className={
+                oneLine ? "flex items-center justify-between" : CONTROLS_ROW
+              }
+            >
               {attachmentsEnabled ? (
                 <Button
                   aria-label="Attach a file"
@@ -2953,7 +2964,7 @@ export function Composer({
                 <div />
               )}
 
-              <div className="flex items-center gap-1">
+              <div className="flex min-w-0 items-center gap-1">
                 {modelPicker}
                 {dictates ? (
                   <DictationButton
