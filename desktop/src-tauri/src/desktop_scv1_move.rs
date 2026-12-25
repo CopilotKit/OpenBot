@@ -334,11 +334,13 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
         // isn't restarted for delivery it no longer holds (`settle_after_move`).
         let (settling, settle_in, settle_from, native_of) =
             (app.clone(), folder.clone(), scv1.clone(), native.clone());
+        let carried = delivery.carried.clone();
         tauri::async_runtime::spawn_blocking(move || {
             settle_after_move(
                 &settle_in,
                 &settle_from,
                 &native_of,
+                &carried,
                 removal,
                 &mut ThisRegular { app: settling },
             )
@@ -443,6 +445,7 @@ fn settle_after_move(
     folder: &Path,
     scv1: &Path,
     native: &Path,
+    carried: &[&str],
     removal: RemovalRan,
     here: &mut dyn RegularHere,
 ) -> Result<(), Problem> {
@@ -456,8 +459,21 @@ fn settle_after_move(
             if let Err(error) = kept {
                 log::warn!("[scv1 move] the check that kept scv1 isn't on record: {error}");
             }
+            // From this run's own result, whatever the journal on disk says: what it carried comes
+            // out of native's store, and the earlier OpenBot is put back to run again.
+            for setting in carried {
+                if let Err(problem) =
+                    openbot_desktop_lib::vault::forget(native, &scv1_delivery::stored_name(setting))
+                {
+                    log::warn!(
+                        "[scv1 move] the delivery setting {setting} stayed in this OpenBot's store: {}",
+                        logging_said(&problem)
+                    );
+                }
+            }
+            take_back_delivery(folder, scv1, native);
             let problem = Problem::plain(said);
-            Err(match move_undone(folder, scv1, native, here) {
+            Err(match put_back_as(folder, scv1, here, Some(true)) {
                 Some(added) => with_sentence(problem, &added),
                 None => problem,
             })
@@ -914,19 +930,11 @@ fn move_into_native(
     let rows_of = scv1.to_path_buf();
     let (native_root, folder) = native_places(app)?;
     // What the person set for delivery there comes to native's credential store, before its rows
-    // go in (`carry_delivery`). A `.env` that can't be read stops the move. On record at once: a
-    // move that doesn't happen takes it back out (`take_back_delivery`).
-    let delivery = carry_delivery(scv1, &native_root)?;
-    if let Err(error) = record_delivery_carried(&folder, scv1, &delivery.carried) {
-        // Not on record, so nothing could take it back later: taken back now.
-        for setting in &delivery.carried {
-            let _ = openbot_desktop_lib::vault::forget(
-                &native_root,
-                &scv1_delivery::stored_name(setting),
-            );
-        }
-        return Err(journal_problem(error));
-    }
+    // go in (`carry_delivery`). A `.env` that can't be read stops the move. On record (`carry_on_record`):
+    // a move that doesn't happen takes it back out (`take_back_delivery`).
+    let delivery = carry_on_record(&folder, scv1, &native_root, || {
+        carry_delivery(scv1, &native_root)
+    })?;
     // What starts scv1's routines from outside that must be connected again here, asked with the
     // address this OpenBot's server is given (`native_openbot.rs`, OPENBOT_PUBLIC_URL).
     let triggers = triggers_to_connect_after_move(app, scv1)?;
@@ -1526,9 +1534,39 @@ fn carry_delivery(scv1: &Path, native_root: &Path) -> Result<scv1_delivery::Carr
     Ok(delivery)
 }
 
-/// The delivery settings this move carried (`carried`) on record in the journal in `folder`
-/// (`Journal::delivery_carried`), so a move that doesn't happen, or the launch after a crash,
-/// takes them back out of native's store (`take_back_delivery`).
+/// scv1's delivery settings carried into native's store by `carry` (`carry_delivery`), with each
+/// on record in the journal in `folder` (`Journal::delivery_carried`) before it is stored, so a move
+/// that doesn't happen, or the launch after a crash, takes them back out (`take_back_delivery`).
+fn carry_on_record(
+    folder: &Path,
+    scv1: &Path,
+    native: &Path,
+    carry: impl FnOnce() -> Result<scv1_delivery::Carried, Problem>,
+) -> Result<scv1_delivery::Carried, Problem> {
+    // Every setting native doesn't hold yet goes on record before the first is stored, so a close,
+    // a crash or a carry that fails halfway leaves nothing stored that isn't on record. Taking back
+    // one that was never stored changes nothing.
+    let could_come: Vec<&str> = scv1_delivery::SETTINGS
+        .into_iter()
+        .filter(|setting| {
+            !openbot_desktop_lib::vault::stored(native, &scv1_delivery::stored_name(setting))
+        })
+        .collect();
+    record_delivery_carried(folder, scv1, &could_come).map_err(journal_problem)?;
+    let delivery = carry()?;
+    // Narrowed to what came, so a setting stored here since is never taken for the move's.
+    let narrowed = Journal::update(folder, scv1, |journal| {
+        journal.delivery_carried.retain(|setting| {
+            !could_come.contains(&setting.as_str()) || delivery.carried.contains(&setting.as_str())
+        })
+    });
+    if let Err(error) = narrowed {
+        log::warn!("[scv1 move] the delivery settings carried aren't narrowed on record: {error}");
+    }
+    Ok(delivery)
+}
+
+/// `carried` added to the delivery settings on record in the journal in `folder`.
 fn record_delivery_carried(folder: &Path, scv1: &Path, carried: &[&str]) -> std::io::Result<()> {
     if carried.is_empty() {
         return Ok(());
@@ -2344,6 +2382,17 @@ stopped or started. A Regular whose removal had begun (`Next::RemoveOnly`) stays
 The sentence to add to the failure when the restart itself failed (`START_IT_YOURSELF`), else None.
 */
 fn put_back(folder: &Path, scv1: &Path, here: &mut dyn RegularHere) -> Option<String> {
+    put_back_as(folder, scv1, here, None)
+}
+
+/// `put_back`, with whether the move is still to run again (`again`) known from this run itself
+/// when given, never read from a journal whose last write may have failed.
+fn put_back_as(
+    folder: &Path,
+    scv1: &Path,
+    here: &mut dyn RegularHere,
+    again: Option<bool>,
+) -> Option<String> {
     let journal = Journal::read(folder);
     if let Some(detail) = &journal.unreadable {
         log::warn!(
@@ -2359,7 +2408,7 @@ fn put_back(folder: &Path, scv1: &Path, here: &mut dyn RegularHere) -> Option<St
         return None;
     };
     here.stop(scv1);
-    if next != Next::Move {
+    if !again.unwrap_or(next == Next::Move) {
         return None;
     }
     let mut restarted = Ok(());
@@ -3674,11 +3723,18 @@ mod tests {
         std::fs::create_dir_all(&native).unwrap();
         std::fs::write(scv1.join(".env"), REGULAR_DELIVERY).unwrap();
         record_regular_before(&folder, &scv1, &mut regular.clone()).unwrap();
-        let carried = carry_delivery(&scv1, &native).unwrap();
-        assert!(!carried.carried.is_empty());
-        record_delivery_carried(&folder, &scv1, &carried.carried).unwrap();
+        let carried =
+            carry_on_record(&folder, &scv1, &native, || carry_delivery(&scv1, &native)).unwrap();
+        assert_eq!(carried.carried, CARRIED);
         (base, scv1, folder, native)
     }
+
+    /// What `REGULAR_DELIVERY` carries.
+    const CARRIED: [&str; 3] = [
+        "OPENTAG_SHARED_SECRET",
+        "TWILIO_ACCOUNT_SID",
+        "TWILIO_AUTH_TOKEN",
+    ];
 
     /// Which OpenBot answers on the delivery channels: the earlier one when its services were
     /// raised again, and native by what its server starts with at its next start or Restart
@@ -3715,6 +3771,7 @@ mod tests {
             &folder,
             &scv1,
             &native,
+            &CARRIED,
             RemovalRan::Kept("Someone else uses your earlier OpenBot.".to_owned()),
             &mut kept.clone(),
         );
@@ -3795,6 +3852,82 @@ mod tests {
         assert_eq!(answers, vec!["Regular"]);
         assert!(still_carried.is_empty(), "{still_carried:?}");
         assert_eq!(native_keeps, 3);
+    }
+
+    /// `path`'s permissions set to `mode`, for a store or journal that can't be written.
+    #[cfg(unix)]
+    fn set_mode(path: &Path, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    /**
+    Where both OpenBots could still answer, each ending with the earlier one alone: (a) the app
+    closed after a delivery setting was stored in native and before it was on record; (b) the
+    check kept the earlier OpenBot with the journal not writable throughout; (c) taking a setting
+    back out of native's store failed.
+    */
+    #[cfg(unix)]
+    #[test]
+    fn only_the_earlier_openbot_answers_when_the_record_or_the_store_fails() {
+        // (a) Closed between storing and recording; the next launch.
+        let crashed = FakeRegular::new(Some(true), true);
+        let (base, scv1, folder) = regular_folders();
+        let native = base.join("native");
+        std::fs::create_dir_all(&native).unwrap();
+        std::fs::write(scv1.join(".env"), REGULAR_DELIVERY).unwrap();
+        record_regular_before(&folder, &scv1, &mut crashed.clone()).unwrap();
+        let closed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            carry_on_record(&folder, &scv1, &native, || {
+                carry_delivery(&scv1, &native)?;
+                panic!("the app closed after storing");
+            })
+        }));
+        assert!(closed.is_err());
+        take_back_delivery(&folder, &scv1, &native);
+        put_back_at_launch(&folder, &scv1, &mut crashed.clone(), true);
+        let after_crash = who_answers(&crashed, &scv1, &native);
+        println!("(a) closed after storing, before recording: answering {after_crash:?}");
+        let _ = std::fs::remove_dir_all(&base);
+
+        // (b) Kept, and nothing can be written to the journal: Moved on record without `kept`.
+        let unwritable = FakeRegular::new(Some(true), true);
+        let (base, scv1, folder, native) = move_with_delivery(&unwritable);
+        moved_on_record(&folder, &scv1, None, &[], Some("1")).unwrap();
+        set_mode(&folder, 0o555);
+        let settled = settle_after_move(
+            &folder,
+            &scv1,
+            &native,
+            &CARRIED,
+            RemovalRan::Kept("Someone else uses your earlier OpenBot.".to_owned()),
+            &mut unwritable.clone(),
+        );
+        set_mode(&folder, 0o755);
+        let not_writable = who_answers(&unwritable, &scv1, &native);
+        println!(
+            "(b) kept, journal not writable: {:?}, done {:?}, answering {not_writable:?}",
+            settled.as_ref().map_err(|problem| &problem.said),
+            unwritable.done()
+        );
+        let _ = std::fs::remove_dir_all(&base);
+
+        // (c) Native's store wouldn't let go of them: what a failed take-back leaves is the names
+        // still stored and still on record (`take_back_delivery` keeps each it couldn't forget).
+        // The earlier OpenBot is put back.
+        let stuck = FakeRegular::new(Some(true), true);
+        let (base, scv1, folder, native) = move_with_delivery(&stuck);
+        put_back_at_launch(&folder, &scv1, &mut stuck.clone(), true);
+        let forget_failed = who_answers(&stuck, &scv1, &native);
+        println!(
+            "(c) forget failed: answering {forget_failed:?}, still on record {:?}",
+            Journal::read(&folder).delivery_carried
+        );
+        let _ = std::fs::remove_dir_all(&base);
+
+        assert_eq!(after_crash, vec!["Regular"]);
+        assert_eq!(not_writable, vec!["Regular"]);
+        assert_eq!(forget_failed, vec!["Regular"]);
     }
 
     /// No engine answering is "nothing runs" only when OpenBot's own machine doesn't run.
@@ -4194,7 +4327,8 @@ mod tests {
             if begun {
                 begin_removal(&folder, &scv1).unwrap();
             }
-            let settled = settle_after_move(&folder, &scv1, &native, removal, &mut regular.clone());
+            let settled =
+                settle_after_move(&folder, &scv1, &native, &[], removal, &mut regular.clone());
             let journal = Journal::read(&folder);
             let _ = std::fs::remove_dir_all(&base);
             (
@@ -4257,6 +4391,7 @@ mod tests {
             &folder,
             &scv1,
             &native,
+            &[],
             RemovalRan::Removed(Vec::new()),
             &mut regular.clone(),
         );

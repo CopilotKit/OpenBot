@@ -126,10 +126,26 @@ pub fn carry(scv1_root: &Path, native_root: &Path) -> Result<Carried, Problem> {
     Ok(done)
 }
 
-/// The delivery settings native's server is started with: each one carried, under its own name.
+/**
+The delivery settings native's server is started with: each one carried, under its own name. Never
+one that is still the earlier OpenBot's: on record as carried by a move that is still to run again
+(`scv1_move::Journal::delivery_carried`, `Next::Move`), which a failed take-back left in this store.
+A move journal that can't be read says nothing of whose they are, so then none is started with.
+*/
 pub fn environment(native_root: &Path) -> Result<Vec<(OsString, OsString)>, Problem> {
+    use crate::scv1_move::{Journal, Next};
+    let journal = Journal::read(&Journal::folder(native_root));
+    let still_theirs = |setting: &str| {
+        journal.unreadable.is_some()
+            || (journal.next() == Next::Move
+                && journal.delivery_carried.iter().any(|on| on == setting))
+    };
     let mut environment = Vec::new();
     for setting in SETTINGS {
+        if still_theirs(setting) {
+            log::warn!("[scv1 move] {setting} is still the earlier OpenBot's; not started with");
+            continue;
+        }
         if let Some(value) = crate::vault::recall(native_root, &stored_name(setting))? {
             let value = Zeroizing::new(value);
             if !value.trim().is_empty() {
