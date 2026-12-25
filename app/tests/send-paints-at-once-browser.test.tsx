@@ -956,7 +956,15 @@ describe.skipIf(!asked)("Send paints at once", () => {
           await expectSettled(async () =>
             (await box().innerText()).trim(),
           ).toBe(FOLLOW_UP);
-          // Sent when the person sends it.
+          /*
+           * Sent when the person sends it, once its file is up: until then Send is off and Enter does
+           * nothing. The file waits its turn behind the opening screen's reads, so it is often still
+           * going up when the answer is in. Pressed then, nothing was sent, and the test waited 30 s
+           * for it, twice over with its retry: up to 2.4 minutes of this file on CI (#4313, #4466).
+           */
+          await expectSettled(() =>
+            page.getByRole("button", { name: "Send message" }).isEnabled(),
+          ).toBe(true);
           await page.keyboard.press("Enter");
           await column.getByText(FOLLOW_UP).first().waitFor();
         } finally {

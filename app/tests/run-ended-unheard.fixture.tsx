@@ -22,7 +22,7 @@ import { ActiveBotProvider } from "@/lib/copilot/active-bot";
 import { BotOffers } from "@/lib/copilot/bot-offer";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { OwnBrowserTools } from "@/lib/copilot/own-browser-tools";
-import { quietRunPeriod } from "@/lib/copilot/quiet-run";
+import { askTimes, quietRunPeriod } from "@/lib/copilot/quiet-run";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
@@ -33,12 +33,16 @@ import { queryClient } from "@/query-client";
  * answers comes from the test's server.
  *
  * The quiet period is the test's (`?quietMs=`): nothing in a browser check can wait out the
- * three quarters of a minute the app waits before it asks the server about a quiet run.
+ * three quarters of a minute the app waits before it asks the server about a quiet run. So may be the
+ * waits between its asks about how a run ended (`?asksFaster=100`, a hundred times sooner), which come
+ * to 22 seconds for a run the server keeps no ending for. As many asks are made as in the app.
  */
 setCurrentOrganization("default");
-quietRunPeriod.ms = Number(
-  new URLSearchParams(location.search).get("quietMs") ?? quietRunPeriod.ms,
-);
+const asked = new URLSearchParams(location.search);
+quietRunPeriod.ms = Number(asked.get("quietMs") ?? quietRunPeriod.ms);
+const asksFaster = Number(asked.get("asksFaster") ?? 1);
+askTimes.retryMs /= asksFaster;
+askTimes.endingRetryMs /= asksFaster;
 
 const CONVERSATION: AgentChannel = {
   id: "launch-conversation",
