@@ -215,11 +215,20 @@ async function open(
     ([key, mode]) => window.localStorage.setItem(key, mode),
     [PICKER_MODE_STORAGE_KEY, picker] as const,
   );
-  // A microphone that waits for its permission: recording's own controls show from then on.
+  /*
+   * A microphone that waits for its permission: recording's own controls show from then on. Both
+   * halves of what the page asks a browser for (`recordingSupported`) are stood in for, in every
+   * engine: Safari can record, but Playwright's WebKit on Linux can't, and the microphone is off
+   * there. Nothing is ever recorded here; only the row's layout is measured.
+   */
   await page.addInitScript(() => {
-    Object.defineProperty(MediaDevices.prototype, "getUserMedia", {
+    Object.defineProperty(navigator, "mediaDevices", {
       configurable: true,
-      value: () => new Promise(() => {}),
+      value: { getUserMedia: () => new Promise(() => {}) },
+    });
+    Object.defineProperty(window, "MediaRecorder", {
+      configurable: true,
+      value: { isTypeSupported: () => true },
     });
   });
   await page.goto(`${server.origin}${path}?theme=${theme}`);
