@@ -131,6 +131,20 @@ type ReleaseOutcome = ReleaseMove & {
   notice?: Problem | null;
 };
 
+/*
+ * A later check at this launch replaces what an earlier one found, but never drops a put-back it
+ * saw: one that ended "in use" (the person started their earlier OpenBot by hand) has nothing left
+ * to say by the second check, and the move must still wait for Retry rather than take that one down.
+ */
+function keepLaunchPutBack(
+  seen: Scv1Pending | null,
+  found: Scv1Pending,
+): Scv1Pending {
+  return found.putBack || !seen?.putBack
+    ? found
+    : { ...found, putBack: seen.putBack };
+}
+
 function installationKeyFor(root: string, harness: HarnessChoice | null) {
   return JSON.stringify([
     root.trim(),
@@ -971,7 +985,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           const unfinishedMove = await scv1Pending();
           if (!active) return;
           if (unfinishedMove) {
-            setScv1(unfinishedMove);
+            setScv1((seen) => keepLaunchPutBack(seen, unfinishedMove));
             setNativeAccountRoot(found);
             setStep("connect");
             setNativeLaunch({ at: "ready" });
@@ -1011,7 +1025,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           });
           if (!active) return;
           if (carried && scv1Choice(carried)) {
-            setScv1(resumedMove);
+            setScv1((seen) => keepLaunchPutBack(seen, resumedMove));
             setScv1Carried(carried);
             setNativeAccountRoot(found);
             setStep("model");
