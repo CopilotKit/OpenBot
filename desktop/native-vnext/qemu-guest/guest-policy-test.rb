@@ -65,7 +65,13 @@ def run(*command, allow: false)
     ok
 end
 
+# The host's own IPv4 default routes in the main table, taken away while the test runs (the guest's
+# main table has none) and put back when it ends.
+$default_routes = []
+
 def cleanup
+    $default_routes.each { |route| run("ip", "-4", "route", "add", *route.split, allow: true) }
+    $default_routes = []
     HOOKS.each { |hook, program| run("bpftool", "cgroup", "detach", UNIT, hook, "pinned", "#{PINS}/programs/#{program}", allow: true) }
     FileUtils.rm_rf(PINS)
     run("nft", "delete", "table", "inet", "openbot_vnext_uplink", allow: true)
@@ -152,6 +158,8 @@ def unsolicited(listen_port, reply_port)
         end
     end
     [asked, unasked]
+rescue SystemCallError => error
+    [error.class.name.split("::").last, []]
 ensure
     listener&.close
     asker&.close
@@ -231,8 +239,10 @@ HOOKS.each { |hook, program| run("bpftool", "cgroup", "attach", UNIT, hook, "pin
 run("ip", "netns", "add", NETNS)
 run("ip", "link", "add", "openbot-egress", "type", "veth", "peer", "name", "carrier0")
 run("ip", "link", "set", "carrier0", "netns", NETNS)
-run("ip", "addr", "add", "192.0.2.15/24", "dev", "openbot-egress")
+# As uplink.service has it: no prefix route in main, so only table 121 reaches 192.0.2.0/24.
+run("ip", "addr", "add", "192.0.2.15/24", "dev", "openbot-egress", "noprefixroute")
 run("ip", "link", "set", "openbot-egress", "up")
+run("ip", "route", "add", "192.0.2.0/24", "dev", "openbot-egress", "table", "121")
 # Replies come back on the uplink, which only table 121 routes; strict source checks would drop them.
 %w[all default openbot-egress].each { |dev| run("sysctl", "-qw", "net.ipv4.conf.#{dev}.rp_filter=0") }
 run("ip", "netns", "exec", NETNS, "ip", "addr", "add", "192.0.2.1/24", "dev", "carrier0")
@@ -255,7 +265,11 @@ run("ip", "netns", "exec", USERNET, "ip", "addr", "add", "10.0.2.2/24", "dev", "
 run("ip", "netns", "exec", USERNET, "ip", "addr", "add", "10.0.2.100/24", "dev", "slirp0")
 run("ip", "netns", "exec", USERNET, "ip", "link", "set", "slirp0", "up")
 # As in the guest, the main table has no default route (QEMU's restrict=on user network gives none):
-# off the uplink the "internet" address has no route at all.
+# off the uplink the "internet" address has no route at all, so a Bot's UDP and ping reach it only
+# by rules 32800 and 32801. The host's own default routes come back when the test ends.
+$default_routes = IO.popen(["ip", "-4", "route", "show", "default", "table", "main"], &:read).lines.map(&:strip).reject(&:empty?)
+$default_routes.each { |route| run("ip", "-4", "route", "del", *route.split) }
+abort "the main table still has a default route" unless IO.popen(["ip", "-4", "route", "show", "default", "table", "main"], &:read).strip.empty?
 run("nft", "-f", NFT)
 answer_on = "ps = ARGV.map { |p| TCPServer.new('0.0.0.0', Integer(p)) }; " \
     "loop { IO.select(ps)[0].each { |s| c = s.accept; c.write('ok'); c.close } }"
