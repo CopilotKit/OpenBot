@@ -3,11 +3,15 @@
 # built by rebuild-native-mac-input.rb at the commit its computer-vm/provenance.json records. It is
 # used only when that commit's qemu-egress source is the release commit's, tree for tree; otherwise
 # the input must be rebuilt from the release commit. As check-windows-input-carrier.rb for Windows.
+# Every other part the input is built from in this repository, the licence helper
+# (intelligence/bin/operator-license.mjs) included, must be the release commit's at the commit the
+# input's stage-spec.json names (native_input_sources.rb).
 #
 #   ruby check-mac-input-carrier.rb --repo DIR --input DIR --release-commit SHA
 require "json"
 require "open3"
 require "optparse"
+require_relative "native_input_sources"
 
 CARRIER = "desktop/native-vnext/qemu-egress"
 RECORD = "computer-vm/provenance.json"
@@ -45,3 +49,15 @@ unless built == wanted
           "release commit's (#{wanted[0, 12]}): rebuild the Mac input from #{release[0, 12]}"
 end
 puts "The Mac input's carrier source is the same as the release commit's (#{CARRIER} #{wanted[0, 12]})"
+
+# Every other part, the licence helper included, was built at the commit the input's stage spec
+# names (the workflow unpacks stage-spec.json beside the resource tree).
+spec = File.join(File.dirname(File.expand_path(input)), "stage-spec.json")
+abort "The Mac input has no stage-spec.json beside it: refused" unless File.file?(spec)
+built_at = begin
+    JSON.parse(File.read(spec))["source_sha"]
+rescue JSON::ParserError
+    nil
+end
+abort "The Mac input's stage-spec.json names no source_sha: refused" unless built_at.is_a?(String)
+NativeInputSources.check(repo, built_at, release, NativeInputSources::MAC, "Mac input")

@@ -12,6 +12,8 @@ require "yaml"
 CHECK = File.join(__dir__, "check-windows-input-carrier.rb")
 WORKFLOW = File.expand_path("../../.github/workflows/native-part-publish.yml", __dir__)
 CARRIER = "desktop/native-vnext/qemu-egress"
+HELPER = "desktop/native-vnext/operator-license.ts"
+SOURCE_PINS = "desktop/scripts/archive-native-windows-sources.rb"
 $failures = 0
 
 def check(name, ok, detail = "")
@@ -42,12 +44,23 @@ end
 
 Dir.mktmpdir("windows-input-carrier-") do |repo|
     git(repo, "init", "-q")
-    input_commit = commit(repo, { "#{CARRIER}/addresses.go" => "package main // ranges v1\n", "README" => "a\n" }, "input")
+    input_commit = commit(repo, { "#{CARRIER}/addresses.go" => "package main // ranges v1\n", "README" => "a\n",
+                                  HELPER => "// accepts no purpose\n", SOURCE_PINS => "INTELLIGENCE = \"a\"\n" }, "input")
     same_carrier = commit(repo, { "README" => "b\n" }, "release, carrier unchanged")
-    new_carrier = commit(repo, { "#{CARRIER}/addresses.go" => "package main // ranges v2\n" }, "release, carrier changed")
+    new_helper = commit(repo, { HELPER => "// accepts local_evaluation\n" }, "release, licence helper changed")
+    new_pins = commit(repo, { SOURCE_PINS => "INTELLIGENCE = \"b\"\n" }, "release, pinned Intelligence commit changed")
 
     ok, out = run_check(repo, input_commit, same_carrier)
     check("an input whose carrier source is the release commit's passes", ok && out.include?("same"), out)
+    ok, out = run_check(repo, input_commit, same_carrier)
+    check("an input whose every part was built from the release commit's sources passes",
+          ok && out.include?("built from the release commit's sources"), out)
+    ok, out = run_check(repo, input_commit, new_helper)
+    check("an input whose licence helper was built from an older helper is refused",
+          !ok && out.include?(HELPER) && out.include?("not the release commit's"), out)
+    ok, out = run_check(repo, new_helper, new_pins)
+    check("an input built from other pinned dependency commits is refused", !ok && out.include?(SOURCE_PINS), out)
+    new_carrier = commit(repo, { "#{CARRIER}/addresses.go" => "package main // ranges v2\n" }, "release, carrier changed")
     ok, out = run_check(repo, input_commit, new_carrier)
     check("an input built before the carrier changed is refused", !ok && out.include?("not the release commit's"), out)
     ok, out = run_check(repo, "f" * 40, new_carrier)

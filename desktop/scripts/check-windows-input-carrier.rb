@@ -2,10 +2,13 @@
 # A prebuilt Windows native input carries the network carrier (computer-vm/bin/qemu-egress.exe) as
 # it was built at the input's source commit. It is used only when that commit's qemu-egress source
 # is the release commit's, tree for tree; otherwise the input must be built again from the release.
+# The same holds for every other part the input is built from in this repository, the licence
+# helper (intelligence/bin/operator-license.mjs) included (native_input_sources.rb).
 #
 #   ruby check-windows-input-carrier.rb --repo DIR --source-sha SHA --release-commit SHA
 require "open3"
 require "optparse"
+require_relative "native_input_sources"
 
 CARRIER = "desktop/native-vnext/qemu-egress"
 
@@ -33,3 +36,6 @@ unless built == wanted
           "release commit's (#{wanted[0, 12]}): build the Windows input again from #{release[0, 12]}"
 end
 puts "The Windows input's carrier source is the same as the release commit's (#{CARRIER} #{wanted[0, 12]})"
+
+# Every other part, the licence helper included, was built at the same source commit.
+NativeInputSources.check(repo, source, release, NativeInputSources::WINDOWS, "Windows input")
