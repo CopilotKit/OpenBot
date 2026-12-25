@@ -1628,9 +1628,7 @@ fn scv1_ran_since(
 async fn scv1_asked_now<T: Send + 'static>(
     app: &tauri::AppHandle,
     root: &Path,
-    ask: impl FnOnce(&openbot_desktop_lib::engine::Address, &Path) -> Result<T, String>
-        + Send
-        + 'static,
+    ask: impl FnOnce(&openbot_desktop_lib::engine::Address, &Path) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     let address = crate::engine_ready(app, preparation::saved_engine(root))
         .await
@@ -1683,7 +1681,9 @@ pub(crate) fn remove_if_alone(
         Err(detail) => Some(format!("what it ran since couldn't be read: {detail}")),
     };
     if let Some(ran) = ran {
-        log::info!("[scv1 move] the check before removal didn't pass, so nothing was deleted: {ran}");
+        log::info!(
+            "[scv1 move] the check before removal didn't pass, so nothing was deleted: {ran}"
+        );
         return Removal::Kept {
             said: stays_said(&[RAN_SINCE]).unwrap_or_default(),
             holder: RAN_SINCE,
@@ -2751,12 +2751,7 @@ mod tests {
     /// A launch that finds the move on record finishing the removal, as `scv1_move_run` does:
     /// `finish_removal` over `remove_scv1`, with `regular` as its database answers and an
     /// uninstaller that only records it ran.
-    fn resume_at_launch(
-        folder: &Path,
-        scv1: &Path,
-        native: &Path,
-        regular: &Regular,
-    ) -> Resumed {
+    fn resume_at_launch(folder: &Path, scv1: &Path, native: &Path, regular: &Regular) -> Resumed {
         let people = regular.people.map(str::to_owned).map_err(str::to_owned);
         let ran = regular
             .ran
@@ -2817,7 +2812,10 @@ mod tests {
             "the removal never finished: said {:?}",
             retry.said
         );
-        assert!(first.uninstalled, "the next launch didn't finish the removal");
+        assert!(
+            first.uninstalled,
+            "the next launch didn't finish the removal"
+        );
         assert_eq!(first.notes, Some(Vec::new()), "said {:?}", first.said);
         assert!(first.journal.has(Step::Removed), "{:?}", first.journal);
         assert_eq!(first.journal.next(), Next::Nothing);
@@ -2879,7 +2877,10 @@ mod tests {
         assert!(!resumed.journal.removal_begun, "{:?}", resumed.journal);
         assert_eq!(resumed.notes, None, "answered as a finished move");
         assert_eq!(resumed.journal.next(), Next::Move);
-        assert!(!unread.uninstalled, "deleted though what it ran couldn't be read");
+        assert!(
+            !unread.uninstalled,
+            "deleted though what it ran couldn't be read"
+        );
         assert_eq!(unread.journal.next(), Next::Move);
     }
 
