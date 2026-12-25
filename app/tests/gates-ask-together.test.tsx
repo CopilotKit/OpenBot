@@ -17,8 +17,9 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { getGetPersonalAiConnectionResponseMock } from "@/lib/api/generated/models/models.msw";
+import { getGetAccountDeletionResponseMock } from "@/lib/api/generated/people/people.msw";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
 import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
@@ -29,6 +30,7 @@ import type { RouterContext } from "@/router-context";
 import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as SignRoute } from "@/routes/sign";
 import { nativeFetch, pageFetch } from "./page-fetch";
+import { queryClock } from "./query-clock";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -46,8 +48,12 @@ const ORGANIZATION = "/api/v2/organizations/default";
 const TERMS = `${ORGANIZATION}/people/me/terms`;
 const AI_CONNECTION = `${ORGANIZATION}/people/me/ai-connection`;
 const TOOL_NAMES = `${ORGANIZATION}/shortened-tool-names`;
+const ME = `${ORGANIZATION}/people/me`;
+const ACCOUNT_DELETION = "/api/v2/people/me/account-deletion";
 
 let openbot: ReturnType<typeof Bun.serve>;
+/** How long the server holds each answer: `HOLD_MS` unless a test holds it longer. */
+let holdMs: number;
 let signedIn: boolean;
 let onboardingFinished: boolean;
 let termsToAgreeTo: boolean;
@@ -92,7 +98,7 @@ function answer(request: Request): Response {
         nextCursor: null,
       }),
     );
-  if (path === `${ORGANIZATION}/people/me`)
+  if (path === ME)
     return NativeResponse.json({
       person: {
         id: "bea",
@@ -121,6 +127,11 @@ function answer(request: Request): Response {
       uses: aiConnectionRequired ? "none" : "personal",
     });
   if (path === TOOL_NAMES) return NativeResponse.json({ names: {} });
+  if (path === ACCOUNT_DELETION)
+    return NativeResponse.json({
+      ...getGetAccountDeletionResponseMock(),
+      status: "none",
+    });
   return problem(404, "NOT_FOUND", "Couldn't find that.");
 }
 
@@ -131,7 +142,7 @@ async function hold(request: Request): Promise<Response> {
     end: 0,
   };
   requests.push(entry);
-  await Bun.sleep(HOLD_MS);
+  await Bun.sleep(holdMs);
   const response = answer(request);
   entry.end = performance.now();
   return response;
@@ -142,6 +153,7 @@ beforeAll(() => {
   GlobalRegistrator.register({ url: `http://127.0.0.1:${openbot.port}/` });
 });
 beforeEach(() => {
+  holdMs = HOLD_MS;
   signedIn = true;
   onboardingFinished = true;
   termsToAgreeTo = false;
@@ -244,6 +256,55 @@ test("onboarding still comes before Connect your AI", async () => {
   expect(router.state.location.pathname).toBe("/onboarding");
   expect(router.state.location.search).toEqual({});
 });
+
+/*
+ * The gate runs on every move, a message sent from home among them, and the move waits for it. Its
+ * answers are on no screen, and TanStack Query drops what no screen holds after five minutes: so
+ * after five quiet minutes (or a phone waking the app) the gate asked the server everything again,
+ * and on OpenBot Cloud from an iPhone the message sent from home came 1 to 2 seconds after Send
+ * (25 Dec 2026). Five minutes on TanStack's clock here, and the move must decide from what the gate
+ * already knew: it lands before any answer the server holds has come back.
+ *
+ * Terms published in those five minutes still reach the person: read behind that move, they take
+ * the next one to the terms.
+ */
+test("a move after five quiet minutes waits for nothing, and new terms still take the next move", async () => {
+  const clock = queryClock({ moveDate: true });
+  try {
+    const { view, router } = openApp("/");
+    await view.findByText("The app");
+    termsToAgreeTo = true;
+    await clock.pass(6 * 60_000);
+    // Each answer held a second, so a move that waited for one can't land before it ends.
+    holdMs = 1_000;
+    requests = [];
+    await act(() => router.navigate({ to: "/bots" }));
+    expect(router.state.location.pathname).toBe("/bots");
+    expect(
+      requests.filter((one) => one.end !== 0).map((one) => one.path),
+    ).toEqual([]);
+    await view.findByText("Bots");
+
+    // The terms, read behind the move; nothing a write must change asked again.
+    await waitFor(
+      () =>
+        expect(
+          requests.find((one) => one.path === TERMS)?.end,
+        ).toBeGreaterThan(0),
+      { timeout: 5_000 },
+    );
+    await clock.pass(0);
+    const asked = requests.map((one) => one.path);
+    for (const path of [ME, AI_CONNECTION, ACCOUNT_DELETION])
+      expect(asked).not.toContain(path);
+    await act(() => router.navigate({ to: "/" }));
+    await view.findByText("Terms");
+    expect(router.state.location.pathname).toBe("/terms");
+    expect(router.state.location.search).toEqual({ next: "/" });
+  } finally {
+    clock.stop();
+  }
+}, 20_000);
 
 test("a signed-out visitor asks nothing past who they are", async () => {
   signedIn = false;

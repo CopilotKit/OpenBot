@@ -60,6 +60,9 @@ export function serviceTermsQueryOptions() {
   });
 }
 
+/** How old the gate's answer about the terms gets before a move reads it again, behind itself. */
+const TERMS_READ_AGAIN_AFTER_MS = 5 * 60_000;
+
 /**
  * Whether the person has to see the terms before anything else, for the signed-in gate: the
  * server's verdict, never recomputed from the versions.
@@ -74,13 +77,22 @@ export function serviceTermsQueryOptions() {
  * somebody who agreed long ago was shown "Agree to the terms". It is thrown on, so the gate's page
  * says the hold calmly ("Back in a moment") and goes on by itself once OpenBot answers, as every
  * other page does. Nobody gets in without the answer.
+ *
+ * The gate runs on every move, so it decides from the answer it has and never waits for the terms
+ * again once it has them (route-data.ts). Terms published while the app is open are read behind a
+ * move once the answer is five minutes old, and the next move takes the person to them.
  */
 export async function serviceTermsRequired(
   queryClient: QueryClient,
 ): Promise<boolean> {
   try {
-    return (await queryClient.ensureQueryData(serviceTermsQueryOptions()))
-      .acceptanceNeeded;
+    return (
+      await queryClient.ensureQueryData({
+        ...serviceTermsQueryOptions(),
+        staleTime: TERMS_READ_AGAIN_AFTER_MS,
+        revalidateIfStale: true,
+      })
+    ).acceptanceNeeded;
   } catch (error) {
     if (unavailableSaid(error) !== undefined) throw error;
     return true;

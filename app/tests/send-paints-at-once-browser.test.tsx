@@ -137,13 +137,14 @@ type GroupLine = {
 };
 
 /*
- * What the signed-in gate waits on as it decides (`_authed`'s `beforeLoad`), and nothing on screen
- * holds: the terms, the AI connection and an account being deleted. The shortened tool names are
- * learned again behind a move once a minute old, so they are answered but not counted.
+ * What the signed-in gate waits on as it decides (`_authed`'s `beforeLoad`), nothing on screen holds,
+ * and only a write reads again: the AI connection and an account being deleted. The terms and the
+ * shortened tool names are read again behind a move once they are old enough, so they are answered
+ * but not counted; that the move doesn't wait for them is the timing below.
  */
 const GATE_TERMS = `${ORGANIZATION_PATH}/people/me/terms`;
 const GATE_AI = `${ORGANIZATION_PATH}/people/me/ai-connection`;
-const GATE_READS = [GATE_TERMS, GATE_AI, "/api/v2/people/me/account-deletion"];
+const GATE_READS = [GATE_AI, "/api/v2/people/me/account-deletion"];
 /** Every read of `GATE_READS` the server answered, in order. */
 let gateAsked: string[] = [];
 
@@ -448,10 +449,10 @@ async function answer(request: Request, path: string): Promise<Response> {
     return json({ components: [], nextCursor: null });
   if (path === PREFERENCES_PATH) return json({});
   // What the signed-in gate decides on (`?gate=1`), counted: see `GATE_READS`.
+  if (path === GATE_TERMS)
+    return json({ current: null, accepted: null, acceptanceNeeded: false });
   if (GATE_READS.includes(path)) {
     gateAsked.push(path);
-    if (path === GATE_TERMS)
-      return json({ current: null, accepted: null, acceptanceNeeded: false });
     if (path === GATE_AI)
       return json({
         ...getGetPersonalAiConnectionResponseMock(),
