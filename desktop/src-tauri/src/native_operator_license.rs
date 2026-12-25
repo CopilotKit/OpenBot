@@ -343,3 +343,69 @@ fn credential_refused() -> Problem {
 fn verifier_failed() -> Problem {
     Problem::refusal("OpenBot could not verify this deployment license.")
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    /// A helper that answers as the packaged one does, by the token it reads: `old` no longer
+    /// verifies, `new` is valid for `org_x`, `other` is valid for `org_y`.
+    const HELPER: &str = r#"#!/bin/sh
+IFS= read -r token || true
+case "$token" in
+  new) printf '{"status":"valid","orgId":"org_x","expiresAt":"2099-01-01T00:00:00.000Z","evaluation":true}' ;;
+  other) printf '{"status":"valid","orgId":"org_y","expiresAt":"2099-01-01T00:00:00.000Z","evaluation":true}' ;;
+  *) printf '{"status":"invalid"}' ;;
+esac
+"#;
+
+    fn store_holding_an_unverifiable_licence() -> (Verifier, PathBuf) {
+        let dir = std::env::temp_dir().join(format!(
+            "openbot-operator-license-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let root = dir.join("root");
+        fs::create_dir_all(&root).unwrap();
+        let helper = dir.join("helper.sh");
+        fs::write(&helper, HELPER).unwrap();
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+        vault::remember(&root, VAULT_NAME, "old").unwrap();
+        vault::remember(&root, ORGANIZATION_BINDING, "org_x").unwrap();
+        (
+            Verifier::from_verified_resources(helper, PathBuf::from("helper.mjs")),
+            root,
+        )
+    }
+
+    /// A held licence that no longer verifies doesn't stop the valid one Ops issued for the same
+    /// organization: the new one is stored and counts.
+    #[test]
+    fn a_new_valid_licence_replaces_a_held_one_that_no_longer_verifies() {
+        let (verifier, root) = store_holding_an_unverifiable_licence();
+        let imported = verifier.import(&root, Zeroizing::new("new".to_owned()), None);
+        println!("import over the held unverifiable licence: {imported:?}");
+        assert!(matches!(imported, Ok(Status::Valid { .. })));
+        assert_eq!(
+            held_token(&root).unwrap().as_deref().map(String::as_str),
+            Some("new")
+        );
+        assert!(matches!(
+            verifier.status(&root, None),
+            Ok(Status::Valid { .. })
+        ));
+    }
+
+    /// Another organization's licence is still refused, and the held one stays.
+    #[test]
+    fn another_organizations_licence_is_still_refused_over_an_unverifiable_one() {
+        let (verifier, root) = store_holding_an_unverifiable_licence();
+        let imported = verifier.import(&root, Zeroizing::new("other".to_owned()), None);
+        let refused = imported.expect_err("another organization's licence imported");
+        println!("import of another organization's licence: {refused:?}");
+        assert_eq!(
+            held_token(&root).unwrap().as_deref().map(String::as_str),
+            Some("old")
+        );
+    }
+}
