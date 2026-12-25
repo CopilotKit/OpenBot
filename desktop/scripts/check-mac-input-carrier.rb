@@ -11,7 +11,8 @@
 # Not checked here: base.qcow2. build-native-runtime.rb takes it out of the runtime; the guest that
 # ships is built by guest-image.yml on main and published only when its receipt matches
 # desktop/native-vnext/guest-image/pinned.json (native-part-publish.yml). The Intelligence-built
-# programs are pinned by the approved input's manifest sha256 (native-runtime-inputs.json).
+# programs are pinned by the approved input's manifest sha256 (native-runtime-inputs.json), and the
+# Intelligence commit that manifest records must be the pinned one.
 #
 #   ruby check-mac-input-carrier.rb --repo DIR --input DIR --release-commit SHA
 require "digest"
@@ -72,6 +73,22 @@ unless Digest::SHA256.file(shipped).hexdigest == helper["sha256"]
           "rebuild it with rebuild-native-mac-input.rb"
 end
 NativeInputSources.check(repo, helper["commit"], release, NativeInputSources::MAC, "Mac input")
+
+# The Intelligence-built programs manifest.json records (intelligence-api, the gateway, the
+# migrations, the web files): recorded at the pinned Intelligence commit, the release commit's
+# NativeInputSources::INTELLIGENCE, never another commit and never unrecorded.
+manifest = begin
+    JSON.parse(File.read(File.join(input, "manifest.json")))
+rescue Errno::ENOENT, JSON::ParserError
+    nil
+end
+built_from = manifest.is_a?(Hash) ? manifest["intelligence_commit"] : nil
+pin = NativeInputSources::INTELLIGENCE
+unless built_from == pin
+    abort "The Mac input's manifest.json intelligence_commit is #{built_from.nil? ? 'missing' : built_from.to_s[0, 12]}, " \
+          "not the pinned Intelligence commit #{pin[0, 12]}: build the Mac input again from #{pin[0, 12]}"
+end
+puts "The Mac input's Intelligence programs are at the pinned Intelligence commit (#{pin[0, 12]})"
 
 # The policy markers Desktop starts the governed Computer and the Recorder by: exactly the release
 # commit's (this checkout's native_runtime_shipping.rb), never an old input's.

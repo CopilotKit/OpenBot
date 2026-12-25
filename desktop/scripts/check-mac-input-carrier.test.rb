@@ -46,20 +46,28 @@ MARKERS = {
     "computer-vm/guest-policy-runtime" => "stock-qemu-egress-v1\n",
     "computer-vm/recorder-runtime" => "recorder-vnext-trajectory-v1\n",
 }.freeze
+require_relative "native_input_sources"
+OLD_INTELLIGENCE = "be3497456c" + "0" * 30
 
 # A Mac input as the workflow unpacks it: stage-spec.json naming `source_sha` beside the resource
 # tree, whose provenance records `carrier_commit` (nil: no record of it) and the licence helper's
 # build (`helper_commit`, nil: no record; `recorded` the sha256 it records, by default the shipped
 # helper's). `helper` is the shipped helper's bytes; `markers` the policy markers it carries.
+# `intelligence` is the Intelligence commit manifest.json records for the Intelligence-built
+# programs (nil: no record of it).
 $inputs = 0
 def input_with(root, carrier_commit, helper_commit = carrier_commit, helper: NEW_HELPER_BYTES, recorded: nil,
-               source_sha: helper_commit, markers: MARKERS)
+               source_sha: helper_commit, markers: MARKERS, intelligence: NativeInputSources::INTELLIGENCE)
     unpacked = File.join(root, "input-#{$inputs += 1}")
     input = File.join(unpacked, "openbot-native")
     FileUtils.mkdir_p(File.join(input, "computer-vm"))
     FileUtils.mkdir_p(File.join(input, "intelligence/bin"))
     File.write(File.join(input, "intelligence/bin/operator-license.mjs"), helper)
     markers.each { |path, bytes| File.write(File.join(input, path), bytes) }
+    manifest = { "version" => 1, "target" => "aarch64-apple-darwin", "provider" => "embedded-postgres",
+                 "files" => { "intelligence/bin/intelligence-api" => { "executable" => true, "sha256" => "0" * 64 } } }
+    manifest["intelligence_commit"] = intelligence if intelligence
+    File.write(File.join(input, "manifest.json"), JSON.generate(manifest))
     record = { "qemu" => "10.0.0" }
     record["qemu_egress"] = { "commit" => carrier_commit } if carrier_commit
     if helper_commit
@@ -117,6 +125,18 @@ Dir.mktmpdir("mac-input-carrier-") do |root|
     ok, out = run_check(repo, input_with(root, new_helper, new_helper), new_pin)
     check("a helper recorded as built against another verifier pin is refused",
           !ok && out.include?(HELPER_BUILD), out)
+
+    # The Intelligence-built programs: recorded at the pinned Intelligence commit, never another
+    # one and never unrecorded.
+    ok, out = run_check(repo, input_with(root, new_carrier, new_carrier, intelligence: OLD_INTELLIGENCE), new_carrier)
+    check("an input whose intelligence-api is recorded from an older Intelligence commit is refused",
+          !ok && out.include?("manifest.json") && out.include?(OLD_INTELLIGENCE[0, 12]), out)
+    ok, out = run_check(repo, input_with(root, new_carrier, new_carrier, intelligence: nil), new_carrier)
+    check("an input whose manifest records no Intelligence commit is refused",
+          !ok && out.include?("manifest.json"), out)
+    ok, out = run_check(repo, input_with(root, new_carrier, new_carrier), new_carrier)
+    check("an input whose every Intelligence part is at the pinned commit passes",
+          ok && out.include?("pinned Intelligence commit"), out)
 
     # The policy markers are the release commit's (native_runtime_shipping.rb), never an old input's.
     ok, out = run_check(repo, input_with(root, new_carrier, new_carrier,

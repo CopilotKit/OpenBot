@@ -13,6 +13,10 @@ require "open3"
 require "rbconfig"
 
 module NativeInputSources
+    # The Intelligence commit the native input's Intelligence programs are built from.
+    # archive-native-windows-sources.rb requires the Windows input's Intelligence commit to contain
+    # it; check-mac-input-carrier.rb requires the Mac input's manifest.json to record it.
+    INTELLIGENCE = "5512464ecaf383188e4f05dfe6fbb0d62bf0756f".freeze
     # The licence helper, intelligence/bin/operator-license.mjs: its source, and the build that
     # bundles it with the pinned Intelligence commit's licence verifier.
     HELPER = [
@@ -57,6 +61,7 @@ module NativeInputSources
         "desktop/scripts/build-native-windows-input.rb",
         "desktop/scripts/archive-native-windows-sources.rb",
         "desktop/scripts/native_windows_sources.rb",
+        "desktop/scripts/native_input_sources.rb",
         "desktop/native-windows-pgvector-build.json",
     ]).freeze
 
