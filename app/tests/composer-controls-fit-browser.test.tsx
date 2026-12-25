@@ -335,9 +335,9 @@ describe.skipIf(!asked)("the message box's controls", () => {
         expect(
           await label.evaluate((one) => one.scrollWidth > one.clientWidth),
         ).toBe(true);
-        expect(await slot(page, "model").getAttribute("aria-label")).toContain(
-          LONG_MODEL.label,
-        );
+        await expectSettled(() =>
+          slot(page, "model").getAttribute("aria-label"),
+        ).toContain(LONG_MODEL.label);
 
         /*
          * Larger text, the browser's own Large. The page is never narrower than 20rem (theme.css),
@@ -418,6 +418,18 @@ describe.skipIf(!asked)("the message box's controls", () => {
               );
               await page.close();
             }
+        // The conversation's other states: skipping approvals, and answering what the Bot asked.
+        skip.bots.set(BOT.id, true);
+        for (const state of ["skipping", "answering"])
+          for (const width of [390, 1280]) {
+            waits = state === "answering";
+            const page = await open(engine, `/channel/${CONVERSATION}`, {
+              width,
+            });
+            await type(page);
+            await shoot(page, shots, `controls-${state}-${width}-${engine}`);
+            await page.close();
+          }
       },
       240_000,
     );

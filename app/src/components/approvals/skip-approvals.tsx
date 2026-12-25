@@ -101,7 +101,7 @@ function SkipApprovalsMenu({
             <IconShieldExclamation aria-hidden className="size-4 shrink-0" />
             {/* In a narrow box, on a phone or beside a panel, there is no room for the words beside
                 the model and the microphone. The line over the box says them. */}
-            <span className="hidden @lg/composer-row:inline">
+            <span className="hidden @md/composer-row:inline">
               {SKIP_APPROVALS_TITLE}
             </span>
           </>
