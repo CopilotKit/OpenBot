@@ -4,6 +4,7 @@ import { getServiceTerms } from "@/lib/api/generated/people/people";
 import { organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { unavailableSaid } from "@/lib/load-failure";
+import { KEPT_WHILE_OPEN } from "@/lib/route-data";
 
 /**
  * The terms of service a person agrees to before they use OpenBot (getServiceTerms): the version in
@@ -43,6 +44,8 @@ function olderOpenBot(error: unknown): boolean {
 export function serviceTermsQueryOptions() {
   return queryOptions({
     queryKey: serviceTermsKeys.mine,
+    // The gate decides on it at every move, so it is never dropped and asked for again (route-data.ts).
+    gcTime: KEPT_WHILE_OPEN,
     queryFn: async ({ signal }): Promise<ServiceTerms> => {
       try {
         return await getServiceTerms(organizationId(), "me", {

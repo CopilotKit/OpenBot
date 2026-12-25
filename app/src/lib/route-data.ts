@@ -21,6 +21,26 @@ function isInfinite(
   return "initialPageParam" in options;
 }
 
+/**
+ * HOW LONG AN ANSWER THE SIGNED-IN GATE DECIDES ON STAYS IN MEMORY: as long as the page is open.
+ *
+ * The gate (`_authed`'s `beforeLoad`) runs again on every move inside the app, a message sent from
+ * home among them: home opens the conversation's placeholder, and the message is drawn there. It
+ * decides from what it read before (the terms, the AI connection, an account being deleted, the
+ * shortened tool names, what OpenBot can do), and none of those is on a screen. TanStack Query drops
+ * a read no screen holds after five minutes (`gcTime`), so after five quiet minutes, or a phone
+ * waking the app from the background, the gate asked for all of them again, and the move waited for
+ * the slowest. Found on OpenBot Cloud from an iPhone home-screen app, 25 Dec 2026: the box emptied on
+ * Send, and the message and "Thinking" came 1 to 2 seconds later.
+ *
+ * Kept, the gate decides from the last answer as it always has within those five minutes. Each read
+ * is still asked again when a write says it changed (invalidated), and the gate waits for that, so
+ * nothing decides from an answer before the write. Every read the gate waits on takes this as its
+ * `gcTime`; app/tests/send-paints-at-once-browser.test.tsx sends from home after the page's clock
+ * has run past five minutes, through the real gate, and fails if any of them is asked for again.
+ */
+export const KEPT_WHILE_OPEN = Number.POSITIVE_INFINITY;
+
 /** How long a page's route waits for its first screen's data before the page takes over. */
 export const FIRST_SCREEN_WAIT_MS = 300;
 

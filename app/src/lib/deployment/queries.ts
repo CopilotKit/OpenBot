@@ -25,6 +25,7 @@ import { desktopShell } from "@/lib/desktop/shell";
 import { inDesktopCookieMode } from "@/lib/desktop/window-sign-in";
 import { noteKindsSent } from "@/lib/live/hinted";
 import { currentOrganizationId } from "@/lib/organizations/current";
+import { KEPT_WHILE_OPEN } from "@/lib/route-data";
 
 /**
  * What this deployment can do, as the server is willing to say it.
@@ -757,6 +758,8 @@ export function deploymentCapabilitiesQueryOptions() {
     queryKey: deploymentKeys.capabilities(),
     // Configuration, not data. It cannot change without the process restarting.
     staleTime: Number.POSITIVE_INFINITY,
+    // The gate decides on it at every move, so it is never dropped and asked for again (route-data.ts).
+    gcTime: KEPT_WHILE_OPEN,
     queryFn: async ({ signal }): Promise<DeploymentCapabilities> => {
       const body = await readDeployment({
         signal,
