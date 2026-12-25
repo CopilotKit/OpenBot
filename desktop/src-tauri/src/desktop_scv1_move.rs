@@ -52,6 +52,10 @@ pub(crate) struct Pending {
     /// Putting the earlier OpenBot back after a move that failed or was cut short, as
     /// `scv1_move_status` says it; the move waits while it is `restoring`.
     put_back: Option<PutBackStatus>,
+    /// A put-back was due at this launch (`put_back_due`). The move waits for Retry on this alone:
+    /// a put-back can end before `put_back` is read, timed out or with the earlier OpenBot in use,
+    /// and leave no status.
+    put_back_due: bool,
 }
 
 /// Whether the move from `source` began at an earlier launch: its journal has a step done.
@@ -113,7 +117,8 @@ pub(crate) async fn scv1_move_pending(app: tauri::AppHandle) -> Option<Pending> 
     // A move that failed, or was cut short by a close or a crash, before the earlier OpenBot was
     // put back as it was: put back now, in the background (`begin_put_back`), so this answers at
     // once; the window reads how it goes (`scv1_move_status`).
-    if !moving && put_back_due(&folder, &found.root) {
+    let due = put_back_due(&folder, &found.root);
+    if !moving && due {
         let (putting, put_in, root) = (app.clone(), folder.clone(), found.root.clone());
         begin_put_back(&MOVING, &STATUS, move || {
             use_scv1_engine_folders(&root);
@@ -128,6 +133,7 @@ pub(crate) async fn scv1_move_pending(app: tauri::AppHandle) -> Option<Pending> 
     }
     Some(Pending {
         put_back: status_now(&STATUS).put_back,
+        put_back_due: due,
         resumes: resumes(&folder, &found.root),
         root: found.root.to_string_lossy().into_owned(),
     })

@@ -32,6 +32,11 @@ export type Scv1Pending = {
   resumes?: boolean;
   /** Putting the earlier OpenBot back at this launch, as `scv1_move_status` says it. */
   putBack?: Scv1PutBack | null;
+  /**
+   * A put-back was due at this launch. The move waits for Retry on this alone: a put-back can end
+   * before the first check reads its status, and leave none.
+   */
+  putBackDue?: boolean;
 };
 
 /**
@@ -238,12 +243,15 @@ export function Scv1MoveRun({
   root,
   starting,
   putBack: putBackAtLaunch = null,
+  putBackDue = false,
   onDone,
 }: {
   root: string;
   starting: Progress[];
   /** The put-back `scv1_move_pending` said at launch, until `scv1_move_status` says more. */
   putBack?: Scv1PutBack | null;
+  /** `scv1_move_pending` said a put-back was due at this launch, with a status or none. */
+  putBackDue?: boolean;
   onDone: (moved: Scv1Moved) => void;
 }) {
   const [stages, setStages] = useState<Stages>(scv1Stages);
@@ -256,8 +264,9 @@ export function Scv1MoveRun({
   // A launch that put the earlier OpenBot back after a move that failed doesn't move again on its
   // own: the person presses Retry once it's back (or once they've started it themselves). Never
   // on what the status says later: a put-back that ends "in use" leaves nothing to say, and a move
-  // then would take down the earlier OpenBot the person just started by hand.
-  const fromPutBack = putBackAtLaunch !== null && attempt === 0;
+  // then would take down the earlier OpenBot the person just started by hand. Nor on a status at
+  // all: one that ended before launch read it left none, and only `putBackDue` says it was due.
+  const fromPutBack = (putBackAtLaunch !== null || putBackDue) && attempt === 0;
 
   useEffect(() => {
     let alive = true;

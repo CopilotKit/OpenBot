@@ -133,16 +133,19 @@ type ReleaseOutcome = ReleaseMove & {
 
 /*
  * A later check at this launch replaces what an earlier one found, but never drops a put-back it
- * saw: one that ended "in use" (the person started their earlier OpenBot by hand) has nothing left
- * to say by the second check, and the move must still wait for Retry rather than take that one down.
+ * saw, or that one was due: one that ended "in use" (the person started their earlier OpenBot by
+ * hand) has nothing left to say by the second check, and isn't due any more, and the move must still
+ * wait for Retry rather than take that one down.
  */
 function keepLaunchPutBack(
   seen: Scv1Pending | null,
   found: Scv1Pending,
 ): Scv1Pending {
-  return found.putBack || !seen?.putBack
-    ? found
-    : { ...found, putBack: seen.putBack };
+  return {
+    ...found,
+    putBack: found.putBack ?? seen?.putBack ?? null,
+    putBackDue: Boolean(found.putBackDue || seen?.putBackDue),
+  };
 }
 
 function installationKeyFor(root: string, harness: HarnessChoice | null) {
@@ -2228,6 +2231,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
         root={scv1.root}
         starting={steps}
         putBack={scv1.putBack}
+        putBackDue={scv1.putBackDue}
         onDone={() => {
           setSteps([]);
           setScv1(null);

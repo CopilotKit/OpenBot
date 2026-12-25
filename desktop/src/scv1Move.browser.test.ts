@@ -1027,6 +1027,77 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
   });
 
   /*
+   * A put-back that ended before the launch's first check read its status (it timed out, or the
+   * earlier OpenBot was in use) leaves no status at all. The shell still says one was due
+   * (`putBackDue`), and the move waits for Retry on that.
+   */
+  test("a put-back due with no status at the first check still waits for Retry, at 1000x633", async () => {
+    const page = await browser.newPage({
+      viewport: { width: 1000, height: 633 },
+    });
+    try {
+      const served = await buildWindow({ VITE_OPENBOT_NATIVE: "true" });
+      await page.addInitScript(`
+        let control;
+        Object.defineProperty(globalThis, "__workbench", {
+          configurable: true,
+          get: () => control,
+          set: (next) => {
+            control = next;
+            next.setAnswer("scv1_move_pending", {
+              mode: "value",
+              value: {
+                root: ${JSON.stringify(ROOT)},
+                resumes: true,
+                putBack: null,
+                putBackDue: true,
+              },
+            });
+            next.setAnswer("scv1_move_status", {
+              mode: "value",
+              value: { putBack: null, settings: null },
+            });
+            next.setAnswer("scv1_move_carry", {
+              mode: "value",
+              value: {
+                licence: null,
+                connection: { provider: "anthropic", login: "api-key" },
+              },
+            });
+            next.setAnswer("already_running", { mode: "value", value: false });
+            next.setAnswer("start_stack", { mode: "value", value: null });
+            next.setAnswer("scv1_move_run", { mode: "never" });
+          },
+        });
+      `);
+      await open(page, "", served);
+      await page
+        .getByRole("heading", { name: "Moving your earlier OpenBot here" })
+        .waitFor({ timeout: 10_000 });
+      // Two status reads later, still nothing moved on its own.
+      await page.waitForTimeout(2_500);
+      await settled(page);
+      const runs = () =>
+        page.evaluate(
+          () =>
+            globalThis.__workbench
+              ?.calls()
+              .filter(({ command }) => command === "scv1_move_run").length ?? 0,
+        );
+      const beforeRetry = {
+        moves: await runs(),
+        retry: (await failureWhere(page)).retry,
+      };
+      console.log(
+        `put back due, no status: ${JSON.stringify({ beforeRetry })}`,
+      );
+      expect(beforeRetry).toEqual({ moves: 0, retry: "reachable" });
+    } finally {
+      await page.close();
+    }
+  });
+
+  /*
    * Seen on a Mac: the key the earlier OpenBot ran on was refused at Start, and Back opened
    * "Connect your AI" with no API key field, so no other key could be given.
    *
