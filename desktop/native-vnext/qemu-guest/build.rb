@@ -171,6 +171,7 @@ Dir.mktmpdir(".openbot-guest-", File.dirname(output)) do |temporary|
     install(root, "#{ASSET_DIR}/hosts", "127.0.0.1 localhost\n127.0.1.1 openbot-computer\n::1 localhost ip6-localhost ip6-loopback\n")
     install(root, "#{ASSET_DIR}/uplink.nft", File.binread(File.join(__dir__, "uplink.nft")))
     install(root, "/etc/systemd/network/10-openbot-egress.link", File.binread(File.join(__dir__, "uplink.link")))
+    install(root, "/etc/systemd/networkd.conf.d/10-openbot-uplink.conf", File.binread(File.join(__dir__, "uplink-networkd.conf")))
     install(root, "/etc/systemd/system/openbotvnext.slice",
             "[Unit]\nDescription=OpenBot Desktop vNext Computer policy scope\n\n[Slice]\n")
     install(root, "/etc/systemd/system/openbot-vnext-private-uplink.service", File.binread(File.join(__dir__, "uplink.service")))

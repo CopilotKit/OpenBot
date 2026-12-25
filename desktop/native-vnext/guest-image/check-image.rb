@@ -139,6 +139,7 @@ begin
             seal << "/#{name} differs from the overlay manifest" unless File.file?(path) && Digest::SHA256.file(path).hexdigest == digest
         end
         %w[usr/lib/openbot-vnext-qemu/uplink.nft usr/lib/openbot-vnext-qemu/guest-policy.bpf.o etc/systemd/network/10-openbot-egress.link
+           etc/systemd/networkd.conf.d/10-openbot-uplink.conf
            etc/systemd/system/openbot-managed-computer.service.d/20-vnext-guest-policy.conf
            etc/systemd/system/openbot-vnext-private-uplink.service etc/systemd/system/openbotvnext.slice].each do |name|
             seal << "/#{name} is missing or not in the overlay manifest" unless manifest["files"].key?(name)

@@ -67,4 +67,21 @@ class GuestOverlayEngineTest < Minitest::Test
         assert_equal "net.ipv4.ping_group_range = 1001 1001\n", File.read(File.join(output, sysctl))
         assert manifest.fetch("files").key?(sysctl), "#{sysctl} not in the manifest"
     end
+
+    # networkd removed the uplink's rule 12100 as foreign when it started after the uplink unit
+    # (24 Dec 2026), and the Computer had no internet. networkd leaves foreign rules alone, the uplink
+    # starts after networkd without requiring it, and the uplink fails when the rule is gone.
+    def test_networkd_keeps_the_uplink_rule
+        output, manifest = build
+        conf = "etc/systemd/networkd.conf.d/10-openbot-uplink.conf"
+        assert_match(/^\[Network\]\nManageForeignRoutingPolicyRules=no$/, File.read(File.join(output, conf)))
+        assert manifest.fetch("files").key?(conf), "#{conf} not in the manifest"
+        unit = File.read(File.join(output, "etc/systemd/system/openbot-vnext-private-uplink.service"))
+        assert_includes unit.lines.map(&:chomp), "After=systemd-networkd.service"
+        refute_match(/^(Requires|Wants|BindsTo|Requisite)=.*systemd-networkd/, unit)
+        last = unit.lines.grep(/\AExecStart=/).last
+        assert_includes last, "ip -4 rule list priority 12100 fwmark 0x4f42 table 121"
+        assert_includes last, "ip -4 route show table 121 default"
+        assert_includes last, "exit 1"
+    end
 end
