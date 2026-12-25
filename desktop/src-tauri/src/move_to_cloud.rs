@@ -427,6 +427,11 @@ pub trait Here {
     fn stays(&mut self, _verification: &Verification) -> Option<String> {
         None
     }
+    /// What no move carries and that doesn't keep this OpenBot, a line each for the result's notes.
+    /// Asked once `stays` has answered.
+    fn left_out(&mut self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// A kind that must have arrived, all of it, before the move removes anything (`not_all_here`).
@@ -919,6 +924,7 @@ pub fn run(
     //    holds something no move carries yet stays, and the result says why first.
     progress.running(Stage::Remove, None);
     let stays = here.stays(&verification);
+    let left_out = here.left_out();
     here.moved().map_err(failed(Stage::Verify))?;
     let before = here.footprint();
     let free_before = here.free_space();
@@ -963,6 +969,7 @@ pub fn run(
                     .map(|note| note.message),
             )
             .chain(aside_said)
+            .chain(left_out)
             .collect(),
         left_behind,
         connect_ai: None,

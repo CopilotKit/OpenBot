@@ -17,10 +17,17 @@ compared is exactly what went, not what a rule says should have.
 THE RULE. Every regular file in either volume is matched against a record that carried it. What
 matches nothing, a file too big to move among them, keeps the earlier OpenBot on this computer and
 is named. Chromium's locks and caches are not the person's data (`scv1_profiles::left_behind`), and
-are not counted. A volume that can't be read keeps it too.
+are not counted. A volume that can't be read keeps it too. What went is the person's own seat for
+each Bot (`<person>~<bot>`): a file in any other folder is matched against nothing.
+
+FILE LINKS. A link holds no bytes of its own: what it points to inside a Bot's folder is a regular
+file there, held to the rule above. The link itself isn't carried, and doesn't keep the earlier
+OpenBot: the result names, for each Bot, how many stay behind and how many point outside its folder
+(`links`, `links_said`). Links that can't be listed or read keep it, as a volume that can't be read
+does.
 */
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 
@@ -244,13 +251,13 @@ impl Outside {
     }
 }
 
-/// The Bot a workspace seat is for: `<bot>`, or `<person>~<bot>`.
-fn seat_bot(seat: &str) -> &str {
-    seat.split_once('~').map_or(seat, |(_, bot)| bot)
+/// The Bot a seat is for when it is the person's own seat for it (`<person>~<bot>`), else None.
+fn person_seat_bot<'a>(seat: &'a str, person: Option<&str>) -> Option<&'a str> {
+    seat.strip_prefix(person?)?.strip_prefix('~')
 }
 
-/// Where the shared computer may keep a file the export left out, as `outside` reads its places:
-/// the person's seat for the Bot, then the Bot's own, or the one folder for every Bot.
+/// Where the shared computer keeps a file the export left out, as `outside` reads its places: the
+/// person's seat for the Bot, or the one folder for every Bot.
 pub fn left_at(file: &LeftFile, separate: bool, person: Option<&str>) -> Vec<String> {
     if !separate {
         return vec![format!("/workspace/{}", file.path)];
@@ -258,7 +265,6 @@ pub fn left_at(file: &LeftFile, separate: bool, person: Option<&str>) -> Vec<Str
     person
         .map(|person| format!("/workspace/computers/{person}~{}/{}", file.bot, file.path))
         .into_iter()
-        .chain([format!("/workspace/computers/{}/{}", file.bot, file.path)])
         .collect()
 }
 
@@ -285,9 +291,11 @@ pub fn outside(listing: &str, separate: bool, carried: &Carried) -> Outside {
                     .strip_prefix("computers/")
                     .and_then(|rest| rest.split_once('/'))
                     .is_some_and(|(seat, file)| {
-                        carried
-                            .workspace
-                            .contains(&(seat_bot(seat).to_owned(), file.to_owned()))
+                        person_seat_bot(seat, carried.person.as_deref()).is_some_and(|bot| {
+                            carried
+                                .workspace
+                                .contains(&(bot.to_owned(), file.to_owned()))
+                        })
                     })
             } else {
                 carried_anywhere.contains(inside)
@@ -319,6 +327,120 @@ pub fn outside(listing: &str, separate: bool, carried: &Carried) -> Outside {
         }
     }
     out
+}
+
+/// The file links on the shared computer the move doesn't carry: how many, and how many of those
+/// point outside their folder.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct LinkCount {
+    pub links: usize,
+    pub outside: usize,
+}
+
+/// The file links on the shared computer, by the Bot whose folder holds them.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Links {
+    /// For each Bot, by id: the links in its own folder (the person's seat for it).
+    pub bots: BTreeMap<String, LinkCount>,
+    /// The links in no Bot's own folder: the one folder for every Bot, or any other.
+    pub elsewhere: LinkCount,
+}
+
+/**
+Each file link on the shared computer, as `stack::StoppedComputer::links` lists them: its path, a
+tab, then where it leads (`realpath -e`), or nothing when it leads nowhere; a line each. A link counts
+as pointing inside when where it leads is in the same folder: the Bot's seat, its profile, or the one
+folder for every Bot. Chromium's locks under `/profiles` are not the person's data and are not counted
+(`scv1_profiles::left_behind`). A line that isn't one link, as one whose name holds a line break
+gives, is an error: then what is there isn't known.
+*/
+pub fn links(listing: &str, separate: bool, person: Option<&str>) -> Result<Links, String> {
+    let mut out = Links::default();
+    for line in listing.lines().filter(|line| !line.is_empty()) {
+        let (path, target) = line
+            .split_once('\t')
+            .filter(|(path, target)| {
+                path.starts_with('/') && (target.is_empty() || target.starts_with('/'))
+            })
+            .ok_or_else(|| "a file link's name couldn't be read".to_owned())?;
+        // The folder the link is in, and its Bot when that folder is the person's seat for one.
+        let (folder, bot, profile) = if let Some(inside) = path.strip_prefix("/profiles/") {
+            let Some((seat, file)) = inside.split_once('/') else {
+                return Err("a file link's place couldn't be read".to_owned());
+            };
+            if crate::scv1_profiles::left_behind(file) {
+                continue;
+            }
+            (
+                Some(format!("/profiles/{seat}/")),
+                person_seat_bot(seat, person),
+                true,
+            )
+        } else if let Some(inside) = path.strip_prefix("/workspace/") {
+            if !separate {
+                (Some("/workspace/".to_owned()), None, false)
+            } else {
+                match inside
+                    .strip_prefix("computers/")
+                    .and_then(|rest| rest.split_once('/'))
+                {
+                    Some((seat, _)) => (
+                        Some(format!("/workspace/computers/{seat}/")),
+                        person_seat_bot(seat, person),
+                        false,
+                    ),
+                    None => (None, None, false),
+                }
+            }
+        } else {
+            return Err("a file link's place couldn't be read".to_owned());
+        };
+        let inside = folder.as_deref().is_some_and(|folder| {
+            target.strip_prefix(folder).is_some_and(|file| {
+                !file.is_empty() && !(profile && crate::scv1_profiles::left_behind(file))
+            })
+        });
+        let count = match bot {
+            Some(bot) => out.bots.entry(bot.to_owned()).or_default(),
+            None => &mut out.elsewhere,
+        };
+        count.links += 1;
+        if !inside {
+            count.outside += 1;
+        }
+    }
+    Ok(out)
+}
+
+/// The result's lines for the file links the move left behind: one for each Bot, by `name`, and
+/// one for those in no Bot's own folder.
+pub fn links_said(links: &Links, name: &dyn Fn(&str) -> String) -> Vec<String> {
+    let line = |count: &LinkCount, whose: String, folder: &str| {
+        let outside = if count.outside > 0 {
+            format!("; {} point outside {folder}", count.outside)
+        } else {
+            String::new()
+        };
+        format!(
+            "{} file links in {whose} files stay behind; the files they point to inside {folder} \
+             are moved{outside}.",
+            count.links
+        )
+    };
+    let mut said: Vec<String> = links
+        .bots
+        .iter()
+        .filter(|(_, count)| count.links > 0)
+        .map(|(bot, count)| line(count, format!("{}'s", name(bot)), "its folder"))
+        .collect();
+    if links.elsewhere.links > 0 {
+        said.push(line(
+            &links.elsewhere,
+            "your Bots'".to_owned(),
+            "their folders",
+        ));
+    }
+    said
 }
 
 #[cfg(test)]
@@ -443,17 +565,72 @@ mod tests {
         // One folder for every Bot: the workspace root is each Bot's, and what went is matched there.
         assert!(!outside("/workspace/notes/plan.md\n", false, &carried).any());
         assert!(outside("/workspace/other.txt\n", false, &carried).any());
-        // A Bot's folder named for the Bot alone is still that Bot's.
-        assert!(!outside(
-            "/workspace/computers/agent_1/notes/plan.md\n",
-            true,
-            &carried
-        )
-        .any());
+        // What went is the person's seat for the Bot: a folder for the Bot alone, or another
+        // person's seat for it, holds other files, even at the same path.
+        for other in ["agent_1", "user_2~agent_1"] {
+            let listing = format!(
+                "/workspace/computers/{other}/notes/plan.md\n\
+                 /workspace/computers/user_1~agent_1/notes/plan.md\n"
+            );
+            assert_eq!(
+                outside(&listing, true, &carried),
+                Outside {
+                    workspace: 1,
+                    ..Outside::default()
+                },
+                "{other}"
+            );
+        }
 
         // Data that can't be read: nothing can be said to have arrived.
         let mut broken = Tap::new(Served(HashMap::from([(2, b"not gzip at all".to_vec())])));
         sent(&mut broken, 2);
         assert!(broken.reading().lock().unwrap().carried().is_err());
+    }
+
+    /// File links are counted for the Bot whose own folder holds them, apart by where they point;
+    /// Chromium's locks are not; one whose name can't be read is an error.
+    #[test]
+    fn file_links_are_counted_for_their_bot_and_said_once_for_each() {
+        let seat = "/workspace/computers/user_1~agent_1";
+        let listing = format!(
+            "{seat}/media/plan-link.md\t{seat}/notes/plan.md\n\
+             {seat}/media/out.iso\t/etc/passwd\n\
+             {seat}/media/gone\t\n\
+             /workspace/computers/agent_1/x\t/workspace/computers/agent_1/y\n\
+             /profiles/user_1~agent_1/SingletonLock\t\n\
+             /profiles/user_1~agent_1/Default/l\t/profiles/user_1~agent_1/Default/Cookies\n"
+        );
+        let links = links(&listing, true, Some("user_1")).unwrap();
+        assert_eq!(
+            links.bots["agent_1"],
+            LinkCount {
+                links: 4,
+                outside: 2
+            }
+        );
+        assert_eq!(
+            links.elsewhere,
+            LinkCount {
+                links: 1,
+                outside: 0
+            }
+        );
+        assert_eq!(
+            links_said(&links, &|_| "Research".to_owned()),
+            [
+                "4 file links in Research's files stay behind; the files they point to inside its \
+                 folder are moved; 2 point outside its folder.",
+                "1 file links in your Bots' files stay behind; the files they point to inside \
+                 their folders are moved.",
+            ]
+        );
+        assert!(links_said(&Links::default(), &|bot| bot.to_owned()).is_empty());
+        for unreadable in [format!("{seat}/two\n"), "/elsewhere/x\t\n".to_owned()] {
+            assert!(
+                super::links(&unreadable, true, Some("user_1")).is_err(),
+                "{unreadable:?}"
+            );
+        }
     }
 }

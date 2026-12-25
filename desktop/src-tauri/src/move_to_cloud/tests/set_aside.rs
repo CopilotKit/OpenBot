@@ -129,6 +129,8 @@ struct EarlierOnEngine {
     kept: Vec<Kept>,
     carried: Vec<(String, String)>,
     removed: bool,
+    /// The result's lines for the file links on its computer (`left_out`).
+    links_said: Vec<String>,
 }
 
 impl EarlierOnEngine {
@@ -245,10 +247,21 @@ impl Here for EarlierOnEngine {
         if left.any() {
             return Some(format!("on its computer and not moved: {left:?}"));
         }
+        let links = match computer
+            .links()
+            .and_then(|links| scv1_computer_files::links(&links, true, Some("user_1")))
+        {
+            Ok(links) => links,
+            Err(detail) => return Some(format!("its file links couldn't be listed: {detail}")),
+        };
         if !scv1_set_aside::unchanged(computer, &kept).unwrap() {
             return Some("a kept file changed".into());
         }
+        self.links_said = scv1_computer_files::links_said(&links, &|_| "Research".to_owned());
         None
+    }
+    fn left_out(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.links_said)
     }
 }
 
@@ -267,10 +280,12 @@ fn sha256_of(path: &Path) -> String {
 /**
 On a real engine: an earlier OpenBot's shared computer (its Compose `agent-computer` with its two
 volumes, each Bot's files in a folder of its own) holding a 150 MB file the export left out for its
-size, a file that went, and a link. The move keeps the big file on this computer, byte for byte,
+size, a file that went, and file links. The move keeps the big file on this computer, byte for byte,
 and the earlier OpenBot is removed. As the move was before (`OPENBOT_TEST_BEFORE=1`), it stays. A
 copy cut short counts for nothing and it stays; a disk without room copies nothing, says so, and it
-stays; a link is never followed or copied, and it stays.
+stays. File links don't keep it: one line names them for the Bot, apart by where they point. A link
+whose name can't be read keeps it; so does a file a link points to that didn't go. A link left out
+for its size is never followed or copied, and it stays.
 
 ```sh
 cargo test --locked --lib kept_whole -- --ignored
@@ -335,8 +350,7 @@ fn a_big_file_on_a_real_shared_computer_is_kept_whole_and_the_earlier_openbot_go
                  truncate -s 150M {seat}/media/big.iso
                  printf start | dd of={seat}/media/big.iso conv=notrunc status=none
                  printf end | dd of={seat}/media/big.iso bs=1 seek=157286397 conv=notrunc status=none
-                 echo plan > {seat}/notes/plan.md
-                 ln -s /etc/passwd {seat}/media/link.iso"
+                 echo plan > {seat}/notes/plan.md"
             ),
         ]);
         let source_sha = compose(&[
@@ -391,6 +405,7 @@ fn a_big_file_on_a_real_shared_computer_is_kept_whole_and_the_earlier_openbot_go
                     kept: Vec::new(),
                     carried: vec![("agent_1".into(), "notes/plan.md".into())],
                     removed: false,
+                    links_said: Vec::new(),
                 };
                 let moved = run(
                     &mut local,
@@ -486,6 +501,82 @@ fn a_big_file_on_a_real_shared_computer_is_kept_whole_and_the_earlier_openbot_go
             other => panic!("{other:?}"),
         }
         assert!(!parent.join(scv1_set_aside::FOLDER).exists());
+
+        // What went wrong below, said together at the end.
+        let mut wrong: Vec<String> = Vec::new();
+        // Each case stops the computer to read it: started again to change its files.
+        let on_computer = |script: &str| {
+            compose(&["start", "agent-computer"]);
+            compose(&["exec", "-T", "agent-computer", "sh", "-c", script]);
+        };
+
+        // Links in a Bot's files: one into its folder, one out of it. They aren't carried, and
+        // don't keep the earlier OpenBot; one line names them, for the Bot. The file the link
+        // into the folder points to went.
+        on_computer(&format!(
+            "set -e
+             ln -s ../notes/plan.md {seat}/media/plan-link.md
+             ln -s /etc/passwd {seat}/media/link.iso"
+        ));
+        let (moved, here, _) = run_case(
+            "links",
+            vec![big.clone()],
+            &["media/big.iso"],
+            Some(u64::MAX),
+            false,
+        );
+        eprintln!("links: {moved:?}, removed: {}", here.removed);
+        if !here.removed {
+            wrong.push(format!("links: the earlier OpenBot stayed: {moved:?}"));
+        }
+        let said = "2 file links in Research's files stay behind; the files they point to inside \
+                    its folder are moved; 1 point outside its folder.";
+        if !moved
+            .as_ref()
+            .is_ok_and(|moved| moved.notes.iter().any(|note| note == said))
+        {
+            wrong.push(format!("links: not named as left out: {moved:?}"));
+        }
+
+        // A link whose name can't be read: what it is isn't known, so the earlier OpenBot stays.
+        on_computer(&format!(
+            "ln -s ../notes/plan.md \"{seat}/media/two
+lines.md\""
+        ));
+        let (moved, here, _) = run_case(
+            "unread",
+            vec![big.clone()],
+            &["media/big.iso"],
+            Some(u64::MAX),
+            false,
+        );
+        eprintln!("unread: {moved:?}, removed: {}", here.removed);
+        if here.removed {
+            wrong.push(format!("unread: the earlier OpenBot went: {moved:?}"));
+        }
+        on_computer(&format!("rm \"{seat}/media/two\nlines.md\""));
+
+        // A link into the folder whose file didn't go: that file keeps the earlier OpenBot.
+        on_computer(&format!(
+            "set -e
+             echo draft > {seat}/notes/draft.md
+             ln -s ../notes/draft.md {seat}/media/draft-link.md"
+        ));
+        let (moved, here, _) = run_case(
+            "target",
+            vec![big.clone()],
+            &["media/big.iso"],
+            Some(u64::MAX),
+            false,
+        );
+        eprintln!("target: {moved:?}, removed: {}", here.removed);
+        if here.removed {
+            wrong.push(format!("target: the earlier OpenBot went: {moved:?}"));
+        }
+        on_computer(&format!(
+            "rm {seat}/notes/draft.md {seat}/media/draft-link.md"
+        ));
+        assert!(wrong.is_empty(), "{wrong:#?}");
 
         // A link: never followed or copied, and it stays.
         let (moved, here, parent) = run_case(

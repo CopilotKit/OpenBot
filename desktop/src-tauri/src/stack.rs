@@ -6589,7 +6589,23 @@ const COMPUTER_FILE_COPY: &str = r#"p=$1
 [ -f "$p" ] && [ ! -L "$p" ] && [ "$(realpath -e -- "$p")" = "$p" ] || exit 3
 exec cat -- "$p""#;
 
+/// Each file link in its two volumes: its path, a tab, and where it leads (`realpath -e`), or
+/// nothing when it leads nowhere; a line each (`scv1_computer_files::links`).
+const COMPUTER_LINKS: &str = r#"exec find /workspace /profiles -type l -exec sh -c 'for p do printf "%s\t%s\n" "$p" "$(realpath -e -- "$p" 2>/dev/null)"; done' sh {} +"#;
+
 impl StoppedComputer {
+    /// Every file link in its two volumes, and where each leads (`COMPUTER_LINKS`).
+    pub fn links(&self) -> Result<String, String> {
+        let output = self
+            .read(COMPUTER_LINKS, &[])
+            .output()
+            .map_err(|error| format!("could not list the shared computer's file links: {error}"))?;
+        if !output.status.success() {
+            return Err(command_said(&output.stderr));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
     /// Every regular file in its two volumes, a path a line.
     pub fn listing(&self) -> Result<String, String> {
         let output = self

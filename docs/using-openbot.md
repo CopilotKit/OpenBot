@@ -931,6 +931,13 @@ aren't among your approval rules. If your earlier OpenBot holds either, it isn't
 move's screen names what it holds. **Allow for this conversation** answers don't move, so a moved Bot
 asks again in that conversation.
 
+File links in your Bots' files (a shortcut to another file, such as the ones a Bot's `npm install`
+or `python -m venv` makes) aren't carried. The files they point to inside a Bot's folder are moved.
+When the move is done, the screen says, for each Bot, how many links stayed behind and how many of
+them pointed outside its folder. A Bot can make them again, for example by running `npm install`
+once more. If OpenBot can't list the links, nothing is deleted, and the screen says so with
+**Retry**.
+
 Your saved passwords and sign-ins come over sealed for this OpenBot. Your text message, Slack,
 Teams and phone notification settings come too, and OpenBot starts its server again so they work at
 once. When the move is done, the screen names anything to sign in to again, any setting to set

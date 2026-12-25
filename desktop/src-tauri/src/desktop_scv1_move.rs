@@ -773,6 +773,7 @@ fn move_into_native(
         person,
         computer: None,
         aside: Vec::new(),
+        links_said: Vec::new(),
     };
     let asked = moving::Asked {
         include_model_keys: true,
@@ -894,6 +895,8 @@ struct Scv1Here {
     computer: Option<stack::StoppedComputer>,
     /// The files left out for their size, kept on this computer (`set_aside`).
     aside: Vec<scv1_set_aside::Kept>,
+    /// The result's lines for the file links left on its computer (`stays`, `left_out`).
+    links_said: Vec<String>,
 }
 
 impl Scv1Here {
@@ -911,29 +914,32 @@ impl Scv1Here {
             .ok_or_else(|| "the shared computer wasn't found".to_owned())
     }
 
-    /// Each Bot's name in its database, by id; a Bot with none is named by its id.
+    /// A Bot's name in its database; a Bot with none is named by its id.
+    fn bot_name(&self, bot: &str) -> String {
+        let query = format!(
+            "select name from agents where id = '{}'",
+            bot.replace('\'', "''")
+        );
+        let name = stack::database_answer(&self.engine, &self.root, &query, DATABASE_WITHIN)
+            .map(|answer| answer.trim().to_owned())
+            .unwrap_or_default();
+        if name.is_empty() {
+            bot.to_owned()
+        } else {
+            name
+        }
+    }
+
+    /// Each Bot's name in its database, by id (`bot_name`).
     fn bot_names(
         &self,
         left: &[scv1_computer_files::LeftFile],
     ) -> std::collections::HashMap<String, String> {
         let mut names = std::collections::HashMap::new();
         for file in left {
-            if names.contains_key(&file.bot) {
-                continue;
+            if !names.contains_key(&file.bot) {
+                names.insert(file.bot.clone(), self.bot_name(&file.bot));
             }
-            let query = format!(
-                "select name from agents where id = '{}'",
-                file.bot.replace('\'', "''")
-            );
-            let name = stack::database_answer(&self.engine, &self.root, &query, DATABASE_WITHIN)
-                .map(|answer| answer.trim().to_owned())
-                .unwrap_or_default();
-            let name = if name.is_empty() {
-                file.bot.clone()
-            } else {
-                name
-            };
-            names.insert(file.bot.clone(), name);
         }
         names
     }
@@ -984,7 +990,8 @@ What lasts on scv1's Bots' computers that the move didn't carry, by the words th
 in. Every file on the shared computer's two volumes (`/workspace`, `/profiles`: the server's
 `agent-computer` `volumes:`), against the records that went
 (`scv1_computer_files`). The volumes of a computer the supervisor made can't be read from here:
-any is named. Whatever can't be read or compared is named too: doubt keeps scv1.
+any is named. Whatever can't be read or compared is named too: doubt keeps scv1. With them, the
+file links on its volumes (`scv1_computer_files::links`), which don't keep scv1.
 */
 fn computer_kinds(
     engine: &openbot_desktop_lib::engine::Address,
@@ -992,10 +999,10 @@ fn computer_kinds(
     reading: &Mutex<scv1_computer_files::Reading>,
     computer: Result<&stack::StoppedComputer, String>,
     kept: &[scv1_set_aside::Kept],
-) -> Vec<&'static str> {
+) -> (Vec<&'static str>, scv1_computer_files::Links) {
     let doubt = |what: &str, detail: String| {
         log::warn!("[scv1 move] {what}: {detail}");
-        vec![COMPUTER_UNREAD]
+        (vec![COMPUTER_UNREAD], scv1_computer_files::Links::default())
     };
     let carried = match reading.lock() {
         Ok(mut reading) => reading.carried(),
@@ -1022,11 +1029,19 @@ fn computer_kinds(
         Ok(listing) => listing,
         Err(detail) => return doubt("its computer's files couldn't be listed", detail),
     };
+    let links = match computer
+        .links()
+        .and_then(|links| scv1_computer_files::links(&links, separate, carried.person.as_deref()))
+    {
+        Ok(links) => links,
+        Err(detail) => return doubt("its computer's file links couldn't be listed", detail),
+    };
     let left = scv1_computer_files::outside(&listing, separate, &carried);
     log::info!(
-        "[scv1 move] on the earlier OpenBot's computer and not moved: {} workspace files, {} browser files",
+        "[scv1 move] on the earlier OpenBot's computer and not moved: {} workspace files, {} browser files, file links {:?}",
         left.workspace,
-        left.profiles
+        left.profiles,
+        links
     );
     let mut kinds = Vec::new();
     if left.workspace > 0 {
@@ -1046,7 +1061,7 @@ fn computer_kinds(
         }
         Err(detail) => return doubt("its Bots' own computers couldn't be listed", detail),
     }
-    kinds
+    (kinds, links)
 }
 
 /// The sentence the window says, beside Retry, for what stops the move finishing, or None when
@@ -1408,6 +1423,11 @@ impl moving::Here for Scv1Here {
         })
     }
 
+    /// The file links left on its computer, a line for each Bot (`stays` read them).
+    fn left_out(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.links_said)
+    }
+
     /// What the database held that no move carries, said as the move began; what of every table's
     /// rows that left the check doesn't show arrived (`scv1_tables::not_arrived`); and now what lasts
     /// on scv1's computers that the move didn't carry (`computer_kinds`).
@@ -1431,7 +1451,7 @@ impl moving::Here for Scv1Here {
         let mut kinds = scv1_tables::keeps(&held, rows.as_ref().ok(), verification);
         self.holders = scv1_tables::holders(&held, rows.as_ref().ok(), verification);
         let found = self.computer().map(drop);
-        let mut computer: Vec<String> = computer_kinds(
+        let (computer, links) = computer_kinds(
             &self.engine,
             &self.root,
             &self.reading,
@@ -1441,10 +1461,9 @@ impl moving::Here for Scv1Here {
                     .ok_or_else(|| "the shared computer wasn't found".to_owned())
             }),
             &self.aside,
-        )
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
+        );
+        let mut computer: Vec<String> = computer.into_iter().map(str::to_owned).collect();
+        self.links_said = scv1_computer_files::links_said(&links, &|bot| self.bot_name(bot));
         // What was kept on this computer is, on the earlier OpenBot's, still what was copied: its
         // computer stayed stopped. Anything else keeps it.
         if !self.aside.is_empty() {
