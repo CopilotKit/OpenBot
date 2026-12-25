@@ -325,7 +325,7 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
                 },
             )
         };
-        let (moved, delivery) =
+        let (moved, delivery, removal) =
             move_from_session(&scv1, session, restored, put_back_after, move |session| {
                 move_into_native(&handle, &source, session)
             })
@@ -334,13 +334,12 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
         // isn't restarted for delivery it no longer holds (`settle_after_move`).
         let (settling, settle_in, settle_from, native_of) =
             (app.clone(), folder.clone(), scv1.clone(), native.clone());
-        let left_behind = moved.left_behind.clone();
         tauri::async_runtime::spawn_blocking(move || {
             settle_after_move(
                 &settle_in,
                 &settle_from,
                 &native_of,
-                left_behind,
+                removal,
                 &mut ThisRegular { app: settling },
             )
         })
@@ -427,31 +426,63 @@ fn move_undone(
 }
 
 /**
-After the move's own removal (`moving::run`): `moved()` recorded Moved before anything was removed,
-and `remove()` ran after. A check that didn't pass removed nothing: the delivery it carried is taken
-back and the earlier OpenBot put back (`move_undone`), and the window offers Retry, never Done. Else
-Removed goes on record.
+After the move's own removal (`moving::run`), from what this run's removal came to (`removal`), never
+from the journal read back: a write that failed there must not turn a kept scv1 into Done.
+
+- Kept: nothing of scv1 was deleted. Why goes on record again, in case its first write failed, so
+  Retry moves again; the delivery the move carried is taken back and the earlier OpenBot put back
+  (`move_undone`), and the window offers Retry, never Done.
+- Removed with something left: the removal stays on record as begun, not Removed, and the next
+  launch finishes it (`Next::RemoveOnly`, `remove_scv1`). The result names what is left.
+- Removed with nothing left: Removed on record. Should that write fail, the move still happened: the
+  next launch finds no scv1 (`scv1_move::find`) and settles by itself.
 */
 fn settle_after_move(
     folder: &Path,
     scv1: &Path,
     native: &Path,
-    left_behind: Vec<String>,
+    removal: RemovalRan,
     here: &mut dyn RegularHere,
 ) -> Result<(), Problem> {
-    if let Some(said) = Journal::for_source(folder, scv1).kept {
-        let problem = Problem::plain(said);
-        return Err(match move_undone(folder, scv1, native, here) {
-            Some(added) => with_sentence(problem, &added),
-            None => problem,
-        });
+    match removal {
+        RemovalRan::Kept(said) => {
+            let kept = Journal::update(folder, scv1, |journal| {
+                if journal.kept.is_none() && !journal.removal_begun {
+                    journal.kept = Some(said.clone());
+                }
+            });
+            if let Err(error) = kept {
+                log::warn!("[scv1 move] the check that kept scv1 isn't on record: {error}");
+            }
+            let problem = Problem::plain(said);
+            Err(match move_undone(folder, scv1, native, here) {
+                Some(added) => with_sentence(problem, &added),
+                None => problem,
+            })
+        }
+        RemovalRan::Removed(left) if !left.is_empty() => {
+            log::warn!(
+                "[scv1 move] the removal left something; the next launch finishes it: {}",
+                left.join(", ")
+            );
+            if let Err(error) = Journal::update(folder, scv1, |journal| journal.left_behind = left)
+            {
+                log::warn!("[scv1 move] what the removal left isn't on record: {error}");
+            }
+            Ok(())
+        }
+        RemovalRan::Removed(_) => {
+            let removed = Journal::update(folder, scv1, |journal| {
+                journal.left_behind.clear();
+                journal.kept = None;
+                journal.mark(Step::Removed);
+            });
+            if let Err(error) = removed {
+                log::warn!("[scv1 move] the removal is done but isn't on record: {error}");
+            }
+            Ok(())
+        }
     }
-    Journal::update(folder, scv1, |journal| {
-        journal.left_behind = left_behind;
-        journal.mark(Step::Removed);
-    })
-    .map(drop)
-    .map_err(journal_problem)
 }
 
 /**
@@ -816,7 +847,7 @@ fn move_into_native(
     app: &tauri::AppHandle,
     scv1: &Path,
     session: Scv1Session,
-) -> Result<(moving::Moved, scv1_delivery::Carried), Problem> {
+) -> Result<(moving::Moved, scv1_delivery::Carried, RemovalRan), Problem> {
     let opened = |detail: String| {
         Problem::with(
             "OpenBot couldn't reach the OpenBot it moves from or into.",
@@ -922,6 +953,7 @@ fn move_into_native(
         links_said: Vec::new(),
         settings: SettingsNamed::of(&delivery),
         status: &STATUS,
+        removed: None,
     };
     let asked = moving::Asked {
         include_model_keys: true,
@@ -951,7 +983,28 @@ fn move_into_native(
     moved
         .notes
         .extend(before_start_notes(&names, &delivery.set_again, &triggers));
-    Ok((moved, delivery))
+    // What this run's removal came to, as it ran: never read back from a journal whose last write
+    // may have failed.
+    let removal = match here.removed.take() {
+        Some(left) => RemovalRan::Removed(left),
+        None => RemovalRan::Kept(
+            here.stays
+                .clone()
+                .or_else(|| stays_said(&[scv1_tables::OTHER]))
+                .unwrap_or_default(),
+        ),
+    };
+    Ok((moved, delivery, removal))
+}
+
+/// What the move's own removal came to in this run (`Scv1Here::remove`).
+#[derive(Debug)]
+enum RemovalRan {
+    /// The check kept scv1, or its removal couldn't be put on record as begun: nothing of it
+    /// deleted. The sentence the window says.
+    Kept(String),
+    /// Removed, with what couldn't be, in plain words.
+    Removed(Vec<String>),
 }
 
 /**
@@ -1050,6 +1103,8 @@ struct Scv1Here {
     settings: SettingsNamed,
     /// Where they are said (`STATUS`).
     status: &'static Mutex<MoveStatus>,
+    /// What the removal left, once it removed (`remove`); None when it didn't run or kept scv1.
+    removed: Option<Vec<String>>,
 }
 
 impl Scv1Here {
@@ -1107,6 +1162,8 @@ impl Scv1Here {
             self.holders.push(holder.to_owned());
         }
         self.stays = Some(said);
+        // A write that fails here is not the end of it: the run's own result keeps scv1 and offers
+        // Retry (`RemovalRan::Kept`, `settle_after_move`).
         if let Err(error) = moving::Here::moved(self) {
             log::warn!("[scv1 move] putting the check on record didn't finish: {error}");
         }
@@ -1757,7 +1814,10 @@ impl moving::Here for Scv1Here {
             person.as_deref(),
             || uninstall_scv1(&self.root),
         ) {
-            Removal::Removed(left) => left,
+            Removal::Removed(left) => {
+                self.removed = Some(left.clone());
+                left
+            }
             Removal::Kept { said, holder, .. } => {
                 self.kept_at_removal(said, holder);
                 Vec::new()
@@ -3574,7 +3634,13 @@ mod tests {
             journal.kept = Some("Someone else uses your earlier OpenBot.".to_owned());
         })
         .unwrap();
-        let settled = settle_after_move(&folder, &scv1, &native, Vec::new(), &mut kept.clone());
+        let settled = settle_after_move(
+            &folder,
+            &scv1,
+            &native,
+            RemovalRan::Kept("Someone else uses your earlier OpenBot.".to_owned()),
+            &mut kept.clone(),
+        );
         let kept_answers = who_answers(&kept, &scv1, &native);
         let retried = carry_delivery(&scv1, &native).unwrap().carried;
         println!(
@@ -4028,6 +4094,75 @@ mod tests {
         assert_eq!(unknown.done(), vec!["asked"], "touched after asking");
         assert!(scv1.join(".env").is_file());
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /**
+    What a move's own removal came to, settled on a real journal, from what this run did and never
+    from the journal read back: Removed goes on record only for a removal that ran to the end with
+    nothing left. (i) The check kept scv1 and putting that on record failed: Retry, the earlier
+    OpenBot put back, never Done. (ii) Begun and not finished: it stays begun, for the next launch
+    to finish. (iii) Its beginning couldn't be put on record: nothing removed, and as (i). (iv)
+    Removed with nothing left: Removed.
+    */
+    #[test]
+    fn a_removal_that_never_began_is_never_recorded_as_removed() {
+        let settle = |begun: bool, removal: RemovalRan| {
+            let regular = FakeRegular::new(Some(true), true);
+            let (base, scv1, folder) = regular_folders();
+            let native = base.join("native");
+            std::fs::create_dir_all(&native).unwrap();
+            record_regular_before(&folder, &scv1, &mut regular.clone()).unwrap();
+            // Moved on record with no `kept`: what a failed write in `kept_at_removal` leaves.
+            moved_on_record(&folder, &scv1, None, &[], Some("1")).unwrap();
+            if begun {
+                begin_removal(&folder, &scv1).unwrap();
+            }
+            let settled = settle_after_move(&folder, &scv1, &native, removal, &mut regular.clone());
+            let journal = Journal::read(&folder);
+            let _ = std::fs::remove_dir_all(&base);
+            (
+                settled.map_err(|problem| problem.said),
+                journal.has(Step::Removed),
+                journal.next(),
+                regular.done().contains(&"services started"),
+            )
+        };
+        let kept_said = stays_said(&[scv1_tables::OTHER]).unwrap();
+
+        let kept = settle(false, RemovalRan::Kept(kept_said.clone()));
+        println!("(i) kept, write failed: (result, Removed, next, Regular running) {kept:?}");
+        let interrupted = settle(true, RemovalRan::Removed(vec!["Podman".to_owned()]));
+        println!("(ii) begun, not finished: {interrupted:?}");
+        // (iii) The beginning couldn't be put on record: nothing of scv1 removed.
+        let uninstalled = std::cell::Cell::new(false);
+        let unbegun = remove_if_alone(
+            || Ok(ADA_ALONE.to_owned()),
+            Some("ada"),
+            || Ok(None),
+            || Err("disk full".to_owned()),
+            || {
+                uninstalled.set(true);
+                Vec::new()
+            },
+        );
+        let unbegun_said = match unbegun {
+            Removal::Kept { said, .. } => said,
+            Removal::Removed(_) => panic!("removed with its beginning not on record"),
+        };
+        let not_writable = settle(false, RemovalRan::Kept(unbegun_said));
+        println!(
+            "(iii) begin not writable: uninstalled {}, {not_writable:?}",
+            uninstalled.get()
+        );
+        let complete = settle(true, RemovalRan::Removed(Vec::new()));
+        println!("(iv) complete: {complete:?}");
+
+        assert_eq!(kept, (Err(kept_said.clone()), false, Next::Move, true));
+        assert_eq!(interrupted.1, false, "recorded Removed with Podman left");
+        assert_eq!(interrupted.2, Next::RemoveOnly);
+        assert!(!uninstalled.get());
+        assert_eq!(not_writable, (Err(kept_said), false, Next::Move, true));
+        assert_eq!(complete, (Ok(()), true, Next::Nothing, false));
     }
 
     /// Who uses the earlier OpenBot, as `scv1_tables::people_query` answers: Ada alone.
