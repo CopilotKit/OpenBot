@@ -70,6 +70,8 @@ def cleanup
     FileUtils.rm_rf(PINS)
     run("nft", "delete", "table", "inet", "openbot_vnext_uplink", allow: true)
     run("ip", "rule", "del", "fwmark", MARK.to_s, "lookup", "121", allow: true)
+    run("ip", "rule", "del", "priority", "32800", allow: true)
+    run("ip", "rule", "del", "priority", "32801", allow: true)
     run("ip", "route", "flush", "table", "121", allow: true)
     run("ip", "route", "del", "#{INTERNET}/32", allow: true)
     run("ip", "link", "del", "openbot-egress", allow: true)
@@ -239,6 +241,9 @@ run("ip", "netns", "exec", NETNS, "ip", "link", "set", "carrier0", "up")
 run("ip", "netns", "exec", NETNS, "ip", "link", "set", "lo", "up")
 run("ip", "route", "add", "default", "via", "192.0.2.1", "dev", "openbot-egress", "table", "121")
 run("ip", "rule", "add", "fwmark", MARK.to_s, "lookup", "121")
+# The uplink unit's rules for UDP and ICMP, after the main table, which has no default route.
+run("ip", "rule", "add", "priority", "32800", "ipproto", "udp", "lookup", "121")
+run("ip", "rule", "add", "priority", "32801", "ipproto", "icmp", "lookup", "121")
 run("ip", "netns", "exec", NETNS, "ip", "addr", "add", "#{HOST_ALIAS}/32", "dev", "lo")
 # QEMU's user-mode network as the guest's first NIC has it, answering on 10.0.2.2 and 10.0.2.100.
 run("ip", "netns", "add", USERNET)
@@ -249,9 +254,8 @@ run("ip", "link", "set", "usernet0", "up")
 run("ip", "netns", "exec", USERNET, "ip", "addr", "add", "10.0.2.2/24", "dev", "slirp0")
 run("ip", "netns", "exec", USERNET, "ip", "addr", "add", "10.0.2.100/24", "dev", "slirp0")
 run("ip", "netns", "exec", USERNET, "ip", "link", "set", "slirp0", "up")
-# Off the uplink the "internet" address goes the guest's default way, to the user-mode network,
-# which (restrict=on, here a namespace with no route on) never delivers it.
-run("ip", "route", "add", "#{INTERNET}/32", "via", "10.0.2.2", "dev", "usernet0")
+# As in the guest, the main table has no default route (QEMU's restrict=on user network gives none):
+# off the uplink the "internet" address has no route at all.
 run("nft", "-f", NFT)
 answer_on = "ps = ARGV.map { |p| TCPServer.new('0.0.0.0', Integer(p)) }; " \
     "loop { IO.select(ps)[0].each { |s| c = s.accept; c.write('ok'); c.close } }"
@@ -332,6 +336,7 @@ loopback_ports = [4100] + SERVICES
             unsolicited: unsolicited(listen_port, reply_port),
             udp_refused: [[HOST_ALIAS, 3001], [GATEWAY, 22]].map { |host, port| [host, port, attempt_udp(host, port).first] },
             ping: pinged(INTERNET),
+            ping_refused: %w[10.0.2.2 10.0.2.100 192.0.2.1].map { |host| [host, pinged(host)] },
             tcp: denied.map { |host, port| [host, port, attempt(host, port).first] },
             host: host_services.map { |port| [port, attempt(HOST_ALIAS, port).first] },
             dns: attempt6(GATEWAY, 53),
@@ -377,6 +382,7 @@ loopback_ports = [4100] + SERVICES
         [got[:unsolicited][1]], [])
     got[:udp_refused].each { |host, port, result| check.call("#{who} may not send UDP to #{host}:#{port}", [result], "EPERM") }
     check.call("#{who} gets the answer to its ping on the internet", [got[:ping]], true)
+    got[:ping_refused].each { |host, result| check.call("#{who} gets no answer to a ping to #{host}", [result], false) }
     # The reply's way stays the asker's: another unit sending from the same port to the same
     # address, while the connection is still remembered, is neither taken onto the uplink nor
     # answered through it; its own way (the user-mode network, as the Recorder's relay) still works.
@@ -384,7 +390,9 @@ loopback_ports = [4100] + SERVICES
     outside = in_cgroup(OUTSIDE) do
         [attempt_udp(INTERNET, 5353, from_port: reply_port).first, attempt_udp("10.0.2.100", 5353, from_port: reply_port).first]
     end
-    check.call("a process outside the slice sending from #{who}'s port is not answered through the uplink", [outside[0]], :no_answer)
+    # Rule 32800 routes it to the uplink, where the firewall drops it (EPERM): it is not the slice's.
+    check.call("a process outside the slice sending from #{who}'s port is not answered through the uplink", [outside[0]],
+        ->(got) { got == :no_answer || got == "EPERM" })
     check.call("a process outside the slice sending from #{who}'s port sends nothing on the uplink", [uplink_sent - before], 0)
     check.call("a process outside the slice sending from #{who}'s port still reaches the user-mode network", [outside[1]], :answered)
 end

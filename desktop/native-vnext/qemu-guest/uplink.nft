@@ -6,7 +6,9 @@ table inet openbot_vnext_uplink {
 
     # A Bot's UDP and ICMP (ping), as its shell has them in Regular's computer container. The
     # guest policy marks the Computer unit's TCP at connect; these are marked here, from
-    # the Computer's slice alone, and routed again through the private uplink (table 121). Loopback,
+    # the Computer's slice alone, and routed again through the private uplink (table 121). Their
+    # first route is table 121 too (the uplink unit's rules 32800 and 32801), as the main table
+    # has no default route. Loopback,
     # link-local, multicast and the user-mode network stay where they were. The connection is
     # marked here too, so guest_input takes the replies: a datagram routed again still shows the
     # user-mode device as its output interface in this hook, so guest_output never sees it.
@@ -32,6 +34,9 @@ table inet openbot_vnext_uplink {
 
     chain guest_output {
         type filter hook output priority filter; policy accept;
+        # A ping from the Computer's slice, which the guest policy does not see unless the socket
+        # connects: never to the user-mode network or the carrier's own network, as for TCP and UDP.
+        meta l4proto icmp ip daddr { 10.0.2.0/24, 192.0.2.0/24 } socket cgroupv2 level 1 "openbotvnext.slice" drop
         oifname "openbot-egress" meta mark 0x4f42 socket cgroupv2 level 1 "openbotvnext.slice" ct mark set 0x4f42 accept
         oifname "openbot-egress" ip6 hoplimit 255 icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } accept
         oifname "openbot-egress" drop

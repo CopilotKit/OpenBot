@@ -79,6 +79,10 @@ class GuestOverlayEngineTest < Minitest::Test
         unit = File.read(File.join(output, "etc/systemd/system/openbot-vnext-private-uplink.service"))
         assert_includes unit.lines.map(&:chomp), "After=systemd-networkd.service"
         refute_match(/^(Requires|Wants|BindsTo|Requisite)=.*systemd-networkd/, unit)
+        # UDP and ICMP get their first route in table 121, after the main table (which has no default).
+        assert_includes unit, "ExecStart=/usr/sbin/ip -4 rule add priority 32800 ipproto udp lookup 121\n"
+        assert_includes unit, "ExecStart=/usr/sbin/ip -4 rule add priority 32801 ipproto icmp lookup 121\n"
+        refute_match(/route (add|replace) default(?!.*table 121)(?!.*metric 4242)/, unit)
         last = unit.lines.grep(/\AExecStart=/).last
         assert_includes last, "ip -4 rule list priority 12100 fwmark 0x4f42 table 121"
         assert_includes last, "ip -4 route show table 121 default"
