@@ -120,6 +120,12 @@ pub struct Journal {
     /// is still put back (`regular_before_of`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub regular_before_elsewhere: std::collections::BTreeMap<PathBuf, RegularBefore>,
+    /// The delivery settings this move put in native's credential store (`scv1_delivery::carry`),
+    /// by name, never a value. While the move is still to run again (`next` is `Move`) they are
+    /// the earlier OpenBot's alone: a failed or kept move, or the launch after a crash, takes them
+    /// out of native's store again, so the two never answer on the same channels.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub delivery_carried: Vec<String>,
     /// The journal on disk couldn't be read: why, in plain words. Then nothing is known of the move,
     /// so nothing moves, nothing is removed, and this journal is never written over it
     /// (`Journal::read`, `next`, `write`). Never on disk itself.
