@@ -1679,6 +1679,20 @@ mod tests {
         assert_eq!(row["row"]["changedBy"], "p1");
     }
 
+    /// The marks the server's own migrations leave in the settings, with no one named and the time
+    /// each database ran them, and its once-per-build start-up claims, are never read as a
+    /// person's settings: every OpenBot has its own.
+    #[test]
+    fn the_marks_the_server_leaves_in_the_settings_are_not_read() {
+        let rows = rows_query("enterprise_settings", "scv1t-ada").unwrap();
+        assert!(
+            rows.contains(
+                "'analytics_backfill', 'data_model_copy', 'data_model_recopy') and key not like 'start_up_%' and key not like 'personal_skills_given:%'"
+            ),
+            "{rows}"
+        );
+    }
+
     #[test]
     fn what_left_is_held_to_what_the_check_shows_arrived() {
         let carried: HashMap<String, u64> = [

@@ -454,7 +454,7 @@
     "enterprise_settings": {
       "class": "read-here",
       "said": "the settings you changed for your OpenBot",
-      "person": "coalesce(updated_by, '') not like 'openbot:%' and key not in ('learning', 'personal_default_apps', 'start_up_passes_release', 'start_up_passes_claim', 'own_starters', 'organization_starting_set', 'analytics_backfill') and key not like 'personal_skills_given:%'"
+      "person": "coalesce(updated_by, '') not like 'openbot:%' and key not in ('learning', 'personal_default_apps', 'start_up_passes_release', 'start_up_passes_claim', 'own_starters', 'organization_starting_set', 'analytics_backfill', 'data_model_copy', 'data_model_recopy') and key not like 'start_up_%' and key not like 'personal_skills_given:%'"
     },
     "file_deletions": {
       "class": "history",
