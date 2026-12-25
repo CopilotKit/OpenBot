@@ -47,7 +47,7 @@ export type ChannelConfig = {
   allowList?: ReturnType<typeof createAllowList>;
   gmail?: GmailApi;
   imapSmtp?: ImapSmtpApi;
-  /** Optional Gmail label filter (id or name). */
+  /** Gmail label ID to receive. Defaults to INBOX. */
   label?: string;
   /** Rate limit: max inbound turns per minute (default 30). */
   inboundPerMinute?: number;
@@ -267,16 +267,8 @@ export function createChannelEmail(config: ChannelConfig) {
   }
 
   async function onGmailMessage(message: GmailMessage) {
-    if (
-      config.label &&
-      !message.labelIds.includes(config.label) &&
-      message.labelIds.length > 0
-    ) {
-      /* Label filter: skip mail outside the chosen label when labels are present. */
-      if (!message.labelIds.includes("INBOX") && config.label !== "INBOX")
-        return;
-    }
-    await handleInbound({
+    if (!message.labelIds.includes(config.label ?? "INBOX")) return;
+    const outcome = await handleInbound({
       from: message.from,
       subject: message.subject,
       text: message.text,
@@ -285,6 +277,8 @@ export function createChannelEmail(config: ChannelConfig) {
       references: message.headers.references,
       attachmentsNote: attachmentNoteFrom(message),
     });
+    if (outcome.refused === "rate_limit" || outcome.answered === false)
+      throw new Error("Gmail turn could not be processed");
   }
 
   async function onImapMessage(message: ImapMessage) {
@@ -305,41 +299,39 @@ export function createChannelEmail(config: ChannelConfig) {
         { error: "Gmail is not configured." },
         { status: 503 },
       );
-    let envelope: { message?: { data?: string } };
     try {
-      envelope = (await request.json()) as typeof envelope;
+      await request.json();
     } catch {
       return Response.json(
         { error: "Supply a valid request." },
         { status: 400 },
       );
     }
-    // Pub/Sub push wraps a base64 data payload; we only need the nudge to history.list.
-    if (envelope.message?.data) {
-      try {
-        const decoded = JSON.parse(
-          new TextDecoder().decode(
-            Uint8Array.from(atob(envelope.message.data), (c) =>
-              c.charCodeAt(0),
-            ),
-          ),
-        ) as { historyId?: string };
-        if (decoded.historyId && !historyId) historyId = decoded.historyId;
-      } catch {
-        /* still catch up from last historyId */
-      }
-    }
-    if (!historyId) {
-      const profile = await config.gmail.getProfile();
-      historyId = profile.historyId;
-    }
-    const history = await config.gmail.listHistory(historyId);
-    historyId = history.historyId;
-    for (const id of history.messageIds) {
-      const message = await config.gmail.getMessage(id);
-      await onGmailMessage(message);
-    }
+    // Push is a nudge. Only the Gmail API can advance our checkpoint.
+    await pollGmail();
     return new Response("ok");
+  }
+
+  // Serialize concurrent pushes and timed polls. On a transient failure, retry
+  // the same range without forwarding its completed messages a second time.
+  let pending = Promise.resolve();
+  const completed = new Set<string>();
+  function pollGmail() {
+    const run = pending.then(async () => {
+      if (!config.gmail) return;
+      historyId ??= (await config.gmail.getProfile()).historyId;
+      const history = await config.gmail.listHistory(historyId);
+      for (const id of history.messageIds) {
+        if (completed.has(id)) continue;
+        const message = await config.gmail.getMessage(id);
+        if (message) await onGmailMessage(message);
+        completed.add(id);
+      }
+      historyId = history.historyId;
+      completed.clear();
+    });
+    pending = run.catch(() => {});
+    return run;
   }
 
   async function pollImap() {
@@ -465,6 +457,14 @@ export function createChannelEmail(config: ChannelConfig) {
     onDeliver,
     onApproveDraft,
     pollImap,
+    pollGmail,
+    async startGmail(topic?: string) {
+      if (!config.gmail) return;
+      // A watch's initial notification can race setup. Capture the mailbox
+      // position first and never reset it when refreshing the watch.
+      historyId ??= (await config.gmail.getProfile()).historyId;
+      if (topic) await config.gmail.watch(topic, [config.label ?? "INBOX"]);
+    },
     setHistoryId(id: string) {
       historyId = id;
     },

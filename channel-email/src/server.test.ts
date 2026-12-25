@@ -279,3 +279,109 @@ describe("channel-email", () => {
     expect(seen).toEqual(["m9"]);
   });
 });
+
+test("Gmail catch-up retries the unfinished page without repeating completed turns", async () => {
+  const requests: string[] = [];
+  let failed = false;
+  const gmail = createGmailApi({
+    clientId: "id",
+    clientSecret: "secret",
+    tokens: { accessToken: "a", refreshToken: "r", expiresAt: Infinity },
+    fetch: async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/history")) {
+        const next = url.searchParams.get("pageToken");
+        const start = url.searchParams.get("startHistoryId");
+        requests.push(start + "/" + next);
+        const ids = start === "12" ? [] : next ? ["a", "deleted", "b"] : ["a"];
+        return Response.json({
+          history: [{ messagesAdded: ids.map((id) => ({ message: { id } })) }],
+          nextPageToken: !next && ids.length ? "page+2" : undefined,
+          historyId: "12",
+        });
+      }
+      const id = url.pathname.split("/").pop();
+      if (id === "deleted") return new Response(null, { status: 404 });
+      if (id === "b" && !failed) {
+        failed = true;
+        return new Response(null, { status: 503 });
+      }
+      return Response.json({
+        id,
+        threadId: id,
+        labelIds: ["INBOX"],
+        payload: { headers: [{ name: "From", value: "owner@example.com" }] },
+      });
+    },
+  });
+  const channel = createChannelEmail({
+    sharedSecret: "s".repeat(32),
+    openBotAgentUrl: "https://openbot.example/agent",
+    publicUrl: "https://email-front.example",
+    mailboxId: "me",
+    mailboxAddress: "bot@example.com",
+    allowList: createAllowList(["owner@example.com"]),
+    gmail,
+    fetch: async () => new Response('data: {"delta":"ok"}\n\n'),
+  });
+  channel.setHistoryId("10");
+  const push = () =>
+    channel.onPubSub(
+      new Request("https://email-front.example/gmail/pubsub", {
+        method: "POST",
+        body: JSON.stringify({ message: { data: btoa('{"historyId":"12"}') } }),
+      }),
+    );
+  await expect(push()).rejects.toThrow("503");
+  await Promise.all([push(), push()]);
+  expect(requests).toEqual([
+    "10/null",
+    "10/page+2",
+    "10/null",
+    "10/page+2",
+    "12/null",
+  ]);
+  expect(channel.drafts.size()).toBe(2);
+});
+
+test("Gmail startup checkpoints before installing a watch and filters by label ID", async () => {
+  const gmail = createGmailApi({
+    clientId: "id",
+    clientSecret: "secret",
+    tokens: { accessToken: "a", refreshToken: "r", expiresAt: Infinity },
+    stub: {
+      getProfile: async () => ({
+        emailAddress: "bot@example.com",
+        historyId: "10",
+      }),
+      watch: async (topic, labels) => {
+        expect(topic).toBe("projects/demo/topics/mail");
+        expect(labels).toEqual(["Label_1"]);
+        return { historyId: "11", expiration: "100" };
+      },
+      listHistory: async (cursor) => {
+        expect(cursor).toBe("10");
+        return { messageIds: ["normal", "selected"], historyId: "11" };
+      },
+      getMessage: async (id) =>
+        gmailMessage({
+          id,
+          labelIds: [id === "normal" ? "INBOX" : "Label_1"],
+        }),
+    },
+  });
+  const channel = createChannelEmail({
+    sharedSecret: "s".repeat(32),
+    openBotAgentUrl: "https://openbot.example/agent",
+    publicUrl: "https://email-front.example",
+    mailboxId: "me",
+    mailboxAddress: "bot@example.com",
+    allowList: createAllowList(["owner@example.com"]),
+    label: "Label_1",
+    gmail,
+    fetch: async () => new Response('data: {"delta":"ok"}\n\n'),
+  });
+  await channel.startGmail("projects/demo/topics/mail");
+  await channel.pollGmail();
+  expect(channel.drafts.size()).toBe(1);
+});

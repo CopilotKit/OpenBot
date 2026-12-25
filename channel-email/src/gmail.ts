@@ -41,7 +41,7 @@ export type GmailApi = {
   listHistory(
     startHistoryId: string,
   ): Promise<{ messageIds: string[]; historyId: string }>;
-  getMessage(id: string): Promise<GmailMessage>;
+  getMessage(id: string): Promise<GmailMessage | null>;
   send(input: {
     rawMime: string;
     threadId?: string;
@@ -174,27 +174,38 @@ export function createGmailApi(config: {
       };
     },
     async listHistory(startHistoryId) {
-      const response = await gmailFetch(
-        `/users/me/history?startHistoryId=${encodeURIComponent(startHistoryId)}&historyTypes=messageAdded`,
-      );
-      if (!response.ok)
-        throw new Error(`Gmail history failed (${response.status})`);
-      const json = (await response.json()) as {
-        history?: { messagesAdded?: { message: { id: string } }[] }[];
-        historyId: string;
-      };
-      const messageIds: string[] = [];
-      for (const row of json.history ?? []) {
-        for (const added of row.messagesAdded ?? []) {
-          if (added.message?.id) messageIds.push(added.message.id);
+      const query = new URLSearchParams({
+        startHistoryId,
+        historyTypes: "messageAdded",
+      });
+      const messageIds = new Set<string>();
+      // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.history/list
+      // Only the final page gives us a safe checkpoint.
+      for (;;) {
+        const response = await gmailFetch(`/users/me/history?${query}`);
+        if (!response.ok)
+          throw new Error(`Gmail history failed (${response.status})`);
+        const page = (await response.json()) as {
+          history?: { messagesAdded?: { message: { id: string } }[] }[];
+          nextPageToken?: string;
+          historyId: string;
+        };
+        for (const row of page.history ?? []) {
+          for (const added of row.messagesAdded ?? []) {
+            if (added.message?.id) messageIds.add(added.message.id);
+          }
         }
+        if (!page.nextPageToken)
+          return { messageIds: [...messageIds], historyId: page.historyId };
+        query.set("pageToken", page.nextPageToken);
       }
-      return { messageIds, historyId: json.historyId };
     },
     async getMessage(id) {
       const response = await gmailFetch(
         `/users/me/messages/${encodeURIComponent(id)}?format=full`,
       );
+      // Mail can be deleted between history.list and messages.get.
+      if (response.status === 404) return null;
       if (!response.ok)
         throw new Error(`Gmail getMessage failed (${response.status})`);
       const json = (await response.json()) as {

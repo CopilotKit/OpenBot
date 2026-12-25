@@ -40,6 +40,22 @@ const channel = createChannelEmail({
   label: process.env.GMAIL_LABEL,
 });
 
+if (gmail) {
+  const topic = process.env.GMAIL_PUBSUB_TOPIC;
+  await channel.startGmail(topic);
+  if (topic) {
+    setInterval(() => {
+      channel
+        .startGmail(topic)
+        .catch(() => console.error("Gmail watch renewal failed."));
+    }, 24 * 60 * 60_000);
+  }
+  // Pub/Sub delivery can lag or drop notifications.
+  setInterval(() => {
+    channel.pollGmail().catch(() => console.error("Gmail catch-up failed."));
+  }, 60_000);
+}
+
 const server = await channel.listen();
 console.log(
   JSON.stringify({

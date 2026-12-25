@@ -27,11 +27,16 @@ export GOOGLE_CLIENT_SECRET=…
 export GMAIL_ACCESS_TOKEN=…
 export GMAIL_REFRESH_TOKEN=…
 export GMAIL_ADDRESS=bot@gmail.com
+export GMAIL_PUBSUB_TOPIC=projects/example/topics/openbot-gmail
 # optional: GMAIL_LABEL, GMAIL_TOKEN_EXPIRES_AT, EMAIL_SEND_MODE=draft|auto
 bun src/index.ts
 ```
 
 Point Google Pub/Sub push to `https://email-front.example/gmail/pubsub`.
+The front renews the watch daily and checks for missed changes every minute.
+Omit `GMAIL_PUBSUB_TOPIC` for polling only. Set `GMAIL_LABEL` to a Gmail label
+ID (default `INBOX`). Each process starts at the current mailbox position.
+Messages received while the process was offline are outside that range.
 
 ## Run (IMAP / SMTP fallback)
 

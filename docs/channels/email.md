@@ -40,6 +40,11 @@ the owner approves a send.
    connect, encrypted refresh tokens in OpenBot's secure store (never returned
    to the client).
 
+7. Set `GMAIL_PUBSUB_TOPIC` on the front to the full topic name, such as
+   `projects/example/topics/openbot-gmail`. The front renews the watch daily.
+   Without a topic it polls once a minute. Each restart begins at the current
+   mailbox position, so it skips mail received during downtime.
+
 Inbound path: `users.watch` → Pub/Sub push → `history.list` catch-up →
 `messages.get`. Polling `history.list` on a timer is the fallback when Pub/Sub
 is unavailable.
@@ -48,14 +53,15 @@ Outbound: `users.messages.send` with `threadId` plus `In-Reply-To` /
 `References`. In draft mode, create a draft (or hold in `channel-email`'s draft
 queue) until the owner approves.
 
-Optional: a Gmail **label** so the Bot only handles chosen mail (`label` on
+Optional: a Gmail **label ID** (default `INBOX`) so the Bot only handles chosen mail (`label` on
 `connectEmailDestination` / `GMAIL_LABEL` on the front).
 
 ## IMAP / SMTP fallback
 
 For non-Gmail mailboxes, connect with an app password (`provider: imap`). The
-front polls IMAP for unseen mail and sends via SMTP. Prefer Gmail API when the
-mailbox is Google-hosted.
+bundled IMAP/SMTP adapter is in memory for testing. A deployment needs to
+supply a real `ImapSmtpApi` adapter for polling unseen mail and sending via
+SMTP. Prefer Gmail API when the mailbox is Google-hosted.
 
 ## Safer defaults
 
