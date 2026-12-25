@@ -288,9 +288,9 @@ test("a move after five quiet minutes waits for nothing, and new terms still tak
     // The terms, read behind the move; nothing a write must change asked again.
     await waitFor(
       () =>
-        expect(
-          requests.find((one) => one.path === TERMS)?.end,
-        ).toBeGreaterThan(0),
+        expect(requests.find((one) => one.path === TERMS)?.end).toBeGreaterThan(
+          0,
+        ),
       { timeout: 5_000 },
     );
     await clock.pass(0);

@@ -888,10 +888,12 @@ describe.skipIf(!asked)("Send paints at once", () => {
    *
    * The page's clock is run on past five minutes with the person's words in the box, as their phone
    * would, and the gate must decide from what it already knew: the message and "Thinking" within
-   * `SHOWN_WITHIN_MS`, under the server's 500 ms read, and none of the gate's reads asked again.
+   * `SHOWN_WITHIN_MS`, under the server's 500 ms read, and nothing only a write reads again
+   * (`GATE_READS`) asked. No screenshot: under the page's installed clock a message's fade-in is
+   * held, before this fix and after, so it would show an empty conversation that isn't there.
    */
   for (const engine of engines)
-    test(`sent from home after five quiet minutes, the gate asks nothing and the message and "Thinking" are up within ${SHOWN_WITHIN_MS} ms, in ${engine}`, async () => {
+    test(`sent from home after five quiet minutes, the gate waits for nothing and the message and "Thinking" are up within ${SHOWN_WITHIN_MS} ms, in ${engine}`, async () => {
       reset();
       const page = await open(engine, "/?gate=1", (one) => one.clock.install());
       try {
@@ -910,7 +912,6 @@ describe.skipIf(!asked)("Send paints at once", () => {
         await page.keyboard.press("Enter");
         await page.waitForURL(/\/start\//, { waitUntil: "commit" });
         const seen = await times(page);
-        await shoot(page, `send-paints-after-quiet-answered-${engine}`);
         if (timings)
           console.log(
             `TIMING ${engine} | sent from home after five quiet minutes | message ${seen.message} ms | Thinking ${seen.thinking} ms | first words ${seen.words} ms`,
