@@ -21,6 +21,7 @@ export function RailSidebar({
         railHidden && "group-data-[collapsible=offcanvas]:invisible",
         className,
       )}
+      data-rail-hidden={railHidden ? "" : undefined}
       collapsible={railHidden ? "offcanvas" : "icon"}
       {...props}
     >

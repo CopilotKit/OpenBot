@@ -179,6 +179,15 @@
   --sidebar-width-icon: calc(var(--spacing) * 24) !important;
 }
 
+/* The drag handle measures the strip only when present. Match that minimum on the wrapper,
+ * where the shell computes --sidebar-width, including in a Mac window with wider icons. */
+[data-slot="sidebar-wrapper"]:has(
+  > [data-slot="sidebar"] > [data-slot="sidebar-container"][data-rail-hidden]
+) {
+  /* biome-ignore lint/complexity/noImportantStyles: override the provider's inline icon width */
+  --sidebar-width-icon: 0px !important;
+}
+
 /*
  * The sheet a narrow window opens the sidebar in runs to the window's edge, where the sidebar beside
  * the page is 8px in from it. Under the buttons it takes the same 8px, so its strip is where the

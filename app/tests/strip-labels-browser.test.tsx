@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, BrowserType, Locator, Page } from "playwright-core";
+import { SIDEBAR_MIN_WIDTH } from "@/lib/sidebar";
 import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { bundle, packageDir, stylesheet } from "./artifacts-screens.harness";
@@ -358,8 +359,33 @@ describe.skipIf(!asked)("the main navigation rail can be hidden", () => {
         await expectSettled(() =>
           gap.evaluate((element) => element.getBoundingClientRect().width),
         ).toBe(before);
+
+        // With just the panel showing, its edge can reach the panel's own minimum.
+        await page.keyboard.press(`${sidebarKey}+b`);
+        await page.keyboard.press(`${sidebarKey}+Alt+b`);
+        await expectSettled(() => sections(page).count()).toBe(0);
+        await style(page);
+        const edge = await sidebar
+          .locator('[data-slot="sidebar-rail"]')
+          .boundingBox();
+        if (!edge) throw new Error("the sidebar has no resize handle");
+        await page.mouse.move(
+          edge.x + edge.width / 4,
+          edge.y + edge.height / 2,
+        );
+        await page.mouse.down();
+        await page.mouse.move(20, edge.y + edge.height / 2, { steps: 6 });
+        await page.mouse.up();
+        await still(page);
+        const width = () =>
+          gap.evaluate((element) => element.getBoundingClientRect().width);
+        expect(await width()).toBe(SIDEBAR_MIN_WIDTH);
+        await page.keyboard.press(`${sidebarKey}+Alt+b`);
+        await expectSettled(() => sections(page).count()).toBe(1);
+        await style(page);
+        expect(await width()).toBe(SIDEBAR_MIN_WIDTH + before);
       } finally {
         await page.close();
       }
-    });
+    }, 30_000);
 });
