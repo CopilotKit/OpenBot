@@ -637,8 +637,8 @@ The host ports scv1's containers are raised on for the export, pinned in `secret
 Free ones, chosen by `Ports::available`, from the ones scv1's `.env`
 records. The move runs with the native OpenBot up, and the native front holds the native `.env`'s
 app and artifacts ports, which are 3010 and 3011 by default, as scv1's are (`reserve_at`). Raised on
-those, scv1's health check reached the native front, which answered 403, and the move gave up
-(Windows, Dec 23). None of scv1's own containers is counted as holding a port: one left running is
+those, scv1's health check would reach the native front, which answers 403, and the move would give
+up. None of scv1's own containers is counted as holding a port: one left running is
 raised again on the ports chosen here. Nothing is written to scv1's `.env`, so a Start of scv1
 after a move that gave up uses the ports it always did.
 */
@@ -2583,9 +2583,9 @@ mod tests {
     }
 
     /**
-    Found 24 Dec 2026: once the one person the export carried arrived and matched, the move
-    uninstalled the whole earlier OpenBot with its data, though another person used it too and
-    nothing of theirs moved. Someone else in it keeps it, whatever the check said.
+    The one person the export carried arrived and matched, and another person uses the earlier
+    OpenBot too, with nothing of theirs moved: the earlier OpenBot stays, with its data. Someone
+    else in it keeps it, whatever the check said.
     */
     #[test]
     fn a_removal_keeps_the_earlier_openbot_when_someone_else_uses_it() {
