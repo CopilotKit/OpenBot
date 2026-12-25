@@ -8,11 +8,6 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
-**OpenBot Desktop.**
-
-- **Desktop setup says where a pasted AI key is kept.** On Connect your AI, every API key field
-  now has the footnote "OpenBot keeps this key on this computer."
-
 ## 1.3.4
 
 **OpenBot Desktop.**
