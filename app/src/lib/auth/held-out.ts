@@ -45,6 +45,29 @@ export function heldOutBySso(error: unknown): boolean {
   );
 }
 
+/** Where a read keeps the organization it asks, when it names one itself: its query's `meta`. */
+const ASKED_ORGANIZATION = "askedOrganization";
+
+/**
+ * The options of a read that asks an organization by its id rather than the one the person works in. Spread into its
+ * `queryOptions`, always: without it, being held out of that other organization blocks the whole app.
+ */
+export function asksOrganization(organizationId: string) {
+  return { meta: { [ASKED_ORGANIZATION]: organizationId } };
+}
+
+/**
+ * Whether a refused read asked another organization than `current`, from its query's `meta`
+ * ({@link asksOrganization}). A read that names none asked the one the person works in.
+ */
+export function askedElsewhere(
+  meta: Record<string, unknown> | undefined,
+  current: string | undefined,
+): boolean {
+  const asked = meta?.[ASKED_ORGANIZATION];
+  return asked !== undefined && asked !== current;
+}
+
 /*
  * A hold that begins while the app is open. On a load the gate finds it out and the router shows the held page; once
  * the app is showing, the first refusal for it (a request answered SSO_REQUIRED, or the server closing the app's

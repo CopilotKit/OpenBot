@@ -17,6 +17,7 @@ import {
   showBeingDeleted,
 } from "@/lib/account-deletion/being-deleted";
 import {
+  askedElsewhere,
   HELD_OUT_NOW,
   heldOutBySso,
   holdOut,
@@ -465,7 +466,9 @@ function askAgainWhetherBotAdminWhenRefused(
 export const queryClient = new OpenBotQueryClient({
   queryCache: new QueryCache({
     onError: (error, query) => {
-      holdOutWhenRefusedForIt(error);
+      // A hold is the organization's that refused: another one's leaves the app open in this one.
+      if (!askedElsewhere(query.meta, currentOrganizationId()))
+        holdOutWhenRefusedForIt(error);
       showBeingDeletedWhenRefusedForIt(error);
       askAgainWhenTold(error, query);
       askWhetherStillMemberWhenRefused(error, query.queryKey);
