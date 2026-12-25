@@ -2381,6 +2381,30 @@ fn begin_put_back(
     true
 }
 
+/// Whether OpenBot's Podman machine `name` runs, as `ThisComputerAtUninstall::machine` answers,
+/// but waiting `stack::ENGINE_ANSWERS_WITHIN` for `podman machine list`: a stalled Podman is an
+/// error, not a put-back that waits until the app quits. None without Podman.
+fn machine_within(name: &str) -> Result<Option<bool>, String> {
+    use openbot_desktop_lib::engine;
+    if engine::program(engine::Engine::Podman).is_none() {
+        return Ok(None);
+    }
+    let args = ["machine", "list", "--format", "json"];
+    let listed = openbot_desktop_lib::quiet::output_within(
+        &mut engine::podman_command(&args),
+        stack::ENGINE_ANSWERS_WITHIN,
+    )
+    .map_err(|error| format!("could not run podman {}: {error}", args.join(" ")))?;
+    if !listed.status.success() {
+        return Err(format!(
+            "podman {} failed: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&listed.stderr).trim()
+        ));
+    }
+    openbot_desktop_lib::acquire::machine_in(String::from_utf8_lossy(&listed.stdout).trim(), name)
+}
+
 /// `RegularHere` on this computer: the engine, machine and containers Regular's own Start uses.
 struct ThisRegular {
     app: tauri::AppHandle,
@@ -2390,7 +2414,7 @@ impl RegularHere for ThisRegular {
     fn now(&mut self, root: &Path) -> Result<RegularBefore, String> {
         use uninstall::Computer;
         let mut computer = crate::ThisComputerAtUninstall;
-        let machine = computer.machine(openbot_desktop_lib::acquire::MACHINE)?;
+        let machine = machine_within(openbot_desktop_lib::acquire::MACHINE)?;
         let services = services_running(machine, computer.engine(root), |engine| {
             stack::any_running_of(&engine, root)
         })?;
@@ -2405,7 +2429,7 @@ impl RegularHere for ThisRegular {
     fn server_runs(&mut self, root: &Path) -> Result<bool, String> {
         use uninstall::Computer;
         let mut computer = crate::ThisComputerAtUninstall;
-        let machine = computer.machine(openbot_desktop_lib::acquire::MACHINE)?;
+        let machine = machine_within(openbot_desktop_lib::acquire::MACHINE)?;
         services_running(machine, computer.engine(root), |engine| {
             stack::server_running(&engine, root)
         })
