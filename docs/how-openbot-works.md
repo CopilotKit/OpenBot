@@ -33,10 +33,10 @@ its job. A conversation can also be shared with other people: then its Bots work
 everyone in it reads every reply, and a Bot there uses nobody's own accounts.
 
 When a Bot asks one written question in the web app or OpenBot Desktop, it appears inside the
-message box. Type your reply there and press **Send answer**. If the Bot offers choices, select
-one in the card above the message box or write your own answer there. For multiple questions,
-press **Next** to move through them. Press **Dismiss question** to put the question aside and keep
-writing a new message.
+message box. Type your reply there and press **Send answer** (on a phone, the arrow). If the Bot
+offers choices, select one in the card above the message box or write your own answer there. For
+multiple questions, press **Next** to move through them. Press **Dismiss question** to put the
+question aside and keep writing a new message.
 
 ### 2. It becomes a routine
 
