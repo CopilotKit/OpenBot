@@ -254,9 +254,10 @@ export function Scv1MoveRun({
   // The move waits while the earlier OpenBot is put back: the shell refuses one beside it.
   const restoring = putBack?.state === "restoring";
   // A launch that put the earlier OpenBot back after a move that failed doesn't move again on its
-  // own: the person presses Retry once it's back (or once they've started it themselves).
-  const fromPutBack =
-    putBackAtLaunch !== null && putBack !== null && attempt === 0;
+  // own: the person presses Retry once it's back (or once they've started it themselves). Never
+  // on what the status says later: a put-back that ends "in use" leaves nothing to say, and a move
+  // then would take down the earlier OpenBot the person just started by hand.
+  const fromPutBack = putBackAtLaunch !== null && attempt === 0;
 
   useEffect(() => {
     let alive = true;
@@ -326,9 +327,16 @@ export function Scv1MoveRun({
     <SetupPage
       heading="Moving your earlier OpenBot here"
       footer={
-        ((fromPutBack && putBack) || problem) && (
+        (fromPutBack || problem) && (
           <>
-            {fromPutBack && putBack && <PutBackLine putBack={putBack} />}
+            {fromPutBack &&
+              (putBack ? (
+                <PutBackLine putBack={putBack} />
+              ) : (
+                <StatusLine working={false}>
+                  Your earlier OpenBot is still here. Select Retry to move it.
+                </StatusLine>
+              ))}
             {problem && <InlineFailure problem={problem} />}
             <div className="row">
               <button
