@@ -93,7 +93,16 @@ main > .sheet.standalone-layout {
   margin: 0;
 }
 
-/* A failure pinned in the foot, as the move's is: its help link and the action keep apart. */
+/*
+ * A failure pinned in the foot, as the move's is: its help link and the action keep apart. A long
+ * one, its details opened, scrolls inside its own part of the foot: the action under it never
+ * leaves the window.
+ */
+.standalone-layout > .setup-footer > .inline-failure {
+  max-height: 32vh;
+  overflow-y: auto;
+}
+
 .standalone-layout > .setup-footer > .inline-failure + .row {
   margin-top: 16px;
 }

@@ -203,6 +203,7 @@ export function ProviderPicker({
   onInstallRequired,
   onBack,
   revealKey = false,
+  keyRefused = false,
   returning = false,
   busy: starting = false,
   status,
@@ -233,6 +234,11 @@ export function ProviderPicker({
    * endpoint's key field looked absent.
    */
   revealKey?: boolean;
+  /**
+   * That Start was refused for this connection's key. Said under the key field in OpenBot's own
+   * words, never the provider's answer, which can hold part of the key.
+   */
+  keyRefused?: boolean;
   returning?: boolean;
   busy?: boolean;
   /** One line about work running behind this screen. */
@@ -1073,7 +1079,8 @@ export function ProviderPicker({
 
               {login === "api-key" && (
                 <>
-                  {savedApiKey && !apiKey ? (
+                  {/* Not offered as what will be used once it was refused. */}
+                  {savedApiKey && !apiKey && !keyRefused ? (
                     <p className="lede">
                       A saved {row.name} API key will be used.
                     </p>
@@ -1108,7 +1115,7 @@ export function ProviderPicker({
                       different endpoint, enter its Base URL and key.
                     </p>
                   )}
-                  {savedEndpointKey && !apiKey && (
+                  {savedEndpointKey && !apiKey && !keyRefused && (
                     <p className="lede">
                       A saved API key for this endpoint will be used.{" "}
                       {!fixedPreset && (
@@ -1236,6 +1243,14 @@ export function ProviderPicker({
                     </p>
                   )}
                 </>
+              )}
+
+              {keyRefused && (login === "api-key" || login === "endpoint") && (
+                <div className="inline-failure" role="alert">
+                  <p className="caution">
+                    That key was refused. Check it and enter it again.
+                  </p>
+                </div>
               )}
 
               {/* Said before it happens rather than diagnosed after the Bots stop answering. */}

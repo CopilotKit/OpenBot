@@ -2111,6 +2111,10 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           returning={returningToInstallation}
           // Back from a native Start that failed on this connection, as on a refused saved key.
           revealKey={nativeLaunch?.at === "failed"}
+          keyRefused={
+            nativeLaunch?.at === "failed" &&
+            nativeLaunch.problem.connection === "model"
+          }
           busy={busy}
           // Regular's local Intelligence, which a native build has not got.
           status={
@@ -2249,7 +2253,17 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
         )}
         {nativeLaunch.at === "failed" && (
           <>
-            <InlineFailure problem={nativeLaunch.problem} />
+            {/* A refused AI connection in OpenBot's own words: the provider's answer can hold
+                part of the key, so neither it nor its details are shown. */}
+            <InlineFailure
+              problem={
+                nativeLaunch.problem.connection === "model"
+                  ? {
+                      said: "Your AI provider refused the saved key. Select Back to enter it again.",
+                    }
+                  : nativeLaunch.problem
+              }
+            />
             <div className="row">
               {model && (
                 <button type="button" onClick={() => void startNative(model)}>

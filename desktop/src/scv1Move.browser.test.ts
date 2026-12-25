@@ -369,6 +369,93 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
    * window, and the mouse wheel never reached them (only Tab did). Whatever the window's size, the
    * wheel over the page brings both into view, where a click lands on Retry.
    */
+  /**
+   * The native build, as the Mac runs it, with the page as tall as the move makes it: the earlier
+   * OpenBot's own start rows, what to connect again, and the move failing with `problem`.
+   */
+  async function tallMoveFails(page: Page, problem: Record<string, unknown>) {
+    const served = await buildWindow({ VITE_OPENBOT_NATIVE: "true" });
+    await page.addInitScript(`
+      let control;
+      Object.defineProperty(globalThis, "__workbench", {
+        configurable: true,
+        get: () => control,
+        set: (next) => {
+          control = next;
+          next.setAnswer("scv1_move_pending", {
+            mode: "value",
+            value: { root: ${JSON.stringify(ROOT)} },
+          });
+        },
+      });
+    `);
+    await open(page, "", served);
+    await page.evaluate(() => {
+      const control = globalThis.__workbench;
+      control?.setAnswer("native_operator_license_status", {
+        mode: "value",
+        value: { status: "valid" },
+      });
+      control?.setAnswer("scv1_move_carry", {
+        mode: "value",
+        value: {
+          licence: null,
+          connection: { provider: "anthropic", login: "api-key" },
+        },
+      });
+      control?.setAnswer("start_stack", { mode: "value", value: null });
+      control?.setAnswer("scv1_move_run", { mode: "never" });
+    });
+    await page.getByRole("button", { name: "Install", exact: true }).click();
+    await page
+      .getByRole("heading", { name: "Moving your earlier OpenBot here" })
+      .waitFor({ timeout: 10_000 });
+    await page.evaluate((problem) => {
+      const control = globalThis.__workbench;
+      for (const [step, detail] of [
+        ["scv1-engine", "Your earlier OpenBot's engine is running"],
+        ["scv1-update", "Your earlier OpenBot is updated to this release"],
+        ["scv1-start", "Your earlier OpenBot started"],
+      ])
+        control?.emit("setup:progress", { step, ok: true, detail });
+      control?.emit(
+        "scv1:reconnect",
+        "Your Slack and Telegram delivery move, but each has to be connected again here after the move.",
+      );
+      control?.setAnswer("scv1_move_run", {
+        mode: "fail",
+        problem: problem as { said: string },
+      });
+    }, problem);
+    await page
+      .getByRole("button", { name: "Retry", exact: true })
+      .waitFor({ timeout: 10_000 });
+    await settled(page);
+  }
+
+  /** Where the failure and its Retry are: on screen where a click lands on them, or not. */
+  const failureWhere = (page: Page) =>
+    page.evaluate(() => {
+      const inView = (element: Element | null | undefined) => {
+        if (!element) return "missing";
+        const box = element.getBoundingClientRect();
+        if (box.top < 0 || box.bottom > innerHeight) return "out of view";
+        const hit = document.elementFromPoint(
+          box.left + box.width / 2,
+          box.top + box.height / 2,
+        );
+        return hit && element.contains(hit) ? "reachable" : "covered";
+      };
+      return {
+        alert: inView(document.querySelector('[role="alert"]')),
+        retry: inView(
+          [...document.querySelectorAll("button")].find(
+            (button) => button.textContent === "Retry",
+          ),
+        ),
+      };
+    });
+
   for (const [width, height] of [
     [1000, 633],
     [1440, 900],
@@ -377,98 +464,17 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
     test(`a failed move's reason and Retry can be reached at ${width}x${height}`, async () => {
       const page = await browser.newPage({ viewport: { width, height } });
       try {
-        // The native build, as the Mac runs it, with the page as tall as the move makes it: the
-        // earlier OpenBot's own start rows, what to connect again, and a failure with its details.
-        const served = await buildWindow({ VITE_OPENBOT_NATIVE: "true" });
-        await page.addInitScript(`
-          let control;
-          Object.defineProperty(globalThis, "__workbench", {
-            configurable: true,
-            get: () => control,
-            set: (next) => {
-              control = next;
-              next.setAnswer("scv1_move_pending", {
-                mode: "value",
-                value: { root: ${JSON.stringify(ROOT)} },
-              });
-            },
-          });
-        `);
-        await open(page, "", served);
-        await page.evaluate(() => {
-          const control = globalThis.__workbench;
-          control?.setAnswer("native_operator_license_status", {
-            mode: "value",
-            value: { status: "valid" },
-          });
-          control?.setAnswer("scv1_move_carry", {
-            mode: "value",
-            value: {
-              licence: null,
-              connection: { provider: "anthropic", login: "api-key" },
-            },
-          });
-          control?.setAnswer("start_stack", { mode: "value", value: null });
-          control?.setAnswer("scv1_move_run", { mode: "never" });
+        await tallMoveFails(page, {
+          said: "Some things couldn't be moved yet: files on your Bots' own computers. Nothing was deleted. Select Retry to try again.",
+          detail: "export: 3 of 7 Bot computers did not answer",
         });
-        await page
-          .getByRole("button", { name: "Install", exact: true })
-          .click();
-        await page
-          .getByRole("heading", { name: "Moving your earlier OpenBot here" })
-          .waitFor({ timeout: 10_000 });
-        await page.evaluate(() => {
-          const control = globalThis.__workbench;
-          for (const [step, detail] of [
-            ["scv1-engine", "Your earlier OpenBot's engine is running"],
-            ["scv1-update", "Your earlier OpenBot is updated to this release"],
-            ["scv1-start", "Your earlier OpenBot started"],
-          ])
-            control?.emit("setup:progress", { step, ok: true, detail });
-          control?.emit(
-            "scv1:reconnect",
-            "Your Slack and Telegram delivery move, but each has to be connected again here after the move.",
-          );
-          control?.setAnswer("scv1_move_run", {
-            mode: "fail",
-            problem: {
-              said: "Some things couldn't be moved yet: files on your Bots' own computers. Nothing was deleted. Select Retry to try again.",
-              detail: "export: 3 of 7 Bot computers did not answer",
-            },
-          });
-        });
-        await page
-          .getByRole("button", { name: "Retry", exact: true })
-          .waitFor({ timeout: 10_000 });
-        await settled(page);
         const shots = process.env.OPENBOT_APP_SHOTS;
         if (shots)
           await page.screenshot({
             path: `${shots}/scv1-move-failed-${width}x${height}-before-wheel.png`,
           });
-        const where = () =>
-          page.evaluate(() => {
-            const inView = (element: Element | null | undefined) => {
-              if (!element) return "missing";
-              const box = element.getBoundingClientRect();
-              if (box.top < 0 || box.bottom > innerHeight) return "out of view";
-              const hit = document.elementFromPoint(
-                box.left + box.width / 2,
-                box.top + box.height / 2,
-              );
-              return hit && element.contains(hit) ? "reachable" : "covered";
-            };
-            return {
-              alert: inView(document.querySelector('[role="alert"]')),
-              retry: inView(
-                [...document.querySelectorAll("button")].find(
-                  (button) => button.textContent === "Retry",
-                ),
-              ),
-            };
-          });
         // In view as the failure comes up, with no scrolling.
-        const atOnce = await where();
+        const atOnce = await failureWhere(page);
         // The wheel turned where a person's pointer rests, beside the column, not over it.
         await page.mouse.move(16, height / 2);
         for (let turn = 0; turn < 10; turn++) {
@@ -480,7 +486,7 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
           await page.screenshot({
             path: `${shots}/scv1-move-failed-${width}x${height}.png`,
           });
-        const afterWheel = await where();
+        const afterWheel = await failureWhere(page);
         console.log(
           `failed move at ${width}x${height}: ${JSON.stringify({ atOnce, afterWheel })}`,
         );
@@ -493,6 +499,51 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
       }
     });
   }
+
+  /*
+   * The longest failure the move says, with the sentence about restarting the earlier OpenBot and
+   * its details opened: taller than the 1000x633 window's foot. The text scrolls inside the foot;
+   * Retry stays on screen.
+   */
+  test("the longest move failure, details open, keeps Retry on screen at 1000x633", async () => {
+    const page = await browser.newPage({
+      viewport: { width: 1000, height: 633 },
+    });
+    try {
+      await tallMoveFails(page, {
+        said: "Some of your things didn't arrive in this OpenBot: Bots, conversations, memory, skills, routines, files, artifacts, approvals, delivery settings, people's accounts and their sign-ins. The check found fewer conversations and files here than your earlier OpenBot holds. Nothing was deleted from your earlier OpenBot.",
+        cause:
+          "Your earlier OpenBot couldn't be started again: its engine didn't answer within two minutes. Start Docker Desktop, then select Retry.",
+        detail: Array.from(
+          { length: 40 },
+          (_, line) =>
+            `verify: table ${line} expected ${line * 7} rows, found ${line * 5}`,
+        ).join("\n"),
+      });
+      await page.getByText("Technical details", { exact: true }).click();
+      await settled(page);
+      const shots = process.env.OPENBOT_APP_SHOTS;
+      if (shots)
+        await page.screenshot({
+          path: `${shots}/scv1-move-failed-longest-1000x633.png`,
+        });
+      const seen = await failureWhere(page);
+      const alertTop = await page.evaluate(
+        () =>
+          document.querySelector('[role="alert"]')?.getBoundingClientRect()
+            .top ?? -1,
+      );
+      console.log(
+        `longest move failure: ${JSON.stringify({ ...seen, alertTop })}`,
+      );
+      expect(seen.retry).toBe("reachable");
+      // Its first words are on screen too, under the rows: never pushed above the window.
+      expect(alertTop).toBeGreaterThanOrEqual(0);
+      expect(alertTop).toBeLessThan(633);
+    } finally {
+      await page.close();
+    }
+  });
 
   /*
    * Seen on a Mac: the key the earlier OpenBot ran on was refused at Start, and Back opened
@@ -541,20 +592,30 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
             mode: "value",
             value: { licence: null, connection },
           });
+          // The provider's own answer, as a refusal can carry it: with part of the key in it.
           control?.setAnswer("start_stack", {
             mode: "fail",
             problem: {
-              said: "Your AI provider didn't accept the saved API key. Check the key, then try again.",
+              said: "Incorrect API key provided: sk-ant-api03-Zq7Xw9RAWKEYTAIL",
+              detail:
+                '401 {"error":{"message":"invalid x-api-key sk-ant-api03-Zq7Xw9RAWKEYTAIL"}}',
               connection: "model",
             },
           });
         }, connection);
+        // Anywhere in the page, shown or not: text, attributes, the details' folded output.
+        const leaked = () =>
+          page.evaluate(() =>
+            document.documentElement.outerHTML.includes("RAWKEYTAIL"),
+          );
         await page
           .getByRole("button", { name: "Install", exact: true })
           .click();
         await page
           .getByRole("button", { name: "Back", exact: true })
           .waitFor({ timeout: 10_000 });
+        await settled(page);
+        const leakedAtStart = await leaked();
         await page.getByRole("button", { name: "Back", exact: true }).click();
         await page
           .getByRole("heading", { name: /Connect your AI|AI connection/ })
@@ -587,10 +648,22 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
             (button) => button.textContent,
           ),
         );
+        const leakedAtAi = await leaked();
+        // Why, in OpenBot's own words, where the new key goes.
+        const reason = await page
+          .getByText("That key was refused. Check it and enter it again.", {
+            exact: true,
+          })
+          .count();
         console.log(
-          `back from a refused key: ${JSON.stringify({ keyFields, buttons })}`,
+          `back from a refused key: ${JSON.stringify({ keyFields, reason, leakedAtStart, leakedAtAi, buttons })}`,
         );
-        expect(keyFields).toBe(1);
+        expect({ keyFields, reason, leakedAtStart, leakedAtAi }).toEqual({
+          keyFields: 1,
+          reason: 1,
+          leakedAtStart: false,
+          leakedAtAi: false,
+        });
       } finally {
         await page.close();
       }
