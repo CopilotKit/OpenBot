@@ -1032,7 +1032,7 @@ export const GetOrganizationPlanResponse = zod
       .max(getOrganizationPlanResponseAddCardUrlMax)
       .nullable()
       .describe(
-        "Where an owner or an admin goes in the browser to add a card, or to update it after a failed payment. A page to open, not an API call. Null for a member, and when the organization needs no card.",
+        "Where an owner or an admin goes in the browser to add a card, or to update it after a failed payment. A page to open, not an API call. Null for a member, and when the organization needs no card. Set for an owner or an admin whose own free runs are left while other members' runs wait for the card (heldBackCount above 0).",
       ),
     admins: zod
       .array(
