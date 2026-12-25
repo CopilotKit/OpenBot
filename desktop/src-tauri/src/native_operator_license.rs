@@ -143,7 +143,12 @@ impl Verifier {
                 } => {
                     require_org(Some(&previous_org), &org_id)?;
                 }
-                Verification::Invalid => return Err(credential_refused()),
+                // A held licence that no longer verifies proves nothing; the stored
+                // organization binding (checked above) keeps continuity, and the new,
+                // verified licence replaces it.
+                Verification::Invalid => {
+                    log::warn!("[licence] the held licence no longer verifies; replacing it");
+                }
             }
         }
         // Save scope before the active token. If the latter write fails, retrying with
