@@ -1,11 +1,16 @@
 # What a native runtime input is built from in this repository, and the check that an input was
-# built from the release commit's sources. check-mac-input-carrier.rb and
-# check-windows-input-carrier.rb run it on the commit the input's stage-spec.json names
-# (source_sha): every path below must be the same tree at that commit as at the release commit,
+# built from the release commit's sources. check-windows-input-carrier.rb runs it on the commit the
+# input's stage-spec.json names (source_sha): every path below must be the same tree at that commit as at the release commit,
 # or the input is refused and must be built again from the release commit. A dependency commit
 # (Intelligence, the server) counts only as the pin recorded in one of these files, so a changed pin
 # is a changed source.
+#
+# The Mac input is checked differently: rebuild-native-mac-input.rb builds the helper itself
+# (build_helper below) and records its commit and sha256 in computer-vm/provenance.json, and
+# check-mac-input-carrier.rb checks the shipped bytes against that record and HELPER at that commit.
+require "digest"
 require "open3"
+require "rbconfig"
 
 module NativeInputSources
     # The licence helper, intelligence/bin/operator-license.mjs: its source, and the build that
@@ -14,9 +19,36 @@ module NativeInputSources
         "desktop/native-vnext/operator-license.ts",
         "desktop/scripts/build-native-operator-license.rb",
     ].freeze
-    # The Mac input: the helper. Its network carrier is checked against the commit its
-    # computer-vm/provenance.json records (rebuild-native-mac-input.rb builds it).
+    HELPER_FILE = "intelligence/bin/operator-license.mjs".freeze
+    # The Mac input: the helper, checked at the commit computer-vm/provenance.json records for it
+    # (rebuild-native-mac-input.rb builds it, as it builds the network carrier).
     MAC = HELPER
+    REPO = File.expand_path("../..", __dir__)
+
+    # Builds the helper from this checkout's committed source with build-native-operator-license.rb
+    # (the Intelligence worktree must hold its pinned verifier) into `destination`. Returns its
+    # provenance record. Refused when the helper's source has uncommitted changes: the record must
+    # name exactly what was built.
+    def self.build_helper(intelligence, bun, destination)
+        dirty, status = Open3.capture2("git", "-C", REPO, "status", "--porcelain", "--untracked-files=all", "--", *HELPER)
+        abort "git status failed in #{REPO}" unless status.success?
+        abort "The licence helper's source has changes that are not committed:\n#{dirty}" unless dirty.empty?
+        commit, status = Open3.capture2("git", "-C", REPO, "rev-parse", "HEAD")
+        abort "git rev-parse failed in #{REPO}" unless status.success?
+        intelligence_commit, status = Open3.capture2("git", "-C", intelligence, "rev-parse", "HEAD")
+        abort "#{intelligence} is not an Intelligence git worktree" unless status.success?
+        script = File.join(REPO, HELPER.last)
+        log, status = Open3.capture2e(RbConfig.ruby, script, intelligence, bun, destination)
+        abort "build-native-operator-license.rb failed:\n#{log}" unless status.success? && File.file?(destination)
+        File.chmod(0o644, destination)
+        {
+            "path" => HELPER_FILE,
+            "origin" => "#{HELPER.first} at #{commit.strip} (#{File.basename(script)})",
+            "commit" => commit.strip,
+            "intelligence_commit" => intelligence_commit.strip,
+            "sha256" => Digest::SHA256.file(destination).hexdigest,
+        }
+    end
     # The Windows input: the helper, the network carrier (computer-vm/bin/qemu-egress.exe), the
     # input build itself, the pinned Intelligence, server and submodule commits it archives, and
     # the pgvector build record it checks.

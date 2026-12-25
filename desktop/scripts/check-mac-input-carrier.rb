@@ -3,15 +3,23 @@
 # built by rebuild-native-mac-input.rb at the commit its computer-vm/provenance.json records. It is
 # used only when that commit's qemu-egress source is the release commit's, tree for tree; otherwise
 # the input must be rebuilt from the release commit. As check-windows-input-carrier.rb for Windows.
-# Every other part the input is built from in this repository, the licence helper
-# (intelligence/bin/operator-license.mjs) included, must be the release commit's at the commit the
-# input's stage-spec.json names (native_input_sources.rb).
+# The licence helper (intelligence/bin/operator-license.mjs) is held the same way: its sha256 must be
+# the one provenance.json records for rebuild-native-mac-input.rb's build of it, and its source at the
+# recorded commit the release commit's (native_input_sources.rb). The policy markers
+# (guest-policy-runtime, recorder-runtime) must be the release commit's bytes.
+#
+# Not checked here: base.qcow2. build-native-runtime.rb takes it out of the runtime; the guest that
+# ships is built by guest-image.yml on main and published only when its receipt matches
+# desktop/native-vnext/guest-image/pinned.json (native-part-publish.yml). The Intelligence-built
+# programs are pinned by the approved input's manifest sha256 (native-runtime-inputs.json).
 #
 #   ruby check-mac-input-carrier.rb --repo DIR --input DIR --release-commit SHA
+require "digest"
 require "json"
 require "open3"
 require "optparse"
 require_relative "native_input_sources"
+require_relative "native_runtime_shipping"
 
 CARRIER = "desktop/native-vnext/qemu-egress"
 RECORD = "computer-vm/provenance.json"
@@ -50,14 +58,27 @@ unless built == wanted
 end
 puts "The Mac input's carrier source is the same as the release commit's (#{CARRIER} #{wanted[0, 12]})"
 
-# Every other part, the licence helper included, was built at the commit the input's stage spec
-# names (the workflow unpacks stage-spec.json beside the resource tree).
-spec = File.join(File.dirname(File.expand_path(input)), "stage-spec.json")
-abort "The Mac input has no stage-spec.json beside it: refused" unless File.file?(spec)
-built_at = begin
-    JSON.parse(File.read(spec))["source_sha"]
-rescue JSON::ParserError
-    nil
+# The licence helper: the shipped bytes are the ones rebuild-native-mac-input.rb built and recorded,
+# and it built them at a commit whose helper source and verifier pin are the release commit's. The
+# stage spec's source_sha is not evidence: an old helper can sit under a spec naming any commit.
+helper = JSON.parse(File.read(record))["operator_license"]
+unless helper.is_a?(Hash) && helper["commit"].is_a?(String) && helper["sha256"].is_a?(String)
+    abort "The Mac input's #{RECORD} records no operator_license build: rebuild it with rebuild-native-mac-input.rb"
 end
-abort "The Mac input's stage-spec.json names no source_sha: refused" unless built_at.is_a?(String)
-NativeInputSources.check(repo, built_at, release, NativeInputSources::MAC, "Mac input")
+shipped = File.join(input, NativeInputSources::HELPER_FILE)
+abort "The Mac input has no #{NativeInputSources::HELPER_FILE}: refused" unless File.file?(shipped)
+unless Digest::SHA256.file(shipped).hexdigest == helper["sha256"]
+    abort "The Mac input's #{NativeInputSources::HELPER_FILE} is not the helper its provenance records: " \
+          "rebuild it with rebuild-native-mac-input.rb"
+end
+NativeInputSources.check(repo, helper["commit"], release, NativeInputSources::MAC, "Mac input")
+
+# The policy markers Desktop starts the governed Computer and the Recorder by: exactly the release
+# commit's (this checkout's native_runtime_shipping.rb), never an old input's.
+{ NativeRuntimeShipping::GUEST_POLICY => NativeRuntimeShipping::GUEST_POLICY_VERSION,
+  NativeRuntimeShipping::RECORDER => NativeRuntimeShipping::RECORDER_PROFILE }.each do |name, expected|
+    path = File.join(input, name)
+    abort "The Mac input's #{name} is not the release commit's #{expected.strip.inspect}: refused" unless
+        File.file?(path) && File.binread(path) == expected
+end
+puts "The Mac input's policy markers are the release commit's"

@@ -3,7 +3,7 @@
 # and loads on the native app's minimum macOS (the native overlay's
 # bundle.macOS.minimumSystemVersion).
 #
-#   ruby rebuild-native-mac-input.rb --input DIR --manifest-sha256 PIN --out DIR --cache DIR
+#   ruby rebuild-native-mac-input.rb --input DIR --manifest-sha256 PIN --intelligence DIR --out DIR --cache DIR
 #
 # The input is the bundled resource tree build-native-runtime.rb takes. Homebrew may build nothing
 # that ships (its bottles are built for the newest macOS only, and the rule is upstream only), so:
@@ -17,8 +17,14 @@
 #      libfdt (dtc always builds it shared) sit beside QEMU with install names that point there. The firmware comes from the same QEMU
 #      release. Its notices, provenance.json and SHA256SUMS are written anew; qemu-egress is built
 #      from this repository's committed source (native_egress_build.rb, its commit recorded), never
-#      carried over from the input; the policy markers are kept.
-#   3. The new tree must pass the floor and Homebrew checks build-native-runtime.rb makes; then its
+#      carried over from the input; the policy markers (guest-policy-runtime, recorder-runtime) are
+#      written from native_runtime_shipping.rb. Only base.qcow2 is kept (see COMPUTER_KEPT).
+#   3. The licence helper (intelligence/bin/operator-license.mjs) is built from this repository's
+#      committed source with build-native-operator-license.rb, the Intelligence worktree given by
+#      --intelligence and the official Bun, never carried over from the input. Its commit and
+#      sha256 go into computer-vm/provenance.json (operator_license), which
+#      check-mac-input-carrier.rb holds the shipped bytes to.
+#   4. The new tree must pass the floor and Homebrew checks build-native-runtime.rb makes; then its
 #      manifest is written over the new bytes. Executable flags and every other file are kept.
 # Build tools may come from anywhere, Homebrew included (pkg-config); meson and ninja come from a
 # private venv. Nothing they are or link ships.
@@ -32,6 +38,8 @@ require "tmpdir"
 require_relative "native_runtime_inventory"
 require_relative "native_mac_macho"
 require_relative "native_egress_build"
+require_relative "native_input_sources"
+require_relative "native_runtime_shipping"
 
 MAC_TARGET = "aarch64-apple-darwin"
 BUN_VERSION = "1.4.4"
@@ -105,9 +113,17 @@ FIRMWARE = {
 }.freeze
 COMPUTER = "computer-vm"
 QEMU_PROGRAMS = %w[qemu-system-aarch64 qemu-img].freeze
-# Kept as they are: written by the input's stager. qemu-egress is not kept: it is built here from
-# this repository's source (native_egress_build.rb), so the carrier that ships is always this commit's.
-COMPUTER_KEPT = %w[guest-policy-runtime recorder-runtime base.qcow2].freeze
+# Kept as it is: the guest image. It never ships in the runtime (build-native-runtime.rb takes it
+# out); the guest that ships is built from this repository by guest-image.yml on main, approved by a
+# second person, and published only when its receipt matches desktop/native-vnext/guest-image/
+# pinned.json (native-part-publish.yml). The guest policy (the network protection inside the guest)
+# is built into that image from desktop/native-vnext/qemu-guest. Nothing else is kept: qemu-egress is
+# built here (native_egress_build.rb), and the markers are written from native_runtime_shipping.rb.
+COMPUTER_KEPT = %w[base.qcow2].freeze
+MARKERS = {
+    NativeRuntimeShipping::GUEST_POLICY => NativeRuntimeShipping::GUEST_POLICY_VERSION,
+    NativeRuntimeShipping::RECORDER => NativeRuntimeShipping::RECORDER_PROFILE,
+}.freeze
 LICENSE_FILE = /\A(?:COPYING|LICEN[CS]E|COPYRIGHT|README\.license)/i
 # QEMU's configure also needs tomli on the Xcode Python (3.9).
 BUILD_TOOLS = %w[meson==1.10.1 ninja==1.13.0 packaging==25.0 tomli==2.2.1].freeze
@@ -121,7 +137,7 @@ AVAILABILITY_FLAGS = %w[-Werror=unguarded-availability-new -Werror=unguarded-ava
 GLIB_ABSENT_FUNCTIONS = %w[pipe2].freeze
 
 def usage
-    "Usage: ruby rebuild-native-mac-input.rb --input DIR --manifest-sha256 PIN --out DIR --cache DIR"
+    "Usage: ruby rebuild-native-mac-input.rb --input DIR --manifest-sha256 PIN --intelligence DIR --out DIR --cache DIR"
 end
 
 def run(*command, env: {}, chdir: nil, log: nil)
@@ -338,8 +354,9 @@ def library_closure(prefix)
     seen
 end
 
-# Rebuilds TREE/computer-vm from the build in `prefix`. Returns the relative paths it wrote.
-def rebuild_computer(tree, prefix, sources_dir)
+# Rebuilds TREE/computer-vm from the build in `prefix`; `helper` is the licence helper's build
+# record, kept in provenance.json. Returns the relative paths it wrote.
+def rebuild_computer(tree, prefix, sources_dir, helper)
     computer = File.join(tree, COMPUTER)
     kept = COMPUTER_KEPT.to_h { |relative| [relative, File.join(computer, relative)] }.select { |_, path| File.file?(path) }
     abort "The input has no #{COMPUTER}/bin/qemu-egress to replace" unless File.file?(File.join(computer, "bin/qemu-egress"))
@@ -350,6 +367,11 @@ def rebuild_computer(tree, prefix, sources_dir)
     FileUtils.rm_rf(computer)
     File.rename(staged, computer)
     %w[bin lib share notices].each { |directory| FileUtils.mkdir_p(File.join(computer, directory)) }
+    # The markers, from this commit's native_runtime_shipping.rb, never the input's.
+    MARKERS.each do |relative, bytes|
+        File.binwrite(File.join(tree, relative), bytes)
+        File.chmod(0o644, File.join(tree, relative))
+    end
 
     QEMU_PROGRAMS.each do |program|
         place_binary(File.join(prefix, "bin", program), File.join(computer, "bin", program), prefix, false)
@@ -403,6 +425,11 @@ def rebuild_computer(tree, prefix, sources_dir)
         "qemu_configure" => QEMU_CONFIGURE,
         "sources" => SOURCES.transform_values { |source| source.slice(:version, :url, :sha256).transform_keys(&:to_s) },
         "qemu_egress" => egress,
+        "operator_license" => helper,
+        "markers" => MARKERS.to_h do |relative, bytes|
+            [relative, { "origin" => "desktop/scripts/native_runtime_shipping.rb at #{egress.fetch('commit')}",
+                         "sha256" => Digest::SHA256.hexdigest(bytes) }]
+        end,
         "files" => files,
         "firmware" => FIRMWARE.keys.to_h do |name|
             [name, { "origin" => SOURCES.fetch("qemu").fetch(:url),
@@ -437,6 +464,7 @@ parser = OptionParser.new do |opts|
     opts.banner = usage
     opts.on("--input DIR") { |value| options[:input] = value }
     opts.on("--manifest-sha256 PIN") { |value| options[:pin] = value }
+    opts.on("--intelligence DIR") { |value| options[:intelligence] = value }
     opts.on("--out DIR") { |value| options[:out] = value }
     opts.on("--cache DIR") { |value| options[:cache] = value }
 end
@@ -445,7 +473,7 @@ begin
 rescue OptionParser::ParseError => error
     abort "#{error.message}\n#{usage}"
 end
-missing = %i[input pin out cache].reject { |key| options[key] }
+missing = %i[input pin intelligence out cache].reject { |key| options[key] }
 abort "Missing #{missing.map { |key| "--#{key == :pin ? 'manifest-sha256' : key}" }.join(', ')}\n#{usage}" unless missing.empty?
 abort "Unexpected arguments: #{ARGV.join(' ')}\n#{usage}" unless ARGV.empty?
 abort "--manifest-sha256 must be a lowercase SHA-256" unless SHA256.match?(options[:pin])
@@ -457,6 +485,7 @@ abort "The output must be an empty directory: #{output}" if File.exist?(output) 
 abort "The output must be outside the input tree" if output == source || output.start_with?("#{source}/")
 cache = File.expand_path(options[:cache])
 FileUtils.mkdir_p(cache)
+intelligence = File.realpath(options[:intelligence])
 minimum = native_mac_minimum
 
 input_manifest_bytes = read_pinned(File.join(source, MANIFEST), options[:pin], "bundled manifest")
@@ -504,10 +533,15 @@ Dir.mktmpdir(".rebuild-native-mac-input-", output) do |work|
         changed << relative
     end
 
-    # 2. The Computer.
-    written = rebuild_computer(tree, prefix, sources_dir)
+    # 3. The licence helper, from this commit's source, never the input's old bundle.
+    helper_path = File.join(tree, NativeInputSources::HELPER_FILE)
+    abort "The input has no #{NativeInputSources::HELPER_FILE} to replace" unless File.file?(helper_path)
+    helper = NativeInputSources.build_helper(intelligence, official, helper_path)
 
-    # 3. The floor, weak-import and Homebrew checks, then the manifest over the new bytes.
+    # 2. The Computer (its provenance.json records the helper's build).
+    written = rebuild_computer(tree, prefix, sources_dir, helper)
+
+    # 4. The floor, weak-import and Homebrew checks, then the manifest over the new bytes.
     check_mac_floor(tree, minimum, "The rebuilt input")
     check_mac_weak_imports(tree, minimum, "The rebuilt input")
     check_no_homebrew(tree, "The rebuilt input", skip: [MANIFEST, GUEST])

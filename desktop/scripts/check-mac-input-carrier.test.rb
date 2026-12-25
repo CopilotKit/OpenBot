@@ -4,6 +4,7 @@
 # native-part-publish.yml runs it.
 #
 #   ruby desktop/scripts/check-mac-input-carrier.test.rb   (needs git)
+require "digest"
 require "fileutils"
 require "json"
 require "open3"
@@ -39,15 +40,32 @@ def commit(repo, files, message)
     git(repo, "rev-parse", "HEAD")
 end
 
-# A Mac input as the workflow unpacks it: stage-spec.json naming `source_sha` (the commit the
-# input was built from; nil: none) beside the resource tree, whose provenance records
-# `carrier_commit` (nil: no record of it).
-def input_with(root, carrier_commit, source_sha = carrier_commit)
-    unpacked = File.join(root, "input-#{carrier_commit || 'none'}-#{source_sha || 'none'}")
+NEW_HELPER_BYTES = "// operator-license.mjs, accepts local_evaluation\n"
+OLD_HELPER_BYTES = "// operator-license.mjs, accepts no purpose\n"
+MARKERS = {
+    "computer-vm/guest-policy-runtime" => "stock-qemu-egress-v1\n",
+    "computer-vm/recorder-runtime" => "recorder-vnext-trajectory-v1\n",
+}.freeze
+
+# A Mac input as the workflow unpacks it: stage-spec.json naming `source_sha` beside the resource
+# tree, whose provenance records `carrier_commit` (nil: no record of it) and the licence helper's
+# build (`helper_commit`, nil: no record; `recorded` the sha256 it records, by default the shipped
+# helper's). `helper` is the shipped helper's bytes; `markers` the policy markers it carries.
+$inputs = 0
+def input_with(root, carrier_commit, helper_commit = carrier_commit, helper: NEW_HELPER_BYTES, recorded: nil,
+               source_sha: helper_commit, markers: MARKERS)
+    unpacked = File.join(root, "input-#{$inputs += 1}")
     input = File.join(unpacked, "openbot-native")
     FileUtils.mkdir_p(File.join(input, "computer-vm"))
+    FileUtils.mkdir_p(File.join(input, "intelligence/bin"))
+    File.write(File.join(input, "intelligence/bin/operator-license.mjs"), helper)
+    markers.each { |path, bytes| File.write(File.join(input, path), bytes) }
     record = { "qemu" => "10.0.0" }
     record["qemu_egress"] = { "commit" => carrier_commit } if carrier_commit
+    if helper_commit
+        record["operator_license"] = { "path" => "intelligence/bin/operator-license.mjs", "commit" => helper_commit,
+                                       "sha256" => recorded || Digest::SHA256.hexdigest(helper) }
+    end
     File.write(File.join(input, "computer-vm/provenance.json"), JSON.generate(record))
     spec = { "target" => "aarch64-apple-darwin", "bundled_resources" => "openbot-native" }
     spec["source_sha"] = source_sha if source_sha
@@ -81,18 +99,32 @@ Dir.mktmpdir("mac-input-carrier-") do |root|
     ok, out = run_check(repo, input_with(root, nil), new_carrier)
     check("an input with no recorded carrier commit is refused", !ok && out.include?("records no qemu_egress commit"), out)
 
-    # The licence helper (intelligence/bin/operator-license.mjs) was built at the input's source commit.
+    # The licence helper (intelligence/bin/operator-license.mjs): the shipped bytes are the ones
+    # provenance.json records, built at a commit whose helper source is the release commit's.
     ok, out = run_check(repo, input_with(root, new_carrier, new_carrier), new_carrier)
     check("an input whose every part was built from the release commit's sources passes",
           ok && out.include?("built from the release commit's sources"), out)
-    ok, out = run_check(repo, input_with(root, new_carrier, input_commit), new_helper)
-    check("an input whose licence helper was built from an older helper is refused",
+    ok, out = run_check(repo, input_with(root, new_carrier, nil, helper: OLD_HELPER_BYTES, source_sha: new_carrier), new_carrier)
+    check("an old helper with a stage-spec.json naming the release commit, and no helper record, is refused",
+          !ok && out.include?("records no operator_license"), out)
+    ok, out = run_check(repo, input_with(root, new_carrier, new_carrier, helper: OLD_HELPER_BYTES,
+                                         recorded: Digest::SHA256.hexdigest(NEW_HELPER_BYTES)), new_carrier)
+    check("an old helper under a record of the release commit's build is refused",
+          !ok && out.include?("not the helper its provenance records"), out)
+    ok, out = run_check(repo, input_with(root, new_carrier, input_commit, source_sha: new_helper), new_helper)
+    check("a helper recorded as built from an older helper source is refused",
           !ok && out.include?(HELPER) && out.include?("not the release commit's"), out)
     ok, out = run_check(repo, input_with(root, new_helper, new_helper), new_pin)
-    check("an input whose helper was built against another verifier pin is refused",
+    check("a helper recorded as built against another verifier pin is refused",
           !ok && out.include?(HELPER_BUILD), out)
-    ok, out = run_check(repo, input_with(root, new_carrier, nil), new_carrier)
-    check("an input whose stage spec names no source commit is refused", !ok && out.include?("source_sha"), out)
+
+    # The policy markers are the release commit's (native_runtime_shipping.rb), never an old input's.
+    ok, out = run_check(repo, input_with(root, new_carrier, new_carrier,
+                                         markers: MARKERS.merge("computer-vm/guest-policy-runtime" => "stock-qemu-egress-v0\n")), new_carrier)
+    check("an input with another guest policy marker is refused", !ok && out.include?("guest-policy-runtime"), out)
+    ok, out = run_check(repo, input_with(root, new_carrier, new_carrier,
+                                         markers: MARKERS.reject { |path, _| path.end_with?("recorder-runtime") }), new_carrier)
+    check("an input without the Recorder marker is refused", !ok && out.include?("recorder-runtime"), out)
 end
 
 steps = Array(YAML.safe_load(File.read(WORKFLOW), aliases: true).dig("jobs", "runtime-mac", "steps"))
