@@ -7,6 +7,7 @@ import {
   IconShieldCheck,
   IconShieldExclamation,
 } from "@/components/icons";
+import { CONTROL_CHEVRON } from "@/components/channels/composer/frame";
 import type { KeptPick } from "@/components/channels/composer/use-draft-picks";
 import { PageRows } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
@@ -98,14 +99,16 @@ function SkipApprovalsMenu({
         {on ? (
           <>
             <IconShieldExclamation aria-hidden className="size-4 shrink-0" />
-            {/* On a phone's width there is no room for the words beside the model and the
-                microphone. The line over the box says them. */}
-            <span className="hidden sm:inline">{SKIP_APPROVALS_TITLE}</span>
+            {/* In a narrow box, on a phone or beside a panel, there is no room for the words beside
+                the model and the microphone. The line over the box says them. */}
+            <span className="hidden @lg/composer-row:inline">
+              {SKIP_APPROVALS_TITLE}
+            </span>
           </>
         ) : (
           <IconShieldCheck aria-hidden className="size-4 shrink-0" />
         )}
-        <IconChevronDown aria-hidden className="size-3.5 shrink-0" />
+        <IconChevronDown aria-hidden className={CONTROL_CHEVRON} />
       </DropdownMenuTrigger>
       <DropdownMenuContent
         className="w-80 max-w-[calc(100vw-2rem)]"
