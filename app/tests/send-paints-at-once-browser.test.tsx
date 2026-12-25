@@ -4,6 +4,8 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { getGetPersonalAiConnectionResponseMock } from "@/lib/api/generated/models/models.msw";
+import { getGetAccountDeletionResponseMock } from "@/lib/api/generated/people/people.msw";
 import { PREFERENCES_PATH, personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import {
@@ -31,6 +33,9 @@ import { browserBuild } from "./browser-bundle";
  *
  * And the honest half: a group message the server refuses stays on screen with why, its words go
  * back in the box, and sending it again works.
+ *
+ * And from home after the app sat quiet, with the app's signed-in gate in front (`?gate=1`), which
+ * runs again on the move to the placeholder: it decides from what it already knew, asking nothing.
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/send-paints-at-once-browser.test.tsx
  *
@@ -131,6 +136,17 @@ type GroupLine = {
   createdAt: string;
 };
 
+/*
+ * What the signed-in gate waits on as it decides (`_authed`'s `beforeLoad`), and nothing on screen
+ * holds: the terms, the AI connection and an account being deleted. The shortened tool names are
+ * learned again behind a move once a minute old, so they are answered but not counted.
+ */
+const GATE_TERMS = `${ORGANIZATION_PATH}/people/me/terms`;
+const GATE_AI = `${ORGANIZATION_PATH}/people/me/ai-connection`;
+const GATE_READS = [GATE_TERMS, GATE_AI, "/api/v2/people/me/account-deletion"];
+/** Every read of `GATE_READS` the server answered, in order. */
+let gateAsked: string[] = [];
+
 let made = 0;
 /** Group sends refused while true, for the failure path. */
 let refuseGroupSend = false;
@@ -162,6 +178,7 @@ const groups = new Map<string, GroupLine[]>();
 
 function reset() {
   pace = PACE;
+  gateAsked = [];
   refuseGroupSend = false;
   refuseCreate = false;
   joinsReplayed = 0;
@@ -430,6 +447,21 @@ async function answer(request: Request, path: string): Promise<Response> {
   if (/\/bots\/[^/]+\/components$/.test(path))
     return json({ components: [], nextCursor: null });
   if (path === PREFERENCES_PATH) return json({});
+  // What the signed-in gate decides on (`?gate=1`), counted: see `GATE_READS`.
+  if (GATE_READS.includes(path)) {
+    gateAsked.push(path);
+    if (path === GATE_TERMS)
+      return json({ current: null, accepted: null, acceptanceNeeded: false });
+    if (path === GATE_AI)
+      return json({
+        ...getGetPersonalAiConnectionResponseMock(),
+        required: false,
+        uses: "personal",
+      });
+    return json({ ...getGetAccountDeletionResponseMock(), status: "none" });
+  }
+  if (path === `${ORGANIZATION_PATH}/shortened-tool-names`)
+    return json({ names: {} });
   if (path === `${ORGANIZATION_PATH}/people/me/capabilities`)
     return json({ capabilities: {}, enforced: false });
   if (path === `${ORGANIZATION_PATH}/people/me`)
@@ -616,13 +648,19 @@ afterAll(async () => {
   server?.stop(true);
 }, 30_000);
 
-async function open(engine: string, path: string): Promise<Page> {
+async function open(
+  engine: string,
+  path: string,
+  /** Done to the page before it loads: its clock installed, say. */
+  before?: (page: Page) => Promise<void>,
+): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
   const page = await browser.newPage({
     viewport: { width: 1280, height: 860 },
     colorScheme: THEME,
   });
+  await before?.(page);
   page.on("pageerror", (error) => console.error(error));
   if (timings)
     page.on("console", (message) => {
@@ -836,6 +874,53 @@ describe.skipIf(!asked)("Send paints at once", () => {
           await page.close();
         }
       }, 60_000);
+
+  /*
+   * SENT FROM HOME AFTER THE APP SAT QUIET, THROUGH THE SIGNED-IN GATE. Reported from OpenBot Cloud
+   * on an iPhone home-screen app (25 Dec 2026): many times the box emptied on Send and the message
+   * and "Thinking" came 1 to 2 seconds later; sometimes at once. Home opens the conversation's
+   * placeholder to draw the message, and that move runs the app's signed-in gate again
+   * (`_authed`'s `beforeLoad`), which decides from the terms, the AI connection and an account being
+   * deleted. No screen holds those, so five quiet minutes later TanStack Query had dropped them
+   * (`gcTime`) and the gate asked the server for all of them before the message could be drawn. On a
+   * phone woken from the background it is the same: the five minutes' timers run as it wakes.
+   *
+   * The page's clock is run on past five minutes with the person's words in the box, as their phone
+   * would, and the gate must decide from what it already knew: the message and "Thinking" within
+   * `SHOWN_WITHIN_MS`, under the server's 500 ms read, and none of the gate's reads asked again.
+   */
+  for (const engine of engines)
+    test(`sent from home after five quiet minutes, the gate asks nothing and the message and "Thinking" are up within ${SHOWN_WITHIN_MS} ms, in ${engine}`, async () => {
+      reset();
+      const page = await open(engine, "/?gate=1", (one) => one.clock.install());
+      try {
+        await still(page);
+        // The gate read what it decides on as the app opened.
+        expect(gateAsked.length).toBeGreaterThan(0);
+        const box = page.getByRole("textbox", { name: "Message" });
+        await box.click();
+        await page.keyboard.type(QUESTION);
+        // Six minutes on the page's clock, each timer due in them run once: TanStack Query's
+        // five-minute drop of what no screen holds among them.
+        await page.clock.fastForward("06:00");
+        await still(page);
+        const askedBefore = gateAsked.length;
+        await watch(page);
+        await page.keyboard.press("Enter");
+        await page.waitForURL(/\/start\//, { waitUntil: "commit" });
+        const seen = await times(page);
+        await shoot(page, `send-paints-after-quiet-answered-${engine}`);
+        if (timings)
+          console.log(
+            `TIMING ${engine} | sent from home after five quiet minutes | message ${seen.message} ms | Thinking ${seen.thinking} ms | first words ${seen.words} ms`,
+          );
+        expect(gateAsked.slice(askedBefore)).toEqual([]);
+        expect(seen.message ?? Infinity).toBeLessThanOrEqual(SHOWN_WITHIN_MS);
+        expect(seen.thinking ?? Infinity).toBeLessThanOrEqual(SHOWN_WITHIN_MS);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
 
   /*
    * Drawn at once is not claimed as sent. A conversation that can't be made sends the person back to
