@@ -3,7 +3,7 @@ import {
   channelUserId,
   linkCodeIn,
   runInput,
-  textFromAgUiStream,
+  readAgUiStream,
 } from "./opentag";
 
 describe("OpenTag-shaped Telegram helpers", () => {
@@ -43,6 +43,6 @@ describe("OpenTag-shaped Telegram helpers", () => {
       "data: [DONE]",
       "",
     ].join("\n");
-    expect(textFromAgUiStream(body)).toBe("Hello there");
+    expect(readAgUiStream(body).text).toBe("Hello there");
   });
 });

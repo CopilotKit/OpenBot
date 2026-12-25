@@ -52,11 +52,21 @@ export function createTelegramApi(input: {
       return me;
     },
     async sendMessage(chatId, text) {
-      const sent = await call<{ message_id: number }>("sendMessage", {
-        chat_id: chatId,
-        text: text.slice(0, 4096),
-      });
-      return { id: String(sent.message_id) };
+      // Keep a single delivery receipt while sending every part in order.
+      let firstId: number | undefined;
+      let offset = 0;
+      do {
+        let end = Math.min(offset + 4096, text.length);
+        // A UTF-16 boundary may split a surrogate pair.
+        if (end < text.length && /[\uDC00-\uDFFF]/.test(text.charAt(end))) end--;
+        const sent = await call<{ message_id: number }>("sendMessage", {
+          chat_id: chatId,
+          text: text.slice(offset, end),
+        });
+        firstId ??= sent.message_id;
+        offset = end;
+      } while (offset < text.length);
+      return { id: String(firstId) };
     },
     async setWebhook(url, secretToken) {
       await call("setWebhook", {

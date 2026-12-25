@@ -15,7 +15,7 @@
  */
 
 import { createAllowList } from "./allow-list";
-import { linkCodeIn, runInput, textFromAgUiStream } from "./opentag";
+import { linkCodeIn, readAgUiStream, runInput } from "./opentag";
 import { createTelegramApi, type TelegramUpdate } from "./telegram";
 
 /** Injected HTTP client; tests pass a stub without fetch.preconnect. */
@@ -93,7 +93,7 @@ export function createChannelTelegram(config: ChannelConfig) {
       ),
     });
     const body = await response.text();
-    return { status: response.status, body, text: textFromAgUiStream(body) };
+    return { status: response.status, ok: response.ok, ...readAgUiStream(body) };
   }
 
   async function onTelegramUpdate(update: TelegramUpdate) {
@@ -120,10 +120,11 @@ export function createChannelTelegram(config: ChannelConfig) {
         text,
         privateChat: true,
       });
-      if (result.status >= 200 && result.status < 300) {
+      if (result.ok && result.finished) {
         allow.add(chatId);
       }
-      if (result.text) await telegram.sendMessage(chatId, result.text);
+      if (result.ok && result.finished && result.text)
+        await telegram.sendMessage(chatId, result.text);
       else if (result.status === 401)
         await telegram.sendMessage(
           chatId,
@@ -132,7 +133,7 @@ export function createChannelTelegram(config: ChannelConfig) {
       else
         await telegram.sendMessage(
           chatId,
-          result.status >= 400
+          !result.ok || !result.finished
             ? "OpenBot could not use that code. Create a new one under Reaching you."
             : "Linked. You can talk to your Bot here.",
         );
@@ -153,8 +154,9 @@ export function createChannelTelegram(config: ChannelConfig) {
       text,
       privateChat,
     });
-    if (result.text) await telegram.sendMessage(chatId, result.text);
-    else if (result.status >= 400)
+    if (result.ok && !result.failed && result.text)
+      await telegram.sendMessage(chatId, result.text);
+    else if (!result.ok || result.failed)
       await telegram.sendMessage(
         chatId,
         "OpenBot could not answer just now. Try again in a moment.",

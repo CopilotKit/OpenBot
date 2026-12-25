@@ -91,8 +91,10 @@ export function linkCodeIn(text: string): string | null {
   return match?.[1]?.toLowerCase() ?? null;
 }
 
-/** Plain text collected from an AG-UI event stream body. */
-export function textFromAgUiStream(body: string): string {
+/** HTTP success only opens the stream. The run can still fail or end early. */
+export function readAgUiStream(body: string) {
+  let finished = false;
+  let failed = false;
   const parts: string[] = [];
   for (const line of body.split("\n")) {
     if (!line.startsWith("data:")) continue;
@@ -102,15 +104,14 @@ export function textFromAgUiStream(body: string): string {
       const event = JSON.parse(raw) as {
         type?: string;
         delta?: string;
-        message?: string;
       };
-      if (typeof event.delta === "string") parts.push(event.delta);
-      else if (event.type === "TEXT_MESSAGE_CONTENT" && event.delta)
+      if (event.type === "RUN_ERROR") failed = true;
+      if (event.type === "RUN_FINISHED") finished = true;
+      if (event.type === "TEXT_MESSAGE_CONTENT" && typeof event.delta === "string")
         parts.push(event.delta);
-      else if (typeof event.message === "string") parts.push(event.message);
     } catch {
       /* A non-JSON data line is ignored; the turn may still have yielded text. */
     }
   }
-  return parts.join("").trim();
+  return { text: parts.join("").trim(), finished: finished && !failed, failed };
 }
