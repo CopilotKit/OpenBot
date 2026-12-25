@@ -139,25 +139,14 @@ export function validateCheckExtraction(
     }
   }
 
-  const amount = reconcileAmounts(
+  const { amount, flag } = compareAmounts(
     extraction.amountNumeric.value,
     extraction.amountWritten.value,
   );
-  if (
-    extraction.amountNumeric.value?.trim() &&
-    extraction.amountWritten.value?.trim()
-  ) {
-    if (amount === null) {
-      flags.add("amount_mismatch");
-      flaggedFields.add("amountNumeric");
-      flaggedFields.add("amountWritten");
-    }
-  } else if (
-    extraction.amountNumeric.value?.trim() ||
-    extraction.amountWritten.value?.trim()
-  ) {
-    // One side present: still try to parse; do not invent the other.
-    if (amount === null) flags.add("amount_unparsed");
+  if (flag) {
+    flags.add(flag);
+    flaggedFields.add("amountNumeric");
+    flaggedFields.add("amountWritten");
   }
 
   const dateIso = parseCheckDate(extraction.date.value, options.now);
@@ -298,27 +287,34 @@ export function reconcileAmounts(
   numeric: string | null | undefined,
   written: string | null | undefined,
 ): number | null {
+  return compareAmounts(numeric, written).amount;
+}
+
+function compareAmounts(
+  numeric: string | null | undefined,
+  written: string | null | undefined,
+): { amount: number | null; flag?: CheckValidationFlag } {
+  // Missing fields are already flagged as illegible by the required-field check.
+  if (!numeric?.trim() || !written?.trim()) return { amount: null };
   const fromDigits = parseNumericAmount(numeric);
   const fromWords = parseWrittenAmount(written);
-  if (fromDigits == null && fromWords == null) return null;
-  if (fromDigits != null && fromWords != null) {
-    return nearlyEqualMoney(fromDigits, fromWords) ? fromDigits : null;
+  if (fromDigits == null || fromWords == null) {
+    return { amount: null, flag: "amount_unparsed" };
   }
-  // Only one side readable: return it, but callers still flag if the other side was expected.
-  return fromDigits ?? fromWords;
+  return nearlyEqualMoney(fromDigits, fromWords)
+    ? { amount: fromDigits }
+    : { amount: null, flag: "amount_mismatch" };
 }
 
 export function parseNumericAmount(
   value: string | null | undefined,
 ): number | null {
   if (value == null || !value.trim()) return null;
-  const cleaned = value
-    .replace(/\$/g, "")
-    .replace(/,/g, "")
-    .replace(/\s/g, "")
-    .trim();
-  if (!/^-?\d+(\.\d{1,2})?$/.test(cleaned)) return null;
-  const n = Number(cleaned);
+  const cleaned = value.trim().replace(/^\$\s*/, "");
+  if (!/^-?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(cleaned)) {
+    return null;
+  }
+  const n = Number(cleaned.replace(/,/g, ""));
   return Number.isFinite(n) ? roundMoney(n) : null;
 }
 
@@ -375,12 +371,13 @@ export function parseWrittenAmount(
     .trim();
 
   let cents = 0;
-  const frac = text.match(/\band\s+(\d{1,2})\s*\/\s*100\b/);
+  const frac = text.match(/\band\s+(\d{1,2})\s*\/\s*100$/);
   if (frac) {
     cents = Number(frac[1]);
     text = text.slice(0, frac.index).trim();
   } else {
-    const centsWords = text.match(/\band\s+(.+)$/);
+    // "One hundred and five" means 105 unless the suffix specifies cents.
+    const centsWords = text.match(/\band\s+([^ ]+(?: [^ ]+)?) cents?$/);
     if (centsWords) {
       const c = parseUnderThousand((centsWords[1] ?? "").trim());
       if (c == null || c >= 100) return null;
@@ -389,6 +386,8 @@ export function parseWrittenAmount(
     }
   }
 
+  text = text.replace(/\b(hundred|thousand|million) and (?=\w)/g, "$1 ");
+  if (!text || /\band\b/.test(text)) return null;
   const dollars = parseUnderMillion(text);
   if (dollars == null) return null;
   return roundMoney(dollars + cents / 100);
@@ -417,10 +416,7 @@ function parseUnderMillion(text: string): number | null {
 
 function parseUnderThousand(text: string): number | null {
   if (!text) return 0;
-  const words = text
-    .replace(/\band\b/g, " ")
-    .split(/\s+/)
-    .filter(Boolean);
+  const words = text.split(/\s+/).filter(Boolean);
   if (words.length === 0) return 0;
   let total = 0;
   let current = 0;
@@ -459,8 +455,8 @@ export function maskAccountNumber(
 }
 
 /**
- * Copy safe for logs, chat tool results, and audit text: account number masked, raw MICR account
- * portion masked when the MICR line is present.
+ * Copy safe for logs, chat tool results, and audit text: account number masked, raw OCR text
+ * omitted and the entire MICR line masked.
  */
 export function maskCheckForLog(extraction: CheckExtraction): CheckExtraction {
   const account = maskAccountNumber(extraction.accountNumber.value);
@@ -471,44 +467,13 @@ export function maskCheckForLog(extraction: CheckExtraction): CheckExtraction {
       confidence: extraction.accountNumber.confidence,
     },
     micrLine: {
-      value: maskMicrAccount(extraction.micrLine.value),
+      // OCR can split digits or mistake an account for a valid routing number.
+      // The structured routing and masked account fields are available separately.
+      value: extraction.micrLine.value?.trim() ? "••••" : null,
       confidence: extraction.micrLine.confidence,
     },
-    sidecarRawText: extraction.sidecarRawText
-      ? maskAccountInText(
-          extraction.sidecarRawText,
-          extraction.accountNumber.value,
-        )
-      : extraction.sidecarRawText,
+    sidecarRawText: null,
   };
-}
-
-function maskMicrAccount(micr: string | null | undefined): string | null {
-  if (micr == null || !micr.trim()) return null;
-  // US MICR often: ⑆routing⑆ account⑈ check — mask long digit runs that are not the 9-digit routing.
-  return micr.replace(/\d{5,}/g, (run) =>
-    run.length === 9 && isValidAbaRoutingNumber(run)
-      ? run
-      : (maskAccountNumber(run) ?? "••••"),
-  );
-}
-
-function maskAccountInText(
-  text: string,
-  account: string | null | undefined,
-): string {
-  let out = text;
-  if (account?.trim()) {
-    const digits = account.replace(/\s+/g, "");
-    if (digits.length >= 4) {
-      out = out.split(digits).join(maskAccountNumber(digits) ?? "••••");
-    }
-  }
-  return out.replace(/\b\d{8,17}\b/g, (run) =>
-    run.length === 9 && isValidAbaRoutingNumber(run)
-      ? run
-      : (maskAccountNumber(run) ?? "••••"),
-  );
 }
 
 /** One spreadsheet row from an approved extraction + its validation. */
@@ -518,10 +483,7 @@ export function checkToSpreadsheetRow(
   options: { approvedAt?: string } = {},
 ): Record<CheckSpreadsheetColumn, string> {
   const masked = maskCheckForLog(extraction);
-  const amount =
-    validation.amount != null
-      ? validation.amount.toFixed(2)
-      : (parseNumericAmount(extraction.amountNumeric.value)?.toFixed(2) ?? "");
+  const amount = validation.amount?.toFixed(2) ?? "";
   const confidences = [
     extraction.payee,
     extraction.amountNumeric,

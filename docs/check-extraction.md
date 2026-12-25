@@ -74,7 +74,7 @@ cloud Sheets if images must never leave the machine — use CSV/`computer_send_f
 ## Privacy
 
 - Keep check images and full account numbers local by default (browser review + Computer workspace).
-- Tool results and CSV use masked account numbers.
+- Tool results and CSV mask account numbers and the full MICR line. Raw sidecar OCR text stays out of both. The routing number and check number have separate columns.
 - Tests use **synthetic** sample checks only — never real customer images or account numbers.
 
 ## Google Sheets

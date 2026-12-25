@@ -65,8 +65,25 @@ describe("amount reconciliation", () => {
     ).toBeNull();
   });
 
+  test("requires both amounts to parse before returning a value", () => {
+    expect(reconcileAmounts("123.45", "illegible")).toBeNull();
+    expect(reconcileAmounts("??", "Fifty")).toBeNull();
+    expect(reconcileAmounts(null, "Fifty")).toBeNull();
+    expect(reconcileAmounts("50.00", null)).toBeNull();
+    expect(reconcileAmounts("5,0", "Fifty")).toBeNull();
+    expect(reconcileAmounts("50", "Fifty and 00/100 extra")).toBeNull();
+  });
+
   test("parses numeric with currency and commas", () => {
     expect(parseNumericAmount("$1,234.50")).toBe(1234.5);
+  });
+
+  test("distinguishes whole dollars from explicitly written cents", () => {
+    expect(reconcileAmounts("105", "One hundred and five dollars")).toBe(105);
+    expect(reconcileAmounts("100.05", "One hundred and five")).toBeNull();
+    expect(reconcileAmounts("100.05", "One hundred and five cents")).toBe(
+      100.05,
+    );
   });
 
   test("parses written thousands", () => {
@@ -119,6 +136,19 @@ describe("validateCheckExtraction", () => {
     expect(result.ok).toBe(false);
     expect(result.flags).toContain("amount_mismatch");
     expect(result.amount).toBeNull();
+  });
+
+  test("unreadable amounts block approval and leave the export amount blank", () => {
+    for (const check of [
+      sampleCheck({ amountWritten: checkField("unreadable", 1) }),
+      sampleCheck({ amountNumeric: checkField("???", 1) }),
+    ]) {
+      const result = validateCheckExtraction(check, { now });
+      expect(result.ok).toBe(false);
+      expect(result.flags).toContain("amount_unparsed");
+      expect(result.amount).toBeNull();
+      expect(checkToSpreadsheetRow(check, result).amount).toBe("");
+    }
   });
 
   test("low confidence required fields are flagged", () => {
@@ -174,6 +204,19 @@ describe("privacy masking", () => {
     expect(masked.accountNumber.value).toBe("••••9012");
     expect(masked.accountNumber.value).not.toContain("123456789012");
     expect(masked.micrLine.value).not.toContain("123456789012");
+  });
+
+  test("does not expose grouped or checksum-shaped accounts in OCR text", () => {
+    const check = sampleCheck({
+      accountNumber: checkField("123456780", 1),
+      micrLine: checkField("⑆021000021⑆ 123456780⑈ 1001", 1),
+      sidecarRawText: "Account 123 456 780",
+    });
+    const masked = maskCheckForLog(check);
+    expect(JSON.stringify(masked)).not.toContain("123 456 780");
+    expect(JSON.stringify(masked)).not.toContain("123456780");
+    const row = checkToSpreadsheetRow(check, validateCheckExtraction(check));
+    expect(row.micr_line).not.toContain("123456780");
   });
 
   test("short accounts become bullets", () => {
