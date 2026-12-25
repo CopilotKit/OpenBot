@@ -109,11 +109,27 @@ pub struct Journal {
     /// resumed at a later launch asks what scv1 ran since then before it begins.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub export_started: Option<String>,
+    /// How the earlier OpenBot (Regular) was before this move changed anything, recorded before
+    /// the move starts it and kept until a failed move put it back so (`regular_before` stays
+    /// when that put-back failed, and the next launch tries again). None: nothing on record, and
+    /// then nothing of Regular is stopped or started for a failure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regular_before: Option<RegularBefore>,
     /// The journal on disk couldn't be read: why, in plain words. Then nothing is known of the move,
     /// so nothing moves, nothing is removed, and this journal is never written over it
     /// (`Journal::read`, `next`, `write`). Never on disk itself.
     #[serde(skip)]
     pub unreadable: Option<String>,
+}
+
+/// How the earlier OpenBot was on this computer before the move (`Journal::regular_before`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RegularBefore {
+    /// OpenBot's own Podman machine: None when there is none (Docker Desktop), else whether it ran.
+    pub machine: Option<bool>,
+    /// Whether any of Regular's containers ran.
+    pub services: bool,
 }
 
 /// Said when the move's journal is on disk but can't be read: nothing is moved or deleted.

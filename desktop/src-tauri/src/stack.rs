@@ -5339,6 +5339,26 @@ pub fn computer_namespace_for(project: &str) -> Option<&str> {
     (project == DESKTOP_PROJECT || project == desktop_project()).then_some(project)
 }
 
+/// Whether any container of this installation runs, by the Compose project label as
+/// `running_containers_of` finds them. Err when the engine can't be asked: never taken for none.
+pub fn any_running_of(engine: &Address, root: &Path) -> Result<bool, String> {
+    let project = recorded_project(root);
+    let listed = engine
+        .command()
+        .current_dir(root)
+        .args(["ps", "--quiet", "--filter", "status=running", "--filter"])
+        .arg(format!("label=com.docker.compose.project={project}"))
+        .output()
+        .map_err(|error| format!("the engine couldn't list containers: {error}"))?;
+    if !listed.status.success() {
+        return Err(format!(
+            "the engine couldn't list containers: {}",
+            String::from_utf8_lossy(&listed.stderr).trim()
+        ));
+    }
+    Ok(!String::from_utf8_lossy(&listed.stdout).trim().is_empty())
+}
+
 /**
 The running containers that are this installation's, by name, for the Status listing. Only reads.
 

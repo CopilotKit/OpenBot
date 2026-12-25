@@ -29,7 +29,7 @@ use openbot_desktop_lib::scv1_export::{
     clear_paused_settings, export_server_left, export_taken_down, here_said, runs_query, up_paused,
     with_rows, RUNS, SERVER_SETTINGS_FILE,
 };
-use openbot_desktop_lib::scv1_move::{self, Journal, Next, Step};
+use openbot_desktop_lib::scv1_move::{self, Journal, Next, RegularBefore, Step};
 use openbot_desktop_lib::{
     env as openbot_env, local_eval_state, own_podman, preparation, stack, uninstall, upgrade,
 };
@@ -107,6 +107,18 @@ pub(crate) async fn scv1_move_pending(app: tauri::AppHandle) -> Option<Pending> 
         "[scv1 move] found the OpenBot installed before in {}",
         found.root.display()
     );
+    // A move that failed, or was cut short by a close or a crash, before the earlier OpenBot was
+    // put back as it was: put back now (`put_back_due`, `put_back`).
+    if !moving {
+        let (putting, put_in, root) = (app.clone(), folder.clone(), found.root.clone());
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            if put_back_due(&put_in, &root) {
+                use_scv1_engine_folders(&root);
+                put_back(&put_in, &root, &mut ThisRegular { app: putting });
+            }
+        })
+        .await;
+    }
     Some(Pending {
         resumes: resumes(&folder, &found.root),
         root: found.root.to_string_lossy().into_owned(),
@@ -247,12 +259,35 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
     // Every engine command from here on is scv1's: its Compose provider and Docker configuration.
     use_scv1_engine_folders(&scv1);
     if journal.next() == Next::Move {
+        // How the earlier OpenBot is, on record before the move changes anything.
+        let (recording, recorded_in, recorded_from) = (app.clone(), folder.clone(), scv1.clone());
+        tauri::async_runtime::spawn_blocking(move || {
+            record_regular_before(
+                &recorded_in,
+                &recorded_from,
+                &mut ThisRegular { app: recording },
+            )
+        })
+        .await
+        .map_err(|error| {
+            Problem::with("OpenBot couldn't do that. Try again.", error.to_string())
+        })??;
         let session = scv1_export_session(&app, &scv1).await;
         let restored = restore_native_selection(&app, &native);
         let handle = app.clone();
         let source = scv1.clone();
+        let (putting, put_in) = (app.clone(), folder.clone());
+        let put_back_after = move |root: &Path| {
+            put_back(
+                &put_in,
+                root,
+                &mut ThisRegular {
+                    app: putting.clone(),
+                },
+            )
+        };
         let (moved, delivery) =
-            move_from_session(&scv1, session, restored, stop_scv1, move |session| {
+            move_from_session(&scv1, session, restored, put_back_after, move |session| {
                 move_into_native(&handle, &source, session)
             })
             .await?;
@@ -270,15 +305,22 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
         // didn't pass removed nothing: scv1 is stopped, and the window offers Retry, never Done.
         let mut journal = Journal::for_source(&folder, &scv1);
         if let Some(said) = journal.kept.clone() {
-            let stopping = scv1.clone();
-            if let Err(error) =
-                tauri::async_runtime::spawn_blocking(move || stop_scv1(&stopping)).await
-            {
+            let (stopping, put_in, putting) = (scv1.clone(), folder.clone(), app.clone());
+            let added = tauri::async_runtime::spawn_blocking(move || {
+                put_back(&put_in, &stopping, &mut ThisRegular { app: putting })
+            })
+            .await
+            .unwrap_or_else(|error| {
                 log::warn!(
                     "[scv1 move] stopping the earlier OpenBot after a check that didn't pass didn't finish: {error}"
                 );
-            }
-            return Err(Problem::plain(said));
+                None
+            });
+            let problem = Problem::plain(said);
+            return Err(match added {
+                Some(added) => with_sentence(problem, &added),
+                None => problem,
+            });
         } else {
             journal.left_behind = moved.left_behind.clone();
             journal
@@ -310,6 +352,7 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
             .await,
         )
     };
+    let putting = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let done = finish_removal(&folder, &scv1, || {
             remove_scv1(
@@ -321,11 +364,15 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
                 || uninstall_scv1(&scv1),
             )
         });
-        // Not removed: stopped, and nothing of it deleted.
-        if done.is_err() {
-            stop_scv1(&scv1);
+        // Not removed: nothing of it deleted, and put back as it was before the move, or stopped
+        // when its removal had begun (`put_back`).
+        match done {
+            Err(problem) => match put_back(&folder, &scv1, &mut ThisRegular { app: putting }) {
+                Some(added) => Err(with_sentence(problem, &added)),
+                None => Err(problem),
+            },
+            done => done,
         }
-        done
     })
     .await
     .map_err(|error| Problem::with("OpenBot couldn't do that. Try again.", error.to_string()))?
@@ -384,7 +431,7 @@ async fn move_from_session<S: Send + 'static, T: Send + 'static>(
     scv1: &Path,
     session: Result<S, Problem>,
     restored: Result<(), Problem>,
-    stop: impl Fn(&Path) + Send + Sync + Clone + 'static,
+    stop: impl Fn(&Path) -> Option<String> + Send + Sync + Clone + 'static,
     move_now: impl FnOnce(S) -> Result<T, Problem> + Send + 'static,
 ) -> Result<T, Problem> {
     let ended = async {
@@ -401,14 +448,25 @@ async fn move_from_session<S: Send + 'static, T: Send + 'static>(
     let Err(problem) = ended else {
         return ended;
     };
-    // Whatever of scv1 the session got as far as starting goes down again; nothing is removed.
+    // Whatever of scv1 the session got as far as starting goes down again, and scv1 is put back
+    // as it was before the move (`put_back`); nothing is removed.
     let stopping = scv1.to_path_buf();
-    if let Err(error) = tauri::async_runtime::spawn_blocking(move || stop(&stopping)).await {
-        log::warn!(
-            "[scv1 move] stopping the earlier OpenBot after a failed move didn't finish: {error}"
-        );
+    match tauri::async_runtime::spawn_blocking(move || stop(&stopping)).await {
+        Ok(None) => Err(problem),
+        Ok(Some(added)) => Err(with_sentence(problem, &added)),
+        Err(error) => {
+            log::warn!(
+                "[scv1 move] stopping the earlier OpenBot after a failed move didn't finish: {error}"
+            );
+            Err(problem)
+        }
     }
-    Err(problem)
+}
+
+/// `problem` with `added` said after it: how to start the earlier OpenBot (`START_IT_YOURSELF`).
+fn with_sentence(mut problem: Problem, added: &str) -> Problem {
+    problem.said = format!("{} {added}", problem.said);
+    problem
 }
 
 /// scv1 running for the export: its engine and the server's address.
@@ -1879,6 +1937,179 @@ fn stop_scv1_left(root: &Path) -> Vec<String> {
     left
 }
 
+/// What putting the earlier OpenBot (Regular) back after a failed move does on a computer, so the
+/// order and the choices can be tested without one.
+trait RegularHere {
+    /// How Regular is now. Err when that can't be told for sure.
+    fn now(&mut self, root: &Path) -> Result<RegularBefore, String>;
+    /// What the move started of Regular, stopped (`stop_scv1`). Nothing is removed.
+    fn stop(&mut self, root: &Path);
+    /// OpenBot's own Podman machine started, as Regular's Start wakes it.
+    fn start_machine(&mut self, root: &Path) -> Result<(), String>;
+    /// Regular's services raised again, as Regular's Start raises them: its engine awake, its
+    /// local Platform cluster started, and its containers up from its own Compose file and `.env`.
+    fn start_services(&mut self, root: &Path) -> Result<(), String>;
+}
+
+/// Said when how the earlier OpenBot was before the move can't be told: nothing is touched.
+const REGULAR_UNKNOWN: &str = "OpenBot couldn't tell whether your earlier OpenBot was running, so \
+                               it moved, stopped and deleted nothing; select Retry.";
+
+/// Added to a failed move's sentence when the earlier OpenBot ran before it and couldn't be
+/// started again.
+const START_IT_YOURSELF: &str = "Your earlier OpenBot couldn't be started again: open the earlier \
+                                 OpenBot app and select Start to run it as before.";
+
+/**
+How Regular is now, on record in the journal in `folder` before the move changes anything, so a
+failed move, or a launch after a crash, puts it back exactly so (`put_back`). A state already on
+record and not yet put back stays: it is how Regular was before the first try. A journal that
+can't be read, or a state that can't be told, ends the move here, with nothing touched.
+*/
+fn record_regular_before(
+    folder: &Path,
+    scv1: &Path,
+    here: &mut dyn RegularHere,
+) -> Result<(), Problem> {
+    let mut journal = Journal::for_source(folder, scv1);
+    if let Some(detail) = journal.unreadable.clone() {
+        return Err(Problem::with(scv1_move::JOURNAL_UNREADABLE, detail));
+    }
+    if journal.regular_before.is_some() {
+        return Ok(());
+    }
+    let now = here
+        .now(scv1)
+        .map_err(|detail| Problem::with(REGULAR_UNKNOWN, detail))?;
+    log::info!("[scv1 move] the earlier OpenBot before the move: {now:?}");
+    journal.regular_before = Some(now);
+    journal.write(folder).map_err(journal_problem)
+}
+
+/**
+After a failed move: Regular put back as the journal in `folder` says it was before the move
+(`record_regular_before`). What the move started is stopped; then, when the move is still to run
+again (`Next::Move`), the machine is started if it ran, and the services raised if they ran. What
+didn't run stays stopped. Once put back, the state comes off the record.
+
+With the journal unreadable, for another folder, or with no state on record, nothing is stopped or
+started. A Regular whose removal had begun (`Next::RemoveOnly`) stays stopped.
+
+The sentence to add to the failure when the restart itself failed (`START_IT_YOURSELF`), else None.
+*/
+fn put_back(folder: &Path, scv1: &Path, here: &mut dyn RegularHere) -> Option<String> {
+    let mut journal = Journal::read(folder);
+    if let Some(detail) = &journal.unreadable {
+        log::warn!(
+            "[scv1 move] the journal can't be read; the earlier OpenBot is left as it is: {detail}"
+        );
+        return None;
+    }
+    if journal.source.as_deref() != Some(scv1) {
+        log::warn!(
+            "[scv1 move] no move from {} on record; the earlier OpenBot is left as it is",
+            scv1.display()
+        );
+        return None;
+    }
+    let Some(before) = journal.regular_before else {
+        log::warn!("[scv1 move] how the earlier OpenBot was isn't on record; it is left as it is");
+        return None;
+    };
+    here.stop(scv1);
+    if journal.next() != Next::Move {
+        return None;
+    }
+    let mut restarted = Ok(());
+    if before.machine == Some(true) {
+        restarted = here.start_machine(scv1);
+    }
+    if before.services && restarted.is_ok() {
+        restarted = here.start_services(scv1);
+    }
+    match restarted {
+        Ok(()) => {
+            log::info!("[scv1 move] the earlier OpenBot is back as it was: {before:?}");
+            journal.regular_before = None;
+            if let Err(error) = journal.write(folder) {
+                log::warn!("[scv1 move] putting the earlier OpenBot back isn't on record: {error}");
+            }
+            None
+        }
+        Err(detail) => {
+            log::warn!("[scv1 move] the earlier OpenBot couldn't be started again: {detail}");
+            Some(START_IT_YOURSELF.to_owned())
+        }
+    }
+}
+
+/// Whether a launch puts the earlier OpenBot back (`put_back`): a move from `scv1` that is still to
+/// run again (`Next::Move`), with how scv1 was before it on record and not yet put back.
+fn put_back_due(folder: &Path, scv1: &Path) -> bool {
+    let journal = Journal::read(folder);
+    journal.unreadable.is_none()
+        && journal.source.as_deref() == Some(scv1)
+        && journal.regular_before.is_some()
+        && journal.next() == Next::Move
+}
+
+/// `RegularHere` on this computer: the engine, machine and containers Regular's own Start uses.
+struct ThisRegular {
+    app: tauri::AppHandle,
+}
+
+impl RegularHere for ThisRegular {
+    fn now(&mut self, root: &Path) -> Result<RegularBefore, String> {
+        use uninstall::Computer;
+        let mut computer = crate::ThisComputerAtUninstall;
+        let machine = computer.machine(openbot_desktop_lib::acquire::MACHINE)?;
+        let services = match computer.engine(root) {
+            Some(engine) => stack::any_running_of(&engine, root)?,
+            // No engine answers: nothing of Regular's runs on it.
+            None => false,
+        };
+        Ok(RegularBefore { machine, services })
+    }
+
+    fn stop(&mut self, root: &Path) {
+        stop_scv1(root);
+    }
+
+    fn start_machine(&mut self, root: &Path) -> Result<(), String> {
+        tauri::async_runtime::block_on(crate::wake_installation_engine(
+            &self.app,
+            preparation::saved_engine(root),
+        ))
+        .map_err(|problem| problem.detail.unwrap_or(problem.said))
+    }
+
+    fn start_services(&mut self, root: &Path) -> Result<(), String> {
+        use uninstall::Computer;
+        let said = |problem: Problem| problem.detail.unwrap_or(problem.said);
+        self.start_machine(root)?;
+        let engine = crate::ThisComputerAtUninstall
+            .engine(root)
+            .ok_or("the engine it runs on didn't answer")?;
+        if let Some(stack_id) = local_eval_state::read(root, None).map(|state| state.stack_id()) {
+            crate::back_end_started_again(
+                |action| crate::local_eval_answer(root, "scv1-put-back", action, &stack_id),
+                &mut |wait| std::thread::sleep(wait),
+                std::time::Duration::from_secs(10 * 60),
+            )
+            .map_err(said)?;
+        }
+        // A host token no broker answers, as the export's: the earlier app gives its own at Start.
+        let host_token = base64::Engine::encode(
+            &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+            rand::random::<[u8; 32]>(),
+        );
+        let secrets = crate::start_environment_with(&self.app, root, &host_token).map_err(said)?;
+        stack::make_sign_in_folder(root).map_err(said)?;
+        stack::up(&engine, root, false, &secrets).map_err(said)?;
+        Ok(())
+    }
+}
+
 /**
 scv1's export server, if a crash or a failed take-down left it (`export_server_left`), taken down:
 its containers keep `OPENBOT_SCHEDULED_RUNS=off` and `restart: unless-stopped`, so they would run
@@ -2449,13 +2680,17 @@ mod tests {
     struct Stops(Arc<Mutex<Vec<bool>>>);
 
     impl Stops {
-        fn stopper(&self, caller: std::thread::ThreadId) -> impl Fn(&Path) + Send + Sync + Clone {
+        fn stopper(
+            &self,
+            caller: std::thread::ThreadId,
+        ) -> impl Fn(&Path) -> Option<String> + Send + Sync + Clone {
             let stops = self.0.clone();
             move |_: &Path| {
                 stops
                     .lock()
                     .unwrap()
-                    .push(std::thread::current().id() != caller)
+                    .push(std::thread::current().id() != caller);
+                None
             }
         }
 
@@ -2557,6 +2792,236 @@ mod tests {
         assert!(stops.is_empty(), "a move that succeeded stops nothing");
         assert!(after.is_err());
         assert_eq!(after_kind, None, "something besides Retry is offered");
+    }
+
+    /// The earlier OpenBot on a computer, as the move sees it: how it is now, and what was done to
+    /// it, in order.
+    #[derive(Clone)]
+    struct FakeRegular {
+        now: Result<RegularBefore, String>,
+        services_start: Result<(), String>,
+        done: Arc<Mutex<Vec<&'static str>>>,
+    }
+
+    impl FakeRegular {
+        fn new(machine: Option<bool>, services: bool) -> Self {
+            FakeRegular {
+                now: Ok(RegularBefore { machine, services }),
+                services_start: Ok(()),
+                done: Arc::default(),
+            }
+        }
+
+        fn done(&self) -> Vec<&'static str> {
+            self.done.lock().unwrap().clone()
+        }
+    }
+
+    impl RegularHere for FakeRegular {
+        fn now(&mut self, _: &Path) -> Result<RegularBefore, String> {
+            self.done.lock().unwrap().push("asked");
+            self.now.clone()
+        }
+        fn stop(&mut self, _: &Path) {
+            self.done.lock().unwrap().push("stopped");
+        }
+        fn start_machine(&mut self, _: &Path) -> Result<(), String> {
+            self.done.lock().unwrap().push("machine started");
+            Ok(())
+        }
+        fn start_services(&mut self, _: &Path) -> Result<(), String> {
+            self.done.lock().unwrap().push("services started");
+            self.services_start.clone()
+        }
+    }
+
+    /// A new scv1 folder, with a file in it, and the move's journal folder beside it.
+    fn regular_folders() -> (PathBuf, PathBuf, PathBuf) {
+        let base = std::env::temp_dir().join(format!("scv1-put-back-{}", uuid::Uuid::new_v4()));
+        let scv1 = base.join("OpenBot");
+        let folder = base.join("Migration");
+        std::fs::create_dir_all(&scv1).unwrap();
+        std::fs::write(scv1.join(".env"), b"KEPT=1\n").unwrap();
+        (base, scv1, folder)
+    }
+
+    /// A move that fails after its session ran, on a real journal and the real async runtime:
+    /// how the earlier OpenBot was recorded first, and put back by the failure. The failure's
+    /// sentence, what was done to it, and the journal after.
+    fn failed_move(regular: &FakeRegular) -> (Result<(), Problem>, Vec<&'static str>, Journal) {
+        let (base, scv1, folder) = regular_folders();
+        let recorded = record_regular_before(&folder, &scv1, &mut regular.clone());
+        assert!(recorded.is_ok(), "{recorded:?}");
+        let (put_in, putting) = (folder.clone(), regular.clone());
+        let ended = tauri::async_runtime::block_on(move_from_session(
+            &scv1,
+            Ok(()),
+            Ok(()),
+            move |root: &Path| put_back(&put_in, root, &mut putting.clone()),
+            |()| Err::<(), _>(Problem::plain("The move failed.")),
+        ));
+        let journal = Journal::read(&folder);
+        assert!(scv1.join(".env").is_file(), "something of scv1 was deleted");
+        let _ = std::fs::remove_dir_all(&base);
+        (ended, regular.done(), journal)
+    }
+
+    /**
+    A failed move puts the earlier OpenBot back exactly as it was before the move: running, its
+    machine started and its services raised again; stopped, left stopped; its machine running with
+    nothing in it, the machine alone. Nothing is said beyond the failure, and nothing is deleted.
+    */
+    #[test]
+    fn a_failed_move_puts_the_earlier_openbot_back_as_it_was() {
+        let running = failed_move(&FakeRegular::new(Some(true), true));
+        println!(
+            "running before: {:?}, done {:?}, on record {:?}",
+            running.0, running.1, running.2.regular_before
+        );
+        let stopped = failed_move(&FakeRegular::new(Some(false), false));
+        println!(
+            "stopped before: {:?}, done {:?}, on record {:?}",
+            stopped.0, stopped.1, stopped.2.regular_before
+        );
+        let idle = failed_move(&FakeRegular::new(Some(true), false));
+        println!("machine alone before: done {:?}", idle.1);
+        let docker = failed_move(&FakeRegular::new(None, true));
+        println!("on Docker Desktop before: done {:?}", docker.1);
+
+        assert_eq!(
+            running.1,
+            vec!["asked", "stopped", "machine started", "services started"]
+        );
+        assert_eq!(running.0.unwrap_err().said, "The move failed.");
+        assert_eq!(
+            running.2.regular_before, None,
+            "put back, and off the record"
+        );
+        assert_eq!(
+            stopped.1,
+            vec!["asked", "stopped"],
+            "started what wasn't running"
+        );
+        assert_eq!(stopped.2.regular_before, None);
+        assert_eq!(idle.1, vec!["asked", "stopped", "machine started"]);
+        assert_eq!(docker.1, vec!["asked", "stopped", "services started"]);
+    }
+
+    /// Only a restart that failed tells the person how to start the earlier OpenBot, and the state
+    /// stays on record for the next launch to try again.
+    #[test]
+    fn a_restart_that_failed_says_how_to_start_the_earlier_openbot() {
+        let mut regular = FakeRegular::new(Some(true), true);
+        regular.services_start = Err("compose up failed".to_owned());
+        let (ended, done, journal) = failed_move(&regular);
+        let said = ended.unwrap_err().said;
+        println!(
+            "restart failed: said {said:?}, done {done:?}, on record {:?}",
+            journal.regular_before
+        );
+        assert_eq!(said, format!("The move failed. {START_IT_YOURSELF}"));
+        assert_eq!(
+            journal.regular_before,
+            Some(RegularBefore {
+                machine: Some(true),
+                services: true
+            })
+        );
+    }
+
+    /// The app closed or crashed mid-move: the next launch finds how the earlier OpenBot was on
+    /// record, not yet put back, and puts it back once; a launch after that does nothing.
+    #[test]
+    fn a_launch_after_a_move_cut_short_puts_the_earlier_openbot_back() {
+        let (base, scv1, folder) = regular_folders();
+        let regular = FakeRegular::new(Some(true), true);
+        record_regular_before(&folder, &scv1, &mut regular.clone()).unwrap();
+        // Cut short here: nothing put back.
+        let due = put_back_due(&folder, &scv1);
+        if due {
+            put_back(&folder, &scv1, &mut regular.clone());
+        }
+        let due_again = put_back_due(&folder, &scv1);
+        println!(
+            "launch: due {due}, done {:?}; next launch: due {due_again}",
+            regular.done()
+        );
+        assert!(scv1.join(".env").is_file());
+        let _ = std::fs::remove_dir_all(&base);
+        assert!(due, "a move cut short isn't put back at the next launch");
+        assert_eq!(
+            regular.done(),
+            vec!["asked", "stopped", "machine started", "services started"]
+        );
+        assert!(!due_again, "put back twice");
+    }
+
+    /**
+    With the journal unreadable, with no state on record, or with a state that can't be told,
+    nothing of the earlier OpenBot is deleted, stopped or started: the move doesn't begin, and a
+    failure or a launch leaves it as it is.
+    */
+    #[test]
+    fn an_unreadable_or_unknown_state_deletes_stops_and_starts_nothing() {
+        // The journal can't be read.
+        let (base, scv1, folder) = regular_folders();
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(scv1_move::JOURNAL), b"{ not a journal").unwrap();
+        let unreadable = FakeRegular::new(Some(true), true);
+        let recorded = record_regular_before(&folder, &scv1, &mut unreadable.clone());
+        let due = put_back_due(&folder, &scv1);
+        let added = put_back(&folder, &scv1, &mut unreadable.clone());
+        println!(
+            "unreadable: recorded {:?}, due {due}, added {added:?}, done {:?}",
+            recorded.as_ref().map_err(|problem| &problem.said),
+            unreadable.done()
+        );
+        assert!(
+            recorded.is_err(),
+            "the move began over an unreadable journal"
+        );
+        assert!(!due);
+        assert_eq!(added, None);
+        assert!(unreadable.done().is_empty(), "{:?}", unreadable.done());
+        assert!(scv1.join(".env").is_file());
+        let _ = std::fs::remove_dir_all(&base);
+
+        // A journal with no state on record (a move begun before this version).
+        let (base, scv1, folder) = regular_folders();
+        Journal::for_source(&folder, &scv1)
+            .record(&folder, Step::Licence)
+            .unwrap();
+        let missing = FakeRegular::new(Some(true), true);
+        let due = put_back_due(&folder, &scv1);
+        let added = put_back(&folder, &scv1, &mut missing.clone());
+        println!(
+            "missing: due {due}, added {added:?}, done {:?}",
+            missing.done()
+        );
+        assert!(!due);
+        assert_eq!(added, None);
+        assert!(missing.done().is_empty(), "{:?}", missing.done());
+        assert!(scv1.join(".env").is_file());
+        let _ = std::fs::remove_dir_all(&base);
+
+        // How the earlier OpenBot is can't be told: the move doesn't begin, nothing on record.
+        let (base, scv1, folder) = regular_folders();
+        let unknown = FakeRegular {
+            now: Err("podman machine list failed".to_owned()),
+            ..FakeRegular::new(None, false)
+        };
+        let recorded = record_regular_before(&folder, &scv1, &mut unknown.clone());
+        let added = put_back(&folder, &scv1, &mut unknown.clone());
+        println!(
+            "unknown: recorded {:?}, added {added:?}, done {:?}",
+            recorded.as_ref().map_err(|problem| &problem.said),
+            unknown.done()
+        );
+        assert_eq!(recorded.unwrap_err().said, REGULAR_UNKNOWN);
+        assert_eq!(added, None);
+        assert_eq!(unknown.done(), vec!["asked"], "touched after asking");
+        assert!(scv1.join(".env").is_file());
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// Who uses the earlier OpenBot, as `scv1_tables::people_query` answers: Ada alone.
