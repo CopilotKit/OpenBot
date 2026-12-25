@@ -364,6 +364,238 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
     }
   });
 
+  /*
+   * Seen on a Mac, in the fixed 1000x633 window: the failure and its Retry were drawn below the
+   * window, and the mouse wheel never reached them (only Tab did). Whatever the window's size, the
+   * wheel over the page brings both into view, where a click lands on Retry.
+   */
+  for (const [width, height] of [
+    [1000, 633],
+    [1440, 900],
+    [375, 667],
+  ] as const) {
+    test(`a failed move's reason and Retry can be reached at ${width}x${height}`, async () => {
+      const page = await browser.newPage({ viewport: { width, height } });
+      try {
+        // The native build, as the Mac runs it, with the page as tall as the move makes it: the
+        // earlier OpenBot's own start rows, what to connect again, and a failure with its details.
+        const served = await buildWindow({ VITE_OPENBOT_NATIVE: "true" });
+        await page.addInitScript(`
+          let control;
+          Object.defineProperty(globalThis, "__workbench", {
+            configurable: true,
+            get: () => control,
+            set: (next) => {
+              control = next;
+              next.setAnswer("scv1_move_pending", {
+                mode: "value",
+                value: { root: ${JSON.stringify(ROOT)} },
+              });
+            },
+          });
+        `);
+        await open(page, "", served);
+        await page.evaluate(() => {
+          const control = globalThis.__workbench;
+          control?.setAnswer("native_operator_license_status", {
+            mode: "value",
+            value: { status: "valid" },
+          });
+          control?.setAnswer("scv1_move_carry", {
+            mode: "value",
+            value: {
+              licence: null,
+              connection: { provider: "anthropic", login: "api-key" },
+            },
+          });
+          control?.setAnswer("start_stack", { mode: "value", value: null });
+          control?.setAnswer("scv1_move_run", { mode: "never" });
+        });
+        await page
+          .getByRole("button", { name: "Install", exact: true })
+          .click();
+        await page
+          .getByRole("heading", { name: "Moving your earlier OpenBot here" })
+          .waitFor({ timeout: 10_000 });
+        await page.evaluate(() => {
+          const control = globalThis.__workbench;
+          for (const [step, detail] of [
+            ["scv1-engine", "Your earlier OpenBot's engine is running"],
+            ["scv1-update", "Your earlier OpenBot is updated to this release"],
+            ["scv1-start", "Your earlier OpenBot started"],
+          ])
+            control?.emit("setup:progress", { step, ok: true, detail });
+          control?.emit(
+            "scv1:reconnect",
+            "Your Slack and Telegram delivery move, but each has to be connected again here after the move.",
+          );
+          control?.setAnswer("scv1_move_run", {
+            mode: "fail",
+            problem: {
+              said: "Some things couldn't be moved yet: files on your Bots' own computers. Nothing was deleted. Select Retry to try again.",
+              detail: "export: 3 of 7 Bot computers did not answer",
+            },
+          });
+        });
+        await page
+          .getByRole("button", { name: "Retry", exact: true })
+          .waitFor({ timeout: 10_000 });
+        await settled(page);
+        const shots = process.env.OPENBOT_APP_SHOTS;
+        if (shots)
+          await page.screenshot({
+            path: `${shots}/scv1-move-failed-${width}x${height}-before-wheel.png`,
+          });
+        const where = () =>
+          page.evaluate(() => {
+            const inView = (element: Element | null | undefined) => {
+              if (!element) return "missing";
+              const box = element.getBoundingClientRect();
+              if (box.top < 0 || box.bottom > innerHeight) return "out of view";
+              const hit = document.elementFromPoint(
+                box.left + box.width / 2,
+                box.top + box.height / 2,
+              );
+              return hit && element.contains(hit) ? "reachable" : "covered";
+            };
+            return {
+              alert: inView(document.querySelector('[role="alert"]')),
+              retry: inView(
+                [...document.querySelectorAll("button")].find(
+                  (button) => button.textContent === "Retry",
+                ),
+              ),
+            };
+          });
+        // In view as the failure comes up, with no scrolling.
+        const atOnce = await where();
+        // The wheel turned where a person's pointer rests, beside the column, not over it.
+        await page.mouse.move(16, height / 2);
+        for (let turn = 0; turn < 10; turn++) {
+          await page.mouse.wheel(0, 400);
+          await page.waitForTimeout(50);
+        }
+        await settled(page);
+        if (shots)
+          await page.screenshot({
+            path: `${shots}/scv1-move-failed-${width}x${height}.png`,
+          });
+        const afterWheel = await where();
+        console.log(
+          `failed move at ${width}x${height}: ${JSON.stringify({ atOnce, afterWheel })}`,
+        );
+        expect({ atOnce, afterWheel }).toEqual({
+          atOnce: { alert: "reachable", retry: "reachable" },
+          afterWheel: { alert: "reachable", retry: "reachable" },
+        });
+      } finally {
+        await page.close();
+      }
+    });
+  }
+
+  /*
+   * Seen on a Mac: the key the earlier OpenBot ran on was refused at Start, and Back opened
+   * "Connect your AI" with no API key field, so no other key could be given.
+   */
+  for (const [name, connection] of [
+    ["an Anthropic key", { provider: "anthropic", login: "api-key" }],
+    [
+      "an endpoint",
+      {
+        provider: "openai-compatible",
+        login: "endpoint",
+        baseUrl: "http://127.0.0.1:4010/v1",
+        model: "gpt-5.6-terra",
+      },
+    ],
+  ] as const)
+    test(`Back from a refused carried key shows the API key field (${name})`, async () => {
+      const page = await browser.newPage({
+        viewport: { width: 1000, height: 633 },
+      });
+      try {
+        const served = await buildWindow({ VITE_OPENBOT_NATIVE: "true" });
+        await page.addInitScript(`
+        let control;
+        Object.defineProperty(globalThis, "__workbench", {
+          configurable: true,
+          get: () => control,
+          set: (next) => {
+            control = next;
+            next.setAnswer("scv1_move_pending", {
+              mode: "value",
+              value: { root: ${JSON.stringify(ROOT)} },
+            });
+          },
+        });
+      `);
+        await open(page, "", served);
+        await page.evaluate((connection) => {
+          const control = globalThis.__workbench;
+          control?.setAnswer("native_operator_license_status", {
+            mode: "value",
+            value: { status: "valid" },
+          });
+          control?.setAnswer("scv1_move_carry", {
+            mode: "value",
+            value: { licence: null, connection },
+          });
+          control?.setAnswer("start_stack", {
+            mode: "fail",
+            problem: {
+              said: "Your AI provider didn't accept the saved API key. Check the key, then try again.",
+              connection: "model",
+            },
+          });
+        }, connection);
+        await page
+          .getByRole("button", { name: "Install", exact: true })
+          .click();
+        await page
+          .getByRole("button", { name: "Back", exact: true })
+          .waitFor({ timeout: 10_000 });
+        await page.getByRole("button", { name: "Back", exact: true }).click();
+        await page
+          .getByRole("heading", { name: /Connect your AI|AI connection/ })
+          .waitFor({ timeout: 10_000 });
+        await settled(page);
+        const shots = process.env.OPENBOT_APP_SHOTS;
+        if (shots)
+          await page.screenshot({
+            path: `${shots}/scv1-key-refused-back-${connection.login}.png`,
+          });
+        // In view, not only in the page: below the fold of the 1000x633 window it looked absent.
+        const keyFields = await page.evaluate(
+          () =>
+            [...document.querySelectorAll("#key, #ekey")].filter((field) => {
+              const box = field.getBoundingClientRect();
+              const hit = document.elementFromPoint(
+                box.left + box.width / 2,
+                box.top + box.height / 2,
+              );
+              return (
+                box.top >= 0 &&
+                box.bottom <= innerHeight &&
+                hit !== null &&
+                (hit === field || field.contains(hit))
+              );
+            }).length,
+        );
+        const buttons = await page.evaluate(() =>
+          [...document.querySelectorAll("button")].map(
+            (button) => button.textContent,
+          ),
+        );
+        console.log(
+          `back from a refused key: ${JSON.stringify({ keyFields, buttons })}`,
+        );
+        expect(keyFields).toBe(1);
+      } finally {
+        await page.close();
+      }
+    });
+
   test("a failure after everything moved offers only Retry", async () => {
     const page = await browser.newPage({
       viewport: { width: 900, height: 750 },

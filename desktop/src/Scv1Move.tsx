@@ -160,34 +160,37 @@ export function Scv1MoveResult({
       },
     );
   };
+  // The restart's failure and the actions are pinned under the notes, in view however many there are.
   return (
-    <SetupPage heading="Your earlier OpenBot moved here">
+    <SetupPage
+      heading="Your earlier OpenBot moved here"
+      footer={
+        <>
+          {restarting ? (
+            <StatusLine>
+              Starting OpenBot again with your delivery settings…
+            </StatusLine>
+          ) : (
+            failed && <InlineFailure problem={failed} />
+          )}
+          <div className="row">
+            {!restarting && failed && (
+              <button type="button" onClick={tryAgain}>
+                Try again
+              </button>
+            )}
+            <button type="button" disabled={restarting} onClick={onDone}>
+              Continue
+            </button>
+          </div>
+        </>
+      }
+    >
       {moved.notes.map((note) => (
         <StatusLine key={note} working={false}>
           {note}
         </StatusLine>
       ))}
-      {restarting ? (
-        <StatusLine>
-          Starting OpenBot again with your delivery settings…
-        </StatusLine>
-      ) : (
-        failed && (
-          <>
-            <InlineFailure problem={failed} />
-            <div className="row">
-              <button type="button" onClick={tryAgain}>
-                Try again
-              </button>
-            </div>
-          </>
-        )
-      )}
-      <div className="row">
-        <button type="button" disabled={restarting} onClick={onDone}>
-          Continue
-        </button>
-      </div>
     </SetupPage>
   );
 }
@@ -252,24 +255,30 @@ export function Scv1MoveRun({
     return (
       <Scv1MoveResult moved={result} onDone={() => done.current(result)} />
     );
+  // What stopped and Retry are pinned under the rows, never scrolled with them: in the Mac's
+  // 1000x633 window they were drawn below it, out of the wheel's reach.
   return (
-    <SetupPage heading="Moving your earlier OpenBot here">
+    <SetupPage
+      heading="Moving your earlier OpenBot here"
+      footer={
+        problem && (
+          <>
+            <InlineFailure problem={problem} />
+            <div className="row">
+              <button type="button" onClick={() => setAttempt((n) => n + 1)}>
+                Retry
+              </button>
+            </div>
+          </>
+        )
+      }
+    >
       <StatusLine working={false}>{SCV1_NOT_MOVED}</StatusLine>
       {reconnect && <StatusLine working={false}>{reconnect}</StatusLine>}
       <SetupProgress
         steps={[...starting, ...stageRows(stages, SCV1_MOVE_STAGES)]}
         label="Move progress"
       />
-      {problem && (
-        <>
-          <InlineFailure problem={problem} />
-          <div className="row">
-            <button type="button" onClick={() => setAttempt((n) => n + 1)}>
-              Retry
-            </button>
-          </div>
-        </>
-      )}
     </SetupPage>
   );
 }

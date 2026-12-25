@@ -2109,6 +2109,8 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           root={root}
           chosen={model}
           returning={returningToInstallation}
+          // Back from a native Start that failed on this connection, as on a refused saved key.
+          revealKey={nativeLaunch?.at === "failed"}
           busy={busy}
           // Regular's local Intelligence, which a native build has not got.
           status={
