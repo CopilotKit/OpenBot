@@ -252,8 +252,9 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
             refused
         }
     })?;
-    // This move's settings are named again once its import is checked (`Scv1Here::stays`).
-    set_status(&STATUS, |now| now.settings = None);
+    // Nothing said of an earlier move or put-back stays on screen: this move's settings are named
+    // again once its import is checked (`Scv1Here::stays`).
+    set_status(&STATUS, |now| *now = MoveStatus::default());
     let scv1 = PathBuf::from(root);
     let (native, folder) = native_places(&app)?;
     // A journal that can't be read says nothing of how far a move got: nothing is touched.
@@ -1979,6 +1980,11 @@ trait RegularHere {
     /// as Regular's own restart reads it (`saved_start_environment`): Regular keeps it nowhere
     /// else. None when its server has none. Never logged, written or put in a command's arguments.
     fn host_token(&mut self, root: &Path) -> Result<Option<String>, String>;
+    /// Whether Regular's own `server` service runs: Regular in use, not only some container of
+    /// its (its database, a Bot's computer). Err when that can't be told.
+    fn server_runs(&mut self, root: &Path) -> Result<bool, String>;
+    /// Whether the move's export server may be left (`export_server_left`).
+    fn export_left(&mut self, root: &Path) -> bool;
     /// What the move started of Regular, stopped (`stop_scv1`). Nothing is removed.
     fn stop(&mut self, root: &Path);
     /// OpenBot's own Podman machine started, as Regular's Start wakes it.
@@ -2075,8 +2081,10 @@ const START_IT_YOURSELF: &str = "Your earlier OpenBot couldn't be started again:
 /**
 How Regular is now, on record in the journal in `folder` before the move changes anything, so a
 failed move, or a launch after a crash, puts it back exactly so (`put_back`). A state already on
-record and not yet put back stays: it is how Regular was before the first try. A journal that
-can't be read, or a state that can't be told, ends the move here, with nothing touched.
+record and not yet put back stays, unless Regular's server runs now with nothing of a move left
+(the person started it since, and its Start gave it a new token): then its state and token are
+taken again. A journal that can't be read, or a state that can't be told, ends the move here,
+with nothing touched.
 */
 fn record_regular_before(
     folder: &Path,
@@ -2087,10 +2095,13 @@ fn record_regular_before(
     if let Some(detail) = journal.unreadable.clone() {
         return Err(Problem::with(scv1_move::JOURNAL_UNREADABLE, detail));
     }
-    if journal.regular_before.is_some() {
-        return Ok(());
-    }
     let unknown = |detail: String| Problem::with(REGULAR_UNKNOWN, detail);
+    if journal.regular_before.is_some() {
+        if here.export_left(scv1) || !here.server_runs(scv1).map_err(unknown)? {
+            return Ok(());
+        }
+        log::info!("[scv1 move] the earlier OpenBot was started since; taking how it is again");
+    }
     let now = here.now(scv1).map_err(unknown)?;
     if now.services {
         hold_token(scv1, here.host_token(scv1).map_err(unknown)?);
@@ -2197,9 +2208,10 @@ enum AtLaunch {
 
 /**
 At launch, a move that failed or was cut short before Regular was put back (`put_back_due`). A
-launch never stops a Regular the person uses: when it runs and nothing of the move is left over
-(`export_left` false: no export server), the record is cleared and nothing is touched. Only what
-the move itself started is stopped, then Regular is put back as it was (`put_back`).
+launch never stops a Regular the person uses: when its server runs and nothing of the move is left
+over (`export_left` false: no export server), the record is cleared and nothing is touched. Some
+other container of its up (its database, a Bot's computer) isn't Regular in use. Only what the
+move itself started is stopped, then Regular is put back as it was (`put_back`).
 */
 fn put_back_at_launch(
     folder: &Path,
@@ -2211,8 +2223,8 @@ fn put_back_at_launch(
         return AtLaunch::Nothing;
     }
     if !export_left {
-        match here.now(scv1) {
-            Ok(now) if now.services => {
+        match here.server_runs(scv1) {
+            Ok(true) => {
                 log::info!(
                     "[scv1 move] the earlier OpenBot runs, started since the move; it is left as it is"
                 );
@@ -2224,7 +2236,7 @@ fn put_back_at_launch(
                 drop_token(scv1);
                 return AtLaunch::InUse;
             }
-            Ok(_) => {}
+            Ok(false) => {}
             Err(detail) => {
                 log::warn!(
                     "[scv1 move] how the earlier OpenBot is now can't be told; it is left as it is: {detail}"
@@ -2388,6 +2400,19 @@ impl RegularHere for ThisRegular {
             services,
             harness,
         })
+    }
+
+    fn server_runs(&mut self, root: &Path) -> Result<bool, String> {
+        use uninstall::Computer;
+        let mut computer = crate::ThisComputerAtUninstall;
+        let machine = computer.machine(openbot_desktop_lib::acquire::MACHINE)?;
+        services_running(machine, computer.engine(root), |engine| {
+            stack::server_running(&engine, root)
+        })
+    }
+
+    fn export_left(&mut self, root: &Path) -> bool {
+        export_server_left(root)
     }
 
     fn host_token(&mut self, root: &Path) -> Result<Option<String>, String> {
@@ -3127,6 +3152,8 @@ mod tests {
         now: Result<RegularBefore, String>,
         /// The host token its running server was given at its Start.
         token: Option<String>,
+        /// Whether its own `server` service runs: by default, whether its services do.
+        server: Result<bool, String>,
         services_start: Result<(), String>,
         done: Arc<Mutex<Vec<&'static str>>>,
         /// What each raise of its services was given: its Bot, and its host token.
@@ -3145,6 +3172,7 @@ mod tests {
                     harness: true,
                 }),
                 token: Some(REGULAR_TOKEN.to_owned()),
+                server: Ok(services),
                 services_start: Ok(()),
                 done: Arc::default(),
                 raised: Arc::default(),
@@ -3167,6 +3195,13 @@ mod tests {
         }
         fn host_token(&mut self, _: &Path) -> Result<Option<String>, String> {
             Ok(self.token.clone())
+        }
+        fn server_runs(&mut self, _: &Path) -> Result<bool, String> {
+            self.done.lock().unwrap().push("server asked");
+            self.server.clone()
+        }
+        fn export_left(&mut self, _: &Path) -> bool {
+            false
         }
         fn stop(&mut self, _: &Path) {
             self.done.lock().unwrap().push("stopped");
@@ -3371,8 +3406,110 @@ mod tests {
         assert!(scv1.join(".env").is_file());
         let _ = std::fs::remove_dir_all(&base);
         assert_eq!(launched, AtLaunch::InUse);
-        assert_eq!(by_hand.done(), vec!["asked"], "touched a Regular in use");
+        assert_eq!(
+            by_hand.done(),
+            vec!["server asked"],
+            "touched a Regular in use"
+        );
         assert!(!due_after, "the record stayed");
+    }
+
+    /// After a crash, Regular's database (or a Bot's computer) up without its server isn't Regular
+    /// in use: the launch puts it back, and the record isn't cleared as in use.
+    #[test]
+    fn a_container_up_without_its_server_isnt_the_earlier_openbot_in_use() {
+        let (base, scv1, folder) = regular_folders();
+        record_regular_before(&folder, &scv1, &mut FakeRegular::new(Some(true), true)).unwrap();
+        // A crash: the token held in the app is gone.
+        drop_token(&scv1);
+        let database_only = FakeRegular {
+            server: Ok(false),
+            ..FakeRegular::new(Some(true), true)
+        };
+        let launched = put_back_at_launch(&folder, &scv1, &mut database_only.clone(), false);
+        let kept = put_back_due(&folder, &scv1);
+        println!(
+            "database up, no server: {launched:?}, done {:?}, record kept {kept}",
+            database_only.done()
+        );
+        let _ = std::fs::remove_dir_all(&base);
+        assert_ne!(
+            launched,
+            AtLaunch::InUse,
+            "a database alone taken for Regular in use"
+        );
+        assert_eq!(
+            database_only.done(),
+            vec!["server asked", "stopped", "machine started"]
+        );
+        assert!(kept, "the record was cleared");
+    }
+
+    /**
+    A Retry after a put-back that failed and a Start of Regular by hand (a new token): the record
+    is taken again, so a second failed move raises Regular with its new token. Not running, the
+    old record stays.
+    */
+    #[test]
+    fn a_retry_after_regular_was_started_by_hand_takes_its_new_token() {
+        let (base, scv1, folder) = regular_folders();
+        let first = FakeRegular {
+            token: Some("old-token".to_owned()),
+            services_start: Err("compose up failed".to_owned()),
+            ..FakeRegular::new(Some(true), true)
+        };
+        record_regular_before(&folder, &scv1, &mut first.clone()).unwrap();
+        let failed = put_back(&folder, &scv1, &mut first.clone());
+        assert!(failed.is_some(), "the first put-back didn't fail");
+
+        // Started by hand: its Start gave its server a new token. Then Retry, which fails too.
+        let by_hand = FakeRegular {
+            token: Some("new-token".to_owned()),
+            ..FakeRegular::new(Some(true), true)
+        };
+        record_regular_before(&folder, &scv1, &mut by_hand.clone()).unwrap();
+        let (put_in, putting) = (folder.clone(), by_hand.clone());
+        let ended = tauri::async_runtime::block_on(move_from_session(
+            &scv1,
+            Ok(()),
+            Ok(()),
+            move |root: &Path| put_back(&put_in, root, &mut putting.clone()),
+            |()| Err::<(), _>(Problem::plain("The move failed.")),
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+
+        // Not running at the Retry: the old record and its token stay.
+        let (base, scv1, folder) = regular_folders();
+        record_regular_before(&folder, &scv1, &mut first.clone()).unwrap();
+        let stopped = FakeRegular {
+            token: Some("new-token".to_owned()),
+            server: Ok(false),
+            ..FakeRegular::new(Some(true), false)
+        };
+        record_regular_before(&folder, &scv1, &mut stopped.clone()).unwrap();
+        let kept = Journal::read(&folder).regular_before;
+        let held = held_token(&scv1).flatten().map(|token| token.to_string());
+        drop_token(&scv1);
+        let _ = std::fs::remove_dir_all(&base);
+
+        println!(
+            "retry after a Start by hand: ended {:?}, raised {:?}; not running: done {:?}, kept {kept:?}, old token held {}",
+            ended.is_err(),
+            by_hand.raised(),
+            stopped.done(),
+            held.as_deref() == Some("old-token")
+        );
+        assert_eq!(by_hand.raised(), vec![(true, "new-token".to_owned())]);
+        assert_eq!(stopped.done(), vec!["server asked"]);
+        assert_eq!(
+            kept,
+            Some(RegularBefore {
+                machine: Some(true),
+                services: true,
+                harness: true,
+            })
+        );
+        assert_eq!(held.as_deref(), Some("old-token"));
     }
 
     /// One put-back at a time, in the background, and no move beside it; the window reads how it

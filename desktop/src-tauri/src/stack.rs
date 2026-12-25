@@ -5359,6 +5359,21 @@ pub fn any_running_of(engine: &Address, root: &Path) -> Result<bool, String> {
     Ok(!String::from_utf8_lossy(&listed.stdout).trim().is_empty())
 }
 
+/// Whether this installation's `server` service runs, as Compose lists its running services. Err
+/// when Compose can't be asked: never taken for not running.
+pub fn server_running(engine: &Address, root: &Path) -> Result<bool, String> {
+    let listed = compose_command(engine, root, &Secrets::new())
+        .args(["ps", "--status", "running", "--services"])
+        .output()
+        .map_err(|error| format!("could not list the Compose services: {error}"))?;
+    if !listed.status.success() {
+        return Err(command_said(&listed.stderr));
+    }
+    Ok(String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .any(|service| service.trim() == "server"))
+}
+
 /**
 The running containers that are this installation's, by name, for the Status listing. Only reads.
 
