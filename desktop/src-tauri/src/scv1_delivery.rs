@@ -43,8 +43,9 @@ fn group(setting: &str) -> &str {
     setting.split('_').next().unwrap_or(setting)
 }
 
-/// Where native's credential store keeps one of them.
-fn stored_name(setting: &str) -> String {
+/// Where native's credential store keeps one of them: the one name the move carries it under,
+/// takes it back under (`desktop_scv1_move::take_back_delivery`) and the server reads it from.
+pub fn stored_name(setting: &str) -> String {
     format!("NATIVE_DELIVERY_{setting}")
 }
 

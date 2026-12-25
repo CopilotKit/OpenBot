@@ -434,8 +434,10 @@ from the journal read back: a write that failed there must not turn a kept scv1 
   (`move_undone`), and the window offers Retry, never Done.
 - Removed with something left: the removal stays on record as begun, not Removed, and the next
   launch finishes it (`Next::RemoveOnly`, `remove_scv1`). The result names what is left.
-- Removed with nothing left: Removed on record. Should that write fail, the move still happened: the
-  next launch finds no scv1 (`scv1_move::find`) and settles by itself.
+- Removed with nothing left: looked at again (`RegularHere::left_after_removal`). Anything still
+  there, or a look that can't tell, keeps it begun, as above. Else Removed on record. Should that
+  write fail, the move still happened: the next launch finds no scv1 (`scv1_move::find`) and settles
+  by itself.
 */
 fn settle_after_move(
     folder: &Path,
@@ -460,7 +462,39 @@ fn settle_after_move(
                 None => problem,
             })
         }
-        RemovalRan::Removed(left) if !left.is_empty() => {
+        // It said it left nothing: looked at again before Removed goes on record. What is still
+        // here, or a look that can't tell, keeps it begun.
+        RemovalRan::Removed(left) if left.is_empty() => match here.left_after_removal(scv1) {
+            Ok(still) if still.is_empty() => {
+                let removed = Journal::update(folder, scv1, |journal| {
+                    journal.left_behind.clear();
+                    journal.kept = None;
+                    journal.mark(Step::Removed);
+                });
+                if let Err(error) = removed {
+                    log::warn!("[scv1 move] the removal is done but isn't on record: {error}");
+                }
+                Ok(())
+            }
+            looked => {
+                let still = looked.unwrap_or_else(|detail| {
+                    log::warn!("[scv1 move] what the removal left can't be told: {detail}");
+                    Vec::new()
+                });
+                log::warn!(
+                    "[scv1 move] the removal said it was done, but this is still here; the next \
+                     launch finishes it: [{}]",
+                    still.join(", ")
+                );
+                if let Err(error) =
+                    Journal::update(folder, scv1, |journal| journal.left_behind = still)
+                {
+                    log::warn!("[scv1 move] what the removal left isn't on record: {error}");
+                }
+                Ok(())
+            }
+        },
+        RemovalRan::Removed(left) => {
             log::warn!(
                 "[scv1 move] the removal left something; the next launch finishes it: {}",
                 left.join(", ")
@@ -468,17 +502,6 @@ fn settle_after_move(
             if let Err(error) = Journal::update(folder, scv1, |journal| journal.left_behind = left)
             {
                 log::warn!("[scv1 move] what the removal left isn't on record: {error}");
-            }
-            Ok(())
-        }
-        RemovalRan::Removed(_) => {
-            let removed = Journal::update(folder, scv1, |journal| {
-                journal.left_behind.clear();
-                journal.kept = None;
-                journal.mark(Step::Removed);
-            });
-            if let Err(error) = removed {
-                log::warn!("[scv1 move] the removal is done but isn't on record: {error}");
             }
             Ok(())
         }
@@ -897,8 +920,10 @@ fn move_into_native(
     if let Err(error) = record_delivery_carried(&folder, scv1, &delivery.carried) {
         // Not on record, so nothing could take it back later: taken back now.
         for setting in &delivery.carried {
-            let _ =
-                openbot_desktop_lib::vault::forget(&native_root, &native_delivery_name(setting));
+            let _ = openbot_desktop_lib::vault::forget(
+                &native_root,
+                &scv1_delivery::stored_name(setting),
+            );
         }
         return Err(journal_problem(error));
     }
@@ -1501,12 +1526,6 @@ fn carry_delivery(scv1: &Path, native_root: &Path) -> Result<scv1_delivery::Carr
     Ok(delivery)
 }
 
-/// Where native's credential store keeps a delivery setting the move carried: the name
-/// `scv1_delivery` stores it under, and its server reads it from (`scv1_delivery::environment`).
-fn native_delivery_name(setting: &str) -> String {
-    format!("NATIVE_DELIVERY_{setting}")
-}
-
 /// The delivery settings this move carried (`carried`) on record in the journal in `folder`
 /// (`Journal::delivery_carried`), so a move that doesn't happen, or the launch after a crash,
 /// takes them back out of native's store (`take_back_delivery`).
@@ -1550,7 +1569,7 @@ fn take_back_delivery(folder: &Path, scv1: &Path, native: &Path) {
         let carried = std::mem::take(&mut journal.delivery_carried);
         for setting in carried {
             if let Err(problem) =
-                openbot_desktop_lib::vault::forget(native, &native_delivery_name(&setting))
+                openbot_desktop_lib::vault::forget(native, &scv1_delivery::stored_name(&setting))
             {
                 log::warn!(
                     "[scv1 move] the delivery setting {setting} stayed in this OpenBot's store: {}",
@@ -2186,6 +2205,10 @@ trait RegularHere {
     /// local Platform cluster started, and its containers up from its own Compose file and `.env`,
     /// with its picked Bot and its own host token (`Restart`), and its routines on.
     fn start_services(&mut self, root: &Path, restart: &Restart) -> Result<(), String>;
+    /// What of Regular is still on this computer after a removal that said it left nothing, looked
+    /// at again: OpenBot's own Podman machine, its Compose project's containers and volumes, and
+    /// its folder, in plain words. Err when that can't be told.
+    fn left_after_removal(&mut self, root: &Path) -> Result<Vec<String>, String>;
 }
 
 /// What Regular's services are raised again with: what its last Start gave them.
@@ -2672,6 +2695,53 @@ impl RegularHere for ThisRegular {
         stack::make_sign_in_folder(root).map_err(said)?;
         stack::up(&engine, root, restart.harness, &secrets).map_err(said)?;
         Ok(())
+    }
+
+    fn left_after_removal(&mut self, root: &Path) -> Result<Vec<String>, String> {
+        use uninstall::Computer;
+        let asked = |command: &mut std::process::Command, what: &str| {
+            let answer =
+                openbot_desktop_lib::quiet::output_within(command, stack::ENGINE_ANSWERS_WITHIN)
+                    .map_err(|error| format!("{what}: {error}"))?;
+            if !answer.status.success() {
+                return Err(format!(
+                    "{what}: {}",
+                    String::from_utf8_lossy(&answer.stderr).trim()
+                ));
+            }
+            Ok(String::from_utf8_lossy(&answer.stdout).into_owned())
+        };
+        let mut left = Vec::new();
+        let machine = openbot_desktop_lib::acquire::MACHINE;
+        if machine_within(machine)?.is_some() {
+            left.push(format!("OpenBot's Podman machine \"{machine}\""));
+        }
+        if let Some(engine) = crate::ThisComputerAtUninstall.engine(root) {
+            let label = format!(
+                "label=com.docker.compose.project={}",
+                stack::recorded_project(root)
+            );
+            let mut containers = engine.command();
+            containers.args(["ps", "--all", "--quiet", "--filter", &label]);
+            if !asked(&mut containers, "the engine's containers")?
+                .trim()
+                .is_empty()
+            {
+                left.push("its containers".to_owned());
+            }
+            let mut volumes = engine.command();
+            volumes.args(["volume", "ls", "--quiet", "--filter", &label]);
+            if !asked(&mut volumes, "the engine's volumes")?
+                .trim()
+                .is_empty()
+            {
+                left.push("its volumes".to_owned());
+            }
+        }
+        if preparation::installed_before(root) {
+            left.push(format!("its files in {}", root.display()));
+        }
+        Ok(left)
     }
 }
 
@@ -3369,6 +3439,8 @@ mod tests {
         /// Whether its own `server` service runs: by default, whether its services do.
         server: Result<bool, String>,
         services_start: Result<(), String>,
+        /// What a look after a removal finds still here.
+        left_after: Result<Vec<String>, String>,
         done: Arc<Mutex<Vec<&'static str>>>,
         /// What each raise of its services was given: its Bot, and its host token.
         raised: Arc<Mutex<Vec<(bool, String)>>>,
@@ -3388,6 +3460,7 @@ mod tests {
                 token: Some(REGULAR_TOKEN.to_owned()),
                 server: Ok(services),
                 services_start: Ok(()),
+                left_after: Ok(Vec::new()),
                 done: Arc::default(),
                 raised: Arc::default(),
             }
@@ -3431,6 +3504,10 @@ mod tests {
                 .unwrap()
                 .push((restart.harness, restart.host_token.to_string()));
             self.services_start.clone()
+        }
+        fn left_after_removal(&mut self, _: &Path) -> Result<Vec<String>, String> {
+            self.done.lock().unwrap().push("looked after removal");
+            self.left_after.clone()
         }
     }
 
@@ -4163,6 +4240,42 @@ mod tests {
         assert!(!uninstalled.get());
         assert_eq!(not_writable, (Err(kept_said), false, Next::Move, true));
         assert_eq!(complete, (Ok(()), true, Next::Nothing, false));
+    }
+
+    /// A removal that said it left nothing is looked at again: OpenBot's machine still listed keeps
+    /// it begun, not Removed, for the next launch to finish.
+    #[test]
+    fn a_removal_said_done_with_the_machine_still_there_is_not_recorded_removed() {
+        let mut regular = FakeRegular::new(Some(true), true);
+        regular.left_after = Ok(vec!["OpenBot's Podman machine \"openbot\"".to_owned()]);
+        let (base, scv1, folder) = regular_folders();
+        let native = base.join("native");
+        record_regular_before(&folder, &scv1, &mut regular.clone()).unwrap();
+        moved_on_record(&folder, &scv1, None, &[], Some("1")).unwrap();
+        begin_removal(&folder, &scv1).unwrap();
+        let settled = settle_after_move(
+            &folder,
+            &scv1,
+            &native,
+            RemovalRan::Removed(Vec::new()),
+            &mut regular.clone(),
+        );
+        let journal = Journal::read(&folder);
+        let _ = std::fs::remove_dir_all(&base);
+        println!(
+            "removal said done, machine still listed: {:?}, done {:?}, Removed {}, next {:?}, left {:?}",
+            settled.as_ref().map_err(|problem| &problem.said),
+            regular.done(),
+            journal.has(Step::Removed),
+            journal.next(),
+            journal.left_behind
+        );
+        assert!(
+            !journal.has(Step::Removed),
+            "recorded Removed with the machine there"
+        );
+        assert_eq!(journal.next(), Next::RemoveOnly);
+        assert!(journal.removal_begun);
     }
 
     /// Who uses the earlier OpenBot, as `scv1_tables::people_query` answers: Ada alone.
