@@ -73,6 +73,11 @@ export const COMMANDS = [
   "run_local_eval",
   "save_troubleshooting_logs",
   "scv1_found",
+  "scv1_move_carry",
+  "scv1_move_pending",
+  "scv1_move_run",
+  "scv1_move_status",
+  "scv1_restart_for_delivery",
   "security_floor",
   "selected_root",
   "set_up_local_eval",
@@ -110,5 +115,6 @@ export const EVENTS = [
   "move:progress",
   "quit:progress",
   "status:refresh",
+  "scv1:reconnect",
 ] as const;
 export type EventName = (typeof EVENTS)[number];
