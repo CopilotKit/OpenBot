@@ -1,6 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { AuditEvent } from "@/components/audit/audit-cells";
 import { olderOpenBot } from "@/lib/account-deletion/queries";
+import { everyPage } from "@/lib/api/every-page";
 import {
   exportAuditEvents,
   getAuditEventVocabulary,
@@ -21,6 +22,7 @@ export const auditKeys = {
   vocabulary: ["audit-events", "vocabulary"] as const,
   vocabularyBots: (search = "") =>
     ["audit-events", "vocabulary", "bots", { search }] as const,
+  everyVocabularyBot: ["audit-events", "vocabulary", "bots", "every"] as const,
 };
 
 /**
@@ -93,6 +95,25 @@ export function auditVocabularyBotPagesQueryOptions(search = "") {
     // A picker opened again a moment later, or the same words typed again, is answered from what came.
     staleTime: 30_000,
     // A 404 is the answer from an older OpenBot, not a failure to try again.
+    retry: (count, error) => !olderOpenBot(error) && count < 2,
+  });
+}
+
+export function everyAuditVocabularyBotQueryOptions() {
+  return queryOptions({
+    queryKey: auditKeys.everyVocabularyBot,
+    queryFn: ({ signal }) =>
+      everyPage(async (cursor) => {
+        const page = await listAuditVocabularyBots(
+          organizationId(),
+          cursor ? { cursor } : {},
+          {
+            signal,
+            fallback: "Couldn't load the Bots. Try again in a moment.",
+          },
+        );
+        return { items: page.bots, nextCursor: page.nextCursor };
+      }),
     retry: (count, error) => !olderOpenBot(error) && count < 2,
   });
 }
