@@ -134,6 +134,60 @@ export function blockedNotice(plan: PlanStatus): string {
     : "You've used your free trial. Ask an admin to add a card to keep your Bots running.";
 }
 
+/**
+ * The bar's sentence for a member once the server names who to ask (`admins`): the names follow it,
+ * each a link to write to them.
+ */
+export function askNamedNotice(plan: PlanStatus): string {
+  return plan.status === "past_due"
+    ? "Bots can't run until this organization's card is updated. Ask an admin:"
+    : "You've used your free trial. Ask an admin to add a card:";
+}
+
+/**
+ * The bar's sentence for an owner or an admin while members wait on the card (`heldBackCount`):
+ * "3 people can't run Bots until a card is added.", or "You and 2 others…" when the reader's own
+ * runs wait too. A failed payment says so first.
+ */
+export function heldBackNotice(
+  plan: PlanStatus,
+  count: number,
+  includingYou: boolean,
+): string {
+  const until =
+    plan.status === "past_due"
+      ? "until the card is updated"
+      : "until a card is added";
+  const who = includingYou
+    ? count === 1
+      ? "You and 1 other person"
+      : `You and ${count.toLocaleString()} others`
+    : count === 1
+      ? "1 person"
+      : `${count.toLocaleString()} people`;
+  const said = `${who} can't run Bots ${until}.`;
+  return plan.status === "past_due"
+    ? `Your last payment didn't go through. ${said}`
+    : said;
+}
+
+/** "Bo Park, Carl Diaz and 3 more": the names the bar has room for, then how many others. */
+export function namesAndMore(names: readonly string[], total: number): string {
+  const more = total - names.length;
+  if (more > 0) return `${names.join(", ")} and ${more.toLocaleString()} more`;
+  if (names.length < 2) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+export { ASK_SECTION, HELD_BACK_SECTION } from "./people-words";
+
+/** The subject of the email a member writes to an admin from a name. */
+export function askSubject(plan: PlanStatus): string {
+  return plan.status === "past_due"
+    ? "Please update our OpenBot card"
+    : "Please add a card to OpenBot";
+}
+
 /** "42%", whole and between 0 and 100. */
 function percentOf(percent: number): string {
   return `${Math.min(100, Math.max(0, Math.round(percent)))}%`;
