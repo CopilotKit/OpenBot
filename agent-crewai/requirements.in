@@ -19,19 +19,23 @@
 # Python, and on 3.14 these two versions can't be installed together: ag-ui-crewai 1.0.0 holds
 # fastapi below 0.116, whose starlette is older than the one mcp 1.30 (which the pinned CrewAI needs)
 # takes there. Named again unpinned for 3.14 on, so the lock resolves there as it did before the pin.
+# overrides.txt's FastAPI removes that conflict, so the lock no longer splits at 3.14 and lists the
+# 3.12 versions for every Python. That is not 3.14 support: crewai 1.15.49 and ag-ui-crewai 1.0.0 (and
+# 1.6.1 and 0.3.1, which the split chose before) declare Requires-Python <3.14, so pip refuses them on
+# 3.14. The image and CI run 3.12.
 crewai[anthropic,google-genai]==1.15.49 ; python_full_version < '3.14'
 crewai[anthropic,google-genai] ; python_full_version >= '3.14'
 ag-ui-crewai==1.0.0 ; python_full_version < '3.14'
 ag-ui-crewai ; python_full_version >= '3.14'
 uvicorn[standard]
-# litellm 1.106.0 imports `CacheableResult` from `mcp.types`, which exists only in mcp 2.x, while
-# ag-ui-crewai 1.0.0 requires mcp<2. The two cannot both be satisfied, so every CrewAI run failed
-# with `APIConnectionError: cannot import name 'CacheableResult' from 'mcp.types'` — a model call
-# reporting a missing import, which reads as a network fault and is not one.
+# litellm on its 1.108 line from 1.108.33: the release there with the fixes for
+# GHSA-6g5v-v6mm-qqfv and GHSA-pr9m-xfj5-j534. Later lines have them only from 1.112.9, 1.113.7 and
+# 1.114.1 (1.114.0 has neither), so a floor alone could resolve to an unfixed one.
 #
-# Held here rather than raising mcp, because mcp>=2 is only reachable by letting the resolver walk
-# ag-ui-crewai back to 0.3.1 and crewai to 1.6.1. 1.105.1 does not reference the symbol at all and
-# leaves every other version exactly where it was. Lift this when ag-ui-crewai supports mcp 2.
+# 1.106.0 imported `CacheableResult` from `mcp.types`, which exists only in mcp 2.x, while
+# ag-ui-crewai 1.0.0 requires mcp<2, so every CrewAI run failed with `APIConnectionError: cannot
+# import name 'CacheableResult' from 'mcp.types'`. 1.108.33 calls a model with tools, streamed or not,
+# with mcp 1.30 and with none, so this Bot's mcp stays where ag-ui-crewai holds it.
 #
 # Still installed: CrewAI calls a model through LiteLLM when no provider SDK of its own knows it.
-litellm<1.106.0
+litellm>=1.108.33,<1.109
