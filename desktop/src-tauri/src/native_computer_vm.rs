@@ -367,23 +367,12 @@ impl ManagedComputer {
         // The image is checked and in place: the setup page says the Computer is starting, with the
         // time it has taken (the boot says nothing of how far it has got).
         native_part_progress::step(Step::Computer);
-        // The Mac's persistent firmware variables. Windows boots from `WHPX_BIOS` instead, whose
-        // variables don't persist (WHPX can't run pflash firmware).
+        // Mac (HVF): the Computer's own persistent firmware variables, a pflash unit. Windows (WHPX)
+        // never makes or reads this file: it boots from `WHPX_BIOS`, built from the shipped
+        // variables, whose variables don't persist (WHPX can't run pflash firmware).
         let vars = state.join("firmware-vars.fd");
-        if !private_file_exists(&vars)? {
-            let staged = Scratch::new_in(&state)?;
-            let path = staged.0.join("firmware-vars.fd");
-            let mut source = fs::File::open(&variables).map_err(problem)?;
-            let mut destination = private_record(&path)?;
-            io::copy(&mut source, &mut destination).map_err(problem)?;
-            destination.sync_all().map_err(problem)?;
-            fs::rename(path, &vars).map_err(problem)?;
-        }
-        if fs::metadata(&vars).map_err(problem)?.len()
-            != fs::metadata(&variables).map_err(problem)?.len()
-        {
-            return Err(problem("The managed Computer firmware state is damaged."));
-        }
+        #[cfg(unix)]
+        prepare_firmware_vars(&state, &vars, &variables)?;
         #[cfg(unix)]
         let scratch = Scratch::new()?;
         // Windows: the VM's control sockets live in the per-run directory, so it is created fresh,
@@ -937,6 +926,25 @@ fn firmware_args(
     Ok(args)
 }
 
+/// The Mac's `vars` copy of the shipped `variables`, made once and kept between boots.
+#[cfg(unix)]
+fn prepare_firmware_vars(state: &Path, vars: &Path, variables: &Path) -> Result<(), Problem> {
+    if !private_file_exists(vars)? {
+        let staged = Scratch::new_in(state)?;
+        let path = staged.0.join("firmware-vars.fd");
+        let mut source = fs::File::open(variables).map_err(problem)?;
+        let mut destination = private_record(&path)?;
+        io::copy(&mut source, &mut destination).map_err(problem)?;
+        destination.sync_all().map_err(problem)?;
+        fs::rename(path, vars).map_err(problem)?;
+    }
+    if fs::metadata(vars).map_err(problem)?.len() != fs::metadata(variables).map_err(problem)?.len()
+    {
+        return Err(problem("The managed Computer firmware state is damaged."));
+    }
+    Ok(())
+}
+
 /// Writes `destination` (see `WHPX_BIOS`) from the verified shipped `variables` and `firmware`.
 #[cfg_attr(unix, allow(dead_code))]
 fn write_whpx_bios(destination: &Path, variables: &Path, firmware: &Path) -> Result<(), Problem> {
@@ -1012,7 +1020,9 @@ fn windows_loads_the_firmware_as_bios_and_the_mac_as_pflash() {
         "{windows:?}"
     );
     assert!(
-        !windows.iter().any(|arg| arg.contains("pflash")),
+        !windows
+            .iter()
+            .any(|arg| arg.contains("pflash") || arg.contains("firmware-vars.fd")),
         "{windows:?}"
     );
 
