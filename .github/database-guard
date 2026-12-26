@@ -1,2 +1,2 @@
-# release-policy.json compatibility.database (to 0334_leases); written by bun scripts/database-guard.ts write
-803099f1b9d8220ff57d3c2a6cf7e01145b702a3b31ac7ef33a61b80e5f1bfa6
+# release-policy.json compatibility.database (to 0337_suspended_members); written by bun scripts/database-guard.ts write
+0e4d79e9588fd29316c7d17cb6f1faf610f9c5cbe155c5631c30511296ef0889
