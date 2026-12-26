@@ -17328,6 +17328,16 @@ fn front_destination<R: tauri::Runtime>(
             log::info!("[window] the window already shows the OpenBot this app runs");
             return None;
         }
+        // Open OpenBot, Status… or Start's hand-over just sent it to a one-time entry that it has
+        // not loaded yet: a new entry would revoke that one and lose its page (`/#from-setup`).
+        let path_and_query = match current.query() {
+            Some(query) => format!("{}?{query}", current.path()),
+            None => current.path().to_owned(),
+        };
+        if front.entry_pending(&path_and_query) {
+            log::info!("[window] the window is on its way into the OpenBot this app runs");
+            return None;
+        }
         // A Stop revoked the window's session and a Start kept the origin (Restart applying an
         // update): every request of the page is refused until it is entered again, on its page.
         log::info!(
@@ -17335,8 +17345,9 @@ fn front_destination<R: tauri::Runtime>(
         );
         // Its page as Regular's entry keeps it (`install_token::entry_for`), but never an `/api`
         // address: a window still on a one-time entry address would be sent on to it, used, 403.
+        // A path starting `//` falls back to "/" as there: the entry refuses it.
         let path = current.path();
-        if path != "/api" && !path.starts_with("/api/") {
+        if path != "/api" && !path.starts_with("/api/") && !path.starts_with("//") {
             destination = path.to_owned();
             if let Some(query) = current.query() {
                 destination.push('?');

@@ -1466,86 +1466,11 @@ mod installed_and_status_tests {
         page: &str,
         startup_held: bool,
     ) -> (u16, tauri::Url, Option<String>, u16, bool) {
-        let home = crate::test_support::temp_root(name);
-        private_dir(&home);
-        let home = home.canonicalize().unwrap();
-        let directory = home.join("server");
-        private_dir(&directory);
-        let port = crate::native_intelligence::free_port().unwrap();
-        let child = OwnedChild::launch(Launch {
-            executable: &std::env::current_exe().unwrap().canonicalize().unwrap(),
-            directory: &directory,
-            args: &[
-                OsString::from("--exact"),
-                OsString::from(
-                    "local_openbot::installed_and_status_tests::native_entry_server_fixture",
-                ),
-            ],
-            env: &[(
-                OsString::from(ENTRY_FIXTURE_PORT),
-                OsString::from(port.to_string()),
-            )],
-            port,
-            health_path: "/health",
-            timeout: Duration::from_secs(30),
-            log: None,
-        })
-        .unwrap();
-        let child = Arc::new(Mutex::new(child));
-        let front = Arc::new(NativeOwnedFront::reserve().unwrap());
-        front.attach(child.clone(), "install-token").unwrap();
-
-        let shell = Shell::default();
-        let host = crate::native_vnext::testing::host("embedded-postgres");
-        assert!(shell.native_host.set(Ok(Some(host))).is_ok());
-        crate::remember_selected_root(&shell, &home);
-        *shell.native_serving_for_test.lock().unwrap() = Some(super::testing::NativeServing {
-            root: home.clone(),
-            url: String::new(),
-            install_token: String::new(),
-        });
-        *shell.native_front.lock().unwrap() = Some(front.clone());
-        *shell.setup_url.lock().unwrap() = Some("tauri://localhost/".into());
-        let app = tauri::test::mock_builder()
-            .manage(shell)
-            .build(tauri::test::mock_context(tauri::test::noop_assets()))
-            .unwrap();
-        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
-            .build()
-            .unwrap();
-        let client = reqwest::blocking::Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(10))
-            .build()
-            .unwrap();
-        // What the webview does with an entry address: loads it, keeps the session's cookie and
-        // lands where it says.
-        let enter = |entry: &str| {
-            let answer = client.get(entry).send().unwrap();
-            let landed = answer
-                .headers()
-                .get("location")
-                .map(|to| to.to_str().unwrap().to_owned());
-            let cookie = answer
-                .headers()
-                .get_all("set-cookie")
-                .iter()
-                .filter_map(|value| value.to_str().ok())
-                .map(|value| value.split(';').next().unwrap().to_owned())
-                .collect::<Vec<_>>()
-                .join("; ");
-            (answer.status().as_u16(), landed, cookie)
-        };
-        let conversation = |cookie: &str| {
-            client
-                .get(format!("{}/api/v2/conversations/c1", front.origin()))
-                .header("cookie", cookie)
-                .send()
-                .unwrap()
-                .status()
-                .as_u16()
-        };
+        let native = NativeWindow::new(name);
+        let (front, child, app, window) =
+            (&native.front, &native.child, &native.app, &native.window);
+        let enter = |entry: &str| native.enter(entry);
+        let conversation = |cookie: &str| native.conversation(cookie);
 
         // Open OpenBot: the window entered, then on `page`.
         let entry = tauri::async_runtime::block_on(front.issue_entry("/chat/c1")).unwrap();
@@ -1581,12 +1506,123 @@ mod installed_and_status_tests {
             placed.origin().ascii_serialization(),
             placed.path(),
         );
-
-        front.detach();
-        child.lock().unwrap().stop().unwrap();
-        drop(app);
-        let _ = fs::remove_dir_all(&home);
         (revoked, placed, landed, again, kept)
+    }
+
+    /// A real front over a real server child (`native_entry_server_fixture`), and the app's window,
+    /// Tauri's mock, on nothing yet.
+    struct NativeWindow {
+        home: std::path::PathBuf,
+        child: Arc<Mutex<OwnedChild>>,
+        front: Arc<NativeOwnedFront>,
+        app: tauri::App<tauri::test::MockRuntime>,
+        window: tauri::WebviewWindow<tauri::test::MockRuntime>,
+        client: reqwest::blocking::Client,
+    }
+
+    impl NativeWindow {
+        /// What the webview does with an entry address: loads it, keeps the session's cookie and
+        /// lands where it says. Answers its status, where it landed, and the cookie.
+        fn enter(&self, entry: &str) -> (u16, Option<String>, String) {
+            let answer = self.client.get(entry).send().unwrap();
+            let landed = answer
+                .headers()
+                .get("location")
+                .map(|to| to.to_str().unwrap().to_owned());
+            let cookie = answer
+                .headers()
+                .get_all("set-cookie")
+                .iter()
+                .filter_map(|value| value.to_str().ok())
+                .map(|value| value.split(';').next().unwrap().to_owned())
+                .collect::<Vec<_>>()
+                .join("; ");
+            (answer.status().as_u16(), landed, cookie)
+        }
+
+        fn conversation(&self, cookie: &str) -> u16 {
+            self.client
+                .get(format!("{}/api/v2/conversations/c1", self.front.origin()))
+                .header("cookie", cookie)
+                .send()
+                .unwrap()
+                .status()
+                .as_u16()
+        }
+    }
+
+    impl Drop for NativeWindow {
+        fn drop(&mut self) {
+            self.front.detach();
+            let _ = self.child.lock().unwrap().stop();
+            let _ = fs::remove_dir_all(&self.home);
+        }
+    }
+
+    impl NativeWindow {
+        fn new(name: &str) -> Self {
+            let home = crate::test_support::temp_root(name);
+            private_dir(&home);
+            let home = home.canonicalize().unwrap();
+            let directory = home.join("server");
+            private_dir(&directory);
+            let port = crate::native_intelligence::free_port().unwrap();
+            let child = OwnedChild::launch(Launch {
+                executable: &std::env::current_exe().unwrap().canonicalize().unwrap(),
+                directory: &directory,
+                args: &[
+                    OsString::from("--exact"),
+                    OsString::from(
+                        "local_openbot::installed_and_status_tests::native_entry_server_fixture",
+                    ),
+                ],
+                env: &[(
+                    OsString::from(ENTRY_FIXTURE_PORT),
+                    OsString::from(port.to_string()),
+                )],
+                port,
+                health_path: "/health",
+                timeout: Duration::from_secs(30),
+                log: None,
+            })
+            .unwrap();
+            let child = Arc::new(Mutex::new(child));
+            let front = Arc::new(NativeOwnedFront::reserve().unwrap());
+            front.attach(child.clone(), "install-token").unwrap();
+
+            let shell = Shell::default();
+            let host = crate::native_vnext::testing::host("embedded-postgres");
+            assert!(shell.native_host.set(Ok(Some(host))).is_ok());
+            crate::remember_selected_root(&shell, &home);
+            *shell.native_serving_for_test.lock().unwrap() = Some(super::testing::NativeServing {
+                root: home.clone(),
+                url: String::new(),
+                install_token: String::new(),
+            });
+            *shell.native_front.lock().unwrap() = Some(front.clone());
+            *shell.setup_url.lock().unwrap() = Some("tauri://localhost/".into());
+            let app = tauri::test::mock_builder()
+                .manage(shell)
+                .build(tauri::test::mock_context(tauri::test::noop_assets()))
+                .unwrap();
+            let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+                .build()
+                .unwrap();
+            let client = reqwest::blocking::Client::builder()
+                .no_proxy()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(Duration::from_secs(10))
+                .build()
+                .unwrap();
+            Self {
+                home,
+                child,
+                front,
+                app,
+                window,
+                client,
+            }
+        }
     }
 
     /// Restart to update enters the window again on its page, its query and fragment kept, as
@@ -1618,6 +1654,44 @@ mod installed_and_status_tests {
             false,
         );
         assert_eq!((landed.as_deref(), again), (Some("/"), 200));
+    }
+
+    /// A same-origin page whose path starts `//` is entered again at home, as Regular's entry
+    /// does: the entry refuses that destination, and the window would stay on a revoked session.
+    #[test]
+    fn a_window_on_a_double_slash_path_is_entered_again_at_home() {
+        let (_, _, landed, again, _) =
+            restarted_with_window_on("native-restart-double-slash", "//chat/c1", false);
+        assert_eq!((landed.as_deref(), again), (Some("/"), 200));
+    }
+
+    /// Open OpenBot, Status… or Start's hand-over sent the window to a one-time entry it has not
+    /// loaded yet. A Dock click or second launch then leaves it to load: a new entry would revoke
+    /// that one and send the window home, its page (`/#from-setup`, Settings) lost.
+    #[test]
+    fn a_second_launch_leaves_a_window_whose_entry_is_still_loading() {
+        let native = NativeWindow::new("native-entry-loading");
+        let entry =
+            tauri::async_runtime::block_on(native.front.issue_entry("/#from-setup")).unwrap();
+        native.window.navigate(entry.clone()).unwrap();
+
+        crate::place_window(native.app.handle());
+
+        let placed = native.window.url().unwrap();
+        let (status, landed, cookie) = native.enter(placed.as_str());
+        println!(
+            "window on an entry still loading; a second launch left it on {}{}: {status}, landed {landed:?}",
+            placed.origin().ascii_serialization(),
+            placed.path(),
+        );
+        assert_eq!(
+            placed, entry,
+            "a second launch replaced the entry still loading"
+        );
+        assert_eq!(
+            (landed.as_deref(), native.conversation(&cookie)),
+            (Some("/#from-setup"), 200)
+        );
     }
 
     /// Restart holds the startup lock through its Start, and any other Start or Stop takes it: the

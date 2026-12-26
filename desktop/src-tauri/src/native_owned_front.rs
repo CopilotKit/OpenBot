@@ -214,6 +214,19 @@ impl NativeOwnedFront {
         run.is_some_and(|run| run.session.lock().unwrap().is_some())
     }
 
+    /// Whether `path_and_query` is the one-time entry this run handed out and nobody has used yet,
+    /// before it expires: a window on it is about to be entered, so it is left to load.
+    pub fn entry_pending(&self, path_and_query: &str) -> bool {
+        let run = self.shared.run.lock().unwrap().clone();
+        run.is_some_and(|run| {
+            run.pending
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|entry| entry.expires > Instant::now() && entry.uri == path_and_query)
+        })
+    }
+
     /// Whether the attached backend process is still alive, without opening a connection.
     pub fn owned_server_running(&self) -> bool {
         let run = self.shared.run.lock().ok().and_then(|run| run.clone());
