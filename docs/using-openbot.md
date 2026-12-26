@@ -796,6 +796,7 @@ which other members are waiting.
   | Open Settings | ⌘, or Ctrl+, in OpenBot Desktop. |
   | Go back, go forward | ⌘[ and ⌘], or Alt+← and Alt+→, in OpenBot Desktop. |
   | Show or hide the sidebar | ⌘B or Ctrl+B. |
+  | Show or hide the navigation rail | ⌘⌥B or Ctrl+Alt+B in the main workspace at desktop widths. Hide the sidebar as well for the most space. Press again to restore the rail. |
   | Keyboard shortcuts | ⌘/ or Ctrl+/. |
 
   On a Mac, OpenBot Desktop's menu bar has them too, as other Mac apps do: **File → New
