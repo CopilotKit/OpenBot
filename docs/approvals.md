@@ -162,8 +162,9 @@ set to always ask**, or **Allowed: approvals were skipped**.
 
 The card says what the Bot is about to do and where it goes: for a connector's action, the recipients,
 channel or page it goes to, its subject or title, and the words it writes, read from the names of
-the action's arguments, so a connector OpenBot has never seen reads the same way. Nothing is shown as
-JSON. The first answer is picked to start with; only a click, a number key or the arrow keys pick
+the action's arguments, so a connector OpenBot has never seen reads the same way. When the action
+changes something that already exists, a field it changes is shown twice, as it is now and as it
+would become, so the change being approved is on the card. Nothing is shown as JSON. The first answer is picked to start with; only a click, a number key or the arrow keys pick
 another, never the pointer passing over one, and a click lands on the answer it was aimed at even
 when a screen reader or find in page has just moved the conversation to show the card.
 
