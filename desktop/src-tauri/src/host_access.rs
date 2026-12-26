@@ -6257,8 +6257,8 @@ mod seam {
         fn confirm_write(&self, _: &WritePrompt) -> HostAccessResult<()> {
             Ok(())
         }
-        fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<()> {
-            Ok(())
+        fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<CommandAllowed> {
+            Ok(CommandAllowed::Once)
         }
     }
 

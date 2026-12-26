@@ -581,8 +581,11 @@ impl openbot_desktop_lib::host_access::HostApprovalUi for ProofApproval {
     fn confirm_command(
         &self,
         _: &openbot_desktop_lib::host_access::CommandPrompt,
-    ) -> openbot_desktop_lib::host_access::HostAccessResult<()> {
-        Ok(())
+    ) -> openbot_desktop_lib::host_access::HostAccessResult<
+        openbot_desktop_lib::host_access::CommandAllowed,
+    > {
+        // Once only: a proof build never keeps "Always allow".
+        Ok(openbot_desktop_lib::host_access::CommandAllowed::Once)
     }
 }
 
