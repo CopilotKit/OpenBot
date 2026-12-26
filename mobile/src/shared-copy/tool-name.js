@@ -7901,6 +7901,14 @@ var MESSAGE_WORDS = new Set([
   "comment",
   "blocks"
 ]);
+var ABOUT_MESSAGE = new Set([
+  "ts",
+  "timestamp",
+  "id",
+  "ids",
+  "type",
+  "format"
+]);
 var TITLE_WORDS = new Set(["subject", "title", "summary", "name"]);
 var BROWSER_ACTIONS = {
   computer_navigate: "open a page",
