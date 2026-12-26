@@ -8,6 +8,29 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 1.4.2
+
+**Bots.**
+
+- **Gemini waits for a busy model.** When Google is under heavy demand, a Gemini request waits longer for its answer to start and isn't sent straight back into the same queue. Fewer Gemini runs fail with "the model provider sent nothing".
+- **Fixed: most of a very long answer could be lost.** An answer too big to save in one piece was tried again and again for a minute, and then the rest of it was dropped. It is now saved in smaller pieces, whole.
+
+**Routines and goals.**
+
+- **Fixed: a routine or a goal that moved to another server could fail.** When its run was carried on, by another server or from the conversation's page, it was sent the whole conversation instead of its own part. It now gets the same part as when it started. A run that would still be sent far more than it began with stops, and says why.
+
+**Telemetry.**
+
+- **Changed: where product telemetry is on, the end of every Bot run names its AI provider and model.** Only a provider's public model names are sent. A name you made up, such as an Azure deployment, a fine-tune or a model at your own address, is sent as `custom`, now also when a run moves to another model. [docs/TELEMETRY.md](docs/TELEMETRY.md) lists the fields.
+
+**Management.**
+
+- **Fixed: daily usage counts missed while nothing collected them are sent later.** On an install that reports to CopilotKit's management service, a day now counts as sent only once it has been read. After this upgrade the last 90 days are sent once more, a few at a time. A missed day now carries the same counts as any other day.
+
+**Running OpenBot.**
+
+- **Server logs are shorter.** OpenBot sends a Bot only the message fields AG-UI describes. A field it still has to leave out is logged once per request with a count, not once per message.
+
 ## 1.4.1
 
 **API.**
