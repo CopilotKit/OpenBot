@@ -8,6 +8,72 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 1.4.1
+
+**API.**
+
+- **Added: who to ask, and who is waiting, on the organization's plan.** `getOrganizationPlan` answers `admins` to a member whose runs wait for a card, and `heldBack` with `heldBackCount` to an owner or an admin. Optional and additive; older apps ignore them.
+- **Added: suspend a member, and sign them out.** `suspendPerson`, `reactivatePerson` and
+  `signOutPerson` let an organization's admin pause a member's access without removing them, and end
+  their sign-ins. `Person` has an optional `suspended`. A suspended member is answered 403 with
+  `MEMBERSHIP_SUSPENDED`.
+- **A list in a query with an empty item is refused** with `400 VALIDATION_ERROR`, as the API's description says. Before, some lists dropped the empty item. The members list still accepts one in `role`.
+
+**OpenBot web app.**
+
+- On an iPhone, the message box stays above the keyboard, including in the app added to the Home Screen after switching back from another app.
+
+**Web app and OpenBot Desktop.**
+
+- **New: when your free Bot runs are used up, you see who can add a card.** The bar over every page and the Organization page name your organization's owners and admins, with their email addresses.
+- **New: admins see who can't run Bots.** The bar says how many people can't run Bots until a card is added, and who, with Add a card. The Organization page lists them.
+- **New: ask any Bot who can add a card, or who is waiting on one.**
+
+**Bots.**
+
+- A model request that never starts answering is dropped and sent again in seconds on every provider, not only OpenAI. A run no longer hangs for five minutes when a provider takes a request and sends nothing.
+- Bots on Google Gemini show the model's thinking notes as they stream, as they do on Claude.
+
+**OpenBot Mobile.**
+
+- The app covers itself while you're away from it, and checks that the phone is still signed in before it shows anything when you come back. Needs the next version of the app.
+- **Fixed: Connect your AI shows every AI you connected.** It showed only the default one, so a second provider looked as if it hadn't connected. Each now has a check, and the default says so.
+
+**Conversations.**
+
+- **Fixed: the model you picked for a message you hadn't sent went back to the default when you left the page and came back**, for example after adding a card. The model, its effort and AI connection, Skip approvals and everyone in To: now wait with the message, on that device.
+- **Fixed: on a phone, a long model name pushed Send partly out of the message box.** Long model and Bot names are now cut to fit, and every button stays whole, on Home, in a new conversation and in a conversation.
+- **Fixed: a message could take a second or two to appear after Send.** After the app sat idle for a few minutes, or came back from the background on a phone, the box emptied and nothing showed until OpenBot had answered several checks. The message and "Thinking" now appear at once.
+- **Fixed: a very long conversation could stop being summarized for good.** Writing a summary is now given up on only when the model goes quiet, never for taking long. After failures OpenBot waits and tries again, instead of never trying again.
+- **Long conversations cost less to continue.** Each run now starts a long conversation in the same place, so the model provider can reuse what it has already read.
+
+**Admin.**
+
+- **Added: suspend a member.** Admin → People → **Suspend** pauses someone's access without deleting
+  their connections, Bots or conversations. **Reactivate** gives it back.
+- **Added: sign a member out of their devices.** Admin → People → **Sign out** ends their browser and
+  app sign-ins in the organization.
+
+**Organizations.**
+
+- **Fixed: being suspended in one organization blocked your others.** The app now says your access is paused, or asks for your company sign-in, only in the organization that requires it.
+
+**OpenBot app.**
+
+- After a dropped realtime connection, the app reconnects at once with a new join token, instead of retrying the old one until it gives up.
+
+**OpenBot Cloud.**
+
+- **Admins get an email when someone runs out of free Bot runs.** It says who is waiting and links to adding a card, at most once a day for each person.
+
+**Apps.**
+
+- **Higgsfield is connected with a current setup.** Setups made before 25 December 2026 stop working on 1 January 2027, so OpenBot makes a new one the next time someone connects.
+
+**Running OpenBot.**
+
+- **Server logs hold less of your data.** A failed database query is logged with the reason, never its statement or values, and a request is logged by its route instead of the full address.
+
 ## 1.4.0
 
 **OpenBot Mobile.**
