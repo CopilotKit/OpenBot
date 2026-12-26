@@ -19,6 +19,8 @@ const POLL_SOCKET: Duration = Duration::from_millis(250);
 const VERIFY_CONNECTION: Duration = Duration::from_millis(400);
 const INVENTORY_TIMEOUT: Duration = Duration::from_secs(2);
 const STOP_GRACE: Duration = Duration::from_secs(1);
+/// How long a failed start waits for its child to exit before it says the child still runs.
+const EXIT_GRACE: Duration = Duration::from_millis(500);
 
 static TEST_PATIENCE_SECS: AtomicU64 = AtomicU64::new(0);
 
@@ -96,6 +98,7 @@ impl OwnedChild {
         // A port can be taken between release and bind. Validate the actual accepted connection
         // before issuing even the public health request.
         drop(reservation);
+        let from = spec.log.map_or(0, crate::native_log::Log::end);
         let mut child = command.spawn()?;
         crate::native_log::follow(spec.log, &mut child);
         let mut owned = Self {
@@ -104,14 +107,36 @@ impl OwnedChild {
             secondary_address: None,
             verified: Vec::new(),
         };
-        let registration = register(owned.child.id(), deadline)?;
-        loop {
-            let mut stream = owned.open_owned_connection(deadline)?;
-            if fixed_health_check(&mut stream, spec.health_path, deadline).unwrap_or(false) {
-                owned.assert_running()?;
-                return Ok((owned, registration));
+        let started = (|| -> io::Result<Registration> {
+            let registration = register(owned.child.id(), deadline)?;
+            loop {
+                let mut stream = owned.open_owned_connection(deadline)?;
+                if fixed_health_check(&mut stream, spec.health_path, deadline).unwrap_or(false) {
+                    owned.assert_running()?;
+                    return Ok(registration);
+                }
+                pause_until(deadline)?;
             }
-            pause_until(deadline)?;
+        })();
+        match started {
+            Ok(registration) => Ok((owned, registration)),
+            Err(error) => Err(owned.said_why_it_stopped(spec.log, from, error)),
+        }
+    }
+
+    /// A start's failure, said with the child's exit when the child itself stopped: a reset
+    /// connection is all a check sees of a process that crashed (`StoppedWhileStarting`).
+    fn said_why_it_stopped(
+        &mut self,
+        log: Option<&crate::native_log::Log>,
+        from: u64,
+        error: io::Error,
+    ) -> io::Error {
+        // Its end of a connection can close just before the process does.
+        let _ = wait_for_exit(&mut self.child, EXIT_GRACE);
+        match self.child.try_wait() {
+            Ok(Some(status)) => crate::native_log::stopped_while_starting(log, from, status, error),
+            _ => error,
         }
     }
 

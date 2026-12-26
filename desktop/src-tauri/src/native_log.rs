@@ -14,11 +14,64 @@ speech log does, so the two together never pass twice that. Private to this user
 `0700` and each file `0600` on macOS; on Windows they take the installation's owner-only ACL.
 */
 
+use std::fmt;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// A process that exited before it was ready: its exit status, the last lines it printed to its
+/// log, and the failure its start saw. Carried inside the `io::Error` the launch returns, so the
+/// caller can say plainly that the process stopped.
+#[derive(Debug)]
+pub struct StoppedWhileStarting {
+    pub status: String,
+    pub last_lines: Vec<String>,
+    pub cause: io::Error,
+}
+
+impl fmt::Display for StoppedWhileStarting {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "stopped while starting ({}): {}",
+            self.status, self.cause
+        )?;
+        if !self.last_lines.is_empty() {
+            write!(f, "; its last lines: {}", self.last_lines.join(" | "))?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for StoppedWhileStarting {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.cause)
+    }
+}
+
+/// `cause`, for a process that exited with `status` while it started: with the last lines it
+/// printed to `log` from `from` (`Log::end` before it was launched).
+pub fn stopped_while_starting(
+    log: Option<&Log>,
+    from: u64,
+    status: impl fmt::Display,
+    cause: io::Error,
+) -> io::Error {
+    let last_lines = log
+        .map(|log| log.last_lines_since(from, 5))
+        .unwrap_or_default();
+    io::Error::new(
+        cause.kind(),
+        StoppedWhileStarting {
+            status: status.to_string(),
+            last_lines,
+            cause,
+        },
+    )
+}
 
 /// The folder under an installation outside the native data folder that holds its logs.
 pub const FOLDER: &str = "logs";
@@ -152,6 +205,56 @@ impl Log {
             .unwrap_or_else(|held| held.into_inner())
             .path
             .clone()
+    }
+
+    /// Where the next line goes in its file: where a process launched now starts.
+    pub fn end(&self) -> u64 {
+        self.0
+            .lock()
+            .unwrap_or_else(|held| held.into_inner())
+            .written
+    }
+
+    /// The last `count` lines written from `from` (`end`), without their times, each cut to
+    /// `SAID_MAX` characters. A process that has just exited may still have lines on their way
+    /// (`follow`), so this waits until none came for `SETTLED`, at most `SETTLE_MAX`.
+    pub fn last_lines_since(&self, from: u64, count: usize) -> Vec<String> {
+        const SETTLED: Duration = Duration::from_millis(150);
+        const SETTLE_MAX: Duration = Duration::from_secs(1);
+        const SAID_MAX: usize = 240;
+        let started = Instant::now();
+        let mut seen = self.end();
+        while started.elapsed() < SETTLE_MAX {
+            std::thread::sleep(SETTLED);
+            let now = self.end();
+            if now == seen {
+                break;
+            }
+            seen = now;
+        }
+        let mut text = Vec::new();
+        if let Ok(mut file) = File::open(self.path()) {
+            // Set aside since (`set_aside`): the new file holds only this process's lines.
+            let from = if seen < from { 0 } else { from };
+            if file.seek(SeekFrom::Start(from)).is_ok() {
+                let _ = file.read_to_end(&mut text);
+            }
+        }
+        let text = String::from_utf8_lossy(&text);
+        let lines: Vec<String> = text
+            .lines()
+            .map(|line| line.split_once(' ').map_or(line, |(_, said)| said))
+            .map(|said| {
+                said.chars()
+                    .filter(|c| !c.is_control())
+                    .take(SAID_MAX)
+                    .collect::<String>()
+                    .trim()
+                    .to_string()
+            })
+            .filter(|said| !said.is_empty())
+            .collect();
+        lines[lines.len().saturating_sub(count)..].to_vec()
     }
 
     /// Write every line `output` gives, on a thread of its own, until it ends (the process exited).

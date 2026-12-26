@@ -662,11 +662,11 @@ impl ManagedComputer {
                     }
                     readiness.verify(pid, deadline, &recorder_ports, &relays)
                 })
-                .map_err(|error| problem(format!("Verify governed QEMU guest: {error}")))?;
+                .map_err(|error| start_problem("Verify governed QEMU guest", error))?;
             (child, Some((carrier, verified)))
         } else {
-            let child = OwnedChild::launch(spec)
-                .map_err(|error| problem(format!("Guest health: {error}")))?;
+            let child =
+                OwnedChild::launch(spec).map_err(|error| start_problem("Guest health", error))?;
             (child, None)
         };
         let child = Arc::new(Mutex::new(child));
@@ -2123,6 +2123,30 @@ fn problem(detail: impl std::fmt::Display) -> Problem {
     )
 }
 
+/// A failed QEMU launch. When QEMU itself stopped (`StoppedWhileStarting`), the details and the main
+/// log say so first, with its exit status and the last lines it printed to agent-computer.log; a
+/// reset connection alone hides that.
+fn start_problem(step: &str, error: io::Error) -> Problem {
+    let stopped = error
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<native_log::StoppedWhileStarting>());
+    let Some(stopped) = stopped else {
+        return problem(format!("{step}: {error}"));
+    };
+    let mut detail = format!(
+        "The Computer stopped while starting ({}). {step}: {}",
+        stopped.status, stopped.cause
+    );
+    if !stopped.last_lines.is_empty() {
+        detail.push_str(&format!(
+            ". QEMU's last lines: {}",
+            stopped.last_lines.join(" | ")
+        ));
+    }
+    log::warn!("[guest] {detail}");
+    problem(detail)
+}
+
 fn unavailable(detail: impl Into<String>) -> Problem {
     Problem::with(
         "The managed Computer is unavailable. Stop OpenBot and start it again.",
@@ -2865,6 +2889,57 @@ fn computer_broker_retains_its_port_after_the_accept_worker_exits() {
     assert!(
         reserved,
         "the accept worker released the owner's reserved port"
+    );
+}
+
+/**
+FOUND ON A WINDOWS START (Dec 2026): QEMU stopped 0.3 s after launch ("WHPX: Failed to emulate MMIO
+access"), and the window's technical details said only that a connection was reset (os error
+10054); the main log never said QEMU had stopped. A Computer that stops while it starts says so,
+with its exit status and the last lines it printed. A shell that prints one line and exits stands in
+for QEMU, through the same launch and check.
+*/
+#[cfg(all(test, unix))]
+#[test]
+fn a_computer_that_stops_while_starting_says_so_with_its_last_lines() {
+    let root = Scratch::new().unwrap();
+    let directory = root.0.canonicalize().unwrap();
+    let log = native_log::Log::open(&directory, native_log::Part::Computer).unwrap();
+    let args: Vec<OsString> = vec![
+        "-c".into(),
+        "echo 'qemu-system: WHPX: Failed to emulate MMIO access' >&2; exit 3".into(),
+    ];
+    let spec = Launch {
+        executable: Path::new("/bin/sh"),
+        directory: &directory,
+        args: &args,
+        env: &[],
+        port: free_port().unwrap(),
+        health_path: READY,
+        timeout: Duration::from_secs(10),
+        log: Some(&log),
+    };
+    let error = OwnedChild::launch_with_vm_registration(spec, |_, _| {
+        // QEMU's end of a relay goes with it: the check sees a reset connection.
+        thread::sleep(Duration::from_millis(300));
+        Err::<(), _>(io::Error::from(io::ErrorKind::ConnectionReset))
+    })
+    .err()
+    .expect("a Computer that stopped never starts");
+    let problem = start_problem("Verify governed QEMU guest", error);
+    assert_eq!(
+        problem.said,
+        "OpenBot could not start its owned managed Computer."
+    );
+    let detail = problem.detail.unwrap();
+    assert!(
+        detail.contains("The Computer stopped while starting"),
+        "{detail}"
+    );
+    assert!(detail.contains("exit status: 3"), "{detail}");
+    assert!(
+        detail.contains("qemu-system: WHPX: Failed to emulate MMIO access"),
+        "{detail}"
     );
 }
 

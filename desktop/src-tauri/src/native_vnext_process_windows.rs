@@ -71,6 +71,8 @@ const INTERVAL: Duration = Duration::from_millis(25);
 const POLL_SOCKET: Duration = Duration::from_millis(250);
 const VERIFY_CONNECTION: Duration = Duration::from_millis(400);
 const STOP_GRACE: Duration = Duration::from_secs(2);
+/// How long a failed start waits for its child to exit before it says the child still runs.
+const EXIT_GRACE: Duration = Duration::from_millis(500);
 const MAX_HEALTH_RESPONSE_HEADERS: usize = 8 * 1024;
 
 /// A direct invocation prepared by the signed-resource and installation-root validator.
@@ -126,21 +128,53 @@ impl OwnedChild {
         let reservation = TcpListener::bind(address)?;
         drop(reservation);
         remaining(deadline)?;
+        let from = spec.log.map_or(0, crate::native_log::Log::end);
         let mut owned = spawn_in_job(&spec, address, deadline)?;
         drop(executable);
         drop(directory);
 
-        remaining(deadline)?;
-        let registration = register(owned.pid, deadline)?;
-        loop {
-            let mut stream = owned.open_owned_connection(deadline)?;
-            if health_check(&mut stream, spec.health_path, deadline).unwrap_or(false) {
-                owned.assert_running()?;
-                remaining(deadline)?;
-                return Ok((owned, registration));
+        let started = (|| -> io::Result<Registration> {
+            remaining(deadline)?;
+            let registration = register(owned.pid, deadline)?;
+            loop {
+                let mut stream = owned.open_owned_connection(deadline)?;
+                if health_check(&mut stream, spec.health_path, deadline).unwrap_or(false) {
+                    owned.assert_running()?;
+                    remaining(deadline)?;
+                    return Ok(registration);
+                }
+                pause_until(deadline)?;
             }
-            pause_until(deadline)?;
+        })();
+        match started {
+            Ok(registration) => Ok((owned, registration)),
+            Err(error) => Err(owned.said_why_it_stopped(spec.log, from, error)),
         }
+    }
+
+    /// A start's failure, said with the child's exit when the child itself stopped: a reset
+    /// connection (os error 10054) is all a check sees of a QEMU that crashed
+    /// (`StoppedWhileStarting`).
+    fn said_why_it_stopped(
+        &self,
+        log: Option<&crate::native_log::Log>,
+        from: u64,
+        error: io::Error,
+    ) -> io::Error {
+        // Its end of a connection can close just before the process does.
+        if self.stopped || !self.wait_for_exit(EXIT_GRACE).unwrap_or(false) {
+            return error;
+        }
+        let mut code = 0u32;
+        if unsafe { GetExitCodeProcess(handle(&self.process), &mut code) }.is_err() {
+            return error;
+        }
+        crate::native_log::stopped_while_starting(
+            log,
+            from,
+            format!("exit code {code:#010x}"),
+            error,
+        )
     }
 
     pub fn open_owned_connection(&mut self, deadline: Instant) -> io::Result<TcpStream> {
