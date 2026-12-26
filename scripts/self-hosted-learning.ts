@@ -38,9 +38,7 @@ export function intelligenceApiOrigin(value: string): string {
   try {
     url = new URL(value);
   } catch {
-    throw new SetupError(
-      "Enter the Intelligence API origin as a complete URL.",
-    );
+    throw new SetupError("Enter the Platform API origin as a complete URL.");
   }
   if (
     url.username ||
@@ -55,7 +53,7 @@ export function intelligenceApiOrigin(value: string): string {
       ))
   ) {
     throw new SetupError(
-      "Use an HTTPS Intelligence API origin, or HTTP on localhost for local development. Paths and embedded credentials are not supported.",
+      "Use an HTTPS Platform API origin, or HTTP on localhost for local development. Paths and embedded credentials are not supported.",
     );
   }
   return url.origin;
