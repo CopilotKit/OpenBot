@@ -759,6 +759,24 @@ somewhere to keep artifacts. OpenBot tells you which of two things is in the way
 A Bot's **Reaching you** says this for each of Slack, Microsoft Teams and text messages, and so do
 **Settings**, **Notifications**, a routine's email trigger, **Teach a Bot** and a connector's page.
 
+## When your free Bot runs are used up
+
+On OpenBot Cloud everyone gets a number of free Bot runs. Your count is your own, across every
+organization you're in. Once yours are used, your Bots in an organization with no card pause until
+an owner or an admin adds one. Your Bots, conversations and memory are all kept. A failed payment
+pauses them the same way until the card is updated.
+
+- **If you're a member,** the bar across the top of every page names the owners and admins who can
+  add the card, with their email addresses. Press a name to write to them. The same people are listed
+  in the dialog that says your Bots are paused, and on the **Organization** page under **Who can add
+  a card**.
+- **If you're an owner or an admin,** the bar tells you how many people can't run Bots until a card
+  is added, with their names and **Add a card**. It shows even while your own runs go on. The
+  **Organization** page lists each of them, with their email address, under **Can't run Bots**.
+
+Only people in the same organization see these names. Nobody outside it does, and a member never sees
+which other members are waiting.
+
 ## Move around
 
 - **Back.** The back link at the top of a page goes back to where you came from. A page you opened

@@ -11,6 +11,7 @@ import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
 import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { cn } from "@/lib/utils";
+import { useFollowTheKeyboard } from "@/lib/visible-screen";
 import { PageHeader, TabHeader } from "./header";
 import { MenuSheet } from "./menu-sheet";
 import { columnFor, isSkinScreen, tabForPath } from "./places";
@@ -55,13 +56,15 @@ export function OpenDuetFrame({ children }: { children: ReactNode }) {
   }
   // One socket for the app: it keeps the conversation list and its working dots live.
   useChannelEvents();
+  // One screen tall: while the keyboard is up, it is the part of the screen above it.
+  useFollowTheKeyboard();
   const [main, setMain] = useState<HTMLElement | null>(null);
 
   return (
     // The frame's own background, beside a column narrower than the window, moves the window in
     // OpenBot Desktop on macOS, so the title bar's strip reaches both edges (`data-desktop-drag`).
     <div
-      className="flex h-svh flex-col overflow-hidden bg-openduet-surface text-openduet-ink"
+      className="flex screen-frame h-svh flex-col overflow-hidden bg-openduet-surface text-openduet-ink"
       data-desktop-drag=""
       data-openduet-frame=""
     >

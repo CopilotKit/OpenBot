@@ -530,7 +530,13 @@ test("a member is told which admins to ask, as rows, and Got it closes it", asyn
   expect(dialog()?.querySelector("[data-plan-card]")).toBeNull();
   expect(dialog()?.textContent).not.toContain(EMPLOYEE_LINE);
   expect(view.queryByAltText(SENTRY_ALT)).toBeNull();
-  expect(view.queryAllByRole("link")).toHaveLength(0);
+  // Nothing to pay with: the only links start an email to an admin.
+  expect(
+    view.queryAllByRole("link").map((link) => link.getAttribute("href")),
+  ).toEqual([
+    expect.stringMatching(/^mailto:ines@example\.com\?/),
+    expect.stringMatching(/^mailto:priya@example\.com\?/),
+  ]);
   expect(view.queryByRole("button", { name: "Not now" })).toBeNull();
   await act(async () => {
     fireEvent.click(view.getByRole("button", { name: "Got it" }));

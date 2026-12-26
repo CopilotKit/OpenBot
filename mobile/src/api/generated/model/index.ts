@@ -867,6 +867,7 @@ export * from "./organizationNotFoundResponse";
 export * from "./organizationOrInvitationNotFoundResponse";
 export * from "./organizationPage";
 export * from "./organizationPlan";
+export * from "./organizationPlanPerson";
 export * from "./organizationResponse";
 export * from "./organizationSettings";
 export * from "./organizationSettingsContext";
