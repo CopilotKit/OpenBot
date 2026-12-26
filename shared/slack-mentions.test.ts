@@ -87,4 +87,21 @@ describe("a result that leaves the conversation whose steps named its mentions",
     );
     expect(labelSlackMentions(text, new Map())).toBe(text);
   });
+
+  test("carries names in prose without rewriting a fenced Markdown example", () => {
+    const example = [
+      "  ````markdown",
+      "```",
+      "<@U0E2EALEX0>",
+      "```",
+      "````not-a-closing-fence",
+      "The syntax for a mention is <@U0E2EALEX0>.",
+      "  `````",
+    ].join("\n");
+    const text = `${example}\nThen <@U0E2EALEX0>.`;
+
+    expect(labelSlackMentions(text, names)).toBe(
+      `${example}\nThen <@U0E2EALEX0|Alex Clarke>.`,
+    );
+  });
 });
