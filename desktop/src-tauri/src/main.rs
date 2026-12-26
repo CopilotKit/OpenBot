@@ -11306,6 +11306,9 @@ pub(crate) struct DesktopStatus {
     /// The folder this app's log file is in (`logging`), for Open log folder. Absent from a desktop
     /// app older than the log, so a page can tell the button would have nothing to open.
     log_folder: Option<String>,
+    /// The installation id sent with usage data (`desktop_telemetry::installation_id`), for Copy
+    /// diagnostics. None when the person has not chosen to share usage data.
+    installation_id: Option<String>,
     /// OpenBot is updating itself (`RuntimeUpdateGuard`), as the setup window's Updating OpenBot
     /// says. It stops and starts again on its own meanwhile, so nothing offers Start for it: the
     /// Status window offered Start while an update had OpenBot stopped.
@@ -11338,6 +11341,7 @@ impl DesktopStatus {
             log_folder: logging::folder(app)
                 .ok()
                 .map(|folder| folder.display().to_string()),
+            installation_id: crate::desktop_telemetry::installation_id(app),
             updating: false,
             stopping: false,
         }
@@ -11451,6 +11455,7 @@ fn read_desktop_status_as<R: tauri::Runtime>(
         log_folder: logging::folder(app)
             .ok()
             .map(|folder| folder.display().to_string()),
+        installation_id: crate::desktop_telemetry::installation_id(app),
         updating: shell.updating.load(std::sync::atomic::Ordering::SeqCst),
         stopping: stop_under_way(&shell),
     }

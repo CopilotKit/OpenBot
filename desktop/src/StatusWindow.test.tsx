@@ -511,6 +511,17 @@ test("the back end's stack id goes only to Copy diagnostics", async () => {
   );
 });
 
+test("diagnostics carry the installation id only when there is one to carry", () => {
+  const id = "0b6e2d4f-1c88-4a35-8e1b-3f2c9a648c7d";
+  expect(diagnostics({ ...running, installationId: id }, "ready")).toContain(
+    `Installation ID: ${id}`,
+  );
+  expect(diagnostics(running, "ready")).not.toContain("Installation ID");
+  expect(
+    diagnostics({ ...running, installationId: null }, "ready"),
+  ).not.toContain("Installation ID");
+});
+
 test("diagnostics carry versions, places and memory, and nothing secret", () => {
   const text = diagnostics(running, "ready");
   expect(text).toContain("OpenBot Desktop 0.2.0");
