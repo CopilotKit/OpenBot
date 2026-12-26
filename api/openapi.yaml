@@ -22,7 +22,7 @@ info:
 
     OpenBot's own apps name themselves on every request in the header `OpenBot-Client`: `<kind>/<version>`, where kind is web, desktop, mobile or recorder, such as `OpenBot-Client: desktop/1.1.0`. A header may name more than one, separated by spaces: OpenBot Desktop adds its own to the one its window's page sent. getDeployment says which API versions this OpenBot serves and the oldest release of each app it serves (minimumClients). Every other operation under /api/v2 refuses an app older than that with 400 and the code CLIENT_UPDATE_REQUIRED, whose problem names the app (client) and its minimum (minimumVersion) and whose detail tells the person to update OpenBot. When that minimum was raised because of a security problem in older releases, the problem also says security: true, and getDeployment lists it under securityMinimumClients. A program of your own need not send the header; without it nothing is refused for a version.
 
-    An app says which newer answers it understands in the header `OpenBot-Capabilities`: lowercase tokens separated by spaces, such as `OpenBot-Capabilities: computer-step-taken`. The server sends a newer shape of an answer only to a request naming its token, and the shape before it to every other request, so an app never gets an answer it can't read, whatever its version. A token the server doesn't know is ignored. The conversation events socket takes the same list in its `capabilities` query parameter, since a browser can't set a header on a WebSocket. The tokens: `computer-step-taken`, a computer step the server already ran or is running is answered as such, `taken` from runComputerStep and the problems COMPUTER_STEP_RUNNING and COMPUTER_STEP_OUTCOME_UNKNOWN from a direct computer call that names its step by threadId and toolCallId; `conversation-work-turn`, a conversation's work can name the person's own turn that the server is carrying on (kind turn); and, on the conversation events socket only, `data-changed`, the socket is sent dataChanged, and `artifact-activity`, the socket is sent artifactActivity (api/asyncapi.yaml); and `shared-conversations`, shared conversations are sent: listed, read by their id, and told about on the conversation events socket. Without it one with two or more Bots is answered as the group conversation it would be, and one with a single Bot is not listed and not found. A request without a token is answered as before its shape existed. A program of your own need not send the header.
+    An app says which newer answers it understands in the header `OpenBot-Capabilities`: lowercase tokens separated by spaces, such as `OpenBot-Capabilities: computer-step-taken`. The server sends a newer shape of an answer only to a request naming its token, and the shape before it to every other request, so an app never gets an answer it can't read, whatever its version. A token the server doesn't know is ignored. The conversation events socket takes the same list in its `capabilities` query parameter, since a browser can't set a header on a WebSocket. The tokens: `computer-step-taken`, a computer step the server already ran or is running is answered as such, `taken` from runComputerStep and the problems COMPUTER_STEP_RUNNING and COMPUTER_STEP_OUTCOME_UNKNOWN from a direct computer call that names its step by threadId and toolCallId; `conversation-work-turn`, a conversation's work can name the person's own turn that the server is carrying on (kind turn); and, on the conversation events socket only, `data-changed`, the socket is sent dataChanged, and `artifact-activity`, the socket is sent artifactActivity (api/asyncapi.yaml); and `shared-conversations`, shared conversations are sent: listed, read by their id, and told about on the conversation events socket. Without it one with two or more Bots is answered as the group conversation it would be, and one with a single Bot is not listed and not found; and `browser-ticket`, OpenBot Mobile can open an address with a request header, so connectApp and authorizeConnectionAction may answer it browserTicket. A request without a token is answered as before its shape existed. A program of your own need not send the header.
 
     An app names the IANA time zone its device is set to in the header `OpenBot-Time-Zone`, on every request, such as `OpenBot-Time-Zone: America/Los_Angeles`. While the signed-in person has no time zone of their own yet, OpenBot keeps it as theirs: the one their morning brief and every run no app starts are read in. A zone kept is never changed from here, by this device or another; the person changes it with updateMorningBriefSettings. A device's UTC, and a name that is no IANA zone, are never kept. Optional: a request without it keeps nothing, and nothing is refused for it.
 
@@ -8785,7 +8785,7 @@ paths:
         - Connections
       operationId: connectApp
       summary: Start connecting a person's account at an app
-      description: 'Start connecting a person''s own account at an app, and say what happens next. consent answers the address of the app''s own sign-in page: the client opens it, and the app sends the person back to the page returnTo names. form answers the boxes an app that takes a key asks for; sending them back as values connects it. connected means the account is connected already. Coming back from a sign-in page proves nothing by itself, so call confirmConnection when the person lands. Connecting over a standing connection asks for more permissions on the same account, unless anotherAccount asks for a second account beside it. Only the person themselves may connect their accounts, and an app with one shared account is connected by an administrator with connectSharedApp. The address and the values are never logged.'
+      description: 'Start connecting a person''s own account at an app, and say what happens next. consent answers the address of the app''s own sign-in page: the client opens it, and the app sends the person back to the page returnTo names. form answers the boxes an app that takes a key asks for; sending them back as values connects it. connected means the account is connected already. Coming back from a sign-in page proves nothing by itself, so call confirmConnection when the person lands. Connecting over a standing connection asks for more permissions on the same account, unless anotherAccount asks for a second account beside it. Only the person themselves may connect their accounts, and an app with one shared account is connected by an administrator with connectSharedApp. The address and the values are never logged. To OpenBot Mobile naming the capability browser-ticket, with returnTo mobile, consent also answers browserTicket, so the browser the app opens can finish the connection without signing in to OpenBot there.'
       security:
         - webSession: []
         - appOAuth:
@@ -8826,6 +8826,8 @@ paths:
               examples:
                 consent:
                   $ref: '#/components/examples/ConnectionStartConsent'
+                fromPhone:
+                  $ref: '#/components/examples/ConnectionStartFromPhone'
                 form:
                   $ref: '#/components/examples/ConnectionStartForm'
                 connected:
@@ -9123,7 +9125,7 @@ paths:
         - Connections
       operationId: authorizeConnectionAction
       summary: Start a person's consent for one action
-      description: Start a person's consent for one action of an app that grants access action by action, and answer the address of the app's consent page. The client opens it; the app sends the person back to the page returnTo names, where getConnectionAuthorizations shows the result. A person has one consent in progress at a time, and one left unfinished expires after fifteen minutes. The address is never logged. Only the person themselves may authorize for their accounts.
+      description: Start a person's consent for one action of an app that grants access action by action, and answer the address of the app's consent page. The client opens it; the app sends the person back to the page returnTo names, where getConnectionAuthorizations shows the result. A person has one consent in progress at a time, and one left unfinished expires after fifteen minutes. The address is never logged. Only the person themselves may authorize for their accounts. browserTicket is answered as connectApp answers it.
       security:
         - webSession: []
         - appOAuth:
@@ -49755,6 +49757,25 @@ components:
           description: Connect a second account at the app beside the one connected already, such as a work mailbox beside a personal one. Without it, connecting again asks for more permissions on the same account.
         values:
           $ref: '#/components/schemas/ConnectionValues'
+    BrowserTicket:
+      type: object
+      description: How OpenBot Mobile opens the app's sign-in so that the browser it opens can finish it. That browser is often signed in to no OpenBot, so the way back would stop at OpenBot's sign-in page. The app opens url in place of authorizationUrl, with ticket in the request header OpenBot-Browser-Ticket and never in an address. OpenBot gives that browser what it needs to finish this one connection, for this person, and sends it on to the app's sign-in page. It is no sign-in to OpenBot, and opens nothing else. Answered only to OpenBot Mobile, with returnTo mobile, on a request whose OpenBot-Capabilities header names browser-ticket, and left out wherever OpenBot can't offer it. Without it, or where the browser can't be given a header, open authorizationUrl.
+      required:
+        - url
+        - ticket
+        - expiresAt
+      properties:
+        url:
+          type: string
+          format: uri
+          description: The page of this OpenBot to open, in place of authorizationUrl.
+        ticket:
+          type: string
+          description: The value for the header OpenBot-Browser-Ticket. Works once. Never kept, so a retry with the same Idempotency-Key is answered without browserTicket.
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the ticket stops working, a few minutes after it was made.
     ConnectionConsent:
       type: object
       description: The app's own sign-in page, which sends the person back to OpenBot once they agree.
@@ -49769,6 +49790,8 @@ components:
           type: string
           format: uri
           description: The address to open. Works once, for this person only.
+        browserTicket:
+          $ref: '#/components/schemas/BrowserTicket'
     ConnectionField:
       type: object
       description: One box an app that takes a key asks for, as the app describes it.
@@ -50056,6 +50079,8 @@ components:
           type: string
           format: uri
           description: The address to open. Works once, for this person only.
+        browserTicket:
+          $ref: '#/components/schemas/BrowserTicket'
     ConnectedAccount:
       type: object
       description: One of a person's accounts at an app.
@@ -86209,6 +86234,15 @@ components:
       value:
         next: consent
         authorizationUrl: https://accounts.google.com/o/oauth2/v2/auth?client_id=example.apps.googleusercontent.com&response_type=code&state=sealed
+    ConnectionStartFromPhone:
+      summary: The app's sign-in page, for OpenBot Mobile to open with its ticket.
+      value:
+        next: consent
+        authorizationUrl: https://accounts.google.com/o/oauth2/v2/auth?client_id=example.apps.googleusercontent.com&response_type=code&state=sealed
+        browserTicket:
+          url: https://openbot.example.com/api/plugins/connect/open
+          ticket: example-ticket
+          expiresAt: '2026-12-22T17:02:00.000Z'
     ConnectionStartForm:
       summary: The one box Linear asks for.
       value:
