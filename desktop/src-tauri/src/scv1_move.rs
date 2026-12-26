@@ -527,11 +527,19 @@ pub fn carry_credentials_with(
 }
 
 /**
-An endpoint key Regular kept in its `.env` beside the endpoint's address, as earlier releases and
-hand edits leave it: its record names the endpoint connection with no key for it, so native Start
-would ask for the key again. The key and the address must both be in that same `.env`; it is then
-bound to exactly that address (`saved_intent::carry_endpoint_key`). Only where native holds no
-endpoint credential of its own. Whether it was carried.
+An endpoint key Regular kept beside the endpoint's address in its `.env`, with a record that names
+the endpoint connection but no key for it, so native Start would ask for the key again. The key is
+the `.env`'s `OPENAI_API_KEY`, or, where the `.env` has none, the `OPENAI_API_KEY` in Regular's
+credential store: Regular's own setup screen keeps it there (`vault::SECRETS`) and writes only the
+address and the model to the `.env`. It is then bound to exactly that `.env` address
+(`saved_intent::carry_endpoint_key`). Only where native holds no endpoint credential of its own.
+Whether it was carried.
+
+The move fails here, before native Start, when the connection native will start with
+(`chosen_connection`) is an endpoint that needs a key and none could be carried for it: never a
+connection that names the endpoint with no key behind it. A keyless endpoint
+(`env::NO_KEY_NEEDED`), and one whose key Regular recorded for this address (carried from the store
+above), are left as they are.
 */
 fn carry_endpoint_key(
     scv1: &Path,
@@ -546,11 +554,37 @@ fn carry_endpoint_key(
     let env =
         crate::env::read_already_set(&scv1.join(".env"), &["OPENAI_BASE_URL", "OPENAI_API_KEY"])
             .unwrap_or_default();
-    let (Some(base_url), Some(api_key)) = (env.get("OPENAI_BASE_URL"), env.get("OPENAI_API_KEY"))
+    let api_key = match env
+        .get("OPENAI_API_KEY")
+        .filter(|key| !key.trim().is_empty())
+    {
+        Some(key) => Some(key.clone()),
+        None => recall(scv1, "OPENAI_API_KEY")?.filter(|key| !key.trim().is_empty()),
+    };
+    if let (Some(base_url), Some(api_key)) = (env.get("OPENAI_BASE_URL"), api_key.as_deref()) {
+        if crate::saved_intent::carry_endpoint_key(native, base_url, api_key, remember)? {
+            return Ok(true);
+        }
+    }
+    let keyless = api_key
+        .as_deref()
+        .is_some_and(|key| key.trim() == crate::env::NO_KEY_NEEDED);
+    let Some(endpoint) = chosen_connection(native)
+        .or_else(|| chosen_connection(scv1))
+        .filter(|connection| connection.provider == "openai-compatible")
+        .and_then(|connection| connection.base_url)
     else {
         return Ok(false);
     };
-    crate::saved_intent::carry_endpoint_key(native, base_url, api_key, remember)
+    if keyless || SavedIntent::read(scv1).has_compatible_key_for(&endpoint) {
+        return Ok(false);
+    }
+    Err(Problem::with(
+        "OpenBot couldn't find the API key for your model endpoint in the previous OpenBot, so \
+         it can't start on that endpoint. Enter the endpoint's API key in the previous OpenBot, \
+         then try again.",
+        format!("no endpoint key for {endpoint} in .env or the credential store"),
+    ))
 }
 
 /**
@@ -1292,16 +1326,19 @@ mod tests {
     const RECORD_1_3_2: &str =
         r#"{"version":1,"categories":["intelligence"],"model":"compatible-endpoint"}"#;
 
-    /// Moves `from` into a new native folder with an in-memory store holding `OPENAI_API_KEY` for
-    /// Regular, and answers what native Start then gets for `base_url`.
-    fn move_and_start(from: &Path, base_url: &str) -> Result<String, String> {
+    /// Moves `from` into a new native folder with an in-memory store holding `stored` as Regular's
+    /// `OPENAI_API_KEY`, and answers what native Start then gets for `base_url`: the move's own
+    /// refusal when it fails before Start.
+    fn move_and_start(from: &Path, base_url: &str, stored: Option<&str>) -> Result<String, String> {
         let to = temp_root("scv1-endpoint-key-native");
         std::fs::create_dir_all(&to).unwrap();
-        let store = std::cell::RefCell::new(BTreeMap::from([(
-            (from.to_path_buf(), "OPENAI_API_KEY".to_owned()),
-            "sk-endpoint".to_owned(),
-        )]));
-        carry_credentials_with(
+        let store = std::cell::RefCell::new(BTreeMap::from_iter(stored.map(|key| {
+            (
+                (from.to_path_buf(), "OPENAI_API_KEY".to_owned()),
+                key.to_owned(),
+            )
+        })));
+        let carried = carry_credentials_with(
             from,
             &to,
             &mut |root, name| {
@@ -1316,9 +1353,10 @@ mod tests {
                     .insert((root.to_path_buf(), name.to_owned()), value.to_owned());
                 Ok(())
             },
-        )
-        .unwrap();
-        let answer = saved_endpoint_key(&to, base_url, &store.borrow());
+        );
+        let answer = carried
+            .map_err(|problem| problem.said)
+            .and_then(|_| saved_endpoint_key(&to, base_url, &store.borrow()));
         let _ = std::fs::remove_dir_all(&to);
         answer
     }
@@ -1335,41 +1373,101 @@ mod tests {
             RECORD_1_3_2,
         );
         let base_url = chosen_connection(&from).unwrap().base_url.unwrap();
-        let answer = move_and_start(&from, &base_url);
+        let answer = move_and_start(&from, &base_url, Some("sk-other-dummy"));
         let _ = std::fs::remove_dir_all(&from);
         println!("native Start for {base_url}: {answer:?}");
         assert_eq!(answer, Ok("sk-endpoint".to_owned()));
     }
 
+    /**
+    A person on 1.3.2 whose own setup screen saved an endpoint: Regular keeps its key in the
+    credential store (`.secrets/OPENAI_API_KEY.secret`), and `.env` holds only the address and the
+    model. After the move, native Start uses that key for that same address.
+    */
+    #[test]
+    fn an_endpoint_key_in_regulars_credential_store_works_after_the_move() {
+        let from = regular_1_3_2(
+            "scv1-endpoint-key-store",
+            "OPENAI_BASE_URL=http://localhost:4010/v1\nBOT_MODEL=gpt-5.6-terra\n",
+            r#"{"version":1,"categories":["intelligence"],"model":"compatible-endpoint","compatible_endpoint":null}"#,
+        );
+        crate::vault::remember(&from, "OPENAI_API_KEY", "sk-endpoint-dummy").unwrap();
+        assert!(from.join(".secrets/OPENAI_API_KEY.secret").is_file());
+        let to = temp_root("scv1-endpoint-key-store-native");
+        std::fs::create_dir_all(&to).unwrap();
+        let carried = carry_credentials(&from, &to);
+        let connection = chosen_connection(&to).or_else(|| chosen_connection(&from));
+        let started = connection
+            .clone()
+            .ok_or("no connection".to_owned())
+            .and_then(|c| {
+                let base_url = c.base_url.unwrap_or_default();
+                if !SavedIntent::read(&to).has_compatible_key_for(&base_url) {
+                    return Err("no endpoint key recorded for this address".to_owned());
+                }
+                let record = crate::vault::recall(&to, crate::saved_intent::COMPATIBLE_CREDENTIAL)
+                    .map_err(|problem| problem.said)?
+                    .unwrap_or_default();
+                crate::saved_intent::compatible_key_from_record(&base_url, &record)
+                    .map_err(|problem| problem.said)
+            });
+        let _ = std::fs::remove_dir_all(&from);
+        let _ = std::fs::remove_dir_all(&to);
+        println!("carried: {carried:?}\nconnection: {connection:?}\nnative Start: {started:?}");
+        assert!(carried
+            .unwrap()
+            .contains(&crate::saved_intent::COMPATIBLE_CREDENTIAL.to_owned()));
+        let connection = connection.unwrap();
+        assert_eq!(
+            (connection.provider.as_str(), connection.base_url.as_deref()),
+            ("openai-compatible", Some("http://localhost:4010/v1"))
+        );
+        assert_eq!(started, Ok("sk-endpoint-dummy".to_owned()));
+    }
+
     /// The key goes to no other address: a record that names another address, or a `.env` without
-    /// the key or the address, leaves native asking for the key again.
+    /// the address, never gets a key. An endpoint with no key in the `.env` or the credential
+    /// store, or recorded for another address, stops the move before native Start.
     #[test]
     fn an_endpoint_key_is_carried_only_with_its_own_address() {
-        for (label, env, record, base_url) in [
+        for (label, env, record, base_url, stored, refused) in [
             (
                 "other-address",
                 "OPENAI_BASE_URL=http://localhost:4010/v1\nOPENAI_API_KEY=sk-endpoint\nBOT_MODEL=m\n",
                 r#"{"version":1,"categories":["intelligence"],"model":"compatible-endpoint","compatible_endpoint":"https://other.example/v1"}"#,
                 "http://localhost:4010/v1",
+                Some("sk-endpoint"),
+                true,
             ),
             (
                 "no-key",
                 "OPENAI_BASE_URL=http://localhost:4010/v1\nBOT_MODEL=m\n",
                 RECORD_1_3_2,
                 "http://localhost:4010/v1",
+                None,
+                true,
             ),
             (
                 "no-address",
                 "OPENAI_API_KEY=sk-endpoint\nBOT_MODEL=m\n",
                 RECORD_1_3_2,
                 "http://localhost:4010/v1",
+                Some("sk-endpoint"),
+                false,
             ),
         ] {
             let from = regular_1_3_2(&format!("scv1-endpoint-key-{label}"), env, record);
-            let answer = move_and_start(&from, base_url);
+            let answer = move_and_start(&from, base_url, stored);
             let _ = std::fs::remove_dir_all(&from);
             println!("{label}: {answer:?}");
             assert!(answer.is_err(), "{label}: {answer:?}");
+            assert_eq!(
+                answer
+                    .unwrap_err()
+                    .starts_with("OpenBot couldn't find the API key for your model endpoint"),
+                refused,
+                "{label}"
+            );
         }
     }
 
