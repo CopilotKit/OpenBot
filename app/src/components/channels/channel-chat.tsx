@@ -203,7 +203,10 @@ import { askRunFailure } from "@/lib/copilot/run-failure";
 import { holdPartOfHistory } from "@/lib/copilot/run-parts";
 import { useRunUnheard } from "@/lib/copilot/run-truth";
 import { releaseServerOwnedInterrupts } from "@/lib/copilot/server-owned-interrupts";
-import { watchSnapshotRemovals } from "@/lib/copilot/snapshot-removed";
+import {
+  keepTurnThroughSnapshot,
+  watchSnapshotRemovals,
+} from "@/lib/copilot/snapshot-removed";
 import {
   lastAsk,
   useStoppedTurnDismissal,
@@ -1085,6 +1088,8 @@ export function ChannelChat({
     () => watchSnapshotRemovals(agent, snapshotRemoved.current),
     [agent],
   );
+  // A snapshot that dropped the current turn does not take the question with it.
+  useEffect(() => keepTurnThroughSnapshot(agent), [agent]);
   /*
    * A LONG CONVERSATION OPENS AT ITS NEWEST MESSAGES. Where the server puts a run's left-out history
    * back (`runHistoryByReference`), the history is read a page at a time: the newest
