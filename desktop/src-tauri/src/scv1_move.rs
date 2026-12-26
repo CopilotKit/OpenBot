@@ -538,10 +538,11 @@ one set up in the app) carries nothing and moves as before.
 
 The stored key is taken only when Regular's last Start was its compatible-endpoint arm, by the rule
 Regular 1.3.2's own `.env` writer follows (`env.rs`, the model arms): the record names the endpoint,
-and the `.env` has `OPENAI_BASE_URL` with no `OPENBOT_MODEL_OAUTH_FILE`. The only other arm that
-writes `OPENAI_BASE_URL` is a Google, xAI or Cloudflare sign-in, which always writes
-`OPENBOT_MODEL_OAUTH_FILE` and puts its own gateway token in the stored `OPENAI_API_KEY`; that
-token is never an endpoint key.
+and the `.env` has `OPENAI_BASE_URL` from a Start that was no sign-in (`signed_in_start`). The only
+other arm that writes `OPENAI_BASE_URL` is a Google, xAI or Cloudflare sign-in, which points it at
+OpenBot's own gateway and puts the gateway's token in the stored `OPENAI_API_KEY`; that token is
+never an endpoint key. The `OPENBOT_MODEL_OAUTH_FILE` line tells nothing: 1.3.2 writes it on every
+Start.
 */
 fn carry_endpoint_key(
     scv1: &Path,
@@ -553,18 +554,12 @@ fn carry_endpoint_key(
     if recall(native, name)?.is_some_and(|there| !there.trim().is_empty()) {
         return Ok(false);
     }
-    let env = crate::env::read_already_set(
-        &scv1.join(".env"),
-        &[
-            "OPENAI_BASE_URL",
-            "OPENAI_API_KEY",
-            "OPENBOT_MODEL_OAUTH_FILE",
-        ],
-    )
-    .unwrap_or_default();
+    let env =
+        crate::env::read_already_set(&scv1.join(".env"), &["OPENAI_BASE_URL", "OPENAI_API_KEY"])
+            .unwrap_or_default();
     let started_on_endpoint = SavedIntent::read(scv1).model
         == Some(ModelIntent::CompatibleEndpoint)
-        && endpoint_address(&env).is_some();
+        && endpoint_address(scv1, &env).is_some();
     // The `.env`'s own key, unless it is no key: blank, or the keyless placeholder
     // (`saved_intent::has_endpoint_key` reads it the same way).
     let api_key = match env
@@ -577,7 +572,7 @@ fn carry_endpoint_key(
         }
         None => None,
     };
-    let (Some(base_url), Some(api_key)) = (endpoint_address(&env), api_key) else {
+    let (Some(base_url), Some(api_key)) = (endpoint_address(scv1, &env), api_key) else {
         return Ok(false);
     };
     crate::saved_intent::carry_endpoint_key(native, base_url, &api_key, remember)
@@ -658,14 +653,39 @@ pub struct Connection {
 }
 
 /**
-The endpoint address in a Regular `.env` (read with `OPENAI_BASE_URL` and
-`OPENBOT_MODEL_OAUTH_FILE`), when its last Start was the compatible-endpoint arm. A Google, xAI or
-Cloudflare sign-in Start also writes `OPENAI_BASE_URL`, to its own local gateway, and always writes
-`OPENBOT_MODEL_OAUTH_FILE` beside it (Regular 1.3.2's `.env` writer); that address is never the
-person's endpoint.
+Whether Regular's `.env` (read with `OPENAI_BASE_URL`) was last written by a Google, xAI or
+Cloudflare sign-in rather than for the person's own endpoint. Decided by what Regular recorded and
+what its address is, never by the `OPENBOT_MODEL_OAUTH_FILE` line: Regular 1.3.2 writes that line
+on every Start, whatever the connection (`ai_connection::start_settings`).
+
+- The address is OpenBot's own model gateway (`/api/model-provider/v1`), which only a sign-in Start
+  writes (Regular 1.3.2's `env.rs`, the `ProviderOAuth` arm). It stays in the `.env` when the person
+  later chose an endpoint inside the app, so it is never the person's endpoint.
+- Or the record names a sign-in and the sign-in itself is kept (`provider_oauth::FILE` is there and
+  holds something).
 */
-fn endpoint_address(env: &std::collections::BTreeMap<String, String>) -> Option<&String> {
-    if env.contains_key("OPENBOT_MODEL_OAUTH_FILE") {
+fn signed_in_start(scv1: &Path, env: &std::collections::BTreeMap<String, String>) -> bool {
+    let gateway = env.get("OPENAI_BASE_URL").is_some_and(|address| {
+        address
+            .trim()
+            .trim_end_matches('/')
+            .ends_with("/api/model-provider/v1")
+    });
+    let signed_in = matches!(
+        SavedIntent::read(scv1).model,
+        Some(ModelIntent::GoogleOauth | ModelIntent::XaiOauth | ModelIntent::CloudflareOauth)
+    ) && std::fs::read(scv1.join(crate::provider_oauth::FILE))
+        .is_ok_and(|kept| !kept.trim_ascii().is_empty());
+    gateway || signed_in
+}
+
+/// The endpoint address in Regular's `.env` (read with `OPENAI_BASE_URL`), unless its last Start
+/// was a sign-in (`signed_in_start`): a sign-in's address is never the person's endpoint.
+fn endpoint_address<'a>(
+    scv1: &Path,
+    env: &'a std::collections::BTreeMap<String, String>,
+) -> Option<&'a String> {
+    if signed_in_start(scv1, env) {
         return None;
     }
     env.get("OPENAI_BASE_URL")
@@ -687,19 +707,17 @@ pub fn chosen_connection(scv1: &Path) -> Option<Connection> {
         ModelIntent::XaiOauth => ("xai", "oauth"),
         ModelIntent::CloudflareOauth => ("cloudflare", "oauth"),
         ModelIntent::CompatibleEndpoint => {
-            let env = crate::env::read_already_set(
-                &scv1.join(".env"),
-                &["OPENAI_BASE_URL", "OPENBOT_MODEL_OAUTH_FILE", "BOT_MODEL"],
-            )
-            .unwrap_or_default();
+            let env =
+                crate::env::read_already_set(&scv1.join(".env"), &["OPENAI_BASE_URL", "BOT_MODEL"])
+                    .unwrap_or_default();
             let base_url = intent
                 .compatible_endpoint
                 .clone()
-                .or_else(|| endpoint_address(&env).cloned())?;
+                .or_else(|| endpoint_address(scv1, &env).cloned())?;
             // A sign-in gateway's `.env` holds the sign-in's model, never the endpoint's.
             let model = env
                 .get("BOT_MODEL")
-                .filter(|_| !env.contains_key("OPENBOT_MODEL_OAUTH_FILE"))
+                .filter(|_| !signed_in_start(scv1, &env))
                 .cloned()?;
             return Some(Connection {
                 provider: "openai-compatible".into(),
@@ -1611,6 +1629,96 @@ mod tests {
                 "{label}: {answer:?}"
             );
         }
+    }
+
+    /// A Regular 1.3.2 `.env` after a Start on a compatible endpoint, as the cloud Mac had it: the
+    /// model arm empties the sign-in and provider lines, then `ai_connection::start_settings` writes
+    /// `OPENBOT_MODEL_OAUTH_FILE` (and the other file settings) on every Start, whatever the
+    /// connection. The key is in Regular's credential store, not in the `.env`.
+    fn regular_1_3_2_endpoint_start(root: &Path) -> String {
+        let root = root.display();
+        format!(
+            "OPENAI_BASE_URL=http://172.31.0.10:4010/v1\n\
+             OPENAI_CONTAINER_BASE_URL=\n\
+             ANTHROPIC_API_KEY=\n\
+             CLAUDE_CODE_OAUTH_TOKEN=\n\
+             BOT_PROVIDER=\n\
+             BOT_MODEL=gpt-dummy\n\
+             OPENBOT_AI_CONNECTION_CHOSEN_AT=2026-12-26T17:50:00Z\n\
+             OPENBOT_CHATGPT_SIGN_IN_FILE=/openbot/.langchain/chatgpt-auth.json\n\
+             OPENBOT_CLAUDE_SIGN_IN_FILE={root}/.openbot/claude-plan-sign-in.json\n\
+             OPENBOT_PICKED_HARNESS_FILE={root}/.openbot/picked-harness.json\n\
+             OPENBOT_MODEL_OAUTH_FILE={root}/.openbot/model-oauth.json\n"
+        )
+    }
+
+    /**
+    The cloud Mac's move: Regular 1.3.2's last Start was its compatible endpoint, with the key in
+    its credential store. The `OPENBOT_MODEL_OAUTH_FILE` line every 1.3.2 Start writes is no
+    sign-in: native gets the endpoint (address and model) and its key, and setup does not ask.
+    */
+    #[test]
+    fn a_1_3_2_endpoint_start_carries_its_endpoint_and_key() {
+        let from = scv1("scv1-endpoint-oauth-line");
+        std::fs::write(from.join(".env"), regular_1_3_2_endpoint_start(&from)).unwrap();
+        std::fs::write(from.join(crate::saved_intent::FILE), RECORD_1_3_2).unwrap();
+        let connection = chosen_connection(&from);
+        let answer = move_and_start(
+            &from,
+            "http://172.31.0.10:4010/v1",
+            Some("sk-endpoint-dummy"),
+        );
+        let _ = std::fs::remove_dir_all(&from);
+        println!("1.3.2 endpoint Start: connection {connection:?}, native Start: {answer:?}");
+        assert_eq!(
+            connection,
+            Some(Connection {
+                provider: "openai-compatible".into(),
+                login: "endpoint".into(),
+                base_url: Some("http://172.31.0.10:4010/v1".into()),
+                model: Some("gpt-dummy".into()),
+            })
+        );
+        assert_eq!(answer, Ok("sk-endpoint-dummy".to_owned()));
+    }
+
+    /**
+    A real sign-in: the record names an xAI sign-in, the sign-in file is there and holds the
+    sign-in, and the `.env` points at OpenBot's own gateway with its token stored. No endpoint key
+    is carried, and the connection is the sign-in.
+    */
+    #[test]
+    fn a_real_sign_in_carries_no_endpoint_key() {
+        let from = scv1("scv1-endpoint-real-sign-in");
+        std::fs::create_dir_all(from.join(".openbot")).unwrap();
+        std::fs::write(
+            from.join(crate::provider_oauth::FILE),
+            r#"{"provider":"xai","dummy":true}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            from.join(".env"),
+            format!(
+                "OPENAI_BASE_URL=http://127.0.0.1:8000/api/model-provider/v1\n\
+                 BOT_PROVIDER=openai\nBOT_MODEL=grok-dummy\n\
+                 OPENBOT_MODEL_OAUTH_FILE={}\n",
+                from.join(crate::provider_oauth::FILE).display()
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            from.join(crate::saved_intent::FILE),
+            r#"{"version":1,"categories":["intelligence"],"model":"xai-oauth"}"#,
+        )
+        .unwrap();
+        let connection = chosen_connection(&from);
+        let (carried, held) = carry_endpoint(&from, Some("gateway-token-dummy"));
+        let _ = std::fs::remove_dir_all(&from);
+        println!("real sign-in: connection {connection:?}, carried {carried:?}, held {held:?}");
+        let carried = carried.expect("the move goes on");
+        assert!(!carried.contains(&crate::saved_intent::COMPATIBLE_CREDENTIAL.to_owned()));
+        assert_eq!(held, None);
+        assert_eq!(connection.map(|c| c.provider), Some("xai".to_owned()));
     }
 
     /// Found at each launch until it moved and was removed.
