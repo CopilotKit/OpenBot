@@ -98,7 +98,6 @@ impl OwnedChild {
         // A port can be taken between release and bind. Validate the actual accepted connection
         // before issuing even the public health request.
         drop(reservation);
-        let from = spec.log.map_or(0, crate::native_log::Log::end);
         let mut child = command.spawn()?;
         crate::native_log::follow(spec.log, &mut child);
         let mut owned = Self {
@@ -120,23 +119,23 @@ impl OwnedChild {
         })();
         match started {
             Ok(registration) => Ok((owned, registration)),
-            Err(error) => Err(owned.said_why_it_stopped(spec.log, from, error)),
+            Err(error) => Err(owned.said_why_it_stopped(error)),
         }
     }
 
     /// A start's failure, said with the child's exit when the child itself stopped: a reset
     /// connection is all a check sees of a process that crashed (`StoppedWhileStarting`).
-    fn said_why_it_stopped(
-        &mut self,
-        log: Option<&crate::native_log::Log>,
-        from: u64,
-        error: io::Error,
-    ) -> io::Error {
-        // Its end of a connection can close just before the process does.
-        let _ = wait_for_exit(&mut self.child, EXIT_GRACE);
-        match self.child.try_wait() {
-            Ok(Some(status)) => crate::native_log::stopped_while_starting(log, from, status, error),
-            _ => error,
+    fn said_why_it_stopped(&mut self, error: io::Error) -> io::Error {
+        let mut exited = self.child.try_wait().ok().flatten();
+        // A lost connection can come just before the process that held it ends; nothing else
+        // waits for an exit.
+        if exited.is_none() && crate::native_log::lost_connection(&error) {
+            let _ = wait_for_exit(&mut self.child, EXIT_GRACE);
+            exited = self.child.try_wait().ok().flatten();
+        }
+        match exited {
+            Some(status) => crate::native_log::stopped_while_starting(status, error),
+            None => error,
         }
     }
 

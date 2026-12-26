@@ -399,3 +399,68 @@ fn foreign_answers(port: u16) -> bool {
     stream.read_exact(&mut answer).unwrap();
     &answer == b"HTTP/1.1 200"
 }
+
+/// A shell standing in for a sidecar, launched with `log`, its registration failing as `register`
+/// says.
+fn launch_shell(
+    root: &PrivateRoot,
+    script: &str,
+    log: &crate::native_log::Log,
+    register: impl FnOnce(u32, Instant) -> io::Result<()>,
+) -> io::Error {
+    let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let args: Vec<OsString> = vec!["-c".into(), script.into()];
+    let spec = Launch {
+        executable: Path::new("/bin/sh"),
+        directory: &root.0,
+        args: &args,
+        env: &[],
+        port,
+        health_path: "/health",
+        timeout: Duration::from_secs(10),
+        log: Some(log),
+    };
+    OwnedChild::launch_with_vm_registration(spec, register)
+        .err()
+        .expect("the launch fails")
+}
+
+/// RustFS, the server and Postgres can print credentials, and a start's error reaches Technical
+/// details and the main log: a sidecar that stops while starting says so with its exit, never
+/// with what it printed.
+#[test]
+fn a_sidecar_that_stops_while_starting_puts_none_of_its_output_in_the_error() {
+    let root = PrivateRoot::new();
+    let log = crate::native_log::Log::open(&root.0, crate::native_log::Part::Files).unwrap();
+    let error = launch_shell(
+        &root,
+        "echo 'RUSTFS_SECRET_KEY=hunter2-not-for-errors' >&2; exit 3",
+        &log,
+        |_, _| {
+            thread::sleep(Duration::from_millis(300));
+            Err(io::ErrorKind::ConnectionReset.into())
+        },
+    );
+    let said = error.to_string();
+    assert!(said.contains("exit status: 3"), "{said}");
+    assert!(!said.contains("hunter2"), "{said}");
+}
+
+/// A start that fails while its child still runs (a refused registration, a passed deadline)
+/// returns at once: no wait for an exit that is not coming.
+#[test]
+fn a_failed_start_of_a_running_child_adds_no_wait() {
+    let root = PrivateRoot::new();
+    let log = crate::native_log::Log::open(&root.0, crate::native_log::Part::Files).unwrap();
+    let started = Instant::now();
+    let error = launch_shell(&root, "exec sleep 30", &log, |_, _| {
+        Err(io::Error::other("the carrier refused"))
+    });
+    let took = started.elapsed();
+    assert_eq!(error.to_string(), "the carrier refused");
+    assert!(took < Duration::from_millis(400), "{took:?}");
+}

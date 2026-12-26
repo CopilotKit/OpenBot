@@ -634,6 +634,7 @@ impl ManagedComputer {
         let qemu = plain(&qemu);
         let directory = plain(&scratch.0);
         let log = native_log::Log::open(root, native_log::Part::Computer).map_err(problem)?;
+        let from = log.end();
         let spec = Launch {
             executable: &qemu,
             directory: &directory,
@@ -662,11 +663,11 @@ impl ManagedComputer {
                     }
                     readiness.verify(pid, deadline, &recorder_ports, &relays)
                 })
-                .map_err(|error| start_problem("Verify governed QEMU guest", error))?;
+                .map_err(|error| start_problem("Verify governed QEMU guest", error, &log, from))?;
             (child, Some((carrier, verified)))
         } else {
-            let child =
-                OwnedChild::launch(spec).map_err(|error| start_problem("Guest health", error))?;
+            let child = OwnedChild::launch(spec)
+                .map_err(|error| start_problem("Guest health", error, &log, from))?;
             (child, None)
         };
         let child = Arc::new(Mutex::new(child));
@@ -2124,9 +2125,15 @@ fn problem(detail: impl std::fmt::Display) -> Problem {
 }
 
 /// A failed QEMU launch. When QEMU itself stopped (`StoppedWhileStarting`), the details and the main
-/// log say so first, with its exit status and the last lines it printed to agent-computer.log; a
-/// reset connection alone hides that.
-fn start_problem(step: &str, error: io::Error) -> Problem {
+/// log say so first, with its exit status and the last lines it printed to agent-computer.log since
+/// `from` (a reset connection alone hides that), less any line that could hold a key or token.
+/// Only QEMU's lines: other sidecars' output stays in their own logs.
+fn start_problem(
+    step: &str,
+    error: io::Error,
+    log: &native_log::Log,
+    from: native_log::Mark,
+) -> Problem {
     let stopped = error
         .get_ref()
         .and_then(|inner| inner.downcast_ref::<native_log::StoppedWhileStarting>());
@@ -2137,14 +2144,36 @@ fn start_problem(step: &str, error: io::Error) -> Problem {
         "The Computer stopped while starting ({}). {step}: {}",
         stopped.status, stopped.cause
     );
-    if !stopped.last_lines.is_empty() {
-        detail.push_str(&format!(
-            ". QEMU's last lines: {}",
-            stopped.last_lines.join(" | ")
-        ));
+    let said: Vec<String> = log
+        .last_lines_since(from, 5)
+        .into_iter()
+        .filter(|line| !might_hold_a_secret(line))
+        .collect();
+    if !said.is_empty() {
+        detail.push_str(&format!(". QEMU's last lines: {}", said.join(" | ")));
     }
     log::warn!("[guest] {detail}");
     problem(detail)
+}
+
+/// A line that names a key, token, password or credential, or carries a long unbroken run of key
+/// characters (a token or key as printed).
+fn might_hold_a_secret(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    const NAMES: [&str; 8] = [
+        "key",
+        "token",
+        "secret",
+        "password",
+        "passwd",
+        "bearer",
+        "authorization",
+        "credential",
+    ];
+    NAMES.iter().any(|name| lower.contains(name))
+        || line
+            .split(|c: char| !(c.is_ascii_alphanumeric() || "+=_-".contains(c)))
+            .any(|run| run.len() >= 40)
 }
 
 fn unavailable(detail: impl Into<String>) -> Problem {
@@ -2905,9 +2934,14 @@ fn a_computer_that_stops_while_starting_says_so_with_its_last_lines() {
     let root = Scratch::new().unwrap();
     let directory = root.0.canonicalize().unwrap();
     let log = native_log::Log::open(&directory, native_log::Part::Computer).unwrap();
+    // An earlier start's line, before this one's: never this start's.
+    log.write_line(b"qemu-system: an earlier start").unwrap();
+    let from = log.end();
     let args: Vec<OsString> = vec![
         "-c".into(),
-        "echo 'qemu-system: WHPX: Failed to emulate MMIO access' >&2; exit 3".into(),
+        "echo 'qemu-system: guest token=hunter2-not-for-errors' >&2; \
+         echo 'qemu-system: WHPX: Failed to emulate MMIO access' >&2; exit 3"
+            .into(),
     ];
     let spec = Launch {
         executable: Path::new("/bin/sh"),
@@ -2926,7 +2960,7 @@ fn a_computer_that_stops_while_starting_says_so_with_its_last_lines() {
     })
     .err()
     .expect("a Computer that stopped never starts");
-    let problem = start_problem("Verify governed QEMU guest", error);
+    let problem = start_problem("Verify governed QEMU guest", error, &log, from);
     assert_eq!(
         problem.said,
         "OpenBot could not start its owned managed Computer."
@@ -2941,6 +2975,10 @@ fn a_computer_that_stops_while_starting_says_so_with_its_last_lines() {
         detail.contains("qemu-system: WHPX: Failed to emulate MMIO access"),
         "{detail}"
     );
+    assert!(!detail.contains("hunter2"), "{detail}");
+    assert!(!detail.contains("an earlier start"), "{detail}");
+    // The cause is said once.
+    assert_eq!(detail.matches("connection reset").count(), 1, "{detail}");
 }
 
 #[cfg(all(test, unix))]

@@ -22,13 +22,13 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// A process that exited before it was ready: its exit status, the last lines it printed to its
-/// log, and the failure its start saw. Carried inside the `io::Error` the launch returns, so the
-/// caller can say plainly that the process stopped.
+/// A process that exited before it was ready: its exit status, and the failure its start saw.
+/// Carried inside the `io::Error` the launch returns, so the caller can say plainly that the
+/// process stopped. Never what it printed: a sidecar can print credentials, and this error
+/// reaches Technical details and the main log. The cause is in the words, not `source()`.
 #[derive(Debug)]
 pub struct StoppedWhileStarting {
     pub status: String,
-    pub last_lines: Vec<String>,
     pub cause: io::Error,
 }
 
@@ -38,39 +38,39 @@ impl fmt::Display for StoppedWhileStarting {
             f,
             "stopped while starting ({}): {}",
             self.status, self.cause
-        )?;
-        if !self.last_lines.is_empty() {
-            write!(f, "; its last lines: {}", self.last_lines.join(" | "))?;
-        }
-        Ok(())
+        )
     }
 }
 
-impl std::error::Error for StoppedWhileStarting {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&self.cause)
-    }
-}
+impl std::error::Error for StoppedWhileStarting {}
 
-/// `cause`, for a process that exited with `status` while it started: with the last lines it
-/// printed to `log` from `from` (`Log::end` before it was launched).
-pub fn stopped_while_starting(
-    log: Option<&Log>,
-    from: u64,
-    status: impl fmt::Display,
-    cause: io::Error,
-) -> io::Error {
-    let last_lines = log
-        .map(|log| log.last_lines_since(from, 5))
-        .unwrap_or_default();
+/// `cause`, for a process that exited with `status` while it started.
+pub fn stopped_while_starting(status: impl fmt::Display, cause: io::Error) -> io::Error {
     io::Error::new(
         cause.kind(),
         StoppedWhileStarting {
             status: status.to_string(),
-            last_lines,
             cause,
         },
     )
+}
+
+/// A connection its other end dropped: what a check sees of a process that has just crashed.
+pub fn lost_connection(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::ConnectionReset
+            | io::ErrorKind::ConnectionAborted
+            | io::ErrorKind::BrokenPipe
+            | io::ErrorKind::UnexpectedEof
+    )
+}
+
+/// Where a log stood: how often it had been set aside, and where its next line went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mark {
+    set_asides: u64,
+    written: u64,
 }
 
 /// The folder under an installation outside the native data folder that holds its logs.
@@ -176,6 +176,8 @@ struct Writer {
     path: PathBuf,
     file: File,
     written: u64,
+    /// How often this log was set aside since it was opened (`Mark`).
+    set_asides: u64,
 }
 
 impl Log {
@@ -195,6 +197,7 @@ impl Log {
             path,
             file,
             written,
+            set_asides: 0,
         }))))
     }
 
@@ -207,18 +210,19 @@ impl Log {
             .clone()
     }
 
-    /// Where the next line goes in its file: where a process launched now starts.
-    pub fn end(&self) -> u64 {
-        self.0
-            .lock()
-            .unwrap_or_else(|held| held.into_inner())
-            .written
+    /// Where it stands now: where a process launched now starts.
+    pub fn end(&self) -> Mark {
+        let writer = self.0.lock().unwrap_or_else(|held| held.into_inner());
+        Mark {
+            set_asides: writer.set_asides,
+            written: writer.written,
+        }
     }
 
-    /// The last `count` lines written from `from` (`end`), without their times, each cut to
+    /// The last `count` lines written since `from` (`end`), without their times, each cut to
     /// `SAID_MAX` characters. A process that has just exited may still have lines on their way
     /// (`follow`), so this waits until none came for `SETTLED`, at most `SETTLE_MAX`.
-    pub fn last_lines_since(&self, from: u64, count: usize) -> Vec<String> {
+    pub fn last_lines_since(&self, from: Mark, count: usize) -> Vec<String> {
         const SETTLED: Duration = Duration::from_millis(150);
         const SETTLE_MAX: Duration = Duration::from_secs(1);
         const SAID_MAX: usize = 240;
@@ -232,13 +236,28 @@ impl Log {
             }
             seen = now;
         }
-        let mut text = Vec::new();
-        if let Ok(mut file) = File::open(self.path()) {
-            // Set aside since (`set_aside`): the new file holds only this process's lines.
-            let from = if seen < from { 0 } else { from };
-            if file.seek(SeekFrom::Start(from)).is_ok() {
-                let _ = file.read_to_end(&mut text);
+        let read_from = |path: &Path, offset: u64, text: &mut Vec<u8>| {
+            if let Ok(mut file) = File::open(path) {
+                if file.seek(SeekFrom::Start(offset)).is_ok() {
+                    let _ = file.read_to_end(text);
+                }
             }
+        };
+        let path = self.path();
+        let mut text = Vec::new();
+        if seen.set_asides == from.set_asides {
+            read_from(&path, from.written, &mut text);
+        } else {
+            // Set aside since: the start of its lines is in the file set aside last (`<part>.log.1`)
+            // when that happened once, and the rest in the new one.
+            if seen.set_asides == from.set_asides + 1 {
+                read_from(
+                    &crate::speech::diagnostics::set_aside(&path),
+                    from.written,
+                    &mut text,
+                );
+            }
+            read_from(&path, 0, &mut text);
         }
         let text = String::from_utf8_lossy(&text);
         let lines: Vec<String> = text
@@ -345,6 +364,7 @@ impl Writer {
         )?;
         self.file = open_private(&self.path)?;
         self.written = 0;
+        self.set_asides += 1;
         Ok(())
     }
 }
