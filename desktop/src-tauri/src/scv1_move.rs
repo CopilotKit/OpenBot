@@ -577,7 +577,7 @@ fn carry_endpoint_key(
         }
         None => None,
     };
-    let (Some(base_url), Some(api_key)) = (env.get("OPENAI_BASE_URL"), api_key) else {
+    let (Some(base_url), Some(api_key)) = (endpoint_address(&env), api_key) else {
         return Ok(false);
     };
     crate::saved_intent::carry_endpoint_key(native, base_url, &api_key, remember)
@@ -696,7 +696,11 @@ pub fn chosen_connection(scv1: &Path) -> Option<Connection> {
                 .compatible_endpoint
                 .clone()
                 .or_else(|| endpoint_address(&env).cloned())?;
-            let model = env.get("BOT_MODEL").cloned()?;
+            // A sign-in gateway's `.env` holds the sign-in's model, never the endpoint's.
+            let model = env
+                .get("BOT_MODEL")
+                .filter(|_| !env.contains_key("OPENBOT_MODEL_OAUTH_FILE"))
+                .cloned()?;
             return Some(Connection {
                 provider: "openai-compatible".into(),
                 login: "endpoint".into(),
@@ -1486,20 +1490,51 @@ mod tests {
     */
     #[test]
     fn a_sign_in_gateway_token_is_never_carried_as_an_endpoint_key() {
-        let from = regular_1_3_2(
-            "scv1-endpoint-gateway",
-            "OPENAI_BASE_URL=http://127.0.0.1:8000/api/model-provider/v1\n\
+        const GATEWAY: &str = "OPENAI_BASE_URL=http://127.0.0.1:8000/api/model-provider/v1\n\
              OPENAI_CONTAINER_BASE_URL=http://host.docker.internal:8000/api/model-provider/v1\n\
              OPENBOT_MODEL_OAUTH_FILE=/home/dummy/OpenBot/.model-oauth.json\n\
+             BOT_PROVIDER=openai\nBOT_MODEL=gemini-dummy\n";
+        // The gateway's token in the store; and a key line left in that same `.env` (an earlier
+        // release or a hand edit), which is never bound to the gateway's address either.
+        for (label, env) in [
+            ("stored", GATEWAY.to_owned()),
+            (
+                "env-key",
+                format!("{GATEWAY}OPENAI_API_KEY=sk-leftover-dummy\n"),
+            ),
+        ] {
+            let from = regular_1_3_2(
+                &format!("scv1-endpoint-gateway-{label}"),
+                &env,
+                RECORD_1_3_2,
+            );
+            let (carried, held) = carry_endpoint(&from, Some("gateway-token-dummy"));
+            let _ = std::fs::remove_dir_all(&from);
+            println!("gateway {label}: carried {carried:?}, native endpoint credential {held:?}");
+            let carried = carried.expect("the move goes on");
+            assert!(
+                !carried.contains(&crate::saved_intent::COMPATIBLE_CREDENTIAL.to_owned()),
+                "{label}"
+            );
+            assert_eq!(held, None, "{label}");
+        }
+    }
+
+    /// A sign-in Start, then an endpoint with its own address chosen in the app: the `.env`'s
+    /// model is the sign-in's, never the endpoint's, so no connection is reported and setup asks.
+    #[test]
+    fn a_sign_in_gateway_model_is_not_reported_for_an_endpoint() {
+        let from = regular_1_3_2(
+            "scv1-endpoint-gateway-model",
+            "OPENAI_BASE_URL=http://127.0.0.1:8000/api/model-provider/v1\n\
+             OPENBOT_MODEL_OAUTH_FILE=/home/dummy/OpenBot/.model-oauth.json\n\
              BOT_PROVIDER=openai\nBOT_MODEL=gemini-dummy\n",
-            RECORD_1_3_2,
+            r#"{"version":1,"categories":["intelligence"],"model":"compatible-endpoint","compatible_endpoint":"http://localhost:4010/v1"}"#,
         );
-        let (carried, held) = carry_endpoint(&from, Some("gateway-token-dummy"));
+        let connection = chosen_connection(&from);
         let _ = std::fs::remove_dir_all(&from);
-        println!("gateway: carried {carried:?}, native endpoint credential {held:?}");
-        let carried = carried.expect("the move goes on");
-        assert!(!carried.contains(&crate::saved_intent::COMPATIBLE_CREDENTIAL.to_owned()));
-        assert_eq!(held, None);
+        println!("gateway model: {connection:?}");
+        assert_eq!(connection, None);
     }
 
     /**
