@@ -13338,7 +13338,7 @@ fn restart_openbot_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(
         let started = native_start_held(stops, || {
             start_native_with_folder_access(app, &shell, &root, NativeConnection::Kept(connection))
         });
-        drop(_startup);
+        // Under the startup lock still, so no other Start or Stop runs between this Start and it.
         if started.is_ok() {
             enter_window_again(app);
         }
@@ -13349,9 +13349,10 @@ fn restart_openbot_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(
 
 /**
 Stop revoked the window's session and Start kept the front, so its origin: a window still on the
-OpenBot this app runs is refused 403 from then on ("Couldn't load this conversation"). Placed again,
-it is entered again on its page (`front_destination`), as Open OpenBot enters it. A window on setup
-stays there.
+OpenBot this app runs is refused 403 from then on ("Couldn't load this conversation"). It is entered
+again on its page (`front_destination`), as Open OpenBot enters it. A window on setup stays there.
+Called with the startup lock held, so it never goes through `place_window`, whose `try_lock` would
+skip it.
 */
 #[cfg(any(
     all(target_os = "macos", target_arch = "aarch64"),
@@ -13369,8 +13370,14 @@ fn enter_window_again<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
             .url()
             .is_ok_and(|current| same_window_app(&current, &page))
     });
-    if on_front {
-        place_window(app);
+    if !on_front {
+        return;
+    }
+    let Some((_, entry)) = front_destination(app, &window, &front) else {
+        return;
+    };
+    if let Err(error) = window.navigate(entry) {
+        log::warn!("[window] could not enter the OpenBot this app runs again: {error}");
     }
 }
 
@@ -17326,10 +17333,20 @@ fn front_destination<R: tauri::Runtime>(
         log::info!(
             "[window] the window shows the OpenBot this app runs, but its session ended; entering it again"
         );
-        destination = match current.query() {
-            Some(query) => format!("{}?{query}", current.path()),
-            None => current.path().to_owned(),
-        };
+        // Its page as Regular's entry keeps it (`install_token::entry_for`), but never an `/api`
+        // address: a window still on a one-time entry address would be sent on to it, used, 403.
+        let path = current.path();
+        if path != "/api" && !path.starts_with("/api/") {
+            destination = path.to_owned();
+            if let Some(query) = current.query() {
+                destination.push('?');
+                destination.push_str(query);
+            }
+            if let Some(fragment) = current.fragment() {
+                destination.push('#');
+                destination.push_str(fragment);
+            }
+        }
     }
     match native_front_entry(app, front, &destination) {
         Ok(entry) => {

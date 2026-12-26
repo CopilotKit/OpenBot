@@ -1324,6 +1324,7 @@ mod installed_and_status_tests {
     };
 
     use crate::Shell;
+    use tauri::Manager as _;
 
     const FIXTURE_PORT: &str = "OPENBOT_TEST_NATIVE_SERVER_PORT";
     const TEST: &str =
@@ -1453,14 +1454,19 @@ mod installed_and_status_tests {
     already shows the OpenBot this app runs" (it compared only the origin) and left it so. Only
     Open OpenBot, which enters the window by a one-time address, fixed it.
 
-    A real front over a real server child; only the window is Tauri's mock. After a Stop, then
-    Start on the kept front, what Restart to update now does after its Start (`enter_window_again`)
-    enters the window again, on the page it was on, with a session the front admits. A second
-    launch places the window the same way (`front_destination`), and leaves one entered as it is.
+    A real front over a real server child; only the window is Tauri's mock. The window, entered,
+    then on `page`; a Stop, then Start on the kept front; then what Restart to update does after
+    its Start (`enter_window_again`), with the startup lock held if `startup_held`, as Restart holds
+    it. Answers what the old session got after the Stop, the address the window was then sent to,
+    where its entry took it, what the new session gets, and whether a second launch then left the
+    entered window as it was.
     */
-    #[test]
-    fn after_a_stop_then_start_the_window_on_the_native_openbot_is_entered_again() {
-        let home = crate::test_support::temp_root("native-restart-session");
+    fn restarted_with_window_on(
+        name: &str,
+        page: &str,
+        startup_held: bool,
+    ) -> (u16, tauri::Url, Option<String>, u16, bool) {
+        let home = crate::test_support::temp_root(name);
         private_dir(&home);
         let home = home.canonicalize().unwrap();
         let directory = home.join("server");
@@ -1541,60 +1547,86 @@ mod installed_and_status_tests {
                 .as_u16()
         };
 
-        // Open OpenBot: the window entered, on a conversation.
+        // Open OpenBot: the window entered, then on `page`.
         let entry = tauri::async_runtime::block_on(front.issue_entry("/chat/c1")).unwrap();
         let (_, _, before) = enter(entry.as_str());
-        let on_chat: tauri::Url = format!("{}/chat/c1", front.origin()).parse().unwrap();
-        window.navigate(on_chat.clone()).unwrap();
-        let entered = conversation(&before);
+        let on_page: tauri::Url = format!("{}{page}", front.origin()).parse().unwrap();
+        window.navigate(on_page.clone()).unwrap();
+        assert_eq!(conversation(&before), 200);
 
         // Restart to update: Stop, then Start, on the front this app keeps.
         front.detach();
         front.attach(child.clone(), "install-token").unwrap();
         let revoked = conversation(&before);
 
-        // What Restart to update does after its Start.
+        // What Restart to update does after its Start, under the lock it holds.
+        let shell = app.state::<Shell>();
+        let held = startup_held.then(|| shell.startup.lock().unwrap());
         crate::enter_window_again(app.handle());
+        drop(held);
         let placed = window.url().unwrap();
-        let (status, landed, after) = if placed == on_chat {
-            (0, None, String::new())
+        let (landed, again) = if placed == on_page {
+            (None, 0)
         } else {
-            enter(placed.as_str())
-        };
-        let again = if after.is_empty() {
-            0
-        } else {
-            conversation(&after)
+            let (_, landed, after) = enter(placed.as_str());
+            (landed, conversation(&after))
         };
         // Entered again, the window is left as it is by a second launch.
+        let on_chat: tauri::Url = format!("{}/chat/c1", front.origin()).parse().unwrap();
         window.navigate(on_chat.clone()).unwrap();
         crate::place_window(app.handle());
-        let relaunched = window.url().unwrap();
+        let kept = window.url().unwrap() == on_chat;
         println!(
-            "native window: entered {entered}; after Stop, then Start, its old session {revoked}; placed at {}{} (entry {status}, landed {landed:?}, conversation {again}); a second launch then left it at {}",
+            "native window on {page}: after Stop, then Start, its old session {revoked}; sent to {}{} (landed {landed:?}, conversation {again}); a second launch kept it: {kept}",
             placed.origin().ascii_serialization(),
             placed.path(),
-            relaunched.path()
         );
 
         front.detach();
         child.lock().unwrap().stop().unwrap();
         drop(app);
         let _ = fs::remove_dir_all(&home);
-        assert_eq!((entered, revoked), (200, 403));
-        assert_ne!(
-            placed, on_chat,
-            "the window stayed on a page whose session Stop revoked"
-        );
+        (revoked, placed, landed, again, kept)
+    }
+
+    /// Restart to update enters the window again on its page, its query and fragment kept, as
+    /// Regular's entry keeps them (`install_token::entry_for`).
+    #[test]
+    fn after_a_stop_then_start_the_window_on_the_native_openbot_is_entered_again() {
+        let (revoked, placed, landed, again, kept) =
+            restarted_with_window_on("native-restart-session", "/chat/c1?view=all#draft", false);
+        assert_eq!(revoked, 403);
+        assert_eq!(placed.path(), "/api/install/enter", "not entered again");
         assert_eq!(
-            (status, landed.as_deref(), again),
-            (303, Some("/chat/c1"), 200),
+            (landed.as_deref(), again),
+            (Some("/chat/c1?view=all#draft"), 200),
             "the window was not entered again on its page"
         );
-        assert_eq!(
-            relaunched, on_chat,
+        assert!(
+            kept,
             "a second launch reloaded a window whose session holds"
         );
+    }
+
+    /// A window still on an entry address (an entry that failed, or one still loading) is entered
+    /// at home, never sent on to that entry address, which the front refuses 403 once used.
+    #[test]
+    fn a_window_left_on_an_entry_address_is_entered_again_at_home() {
+        let (_, _, landed, again, _) = restarted_with_window_on(
+            "native-restart-entry",
+            "/api/install/enter?code=used&to=%2Fchat%2Fc1",
+            false,
+        );
+        assert_eq!((landed.as_deref(), again), (Some("/"), 200));
+    }
+
+    /// Restart holds the startup lock through its Start, and any other Start or Stop takes it: the
+    /// window is entered again under it, never skipped because the lock is busy.
+    #[test]
+    fn the_window_is_entered_again_while_the_startup_lock_is_held() {
+        let (_, _, landed, again, _) =
+            restarted_with_window_on("native-restart-held", "/chat/c1", true);
+        assert_eq!((landed.as_deref(), again), (Some("/chat/c1"), 200));
     }
 
     #[test]
