@@ -160,6 +160,51 @@ test("a ```diff in a Bot's reply is drawn as a diff while it streams, when it en
   expect(added[1]?.textContent).toContain("3");
 });
 
+test("a path with a space in it is named whole, and is a rename only when it was renamed", async () => {
+  // As `git diff` writes them: a path with a space is not quoted, and ends in a tab on its own line.
+  const diff = [
+    "diff --git a/docs/release notes.md b/docs/release notes.md",
+    "index 1111111..2222222 100644",
+    "--- a/docs/release notes.md\t",
+    "+++ b/docs/release notes.md\t",
+    "@@ -1 +1 @@",
+    "-Draft",
+    "+Final",
+    "diff --git a/img/new logo.png b/img/new logo.png",
+    "index 3333333..4444444 100644",
+    "Binary files a/img/new logo.png and b/img/new logo.png differ",
+    "diff --git a/old plan.md b/new plan.md",
+    "similarity index 100%",
+    "rename from old plan.md",
+    "rename to new plan.md",
+  ].join("\n");
+  const { container, findByRole } = withQueries(
+    <ChatTranscript
+      messages={[
+        { id: "u1", role: "user", content: "What changed?" },
+        {
+          id: "a1",
+          role: "assistant",
+          content: `\`\`\`diff\n${diff}\n\`\`\``,
+        },
+      ]}
+      restoring={false}
+    />,
+  );
+  await findByRole("region", { name: "Diff" });
+  const files = [...container.querySelectorAll('[data-diff-row="file"]')];
+  expect(
+    files.map((file) => [
+      file.querySelector("[title]")?.getAttribute("title"),
+      /Renamed from [^+−]*/.exec(file.textContent ?? "")?.[0],
+    ]),
+  ).toEqual([
+    ["docs/release notes.md", undefined],
+    ["img/new logo.png", undefined],
+    ["new plan.md", "Renamed from old plan.md"],
+  ]);
+});
+
 test("an unlabelled fence shaped like a diff is a diff, and a list is not", async () => {
   const view = withQueries(
     <ChatTranscript
