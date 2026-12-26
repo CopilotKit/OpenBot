@@ -197,7 +197,16 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
           get: () => control,
           set: (next) => {
             control = next;
-            next.setAnswer("scv1_move_pending", { mode: "never" });
+            // The read-only check, held: the first screen waits for it.
+            next.setAnswer("scv1_found", { mode: "never" });
+            // The move's own check at the window's mount, whose launch work (a put-back, a
+            // delivery taken back) never ends here: the first screen does not wait on it. The
+            // resume check's own ask, which the first screen has always waited for, answers.
+            next.setAnswer("scv1_move_pending", {
+              mode: "script",
+              run: (_args, call) =>
+                call === 1 ? new Promise(() => {}) : { root: ${JSON.stringify(ROOT)} },
+            });
           },
         });
       `);
@@ -211,13 +220,11 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
         radios: document.querySelectorAll("input[type=radio][name=hosting]")
           .length,
       }));
-      await page.evaluate(
-        (root) =>
-          globalThis.__workbench?.setAnswer("scv1_move_pending", {
-            mode: "value",
-            value: { root },
-          }),
-        ROOT,
+      await page.evaluate(() =>
+        globalThis.__workbench?.setAnswer("scv1_found", {
+          mode: "value",
+          value: true,
+        }),
       );
       // The first screen, whichever way it is picked to begin with.
       await page.locator(".choice-head h2").waitFor({ timeout: 10_000 });

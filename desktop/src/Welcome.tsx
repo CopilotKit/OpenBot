@@ -487,26 +487,10 @@ export function Welcome({
           <>
             {
               // Opened on this computer over an earlier OpenBot: why the saved connection didn't
-              // open still shows, with its way to open it again.
+              // open still shows. Not a way to open it again: that would keep the earlier one.
               switchesHere && saved?.problem && !switching && (
                 <div className="local-alert needs" role="alert">
                   <p>{saved.problem.said}</p>
-                  {saved.reopen && (
-                    <button
-                      type="button"
-                      className="quiet"
-                      disabled={connecting.busy}
-                      onClick={() =>
-                        void saved
-                          .reopen?.()
-                          .catch((error) =>
-                            console.warn("show_connected", error),
-                          )
-                      }
-                    >
-                      Try again
-                    </button>
-                  )}
                 </div>
               )
             }

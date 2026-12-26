@@ -156,11 +156,15 @@ pub(crate) async fn scv1_move_pending(app: tauri::AppHandle) -> Option<Pending> 
 /// delivery taken back, no put-back). For screens that choose where OpenBot runs, which must not
 /// offer Cloud or Business over an earlier OpenBot, before anything about the move is started.
 #[tauri::command]
-pub(crate) fn scv1_found(app: tauri::AppHandle) -> bool {
-    let Ok((_, folder)) = native_places(&app) else {
-        return false;
-    };
-    scv1_move::pending(&candidates(&app), &folder).is_some()
+pub(crate) async fn scv1_found(app: tauri::AppHandle) -> bool {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Ok((_, folder)) = native_places(&app) else {
+            return false;
+        };
+        scv1_move::pending(&candidates(&app), &folder).is_some()
+    })
+    .await
+    .unwrap_or(false)
 }
 
 /// What carrying scv1's licence and AI over came to.

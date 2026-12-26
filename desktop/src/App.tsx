@@ -604,24 +604,33 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
    */
   const [scv1, setScv1] = useState<Scv1Pending | null>(null);
   const [scv1Carried, setScv1Carried] = useState<Scv1Carried | null>(null);
-  // Whether that check has answered: the first screen waits for it, so it never offers Cloud or
-  // Business over an earlier OpenBot that is moved here.
-  const [scv1Answered, setScv1Answered] = useState(false);
   useEffect(() => {
     let alive = true;
-    void scv1Pending().then((answer) => {
-      if (!alive) return;
+    void scv1Pending().then((found) => {
       // This check can answer after a later one: it must not drop a put-back that one saw.
-      setScv1((seen) => (answer ? keepLaunchPutBack(seen, answer) : seen));
-      setScv1Answered(true);
+      if (alive)
+        setScv1((seen) => (found ? keepLaunchPutBack(seen, found) : seen));
     });
     return () => {
       alive = false;
     };
   }, []);
-  // What the screens that choose where OpenBot runs may offer (the first screen, and the choice
-  // asked for from Settings).
-  const gate = chooserGate(scv1Answered ? scv1 : undefined);
+  /*
+   * Whether an earlier OpenBot is here, read only (`scv1_found`), for the screens that choose where
+   * OpenBot runs (the first screen, and the choice asked for from Settings): they wait for it, so
+   * they never offer Cloud or Business over one, and never wait on the move's own launch work.
+   */
+  const [scv1Here, setScv1Here] = useState<boolean | undefined>(undefined);
+  useEffect(() => {
+    let alive = true;
+    void scv1Found().then((found) => {
+      if (alive) setScv1Here(found);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const gate = chooserGate(scv1Here);
   const [localStack, setLocalStack] = useState<string | null>(null);
   const [localConnected, setLocalConnected] = useState(false);
   // A relaunch found a connected stack it may start.
