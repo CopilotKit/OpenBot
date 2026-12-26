@@ -54,6 +54,24 @@ test("a code block still being written is closed, and nothing in it is touched",
   );
 });
 
+test("an unfinished code block closes with its own kind and length of fence", () => {
+  expect(writtenSoFar("~~~md\n```\n**inside")).toBe(
+    "~~~md\n```\n**inside\n~~~",
+  );
+  expect(writtenSoFar("````md\n```\n**inside")).toBe(
+    "````md\n```\n**inside\n````",
+  );
+  expect(writtenSoFar("```md\n``` not the end\n**inside")).toBe(
+    "```md\n``` not the end\n**inside\n```",
+  );
+  expect(writtenSoFar("~~~md\n```\n~~~~\n\nThen **bold")).toBe(
+    "~~~md\n```\n~~~~\n\nThen **bold**",
+  );
+  expect(writtenSoFar("100. Item\n\n     ~~~md\n     **inside")).toBe(
+    "100. Item\n\n     ~~~md\n     **inside\n     ~~~",
+  );
+});
+
 test("only the last paragraph is touched", () => {
   expect(writtenSoFar("A star * alone.\n\nThen **bold")).toBe(
     "A star * alone.\n\nThen **bold**",
