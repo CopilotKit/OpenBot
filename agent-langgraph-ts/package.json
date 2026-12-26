@@ -11,9 +11,9 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@ag-ui/client": "1.0.5",
-    "@ag-ui/core": "1.0.5",
-    "@ag-ui/encoder": "1.0.5",
+    "@ag-ui/client": "1.0.7",
+    "@ag-ui/core": "1.0.7",
+    "@ag-ui/encoder": "1.0.7",
     "@langchain/anthropic": "1.6.5",
     "@langchain/core": "1.4.1",
     "@langchain/google": "0.2.15",
@@ -21,7 +21,7 @@
     "@langchain/openai": "1.8.4"
   },
   "devDependencies": {
-    "@copilotkit/aimock": "1.57.4",
+    "@copilotkit/aimock": "1.62.0",
     "@types/node": "22.20.5",
     "@typescript/native": "npm:typescript@7.0.2",
     "rxjs": "7.8.1"

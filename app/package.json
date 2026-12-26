@@ -16,8 +16,8 @@
     "typecheck:desktop-workbench": "bun run --cwd .. generate:app-config && tsc --noEmit -p workbench"
   },
   "dependencies": {
-    "@ag-ui/client": "1.0.5",
-    "@ag-ui/core": "1.0.5",
+    "@ag-ui/client": "1.0.7",
+    "@ag-ui/core": "1.0.7",
     "@base-ui/react": "^1.9.0",
     "@better-auth/sso": "^1.7.30",
     "@copilotkit/core": "1.93.1",

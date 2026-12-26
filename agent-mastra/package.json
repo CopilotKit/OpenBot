@@ -9,8 +9,8 @@
     "mastra": "*"
   },
   "devDependencies": {
-    "@ag-ui/client": "1.0.5",
-    "@ag-ui/core": "1.0.5",
+    "@ag-ui/client": "1.0.7",
+    "@ag-ui/core": "1.0.7",
     "@ag-ui/mastra": "2.1.1",
     "@mastra/client-js": "1.65.0"
   }
