@@ -13,6 +13,7 @@ import refusals from "../fixtures/model-refusals.json";
 import {
   CONTEXT_ROOM,
   carriedReasoning,
+  firstEventOf,
   MODEL_CALL_ROUTES,
   ROUTE_IDS,
   familyOf,
@@ -28,6 +29,8 @@ import {
   sameMaker,
   samplingTaken,
   samplingToDrop,
+  STALL_APIS,
+  type StallApi,
   stallPolicyOf,
   type ReadShape,
   type RouteId,
@@ -356,24 +359,73 @@ describe("what every route says, once its extends are merged", () => {
   });
 
   /**
-   * A REQUEST THAT NEVER STARTS ANSWERING. FOUND ON STAGING, 18 Dec 2026: one GPT-6.2 request got
-   * nothing for 300 s, was sent once more on the same socket, got nothing for another 300 s, and the
-   * run failed. Every OpenAI route (its API key, a ChatGPT plan, Sign in with ChatGPT) abandons a
-   * request whose first event hasn't come in a short window and sends it again on a fresh
-   * connection; no other route changes, Claude's above all.
+   * A REQUEST THAT NEVER STARTS ANSWERING, ON EVERY ROUTE. FOUND ON STAGING, 18 Dec 2026, on OpenAI:
+   * one GPT-6.2 request got nothing for 300 s, was sent once more, and the run failed. FOUND ON
+   * CLOUD, 25 Dec 2026, on Google: about one gemini-3.8-flash run in twelve waited the whole five
+   * minutes on a request that sent nothing, because only OpenAI's routes had a rule. Every route now
+   * abandons a request whose first byte hasn't come in its window and sends it once more on a fresh
+   * connection; the window is sized from the first byte measured on each API, so it never cuts a
+   * model that is still thinking, and it ends before the gateway's 295 s silence limit, so the one
+   * more try can happen.
    */
-  test("every OpenAI route abandons a request that never starts, well before its silence limit; no other route opts in", () => {
-    const openai = ["openai-api", "chatgpt-plan", "chatgpt-sign-in"] as const;
-    for (const id of openai) {
+  test("every route abandons a request that never starts, in a window longer than any real first byte", () => {
+    const SILENCE_LIMIT_SECONDS = 295;
+    for (const id of ROUTE_IDS) {
       const stall = stallPolicyOf(MODEL_CALL_ROUTES[id]);
-      expect(stall?.fresh_connection).toBe(true);
-      expect(stall!.first_event_seconds).toBeLessThanOrEqual(60);
-      expect(stall!.first_event_seconds).toBeLessThan(stall!.idle_seconds);
-      expect(stall!.retries).toBeGreaterThan(0);
+      expect(stall, id).toBeDefined();
+      expect(stall!.fresh_connection, id).toBe(true);
+      expect(stall!.retries, id).toBeGreaterThan(0);
+      for (const api of STALL_APIS) {
+        const first = firstEventOf(stall!, { api, model: "any-model" });
+        expect(first.seconds, `${id} ${api}`).toBeLessThan(
+          SILENCE_LIMIT_SECONDS,
+        );
+        expect(first.retries, `${id} ${api}`).toBeGreaterThan(0);
+      }
     }
-    for (const id of ROUTE_IDS)
-      if (!(openai as readonly string[]).includes(id))
-        expect(stallPolicyOf(MODEL_CALL_ROUTES[id])).toBeUndefined();
+    // The slowest first byte measured by hand on 25 Dec 2026, per route and API, and the least
+    // margin over it a window keeps.
+    const measured: [RouteId, StallApi, string, string | undefined, number][] =
+      [
+        // response.created comes before any reasoning (18 Dec 2026: 0.9 s at most).
+        ["openai-api", "responses", "gpt-6.2-sol", "xhigh", 0.9],
+        ["chatgpt-plan", "responses", "gpt-6.2-sol", "high", 0.9],
+        // Chat Completions sends nothing, headers included, until the model has reasoned.
+        ["openai-api", "chat_completions", "gpt-6.2-sol", "xhigh", 73.4],
+        // message_start comes before Claude's thinking.
+        ["anthropic-api", "messages", "claude-opus-5-6", "high", 1.4],
+        // With its thinking notes streamed, Gemini's first byte comes in seconds.
+        ["gemini-api", "generate_content", "gemini-3.8-flash", "high", 9],
+        ["gemini-api", "generate_content", "gemini-4-carbon", "high", 9],
+      ];
+    for (const [id, api, model, effort, seconds] of measured) {
+      const first = firstEventOf(stallPolicyOf(MODEL_CALL_ROUTES[id])!, {
+        api,
+        model,
+        effort,
+      });
+      expect(first.seconds, `${id} ${api} ${model}`).toBeGreaterThanOrEqual(
+        2 * seconds,
+      );
+    }
+    // Where the first byte is quick, the window is too, so a dead request is let go in seconds.
+    for (const id of ["openai-api", "chatgpt-plan", "chatgpt-sign-in"] as const)
+      expect(
+        firstEventOf(stallPolicyOf(MODEL_CALL_ROUTES[id])!, {
+          api: "responses",
+        }).seconds,
+      ).toBeLessThanOrEqual(60);
+    expect(
+      firstEventOf(stallPolicyOf(MODEL_CALL_ROUTES["gemini-api"])!, {
+        api: "generate_content",
+        model: "gemini-3.8-flash",
+      }).seconds,
+    ).toBeLessThanOrEqual(60);
+    // Gemini's window counts on its thinking notes: without them its first byte waited 139 s on
+    // gemini-3.8-flash and 309 s on gemini-4-carbon.
+    expect(MODEL_CALL_ROUTES["gemini-api"].reasoning.stream_thoughts).toBe(
+      true,
+    );
   });
 
   /**
