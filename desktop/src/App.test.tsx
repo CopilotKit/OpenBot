@@ -8132,7 +8132,11 @@ test("Settings' Change AI connection opens setup at the AI screen and starts wit
   ).toEqual([
     {
       command: "record_ai_connection_chosen",
-      args: { root: "/tmp/settings-change-ai-connection" },
+      args: {
+        root: "/tmp/settings-change-ai-connection",
+        // The choice without its key: only what the rule reads.
+        model: { provider: "openai", login: "api-key" },
+      },
     },
   ]);
 });
@@ -8196,9 +8200,27 @@ test("the AI screen after a Settings change shows that endpoint, and Continue se
     model: "gpt-4o",
     saved: true,
   });
+  // Desktop's one rule decides whether a choice is recorded
+  // (`ai_connection::resumes_kept_endpoint`), so it is given the choice: the window keeps no
+  // copy of that rule of its own that could disagree with it.
   expect(
-    invokeCalls.some((call) => call.command === "record_ai_connection_chosen"),
-  ).toBe(false);
+    invokeCalls.filter(
+      (call) => call.command === "record_ai_connection_chosen",
+    ),
+  ).toEqual([
+    {
+      command: "record_ai_connection_chosen",
+      args: {
+        root: "/tmp/settings-endpoint-continue",
+        model: {
+          provider: "openai-compatible",
+          login: "endpoint",
+          model: "gpt-4o",
+          saved: true,
+        },
+      },
+    },
+  ]);
 });
 
 /*

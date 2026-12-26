@@ -2296,20 +2296,24 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
             recordSetupEvent(modelChoiceEvent(choice));
             // A choice made here wins over one made in the app since: OpenBot's server imports it
             // at its next start, native or not. Recording it changes nothing else about this
-            // Start, so a failure is only logged. Not for the endpoint set in OpenBot's Settings,
-            // resumed with no address: that is the app's own choice, kept by the server, and
-            // nothing new was chosen here.
-            const keptEndpoint =
-              choice.provider === "openai-compatible" &&
-              choice.saved === true &&
-              !choice.baseUrl?.trim();
-            const recorded: Promise<unknown> = keptEndpoint
-              ? Promise.resolve()
-              : invoke("record_ai_connection_chosen", {
-                  root: root.trim(),
-                }).catch((error) =>
-                  console.warn("record_ai_connection_chosen", error),
-                );
+            // Start, so a failure is only logged. Desktop records nothing for the endpoint set in
+            // OpenBot's Settings, resumed with no address: that is the app's own choice, kept by
+            // the server, and nothing new was chosen here. Desktop decides that by its one rule
+            // (`ai_connection::resumes_kept_endpoint`), so it is given the choice, without its
+            // key or sign-in: only what that rule reads.
+            const recorded: Promise<unknown> = invoke(
+              "record_ai_connection_chosen",
+              {
+                root: root.trim(),
+                model: {
+                  provider: choice.provider,
+                  login: choice.login,
+                  baseUrl: choice.baseUrl,
+                  model: choice.model,
+                  saved: choice.saved,
+                },
+              },
+            ).catch((error) => console.warn("record_ai_connection_chosen", error));
             if (nativeAccount) {
               chosenModel.current = choice;
               setModel(choice);

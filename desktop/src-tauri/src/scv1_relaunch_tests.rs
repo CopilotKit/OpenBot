@@ -55,9 +55,14 @@ fn relaunch_after_the_move_on(
     .unwrap();
 
     // The move: the AI keys and records carried, and the connection it names for native Start.
+    let keyless = openbot_desktop_lib::scv1_move::keyless_endpoint(
+        &scv1,
+        &mut openbot_desktop_lib::vault::recall_if_kept,
+    );
     openbot_desktop_lib::scv1_move::carry_credentials(&scv1, &native).unwrap();
-    let connection = openbot_desktop_lib::scv1_move::start_connection(&native, &scv1)
-        .expect("the move names the earlier OpenBot's connection");
+    let connection =
+        openbot_desktop_lib::scv1_move::start_connection(&native, &scv1, keyless.as_deref())
+            .expect("the move names the earlier OpenBot's connection");
     // As the window sends it (`scv1Choice`, `saved` as the carry names it): the key stays where
     // the move put it. An endpoint with no key has none saved, and is sent with its empty key.
     assert_eq!(connection.saved, !api_key.is_empty(), "{connection:?}");
