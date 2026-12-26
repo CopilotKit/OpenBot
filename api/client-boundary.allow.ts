@@ -80,6 +80,16 @@ export const STAYS: ({ rule: Rule; why: string } & (
     why: "where an app account's sign-in comes back to be verified",
   },
   {
+    prefix: "/api/plugins/oauth/callback",
+    rule: "sign-in-protocol",
+    why: "where an app account's OAuth sign-in comes back to",
+  },
+  {
+    prefix: "/api/plugins/composio",
+    rule: "sign-in-protocol",
+    why: "where an app account's Composio sign-in comes back to, and is verified",
+  },
+  {
     prefix: "/api/install/enter",
     rule: "sign-in-protocol",
     why: "where a single-user OpenBot's own app enters with its install's token, which sets the cookie it carries",
@@ -469,12 +479,6 @@ export const ALLOWED: Allowed[] = [
     why: "the move to OpenBot Cloud, from Rust, which has no generated client: the export from the OpenBot on this computer and the import into OpenBot Cloud, in the organization each answers for the person, and the installation told to OpenBot Cloud after the move's sign-in (recordDesktopInstallation, held to the spec by api/openapi-desktop-installations.test.ts)",
   },
   {
-    file: "desktop/src-tauri/src/move_to_cloud/tests.rs",
-    what: /^\/api\/v2\/(people\/me\/organizations|organizations\/(default|org_mine|org_acme|\{\})\/((exports|imports)(\/[a-z0-9_]+)*\/?|export-estimate|people\/me(\/ai-connection)?))$/,
-    rule: "hand-built-v2",
-    why: "the move's tests, against an OpenBot here and an OpenBot Cloud that answer as the API describes, in each organization a person may choose",
-  },
-  {
     file: "desktop/src-tauri/src/install_token.rs",
     what: "/api/install/enter",
     rule: "sign-in-protocol",
@@ -552,6 +556,53 @@ export const ALLOWED: Allowed[] = [
     what: /^(\/api\/?|\/\.well-known\/)$/,
     rule: "transport",
     why: "the native front uses these selectors to choose the protected upstream",
+  },
+  {
+    file: "desktop/src-tauri/src/native_owned_front.rs",
+    what: /^\/api\/plugins\/(oauth\/callback|arcade\/verify|composio\/(return|verify))$/,
+    rule: "sign-in-protocol",
+    why: "the native front lets the person's browser land back from an app account's sign-in on the server's own landings, as Regular's does",
+  },
+  {
+    file: "desktop/src-tauri/src/native_owned_front.rs",
+    what: "/api/copilotkit/trajectory/",
+    rule: "runtime",
+    why: "the native front matches the Recorder's CopilotKit trajectory capture pass before forwarding it",
+  },
+  {
+    file: "desktop/src-tauri/src/native_owned_front.rs",
+    what: "/api/v2/organizations/",
+    rule: "hand-built-v2",
+    why: "the native front matches the Recorder's published operations and the connect-code request by their organization's prefix before forwarding them",
+  },
+  {
+    file: "desktop/src-tauri/src/main.rs",
+    what: /^\/api\/?$/,
+    rule: "transport",
+    why: "entering the native OpenBot again keeps the window's page, but never an /api address; it calls nothing",
+  },
+  {
+    file: "desktop/src-tauri/src/stack.rs",
+    what: "/api/v2/organizations/default/bots",
+    rule: "hand-built-v2",
+    why: "the published listBots operation, from Rust, which tells whether a server on this machine is the one an install's token belongs to",
+  },
+  ...[
+    "desktop/src-tauri/src/native_openbot.rs",
+    "desktop/src-tauri/src/native_engine_config.rs",
+  ].map(
+    (file): Allowed => ({
+      file,
+      what: /^\/api\/(model-provider|agent-tools\/call)$/,
+      rule: "machine-credential",
+      why: "the model gateway and the tool callback the native engine is given, as Regular's Compose gives its harness",
+    }),
+  ),
+  {
+    file: "desktop/src-tauri/src/native_engine_relay.rs",
+    what: /^\/api\/(model-provider\/|agent-tools\/call)$/,
+    rule: "machine-credential",
+    why: "the guest engine's relay passes only the model gateway and the tool callback on to the server",
   },
   {
     file: "scripts/start.sh",
