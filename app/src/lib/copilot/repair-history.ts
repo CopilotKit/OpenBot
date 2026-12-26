@@ -1,4 +1,5 @@
 import type { Message } from "@ag-ui/core";
+import { isPersonMessage } from "@openbot/shared/app-note";
 import { NOT_RUN_UNANSWERED } from "@openbot/shared/approval-outcomes";
 import { newId } from "../new-id";
 import { withoutWaitingPlaceholders } from "./approval-context";
@@ -95,7 +96,7 @@ export function withStoredAnswers(
 }
 
 /**
- * The same messages, with every tool call answered by a result that FOLLOWS it.
+ * The same messages, with each result after its call and before the next person message.
  *
  * Returns the original array when no repair is needed.
  *
@@ -114,7 +115,7 @@ export function withStoredAnswers(
  * this is not a hypothetical ordering: it is what a transcript looks like after using the features
  * this release is named for.
  *
- * An early result is MOVED rather than replaced, because it is the real one — "Handed to Knowledge"
+ * A misplaced result is MOVED rather than replaced, because it is the real one — "Handed to Knowledge"
  * says more than this function's apology ever could. Only a call with no result anywhere gets the
  * sentence below. A result whose call never appears at all is dropped: it answers nothing, and a
  * provider rejects it for the same reason it rejects the mirror image.
@@ -141,50 +142,56 @@ export function repairUnansweredToolCalls(
    */
   const messages = withoutWaitingPlaceholders(given);
   const changed = messages.length !== given.length;
-  const called = new Set<string>();
-  /** Answered where a provider can see it: by a result later in the array than the call. */
-  const answered = new Set<string>();
-  /** A real result that arrived before its own call, kept so it can be put back in the right place. */
+  const called = new Map<string, number>();
+  const answered = new Map<string, Message>();
   const early = new Map<string, Message>();
-  /** Results that answer nothing where they sit, and so must not be sent where they sit. */
-  const misplaced = new Set<Message>();
+  const late = new Set<string>();
+  let turn = 0;
+  let hasExtraResults = false;
 
   for (const message of messages) {
+    // Match the engine's boundary (sanitizeHistory). An app reminder in
+    // the user role is still part of the same turn.
+    if (isPersonMessage(message)) turn++;
     if (message.role === "assistant") {
-      for (const call of message.toolCalls ?? []) called.add(call.id);
+      for (const call of message.toolCalls ?? []) called.set(call.id, turn);
       continue;
     }
     if (!isToolResult(message)) continue;
     const id = message.toolCallId;
-    if (called.has(id) && !answered.has(id)) {
-      answered.add(id);
+    const when = called.get(id);
+    if (when === undefined || answered.has(id)) {
+      // Only use a result from before the call if no answer follows it.
+      if (when === undefined && !early.has(id)) early.set(id, message);
+      hasExtraResults = true;
       continue;
     }
-    // Before its call, or a second result for a call already answered, or answering no call at all.
-    if (!early.has(id)) early.set(id, message);
-    misplaced.add(message);
+    answered.set(id, message);
+    if (when !== turn) late.add(id);
   }
 
-  const missing = messages.some(
-    (message) =>
-      message.role === "assistant" &&
-      (message.toolCalls ?? []).some((call) => !answered.has(call.id)),
-  );
-  if (!missing && misplaced.size === 0) return changed ? messages : given;
+  if (!hasExtraResults && late.size === 0 && answered.size === called.size)
+    return changed ? messages : given;
 
   const repaired: Message[] = [];
-  const filled = new Set(answered);
+  const filled = new Set<string>();
   for (const message of messages) {
-    if (misplaced.has(message)) continue;
+    if (isToolResult(message)) {
+      const id = message.toolCallId;
+      if (filled.has(id) || answered.get(id) !== message) continue;
+      filled.add(id);
+    }
     repaired.push(message);
     if (message.role !== "assistant") continue;
 
-    for (const call of message.toolCalls ?? []) {
+    // Rebuild only a batch that needs repair. If one parallel result
+    // arrived late, prepending it would reverse it with earlier answers.
+    const calls = message.toolCalls ?? [];
+    if (!calls.some((call) => late.has(call.id) || !answered.has(call.id)))
+      continue;
+    for (const call of calls) {
       if (filled.has(call.id)) continue;
-      // Immediately after the assistant message that made the call, and before any later message:
-      // OpenAI requires the results to follow their calls, and some providers require the order to
-      // match the `tool_calls` array as well.
-      const moved = early.get(call.id);
+      const moved = answered.get(call.id) ?? early.get(call.id);
       repaired.push(
         moved ??
           ({
