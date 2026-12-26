@@ -53,6 +53,7 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -181,6 +182,26 @@ pub trait Progress: Sync {
 
 impl Progress for () {}
 
+/// Bytes reported to one download's progress never go backwards: a source that starts the file
+/// again is progress continuing, not progress lost.
+struct Monotonic<'a> {
+    progress: &'a dyn Progress,
+    bytes: AtomicU64,
+}
+
+impl Progress for Monotonic<'_> {
+    fn size(&self, size: u64) {
+        self.progress.size(size);
+    }
+
+    fn bytes(&self, bytes: u64) {
+        let previous = self.bytes.fetch_max(bytes, Ordering::Relaxed);
+        if bytes > previous {
+            self.progress.bytes(bytes);
+        }
+    }
+}
+
 /// The part of a download not yet finished, beside where the file goes.
 pub fn partial_path(into: &Path, name: &str) -> PathBuf {
     into.join(format!("{name}.partial"))
@@ -236,6 +257,11 @@ pub fn fetch_waiting(
     progress: &dyn Progress,
     waits: &[Duration],
 ) -> Result<PathBuf, String> {
+    let monotonic = Monotonic {
+        progress,
+        bytes: AtomicU64::new(0),
+    };
+    let progress: &dyn Progress = &monotonic;
     let path = into.join(&pinned.name);
     let lock = file_lock(&path);
     let _only = hold(&lock);
