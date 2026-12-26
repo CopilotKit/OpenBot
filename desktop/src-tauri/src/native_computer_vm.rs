@@ -367,6 +367,8 @@ impl ManagedComputer {
         // The image is checked and in place: the setup page says the Computer is starting, with the
         // time it has taken (the boot says nothing of how far it has got).
         native_part_progress::step(Step::Computer);
+        // The Mac's persistent firmware variables. Windows boots from `WHPX_BIOS` instead, whose
+        // variables don't persist (WHPX can't run pflash firmware).
         let vars = state.join("firmware-vars.fd");
         if !private_file_exists(&vars)? {
             let staged = Scratch::new_in(&state)?;
@@ -507,13 +509,11 @@ impl ManagedComputer {
             .into_iter()
             .map(OsString::from),
         );
+        let whpx_bios = state.join(WHPX_BIOS);
+        #[cfg(windows)]
+        write_whpx_bios(&whpx_bios, &variables, &firmware)?;
+        args.extend(firmware_args(cfg!(windows), &firmware, &vars, &whpx_bios)?);
         args.extend([
-            "-L".into(),
-            plain(firmware.parent().unwrap()).into_os_string(),
-            "-drive".into(),
-            drive("if=pflash,format=raw,readonly=on", &firmware)?,
-            "-drive".into(),
-            drive("if=pflash,format=raw", &vars)?,
             "-drive".into(),
             drive("if=none,id=primary,format=qcow2", &disk)?,
             "-netdev".into(),
@@ -901,6 +901,137 @@ fn drive(options: &str, file: &Path) -> Result<OsString, Problem> {
         .to_str()
         .ok_or_else(|| problem("Invalid managed Computer file path."))?;
     Ok(format!("{options},file={}", path.replace(',', ",,")).into())
+}
+
+/// Windows' firmware file: the shipped variables followed by the shipped code, the OVMF.fd layout.
+/// Under WHPX, QEMU aborts on any pflash firmware ("WHPX: Failed to emulate MMIO access"), and the
+/// same bytes boot when loaded with `-bios`. As `-bios` the variable store is read-only ROM, so on
+/// Windows the firmware's variables live in memory and don't persist between boots; the guest boots
+/// by the removable-media fallback path.
+const WHPX_BIOS: &str = "firmware-whpx.fd";
+/// The size QEMU loads as `-bios` here: the 4 MiB OVMF.fd image.
+const WHPX_BIOS_SIZE: u64 = 4 * 1024 * 1024;
+
+/// QEMU's firmware arguments: `-L` and the shipped UEFI firmware. The Mac maps it as pflash units
+/// with the Computer's own variables copy; Windows loads the combined `whpx_bios` (see `WHPX_BIOS`).
+fn firmware_args(
+    windows: bool,
+    firmware: &Path,
+    vars: &Path,
+    whpx_bios: &Path,
+) -> Result<Vec<OsString>, Problem> {
+    let mut args = vec![
+        "-L".into(),
+        plain(firmware.parent().unwrap()).into_os_string(),
+    ];
+    if windows {
+        args.extend(["-bios".into(), plain(whpx_bios).into_os_string()]);
+    } else {
+        args.extend([
+            "-drive".into(),
+            drive("if=pflash,format=raw,readonly=on", firmware)?,
+            "-drive".into(),
+            drive("if=pflash,format=raw", vars)?,
+        ]);
+    }
+    Ok(args)
+}
+
+/// Writes `destination` (see `WHPX_BIOS`) from the verified shipped `variables` and `firmware`.
+#[cfg_attr(unix, allow(dead_code))]
+fn write_whpx_bios(destination: &Path, variables: &Path, firmware: &Path) -> Result<(), Problem> {
+    let staged = Scratch::new_in(destination.parent().unwrap())?;
+    let path = staged.0.join(WHPX_BIOS);
+    let mut output = private_record(&path)?;
+    for part in [variables, firmware] {
+        io::copy(&mut fs::File::open(part).map_err(problem)?, &mut output).map_err(problem)?;
+    }
+    output.sync_all().map_err(problem)?;
+    let size = output.metadata().map_err(problem)?.len();
+    drop(output);
+    if size != WHPX_BIOS_SIZE {
+        return Err(problem(format!(
+            "The Computer's firmware is {size} bytes; Windows QEMU needs {WHPX_BIOS_SIZE}."
+        )));
+    }
+    fs::rename(path, destination).map_err(problem)
+}
+
+/// The Windows firmware file is the variables then the code, exactly 4 MiB; any other size fails.
+#[test]
+fn the_windows_firmware_file_is_the_variables_then_the_code() {
+    #[cfg(unix)]
+    let scratch = Scratch::new().unwrap();
+    #[cfg(windows)]
+    let scratch = Scratch::new_in(&std::env::temp_dir()).unwrap();
+    let variables = scratch.0.join("vars.fd");
+    let firmware = scratch.0.join("code.fd");
+    let destination = scratch.0.join(WHPX_BIOS);
+    let vars_bytes = vec![0x5a; 540_672];
+    let code_bytes = vec![0xc3; WHPX_BIOS_SIZE as usize - vars_bytes.len()];
+    fs::write(&variables, &vars_bytes).unwrap();
+    fs::write(&firmware, &code_bytes).unwrap();
+
+    write_whpx_bios(&destination, &variables, &firmware).unwrap();
+    let combined = fs::read(&destination).unwrap();
+    assert_eq!(combined.len() as u64, WHPX_BIOS_SIZE);
+    assert_eq!(combined, [vars_bytes, code_bytes.clone()].concat());
+
+    fs::write(&firmware, &code_bytes[1..]).unwrap();
+    let error = write_whpx_bios(&destination, &variables, &firmware).unwrap_err();
+    assert!(
+        format!("{error:?}").contains("Windows QEMU needs"),
+        "{error:?}"
+    );
+    assert_eq!(fs::read(&destination).unwrap().len() as u64, WHPX_BIOS_SIZE);
+}
+
+/// Windows (WHPX) loads the firmware as one `-bios` file, never as pflash; the Mac keeps pflash.
+#[test]
+fn windows_loads_the_firmware_as_bios_and_the_mac_as_pflash() {
+    let resources = Path::new("/resources");
+    let firmware = resources.join("edk2-code.fd");
+    let vars = Path::new("/state/firmware-vars.fd");
+    let whpx_bios = Path::new("/state/firmware-whpx.fd");
+    let text = |args: Vec<OsString>| -> Vec<String> {
+        args.into_iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect()
+    };
+    let resources_arg = plain(resources).to_string_lossy().into_owned();
+
+    let windows = text(firmware_args(true, &firmware, vars, whpx_bios).unwrap());
+    assert_eq!(
+        windows,
+        [
+            "-L".to_string(),
+            resources_arg.clone(),
+            "-bios".into(),
+            plain(whpx_bios).to_string_lossy().into_owned(),
+        ],
+        "{windows:?}"
+    );
+    assert!(
+        !windows.iter().any(|arg| arg.contains("pflash")),
+        "{windows:?}"
+    );
+
+    let mac = text(firmware_args(false, &firmware, vars, whpx_bios).unwrap());
+    assert_eq!(
+        mac,
+        [
+            "-L".to_string(),
+            resources_arg,
+            "-drive".into(),
+            format!(
+                "if=pflash,format=raw,readonly=on,file={}",
+                plain(&firmware).display()
+            ),
+            "-drive".into(),
+            format!("if=pflash,format=raw,file={}", plain(vars).display()),
+        ],
+        "{mac:?}"
+    );
 }
 
 #[cfg(unix)]
