@@ -534,13 +534,73 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
   });
 
   /*
+   * Set up here and started before, with the move to OpenBot Cloud due, and an earlier OpenBot found
+   * whose move has not begun: the relaunch never asks about the move to Cloud. The earlier OpenBot
+   * is moved here, so Self-Contained is the only place OpenBot runs.
+   */
+  test("a relaunch with an earlier OpenBot here never offers the move to Cloud", async () => {
+    const page = await browser.newPage({
+      viewport: { width: 900, height: 750 },
+    });
+    try {
+      await page.addInitScript(`
+        let control;
+        Object.defineProperty(globalThis, "__workbench", {
+          configurable: true,
+          get: () => control,
+          set: (next) => {
+            control = next;
+            next.setAnswer("already_configured", {
+              mode: "value",
+              value: ${JSON.stringify(NATIVE_INSTALLATION)},
+            });
+            next.setAnswer("already_running", { mode: "value", value: false });
+            next.setAnswer("scv1_found", { mode: "value", value: true });
+            next.setAnswer("scv1_move_pending", {
+              mode: "value",
+              value: { root: ${JSON.stringify(ROOT)} },
+            });
+            next.setAnswer("move_offer", {
+              mode: "value",
+              value: { due: true, fromSettings: false, footprintBytes: 20200000000 },
+            });
+          },
+        });
+      `);
+      await open(page, "", cloudBuilt);
+      // Until the launch has asked whether to change the AI connection, the step before the offer,
+      // then a second more for anything after it.
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            const look = () =>
+              globalThis.__workbench
+                ?.calls()
+                .some(({ command }) => command === "take_ai_connection_change")
+                ? resolve()
+                : setTimeout(look, 50);
+            look();
+          }),
+      );
+      await page.waitForTimeout(1_000);
+      const calls =
+        (await page.evaluate(() =>
+          globalThis.__workbench?.calls().map(({ command }) => command),
+        )) ?? [];
+      console.log(`relaunch, move to Cloud due: ${JSON.stringify(calls)}`);
+      expect(calls).toContain("scv1_found");
+      expect(calls).not.toContain("move_offer");
+    } finally {
+      await page.close();
+    }
+  });
+
+  /*
    * Desktop was quit or killed part-way through the move: OpenBot is not running at the relaunch,
    * and the move's journal says the move began (`resumes`). The relaunch goes straight back into
-   * the move, on the AI connection carried over, with no setup screen first.
-   */
-  /*
-   * "answered slowly": `scv1_move_pending` takes 16 s to answer, longer than any give-up a launch
-   * might put on it. The relaunch still waits for it and goes back into the move.
+   * the move, on the AI connection carried over, with no setup screen first. "answered slowly":
+   * `scv1_move_pending` takes 16 s to answer, longer than any give-up a launch might put on it; the
+   * relaunch still waits for it and goes back into the move.
    */
   for (const configured of [
     "nothing recorded",

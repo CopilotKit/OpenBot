@@ -619,17 +619,24 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
    * Whether an earlier OpenBot is here, read only (`scv1_found`), for the screens that choose where
    * OpenBot runs (the first screen, and the choice asked for from Settings): they wait for it, so
    * they never offer Cloud or Business over one, and never wait on the move's own launch work.
+   * Asked once per window: the same answer decides those screens, what they say, and whether the
+   * move to OpenBot Cloud is offered at launch.
    */
   const [scv1Here, setScv1Here] = useState<boolean | undefined>(undefined);
+  const scv1HereAsked = useRef<Promise<boolean> | null>(null);
+  const askScv1Here = useCallback(() => {
+    scv1HereAsked.current ??= scv1Found();
+    return scv1HereAsked.current;
+  }, []);
   useEffect(() => {
     let alive = true;
-    void scv1Found().then((found) => {
+    void askScv1Here().then((found) => {
       if (alive) setScv1Here(found);
     });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [askScv1Here]);
   const gate = chooserGate(scv1Here);
   const [localStack, setLocalStack] = useState<string | null>(null);
   const [localConnected, setLocalConnected] = useState(false);
@@ -1153,13 +1160,16 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
          * Set up and started here before, and able to start again: the move to OpenBot Cloud, when
          * it is due, is asked now, before anything starts or updates. Whether this launch then
          * starts OpenBot by itself is decided below as ever, and waits for the answer (`localAuto`).
+         * Never with an earlier OpenBot here: that is moved here, so Self-Contained is the only
+         * place OpenBot runs until it is.
          */
         if (
           canResume &&
           configured?.launch &&
           configured.localEval &&
           resumedModel &&
-          !changeAiConnection
+          !changeAiConnection &&
+          !(await askScv1Here())
         ) {
           moveAsked.current ??= askMoveOffer(cloudEnabled());
           const offer = await moveAsked.current;
@@ -1209,7 +1219,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
       active = false;
       stop.then((unlisten) => unlisten());
     };
-  }, [recoverFromStart, checkWindows]);
+  }, [recoverFromStart, checkWindows, askScv1Here]);
 
   /** True when the installation completed. */
   async function install(nextHarness = harness): Promise<boolean> {
