@@ -1286,9 +1286,12 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
       return choice.login === "oauth" && Boolean(choice.model?.trim());
     }
     if (choice.provider === "openai-compatible") {
+      // A saved endpoint with no address is one set in OpenBot's Settings: the server keeps its
+      // address and key, and Start resumes it. An address given must still be one.
+      const baseUrl = choice.baseUrl?.trim() ?? "";
       return (
         choice.login === "endpoint" &&
-        isHttpEndpointUrl(choice.baseUrl ?? "") &&
+        (baseUrl === "" || isHttpEndpointUrl(baseUrl)) &&
         Boolean(choice.model?.trim())
       );
     }
@@ -1889,10 +1892,19 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
             recordSetupEvent(modelChoiceEvent(choice));
             // A choice made here wins over one made in the app since: OpenBot's server imports it
             // at its next start. Recording it changes nothing about this Start, so a failure is
-            // only logged.
-            invoke("record_ai_connection_chosen", { root: root.trim() }).catch(
-              (error) => console.warn("record_ai_connection_chosen", error),
-            );
+            // only logged. Not for the endpoint set in OpenBot's Settings, resumed with no address:
+            // that is the app's own choice, kept by the server, and nothing new was chosen here.
+            const keptEndpoint =
+              choice.provider === "openai-compatible" &&
+              choice.saved === true &&
+              !choice.baseUrl?.trim();
+            if (!keptEndpoint) {
+              invoke("record_ai_connection_chosen", {
+                root: root.trim(),
+              }).catch((error) =>
+                console.warn("record_ai_connection_chosen", error),
+              );
+            }
             chosenModel.current = choice;
             setModel(choice);
             // The go-ahead: OpenBot starts once Intelligence is ready, wherever it has got to.

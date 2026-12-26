@@ -3,7 +3,10 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { IconArrowUp, IconPlus } from "@/components/icons";
 import { BotSwitcher } from "@/components/channels/composer/bot-switcher";
-import { MESSAGE_BOX_FRAME } from "@/components/channels/composer/frame";
+import {
+  CONTROLS_ROW,
+  MESSAGE_BOX_FRAME,
+} from "@/components/channels/composer/frame";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -135,7 +138,7 @@ function Composer() {
           <div className="h-12 text-muted-foreground text-sm">
             What about Sunday?
           </div>
-          <div className="mt-2 flex items-center justify-between gap-2">
+          <div className={`mt-2 ${CONTROLS_ROW}`}>
             <div className="flex min-w-0 items-center gap-1">
               <Button
                 aria-label="Attach a file"

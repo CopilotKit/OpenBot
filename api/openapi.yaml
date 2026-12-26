@@ -16,6 +16,8 @@ info:
 
     An organization can require its members to sign in through their company's identity provider. A member who hasn't is held out of it: every operation under its address answers 403 with the code SSO_REQUIRED (category permission, not retryable), whose detail tells them to sign in with their work email. getCompanySignIn alone still answers, and says which providers they can use.
 
+    An organization's administrator can suspend a member (suspendPerson). Until they are reactivated, every operation under its address answers them 403 with the code MEMBERSHIP_SUSPENDED (category permission, not retryable), whose detail tells them to ask an administrator, and an open WebSocket into it closes with the code 4405.
+
     Every signed-in operation can answer 429 with the code RATE_LIMITED (category rate_limit, retryable) when the caller, a person, an API key or an organization, asks faster than this OpenBot answers for it. Wait the whole seconds its Retry-After header gives, then try again. The limit is counted in fixed windows: a client asking steadily below it is never refused, however long it runs. An answer under /api/v2 that the limit counted says what is left of the caller's window in `X-RateLimit-Limit` (the requests the window lets through), `X-RateLimit-Remaining` (how many are left) and `X-RateLimit-Reset` (when it starts again, in seconds since the Unix epoch), and so does the 429 it refuses with. An OpenBot of several servers counts on each, so the numbers are the server's that answered.
 
     OpenBot's own apps name themselves on every request in the header `OpenBot-Client`: `<kind>/<version>`, where kind is web, desktop, mobile or recorder, such as `OpenBot-Client: desktop/1.1.0`. A header may name more than one, separated by spaces: OpenBot Desktop adds its own to the one its window's page sent. getDeployment says which API versions this OpenBot serves and the oldest release of each app it serves (minimumClients). Every other operation under /api/v2 refuses an app older than that with 400 and the code CLIENT_UPDATE_REQUIRED, whose problem names the app (client) and its minimum (minimumVersion) and whose detail tells the person to update OpenBot. When that minimum was raised because of a security problem in older releases, the problem also says security: true, and getDeployment lists it under securityMinimumClients. A program of your own need not send the header; without it nothing is refused for a version.
@@ -161,6 +163,8 @@ tags:
     description: 'What a page artifact may use while a person views it, with their yes first: data it keeps, the model, their connected apps, and who they are.'
   - name: Bug reports
     description: A person reporting something that went wrong, with what they expected and a screenshot or file if they like. OpenBot adds what is needed to look into it by itself, and never answers that part back. Each person sees their own reports and where each stands; an admin sees everybody's.
+  - name: Licence
+    description: 'The licence an OpenBot a company runs itself runs on: which kind it is and when it ends, and asking OpenBot by CopilotKit for more time. Only for its administrators. OpenBot Cloud has none.'
   - name: Chief of Staff
     description: 'A person''s Chief of Staff: one Bot of their own that looks across the Bots they use and brings them what matters. Which Bots it covers, whether each reports to it or reaches the person directly, its instructions and their history, and what it closed. Each person''s is theirs alone.'
   - name: Proactivity activity
@@ -1142,6 +1146,150 @@ paths:
                 $ref: '#/components/schemas/PersonResponse'
               examples:
                 restored:
+                  $ref: '#/components/examples/ChangedPerson'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/PersonNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/sign-out:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    post:
+      tags:
+        - People
+      operationId: signOutPerson
+      summary: Sign a person out of all devices
+      description: 'End a member''s sign-ins, from their next request: their browser sessions, and the apps they are signed in to (the phone app, OpenBot Desktop and the command line), whose access and refresh tokens stop working together. They can sign in again. Their API keys and everything of theirs stay. Only an administrator may do this, never to themselves: they use deleteSession. For somebody who belongs to other organizations too, only the sign-ins working in this one end. The ones working in another organization are left, signedInElsewhere says so, and they can still open this organization from there. To keep a person out of this organization however they are signed in, suspend them.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - people:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The person, signed out.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignOutPersonResponse'
+              examples:
+                signedOut:
+                  $ref: '#/components/examples/SignedOutPerson'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/PersonNotFound'
+        '409':
+          $ref: '#/components/responses/PersonSuspensionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/suspend:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    post:
+      tags:
+        - People
+      operationId: suspendPerson
+      summary: Pause a person's access
+      description: 'Suspend a member of the organization: from their next request they have no access to it, however they are signed in, and every request they make in it answers 403 with the code MEMBERSHIP_SUSPENDED. Their open connections close, their runs stop, and nothing scheduled runs for them. Nothing of theirs is deleted: their role, teams, connections, Bots, conversations, files, settings and API keys stay as they are, and reactivatePerson gives it all back. Their other organizations are not affected. Only an administrator may do this, never to themselves, never to somebody the deployment''s configuration names as an administrator, and to an owner only as an owner. Suspending somebody already suspended changes nothing and records nothing.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - people:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The person, suspended.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonResponse'
+              examples:
+                suspended:
+                  $ref: '#/components/examples/SuspendedPerson'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/PersonNotFound'
+        '409':
+          $ref: '#/components/responses/PersonSuspensionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/reactivate:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    post:
+      tags:
+        - People
+      operationId: reactivatePerson
+      summary: Give a suspended person their access back
+      description: 'End a member''s suspension. They have the access they had, with the same role, from their next request, and their scheduled work runs again. Nothing else ends a suspension: not signing in again, not a directory, and not being removed and added back. Only an administrator may do this. Reactivating somebody who is not suspended changes nothing and records nothing.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - people:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The person, with their access back.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonResponse'
+              examples:
+                reactivated:
                   $ref: '#/components/examples/ChangedPerson'
         '400':
           $ref: '#/components/responses/InvalidRequest'
@@ -16171,7 +16319,7 @@ paths:
       operationId: getOrganizationPlan
       x-openbot-singleton: true
       summary: Read an organization's plan
-      description: 'Say whether this OpenBot needs an organization to be on a plan before its Bots run, and where this organization stands for the caller: on the free allowance with runs left, on the plan, behind on a payment, or needing a card. The free allowance is a number of runs each person gets, across every organization they are in, so freeRunsUsedPercent and freeRunsUsed are the caller''s own. An OpenBot that needs no plan (every self-hosted install and OpenBot Desktop) answers not_required. Any member can read it. addCardUrl is where an owner or an admin goes, in the browser, to add a card and start or keep the plan; it is null for everyone else.'
+      description: 'Say whether this OpenBot needs an organization to be on a plan before its Bots run, and where this organization stands for the caller: on the free allowance with runs left, on the plan, behind on a payment, or needing a card. The free allowance is a number of runs each person gets, across every organization they are in, so freeRunsUsedPercent and freeRunsUsed are the caller''s own. An OpenBot that needs no plan (every self-hosted install and OpenBot Desktop) answers not_required. Any member can read it. addCardUrl is where an owner or an admin goes, in the browser, to add a card and start or keep the plan; it is null for everyone else. While runs wait for a card, a member whose own runs are held back is told who the organization''s owners and admins are (admins), and an owner or an admin is told whose runs are held back (heldBack).'
       security:
         - webSession: []
         - appOAuth:
@@ -16194,6 +16342,8 @@ paths:
                   $ref: '#/components/examples/OrganizationPlanFree'
                 freeRunsUsedUp:
                   $ref: '#/components/examples/OrganizationPlanFreeRunsUsedUp'
+                freeRunsUsedUpMember:
+                  $ref: '#/components/examples/OrganizationPlanFreeRunsUsedUpMember'
                 copilotKitEmployee:
                   $ref: '#/components/examples/OrganizationPlanCopilotKitEmployee'
                 active:
@@ -18042,7 +18192,7 @@ paths:
         - Approvals
       operationId: getApprovalMode
       summary: Read how a conversation asks
-      description: Say whether one of the person's conversations asks before every step, which the conversation of a task started from a check-in does, whatever the person's rules say. A client asks before it sends a Bot's look at a page straight to the computer. Anybody else's conversation, and one that does not exist, reads as one that does not. Only the person themselves may ask.
+      description: Say whether one of the person's conversations asks before every step, which the conversation of a task started from a check-in does, whatever the person's rules say, and whether it skips approvals. A client asks before it sends a Bot's look at a page straight to the computer. Anybody else's conversation, and one that does not exist, reads as one that does not. Only the person themselves may ask.
       security:
         - webSession: []
         - appOAuth:
@@ -18071,6 +18221,165 @@ paths:
           $ref: '#/components/responses/ApprovalsOwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Approvals
+      operationId: updateApprovalMode
+      summary: Turn Skip approvals on or off for a conversation
+      description: Say whether the person's Bots run without asking in one of their conversations, or null to follow what the person set for the Bot. While it is on, sending, posting, sharing and every other change goes ahead with no card and no safety check. Deleting, payments, sign-in details and security settings still ask, as do a tool set to always ask, a rule that asks, a kind the organization closed and a change OpenBot asks about every time. A blocked tool stays blocked. The subagents a Bot starts there follow it. It holds from the next step, one already running included. Turning it on where the organization turned it off is refused with 403 CAPABILITY_REQUIRED, capability skipApprovals; a shared conversation, and a task started from a check-in, refuse it with 400. Turning it off always works. Recorded on the audit trail. Only the person themselves may change it.
+      security:
+        - webSession: []
+        - appOAuth:
+            - approvals:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateApprovalModeRequest'
+            examples:
+              turnOn:
+                value:
+                  skipApprovals: true
+              turnOff:
+                value:
+                  skipApprovals: false
+      responses:
+        '200':
+          description: How the conversation asks, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalMode'
+              examples:
+                skipping:
+                  $ref: '#/components/examples/ApprovalModeSkippingExample'
+        '400':
+          $ref: '#/components/responses/ApprovalRefused'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ApprovalsForbidden'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/bot-approval-modes/{botId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+      - $ref: '#/components/parameters/BotId'
+    get:
+      tags:
+        - Approvals
+      operationId: getBotApprovalMode
+      summary: Read how a Bot asks a person
+      description: 'Say whether one Bot runs without asking in the person''s own conversations with it. It is the person''s own setting. A Bot somebody else owns has none: it reads as false, with unavailableReason not_owner. Only the person themselves may read it.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - approvals:read
+        - apiKey: []
+      responses:
+        '200':
+          description: How the Bot asks this person.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotApprovalMode'
+              examples:
+                asks:
+                  $ref: '#/components/examples/BotApprovalModeExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ApprovalsOwnOnly'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Approvals
+      operationId: updateBotApprovalMode
+      summary: Turn Skip approvals on or off for a Bot
+      description: 'Say whether one Bot runs without asking in the person''s own conversations with it, as updateApprovalMode says for one conversation. A conversation with a choice of its own keeps it. It reaches only conversations the person has with the Bot in an OpenBot app: never a shared conversation, a routine, a proactive check, a task, a chat app such as Slack, or anybody else''s work with the Bot. A Bot somebody else owns can''t have it on, because its owner can change what it is told to do afterwards: turning it on is refused with 403 PERMISSION_DENIED, and one that was on stops when the Bot goes to another owner. A Bot nobody owns can have it on. Turning it on where the organization has it off is refused with 403 CAPABILITY_REQUIRED, capability skipApprovals. Turning it off always works. Recorded on the audit trail. Only the person themselves may change it.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - approvals:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateBotApprovalModeRequest'
+            examples:
+              turnOn:
+                value:
+                  skipApprovals: true
+              turnOff:
+                value:
+                  skipApprovals: false
+      responses:
+        '200':
+          description: How the Bot asks this person, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotApprovalMode'
+              examples:
+                asks:
+                  $ref: '#/components/examples/BotApprovalModeExample'
+        '400':
+          $ref: '#/components/responses/ApprovalRefused'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ApprovalsForbidden'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -31545,7 +31854,7 @@ paths:
         - Conversations
       operationId: getConversationRun
       summary: See how a Bot's run in a conversation ended
-      description: 'Say how one of a Bot''s runs in the conversation ended, as the run''s own last event said: it finished, it stopped to ask a person, it was stopped, or it failed. The run is named by the runId its events carry (RUN_STARTED on the threadStream channel of api/asyncapi.yaml). A client that stopped hearing a run before its end asks this, once createConversationJoinToken says the conversation has no run going, to tell a run that finished from one that stopped part way. outcome is null while the run is going, and for a run that ended without saying how (its server stopped under it). A run this server keeps no record of, or one of another conversation, is not found. Only a person in the conversation may ask, about the thread they see there.'
+      description: 'Say how one of a Bot''s runs in the conversation ended, as the run''s own last event said: it finished, it stopped to ask a person, it was stopped, or it failed. The run is named by the runId its events carry (RUN_STARTED on the threadStream channel of api/asyncapi.yaml). A client that stopped hearing a run before its end asks this, once createConversationJoinToken says the conversation has no run going, to tell a run that finished from one that stopped part way. outcome is null while the run is going, and for a run that ended without saying how (its server stopped under it). A run that failed says why in failure, where the reason can be read. A run this server keeps no record of, or one of another conversation, is not found. Only a person in the conversation may ask, about the thread they see there.'
       security:
         - webSession: []
         - appOAuth:
@@ -31566,6 +31875,8 @@ paths:
               examples:
                 finished:
                   $ref: '#/components/examples/ConversationRunResponseExample'
+                failed:
+                  $ref: '#/components/examples/ConversationRunFailedExample'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -35332,6 +35643,122 @@ paths:
           $ref: '#/components/responses/ServerError'
         '503':
           $ref: '#/components/responses/BugReportsUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/licence:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Licence
+      operationId: getLicence
+      summary: Read the licence this OpenBot runs on, and when it ends
+      description: |-
+        Return the kind of CopilotKit licence this OpenBot runs on, the day it ends and the days left, so its administrators can renew it in time: an OpenBot whose licence has ended keeps running, and doesn't start again until the licence is replaced. All of it is read from the signed licence itself, never the licence key, and nothing is asked of anybody outside this OpenBot. An OpenBot connected to CopilotKit takes a renewed licence by itself, and expiresAt, daysLeft and warnFrom follow it without a restart, once everything a Bot needs to answer runs on it. Any other reads a new licence when it next starts.
+
+        Only an administrator can read it. A licence is for the whole OpenBot, so it is answered in the organization `default`. Where there is no licence to tell of (OpenBot Cloud, an OpenBot that runs on a project key instead, and any organization but `default`) kind is none, which a client reads as nothing to show. getDeployment's licenceStatus says beforehand whether there is one to show.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The licence, or kind none where there is none to tell of.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Licence'
+              examples:
+                trial:
+                  $ref: '#/components/examples/LicenceTrialExample'
+                paid:
+                  $ref: '#/components/examples/LicencePaidExample'
+                evaluation:
+                  $ref: '#/components/examples/LicenceEvaluationExample'
+                none:
+                  $ref: '#/components/examples/LicenceNoneExample'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/licence/extension-requests:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Licence
+      operationId: requestLicenceExtension
+      summary: Ask for more time on this OpenBot's licence
+      description: |-
+        Ask OpenBot by CopilotKit, the people who make OpenBot, for more time on the licence this OpenBot runs on. It sends them the caller's name and email address, so they can answer, the message if there is one, and the licence, which names the organization it was issued to. Somebody there answers by email: this changes nothing by itself, and a longer licence is a new key to put in place.
+
+        Only an administrator can ask, and only where getLicence's canRequestMoreTime is true; anywhere else it is refused with 404 and LICENCE_EXTENSION_UNAVAILABLE. A licence that has already ended can still be asked about. Asking again with the same message on the same day is the same request, so pressing twice asks once. An administrator may ask up to 5 times an hour; more is refused with 429 and RATE_LIMITED. When the request can't be delivered it is refused with 503 and LICENCE_EXTENSION_NOT_SENT, whose detail says who to write to instead, and nothing is kept.
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LicenceExtensionRequest'
+            examples:
+              withMessage:
+                value:
+                  message: We're still setting up single sign-on. Two more weeks would do it.
+              noMessage:
+                value: {}
+      responses:
+        '200':
+          description: The request reached OpenBot by CopilotKit.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LicenceExtensionRequested'
+              examples:
+                sent:
+                  value:
+                    status: sent
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/LicenceExtensionUnavailable'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/LicenceExtensionNotSent'
         default:
           $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/attachment-uploads:
@@ -42467,6 +42894,9 @@ components:
         configuredAdmin:
           type: boolean
           description: 'Whether the deployment''s configuration names them as an administrator, which nobody can change here: they stay an administrator and keep their access.'
+        suspended:
+          type: boolean
+          description: 'Whether an administrator suspended them: they have no access to this organization until they are reactivated, and keep everything of theirs. Absent from a server that can''t suspend.'
     PersonPage:
       type: object
       required:
@@ -43341,6 +43771,9 @@ components:
         openbotUpdates:
           type: boolean
           description: 'Whether this OpenBot looks for newer releases of itself and tells its administrators when one is out (getOpenBotUpdate). Only an OpenBot a company runs itself does: never OpenBot Cloud, which is kept up to date for its people, nor the OpenBot that OpenBot Desktop runs, which updates with the app. False where whoever runs it turned the check off (OPENBOT_UPDATE_CHECK=off), as an installation with no way out to the internet does. Absent from a server older than it: a client then asks nothing and shows nothing.'
+        licenceStatus:
+          type: boolean
+          description: 'Whether this OpenBot runs on a licence of its company''s own, a trial or a paid one, whose kind and end its administrators can read (getLicence). False on OpenBot Cloud, on the personal edition, on a project key and on an evaluation licence. Absent from a server older than it: a client then asks nothing and shows nothing.'
         usagePixel:
           type: boolean
           description: 'Whether an app counts its loads with OpenBot by CopilotKit''s usage pixel (Scarf): one image request per load of the app, carrying no person, organization or conversation, and only where the person''s consent, region and usage-data choice allow it. True only on OpenBot Cloud and on the personal edition that OpenBot Desktop starts on the person''s own computer. False on every OpenBot a company runs itself, and on the personal edition run from source or from a container, where an app loads nothing and sends nothing to Scarf. No setting turns it on. Absent from a server older than it: false.'
@@ -44654,7 +45087,7 @@ components:
           oneOf:
             - $ref: '#/components/schemas/ConversationRun'
             - type: 'null'
-          description: 'The Bot''s most recent run in the thread, and how it ended, as getConversationRun says it: the run in progress, while one is (its outcome null), and otherwise the last one. Null when this server keeps no record of a run in the thread. Absent from a server before it said this. A client that opens the conversation without replaying its runs to the end reads here whether the last one failed, so it can say so and offer to carry on, as it would had it heard the run''s RUN_ERROR.'
+          description: 'The Bot''s most recent run in the thread, and how it ended, as getConversationRun says it: the run in progress, while one is (its outcome null), and otherwise the last one. Null when this server keeps no record of a run in the thread. Absent from a server before it said this. A client that opens the conversation without replaying its runs to the end reads here whether the last one failed, so it can say so, as it would had it heard the run''s RUN_ERROR; getConversationRun says why it failed.'
         realtime:
           type: object
           description: Where to use the token.
@@ -45209,6 +45642,17 @@ components:
           maxLength: 4096
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    SignOutPersonResponse:
+      type: object
+      required:
+        - person
+        - signedInElsewhere
+      properties:
+        person:
+          $ref: '#/components/schemas/Person'
+        signedInElsewhere:
+          type: boolean
+          description: Whether they are still signed in somewhere through another organization of theirs, which this organization can't end.
     ServiceTermsVersionId:
       type: string
       minLength: 1
@@ -45654,6 +46098,24 @@ components:
           maxLength: 200
           pattern: \S
           description: In a shared conversation, the Bot whose turn to join.
+    ConversationRunFailure:
+      type: object
+      description: 'Why a run failed, as the conversation said it when it did: for a client that opens the conversation without hearing the run''s RUN_ERROR. getConversationRun gives it for a run whose outcome is failed. Absent for any other run, where the reason can''t be read, from createConversationJoinToken''s lastRun and stopConversationRun, and from a server before it said this: say then only that the run stopped before it finished.'
+      required:
+        - message
+        - code
+      properties:
+        message:
+          type: string
+          minLength: 1
+          description: 'The sentence the run ended with, as everybody in the conversation was shown it. Never more than they were shown: what a Bot itself said as it failed is not here.'
+          example: OpenBot hit an error while sending this conversation to Claude. This is a problem in OpenBot, and it has been reported. Start a new conversation to keep going.
+        code:
+          type:
+            - string
+            - 'null'
+          description: 'What kind of failure it was, in one word: the kind of refusal where a model or its provider refused the run (declined, usage_limit, malformed_request), otherwise the code its RUN_ERROR carried (BOT_KEY_REFUSED). Null where the run named neither. More words may come: read one you don''t know as null.'
+          example: malformed_request
     ConversationRun:
       type: object
       description: One of a Bot's runs in a conversation, and how it ended.
@@ -45682,6 +46144,8 @@ components:
             - 'null'
           format: date-time
           description: When the run ended, or null while outcome is null.
+        failure:
+          $ref: '#/components/schemas/ConversationRunFailure'
     ConversationWork:
       type: object
       description: 'Something still owed an answer in a conversation: another Bot that was asked and has not answered (handoff), a routine running into it (routine), or the person''s own turn, which the server is carrying on with no page open (turn).'
@@ -46328,7 +46792,7 @@ components:
         source:
           type: string
           minLength: 1
-          description: 'Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).'
+          description: 'Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool), link (a web address that reached the conversation from fetched content rather than from the person) or skip_approvals (it ran without asking, because the person turned on Skip approvals).'
         reason:
           type: string
         kind:
@@ -54574,6 +55038,35 @@ components:
             - emailed
             - link
           description: How the person hears of it. emailed when OpenBot sent them an email. link when it could not or is not set up to, so the inviter passes the invitation's link on themselves. Either way the person sees the invitation in OpenBot when they sign in.
+    OrganizationPlanPerson:
+      type: object
+      description: 'One person in the organization, as the plan names them: who to ask for a card, or whose runs wait for one.'
+      required:
+        - id
+        - email
+        - name
+        - image
+        - role
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: The person's id.
+        email:
+          type: string
+          description: Their address.
+        name:
+          type:
+            - string
+            - 'null'
+          description: What OpenBot calls them. Null until they choose.
+        image:
+          type:
+            - string
+            - 'null'
+          description: Their picture's address, when they have one.
+        role:
+          $ref: '#/components/schemas/PersonRoleAnswer'
     OrganizationPlan:
       type: object
       description: Whether this OpenBot needs the organization to be on a plan, and where the organization stands for the person reading it. When required is true, a run starts only while status is free, trialing or active.
@@ -54636,7 +55129,23 @@ components:
             - 'null'
           format: uri-reference
           maxLength: 2048
-          description: Where an owner or an admin goes in the browser to add a card, or to update it after a failed payment. A page to open, not an API call. Null for a member, and when the organization needs no card.
+          description: Where an owner or an admin goes in the browser to add a card, or to update it after a failed payment. A page to open, not an API call. Null for a member, and when the organization needs no card. Set for an owner or an admin whose own free runs are left while other members' runs wait for the card (heldBackCount above 0).
+        admins:
+          type: array
+          maxItems: 100
+          description: 'The organization''s owners and then its admins, so a member whose runs are held back knows whom to ask and how to reach them. Present only to a reader who is neither an owner nor an admin, while required is true and the reader''s own runs can''t start until a card is added or updated: status is none, or past_due with every free run used (freeRunsUsedPercent 100), or past_due where this OpenBot gives no free runs. Absent otherwise, and from a server that predates it. Only ever the reader''s own organization''s people.'
+          items:
+            $ref: '#/components/schemas/OrganizationPlanPerson'
+        heldBack:
+          type: array
+          maxItems: 100
+          description: 'The members whose runs can''t start until a card is added or updated, so an owner or an admin is told in the app without anyone asking: every free run of theirs used, while the organization is not on the plan (none) or its last payment failed (past_due). The reader is left out; their own standing is in status. At most 100, those who most recently used their last free run first; heldBackCount says how many there are in all. Present only to an owner or an admin, while required is true and the organization is none or past_due, and then possibly empty. Absent otherwise, and from a server that predates it.'
+          items:
+            $ref: '#/components/schemas/OrganizationPlanPerson'
+        heldBackCount:
+          type: integer
+          minimum: 0
+          description: 'How many members'' runs can''t start until a card is added or updated, the reader left out: heldBack''s people, and any past its first 100. Present exactly when heldBack is.'
     Invitation:
       type: object
       description: An invitation as the person it was sent to sees it. status is the server's verdict.
@@ -55412,7 +55921,7 @@ components:
             - $ref: '#/components/schemas/ApprovalModeAnswer'
     ApprovalModeChoice:
       type: string
-      description: 'How a person''s Bots get a go-ahead for the actions that would ask. manual asks the person on a card. auto has OpenBot''s safety check decide instead: what it finds safe goes ahead, and what it doesn''t is refused to the Bot, which is told to carry on another way. After three refusals in a row, or twenty in one conversation, it asks the person again. Deleting, sharing, payments, sign-in details and security settings ask the person in every mode, as do a kind the organization closed, a rule that asks, and a tool set to always ask.'
+      description: 'How a person''s Bots get a go-ahead for the actions that would ask. manual asks the person on a card. auto has OpenBot''s safety check decide instead: what it finds safe goes ahead, and what it doesn''t is refused to the Bot, which is told to carry on another way. After three refusals in a row, or twenty in one conversation, it asks the person again. Deleting, sharing, payments, sign-in details and security settings ask the person in both modes, as do a kind the organization closed, a rule that asks, and a tool set to always ask. Skip approvals, chosen for one conversation or one Bot (updateApprovalMode and updateBotApprovalMode), lets sharing go ahead too.'
       enum:
         - manual
         - auto
@@ -55654,6 +56163,42 @@ components:
       properties:
         level:
           $ref: '#/components/schemas/ToolPermissionLevel'
+    SkipApprovalsSource:
+      type: string
+      description: Where Skip approvals was turned on. See ConversationSkipApprovals.
+      x-extensible-enum:
+        - conversation
+        - bot
+    SkipApprovalsUnavailableReason:
+      type: string
+      description: Why Skip approvals can't be turned on. See ConversationSkipApprovals.
+      x-extensible-enum:
+        - organization
+        - shared
+        - task
+    ConversationSkipApprovals:
+      type: object
+      description: Skip approvals in one of a person's conversations.
+      required:
+        - 'on'
+        - available
+      properties:
+        'on':
+          type: boolean
+          description: Whether it is in force now, after the organization's switch. In a conversation with several Bots, true when any of them skips.
+        setBy:
+          description: 'Where it was turned on: conversation, or bot for the person''s setting for the Bot. Null while it is off. An app reads a value it doesn''t know as conversation.'
+          oneOf:
+            - $ref: '#/components/schemas/SkipApprovalsSource'
+            - type: 'null'
+        available:
+          type: boolean
+          description: Whether the person may turn it on here.
+        unavailableReason:
+          description: 'Why it can''t be turned on here: organization (an administrator turned it off, or hasn''t turned it on), shared (a shared conversation) or task (a task started from a check-in). Null while it can. An app reads a value it doesn''t know as organization.'
+          oneOf:
+            - $ref: '#/components/schemas/SkipApprovalsUnavailableReason'
+            - type: 'null'
     ApprovalMode:
       type: object
       description: How one conversation asks.
@@ -55663,6 +56208,54 @@ components:
         asksEveryStep:
           type: boolean
           description: True for the conversation of a task started from a check-in, where every change asks first whatever the person's rules say.
+        skipApprovals:
+          description: Whether the person's Bots run here without asking. Missing from a server without Skip approvals; an app then offers no choice of it.
+          allOf:
+            - $ref: '#/components/schemas/ConversationSkipApprovals'
+    UpdateApprovalModeRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - skipApprovals
+      properties:
+        skipApprovals:
+          type:
+            - boolean
+            - 'null'
+          description: True to run without asking in this conversation, false to ask here whatever the Bot's setting says, or null to follow the Bot's setting.
+    BotSkipApprovalsUnavailableReason:
+      type: string
+      description: Why Skip approvals can't be turned on for a Bot. See BotApprovalMode.
+      x-extensible-enum:
+        - organization
+        - not_owner
+    BotApprovalMode:
+      type: object
+      description: How one Bot asks one person.
+      required:
+        - skipApprovals
+        - available
+      properties:
+        skipApprovals:
+          type: boolean
+          description: 'What the person chose for the Bot: true to run without asking in their own conversations with it. Kept while the organization has it off, when it does nothing. Always false for a Bot somebody else owns.'
+        available:
+          type: boolean
+          description: Whether the person may turn it on for this Bot. False means the Bot asks, whatever skipApprovals says.
+        unavailableReason:
+          description: 'Why it can''t be turned on for this Bot: organization (an administrator turned it off, or hasn''t turned it on) or not_owner (somebody else owns the Bot, so there is no setting to show). Null while it can. An app reads a value it doesn''t know as organization.'
+          oneOf:
+            - $ref: '#/components/schemas/BotSkipApprovalsUnavailableReason'
+            - type: 'null'
+    UpdateBotApprovalModeRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - skipApprovals
+      properties:
+        skipApprovals:
+          type: boolean
+          description: True to run without asking in the person's own conversations with the Bot.
     ComputerStepConversation:
       type: object
       additionalProperties: false
@@ -55904,6 +56497,12 @@ components:
         autoModeAvailable:
           type: boolean
           description: Whether members may work in auto. False holds everybody to manual, whatever they or defaultMode chose. Missing from a server without approval modes.
+        skipApprovalsAvailable:
+          type: boolean
+          description: 'Whether members may turn on Skip approvals, for a conversation or a Bot: what the administrator set, else OpenBot''s own default: true for OpenBot''s personal edition, false for a team or an enterprise until an administrator turns it on. False stops it for everybody at once, where it is already on too. Missing from a server without Skip approvals.'
+        skipApprovalsAvailableSet:
+          type: boolean
+          description: Whether an administrator set skipApprovalsAvailable. False means it is OpenBot's own default, which a later release may change.
     UpdateApprovalSettingsRequest:
       type: object
       additionalProperties: false
@@ -55926,6 +56525,11 @@ components:
             - type: 'null'
         autoModeAvailable:
           type: boolean
+        skipApprovalsAvailable:
+          type:
+            - boolean
+            - 'null'
+          description: Whether members may turn on Skip approvals, or null to go back to OpenBot's own default.
     OrganizationToolPermission:
       type: object
       description: One app action an administrator set a permission for, for everybody.
@@ -67444,6 +68048,69 @@ components:
           items:
             type: string
             format: binary
+    Licence:
+      type: object
+      description: The licence this OpenBot runs on, for its administrators.
+      required:
+        - kind
+        - expiresAt
+        - daysLeft
+        - sharingRequired
+        - canRequestMoreTime
+      properties:
+        kind:
+          type: string
+          x-extensible-enum:
+            - trial
+            - paid
+            - evaluation
+            - none
+          description: 'trial: a free licence for a limited time, for a company trying an OpenBot it runs itself. paid: any other licence issued to a company. evaluation: the free licence for one person trying OpenBot on their own computer, which they renew themselves. none: there is no licence to tell of. A later OpenBot may add a kind; read one you don''t know as paid.'
+        expiresAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: 'When the licence ends, as the signed licence says. In the past once it has ended. Null when kind is none. On a paid licence this is the end of the key in use, and the plan can run longer: a key is usually issued for 30 days at a time. renewsItself says whether the next one arrives by itself.'
+        daysLeft:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+          description: 'Whole days until it ends, rounded down: 0 on its last day and once it has ended, which expiresAt tells apart. Null when kind is none.'
+        warnFrom:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: 'The moment from which to warn administrators that the licence ends: warn whenever it is now or in the past, and go on once the licence has ended. It comes from how long the licence was issued for, so one renewed every month isn''t always about to end. A trial: when it was issued, so on every day of it. A paid licence issued for more than 90 days: 30 days before it ends; one issued for 90 days or less: 14 days before. An evaluation: 14 days before, when OpenBot Desktop starts renewing it. Null means never, as when kind is none. Absent from a server older than this field: then warn on a trial at once, and on any other licence from 14 days before expiresAt.'
+        renewsItself:
+          type: boolean
+          description: 'Whether a paid licence is known to be renewing by itself here, so its administrators have nothing to do: this OpenBot is connected for managed updates, was told within the last two hours that its licence stands, and everything a Bot needs to answer takes the renewed key. False whenever any of that is unknown, old or refused, from warnFrom on, once the licence has ended, and on any other kind. A client shows expiresAt as the end of the key in use on every paid licence, and only where this is true, and only until warnFrom, says that nothing is needed. Absent from a server older than this field: read it as false.'
+        sharingRequired:
+          type: boolean
+          description: 'Whether this licence requires OpenBot to report to OpenBot by CopilotKit, so none of it can be turned off: check-ins, health, usage and token counts, and a bug report only when a person sends one, with what they wrote and any files they attached. Never conversations or any other file. True on a trial, and once that trial becomes a paid licence, until OpenBot next starts.'
+        canRequestMoreTime:
+          type: boolean
+          description: Whether requestLicenceExtension takes a request here. True on a trial and on a paid licence, before and after it ends.
+    LicenceExtensionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        message:
+          type: string
+          maxLength: 2000
+          description: What the administrator wants to say with it, such as how much longer they need. Optional; one of only spaces is read as none.
+    LicenceExtensionRequested:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          x-extensible-enum:
+            - sent
+          description: 'sent: the request reached OpenBot by CopilotKit. Read a value you don''t know as sent.'
     AttachmentUploadStart:
       type: object
       additionalProperties: false
@@ -73871,6 +74538,27 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    PersonSuspensionConflict:
+      description: 'An administrator asking it of themselves, or a suspension that isn''t allowed: of somebody the deployment''s configuration names as an administrator, or of an owner by somebody who isn''t one. Or the Idempotency-Key was used for a different request.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            ownAccess:
+              value:
+                type: https://open.bot/errors/conflict
+                title: The request conflicts with the current state.
+                status: 409
+                detail: You can't suspend yourself.
+                code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     ServiceTermsConflict:
       description: The version sent isn't the current one, so the person has to read the new terms first (SERVICE_TERMS_CHANGED). Or this OpenBot has no terms to agree to (SERVICE_TERMS_NONE). Or the Idempotency-Key was already used for a different request.
       headers:
@@ -77597,7 +78285,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     ApprovalsForbidden:
-      description: The caller asked about somebody else's, or an administrator hasn't turned Custom rules on for them, which saving a rule or a preference of their own needs, or they chose auto mode where an administrator turned it off for the organization (capability autoMode).
+      description: The caller asked about somebody else's, or an administrator hasn't turned Custom rules on for them, which saving a rule or a preference of their own needs, or they chose auto mode or Skip approvals where the organization has it off (capability autoMode or skipApprovals).
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -77641,6 +78329,18 @@ components:
                 requestId: req_example
                 traceId: trace_example
                 capability: autoMode
+            skipApprovals:
+              value:
+                type: https://open.bot/errors/capability-required
+                title: An admin hasn't turned this on for you.
+                status: 403
+                detail: Your organization has Skip approvals turned off, so your Bots ask you.
+                code: CAPABILITY_REQUIRED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+                capability: skipApprovals
     ApprovalNotFound:
       description: The person has no such approval, or the organization does not exist.
       headers:
@@ -80219,7 +80919,7 @@ components:
                 type: https://open.bot/errors/learning-not-enabled
                 title: Learning isn't licensed.
                 status: 403
-                detail: The backend's licence doesn't include Learning.
+                detail: The backend's license doesn't include Learning.
                 code: LEARNING_NOT_ENABLED
                 category: permission
                 retryable: false
@@ -81030,7 +81730,7 @@ components:
                 type: https://open.bot/errors/management-refused
                 title: The managed updates service refused this OpenBot.
                 status: 409
-                detail: The licence in COPILOTKIT_LICENSE_TOKEN wasn't accepted. Check it, or contact OpenBot by CopilotKit.
+                detail: The license in COPILOTKIT_LICENSE_TOKEN wasn't accepted. Check it, or contact OpenBot by CopilotKit.
                 code: MANAGEMENT_REFUSED
                 category: conflict
                 retryable: false
@@ -82376,6 +83076,59 @@ components:
                 code: BUG_REPORT_NOT_FOUND
                 category: not_found
                 retryable: false
+                requestId: req_example
+                traceId: trace_example
+    LicenceExtensionUnavailable:
+      description: 'There is no licence here to ask more time for (LICENCE_EXTENSION_UNAVAILABLE: getLicence''s canRequestMoreTime is false); or the organization does not exist or is not visible to the caller (ORGANIZATION_NOT_FOUND).'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            unavailable:
+              value:
+                type: https://open.bot/errors/licence-extension-unavailable
+                title: There's no license to extend here.
+                status: 404
+                detail: This OpenBot has no license to ask more time for.
+                code: LICENCE_EXTENSION_UNAVAILABLE
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            missing:
+              value:
+                type: https://open.bot/errors/organization-not-found
+                title: Organization not found.
+                status: 404
+                detail: Couldn't find that organization.
+                code: ORGANIZATION_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    LicenceExtensionNotSent:
+      description: The request couldn't be delivered, such as from an OpenBot with no way out to the internet. Nothing is kept. detail says who to write to instead.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            unreachable:
+              value:
+                type: https://open.bot/errors/licence-extension-not-sent
+                title: The request for more time wasn't sent.
+                status: 503
+                detail: Couldn't send your request for more time. Try again in a moment, or email sales@copilotkit.ai.
+                code: LICENCE_EXTENSION_NOT_SENT
+                category: dependency
+                retryable: true
                 requestId: req_example
                 traceId: trace_example
     AttachmentTooLarge:
@@ -84283,6 +85036,45 @@ components:
             name: Research Assistant
             owner: null
         nextCursor: eyJ2IjoxLCJvIjoiZGVmYXVsdCJ9
+    SignedOutPerson:
+      summary: Signed out everywhere.
+      value:
+        person:
+          id: 2fn8w1c6y4tq7h0mbe3s
+          email: sam.ortiz@acme.com
+          name: Sam Ortiz
+          image: null
+          role: member
+          needsName: false
+          onboarding:
+            step: 3
+            completedAt: '2026-11-05T10:02:47.000Z'
+          providers:
+            - microsoft
+          lastSignedInAt: '2026-11-13T17:41:30.000Z'
+          revoked: false
+          suspended: false
+          configuredAdmin: false
+        signedInElsewhere: false
+    SuspendedPerson:
+      summary: Suspended, with everything of theirs kept.
+      value:
+        person:
+          id: 2fn8w1c6y4tq7h0mbe3s
+          email: sam.ortiz@acme.com
+          name: Sam Ortiz
+          image: null
+          role: member
+          needsName: false
+          onboarding:
+            step: 3
+            completedAt: '2026-11-05T10:02:47.000Z'
+          providers:
+            - microsoft
+          lastSignedInAt: '2026-11-13T17:41:30.000Z'
+          revoked: false
+          suspended: true
+          configuredAdmin: false
     ServiceTermsToAgreeExample:
       summary: OpenBot Cloud, for somebody who hasn't agreed yet.
       value:
@@ -87006,6 +87798,31 @@ components:
         trialEndsAt: null
         renewsAt: null
         addCardUrl: /api/auth/hosted/checkout?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe
+        heldBack:
+          - id: Kd2mQ8vRt4Xn6PcB1sWy9hJe
+            email: bo@acme.example
+            name: Bo Park
+            image: null
+            role: member
+        heldBackCount: 1
+    OrganizationPlanFreeRunsUsedUpMember:
+      summary: Every free run used and no plan yet, read by a member, with the admins to ask.
+      value:
+        required: true
+        status: none
+        freeRunsUsedPercent: 100
+        freeRunsUsed: 500
+        freeRunsLimit: 500
+        freeRunsAllowance: 500
+        trialEndsAt: null
+        renewsAt: null
+        addCardUrl: null
+        admins:
+          - id: Wm4pZ7tKc1Xb9RnQ2sYd6hLe
+            email: dana@acme.example
+            name: Dana Reyes
+            image: null
+            role: owner
     OrganizationPlanCopilotKitEmployee:
       summary: An employee of the company that makes OpenBot, past the free allowance, whose runs still go ahead.
       value:
@@ -87372,6 +88189,26 @@ components:
       summary: An ordinary conversation.
       value:
         asksEveryStep: false
+        skipApprovals:
+          'on': false
+          setBy: null
+          available: true
+          unavailableReason: null
+    ApprovalModeSkippingExample:
+      summary: A conversation where the person turned on Skip approvals.
+      value:
+        asksEveryStep: false
+        skipApprovals:
+          'on': true
+          setBy: conversation
+          available: true
+          unavailableReason: null
+    BotApprovalModeExample:
+      summary: A Bot that asks, in an organization that allows skipping.
+      value:
+        skipApprovals: false
+        available: true
+        unavailableReason: null
     ComputerStepDoneExample:
       summary: The step ran.
       value:
@@ -87417,6 +88254,8 @@ components:
         defaultMode: auto
         defaultModeSet: false
         autoModeAvailable: true
+        skipApprovalsAvailable: false
+        skipApprovalsAvailableSet: false
     OrganizationToolPermissionPageExample:
       summary: One action blocked for everybody.
       value:
@@ -89892,6 +90731,16 @@ components:
           id: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
           outcome: succeeded
           endedAt: '2026-11-14T12:04:10.000Z'
+    ConversationRunFailedExample:
+      summary: A run its model's provider refused
+      value:
+        run:
+          id: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          outcome: failed
+          endedAt: '2026-11-14T12:04:10.000Z'
+          failure:
+            message: OpenBot hit an error while sending this conversation to Claude. This is a problem in OpenBot, and it has been reported. Start a new conversation to keep going.
+            code: malformed_request
     ConversationRunStoppingExample:
       summary: A run being stopped
       value:
@@ -90569,6 +91418,46 @@ components:
             url: /api/v2/organizations/default/bug-reports/0b6f3c1e-7d2a-4f5b-9c8e-1a2b3c4d5e6f/attachments/5a1d9e2f-3b4c-4d6e-8f70-9a1b2c3d4e5f
         createdAt: '2026-12-02T18:04:11.000Z'
         updatedAt: '2026-12-02T18:04:11.000Z'
+    LicenceTrialExample:
+      summary: A trial with 12 days left.
+      value:
+        kind: trial
+        expiresAt: '2027-01-21T17:00:00.000Z'
+        daysLeft: 12
+        warnFrom: '2026-12-22T17:00:00.000Z'
+        renewsItself: false
+        sharingRequired: true
+        canRequestMoreTime: true
+    LicencePaidExample:
+      summary: A paid licence that renews by itself.
+      value:
+        kind: paid
+        expiresAt: '2027-01-21T17:00:00.000Z'
+        daysLeft: 29
+        warnFrom: '2027-01-07T17:00:00.000Z'
+        renewsItself: true
+        sharingRequired: false
+        canRequestMoreTime: true
+    LicenceEvaluationExample:
+      summary: One person trying OpenBot on their own computer.
+      value:
+        kind: evaluation
+        expiresAt: '2027-01-21T17:00:00.000Z'
+        daysLeft: 12
+        warnFrom: '2027-01-07T17:00:00.000Z'
+        renewsItself: false
+        sharingRequired: false
+        canRequestMoreTime: false
+    LicenceNoneExample:
+      summary: No licence to tell of, such as on OpenBot Cloud.
+      value:
+        kind: none
+        expiresAt: null
+        daysLeft: null
+        warnFrom: null
+        renewsItself: false
+        sharingRequired: false
+        canRequestMoreTime: false
     AttachmentUploadStartExample:
       summary: A 10MB workbook to send in parts.
       value:

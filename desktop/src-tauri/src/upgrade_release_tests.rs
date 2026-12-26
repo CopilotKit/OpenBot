@@ -128,6 +128,9 @@ impl Preferences {
 enum Target {
     Release(String),
     Pinned(deployment::Pin),
+    /// The release laid out, then this tree's Compose file as it is on disk over the release's, and
+    /// this tree's image list where there is one.
+    Tree(String),
 }
 
 struct Installation {
@@ -137,6 +140,8 @@ struct Installation {
     intelligence: u16,
     target: Target,
     ran: Vec<&'static str>,
+    /// Start as an app from before each installation had its own database password does.
+    earlier_app: bool,
 }
 
 impl Installation {
@@ -167,7 +172,105 @@ impl Installation {
             intelligence,
             target: Target::Release(String::new()),
             ran: Vec::new(),
+            earlier_app: false,
         }
+    }
+
+    /// This tree's database alone, running with the password earlier releases shared.
+    fn with_the_shared_password() -> Self {
+        let installation = Self::new(0);
+        installation.write_compose_file(&this_trees_file());
+        installation.compose(&["up", "-d", "--wait", "postgres"]);
+        assert!(installation.lets_in(stack::database_password::SHARED));
+        installation
+    }
+
+    /// The database's password settled as Start and Restart settle it, and the one the server is
+    /// then given.
+    fn settled(&self) -> Result<String, Problem> {
+        let mut secrets = stack::Secrets::new();
+        stack::database_password::settle(&self.address, &self.root, &mut secrets)?;
+        let output = stack::compose_command_for(&self.address, &self.root, &secrets)
+            .args(["--profile", "openbot", "config", "--format", "json"])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let config: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let address = config["services"]["server"]["environment"]["DATABASE_URL"]
+            .as_str()
+            .unwrap();
+        let url = reqwest::Url::parse(address).unwrap();
+        Ok(url.password().unwrap().to_owned())
+    }
+
+    /// Whether the database lets a client in with `password`, asked at the container's own network
+    /// address, as the server asks.
+    fn lets_in(&self, password: &str) -> bool {
+        let mut child = self
+            .address
+            .command()
+            .current_dir(&self.root)
+            .args(["compose", "-p", &self.project])
+            .args(["exec", "-T", "postgres", "sh", "-c"])
+            .arg(
+                "IFS= read -r PGPASSWORD; export PGPASSWORD; \
+                 exec psql -w -h \"$(hostname)\" -U openbot -d openbot -Atc 'select 1'",
+            )
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        writeln!(child.stdin.take().unwrap(), "{password}").unwrap();
+        let output = child.wait_with_output().unwrap();
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success() || said.contains("password authentication failed"),
+            "{said}"
+        );
+        output.status.success()
+    }
+
+    /// The database password `.env` names, which only the person may read.
+    fn own_password(&self) -> String {
+        use stack::database_password::SETTING;
+        let env_file = self.root.join(".env");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(&env_file).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        openbot_env::read_already_set(&env_file, &[SETTING])
+            .unwrap()
+            .remove(SETTING)
+            .expect("a database password in .env")
+    }
+
+    fn write_compose_file(&self, file: &str) {
+        std::fs::write(self.root.join("docker-compose.yml"), file).unwrap();
+    }
+
+    /// Give the database `password` behind OpenBot's back.
+    fn set_password(&self, password: &str) {
+        self.sql(&format!("alter role openbot password '{password}'"));
+        assert!(self.lets_in(password));
+    }
+
+    fn started(&mut self, case: &str) {
+        if let Err(problem) = self.start() {
+            panic!("{case}: {}\n{}", problem.said, detail(&problem));
+        }
+        println!("{case}: OpenBot started and answers");
+    }
+
+    /// The database has its own password and refuses the shared one.
+    fn has_its_own(&self, case: &str) -> String {
+        assert!(!self.lets_in("openbot"), "{case}: the shared one works");
+        let own = self.own_password();
+        assert!(self.lets_in(&own), "{case}: its own does not work");
+        println!("{case}: shared password refused, its own accepted");
+        own
     }
 
     /// The settings Start writes for what is laid out now (`env::compose`), keeping what an earlier
@@ -508,6 +611,19 @@ impl Drop for Installation {
     }
 }
 
+fn this_trees_file() -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docker-compose.yml");
+    std::fs::read_to_string(path).unwrap()
+}
+
+/// This tree's Compose file as releases had it before each installation had its own password.
+fn earlier_file() -> String {
+    let file = this_trees_file();
+    let earlier = file.replace("${POSTGRES_PASSWORD:-openbot}", "openbot");
+    assert_ne!(file, earlier);
+    earlier
+}
+
 /// Each step as the window's (`DesktopSteps` in main.rs) runs it, through the same functions.
 impl Steps for Installation {
     fn stop(&mut self) -> Result<(), Problem> {
@@ -533,6 +649,15 @@ impl Steps for Installation {
         match &self.target {
             Target::Release(version) => deployment::fetch(&self.root, version),
             Target::Pinned(pin) => deployment::fetch_pinned(&self.root, pin),
+            Target::Tree(release) => deployment::fetch(&self.root, release).and_then(|()| {
+                self.write_compose_file(&this_trees_file());
+                match std::env::var("OPENBOT_UPGRADE_TO_IMAGES") {
+                    Ok(images) => std::fs::copy(images, deployment::images_path(&self.root))
+                        .map(|_| ())
+                        .map_err(|error| error.to_string()),
+                    Err(_) => Ok(()),
+                }
+            }),
         }
         .map_err(Problem::from)
     }
@@ -551,8 +676,11 @@ impl Steps for Installation {
 
     fn start(&mut self) -> Result<(), Problem> {
         self.ran.push("start");
-        let settings = self.settings()?;
+        let mut settings = self.settings()?;
         stack::make_sign_in_folder(&self.root)?;
+        if !self.earlier_app {
+            stack::database_password::settle(&self.address, &self.root, &mut settings)?;
+        }
         stack::up(&self.address, &self.root, false, &settings)?;
         let ports = openbot_env::Ports::default();
         stack::wait_until_healthy(
@@ -663,6 +791,206 @@ fn an_installation_on_a_release_upgrades_to_this_tree_with_its_data_and_each_mig
         "{from} -> {} ({commit}): moved; {applied_before} migrations before, {applied} after, each once",
         pin.version,
     );
+}
+
+/**
+Every installation ends with a database password of its own (`stack::database_password`): a new one from
+its first Start, one from a release with the Start after its update. What it holds stays, a Start
+stopped half way is finished by the next, a chosen password stays, and an app and files of different
+releases still open the database.
+*/
+#[test]
+#[ignore = "lays out a published release from GitHub, pulls its images and runs them on Docker"]
+fn every_installation_gets_a_database_password_of_its_own() {
+    const SHARED: &str = stack::database_password::SHARED;
+    let from = required("OPENBOT_UPGRADE_FROM");
+    let intelligence = stand_in_intelligence();
+
+    {
+        let mut new = Installation::new(intelligence);
+        new.target = Target::Tree(from.clone());
+        new.lay_out().expect("this tree lays out");
+        new.install().expect("the images pull");
+        new.started("new installation");
+        new.has_its_own("new installation");
+        new.write_a_preference("this tree");
+    }
+
+    let mut installation = Installation::new(intelligence);
+    installation.target = Target::Release(from.clone());
+    installation.lay_out().expect("the release lays out");
+    installation.install().expect("the release's images pull");
+    installation.earlier_app = true;
+    installation.started("the release, with its own app");
+    assert!(installation.lets_in(SHARED));
+    println!("{from}: shared password accepted");
+    installation.write_a_preference(&from);
+    let kept = |installation: &Installation, case: &str| {
+        assert_eq!(
+            installation.preference(Preferences::People),
+            "opendots",
+            "{case}: what {from} wrote"
+        );
+    };
+
+    // The update itself can still be undone, so it leaves the password alone.
+    installation.earlier_app = false;
+    installation.target = Target::Tree(from.clone());
+    let ran = run(&installation.root.clone(), &mut installation);
+    assert!(matches!(ran, Ran::Moved), "{ran:?}");
+    assert!(installation.lets_in(SHARED));
+    kept(&installation, "updated");
+
+    installation.started("the Start after the update");
+    let own = installation.has_its_own("the Start after the update");
+    kept(&installation, "the Start after the update");
+    for (log, name) in [
+        (installation.server_log(), "server"),
+        (installation.postgres_log(), "database"),
+    ] {
+        assert!(!log.contains(&own), "the password is in the {name}'s log");
+    }
+
+    // Stopped after `.env` was written and before the database changed.
+    installation.set_password(SHARED);
+    installation.started("stopped half way");
+    assert_eq!(installation.has_its_own("stopped half way"), own);
+    kept(&installation, "stopped half way");
+
+    installation.earlier_app = true;
+    installation.started("an earlier app, these files");
+    assert_eq!(installation.has_its_own("an earlier app, these files"), own);
+    installation.earlier_app = false;
+
+    installation.write_compose_file(&earlier_file());
+    installation.started("this app, an earlier release's files");
+    assert!(installation.lets_in(SHARED));
+    kept(&installation, "this app, an earlier release's files");
+    installation.write_compose_file(&this_trees_file());
+    installation.started("these files again");
+    assert_eq!(installation.has_its_own("these files again"), own);
+
+    // Neither the settings' password nor one OpenBot gave it: refused, and left as it is.
+    installation.set_password("somebody-elses");
+    let refused = installation.start().expect_err("another password");
+    assert!(!detail(&refused).contains(&own));
+    assert!(installation.lets_in("somebody-elses"));
+    println!("a password OpenBot did not give: {}", refused.said);
+
+    // The same password named in `.env` is one somebody chose.
+    openbot_env::write(
+        &installation.root.join(".env"),
+        &BTreeMap::from([(
+            stack::database_password::SETTING.to_owned(),
+            "somebody-elses".to_owned(),
+        )]),
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    installation.started("a chosen password");
+    assert_eq!(
+        installation.has_its_own("a chosen password"),
+        "somebody-elses"
+    );
+    kept(&installation, "a chosen password");
+}
+
+/// A `POSTGRES_PASSWORD` in the environment OpenBot was started with is not the installation's: a
+/// Start with it and a later one without it open the same database with the same password.
+#[test]
+#[ignore = "runs this tree's database on Docker"]
+fn a_database_password_in_the_apps_own_environment_is_not_the_installations() {
+    use stack::database_password::SETTING;
+    struct Inherited;
+    impl Drop for Inherited {
+        fn drop(&mut self) {
+            std::env::remove_var(SETTING);
+        }
+    }
+    let installation = Installation::with_the_shared_password();
+    let first = {
+        std::env::set_var(SETTING, "from-the-environment");
+        let _inherited = Inherited;
+        installation.settled()
+    }
+    .unwrap_or_else(|problem| panic!("with the variable: {}", detail(&problem)));
+    let later = installation
+        .settled()
+        .unwrap_or_else(|problem| panic!("without the variable: {}", detail(&problem)));
+    assert!(first == later, "the two Starts used different passwords");
+    assert!(installation.has_its_own("after both") == later);
+}
+
+/// A password stored in a form OpenBot does not read stays, and the server is given the one the
+/// settings name, not a new one the database never got.
+#[test]
+#[ignore = "runs this tree's database on Docker"]
+fn a_database_password_stored_as_md5_still_opens_the_database() {
+    let installation = Installation::with_the_shared_password();
+    installation.compose(&[
+        "exec",
+        "-T",
+        "postgres",
+        "sh",
+        "-c",
+        "sed -i 's/scram-sha-256/md5/' \"$PGDATA/pg_hba.conf\"",
+    ]);
+    installation.sql("select pg_reload_conf()");
+    installation.sql("set password_encryption = 'md5'; alter role openbot password 'openbot'");
+    let stored =
+        installation.sql("select left(rolpassword, 3) from pg_authid where rolname = 'openbot'");
+    assert_eq!(stored, "md5");
+    let given = installation
+        .settled()
+        .unwrap_or_else(|problem| panic!("{}", detail(&problem)));
+    assert!(
+        installation.lets_in(&given),
+        "the server is given a password the database does not have"
+    );
+}
+
+/// What a refused Start says to do works as it is written: the command reaches this installation's
+/// own database, whatever its Compose project, and the next Start opens it.
+#[cfg(unix)]
+#[test]
+#[ignore = "runs this tree's database on Docker"]
+fn a_refused_database_password_says_a_command_that_reaches_this_database() {
+    let installation = Installation::with_the_shared_password();
+    installation.set_password("somebody-elses");
+    let refused = installation.settled().expect_err("another password");
+    let said = detail(&refused);
+    let command = said
+        .split('`')
+        .nth(1)
+        .unwrap_or_else(|| panic!("no command in: {said}"));
+    // No terminal here: psql reads both answers from standard input instead.
+    let mut child = std::process::Command::new("/bin/sh")
+        .args(["-c", &command.replace(" -it ", " -i ")])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut answers = child.stdin.take().unwrap();
+    answers.write_all(b"a-new-one\na-new-one\n").unwrap();
+    drop(answers);
+    let ran = child.wait_with_output().unwrap();
+    assert!(
+        ran.status.success(),
+        "{command}: {}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    openbot_env::write(
+        &installation.root.join(".env"),
+        &BTreeMap::from([(
+            stack::database_password::SETTING.to_owned(),
+            "a-new-one".to_owned(),
+        )]),
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    assert_eq!(installation.settled().unwrap(), "a-new-one");
+    assert!(installation.lets_in("a-new-one"));
 }
 
 /**

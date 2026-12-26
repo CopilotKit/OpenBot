@@ -5,6 +5,7 @@ import { ClientError } from "@/lib/client";
 import { readDeployment } from "@/lib/deployment/queries";
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { ensureCurrentOrganization } from "@/lib/organizations/queries";
+import { KEPT_WHILE_OPEN } from "@/lib/route-data";
 import { knownRole } from "./roles";
 import { signInRefused } from "./signed-out";
 
@@ -185,6 +186,8 @@ export function currentUserQueryOptions() {
     queryFn: ({ client: queryClient, signal }) =>
       currentUser(queryClient, signal),
     staleTime: 60_000,
+    // The gate decides on it at every move, so it is never dropped and asked for again (route-data.ts).
+    gcTime: KEPT_WHILE_OPEN,
   });
 }
 

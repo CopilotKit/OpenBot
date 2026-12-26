@@ -30,7 +30,7 @@ import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-s
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
 import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import { GetCompanySignInResponse } from "@/lib/api/generated/people/people.zod";
-import { HELD_OUT_NOW, releaseHold } from "@/lib/auth/held-out";
+import { HELD_OUT_NOW, releaseHold, SUSPENDED_NOW } from "@/lib/auth/held-out";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { ReportedErrorComponent } from "@/lib/error-reporting";
 import {
@@ -64,6 +64,8 @@ const OWN = { id: "org_ines", slug: "ines", name: "Ines's organization" };
 
 let openbot: ReturnType<typeof Bun.serve>;
 let heldOut: boolean;
+/** Whether an admin of Harbor suspended her, which its every request is then refused for. */
+let suspended: boolean;
 /** Whether she has her own organization too, and which one her session works in. */
 let ownToo: boolean;
 let active: string;
@@ -110,6 +112,18 @@ async function respond(request: Request): Promise<Response> {
   // (`edition-routes.ts` in the server).
   if (edition === "personal" && path.endsWith("/people/me/company-sign-in"))
     return new NativeResponse(null, { status: 404 });
+  if (suspended && path.startsWith(`/api/v2/organizations/${HARBOR.id}/`))
+    return new NativeResponse(
+      JSON.stringify({
+        ...refused,
+        detail: SUSPENDED_NOW,
+        code: "MEMBERSHIP_SUSPENDED",
+      }),
+      {
+        status: 403,
+        headers: { "content-type": "application/problem+json" },
+      },
+    );
   // As a real OpenBot answers it: a signed-in person held out of Harbor is refused its deployment read too.
   if (heldOut && path === `/api/v2/organizations/${HARBOR.id}/deployment`)
     return new NativeResponse(JSON.stringify(refused), {
@@ -248,6 +262,7 @@ beforeAll(() => {
 beforeEach(() => {
   releaseHold();
   heldOut = true;
+  suspended = false;
   ownToo = false;
   active = HARBOR.id;
   signIn = {
@@ -454,6 +469,35 @@ test("Harbor begins to hold her out while the app is open: the first request ref
   await act(() => queryClient.refetchQueries());
   await view.findByRole("heading", { name: "Sign in with your company" });
   expect(view.getByRole("status").textContent).toBe(HELD_OUT);
+  expect(view.queryByText("The app")).toBeNull();
+});
+
+test("a suspended member who opens the app reads that their access is paused, with no company sign-in", async () => {
+  suspended = true;
+  heldOut = false;
+  const { view } = openApp();
+  await view.findByRole("heading", { name: "Your access is paused" });
+  expect(view.getByRole("status").textContent).toBe(SUSPENDED_NOW);
+  expect(view.getByRole("button", { name: "Sign out" })).toBeTruthy();
+  expect(view.queryByRole("button", { name: /company account/ })).toBeNull();
+  await settleReactWork();
+  expect(requests.some((request) => request.endsWith("/app-errors"))).toBe(
+    false,
+  );
+});
+
+test("suspended while the app is open: the socket's close moves her to the paused page at once", async () => {
+  heldOut = false;
+  const { view } = openApp();
+  await view.findByText("The app");
+  await waitFor(() => expect(sockets).toHaveLength(1));
+
+  suspended = true;
+  await act(async () => {
+    sockets[0]?.close(4405, "MEMBERSHIP_SUSPENDED");
+    await settleReactWork();
+  });
+  await view.findByRole("heading", { name: "Your access is paused" });
   expect(view.queryByText("The app")).toBeNull();
 });
 

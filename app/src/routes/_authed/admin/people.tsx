@@ -6,7 +6,7 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { SharedConversationsSection } from "@/components/admin/controls/shared-conversations-section";
 import { TeamPage } from "@/components/edition/for-a-team";
 import { IconSearch, IconUsers } from "@/components/icons";
@@ -48,6 +48,8 @@ import {
   setPersonAccessMutationOptions,
   setPersonRoleMutationKey,
   setPersonRoleMutationOptions,
+  setPersonSuspendedMutationOptions,
+  signOutPersonMutationOptions,
 } from "@/lib/people/mutations";
 import { type Person, peopleListQueryOptions } from "@/lib/people/queries";
 import {
@@ -85,6 +87,8 @@ function describe(person: Person, organization: string | undefined): string {
 
   if (person.revoked)
     return `${organization ? `Removed from ${organization}` : "Access removed"} · ${providers || "no provider"} · ${when}`;
+  if (person.suspended)
+    return `Suspended · ${providers || "no provider"} · ${when}`;
   if (person.configuredAdmin) {
     return `Admin by configuration · ${when}`;
   }
@@ -173,6 +177,9 @@ function PeoplePage() {
   const currentUser = useQuery(currentUserQueryOptions());
   const setRole = useMutation(setPersonRoleMutationOptions(queryClient));
   const setAccess = useMutation(setPersonAccessMutationOptions(queryClient));
+  const setSuspended = useMutation(
+    setPersonSuspendedMutationOptions(queryClient),
+  );
   const writing = usePersonWrites();
   // Offboarding: stops this person's Bots' computers, keeping their disks. Access is unchanged.
   const terminate = useMutation(terminateMemberComputersMutationOptions());
@@ -194,6 +201,12 @@ function PeoplePage() {
   // Kept while its dialog closes, so the question does not lose its name on the way out.
   const [removing, setRemoving] = useState<Person | null>(null);
   const [removeOpen, setRemoveOpen] = useState(false);
+  // Likewise for Suspend and for Sign out, and whom the last sign-out was for.
+  const [suspending, setSuspending] = useState<Person | null>(null);
+  const [suspendOpen, setSuspendOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState<Person | null>(null);
+  const [signOutOpen, setSignOutOpen] = useState(false);
+  const [signedOut, setSignedOut] = useState<string | null>(null);
   // Likewise for a Windows computer's Create.
   const [creatingFor, setCreatingFor] = useState<Person | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
@@ -207,7 +220,8 @@ function PeoplePage() {
 
   // The server refuses these too. Disabling them here is so the screen does not offer something it
   // knows will be refused, not so the rule is enforced in the browser.
-  const failure = setRole.error ?? setAccess.error ?? terminate.error;
+  const failure =
+    setRole.error ?? setAccess.error ?? setSuspended.error ?? terminate.error;
 
   return (
     <PageShell
@@ -235,6 +249,11 @@ function PeoplePage() {
               ? `. ${terminate.data.failed.length} couldn't be stopped`
               : ""}
             . Their disks are kept.
+          </p>
+        ) : null}
+        {signedOut ? (
+          <p className="mt-4 text-muted-foreground text-sm" role="status">
+            {signedOut}
           </p>
         ) : null}
         {/*
@@ -278,6 +297,9 @@ function PeoplePage() {
                * Remove is offered for them.
                */
               const owner = person.role === "owner";
+              // A server that can suspend says whether each person is, and can sign them out too.
+              const suspends =
+                person.suspended !== undefined && !person.revoked;
               const machine = windows.data?.machines.find(
                 (one) => one.personId === person.id,
               );
@@ -337,6 +359,48 @@ function PeoplePage() {
                       >
                         Stop computers
                       </Button>
+                      {suspends && !isSelf ? (
+                        <Button
+                          aria-label={`Sign ${nameOf(person)} out of their devices`}
+                          onClick={() => {
+                            setSignedOut(null);
+                            setSigningOut(person);
+                            setSignOutOpen(true);
+                          }}
+                          size="sm"
+                          variant="outline"
+                        >
+                          Sign out
+                        </Button>
+                      ) : null}
+                      {suspends && !isSelf ? (
+                        <Button
+                          aria-label={`${person.suspended ? "Reactivate" : "Suspend"} ${nameOf(person)}`}
+                          // Only an owner suspends an owner, and nobody an admin by configuration.
+                          disabled={
+                            busy ||
+                            (!person.suspended &&
+                              (person.configuredAdmin ||
+                                (owner && currentUser.data?.role !== "owner")))
+                          }
+                          onClick={() => {
+                            // Suspending is asked about first. Reactivating ends nothing, so it applies at once.
+                            if (person.suspended) {
+                              setSuspended.mutate({
+                                userId: person.id,
+                                suspended: false,
+                              });
+                              return;
+                            }
+                            setSuspending(person);
+                            setSuspendOpen(true);
+                          }}
+                          size="sm"
+                          variant="outline"
+                        >
+                          {person.suspended ? "Reactivate" : "Suspend"}
+                        </Button>
+                      ) : null}
                       <Button
                         aria-label={`${person.revoked ? "Restore" : "Remove"} ${nameOf(person)}`}
                         disabled={
@@ -421,6 +485,27 @@ function PeoplePage() {
             open={removeOpen}
             organization={organization}
             person={removing}
+          />
+        ) : null}
+        {suspending ? (
+          <SuspendPersonDialog
+            onOpenChange={setSuspendOpen}
+            open={suspendOpen}
+            person={suspending}
+          />
+        ) : null}
+        {signingOut ? (
+          <SignOutPersonDialog
+            onOpenChange={setSignOutOpen}
+            onSignedOut={(elsewhere) =>
+              setSignedOut(
+                elsewhere
+                  ? `${nameOf(signingOut)} is signed out here. They're still signed in to another organization and can open this one from there. Suspend them to keep them out.`
+                  : `${nameOf(signingOut)} is signed out of all devices.`,
+              )
+            }
+            open={signOutOpen}
+            person={signingOut}
           />
         ) : null}
       </PageSection>
@@ -514,15 +599,15 @@ function RemovePersonDialog({
           {organization ? (
             <DialogDescription>
               They lose access to {organization}'s Bots and conversations, and
-              the apps they connected here are disconnected. They keep their
+              the accounts they connected here are disconnected. They keep their
               account and any other organization they're in. Restore puts them
               back with their role and teams.
             </DialogDescription>
           ) : (
             <DialogDescription>
               They're signed out everywhere and can't sign in again. Their API
-              keys, app sign-ins and connected credentials stop working. They
-              keep their record and history, and Restore lets them sign in
+              keys, connector sign-ins and connected credentials stop working.
+              They keep their record and history, and Restore lets them sign in
               again.
             </DialogDescription>
           )}
@@ -545,6 +630,126 @@ function RemovePersonDialog({
             variant="destructive"
           >
             {remove.isPending ? "Removing…" : "Remove"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Asks before suspending somebody, and says what stops and what is kept. A refusal stays in the dialog. */
+function SuspendPersonDialog({
+  onOpenChange,
+  open,
+  person,
+}: {
+  onOpenChange: (open: boolean) => void;
+  open: boolean;
+  person: Person;
+}) {
+  const suspend = useMutation(setPersonSuspendedMutationOptions(queryClient));
+  return (
+    <ConfirmPersonDialog
+      action={["Suspend", "Suspending…"]}
+      confirm={() =>
+        suspend.mutateAsync({ userId: person.id, suspended: true })
+      }
+      onOpenChange={onOpenChange}
+      open={open}
+      title={`Suspend ${nameOf(person)}?`}
+      write={suspend}
+    >
+      They lose access to this organization at once, in the browser, the apps
+      and with their API keys, and their Bots stop working for them. Their
+      connections, Bots, conversations and role are kept until you reactivate
+      them.
+    </ConfirmPersonDialog>
+  );
+}
+
+/** Asks before signing somebody out of all their devices. A refusal stays in the dialog. */
+function SignOutPersonDialog({
+  onOpenChange,
+  onSignedOut,
+  open,
+  person,
+}: {
+  onOpenChange: (open: boolean) => void;
+  onSignedOut: (elsewhere: boolean) => void;
+  open: boolean;
+  person: Person;
+}) {
+  const signOut = useMutation(signOutPersonMutationOptions());
+  return (
+    <ConfirmPersonDialog
+      action={["Sign out", "Signing out…"]}
+      confirm={async () =>
+        onSignedOut((await signOut.mutateAsync(person.id)).signedInElsewhere)
+      }
+      onOpenChange={onOpenChange}
+      open={open}
+      title={`Sign ${nameOf(person)} out of their devices?`}
+      write={signOut}
+    >
+      Their browsers, phone app, OpenBot Desktop and command line are signed out
+      of this organization. They can sign in again, and their API keys keep
+      working. If they're in another organization too, they stay signed in there
+      and can open this one from there. To keep them out, suspend them.
+    </ConfirmPersonDialog>
+  );
+}
+
+function ConfirmPersonDialog({
+  action: [action, acting],
+  children,
+  confirm,
+  onOpenChange,
+  open,
+  title,
+  write,
+}: {
+  action: [string, string];
+  children: ReactNode;
+  confirm: () => Promise<unknown>;
+  onOpenChange: (open: boolean) => void;
+  open: boolean;
+  title: string;
+  write: { error: Error | null; isPending: boolean; reset: () => void };
+}) {
+  const { reset } = write;
+  // A refusal from a previous attempt is not news about this one.
+  useEffect(() => {
+    if (open) reset();
+  }, [open, reset]);
+  return (
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{children}</DialogDescription>
+        </DialogHeader>
+        {write.error ? (
+          <p className="text-destructive text-sm" role="alert">
+            {failureSaid(write.error)}
+          </p>
+        ) : null}
+        <DialogFooter>
+          <Button onClick={() => onOpenChange(false)} size="sm" variant="ghost">
+            Cancel
+          </Button>
+          <Button
+            disabled={write.isPending}
+            onClick={() => {
+              // A refusal is on the write and drawn above; staying open says "not done".
+              void confirm().then(
+                () => onOpenChange(false),
+                () => undefined,
+              );
+            }}
+            size="sm"
+            variant="destructive"
+          >
+            {write.isPending ? acting : action}
           </Button>
         </DialogFooter>
       </DialogContent>

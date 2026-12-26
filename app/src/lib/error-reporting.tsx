@@ -1,6 +1,9 @@
 import type { ErrorComponentProps } from "@tanstack/react-router";
 import { BeingDeletedPage } from "@/components/auth/being-deleted-page";
-import { CompanySignInPage } from "@/components/auth/company-sign-in-page";
+import {
+  CompanySignInPage,
+  SuspendedPage,
+} from "@/components/auth/company-sign-in-page";
 import { RouteError } from "@/components/layout/route-error";
 import { SupportRefusedPage } from "@/components/layout/support-refused-page";
 import { UnavailablePage } from "@/components/layout/unavailable-page";
@@ -12,7 +15,8 @@ import {
   recordSignedOutAppError,
 } from "@/lib/api/generated/product-events/product-events";
 import { idempotencyKey } from "@/lib/api/request";
-import { heldOutBySso } from "@/lib/auth/held-out";
+import { heldOutBySso, suspendedHere } from "@/lib/auth/held-out";
+import { cancelledRead } from "@/lib/cancelled-reads";
 import { recordProblem } from "@/lib/desktop/problems";
 import { desktopShell } from "@/lib/desktop/shell";
 import { deviceContext, pageContext } from "@/lib/error-context";
@@ -441,8 +445,8 @@ export function browserNoise(report: {
 /**
  * Tell OpenBot about an error the app did not handle. Never throws, never waits. `where` is where it
  * was thrown, when known (`thrownAt`). Cloudflare's own errors are left out (`fromCloudflare`), and
- * so are browser extensions' and injected scripts' (`fromExtension`), and the browser's own noise
- * (`browserNoise`).
+ * so are browser extensions' and injected scripts' (`fromExtension`), the browser's own noise
+ * (`browserNoise`), and what a read OpenBot cancelled on purpose was rejected with (`cancelledRead`).
  */
 export function reportAppError(
   source: AppErrorSource,
@@ -452,6 +456,7 @@ export function reportAppError(
   try {
     const report = described(error);
     if (
+      cancelledRead(error) ||
       fromCloudflare(error, report, where) ||
       fromExtension(report, where) ||
       browserNoise(report)
@@ -548,6 +553,7 @@ export function ReportedErrorComponent(props: ErrorComponentProps) {
   // Wherever it was found, it is answered with its own page, never the router's error screen.
   if (beingDeleted) return <BeingDeletedPage />;
   if (heldOut) return <CompanySignInPage refusal={error.message} />;
+  if (suspendedHere(error)) return <SuspendedPage refusal={error.message} />;
   if (none) return <NoOrganizationPage />;
   if (supportRefused !== undefined)
     return <SupportRefusedPage said={supportRefused} />;

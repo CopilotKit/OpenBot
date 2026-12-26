@@ -163,7 +163,7 @@ export const TOOL_GROUPS: readonly ToolGroup[] = Object.freeze([
     holds: prefixed("mcp__routines__"),
   },
   {
-    line: "OpenBot's own settings: showing the person an app's card, and changing their settings, Bots, people and teams (how_do_i says where anything is in OpenBot).",
+    line: "OpenBot's own settings: showing the person a connector's card, and changing their settings, Bots, people and teams (how_do_i says where anything is in OpenBot).",
     search: "settings",
     holds: (name: string) =>
       name.startsWith("mcp__openbot-settings__") || name === "show_app_access",

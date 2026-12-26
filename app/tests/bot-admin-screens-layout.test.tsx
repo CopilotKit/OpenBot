@@ -445,7 +445,9 @@ describe.skipIf(!asked)("Bot admin's screens", () => {
               ).toBe("$412.50");
               // The requests waiting on the Bots the admin looks after.
               await expectSettled(() =>
-                page.getByRole("heading", { name: "Requests" }).count(),
+                page
+                  .getByRole("heading", { name: "Connector requests" })
+                  .count(),
               ).toBe(1);
             }
 
@@ -457,7 +459,7 @@ describe.skipIf(!asked)("Bot admin's screens", () => {
               expect(await rowValues(page)).toMatchObject({
                 skills: "What it knows how to do. | 5 skills",
                 routines: "1 paused | 2 routines · 1 trigger",
-                connectors: "2 actions ask first | 2 apps",
+                connectors: "2 actions ask first | 2 connectors",
                 computer: "One per person, only for this Bot. | On",
                 sharing:
                   "Conversations private · Learning shared | 1 team, 2 people",

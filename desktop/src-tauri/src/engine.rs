@@ -714,6 +714,10 @@ fn command_at(engine: Engine, binary: &Path) -> Command {
 /// `command_at`, with OpenBot's Docker configuration kept in `docker_config`.
 fn command_configured(engine: Engine, binary: &Path, docker_config: Option<&Path>) -> Command {
     let mut built = command(binary);
+    // Compose ranks its own environment above the installation's `.env`, so a variable of that name
+    // OpenBot was started with would be taken for the installation's own. A caller that has the
+    // installation's hands it over after this.
+    built.env_remove(crate::stack::database_password::SETTING);
     let mut path = tools_dir()
         .map(|dir| path_with(dir))
         .or_else(|| std::env::var_os("PATH"));

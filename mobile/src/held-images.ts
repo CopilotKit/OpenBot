@@ -270,14 +270,18 @@ export function replyMarkdown(
  * The address the renderer loads a picture from (`resolveImageSource`): the picture itself when it is this
  * OpenBot's own or the person has shown it, and otherwise an empty one, which loads nothing and keeps the
  * renderer's placeholder.
+ *
+ * Asked for with a header, always: the renderer keeps a picture asked for without one in a folder on the phone,
+ * where it stays after the person has signed out, and one asked for with a header in memory only
+ * (react-native-enriched-markdown's ENRMImageDownloader.m and ImageDownloader.kt).
  */
 export function imageSource(
   url: string,
   origins: readonly string[],
   shown: ReadonlySet<string>,
-): { uri: string } {
+): { uri: string; headers?: Record<string, string> } {
   const loading = loadingAddress(url);
   if (!loading) return { uri: "" };
   if (isHeldAddress(url, origins) && !shown.has(loading)) return { uri: "" };
-  return { uri: loading };
+  return { uri: loading, headers: { "cache-control": "no-store" } };
 }

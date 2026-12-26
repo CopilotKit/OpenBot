@@ -407,7 +407,9 @@ export function DeleteAccountDialog({
                 Your conversations, memory, Bots, skills and routines that are
                 only yours.
               </li>
-              <li>Your saved logins, connections, files and computer.</li>
+              <li>
+                Your saved logins, connector accounts, files and computer.
+              </li>
             </WhatHappens>
             <WhatHappens icon={IconArchive} title="Kept, without your name">
               <li>

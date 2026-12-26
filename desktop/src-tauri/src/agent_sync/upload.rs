@@ -26,6 +26,9 @@ pub struct Sent {
 pub const TOO_MANY: &str =
     "OpenBot has taken all the imports it takes today. It will try again later.";
 
+/// The person hasn't said yes to this server, or turned the sync off meanwhile.
+pub const NOT_ALLOWED: &str = "Syncing with this OpenBot is off.";
+
 pub trait Upload {
     /// Send one zip as an import from `source`, and wait for it to be imported.
     fn send(&mut self, source: Source, file_name: &str, zip: &[u8]) -> Result<Sent, String>;
@@ -73,14 +76,17 @@ struct ProblemBody {
 /// The import API of the OpenBot the window shows, as the person signed in there.
 pub struct ImportApi<'a> {
     pub api: &'a Api,
+    /// Whether the person's yes still holds, asked before every request and every retry of one.
+    pub allowed: &'a dyn Fn() -> bool,
     /// The longest to wait for an import to finish once its file is in.
     pub patience: Duration,
 }
 
 impl<'a> ImportApi<'a> {
-    pub fn new(api: &'a Api) -> Self {
+    pub fn new(api: &'a Api, allowed: &'a dyn Fn() -> bool) -> Self {
         ImportApi {
             api,
+            allowed,
             patience: Duration::from_secs(30 * 60),
         }
     }
@@ -92,9 +98,12 @@ impl<'a> ImportApi<'a> {
         content_type: Option<&'static str>,
         body: Option<Vec<u8>>,
     ) -> Result<AssistantImport, String> {
-        let (status, answer) = self
-            .api
-            .exchange(method.clone(), path, content_type, body)?;
+        if !(self.allowed)() {
+            return Err(NOT_ALLOWED.to_owned());
+        }
+        let (status, answer) =
+            self.api
+                .exchange(method.clone(), path, content_type, body, self.allowed)?;
         if (200..300).contains(&status) {
             return serde_json::from_slice(&answer).map_err(|error| {
                 format!("{method} {path}: answered {status}, unreadable: {error}")

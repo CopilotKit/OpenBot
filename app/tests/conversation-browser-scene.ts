@@ -80,6 +80,10 @@ export type ConversationServer = {
   reset: () => void;
   /** Whether a new conversation's first run may go with the request that makes it, from here on. */
   firstRunInCreate: (on: boolean) => void;
+  /** Whether this OpenBot has a license of its own (`licenceStatus`), from here on. No to begin with. */
+  ownLicence: (on: boolean) => void;
+  /** Whether a run stays under way once it has begun, so Stop stays on screen, from here on. */
+  holdsRuns: (on: boolean) => void;
   stop: () => Promise<void>;
 };
 
@@ -93,11 +97,16 @@ export type ConversationServer = {
 export async function startConversationServer({
   answer: answered,
   fixture = "composer-long-paste.fixture.tsx",
+  also,
 }: {
   answer: string;
   fixture?: string;
+  /** What this test's server answers itself, asked first: undefined leaves it to the scene. */
+  also?: (request: Request) => Promise<Response | undefined>;
 }): Promise<ConversationServer> {
   let firstRunInCreate = false;
+  let licenceStatus = false;
+  let holdsRuns = false;
   let scene = freshScene();
   let origin = "";
   let minted = 0;
@@ -151,6 +160,7 @@ export async function startConversationServer({
       emit(run, { type: "RUN_STARTED" });
       emit(run, { type: "TEXT_MESSAGE_START", messageId, role: "assistant" });
       emit(run, { type: "TEXT_MESSAGE_CONTENT", messageId, delta: answered });
+      if (holdsRuns) return;
       emit(run, { type: "TEXT_MESSAGE_END", messageId });
       emit(run, { type: "RUN_FINISHED" });
       run.over = true;
@@ -186,6 +196,8 @@ export async function startConversationServer({
 
   /** What the server answers at the API's and the runtime's addresses. */
   async function answer(request: Request): Promise<Response | undefined> {
+    const own = await also?.(request.clone());
+    if (own) return own;
     const path = new URL(request.url).pathname;
     if (path === "/api/copilotkit/info")
       return json({
@@ -281,6 +293,7 @@ export async function startConversationServer({
         localEvaluation: false,
         edition: "team",
         firstRunInCreate,
+        licenceStatus,
         authProviders: [],
         ssoConfigured: false,
         ssoRequired: false,
@@ -387,6 +400,12 @@ export async function startConversationServer({
     },
     firstRunInCreate: (on) => {
       firstRunInCreate = on;
+    },
+    ownLicence: (on) => {
+      licenceStatus = on;
+    },
+    holdsRuns: (on) => {
+      holdsRuns = on;
     },
     stop: () => server.stop(true),
   };

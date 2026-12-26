@@ -10,6 +10,7 @@ import {
   TRUSTED_TYPES_POLICY_NAMES,
 } from "@/lib/trusted-types";
 import { expectSettled } from "../../tests/support/settled-read";
+import { appPolicyMeta } from "./app-policy";
 import { still } from "./page-still";
 import { setDefaultTimeout, test } from "./renderer-crash";
 
@@ -51,21 +52,11 @@ const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 const THEMES = ["light", "dark"] as const;
 
-/** The Content-Security-Policy `<meta>` in the app's `index.html`, as written. */
-function cspMeta(): string | null {
-  const html = readFileSync(join(APP, "index.html"), "utf8");
-  return (
-    /<meta\s+http-equiv="Content-Security-Policy"[^>]*>/i.exec(html)?.[0] ??
-    null
-  );
-}
-
 describe("Trusted Types are switched on for the whole app", () => {
   test("index.html enforces them before any script, for exactly the policies the app makes", () => {
     const html = readFileSync(join(APP, "index.html"), "utf8");
-    const meta = cspMeta();
-    expect(meta).not.toBeNull();
-    const content = /content="([^"]*)"/.exec(meta ?? "")?.[1] ?? "";
+    const meta = appPolicyMeta();
+    const content = /content="([^"]*)"/.exec(meta)?.[1] ?? "";
     const directives = Object.fromEntries(
       content
         .split(";")
@@ -80,7 +71,7 @@ describe("Trusted Types are switched on for the whole app", () => {
     // Never a name a script could take again, which would undo the list.
     expect(directives["trusted-types"]).not.toContain("'allow-duplicates'");
     // Before the first script: a policy in the head after a script does not cover it.
-    expect(html.indexOf(meta ?? "")).toBeLessThan(html.indexOf("<script"));
+    expect(html.indexOf(meta)).toBeLessThan(html.indexOf("<script"));
   });
 
   test("only an empty function goes unlogged when code from a string is refused", () => {
@@ -274,7 +265,7 @@ async function open(
       problems.push(text);
   });
   page.on("pageerror", (error) => problems.push(`pageerror: ${error.message}`));
-  const meta = cspMeta() ?? "";
+  const meta = appPolicyMeta();
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/v2/organizations/default/deployment")
@@ -371,11 +362,51 @@ const SURFACES: Record<string, (page: Page) => Promise<void>> = {
       .waitFor();
   },
   async generative(page) {
-    // CopilotKit's sandbox frame (websandbox), its own script having drawn into it.
-    await page
-      .frameLocator("iframe.websandbox__frame")
+    // An interface a Bot wrote, in a conversation, its own script having drawn into it.
+    const frame = page.frameLocator("iframe.websandbox__frame");
+    await frame
       .locator("#out")
       .getByText("Drawn by its own script")
+      .waitFor({ timeout: 20_000 });
+    // First in it: the sandbox's script, the frame's policy, the focus rule; then the page's own.
+    await expectSettled(() =>
+      frame.locator("html").evaluate((html) => ({
+        head: [...(html.querySelector("head")?.children ?? [])]
+          .slice(0, 5)
+          .map((element) =>
+            element.localName === "script"
+              ? element.textContent?.includes("document.hasFocus()")
+                ? "focus rule"
+                : element.textContent?.includes("ruledFirst")
+                  ? "own script"
+                  : "sandbox script"
+              : element.getAttribute("http-equiv") || element.localName,
+          ),
+        ruledFirst: (window as { ruledFirst?: boolean }).ruledFirst,
+        moved: (window as { moved?: number }).moved ?? "no",
+        note: html.getAttribute("data-note"),
+      })),
+    ).toEqual({
+      head: [
+        "sandbox script",
+        "Content-Security-Policy",
+        "focus rule",
+        "own script",
+        "title",
+      ],
+      ruledFirst: true,
+      moved: "no",
+      note: "</script><head><script>window.moved=1</script>",
+    });
+  },
+  async playground(page) {
+    // Admin's Playground, the whole screen, its starter component drawn in the preview.
+    await page
+      .getByRole("heading", { name: "Playground" })
+      .waitFor({ timeout: 20_000 });
+    await page
+      .frameLocator("iframe.websandbox__frame")
+      .getByRole("heading", { name: "A worked example" })
       .waitFor({ timeout: 20_000 });
   },
   async mcp(page) {

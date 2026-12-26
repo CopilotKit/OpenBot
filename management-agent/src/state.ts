@@ -130,6 +130,15 @@ export const EMPTY_STATE: AgentState = {
   handledCommands: [],
 };
 
+/**
+ * A stopped upgrade whose release then came up, and for which the agent asked Flux, once, to run it
+ * again (`ManagementAgent.askFluxOnce`). In the journal and not in state.json, which an older agent
+ * reads strictly.
+ */
+export interface AskedJournal extends PromotionJournal {
+  fluxReset?: { digest: string; token: string };
+}
+
 /** Phases after which another promotion may start. */
 export function journalBlocks(journal: PromotionJournal | null) {
   return journal !== null && !["accepted", "failed"].includes(journal.phase);

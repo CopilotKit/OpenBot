@@ -17,8 +17,8 @@ export function ChiefOfStaffAppsScreen() {
     <PageShell
       className={WHOLE_ROWS}
       backButton={BACK_TO_SETTINGS}
-      description="Each app you connected. Switch one off and your Chief of Staff stops reading it."
-      title="Your apps"
+      description="Choose which connectors your Chief of Staff can read through."
+      title="Your connectors"
     >
       <ProactivityOffNotice off={off} />
       {/* Each app's switch: the one screen that changes which apps it reads. */}

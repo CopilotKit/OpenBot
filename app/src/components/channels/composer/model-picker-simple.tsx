@@ -37,6 +37,7 @@ import {
   stopFor,
 } from "@/lib/models/sizes";
 import { cn } from "@/lib/utils";
+import { CONTROL_CHEVRON, NAMED_CONTROL } from "./frame";
 import {
   AUTO_SAYS,
   AutoRow,
@@ -343,7 +344,10 @@ export function SimplePicker({
               className={cn(
                 showValue
                   ? "min-w-0 w-full justify-start gap-2 px-3 font-normal"
-                  : "h-8 shrink-0 gap-1.5 px-2 font-normal text-muted-foreground",
+                  : cn(
+                      NAMED_CONTROL,
+                      "h-8 gap-1.5 px-2 font-normal text-muted-foreground",
+                    ),
                 className,
               )}
               data-slot="composer-model"
@@ -375,7 +379,7 @@ export function SimplePicker({
               >
                 {label}
               </span>
-              <IconChevronDown aria-hidden className="size-3.5 shrink-0" />
+              <IconChevronDown aria-hidden className={CONTROL_CHEVRON} />
             </PopoverTrigger>
           }
         />

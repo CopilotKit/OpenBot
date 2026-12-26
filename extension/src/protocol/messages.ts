@@ -332,13 +332,20 @@ export type PageToBackground =
   | { type: "page.update" }
   /** Whether Bots may use this browser, and the conversations whose Bot uses it now (background/bot-browser). */
   | { type: "page.browser" }
-  /** The person's switch "Let your Bots use this browser", on the popup or the options page. */
-  | { type: "page.browser.allow"; on: boolean }
+  /** The person's switch "Let your Bots use this browser", on the popup or the options page, for the connection the page
+   * showed it for (page.browser's `connection`). */
+  | { type: "page.browser.allow"; on: boolean; connection: string }
   /** Stop: one conversation's Bot, or every Bot using this browser when `sessionId` is absent. */
   | { type: "page.browser.stop"; sessionId?: string }
   /** The consent page's question, and the person's answer to it. */
   | { type: "page.browser.consent.pending" }
-  | { type: "page.browser.consent"; taskId: string; allow: boolean }
+  | {
+      type: "page.browser.consent";
+      taskId: string;
+      /** The question's own `connection`. */
+      connection: string;
+      allow: boolean;
+    }
   | { type: "RECORDER_E2E_FLOOD"; count: number };
 /** A Bot using this browser now, for the popup and the options page. */
 export type BotBrowserSession = {
@@ -349,14 +356,22 @@ export type BotBrowserSession = {
 /** page.browser's answer. */
 export type BotBrowserState = {
   ok: true;
-  browser: { allowed: boolean; sessions: BotBrowserSession[] };
+  browser: {
+    /** The connection `allowed` is about, and its OpenBot's address; null while this browser is connected to none. */
+    connection: string | null;
+    openbot: string | null;
+    allowed: boolean;
+    sessions: BotBrowserSession[];
+  };
 };
 /** page.browser.consent.pending's answer: the question, or null when nothing waits. */
 export type BotConsentState = {
   ok: true;
   consent: {
     taskId: string;
+    connection: string;
     botName: string;
+    /** The address of the OpenBot that asks, with its scheme and port. */
     openbot: string;
     site: string;
   } | null;

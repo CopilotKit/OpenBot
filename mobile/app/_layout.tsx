@@ -14,11 +14,13 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { chooseOrganization, setSignedInPerson } from "../src/api";
 import { authClient } from "../src/auth";
+import { AwayCover, useAwayCover } from "../src/away-cover";
 import { useCriticalUpdate } from "../src/critical-update-gate";
 import { DeletionGate, useDeletionGate } from "../src/deletion-gate";
 import { withSecurityFloor } from "../src/floor-gate";
 import { announceGallery } from "../src/gallery/announce";
 import { NO_HEADER_LEFT, useHeaderOptions } from "../src/header";
+import { forgetKeptAnswers } from "../src/kept-answers";
 import {
   LaunchProvider,
   useLaunchExpectsOrb,
@@ -100,7 +102,7 @@ const SHEET =
       } as const);
 
 function Layout() {
-  const { data: session, isPending, refetch } = authClient.useSession();
+  const { data: session, isPending, error, refetch } = authClient.useSession();
   const person = session?.user.id;
   // Who is signed in, said before anything below asks for their organization: each person's pick is their own.
   setSignedInPerson(person);
@@ -184,6 +186,16 @@ function Layout() {
     verdict !== "checking",
     verdict !== "checking" && verdict.kind !== "ok",
   );
+  // Covered while the person is away, and until OpenBot says this phone is still signed in: src/away-cover.tsx.
+  const away = useAwayCover(signedIn);
+  // Notifications already on the phone say what was in the person's chats, and so do the pictures it kept: they go with
+  // the sign-in. Not while OpenBot can't be reached: the person may still be signed in.
+  const signedOut = answered.current && !signedIn && !error;
+  useEffect(() => {
+    if (!signedOut) return;
+    void Notifications.dismissAllNotificationsAsync().catch(() => {});
+    forgetKeptAnswers();
+  }, [signedOut]);
   const header = useHeaderOptions();
   // The status bar's clock and icons in the text color: dark on the light scheme, light on the dark. Android draws
   // them light on its own, which on OpenBot's light background could hardly be read.
@@ -263,20 +275,20 @@ function Layout() {
             />
             <Stack.Screen
               name="browse-apps"
-              options={{ title: "Browse apps" }}
+              options={{ title: "Browse connectors" }}
             />
             <Stack.Screen name="vault" options={{ title: "Vault" }} />
             <Stack.Screen
               name="add-server"
               options={{
-                title: "Add custom MCP",
+                title: "Add custom MCP connector",
                 ...SHEET,
                 sheetAllowedDetents: [SHEET_FULL],
               }}
             />
             <Stack.Screen
               name="connections"
-              options={{ title: "Connections" }}
+              options={{ title: "Connectors" }}
             />
             <Stack.Screen
               name="delete-account"
@@ -311,7 +323,7 @@ function Layout() {
               name="organizations"
               options={{ title: "Organizations" }}
             />
-            <Stack.Screen name="plugins" options={{ title: "Apps" }} />
+            <Stack.Screen name="plugins" options={{ title: "Connectors" }} />
             <Stack.Screen name="bot-setup" options={{ title: "Setup" }} />
             <Stack.Screen name="bot-sharing" options={{ title: "Sharing" }} />
             <Stack.Screen name="bot-activity" options={{ title: "Activity" }} />
@@ -386,6 +398,7 @@ function Layout() {
       {/* An account being deleted: only the page that says so, over everything but an update. */}
       <DeletionGate gate={deletion} />
       <VersionGate verdict={verdict} onRetry={() => void check()} />
+      <AwayCover cover={away.cover} onRetry={away.retry} />
     </View>
   );
 }

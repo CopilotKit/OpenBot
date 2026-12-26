@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { NewBotSheet } from "@/components/agents/new-bot-sheet";
+import { useDraftSkipApprovals } from "@/components/approvals/skip-approvals";
 import {
   canSend,
   type PersonRecipient,
@@ -17,9 +18,12 @@ import {
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import {
   forgetSendingDraft,
+  keepDraftPicks,
+  readDraftPicks,
   rememberSendingDraft,
   sendingDraftLeftBehind,
 } from "@/components/channels/composer/saved-draft";
+import { useDraftPicks } from "@/components/channels/composer/use-draft-picks";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { ToField } from "@/components/channels/to-field";
 import { seedMessage } from "@/components/channels/transcript-messages";
@@ -32,7 +36,10 @@ import {
   agentQueryOptions,
 } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { useBotTakesModelChoice } from "@/lib/bot-agents/queries";
+import {
+  takesNoModelChoice,
+  useBotTakesModelChoice,
+} from "@/lib/bot-agents/queries";
 import { fallbackBot, useStartChannel } from "@/lib/channels/start";
 import { useStartedFrom } from "@/lib/channels/started-from";
 import {
@@ -188,8 +195,13 @@ function NewConversation({ composition }: { composition: string }) {
   const [draftKey] = useState(
     () => sendingDraftLeftBehind(SENDING_FROM) ?? `new:${composition}`,
   );
-  const { startChosen, startGroup, startShared, startPicked, pending } =
-    useStartChannel(draftKey);
+  // The model, Skip approvals and To: picked for that message, kept with it.
+  const kept = useDraftPicks(draftKey);
+  /** To: as it was left. A link that names another Bot is a choice made since, and wins. */
+  const [leftTo] = useState(() => {
+    const { to } = readDraftPicks(draftKey);
+    return to && (!agent || to.botIds[0] === agent) ? to : undefined;
+  });
   const {
     data: profiles,
     isError: rosterError,
@@ -267,14 +279,31 @@ function NewConversation({ composition }: { composition: string }) {
         : null;
   /** Bots picked in the To: field, in the order they will answer; the URL's Bot until one is picked. */
   const [picked, setPicked] = useState<AgentProfile[] | null>(null);
-  const selected = picked ?? (chosen ? [chosen] : []);
+  const selected =
+    picked ??
+    (leftTo
+      ? usableBots(leftTo.botIds, [
+          ...(profiles ?? []),
+          // A Bot the URL names may be hidden from the list and still be theirs to message.
+          ...(chosen && !listed ? [chosen] : []),
+        ])
+      : chosen
+        ? [chosen]
+        : []);
   const recipients: Recipient[] = selected.map((profile) => ({
     id: profile.id,
     name: profile.name,
   }));
   const group = startsGroup(recipients);
   /** People picked to start with, which makes it a shared conversation where that is offered. */
-  const [people, setPeople] = useState<PersonRecipient[]>([]);
+  const [people, setPeople] = useState<PersonRecipient[]>(leftTo?.people ?? []);
+  // The URL carries the first Bot through a reload; the others and the people are kept here.
+  useEffect(() => {
+    if (picked)
+      keepDraftPicks(draftKey, {
+        to: { botIds: picked.map((bot) => bot.id), people },
+      });
+  }, [draftKey, picked, people]);
   // Offered to named people only: everyone else gets today's To:, Bots alone.
   const offersShared = useSharedConversations();
   const shared = offersShared && startsShared(recipients, people);
@@ -287,7 +316,8 @@ function NewConversation({ composition }: { composition: string }) {
    * group chat from one. A Bot this person can't use stays out, and the line under To: says so.
    */
   const startedFrom = useStartedFrom(from, meId, offersShared);
-  const prefilled = useRef(false);
+  // Not over a To: the person had already changed when they left.
+  const prefilled = useRef(leftTo !== undefined);
   const usable = usableBots(startedFrom?.botIds ?? [], profiles);
   const leftOut = startedFrom ? startedFrom.botIds.length - usable.length : 0;
   useEffect(() => {
@@ -296,6 +326,18 @@ function NewConversation({ composition }: { composition: string }) {
     setPicked(usableBots(startedFrom.botIds, profiles));
     setPeople(startedFrom.people);
   }, [startedFrom, profiles]);
+  /** The Bots the first message goes to: those in To:, else the one named with `@`, else the default. */
+  const [mentioned, setMentioned] = useState<string | null>(null);
+  const goesTo = selected.length
+    ? selected.map((profile) => profile.id)
+    : [
+        profiles?.find((profile) => profile.id === mentioned)?.id ??
+          fallback?.id,
+      ].filter((id) => id !== undefined);
+  // How the conversation will ask, picked before it exists and saved before its first message runs.
+  const skipApprovals = useDraftSkipApprovals(goesTo, kept("skipApprovals"));
+  const { startChosen, startGroup, startShared, startPicked, pending } =
+    useStartChannel(draftKey, skipApprovals.choice);
   /*
    * A model can be picked before the first message when the conversation is with one Bot that runs
    * on OpenBot's own model. The pick is saved with the conversation, before the message runs.
@@ -312,7 +354,6 @@ function NewConversation({ composition }: { composition: string }) {
    */
   const openBotPicks = recipients.length === 0;
   /** The Bot named with `@` while nobody is in To:: its default is what the first message runs on. */
-  const [mentioned, setMentioned] = useState<string | null>(null);
   const mentionedBot =
     openBotPicks && mentioned
       ? profiles?.find((profile) => profile.id === mentioned)
@@ -325,11 +366,13 @@ function NewConversation({ composition }: { composition: string }) {
   const draftModel = useDraftModel(
     pickable ? models.data : undefined,
     pickable ? selected[0]?.defaultModel : undefined,
+    kept("chosenBotModel"),
   );
   const pickedBotModel = usePickedBotModel(
     openBotPicks ? models.data : undefined,
     profiles,
     mentionedBot,
+    kept("model"),
   );
   // A group's first message goes to all of its Bots, so no one Bot's commands are offered.
   const skillCommands = useSkillCommands(
@@ -506,6 +549,8 @@ function NewConversation({ composition }: { composition: string }) {
     setSent(seedMessage(draft.text, newId()));
 
     try {
+      const model = await draftModel.atSend({ botId: recipient.id });
+      const [bot] = selected;
       // Recorded, then started: a coworker picked here is as much a choice as an `@` on the
       // home screen, and the trail has to say so for both.
       // A `/` skill stays at the start of the words, where the server finds it, as it does for
@@ -513,7 +558,9 @@ function NewConversation({ composition }: { composition: string }) {
       await startChosen(
         recipient.id,
         draft.text,
-        draftModel.requested,
+        model && bot && !(await takesNoModelChoice(queryClient, bot))
+          ? model.request
+          : null,
         undefined,
         draft.attachments,
       );
@@ -633,28 +680,33 @@ function NewConversation({ composition }: { composition: string }) {
          * start takes no model to give them, so a choice here would be quietly dropped.
          */
         modelPicker={
-          shared ? undefined : openBotPicks ? (
-            <ModelPicker
-              // A Bot connected from outside OpenBot picks its own model: nothing to pick here.
-              catalogue={
-                mentionedBot?.runsOnOpenBotModel === false
-                  ? undefined
-                  : models.data
-              }
-              defaultModel={pickedBotModel.defaultModel}
-              defaultPick={pickedBotModel.defaultPick}
-              disabled={!fallback}
-              onChange={pickedBotModel.choose}
-              value={pickedBotModel.value}
-            />
-          ) : (
-            <ModelPicker
-              catalogue={pickable ? models.data : undefined}
-              defaultModel={draftModel.defaultModel}
-              defaultPick={draftModel.defaultPick}
-              onChange={draftModel.choose}
-              value={draftModel.value}
-            />
+          shared ? undefined : (
+            <>
+              {openBotPicks ? (
+                <ModelPicker
+                  // A Bot connected from outside OpenBot picks its own model: nothing to pick here.
+                  catalogue={
+                    mentionedBot?.runsOnOpenBotModel === false
+                      ? undefined
+                      : models.data
+                  }
+                  defaultModel={pickedBotModel.defaultModel}
+                  defaultPick={pickedBotModel.defaultPick}
+                  disabled={!fallback}
+                  onChange={pickedBotModel.choose}
+                  value={pickedBotModel.value}
+                />
+              ) : (
+                <ModelPicker
+                  catalogue={pickable ? models.data : undefined}
+                  defaultModel={draftModel.defaultModel}
+                  defaultPick={draftModel.defaultPick}
+                  onChange={draftModel.choose}
+                  value={draftModel.value}
+                />
+              )}
+              {skipApprovals.picker}
+            </>
           )
         }
         /*

@@ -237,7 +237,7 @@ export const updateChiefOfStaffAppsMutationOptions = (
           ME,
           { apps: [change] },
           once(),
-          { fallback: "Couldn't change which apps it reads. Try again." },
+          { fallback: "Couldn't change which connectors it reads. Try again." },
         )
       ).apps,
     onSuccess: (apps) => {

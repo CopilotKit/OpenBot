@@ -247,6 +247,17 @@ export class AgentCluster implements PromotionCluster {
       );
   }
 
+  /** Whether the server's rollout is done now, by the same rule, with at least one server to serve. */
+  async serverRolledOut(target: PromotionTarget) {
+    const [deployment, ...others] = await this.serverDeployments(target);
+    return (
+      deployment !== undefined &&
+      others.length === 0 &&
+      deploymentRolledOut(deployment) &&
+      (deployment.status?.availableReplicas ?? 0) > 0
+    );
+  }
+
   /** Waits for a Deployment's or StatefulSet's rollout (`kubectl rollout status`). */
   async waitForRollout(
     namespace: string,

@@ -148,6 +148,7 @@ function RouteComponent() {
           notHere={notHere}
           offered={offered}
           shared={shared}
+          threadId={channel.data?.threadId}
           filesButton={
             <FilesAndLinksButton
               actions={filesActions}
@@ -172,6 +173,7 @@ function GroupBody({
   filesButton,
   offered,
   shared,
+  threadId,
 }: {
   channelId: string;
   name: string | undefined;
@@ -185,6 +187,8 @@ function GroupBody({
   filesButton: ReactNode;
   /** A shared conversation, offered to this person: its people, who's here, and live turns. */
   shared: boolean;
+  /** The person's own thread in it. */
+  threadId: string | undefined;
 }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -232,7 +236,12 @@ function GroupBody({
         )
       ) : (
         // Remounted per channel so one group's transcript never flashes in another.
-        <GroupChat channelId={channelId} key={channelId} shared={shared} />
+        <GroupChat
+          channelId={channelId}
+          key={channelId}
+          shared={shared}
+          threadId={threadId}
+        />
       )}
     </div>
   );

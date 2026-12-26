@@ -269,7 +269,7 @@ const ASK_WORDS: Record<string, string> = {
 /** What an entry being handled is on. Unknown values say nothing. */
 const WAITING_WORDS: Record<string, string> = {
   working: "Working on it",
-  app: "Waiting on an app",
+  app: "Waiting on a connector",
   bot: "Waiting on another Bot",
   approval: "Finishing the rest, approval set aside",
 };
@@ -639,7 +639,9 @@ function AnswerHereRow({
 
 /**
  * An entry's quiet line of where and when: Now, what it asks, what it waits on, the app, the Bots and
- * when, with `after` (what a paused run was doing) after what it asks.
+ * when, with `after` (what a paused run was doing) after what it asks. When is when it last changed,
+ * the time the list is ordered by (`updatedAt`), so the times read in the rows' order: shown when it
+ * was raised, Needs you read 6h, 13h, 2h, 6h down the list (dogfooding, 19 Dec 2026).
  */
 function entryMeta(entry: TaskListEntry, after?: ReactNode): ReactNode[] {
   const holder = entry.bots[0];
@@ -666,7 +668,7 @@ function entryMeta(entry: TaskListEntry, after?: ReactNode): ReactNode[] {
     <span key="when">
       {entry.doneAt
         ? `Done ${relativeTime(entry.doneAt)}`
-        : relativeTime(entry.raisedAt)}
+        : relativeTime(entry.updatedAt)}
     </span>,
     entry.link ? (
       <a
@@ -698,7 +700,7 @@ function EntryBotOrb({ entry }: { entry: TaskListEntry }) {
   ) : null;
 }
 
-/** The compact row's line: Now, the Bot it came from (or holds it) and when. */
+/** The compact row's line: Now, the Bot it came from (or holds it) and when it last changed. */
 function compactMeta(entry: TaskListEntry): ReactNode[] {
   const bot = entryBot(entry);
   return [
@@ -708,7 +710,7 @@ function compactMeta(entry: TaskListEntry): ReactNode[] {
       </Badge>
     ) : null,
     bot ? <span key="bot">{bot.name}</span> : null,
-    <span key="when">{relativeTime(entry.raisedAt)}</span>,
+    <span key="when">{relativeTime(entry.updatedAt)}</span>,
   ];
 }
 

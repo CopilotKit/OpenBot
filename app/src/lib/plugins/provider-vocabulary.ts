@@ -70,8 +70,8 @@ export type ProviderVocabulary = {
 };
 
 const VOCABULARY: Record<PluginsProvider, ProviderVocabulary> = {
-  composio: { directoryLabel: "Browse apps", envVar: "COMPOSIO_API_KEY" },
-  arcade: { directoryLabel: "Browse apps", envVar: "ARCADE_API_KEY" },
+  composio: { directoryLabel: "Browse connectors", envVar: "COMPOSIO_API_KEY" },
+  arcade: { directoryLabel: "Browse connectors", envVar: "ARCADE_API_KEY" },
 };
 
 /*
@@ -80,8 +80,8 @@ const VOCABULARY: Record<PluginsProvider, ProviderVocabulary> = {
  * sentence once said "a few hundred apps" while its directory listed over 1,600.
  */
 const DIRECTORY_DESCRIPTION: Record<Edition, string> = {
-  team: "Apps nobody here has reviewed. Each person connects their own account.",
-  personal: "More apps you can connect.",
+  team: "Connectors nobody here has reviewed. Each person connects their own account.",
+  personal: "More connectors you can connect.",
 };
 
 export function providerVocabulary(
@@ -97,7 +97,7 @@ export function providerVocabulary(
  * fallback once spelled a vendor on its own and printed Composio's name on an Arcade deployment.
  */
 export function directoryReadFailure(_provider: PluginsProvider): string {
-  return "Couldn't load the apps you can connect. Try again in a moment.";
+  return "Couldn't load the connectors you can connect. Try again in a moment.";
 }
 
 /**
@@ -114,26 +114,26 @@ export function directoryDescriptions(
   page: string;
   search: string;
 } {
-  const search = "Search by name. Nobody here has reviewed these apps.";
+  const search = "Search by name. Nobody here has reviewed these connectors.";
   switch (reader) {
     case "personal":
       return {
-        page: "Connect an app so your Bots can use it.",
-        search: "Search by name. OpenBot hasn't reviewed these apps.",
+        page: "Connect an account so your Bots can use the service.",
+        search: "Search by name. OpenBot hasn't reviewed these connectors.",
       };
     case "connect":
       return {
-        page: "Connect an app to use it yourself. Everyone in your organization can then connect their own account.",
+        page: "Connect your account to use the service. Everyone in your organization can then connect their own account.",
         search,
       };
     case "request":
       return {
-        page: "Find an app and ask an admin for it. Once it's ready, connect your own account.",
+        page: "Find a connector and ask an admin for it. Once it's ready, connect your own account.",
         search,
       };
     default:
       return {
-        page: "Connect an app to make its tools available to Bots. Each person still connects their own account before a Bot reads anything.",
+        page: "Add a connector to make its tools available to Bots. Each person still connects their own account before a Bot reads anything.",
         search,
       };
   }
@@ -144,7 +144,7 @@ export function directoryDescriptions(
  * apps under Connections, with the directory as one more tile ({@link moreAppsRow}).
  */
 export function moreAppsSectionDescription(_provider: PluginsProvider): string {
-  return "More apps people can connect through OpenBot. Nobody here has reviewed them.";
+  return "More connectors people can connect through OpenBot. Nobody here has reviewed them.";
 }
 
 /**
@@ -180,7 +180,7 @@ export function moreAppsRow(
           : hosted
             ? // OpenBot Cloud (`managePaths().hosted`): its admins hold no environment, and nothing they do turns it on.
               notAvailableText("appDirectory")
-            : `Not set up. Set ${envVar} on this deployment to browse its apps.`,
+            : `Not set up. Set ${envVar} on this deployment to browse its connectors.`,
       linked: false,
     };
   }
@@ -233,8 +233,8 @@ export function brokeredReach(
   if (!personal) {
     return {
       description: takesKey
-        ? "Each person connects their own account with a key from the app, and a Bot sees only what that person can see."
-        : `${hosted ? "OpenBot" : "This deployment"} holds one key for every app like this. Each person connects their own account, and a Bot sees only what that person can see. There is no token to paste.`,
+        ? "Each person connects their own account with a key from the connector, and a Bot sees only what that person can see."
+        : `${hosted ? "OpenBot" : "This deployment"} holds one key for every connector like this. Each person connects their own account, and a Bot sees only what that person can see. There is no token to paste.`,
       badge,
     };
   }
@@ -279,8 +279,8 @@ export function brokeredKeyMissing(
   if (reader === "person")
     return `${notHere} This account can't be connected or disconnected here.`;
   if (hosted)
-    return `${notHere} This account can't be connected or disconnected here. The app stays turned on, and its tool grants still stand.`;
-  return `Set ${VOCABULARY[provider].envVar} on this deployment. Until then, this account can't be connected or disconnected here. The app stays turned on, and its tool grants still stand.`;
+    return `${notHere} This account can't be connected or disconnected here. The connector stays turned on, and its tool grants still stand.`;
+  return `Set ${VOCABULARY[provider].envVar} on this deployment. Until then, this account can't be connected or disconnected here. The connector stays turned on, and its tool grants still stand.`;
 }
 
 /**
@@ -309,8 +309,8 @@ export function disconnectSiblingsNotice(answer: {
   if (unanswered > 0) {
     parts.push(
       siblings.length > 0
-        ? `${unanswered} other ${unanswered === 1 ? "app" : "apps"} couldn't be checked and may be affected too.`
-        : `${unanswered} ${unanswered === 1 ? "app" : "apps"} on this connection couldn't be checked, so disconnecting may end ${unanswered === 1 ? "it" : "them"} too.`,
+        ? `${unanswered} other ${unanswered === 1 ? "connector" : "connectors"} couldn't be checked and may be affected too.`
+        : `${unanswered} ${unanswered === 1 ? "connector" : "connectors"} on this connection couldn't be checked, so disconnecting may end ${unanswered === 1 ? "it" : "them"} too.`,
     );
   }
   return parts.length > 0 ? parts.join(" ") : null;
