@@ -263,6 +263,12 @@ export type FirstEventRule = {
  *   match wins, before `first_event_seconds`;
  * - `idle_seconds`: how long a stream may then send nothing before it counts as stalled;
  * - `retries`: how many times a request that never started is sent again, with full-jitter backoff;
+ * - `retry_first_event_seconds`, where a row has it: the window for each try after the first, never
+ *   shorter than the first try's. A provider that holds requests in a queue while it is busy sends
+ *   nothing until the model starts, so a try sent again goes to the back of the same queue; it gets
+ *   longer, as Claude Code's retry after its first-byte deadline waits longer than the first attempt;
+ * - `retry_wait_seconds`, where a row has it: the wait before a try after a stall, jittered, in place
+ *   of the gateway's half-second first backoff, so a busy provider's queue is not asked again at once;
  * - `fresh_connection`: each try after a stall goes out on a new connection, over HTTP, never the
  *   socket or pooled connection that went quiet.
  */
@@ -272,6 +278,10 @@ export type StallPolicy = {
   readonly first_event?: readonly FirstEventRule[];
   /** Added to the first-event window per 32 KB of request, for the time a large body takes to send. */
   readonly first_event_seconds_per_32kb: number;
+  /** The window for each try after the first, where it is longer than the first try's. */
+  readonly retry_first_event_seconds?: number;
+  /** The wait before a try after a stall, jittered, where a busy provider asks for one. */
+  readonly retry_wait_seconds?: number;
   readonly idle_seconds: number;
   readonly retries: number;
   readonly fresh_connection: boolean;
@@ -290,12 +300,19 @@ export type StallCall = {
 /**
  * The first-event window, in seconds, a call on a route with this stall rule is held to, before the
  * allowance for its size, and the retries it allows: the first `first_event` rule that matches it,
- * else `first_event_seconds` and `retries`.
+ * else `first_event_seconds` and `retries`. `retrySeconds` is the window for each try after the
+ * first (`retry_first_event_seconds`, never shorter than the first try's), and `retryWaitSeconds`
+ * the wait before one, where the row names it.
  */
 export function firstEventOf(
   stall: StallPolicy,
   call: StallCall,
-): { seconds: number; retries: number } {
+): {
+  seconds: number;
+  retries: number;
+  retrySeconds: number;
+  retryWaitSeconds?: number | undefined;
+} {
   const effort = call.effort?.trim().toLowerCase() || "default";
   const model = call.model ?? "";
   const rule = stall.first_event?.find(
@@ -304,9 +321,12 @@ export function firstEventOf(
       (!each.apis || each.apis.includes(call.api)) &&
       (!each.efforts || each.efforts.includes(effort)),
   );
+  const seconds = rule?.seconds ?? stall.first_event_seconds;
   return {
-    seconds: rule?.seconds ?? stall.first_event_seconds,
+    seconds,
     retries: rule?.retries ?? stall.retries,
+    retrySeconds: Math.max(seconds, stall.retry_first_event_seconds ?? 0),
+    retryWaitSeconds: stall.retry_wait_seconds,
   };
 }
 
@@ -865,6 +885,23 @@ function requireStall(value: Json, where: string): void {
         fail(`${where}.retries must be a whole number from 0 to 10.`);
     });
   }
+  const retryWindow = value.retry_first_event_seconds;
+  if (
+    retryWindow !== undefined &&
+    (typeof retryWindow !== "number" ||
+      !Number.isInteger(retryWindow) ||
+      retryWindow < (value.first_event_seconds as number) ||
+      retryWindow >= (value.idle_seconds as number))
+  )
+    fail(
+      `${at}.retry_first_event_seconds must be a whole number of seconds, no shorter than first_event_seconds and shorter than idle_seconds.`,
+    );
+  const retryWait = value.retry_wait_seconds;
+  if (
+    retryWait !== undefined &&
+    (typeof retryWait !== "number" || !(retryWait >= 0) || retryWait > 60)
+  )
+    fail(`${at}.retry_wait_seconds must be a number of seconds from 0 to 60.`);
   const per32kb = value.first_event_seconds_per_32kb;
   if (typeof per32kb !== "number" || !(per32kb >= 0))
     fail(

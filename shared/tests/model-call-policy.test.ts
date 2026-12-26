@@ -394,9 +394,12 @@ describe("what every route says, once its extends are merged", () => {
         ["openai-api", "chat_completions", "gpt-6.2-sol", "xhigh", 73.4],
         // message_start comes before Claude's thinking.
         ["anthropic-api", "messages", "claude-opus-5-6", "high", 1.4],
-        // With its thinking notes streamed, Gemini's first byte comes in seconds.
-        ["gemini-api", "generate_content", "gemini-3.8-flash", "high", 9],
+        // With its thinking notes streamed, Gemini's first byte comes in seconds on a quiet key.
         ["gemini-api", "generate_content", "gemini-4-carbon", "high", 9],
+        // On OpenBot Cloud, while Google is in high demand, the request waits in Google's queue
+        // first: slowest single try that answered, 30.4 s (26 Dec 2026). Measured on the traffic
+        // the window is for, never only on a quiet key.
+        ["gemini-api", "generate_content", "gemini-3.8-flash", undefined, 30.4],
       ];
     for (const [id, api, model, effort, seconds] of measured) {
       const first = firstEventOf(stallPolicyOf(MODEL_CALL_ROUTES[id])!, {
@@ -415,17 +418,54 @@ describe("what every route says, once its extends are merged", () => {
           api: "responses",
         }).seconds,
       ).toBeLessThanOrEqual(60);
+    // Gemini's waits on Google's queue too, but a request that never starts is still let go in
+    // about a minute, never the five-minute silence the window replaced.
     expect(
       firstEventOf(stallPolicyOf(MODEL_CALL_ROUTES["gemini-api"])!, {
         api: "generate_content",
         model: "gemini-3.8-flash",
       }).seconds,
-    ).toBeLessThanOrEqual(60);
+    ).toBeLessThanOrEqual(90);
     // Gemini's window counts on its thinking notes: without them its first byte waited 139 s on
     // gemini-3.8-flash and 309 s on gemini-4-carbon.
     expect(MODEL_CALL_ROUTES["gemini-api"].reasoning.stream_thoughts).toBe(
       true,
     );
+  });
+
+  /**
+   * A BUSY PROVIDER'S QUEUE, ASKED AGAIN AT ONCE. FOUND ON CLOUD, 26 Dec 2026: Google held Gemini
+   * requests in its queue while it was in high demand; the 30 s window cut them and sent each again
+   * within half a second, to the back of the same queue, where 42 of 46 went silent again or were
+   * refused as busy. Where a row sets a longer window for the try after a stall, that try waits
+   * before it goes and gets at least the first try's window, and a call that never answers still ends
+   * well before the gateway's 295 s silence limit (never the five-minute waits the window was for).
+   */
+  test("a try after a stall waits first and gets a window no shorter than the first, ending before the silence limit", () => {
+    const SILENCE_LIMIT_SECONDS = 295;
+    for (const id of ROUTE_IDS) {
+      const stall = stallPolicyOf(MODEL_CALL_ROUTES[id]);
+      if (!stall || stall.retry_first_event_seconds === undefined) continue;
+      for (const api of STALL_APIS) {
+        const first = firstEventOf(stall, { api, model: "any-model" });
+        expect(first.retrySeconds, `${id} ${api}`).toBeGreaterThanOrEqual(
+          first.seconds,
+        );
+        const longest =
+          first.seconds +
+          (first.retryWaitSeconds ?? 0) +
+          first.retries * first.retrySeconds;
+        expect(longest, `${id} ${api}`).toBeLessThan(
+          SILENCE_LIMIT_SECONDS - 60,
+        );
+      }
+    }
+    const gemini = firstEventOf(
+      stallPolicyOf(MODEL_CALL_ROUTES["gemini-api"])!,
+      { api: "generate_content", model: "gemini-3.8-flash" },
+    );
+    expect(gemini.retrySeconds).toBeGreaterThan(gemini.seconds);
+    expect(gemini.retryWaitSeconds).toBeGreaterThanOrEqual(1);
   });
 
   /**
