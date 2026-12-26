@@ -153,7 +153,7 @@ const rowOf = (element: HTMLElement) =>
 async function openPicker(view: ReturnType<typeof draw>): Promise<HTMLElement> {
   fireEvent.click(await view.findByRole("button", { name: /More triggers/ }));
   const panel = await view.findByRole("dialog", { name: "More triggers" });
-  await within(panel).findByRole("tablist", { name: "Connected apps" });
+  await within(panel).findByRole("tablist", { name: "Connected services" });
   return panel;
 }
 
@@ -222,13 +222,15 @@ test("picking an app's event makes the routine paused, first and open, starting 
 });
 
 /*
- * Connect another app opens this Bot's own Connectors tab in Bot admin, by the Bot's id. It once went
+ * Connect another account opens this Bot's own Connectors tab in Bot admin, by the Bot's id. It once went
  * to the old Bot page by an agent id, which forwards to Bot admin only for some people.
  */
-test("Connect another app opens this Bot's Connectors tab in Bot admin", async () => {
+test("Manage this Bot's connectors opens its Connectors tab in Bot admin", async () => {
   const view = draw();
   const panel = await openPicker(view);
-  const link = within(panel).getByRole("link", { name: "Connect another app" });
+  const link = within(panel).getByRole("link", {
+    name: "Manage this Bot's connectors",
+  });
   expect(new URL((link as HTMLAnchorElement).href).pathname).toBe(
     `/bot-admin/${BOT}/connectors`,
   );
@@ -259,7 +261,7 @@ test("an app the person hasn't connected says so, and its events can't be picked
 });
 
 test("a Bot with no app that can start a routine says why, from the server", async () => {
-  const note = "Connected apps aren't set up in this OpenBot.";
+  const note = "Connected services aren't set up in this OpenBot.";
   server.use(getListBotRoutineEventsMockHandler({ apps: [], note }));
   const view = draw();
   fireEvent.click(await view.findByRole("button", { name: /More triggers/ }));

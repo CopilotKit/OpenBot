@@ -17,9 +17,10 @@ import {
   test,
 } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -28,16 +29,19 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { reservePort } from "./support/reserved-port";
 import {
+  applyDatabasePassword,
   applyLocalUpdate,
   type CommandRunner,
+  checkDatabasePassword,
   type LocalUpdateOptions,
+  ownDatabasePassword,
   runCommand,
 } from "../scripts/update-local";
 import targetFixture from "../shared/fixtures/releases/candidate.json";
 import currentFixture from "../shared/fixtures/releases/installed.json";
 import { parseReleaseManifest } from "../shared/release-manifest";
+import { reservePort } from "./support/reserved-port";
 
 setDefaultTimeout(180_000);
 const id = randomUUID().slice(0, 8);
@@ -183,6 +187,13 @@ function imageRunner(
       writeFileSync(commandOptions.stdoutFile, "PGDMP fixture backup");
     if (command.includes("exec") && command.includes("bun"))
       return JSON.stringify(f.identity);
+    // What PostgreSQL stores for the shared password an earlier release's database has, in its
+    // older form.
+    if (
+      command.includes("psql") &&
+      commandOptions.stdin?.includes("rolpassword")
+    )
+      return `md5${createHash("md5").update("openbotopenbot").digest("hex")}\n`;
     // The server runs; this installation runs no computer or supervisor of its own.
     if (command.includes("ps"))
       return command.includes("agent-computer") ||
@@ -387,6 +398,544 @@ describe.skipIf(!docker)(
     });
   },
 );
+
+describe.skipIf(!docker)("the bundled database's password", () => {
+  /** Logs in as a client on the network does, where the database asks for the password. */
+  function logsIn(compose: string[], password: string, user = "openbot") {
+    const login = Bun.spawnSync(
+      [
+        ...compose,
+        "exec",
+        "-T",
+        "postgres",
+        "sh",
+        "-c",
+        'IFS= read -r PGPASSWORD; export PGPASSWORD; exec psql -w -h "$(hostname)" -U "$1" -d openbot -Atc "select count(*) from kept"',
+        "sh",
+        user,
+      ],
+      { stdin: new TextEncoder().encode(`${password}\n`) },
+    );
+    if (login.exitCode === 0) return login.stdout.toString().trim();
+    expect(login.stderr.toString()).toContain("password authentication failed");
+    return "refused";
+  }
+
+  test("an address of somebody's own with several hosts is left alone", async () => {
+    const root = directory("openbot-real-address-");
+    writeFileSync(join(root, "docker-compose.yml"), composeFile);
+    const own = (password: string) =>
+      writeFileSync(join(root, ".env"), `POSTGRES_PASSWORD=${password}\n`);
+    const env = { ...process.env };
+    delete env.POSTGRES_PASSWORD;
+    // One the bundled database's address cannot hold is still refused.
+    own("a/b");
+    await expect(checkDatabasePassword({ root, env })).rejects.toThrow(
+      "cannot be read",
+    );
+    writeFileSync(
+      join(root, "docker-compose.override.yml"),
+      "services:\n  server:\n    environment:\n      DATABASE_URL: postgres://openbot:openbot@db1.example.test:5432,db2.example.test:5432/openbot\n",
+    );
+    for (const password of ["", "openbot", "a/b"]) {
+      own(password);
+      await checkDatabasePassword({ root, env });
+      expect(await applyDatabasePassword({ root, env })).toBe("unchanged");
+    }
+  });
+
+  test("an installation on the shared one is given its own, finishes after a stop, and keeps a chosen one", async () => {
+    const root = directory("openbot-real-password-");
+    const project = `openbot-password-${id}`;
+    const compose = [
+      "docker",
+      "compose",
+      "--project-directory",
+      root,
+      "--project-name",
+      project,
+    ];
+    const settings = (text: string) => writeFileSync(join(root, ".env"), text);
+    writeFileSync(join(root, "docker-compose.yml"), composeFile);
+    // As an earlier release made it: no password of its own named anywhere.
+    settings("");
+    cleanup.push(() => sh([...compose, "down", "--volumes"]));
+    sh([...compose, "up", "-d", "--wait", "postgres"]);
+    sh([
+      ...compose,
+      "exec",
+      "-T",
+      "postgres",
+      "psql",
+      "-U",
+      "openbot",
+      "-c",
+      "create table kept as select generate_series(1, 3)",
+    ]);
+    expect(logsIn(compose, "openbot")).toBe("3");
+
+    const env = { ...process.env };
+    delete env.POSTGRES_PASSWORD;
+    const commands: string[] = [];
+    const recorded: CommandRunner = (command, commandOptions) => {
+      commands.push(command.join(" "));
+      return runCommand(command, commandOptions);
+    };
+    const change = (run = recorded) =>
+      applyDatabasePassword({ root, project, env, run });
+
+    // Stopped once `.env` has it and before the database does.
+    const own = randomBytes(32).toString("hex");
+    settings(`POSTGRES_PASSWORD=${own}\n`);
+    await expect(
+      change((command, commandOptions) => {
+        if (commandOptions.stdin?.startsWith("alter role"))
+          throw new Error("stopped here");
+        return recorded(command, commandOptions);
+      }),
+    ).rejects.toThrow("stopped here");
+    expect(logsIn(compose, "openbot")).toBe("3");
+
+    // The next start finishes it, and the one after finds nothing to do.
+    expect(await change()).toBe("changed");
+    expect(logsIn(compose, "openbot")).toBe("refused");
+    expect(logsIn(compose, own)).toBe("3");
+    expect(await change()).toBe("unchanged");
+    expect(commands.join("\n")).not.toContain(own);
+    expect(sh([...compose, "logs", "postgres"])).not.toContain(own);
+
+    // A database given another password by somebody is left as it is.
+    settings(`POSTGRES_PASSWORD=${"a".repeat(64)}\n`);
+    await expect(change()).rejects.toThrow("left as it is");
+    expect(logsIn(compose, own)).toBe("3");
+
+    // One somebody chose, with the character Compose writes twice when it is asked for its settings.
+    const chosen = "pa$word";
+    settings(`POSTGRES_PASSWORD='${chosen}'\n`);
+    sh([
+      ...compose,
+      "exec",
+      "-T",
+      "postgres",
+      "psql",
+      "-U",
+      "openbot",
+      "-c",
+      `alter role openbot password '${chosen}'`,
+    ]);
+    expect(await change()).toBe("unchanged");
+    expect(logsIn(compose, chosen)).toBe("3");
+  });
+
+  test("a server whose login is no superuser is given its own too, and one it cannot check is left alone", async () => {
+    const root = directory("openbot-real-login-");
+    const project = `openbot-login-${id}`;
+    const compose = [
+      "docker",
+      "compose",
+      "--project-directory",
+      root,
+      "--project-name",
+      project,
+    ];
+    const settings = (text: string) => writeFileSync(join(root, ".env"), text);
+    writeFileSync(join(root, "docker-compose.yml"), composeFile);
+    writeFileSync(
+      join(root, "docker-compose.override.yml"),
+      `services:\n  server:\n    environment:\n      DATABASE_URL: postgres://plain:\${POSTGRES_PASSWORD:-openbot}@postgres:5432/openbot\n`,
+    );
+    settings("");
+    cleanup.push(() => sh([...compose, "down", "--volumes"]));
+    sh([...compose, "up", "-d", "--wait", "postgres"]);
+    sh([
+      ...compose,
+      "exec",
+      "-T",
+      "postgres",
+      "psql",
+      "-U",
+      "openbot",
+      "-c",
+      "create table kept as select generate_series(1, 3); create role plain login password 'openbot'; grant select on kept to plain",
+    ]);
+    const env = { ...process.env };
+    delete env.POSTGRES_PASSWORD;
+    const change = () =>
+      applyDatabasePassword({ root, project, env, timeoutSeconds: 3 });
+    const own = randomBytes(32).toString("hex");
+    settings(`POSTGRES_PASSWORD=${own}\n`);
+    expect(await change()).toBe("changed");
+    expect(logsIn(compose, "openbot", "plain")).toBe("refused");
+    expect(logsIn(compose, own, "plain")).toBe("3");
+    expect(await change()).toBe("unchanged");
+
+    settings(`POSTGRES_PASSWORD=${"a".repeat(64)}\n`);
+    expect(await change()).toBe("unknown");
+    expect(logsIn(compose, own, "plain")).toBe("3");
+  });
+});
+
+/** `bun scripts/update.ts local database-password`, for the installations no start gives a password. */
+describe.skipIf(!docker)("the command for the database's password", () => {
+  const shell = () => {
+    const env = { ...process.env };
+    delete env.POSTGRES_PASSWORD;
+    return env;
+  };
+  function stack(name: string) {
+    const root = directory(`openbot-real-${name}-`);
+    const compose = [
+      "docker",
+      "compose",
+      "--project-directory",
+      root,
+      "--project-name",
+      `openbot-${name}-${id}`,
+    ];
+    writeFileSync(join(root, "docker-compose.yml"), composeFile);
+    cleanup.push(() =>
+      sh([...compose, "--profile", "openbot", "down", "--volumes"]),
+    );
+    const database = (...args: string[]) =>
+      Bun.spawnSync([...compose, "exec", "-T", "postgres", ...args]);
+    return {
+      root,
+      compose,
+      database,
+      start: () => {
+        sh([...compose, "up", "-d", "--wait", "postgres"]);
+        database(
+          "psql",
+          "-U",
+          "openbot",
+          "-c",
+          "create table kept as select generate_series(1, 3)",
+        );
+      },
+      /** Compose settings of the installation's own. */
+      override: (services: string) =>
+        writeFileSync(
+          join(root, "docker-compose.override.yml"),
+          `services:\n${services}`,
+        ),
+      /** What the table holds for a client on the network, or that it was refused. */
+      login: (password: string) => {
+        const result = database(
+          "sh",
+          "-c",
+          `PGPASSWORD=${password} exec psql -w -h "$(hostname)" -U openbot -d openbot -Atc "select count(*) from kept"`,
+        );
+        if (result.exitCode === 0) return result.stdout.toString().trim();
+        expect(result.stderr.toString()).toContain(
+          "password authentication failed",
+        );
+        return "refused";
+      },
+      password: () =>
+        /^POSTGRES_PASSWORD=(.*)$/m.exec(
+          readFileSync(join(root, ".env"), "utf8"),
+        )?.[1] ?? "",
+      command: (more: NodeJS.ProcessEnv = {}) => {
+        const child = Bun.spawnSync(
+          [
+            process.execPath,
+            "--no-env-file",
+            join(import.meta.dir, "../scripts/update.ts"),
+            "local",
+            "database-password",
+            "--root",
+            root,
+          ],
+          {
+            cwd: root,
+            env: {
+              ...shell(),
+              COMPOSE_PROJECT_NAME: compose.at(-1),
+              ...more,
+            },
+          },
+        );
+        return {
+          exitCode: child.exitCode,
+          said: child.stdout.toString() + child.stderr.toString(),
+        };
+      },
+    };
+  }
+
+  test("a stack started with plain docker compose up gets its own, once", () => {
+    const own = stack("plain");
+    own.start();
+    expect(own.login("openbot")).toBe("3");
+    const first = own.command();
+    expect(first.said).toContain("now has a password of its own");
+    expect(first.exitCode).toBe(0);
+    const password = own.password();
+    expect(password).toMatch(/^[0-9a-f]{64}$/);
+    expect(first.said).not.toContain(password);
+    expect(own.login("openbot")).toBe("refused");
+    expect(own.login(password)).toBe("3");
+    const second = own.command();
+    expect(second.said).toContain("already has a password of its own");
+    expect(second.exitCode).toBe(0);
+    expect(own.password()).toBe(password);
+    expect(own.login(password)).toBe("3");
+  });
+
+  test("a server an earlier release's update started keeps getting in, also when a run is cut off", async () => {
+    const own = stack("updated");
+    const image = /image: (pgvector\/\S+)/.exec(composeFile)?.[1] ?? "";
+    const accepted = parseReleaseManifest(structuredClone(currentFixture));
+    accepted.artifacts.images.server = {
+      reference: `pgvector/pgvector@${image.split("@")[1]}`,
+    };
+    writeFileSync(
+      join(own.root, ".openbot-release.json"),
+      JSON.stringify(accepted),
+    );
+    const port = await reservePort();
+    writeFileSync(
+      join(own.root, ".env"),
+      `POSTGRES_PASSWORD=\nSERVER_PORT=${port}\n${MINTED_TOKENS}`,
+    );
+    // The server's place is taken by the database's own client, which logs in with the address the
+    // real one is given.
+    mkdirSync(join(own.root, ".openbot"));
+    writeFileSync(
+      join(own.root, "docker-compose.override.yml"),
+      `services:\n  server:\n    working_dir: /\n    entrypoint: ["sh", "-c", 'psql "$$DATABASE_URL" -Atc "select count(*) from kept" && exec sleep 600']\n`,
+    );
+    own.start();
+    // As 1.3.2's updater starts it: the release's images and identity in the environment.
+    const updater = {
+      ...shell(),
+      IMAGE_PULL_POLICY: "missing",
+      SERVER_IMAGE: accepted.artifacts.images.server.reference,
+      OPENBOT_BUILD_VERSION: accepted.version,
+      OPENBOT_BUILD_COMMIT: accepted.source.commit,
+      OPENBOT_BUILD_DISTRIBUTION_ID: accepted.distribution.id,
+      OPENBOT_BUILD_REPOSITORY: accepted.distribution.repository,
+      OPENBOT_BUILD_CHANNEL: accepted.distribution.channel,
+    };
+    const up = (env: NodeJS.ProcessEnv) =>
+      runCommand(
+        [...own.compose, "up", "-d", "--no-build", "--no-deps", "server"],
+        { cwd: own.root, env },
+      );
+    const server = () =>
+      sh([...own.compose, "--profile", "openbot", "ps", "--quiet", "server"]);
+    const logged = async (container: string) => {
+      for (let attempt = 0; attempt < 40; attempt++) {
+        const result = Bun.spawnSync(["docker", "logs", container]);
+        const said = result.stdout.toString() + result.stderr.toString();
+        if (said.trim()) return said.trim();
+        await Bun.sleep(250);
+      }
+      return "";
+    };
+
+    // One started with settings the command cannot see is left as it is, and so is the database.
+    await up({ ...updater, OPENBOT_BUILD_VERSION: "somebody-elses" });
+    const refused = own.command();
+    expect(refused.exitCode).toBe(1);
+    expect(refused.said).toContain("Nothing was changed");
+    expect(own.password()).toBe("");
+    expect(own.login("openbot")).toBe("3");
+
+    await up(updater);
+    const before = server();
+    expect(await logged(before)).toBe("3");
+
+    // Cut off once the database has the new password and before the server does.
+    await expect(
+      ownDatabasePassword({
+        root: own.root,
+        env: { ...shell(), COMPOSE_PROJECT_NAME: own.compose.at(-1) },
+        run: (command, commandOptions) => {
+          if (command.includes("up") && command.at(-1) === "server")
+            throw new Error("stopped here");
+          return runCommand(command, commandOptions);
+        },
+      }),
+    ).rejects.toThrow("stopped here");
+    expect(server()).toBe(before);
+
+    const finished = own.command();
+    expect(finished.said).toContain("The server was started again with it");
+    expect(finished.exitCode).toBe(0);
+    const after = server();
+    expect(after).not.toBe(before);
+    expect(await logged(after)).toBe("3");
+    const password = own.password();
+    expect(own.login("openbot")).toBe("refused");
+    expect(own.login(password)).toBe("3");
+    expect(
+      sh([
+        "docker",
+        "inspect",
+        "--format",
+        "{{range .Config.Env}}{{println .}}{{end}}",
+        after,
+      ]),
+    ).toContain(`OPENBOT_BUILD_VERSION=${accepted.version}`);
+
+    // Again: nothing left to do, and the server is left running.
+    expect(own.command().said).toContain("already has a password of its own");
+    expect(server()).toBe(after);
+  });
+
+  test("the login openbot is closed too when the server uses another", () => {
+    const own = stack("other-login");
+    own.override(
+      `  server:\n    environment:\n      DATABASE_URL: postgres://app%22s%20one:\${POSTGRES_PASSWORD:-openbot}@postgres:5432/openbot\n`,
+    );
+    own.start();
+    own.database(
+      "psql",
+      "-U",
+      "openbot",
+      "-c",
+      `create role "app""s one" superuser login password 'openbot'`,
+    );
+    expect(own.login("openbot")).toBe("3");
+    const first = own.command();
+    expect(first.said).toContain("now has a password of its own");
+    expect(first.exitCode).toBe(0);
+    expect(own.login("openbot")).toBe("refused");
+    expect(own.login(own.password())).toBe("3");
+    expect(first.said).not.toContain(own.password());
+    const second = own.command();
+    expect(second.said).toContain("already has a password of its own");
+    expect(second.exitCode).toBe(0);
+    expect(own.login("openbot")).toBe("refused");
+  });
+
+  test("a server's login with no rights and a password of its own still leaves openbot closed", () => {
+    const own = stack("plain-login");
+    own.override(
+      "  server:\n    environment:\n      DATABASE_URL: postgres://app:theirs@postgres:5432/openbot\n",
+    );
+    own.start();
+    const admin = (sql: string, user = "openbot") =>
+      expect(
+        own.database("psql", "-U", user, "-d", "openbot", "-c", sql).exitCode,
+      ).toBe(0);
+    admin(
+      "create role app login password 'theirs'; create role boss superuser login",
+    );
+    const first = own.command();
+    expect(first.said).toContain("now has a password of its own");
+    expect(first.exitCode).toBe(0);
+    expect(own.login("openbot")).toBe("refused");
+    expect(own.login(own.password())).toBe("3");
+
+    // A login with no password, and then no such login at all: nothing is open.
+    for (const sql of [
+      "alter role openbot password null",
+      "alter role openbot rename to somebody",
+    ]) {
+      admin(sql, "boss");
+      const again = own.command();
+      expect(again.said).toContain("already has a password of its own");
+      expect(again.exitCode).toBe(0);
+      expect(own.login("openbot")).toBe("refused");
+    }
+  });
+
+  test("an openbot login that stays open is said to be, with an error", () => {
+    // This database asks nobody on the network for a password.
+    const own = stack("left-open");
+    own.override(
+      "  postgres:\n    environment:\n      POSTGRES_HOST_AUTH_METHOD: trust\n",
+    );
+    own.start();
+    for (let run = 0; run < 2; run++) {
+      const result = own.command();
+      expect(result.said).toContain("still opens the database");
+      expect(result.said).not.toContain("password of its own");
+      expect(result.said).not.toContain(own.password());
+      expect(result.exitCode).toBe(1);
+      expect(own.login("openbot")).toBe("3");
+    }
+  });
+
+  test("a stopped server and a password only the shell has are both said", () => {
+    const own = stack("stopped");
+    writeFileSync(join(own.root, ".env"), MINTED_TOKENS);
+    mkdirSync(join(own.root, ".openbot"));
+    const image = /image: (pgvector\/\S+)/.exec(composeFile)?.[1];
+    own.override(
+      `  server:\n    image: ${image}\n    working_dir: /\n    entrypoint: ["sleep", "600"]\n    ports: !reset []\n`,
+    );
+    own.start();
+    const server = ["up", "--no-start", "--no-build", "--no-deps", "server"];
+    sh([...own.compose, ...server]);
+    const password = "d".repeat(64);
+    const result = own.command({ POSTGRES_PASSWORD: password });
+    expect(result.exitCode).toBe(0);
+    expect(result.said).toContain("not in .env");
+    expect(result.said).not.toContain("kept in .env");
+    expect(result.said).toContain("docker compose up -d server");
+    expect(result.said).not.toContain(password);
+    expect(own.password()).toBe("");
+    expect(own.login("openbot")).toBe("refused");
+    expect(own.login(password)).toBe("3");
+  });
+
+  test("a stack started with backend-images.env is started again the same way", async () => {
+    const own = stack("backend-images");
+    // The server's place is taken by the database's own image, at the tag that file names.
+    const tag = /image: pgvector\/pgvector:([^@\s]+)@/.exec(composeFile)?.[1];
+    writeFileSync(
+      join(own.root, "backend-images.env"),
+      `OPENBOT_BACKEND_TAG=${tag}\n`,
+    );
+    writeFileSync(
+      join(own.root, ".env"),
+      `SERVER_PORT=${await reservePort()}\nSERVER_APP_PORT=\n${MINTED_TOKENS}`,
+    );
+    mkdirSync(join(own.root, ".openbot"));
+    own.override(
+      `  server:\n    image: pgvector/pgvector:\${OPENBOT_BACKEND_TAG:-see-backend-images.env}\n    working_dir: /\n    entrypoint: ["sleep", "600"]\n`,
+    );
+    own.start();
+    // As docs/development.md says to run Compose by hand.
+    const files = ["backend-images.env", ".env"].flatMap((file) => [
+      "--env-file",
+      join(own.root, file),
+    ]);
+    const up = () =>
+      runCommand(
+        [
+          ...own.compose,
+          ...files,
+          "up",
+          "-d",
+          "--no-build",
+          "--no-deps",
+          "server",
+        ],
+        { cwd: own.root, env: shell() },
+      );
+    await up();
+    const server = () =>
+      sh([...own.compose, "--profile", "openbot", "ps", "--quiet", "server"]);
+    const before = server();
+    const first = own.command();
+    expect(first.said).toContain("The server was started again with it");
+    expect(first.exitCode).toBe(0);
+    expect(own.login("openbot")).toBe("refused");
+    const after = server();
+    expect(after).not.toBe(before);
+    const container = (format: string) =>
+      sh(["docker", "inspect", "--format", format, after]);
+    expect(container("{{.Config.Image}}")).toBe(`pgvector/pgvector:${tag}`);
+    expect(container("{{json .Config.Env}}")).toContain(own.password());
+    // The documented command finds nothing to change.
+    await up();
+    expect(server()).toBe(after);
+  });
+});
 
 const pgMajor = pgDump
   ? (sh(["pg_dump", "--version"]).match(/(\d+)\.\d+/)?.[1] ?? "")

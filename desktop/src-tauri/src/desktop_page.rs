@@ -883,28 +883,36 @@ pub async fn save_download<R: tauri::Runtime>(
 /// whether their folder is there), which the person turned on, and how each one's last sync went
 /// (`desktop_agent_sync`). Never a path, a file or a key.
 #[tauri::command]
-async fn agent_sync(app: tauri::AppHandle) -> crate::desktop_agent_sync::View {
+pub async fn agent_sync<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> crate::desktop_agent_sync::View {
     crate::desktop_agent_sync::view(&app)
 }
 
-/// Turn a coding agent's sync on or off, or choose what it brings. Turning it on is the person's
-/// yes: it syncs at once, then every hour. Refused with a sentence for the page.
+/// Turn a coding agent's sync on or off, or choose what it brings. Turning it on asks the person in
+/// the app's own dialog, unless they said yes to this server already; then it syncs at once, and
+/// every hour. Refused with a sentence for the page.
 #[tauri::command]
-async fn set_agent_sync(
-    app: tauri::AppHandle,
+pub async fn set_agent_sync<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     source: String,
     on: Option<bool>,
     conversations: Option<bool>,
     setup: Option<bool>,
 ) -> Result<crate::desktop_agent_sync::View, String> {
-    crate::desktop_agent_sync::set(&app, &source, on, conversations, setup)
+    // The dialog waits for the person.
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::desktop_agent_sync::set(&app, &source, on, conversations, setup)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /// Sync now: one coding agent, or every one that is on. It runs behind the page; the answer says
 /// which are syncing.
 #[tauri::command]
-async fn sync_agents_now(
-    app: tauri::AppHandle,
+pub async fn sync_agents_now<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     source: Option<String>,
 ) -> Result<crate::desktop_agent_sync::View, String> {
     crate::desktop_agent_sync::sync_now(&app, source.as_deref())

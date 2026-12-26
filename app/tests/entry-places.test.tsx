@@ -348,6 +348,41 @@ test("in the Needs you sheet each row opens its own place, and one with nowhere 
   expectEachOpensItsPlace(sheet);
 });
 
+/*
+ * Found in dogfooding (19 Dec 2026): Needs you read 6h, 13h, 2h, 6h, 20h, 23h down the list, because
+ * each row said when it was raised while the list is ordered by when each thing last changed. Every
+ * row says the time the list is ordered by.
+ */
+test("rows in the Needs you sheet and on All tasks say when each last changed, not when it was raised", async () => {
+  const hour = 3_600_000;
+  const changed = entry({
+    id: "item:changed",
+    title: "Check whether the collector recovered",
+    raisedAt: new Date(Date.now() - 5 * 24 * hour).toISOString(),
+    updatedAt: new Date(Date.now() - 2 * hour).toISOString(),
+  });
+  list = listing([changed]);
+  await draw(<NeedsYouPanel />);
+  act(() => setNeedsYouOpen(true));
+  const sheet = await waitFor(() => {
+    const found = document.querySelector("[data-needs-you-panel]");
+    if (!found) throw new Error("the sheet isn't open");
+    return found as HTMLElement;
+  });
+  await within(sheet).findByText(changed.title);
+  expect(within(sheet).getByText(/^2\shours\sago$/)).toBeTruthy();
+  expect(within(sheet).queryByText(/^5\sdays\sago$/)).toBeNull();
+  act(() => setNeedsYouOpen(false));
+  cleanup();
+
+  const view = await draw(
+    <ChiefOfStaffTasks page={{ chiefOfStaff: null, off: null }} />,
+  );
+  await view.findByText(changed.title);
+  expect(view.getByText(/^2\shours\sago$/)).toBeTruthy();
+  expect(view.queryByText(/^5\sdays\sago$/)).toBeNull();
+});
+
 test("the Chief of Staff's conversation draws the cards of the approvals its look asked, and no other", async () => {
   const pending = (id: string, threadId: string, toolCallId: string) => ({
     id,

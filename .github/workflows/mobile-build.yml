@@ -109,6 +109,10 @@ jobs:
           PROFILE: ${{ inputs.profile }}
           PLATFORM: ${{ inputs.platform }}
           SUBMIT: ${{ inputs.submit }}
+          # A build never changes the app's capabilities at Apple: a change there makes the stored
+          # provisioning profile invalid. The EAS CLI reads this from its own environment as it
+          # starts, so it has no effect in a build profile's `env` in mobile/eas.json.
+          EXPO_NO_CAPABILITY_SYNC: "1"
         # --auto-submit queues the upload on Expo's side: it starts when the build is done, so this
         # job still ends as soon as the build has started.
         run: |

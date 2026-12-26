@@ -120,7 +120,7 @@ function DescribeTeamRulesPage() {
           <FieldGroup>
             <DescribeField
               action="Write rules"
-              description="Say in a sentence what Bots should do, and your model writes rules from this OpenBot's apps and Bots. A second reading that never sees your words says what the rules do."
+              description="Say in a sentence what Bots should do, and your model writes rules from this OpenBot's connectors and Bots. A second reading that never sees your words says what the rules do."
               id="team-rules-english"
               label="Describe the rules"
               placeholder="Ask before any Bot sends email from Gmail"

@@ -296,7 +296,7 @@ const COPY: [string, Partial<AppAccess>, RegExp][] = [
   [
     "reconnect",
     { state: "reconnect" },
-    /^Your Gmail connection needs reconnecting\.$/,
+    /^Your Gmail account needs reconnecting\.$/,
   ],
   [
     "reconnect, on the owner's account",
@@ -577,7 +577,7 @@ test.each([
     );
     const working = await view.findByText("Opening sign-in…");
     expect(working.closest("button")?.hasAttribute("disabled")).toBe(true);
-    expect(view.getByText(/connection needs reconnecting/)).toBeTruthy();
+    expect(view.getByText(/account needs reconnecting/)).toBeTruthy();
     release();
     await waitFor(() => expect(opened).toEqual(["https://gmail.test/consent"]));
     // The screen stays: the sign-in is in the tab that opened.
@@ -639,7 +639,7 @@ test("Reconnect stays on the screen it was pressed on, saying so, until the app'
   const working = await view.findByText("Connecting…");
   expect(working.closest("button")?.hasAttribute("disabled")).toBe(true);
   expect(view.queryByTestId("app-page")).toBeNull();
-  expect(view.getByText(/connection needs reconnecting/)).toBeTruthy();
+  expect(view.getByText(/account needs reconnecting/)).toBeTruthy();
   release();
   expect((await view.findByTestId("app-page")).textContent).toBe(
     "/connections/composio-fireflies?connect=true",

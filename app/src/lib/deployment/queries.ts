@@ -25,6 +25,7 @@ import { desktopShell } from "@/lib/desktop/shell";
 import { inDesktopCookieMode } from "@/lib/desktop/window-sign-in";
 import { noteKindsSent } from "@/lib/live/hinted";
 import { currentOrganizationId } from "@/lib/organizations/current";
+import { KEPT_WHILE_OPEN } from "@/lib/route-data";
 
 /**
  * What this deployment can do, as the server is willing to say it.
@@ -55,6 +56,11 @@ export type DeploymentCapabilities = {
    * wasn't turned off. Absent from a server older than it, which reads as false: nothing is asked.
    */
   openbotUpdates?: boolean;
+  /**
+   * Whether this OpenBot runs on a license its admins can read (`lib/licence/queries.ts`): one a
+   * company runs itself. Absent from a server older than it, which reads as false: nothing is asked.
+   */
+  licenceStatus?: boolean;
   /**
    * Whether this app counts its loads with OpenBot by CopilotKit's usage pixel (Scarf,
    * `lib/usage-pixel`): true only on OpenBot Cloud and the OpenBot that OpenBot Desktop runs, as the
@@ -752,6 +758,8 @@ export function deploymentCapabilitiesQueryOptions() {
     queryKey: deploymentKeys.capabilities(),
     // Configuration, not data. It cannot change without the process restarting.
     staleTime: Number.POSITIVE_INFINITY,
+    // The gate decides on it at every move, so it is never dropped and asked for again (route-data.ts).
+    gcTime: KEPT_WHILE_OPEN,
     queryFn: async ({ signal }): Promise<DeploymentCapabilities> => {
       const body = await readDeployment({
         signal,
@@ -769,6 +777,7 @@ export function deploymentCapabilitiesQueryOptions() {
         generativeUi: body.generativeUi === true,
         selfHostBanner: body.selfHostBanner === true,
         openbotUpdates: body.openbotUpdates === true,
+        licenceStatus: body.licenceStatus === true,
         usagePixel: body.usagePixel === true,
         ...notSetUpOf(body.notSetUp),
         localEvaluation: body.localEvaluation === true,

@@ -182,7 +182,7 @@ export function GrantList({
         >
           <p className="mb-1 text-muted-foreground text-xs">
             {group.kind === "whole-app"
-              ? "Everything in this app, approved together"
+              ? "Everything in this connector, approved together"
               : group.kind === "none"
                 ? "Asks for no permission of its own"
                 : `Needs ${group.scopes.join(", ")}`}

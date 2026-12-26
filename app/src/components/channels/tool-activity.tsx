@@ -1491,7 +1491,9 @@ function phrasesOf(steps: readonly StepDetails[]): string[] {
   ].filter(Boolean);
   if (connectors.length === 1) phrases.push(`used ${connectors[0]}`);
   else if (connectors.length > 1)
-    phrases.push(`used ${plural(connectors.length, "app", "apps")}`);
+    phrases.push(
+      `used ${plural(connectors.length, "connector", "connectors")}`,
+    );
   const subtasks = of("subtask").length;
   if (subtasks)
     phrases.push(subtasks === 1 ? "ran a subtask" : `ran ${subtasks} subtasks`);
@@ -2276,7 +2278,7 @@ export function ToolActivity({
   const using =
     appsOnly && apps.length === 1
       ? `Using ${apps[0]}…`
-      : `Using ${plural(apps.length, "app", "apps")}…`;
+      : `Using ${plural(apps.length, "connector", "connectors")}…`;
   /*
    * ONLY WHAT THE LINE CAN'T SAY IS DRAWN UNDER IT WHILE IT RUNS: a subtask's progress, and the
    * command running now. A Bot that called Gmail, Fireflies and Google Calendar at once drew each

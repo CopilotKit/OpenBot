@@ -13,7 +13,7 @@ import { Stage } from "./stage";
 const SAID = {
   confirming: "Finishing the connection…",
   connected: "Connected. You can close this tab.",
-  failed: "Couldn't connect that app. Close this tab and try again.",
+  failed: "Couldn't connect that account. Close this tab and try again.",
 } as const;
 
 /**

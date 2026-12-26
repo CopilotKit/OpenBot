@@ -24,6 +24,7 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { WithContactLink } from "@/components/licence/when-ended";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -43,6 +44,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { licenceQueryOptions } from "@/lib/licence/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import {
   helmLines,
@@ -59,6 +61,11 @@ import {
   type ManagementStatus,
   managementQueryOptions,
 } from "@/lib/management/queries";
+import {
+  ALSO_SHARED,
+  NEVER_SHARED,
+  SHARED_ON_A_TRIAL,
+} from "@/lib/management/sharing";
 import { relativeTime } from "@/lib/relative-time";
 import { queryClient } from "@/query-client";
 
@@ -69,20 +76,23 @@ export const Route = createFileRoute("/_authed/admin/management")({
 const TITLE = "Managed updates";
 const DESCRIPTION = MANAGEMENT_SENTENCE;
 
-/** What CopilotKit gets, said before Connect: the same words as the approval page. */
+/**
+ * What CopilotKit gets, said before Connect. The agent OpenBot's chart installs sends the first
+ * sentence's part alone; the one that runs upgrades sends the rest (docs/managed-upgrades.md).
+ */
 const CONSENT =
-  "CopilotKit sees this install's version and health, and upgrades it during a maintenance window.";
+  "CopilotKit sees this install's license, address and versions, and which parts are healthy. Once upgrades are set up, it also gets health metrics and usage counts, and upgrades OpenBot during a maintenance window. It never gets conversations or files.";
 /** Who sets the window and its default (the service's DEFAULT_WINDOW, set per install by its operators). */
 const WINDOW_AGREED =
   "The window is agreed with CopilotKit; the default is Tuesdays, 14:00 to 18:00 UTC.";
 /** Where to ask for managed updates: CopilotKit's own contact page, linked from copilotkit.ai. */
 const CONTACT_URL = "https://www.copilotkit.ai/contact-us";
-const NOT_ENTITLED = "Your licence doesn't include managed updates.";
+const NOT_ENTITLED = "Your license doesn't include managed updates.";
 const APPROVE_STEP =
-  "Open the approval page and sign in to CopilotKit as an admin of the organization your licence belongs to. Check the code matches, then approve it. This page moves on by itself.";
+  "Open the approval page and sign in to CopilotKit as an admin of the organization your license belongs to. Check the code matches, then approve it. This page moves on by itself.";
 /** Where OpenBot's chart installs the agent: approving is the only step, with no command to run. */
 const APPROVE_ONLY_STEP =
-  "Open the approval page and sign in to CopilotKit as an admin of the organization your licence belongs to. Check the code matches, then approve it. OpenBot then connects by itself, with nothing to install.";
+  "Open the approval page and sign in to CopilotKit as an admin of the organization your license belongs to. Check the code matches, then approve it. OpenBot then connects by itself, with nothing to install.";
 const INSTALL_STEP =
   "Run this command where kubectl reaches OpenBot's cluster. It holds nothing secret. This page updates itself when the agent reports in.";
 /** Where OpenBot's chart installs the agent and the last try failed: it tries again by itself. */
@@ -100,7 +110,7 @@ const TURNED_OFF =
 const UPGRADES_NOT_SET_UP = "Needs a one-time setup in the cluster.";
 
 const APPROVE_FLOW =
-  "To connect, you approve a code with the CopilotKit account your licence is under, then install the management agent with one Helm command.";
+  "To connect, you approve a code with the CopilotKit account your license is under, then install the management agent with one Helm command.";
 
 type Confirming = "disconnect" | "stop-approved" | "stop-connecting";
 
@@ -115,6 +125,10 @@ type Confirming = "disconnect" | "stop-approved" | "stop-connecting";
  * says the agent has gone quiet, and offers Disconnect for after the agent is uninstalled. The page
  * asks again every few seconds while it waits on somebody, and every half minute while connected.
  *
+ * On a trial licence (`sharingRequired` on getLicence) OpenBot always reports to CopilotKit: the page
+ * says what is and is never shared, and offers no Stop, Cancel or Disconnect, which the server would
+ * refuse. That is settled as OpenBot starts, so one that has become paid since says to restart it. Nothing is drawn until the licence is known, so a trial never sees one and then loses it.
+ *
  * Where management doesn't apply (the personal edition, OpenBot Cloud, another organization) the
  * server answers 404 and the page says so, with nothing to press; the rail doesn't list it there.
  */
@@ -122,6 +136,13 @@ export function ManagementPage() {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   const asks = asksForManagement(capabilities);
   const management = useQuery({ ...managementQueryOptions(), enabled: asks });
+  const readsLicence = asks && capabilities.data?.licenceStatus === true;
+  const licence = useQuery({
+    ...licenceQueryOptions(),
+    enabled: readsLicence,
+  });
+  // A licence that couldn't be read hides nothing: the server refuses what a trial can't do.
+  const required = licence.data?.sharingRequired === true;
   const start = useMutation(startManagementMutationOptions(queryClient));
   const cancel = useMutation(cancelManagementMutationOptions(queryClient));
   const failure = start.error ?? cancel.error;
@@ -145,7 +166,7 @@ export function ManagementPage() {
   // Where the server would answer 404 (the personal edition, OpenBot Cloud, another organization):
   // said without asking it.
   const notHere = !capabilities.isPending && !asks;
-  if (!notHere && management.isPending)
+  if (!notHere && (management.isPending || (readsLicence && licence.isPending)))
     return <PageShell title={TITLE}>{null}</PageShell>;
   if (!notHere && management.error)
     return (
@@ -180,7 +201,7 @@ export function ManagementPage() {
     status.state === "not-connected" && status.lastErrorCode === "not-entitled";
   // Where the chart installs the agent, OpenBot asked by itself: stopping it is turning managed
   // updates off, which asks first, as Stop does while it connects.
-  const cancelButton = byChart ? (
+  const cancelButton = required ? null : byChart ? (
     <Button
       disabled={cancel.isPending}
       onClick={() => setConfirming("stop-connecting")}
@@ -215,23 +236,29 @@ export function ManagementPage() {
     <PageShell description={DESCRIPTION} title={TITLE}>
       {/* 12px to what follows, as stacked blocks are: the rows and the empty state bring 8px. */}
       <OpenBotUpdateNotice className="mb-1" onManagementPage />
-      {notice ? <Notice>{notice}</Notice> : null}
+      {notice ? (
+        <Notice>
+          <WithContactLink>{notice}</WithContactLink>
+        </Notice>
+      ) : null}
       {status.state === "connecting" ? (
         <PageEmpty
           action={
-            <Button
-              disabled={cancel.isPending}
-              onClick={() => setConfirming("stop-connecting")}
-              size="sm"
-              variant="outline"
-            >
-              {cancel.isPending ? "Stopping…" : "Stop"}
-            </Button>
+            required ? undefined : (
+              <Button
+                disabled={cancel.isPending}
+                onClick={() => setConfirming("stop-connecting")}
+                size="sm"
+                variant="outline"
+              >
+                {cancel.isPending ? "Stopping…" : "Stop"}
+              </Button>
+            )
           }
           icon={IconCloudCog}
           title="Connecting"
         >
-          {CONSENT} {WINDOW_AGREED}{" "}
+          {required ? null : `${CONSENT} ${WINDOW_AGREED} `}
           <span data-management-connecting={codeShown ? "code-approved" : ""}>
             {codeShown ? CONNECTING_APPROVED : CONNECTING}
           </span>
@@ -255,21 +282,23 @@ export function ManagementPage() {
       ) : status.state === "connected" ? (
         <Connected
           disconnectButton={
-            <Button
-              disabled={cancel.isPending}
-              onClick={() => setConfirming("disconnect")}
-              size="sm"
-              variant="outline"
-            >
-              {cancel.isPending ? "Disconnecting…" : "Disconnect"}
-            </Button>
+            required ? null : (
+              <Button
+                disabled={cancel.isPending}
+                onClick={() => setConfirming("disconnect")}
+                size="sm"
+                variant="outline"
+              >
+                {cancel.isPending ? "Disconnecting…" : "Disconnect"}
+              </Button>
+            )
           }
           byChart={byChart}
           status={status}
         />
       ) : notEntitled ? (
         // No Connect: it would fail the same way until the licence includes managed updates.
-        <PageEmpty icon={IconLock} title="Not in your licence">
+        <PageEmpty icon={IconLock} title="Not in your license">
           {NOT_ENTITLED} To add them, get in touch at{" "}
           <a
             className="underline underline-offset-2"
@@ -287,9 +316,13 @@ export function ManagementPage() {
           icon={IconCloudCog}
           title="Not connected"
         >
-          {CONSENT} {WINDOW_AGREED} {byChart ? TRIES_AGAIN : APPROVE_FLOW}
+          {required ? null : `${CONSENT} ${WINDOW_AGREED} `}
+          {byChart ? TRIES_AGAIN : APPROVE_FLOW}
         </PageEmpty>
       )}
+      {required ? (
+        <RequiredOnATrial paidNow={licence.data?.kind === "paid"} />
+      ) : null}
       <ConfirmDialog
         byChart={byChart}
         confirming={confirming}
@@ -356,6 +389,45 @@ function ConfirmDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * What a trial shares and never shares, where a paid licence has its way to turn it off. A trial that
+ * became paid while OpenBot runs (`paidNow`) keeps to it until OpenBot next starts, so it says that.
+ */
+function RequiredOnATrial({ paidNow }: { paidNow: boolean }) {
+  return (
+    <>
+      <PageSection
+        description={
+          paidNow
+            ? "Your license is paid now, but OpenBot started on a trial and still shares this with CopilotKit. Restart OpenBot once, and you can turn it off."
+            : "On a trial license, OpenBot always shares this with CopilotKit, and a paid license can turn it off."
+        }
+        title={
+          paidNow ? "Shared until OpenBot restarts" : "Required on a trial"
+        }
+      >
+        <PageRows>
+          {SHARED_ON_A_TRIAL.map((row, index) => (
+            <div key={row.title}>
+              <Item size="sm">
+                <ItemContent>
+                  <ItemTitle>{row.title}</ItemTitle>
+                  <ItemDescription className="line-clamp-none">
+                    {row.description}
+                  </ItemDescription>
+                </ItemContent>
+              </Item>
+              {index !== SHARED_ON_A_TRIAL.length - 1 && <Separator />}
+            </div>
+          ))}
+        </PageRows>
+      </PageSection>
+      <PageSection description={ALSO_SHARED} title="Also shared" />
+      <PageSection description={NEVER_SHARED} title="Never shared" />
+    </>
   );
 }
 
@@ -487,6 +559,7 @@ function Connected({
 }: {
   byChart: boolean;
   status: ManagementStatus;
+  /** Null on a trial licence, which can't disconnect. */
   disconnectButton: React.ReactNode;
 }) {
   // In this state the server sets lastError only when the agent has stopped reporting in; the
@@ -579,7 +652,7 @@ function Connected({
           </div>
         ))}
       </PageRows>
-      {byChart ? (
+      {disconnectButton === null ? null : byChart ? (
         // The chart's agent: nothing to uninstall. Disconnect stops managed updates on its own.
         <PageSection
           action={disconnectButton}

@@ -497,10 +497,29 @@ pub(crate) fn read_callback_request(
     stream: &mut TcpStream,
     timeout: Duration,
 ) -> std::io::Result<String> {
+    read_callback_until(stream, timeout, b"\n", 8 * 1024)
+}
+
+/// A callback's request line and all its headers. Every program on this computer's `localhost`
+/// shares its cookies, so the headers are given far more room than the line.
+pub(crate) fn read_callback_head(
+    stream: &mut TcpStream,
+    timeout: Duration,
+) -> std::io::Result<String> {
+    read_callback_until(stream, timeout, b"\r\n\r\n", 256 * 1024)
+}
+
+/// What arrives up to and including `end`, within `timeout` and `limit` bytes.
+fn read_callback_until(
+    stream: &mut TcpStream,
+    timeout: Duration,
+    end: &[u8],
+    limit: usize,
+) -> std::io::Result<String> {
     // Winsock accept inherits the listener's nonblocking mode; a timeout does not clear it.
     stream.set_nonblocking(false)?;
     let deadline = Instant::now() + timeout;
-    let mut bytes = [0; 8192];
+    let mut bytes = vec![0; limit];
     let mut length = 0;
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
@@ -518,9 +537,15 @@ pub(crate) fn read_callback_request(
                 "Incomplete sign-in callback.",
             ));
         }
+        // Only what is new can complete `end`, which may have begun in the read before.
+        let unseen = length.saturating_sub(end.len() - 1);
         length += count;
-        if let Some(end) = bytes[..length].iter().position(|byte| *byte == b'\n') {
-            return Ok(String::from_utf8_lossy(&bytes[..=end]).into_owned());
+        if let Some(at) = bytes[unseen..length]
+            .windows(end.len())
+            .position(|window| window == end)
+        {
+            let whole = &bytes[..unseen + at + end.len()];
+            return Ok(String::from_utf8_lossy(whole).into_owned());
         }
         if length == bytes.len() {
             return Err(std::io::Error::new(

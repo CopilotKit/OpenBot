@@ -240,7 +240,7 @@ const events = (page: Page) =>
 async function search(page: Page, term: string) {
   if (new URL(page.url()).pathname === "/connections")
     await page.getByTestId("account-browse").click();
-  await page.getByRole("searchbox", { name: "Search apps" }).fill(term);
+  await page.getByRole("searchbox", { name: "Search connectors" }).fill(term);
   await page
     .getByRole("heading", { name: "Search results" })
     .waitFor({ timeout: 15_000 });
@@ -256,18 +256,20 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
         try {
           await page.emulateMedia({ reducedMotion: "no-preference" });
           const navigation = page.getByRole("navigation", {
-            name: "App pages",
+            name: "Connector pages",
           });
           const tabs = navigation.getByRole("tablist");
-          const search = page.getByRole("searchbox", { name: "Search apps" });
+          const search = page.getByRole("searchbox", {
+            name: "Search connectors",
+          });
           await navigation
-            .getByRole("tab", { name: "Your apps", selected: true })
+            .getByRole("tab", { name: "Your connectors", selected: true })
             .waitFor();
           await style(page);
           const arrival = await page.locator(".page-arrival").elementHandle();
           const initialSearch = await steadyBox(search);
           expect(initialSearch).not.toBeNull();
-          for (const name of ["Browse apps", "Your apps"]) {
+          for (const name of ["Browse connectors", "Your connectors"]) {
             await tabs.getByRole("tab", { name, exact: true }).click();
             await tabs.getByRole("tab", { name, selected: true }).waitFor();
             expect(
@@ -278,7 +280,7 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
             );
             await style(page);
             expect(await steadyBox(search)).toEqual(initialSearch);
-            await page.getByRole("button", { name: "Add app" }).waitFor();
+            await page.getByRole("button", { name: "Add connector" }).waitFor();
           }
         } finally {
           await page.close();
@@ -293,7 +295,7 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           await style(page);
           await shoot(page, "admin-connections", name);
           await expectSettled(() => browse.innerText()).toContain(
-            "Browse apps",
+            "Browse connectors",
           );
           await expectSettled(() => browse.getAttribute("href")).toBe(
             "/connections/browse/composio",
@@ -495,7 +497,10 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
               .getByLabel("Server address", { exact: true })
               .fill("https://mcp.figma.com/mcp");
             await page
-              .getByRole("button", { name: "Add custom MCP", exact: true })
+              .getByRole("button", {
+                name: "Add custom MCP connector",
+                exact: true,
+              })
               .click();
             const audience = page.getByTestId("added-server-audience");
             await audience.waitFor({ timeout: 15_000 });
@@ -619,7 +624,7 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           const browse = page.getByTestId("account-browse");
           await browse.waitFor({ timeout: 15_000 });
           await page
-            .getByRole("button", { name: "Add app", exact: true })
+            .getByRole("button", { name: "Add connector", exact: true })
             .waitFor({ timeout: 15_000 });
           await expectSettled(() => browse.innerText()).not.toContain("admin");
           await style(page);
@@ -730,7 +735,7 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           const browse = page.getByTestId("account-browse");
           await browse.waitFor({ timeout: 15_000 });
           await expectSettled(() => browse.innerText()).toContain(
-            "Browse apps",
+            "Browse connectors",
           );
           await search(page, "linear");
           const linear = page.getByTestId("directory-linear");

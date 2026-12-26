@@ -41,6 +41,7 @@ import {
   approvalChoices,
   approvalDetails,
   approvalTitle,
+  decisionDescription,
   decisionLabel,
   offersStandingRule,
   ruleTitle,
@@ -606,6 +607,29 @@ test("a found link offers its website for the conversation, as the web card does
     { ...organizationChange, policy: { source: "default", behaviour: "ask" } },
   ])
     expect(standingChoices(action)).toEqual(webStandingChoices(action));
+});
+
+/*
+ * FOUND IN REVIEW (22 Dec 2026): the card that turns Skip approvals on said "You're asked again next
+ * time" under Allow once, and allowing it is what stops the asking.
+ */
+test("the card that turns Skip approvals on says it stays on; every other card still asks again", () => {
+  const card = (args: Record<string, unknown>) => ({
+    ...organizationChange,
+    toolRef: "openbot-settings/manage_approval_rules",
+    args,
+  });
+  const on = card({ action: "skip_approvals", skip: { on: true } });
+  expect(decisionDescription(on, "allow_once")).toContain("stays on");
+  expect(decisionLabel(on, "allow_once")).toBe("Allow once");
+  for (const other of [
+    card({ action: "skip_approvals", skip: { on: false } }),
+    card({ action: "list" }),
+    organizationChange,
+  ])
+    expect(decisionDescription(other, "allow_once")).toContain(
+      "asked again next time",
+    );
 });
 
 /*

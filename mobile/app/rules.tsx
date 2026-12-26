@@ -271,8 +271,8 @@ export default function RulesScreen() {
           <View className="gap-3">
             <TextField>
               <Input
-                accessibilityLabel="Tool or app"
-                placeholder="Tool or app: gmail/send_email, or * for any"
+                accessibilityLabel="Tool or connector"
+                placeholder="Tool or connector (gmail/send_email, or * for any)"
                 autoCapitalize="none"
                 autoCorrect={false}
                 value={toolRef}

@@ -231,8 +231,8 @@ function StatusSection({
               icon={IconRadar}
               title="Proactivity is off for this Bot"
             >
-              Turned on, it reads the apps it can use and tells you when
-              something there needs you. It only reads.
+              Turned on, it reads through the connectors it can use and tells
+              you when something there needs you. It only reads.
             </PageEmpty>
           )}
         </>
@@ -345,7 +345,7 @@ function WatchesSection({
           size="sm"
         >
           <ItemContent>
-            <ItemTitle>Apps</ItemTitle>
+            <ItemTitle>Connectors</ItemTitle>
             <ItemDescription>
               {apps === null
                 ? ""
@@ -353,7 +353,7 @@ function WatchesSection({
                   ? apps.join(", ")
                   : agent.endpoint
                     ? "None OpenBot can see. It looks with its own agent's data."
-                    : "No apps yet. It has nothing to read."}
+                    : "No connectors yet. It has nothing to read."}
             </ItemDescription>
           </ItemContent>
           <ItemActions>

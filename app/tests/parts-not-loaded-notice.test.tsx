@@ -194,14 +194,14 @@ test("an answer given without parts of the Bot has OpenBot's note above it, with
   );
   expect(note.getAttribute("data-row")).toBe("parts-not-loaded");
   expect(note.textContent).toContain(
-    "The Bot answered without its apps and its skills, because they didn't load.",
+    "The Bot answered without its connectors and its skills, because they didn't load.",
   );
   const links = [...note.querySelectorAll("a")].map((link) => [
     link.textContent,
     link.getAttribute("href"),
   ]);
   expect(links).toEqual([
-    ["Open Apps", "/connections"],
+    ["Open Connectors", "/connections"],
     ["Open Skills", "/skills"],
   ]);
   // Above the answer, not under it.

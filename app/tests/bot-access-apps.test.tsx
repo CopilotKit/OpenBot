@@ -156,7 +156,7 @@ function draw(bot: AgentProfile = BOT) {
 }
 
 const row = async (view: ReturnType<typeof draw>, key: string) => {
-  await view.findByText("Apps it can use");
+  await view.findByText("Connectors it can use");
   const found = await view.findByText((_, element) =>
     Boolean(element?.getAttribute("data-app") === key),
   );
@@ -296,7 +296,7 @@ test("a Bot with no apps: open, nobody is told to ask an admin; locked down, the
   const mineOpen = draw({ ...BOT, mine: true });
   expect(
     await mineOpen.findByText(
-      "Give it one under Your apps. Until then this Bot can only talk with you.",
+      "Give it one under Your connectors. Until then this Bot can only talk with you.",
     ),
   ).toBeTruthy();
   cleanup();
@@ -394,7 +394,7 @@ test("when the states cannot be read, the apps are still listed and the failure 
   });
   const view = draw();
   expect((await view.findByRole("alert")).textContent).toContain(
-    "Couldn't check whether each app is ready for you. Try again in a moment.",
+    "Couldn't check whether these connectors are ready for you. Try again in a moment.",
   );
   expect(await view.findByText("Google Drive")).toBeTruthy();
 });

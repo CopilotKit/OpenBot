@@ -12,6 +12,7 @@ import {
   organizationsHeld,
 } from "./api";
 import { deleteDevice, registerDevice } from "./api/generated/devices/devices";
+import { authClient } from "./auth";
 import { fullJitter } from "./shared-copy/retry-wait";
 
 const key = "openbot-device-id";
@@ -103,6 +104,19 @@ export async function pushTurnedOn(): Promise<boolean> {
   const permission = await Notifications.getPermissionsAsync();
   if (permission.status !== "granted") return false;
   return Boolean(await SecureStore.getItemAsync(key));
+}
+/**
+ * Whether to offer notifications again to somebody who just signed in: this iPhone allows them, so they were turned
+ * on here before, and it holds no id now. Signing out takes the id away too, and nothing on the phone tells that from
+ * an id it lost, so this only offers: the person turns them on. Not on Android, where versions before 13 allow
+ * notifications without anybody turning them on. Never asks for permission, and registers nothing.
+ */
+export async function offersPushAgain(): Promise<boolean> {
+  if (Platform.OS !== "ios" || !Device.isDevice) return false;
+  if (!authClient.signedInSinceStart()) return false;
+  const permission = await Notifications.getPermissionsAsync();
+  if (permission.status !== "granted") return false;
+  return !(await SecureStore.getItemAsync(key));
 }
 /**
  * Register again, each time the app starts signed in, on a phone the person already turned

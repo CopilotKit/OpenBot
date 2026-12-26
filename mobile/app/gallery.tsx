@@ -53,6 +53,7 @@ import {
   Section,
   Segmented,
   SheetTitle,
+  SkipApprovalsLine,
   StepsLine,
   SwipeCard,
   SwipeRow,
@@ -112,6 +113,8 @@ const BOTS = [
     seed: "general-assistant",
   },
 ];
+
+const GALLERY_SKIP = { forBot: false, available: true, saving: false };
 
 const GALLERY_MODELS = {
   source: "openai",
@@ -311,6 +314,7 @@ export default function Gallery() {
   const [choice, setChoice] = useState<"allow" | "ask" | "hand_off">("ask");
   const [draft, setDraft] = useState("");
   const [pinned, setPinned] = useState(false);
+  const [skipping, setSkipping] = useState(false);
   const [modelChoice, setModelChoice] = useState<ModelChoiceInput>({
     model: null,
     effort: null,
@@ -432,8 +436,8 @@ export default function Gallery() {
             />
             <Row
               icon={IconPlug}
-              title="Apps"
-              description="1 app"
+              title="Connectors"
+              description="1 connector"
               onPress={() => {}}
             />
             <Row title="Sign out" tone="danger" onPress={() => {}} />
@@ -748,7 +752,7 @@ export default function Gallery() {
           <View className="gap-4">
             <MessageEvent
               icon={IconRadar}
-              text="Looking across your apps and Bots for what needs you."
+              text="Looking across your connectors and Bots for what needs you."
             />
             {GALLERY_ITEMS.map((item) => (
               <ItemCard key={item.id} item={item} botName="Chief of Staff" />
@@ -827,8 +831,20 @@ export default function Gallery() {
               ...chatModelOptions(GALLERY_MODELS, modelChoice),
               onPick: setModelChoice,
             }}
+            skip={{ ...GALLERY_SKIP, on: skipping, change: setSkipping }}
             onSpeak={() => {}}
             placeholder="Message Research"
+          />
+          <SkipApprovalsLine
+            skip={{ ...GALLERY_SKIP, on: true, change: () => {} }}
+          />
+          <SkipApprovalsLine
+            skip={{
+              ...GALLERY_SKIP,
+              on: true,
+              forBot: true,
+              change: () => {},
+            }}
           />
           <Composer
             value=""

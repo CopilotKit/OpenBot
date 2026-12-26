@@ -73,7 +73,7 @@ export const PRIMITIVES: readonly Primitive[] = [
   },
   {
     id: "apps",
-    label: "Apps",
+    label: "Connectors",
     pair: "Uses",
     question: "Which of my services can it reach?",
     icon: IconPlug,
@@ -128,8 +128,8 @@ export const RETIRED_PAGE_NAMES: readonly { name: string; now: string }[] = [
   { name: "Responsibilities", now: "Routines" },
   { name: "Capabilities", now: "Skills, or Memory" },
   { name: "Learning", now: "Skills" },
-  { name: "What it can do", now: "Skills, Apps, Approvals" },
-  { name: "Skills and access", now: "Skills, or Apps" },
+  { name: "What it can do", now: "Skills, Connectors, Approvals" },
+  { name: "Skills and access", now: "Skills, or Connectors" },
   { name: "Saved logins", now: "Vault" },
   { name: "Passwords", now: "Vault" },
   { name: "Keys", now: "Vault" },
@@ -138,5 +138,6 @@ export const RETIRED_PAGE_NAMES: readonly { name: string; now: string }[] = [
   { name: "This computer", now: "Computer" },
   { name: "Approval rules", now: "Approvals" },
   { name: "Audit", now: "Activity" },
-  { name: "Connections", now: "Apps" },
+  { name: "Apps", now: "Connectors" },
+  { name: "Connections", now: "Connectors" },
 ];

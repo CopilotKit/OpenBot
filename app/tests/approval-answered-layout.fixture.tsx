@@ -16,30 +16,46 @@ setCurrentOrganization("default");
  * approval-answered-layout.test.tsx to bundle and load in a real browser: the transcript the app
  * draws, through the renderers it registers, from the conversation as the server has it now
  * (`/conversation.json`). The approvals are read from the API, which the test answers and remembers
- * across a reload, as the server does.
+ * across a reload, as the server does. Other approval suites use the same message-array endpoint.
+ * The state review has its own page and endpoint for labeled scenarios.
  */
 
+type Scenario = { label: string; messages: Message[] };
+
 function Page() {
-  const [messages, setMessages] = useState<Message[] | null>(null);
+  const [scenarios, setScenarios] = useState<Scenario[]>([]);
   useEffect(() => {
-    void fetch("/conversation.json")
-      .then((answer) => answer.json())
-      .then((loaded: Message[]) => setMessages(loaded));
+    if (location.pathname === "/approval-review") {
+      void fetch("/approval-scenarios.json")
+        .then((answer) => answer.json())
+        .then((loaded: Scenario[]) => setScenarios(loaded));
+    } else {
+      void fetch("/conversation.json")
+        .then((answer) => answer.json())
+        .then((messages: Message[]) =>
+          setScenarios([{ label: "Conversation", messages }]),
+        );
+    }
   }, []);
   return (
     <main className="bg-background text-foreground">
       <QueryClientProvider client={queryClient}>
         <CopilotKitProvider runtimeUrl="/api/copilotkit">
           <ComputerTools />
-          <section aria-label="Conversation" className="flex flex-col">
-            {messages ? (
+          {scenarios.map(({ label, messages }) => (
+            <section
+              key={label}
+              aria-label={label}
+              className="flex min-w-0 flex-col"
+            >
+              {scenarios.length > 1 ? <h2>{label}</h2> : null}
               <ChatTranscript
                 busy={false}
                 messages={messages}
                 restoring={false}
               />
-            ) : null}
-          </section>
+            </section>
+          ))}
         </CopilotKitProvider>
       </QueryClientProvider>
     </main>

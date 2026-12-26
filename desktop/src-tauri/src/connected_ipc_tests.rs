@@ -2544,4 +2544,5 @@ mod connected_ipc {
     }
 
     include!("window_ipc_tests.rs");
+    include!("agent_sync_ipc_tests.rs");
 }

@@ -8,7 +8,7 @@ describe("Admin's groups", () => {
     expect(ADMIN_SECTIONS.map((section) => section.title)).toEqual([
       "Routines",
       "Skills",
-      "Apps",
+      "Connectors",
       "Computer",
       "Approvals",
       "Activity",
@@ -41,7 +41,7 @@ describe("Admin's groups", () => {
     const titled = (title: string) =>
       to(entries.find((entry) => entry.title === title)?.linkOptions);
 
-    expect(titled("Apps")).toBe("/admin/plugins");
+    expect(titled("Connectors")).toBe("/admin/plugins");
     expect(titled("Activity")).toBe("/admin/audit");
     expect(titled("Vault")).toBe("/admin/credentials");
     expect(titled("Proactivity")).toBe("/admin/proactive");

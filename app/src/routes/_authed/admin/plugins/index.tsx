@@ -15,8 +15,7 @@ export const Route = createFileRoute("/_authed/admin/plugins/")({
 });
 
 /**
- * The apps and servers, then Giving apps (open or locked down), then Connectors: the allowlist of
- * the apps Bots may call.
+ * The connector catalog, automatic access policy, and Approved connectors allowlist.
  */
 function AdminPluginsPage() {
   // Not strict, so the page reads it under whichever route draws it.

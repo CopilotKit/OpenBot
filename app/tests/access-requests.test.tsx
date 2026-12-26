@@ -458,7 +458,9 @@ test("nothing waiting draws no section at all", async () => {
     ),
   );
   await settleReactWork();
-  expect(view.queryByText("Requests")).toBeNull();
+  expect(
+    view.queryByRole("heading", { name: "Connector requests" }),
+  ).toBeNull();
 });
 
 test("the Plugins list puts every request first and counts them on each app's row", async () => {
@@ -477,7 +479,9 @@ test("the Plugins list puts every request first and counts them on each app's ro
   });
   const Page = PluginsIndexRoute.options.component as () => ReactNode;
   const view = draw(Page);
-  expect(await view.findByText("Requests")).toBeTruthy();
+  expect(
+    await view.findByRole("heading", { name: "Connector requests" }),
+  ).toBeTruthy();
   expect(view.getByText("Turn on Slack for Expenses")).toBeTruthy();
   const gmail = within(await view.findByTestId("plugin-composio-gmail"));
   expect(gmail.getByText("2 requests")).toBeTruthy();
@@ -556,7 +560,9 @@ test("with nothing waiting at all, the link still says its request isn't", async
   expect((await view.findByRole("status")).textContent).toBe(
     "That request isn't waiting anymore. It was approved, dismissed, or closed.",
   );
-  expect(view.queryByText("Requests")).toBeNull();
+  expect(
+    view.queryByRole("heading", { name: "Connector requests" }),
+  ).toBeNull();
 });
 
 test("a request answered here, after its link opened it, is not then called gone", async () => {

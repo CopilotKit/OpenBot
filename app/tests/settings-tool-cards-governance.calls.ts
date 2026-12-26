@@ -15,6 +15,7 @@
 export type Scene =
   | "approvals"
   | "allows"
+  | "skip"
   | "boundaries"
   | "what-if"
   | "activity";
@@ -154,6 +155,30 @@ const RESET_CHANGE = {
   protection: {
     direction: "tightens",
     reasons: ["Shared Bots will ask you again before they use your apps."],
+  },
+};
+
+/** Skip approvals on, then off: the server's `skipPlan` (governance-approval-rules). */
+const SKIP_ON_CHANGE = {
+  before: { skipApprovals: { on: false, where: "conversation", bot: null } },
+  after: { skipApprovals: { on: true, where: "conversation", bot: null } },
+  summary: `Turn on Skip approvals for this conversation. Deleting, paying, sign-in details and security settings still ask, and so does anything set to always ask.${LOOSENS}`,
+  changes: [{ label: "Skip approvals", before: "Off", after: "On" }],
+  protection: {
+    direction: "loosens",
+    reasons: [
+      "Bots send, post, share and change things without asking you, and nothing checks them first.",
+    ],
+  },
+};
+const SKIP_OFF_CHANGE = {
+  before: { skipApprovals: { on: true, where: "bot", bot: "scout" } },
+  after: { skipApprovals: { on: false, where: "bot", bot: "scout" } },
+  summary: `Turn off Skip approvals for your own conversations with Scout.${TIGHTENS}`,
+  changes: [{ label: "Skip approvals", before: "On", after: "Off" }],
+  protection: {
+    direction: "tightens",
+    reasons: ["Bots go back to your approval mode."],
   },
 };
 
@@ -952,6 +977,36 @@ export const CALLS: Call[] = [
           path: `/channel/${ALLOW_ELSEWHERE.conversation.channelId}`,
         },
       ],
+    },
+  }),
+
+  // Skip approvals, asked for in words: one card with before and after, then turned off for a Bot.
+  {
+    id: "call-skip-on-waiting",
+    scene: "skip",
+    ask: "Stop asking me for approvals in this conversation.",
+    tool: "manage_approval_rules",
+    args: { action: "skip_approvals", skip: { on: true } },
+    change: SKIP_ON_CHANGE,
+    state: "waiting",
+  },
+  ran({
+    id: "call-skip-off-done",
+    scene: "skip",
+    ask: "And have Scout ask me again.",
+    tool: "manage_approval_rules",
+    args: { action: "skip_approvals", skip: { on: false, bot: "Scout" } },
+    change: SKIP_OFF_CHANGE,
+    output: {
+      kind: "approval_rules",
+      scope: "mine",
+      action: "skip_approvals",
+      skipApprovals: {
+        on: false,
+        where: "bot",
+        bot: { id: "scout", name: "Scout" },
+      },
+      screens: [{ label: "Scout, Approvals", path: "/bots/scout/approvals" }],
     },
   }),
 

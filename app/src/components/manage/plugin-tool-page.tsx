@@ -99,7 +99,7 @@ export function PluginToolPage({
   const tool = server?.tools.find((row) => row.name === toolName);
 
   const back = {
-    label: server?.title ?? "App",
+    label: server?.title ?? "Connector",
     linkProps: paths.plugin(key),
   };
 
@@ -120,7 +120,7 @@ export function PluginToolPage({
         <p className="mt-12 text-destructive text-sm" role="alert">
           {loadFailure(
             plugins.error,
-            "Couldn't load plugins. Try again in a moment.",
+            "Couldn't load connectors. Try again in a moment.",
           )}
         </p>
       </PageShell>

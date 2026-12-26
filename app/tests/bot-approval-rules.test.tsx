@@ -121,7 +121,7 @@ test("a rule added here is for this Bot, with no Bot to type", async () => {
   const user = userEvent.setup({ document });
   await user.click(view.getByRole("button", { name: /Add a rule/ }));
   await user.type(
-    await view.findByRole("textbox", { name: "Tool or app" }),
+    await view.findByRole("textbox", { name: "Tool or connector" }),
     "mcp/notion/*",
   );
   expect(view.queryByRole("textbox", { name: "Bot" })).toBeNull();

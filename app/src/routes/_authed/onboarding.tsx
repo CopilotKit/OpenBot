@@ -425,7 +425,7 @@ function OnboardingSteps({
       {/* Clip the step's animated overflow so its entrance can't grow the document. */}
       <motion.div
         animate={{ opacity: leaving ? 0 : 1 }}
-        className={`relative flex w-full flex-1 flex-col overflow-clip ${leaving ? "pointer-events-none" : ""}`}
+        className={`group/onboarding relative flex w-full flex-1 flex-col overflow-clip ${leaving ? "pointer-events-none" : ""}`}
         initial={false}
         transition={{ duration: reduced ? 0 : 0.3, ease: "easeOut" }}
       >

@@ -208,43 +208,43 @@ export const AUTHORIZATION_NOTICES: ReadonlyMap<string, string> = new Map([
   ],
   [
     "not-supported",
-    "Apps here connect once, with Connect on the app's page. They aren't authorized one action at a time.",
+    "This connector authorizes its actions together. Open its page and choose Connect.",
   ],
   [
     "missing-handle",
-    "That link doesn't say which authorization it finishes, so nothing was done. Start again from the app's page.",
+    "That link doesn't say which authorization it finishes, so nothing was done. Start again from the connector's page.",
   ],
   [
     "no-attempt",
-    "There's no authorization in progress for you to finish. It may have expired, or started in another session. Start again from the app's page.",
+    "There's no authorization in progress for you to finish. It may have expired, or started in another session. Start again from the connector's page.",
   ],
   [
     "vendor-unavailable",
-    "The app didn't answer when OpenBot tried to finish that authorization, so nothing was recorded. Try the link again in a moment.",
+    "The service didn't answer when OpenBot tried to finish that authorization, so nothing was recorded. Try the link again in a moment.",
   ],
   [
     "not-your-authorization",
-    "That link doesn't match the authorization you have in progress, so nothing was recorded. Finish it in the tab you started it in, or start again from the app's page.",
+    "That link doesn't match the authorization you have in progress, so nothing was recorded. Finish it in the tab you started it in, or start again from the connector's page.",
   ],
   [
     "not-finished",
-    "That authorization hasn't finished yet, so nothing was recorded. Finish it at the app, then open the link again.",
+    "That authorization hasn't finished yet, so nothing was recorded. Finish it at the service, then open the link again.",
   ],
   [
     "authorization-failed",
-    "The app didn't complete that authorization, so nothing was recorded. Start again from the app's page.",
+    "The service didn't complete that authorization, so nothing was recorded. Start again from the connector's page.",
   ],
   [
     "context-changed",
-    "That app's account changed while the authorization was open, so nothing was recorded. Access given to the old account was removed. Start again from the app's page.",
+    "The account changed while the authorization was open, so nothing was recorded. Access given to the old account was removed. Start again from the connector's page.",
   ],
   [
     "name-changed",
-    "That authorization was started before an update changed how OpenBot signs you in to the app, so nothing was recorded. Press Connect on the app's page to start again.",
+    "That authorization was started before an update changed how OpenBot signs you in to the service, so nothing was recorded. Press Connect on the connector's page to start again.",
   ],
   [
     "not-permitted",
-    "You can't connect that app's account anymore, so nothing was recorded. Your access or the app's setup changed while the authorization was open. Ask an admin if you expected to finish it.",
+    "You can't connect that account anymore, so nothing was recorded. Your access or the connector's setup changed while the authorization was open. Ask an admin if you expected to finish it.",
   ],
   [
     "cancelled",
@@ -252,11 +252,11 @@ export const AUTHORIZATION_NOTICES: ReadonlyMap<string, string> = new Map([
   ],
   [
     "cancelled-left-live",
-    "That authorization was cancelled while it was being finished, so nothing was recorded. The access it gave couldn't be removed, so the app may still allow the action you cancelled. To remove it, disconnect the app from its page, then connect again and authorize only what you want.",
+    "That authorization was cancelled while it was being finished, so nothing was recorded. The access it gave couldn't be removed, so the service may still allow the action you cancelled. To remove it, disconnect your account from the connector's page, then connect again and authorize only what you want.",
   ],
   [
     "not-recorded",
-    "Couldn't record that authorization, so nothing was saved. Start again from the app's page, or ask an admin if it keeps happening.",
+    "Couldn't record that authorization, so nothing was saved. Start again from the connector's page, or ask an admin if it keeps happening.",
   ],
 ]);
 
@@ -273,11 +273,11 @@ export const PERSONAL_AUTHORIZATION_NOTICES: ReadonlyMap<string, string> =
     ],
     [
       "not-permitted",
-      "You can't connect that app's account anymore, so nothing was recorded. The app's setup changed while the authorization was open. Start again from the app's page.",
+      "You can't connect that account anymore, so nothing was recorded. The connector's setup changed while the authorization was open. Start again from the connector's page.",
     ],
     [
       "not-recorded",
-      "Couldn't record that authorization, so nothing was saved. Start again from the app's page, or check OpenBot's logs if it keeps happening.",
+      "Couldn't record that authorization, so nothing was saved. Start again from the connector's page, or check OpenBot's logs if it keeps happening.",
     ],
   ]);
 
@@ -483,7 +483,7 @@ function RouteComponent() {
 
   const connectApp = useConnectApp();
   const paths = useManagePaths();
-  // Only installations with a directory get the Browse apps tab.
+  // Only installations with a directory get the Browse connectors tab.
   const provider = directoryProvider(setup.data);
   const directoryAvailable = setup.data?.directoryAvailable ?? false;
   const authorizationNotice = authorizationNoticeFor(
@@ -652,7 +652,7 @@ function RouteComponent() {
       <PageSection
         className={canBrowse ? "mt-4" : undefined}
         count={canBrowse ? undefined : count}
-        title={canBrowse ? undefined : "Your apps"}
+        title={canBrowse ? undefined : "Your connectors"}
       >
         {/*
          * BOTH APP READS DECIDE THIS. Apps that loaded (listApps, the catalogue, getAppSetup) beside a
@@ -672,10 +672,10 @@ function RouteComponent() {
               {loadFailure(
                 [...appReads.map((read) => read.error), connections.error],
                 edition === "team"
-                  ? "Couldn't load your apps. Try again, or ask an admin if it keeps happening."
+                  ? "Couldn't load your connectors. Try again, or ask an admin if it keeps happening."
                   : edition === "personal"
-                    ? "Couldn't load your apps. Try again, or check Setup if it keeps happening."
-                    : "Couldn't load your apps. Try again.",
+                    ? "Couldn't load your connectors. Try again, or check Setup if it keeps happening."
+                    : "Couldn't load your connectors. Try again.",
               )}
             </p>
             <div className="flex gap-2">
@@ -711,7 +711,7 @@ function RouteComponent() {
         ) : (
           <PageEmpty
             icon={IconPlug}
-            title={browsing ? "No available apps" : "No connections yet"}
+            title={browsing ? "No available connectors" : "No connectors yet"}
             action={
               !browsing && canBrowse ? (
                 <Button
@@ -722,7 +722,7 @@ function RouteComponent() {
                   }
                   variant="outline"
                 >
-                  Browse apps
+                  Browse connectors
                 </Button>
               ) : !canBrowse && personal ? (
                 <Button
@@ -735,12 +735,12 @@ function RouteComponent() {
             }
           >
             {browsing
-              ? "Apps you can connect will appear here."
+              ? "Available connectors will appear here."
               : canBrowse
-                ? "Browse apps to connect your first account."
+                ? "Browse connectors to connect your first account."
                 : personal
-                  ? "Open Setup to configure apps for this OpenBot."
-                  : "Apps show up here once an admin turns them on."}
+                  ? "Open Setup to configure connectors for this OpenBot."
+                  : "Connectors show up here once an admin turns them on."}
           </PageEmpty>
         )}
         {/*
@@ -781,7 +781,7 @@ function RouteComponent() {
               <ItemTitle>Vault</ItemTitle>
               <ItemDescription>
                 {personal
-                  ? "Your saved logins and the keys your apps and models use."
+                  ? "Your saved logins and the keys your connectors and models use."
                   : "Website logins you saved when signing a Bot in."}
               </ItemDescription>
             </ItemContent>
@@ -809,7 +809,7 @@ function ConnectionGrid({
   connectApp: ReturnType<typeof useConnectApp>;
 }) {
   /*
-   * RECONNECT IS ONE PRESS: the app's page opens with its connect started (the sign-in, or the key
+   * RECONNECT IS ONE PRESS: the connector's page opens with its connect started (the sign-in, or the key
    * form over a key the app didn't take), and the tile stays here saying Connecting… until that page
    * can draw. It used to open the page as it was, where a second press began it.
    */
@@ -859,7 +859,7 @@ function ConnectionGrid({
  */
 function ConnectionsLoading() {
   return (
-    <div aria-label="Loading your apps" role="status">
+    <div aria-label="Loading your connectors" role="status">
       <div aria-hidden="true">
         <div className="grid grid-cols-1 gap-3 @min-[36rem]:grid-cols-2">
           {["a", "b", "c", "d"].map((key) => (

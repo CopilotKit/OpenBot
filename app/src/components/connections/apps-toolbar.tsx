@@ -47,7 +47,7 @@ export function AppsNavigation({
 }) {
   return (
     <nav
-      aria-label="App pages"
+      aria-label="Connector pages"
       className="flex items-center justify-between gap-2"
     >
       <Tabs value={browsing ? "browse" : "yours"}>
@@ -65,7 +65,7 @@ export function AppsNavigation({
             }
             value="yours"
           >
-            Your apps
+            Your connectors
           </TabsTrigger>
           <TabsTrigger
             data-testid="account-browse"
@@ -79,13 +79,13 @@ export function AppsNavigation({
             }
             value="browse"
           >
-            Browse apps
+            Browse connectors
           </TabsTrigger>
         </TabsList>
       </Tabs>
       {count !== undefined && (
         <span className="text-muted-foreground text-xs tabular-nums">
-          {count} {count === 1 ? "app" : "apps"}
+          {count} {count === 1 ? "connector" : "connectors"}
         </span>
       )}
     </nav>
@@ -101,8 +101,8 @@ export function AppsToolbar({
   onSearch,
   ref,
   count,
-  label = "Search apps",
-  placeholder = "Search apps",
+  label = "Search connectors",
+  placeholder = "Search connectors",
   children,
 }: {
   search: string;

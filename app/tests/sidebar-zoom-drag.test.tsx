@@ -83,7 +83,7 @@ const SCREENS = [
       "Admin settings",
       "Routines",
       "Skills",
-      "Apps",
+      "Connectors",
       "Computer",
       "Approvals",
       "Activity",

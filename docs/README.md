@@ -32,7 +32,7 @@ Start with [How OpenBot works](how-openbot-works.md): what a Bot has, and where 
 - [Releases and upstream integration](upstream-upgrades.md): integrating upstream into customer source, kept separate from deploying an accepted release.
 - [Explicit local updates](local-updates.md): `bun scripts/update.ts local`, which updates a known source checkout at a maintenance boundary.
 - [Kubernetes release promotion](kubernetes-upgrades.md): `bun scripts/update.ts kubernetes`, which promotes a release through the `openbot` Helm chart.
-- [CopilotKit management on Kubernetes](managed-upgrades.md): the management agent both charts install by default, exactly what it sends to CopilotKit, how to turn it off, the Admin → Managed updates screen, and how to let CopilotKit run your upgrades.
+- [CopilotKit management on Kubernetes](managed-upgrades.md): the management agent both charts install by default, exactly what it sends to CopilotKit, how to turn it off, why a trial license can't, the Admin → Managed updates screen, and how to let CopilotKit run your upgrades.
 - [Installer runbook](installer-runbook.md): build an installer, release it, install it on a clean machine, and check that it is the build you meant.
 - [Windows desktop signing](windows-signing.md): protected Azure Key Vault signing and verification of the app and NSIS installer.
 - [Desktop install](desktop-install.md): the desktop app's setup flow, who owns each step, and the decisions behind it.

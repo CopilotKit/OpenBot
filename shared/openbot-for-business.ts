@@ -178,11 +178,14 @@ export const BUSINESS_FEATURE_GROUPS: readonly {
     title: "In control",
     icon: "controls",
     summary:
-      "You govern models, apps and networks with rules and policies in plain English, and keep a full audit trail.",
+      "You govern models, connectors and networks with rules and policies in plain English, and keep a full audit trail.",
     features: [
       { title: "Top-to-bottom enterprise governance", icon: "governance" },
       { title: "A full audit trail, with export", icon: "audit" },
-      { title: "Controls over models, apps and networks", icon: "controls" },
+      {
+        title: "Controls over models, connectors and networks",
+        icon: "controls",
+      },
       { title: "Rules every Bot follows", icon: "rules" },
       /*
        * Boundaries, team approval rules, auto-review guidance, permissions, the network allowlist

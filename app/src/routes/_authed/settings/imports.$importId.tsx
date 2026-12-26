@@ -237,7 +237,7 @@ const KIND_TITLES: Record<(typeof SUMMARY_KINDS)[number]["key"], string> = {
   routines: "Routines",
   skills: "Skills",
   memories: "Memories",
-  apps: "Apps",
+  apps: "Connectors",
 };
 
 /** The note saying keys and tokens in the apps' settings stayed behind (the coding-tool syncs'). */
@@ -307,7 +307,7 @@ function Projects({
   );
 }
 
-/** What a finished import brought: each kind it had any of, the apps to connect, and its notes. */
+/** What a finished import brought: each kind it had any of, the connectors to reconnect, and its notes. */
 function Summary({
   importId,
   summary,
@@ -325,7 +325,7 @@ function Summary({
   const instructions = INSTRUCTIONS_SAID[summary.instructions];
   /*
    * Keys and tokens an app's settings held stay where they were, so those apps are connected again.
-   * That is said with the apps to connect, next to their Reconnect, and not at all when the import
+   * That is said with the connectors to reconnect, next to their Reconnect, and not at all when the import
    * brought none: on its own it asks the person to connect apps that aren't here.
    */
   const keysKept = summary.notes.filter((note) => note.code === KEYS_KEPT);
@@ -382,7 +382,7 @@ function Summary({
               ? keysKept.map((note) => note.message).join(" ")
               : undefined
           }
-          title="Apps to connect again"
+          title="Connectors to reconnect"
         >
           <PageRows>
             <Item size="sm">
@@ -392,12 +392,12 @@ function Summary({
               <ItemContent>
                 <ItemTitle>
                   {summary.reconnect.length === 1
-                    ? "1 app to connect"
-                    : `${summary.reconnect.length} apps to connect`}
+                    ? "1 connector to reconnect"
+                    : `${summary.reconnect.length} connectors to reconnect`}
                 </ItemTitle>
                 <ItemDescription>
-                  Sign-ins never come over from another assistant. Connect each
-                  app again with one press.
+                  Sign-ins never come over from another assistant. Connect your
+                  accounts again in OpenBot.
                 </ItemDescription>
               </ItemContent>
               <ItemActions>

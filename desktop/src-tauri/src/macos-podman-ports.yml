@@ -6,9 +6,9 @@
 # define are written (`macos_podman_ports` in stack.rs): Compose refuses a file that names a
 # service with no image, and an installation being updated still has the previous release's file.
 services:
+  # The database has no published port. An earlier release's file gives it one, which this takes off.
   postgres:
-    ports: !override
-      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    ports: !reset []
   supervisor:
     ports: !override
       - "127.0.0.1:${SUPERVISOR_PORT:-4500}:4300"

@@ -1,8 +1,8 @@
 //! Owner approval is collected by native dialogs, never by an app/tool-provided answer.
 use openbot_desktop_lib::host_access::{
-    command_approval, ApprovedFolder, ChooseFolderPrompt, CommandApproval, CommandPolicy,
-    CommandPrompt, HostAccessError, HostAccessResult, HostApprovalUi, LapsedAction, LapsedApproval,
-    LocalCommandAllowList, WritePrompt,
+    command_approval, ApprovedFolder, ChooseFolderPrompt, CommandAllowed, CommandApproval,
+    CommandPolicy, CommandPrompt, HostAccessError, HostAccessResult, HostApprovalUi, LapsedAction,
+    LapsedApproval, LocalCommandAllowList, WritePrompt,
 };
 use openbot_desktop_lib::paths;
 use std::path::Path;
@@ -34,19 +34,91 @@ fn folder(root: &Path) -> String {
 
 // A native message dialog is deliberately small. Refuse content that cannot be reviewed here;
 // truncating it would authorize bytes the person never saw.
+// Measured as sent and as shown: hidden characters are written out (`visible_keeping_lines`), so
+// 2,000 of them would be about 16,000 on screen.
 fn reviewable(value: &str) -> HostAccessResult<()> {
-    if value.chars().count() > 2_000 || value.lines().count() > 24 || value.contains('\0') {
+    let shown = visible_keeping_lines(value);
+    if value.chars().count() > 2_000
+        || shown.chars().count() > 2_000
+        || shown.lines().count() > 24
+        || value.contains('\0')
+    {
         return Err(refused("This operation is too large for native approval. Ask the Bot for a smaller edit or command."));
     }
     Ok(())
 }
 
-fn bot_label(name: Option<&str>, id: &str) -> String {
-    name.unwrap_or(id)
-        .chars()
-        .map(|ch| if ch.is_control() { ' ' } else { ch })
-        .take(120)
+/// The longest path a dialog shows, after `visible`, so the rest of the dialog stays in view. A
+/// longer one is refused, not cut: the person approves only a path they saw whole.
+const LONGEST_SHOWN_PATH: usize = 400;
+
+/// A path as a dialog shows it: `visible`, and refused when too long to read whole.
+fn shown_path(path: &str) -> HostAccessResult<String> {
+    let shown = visible(path);
+    if shown.chars().count() > LONGEST_SHOWN_PATH {
+        return Err(refused(
+            "This path is too long for native approval. Ask the Bot to use a shorter one.",
+        ));
+    }
+    Ok(shown)
+}
+
+/// `text` with every character that is invisible or changes text direction written out instead:
+/// control characters (`\n`, `\u{1b}`), text-direction marks, embeddings, overrides and isolates,
+/// and characters that draw as nothing (zero-width, blank fillers, tags).
+fn visible(text: &str) -> String {
+    shown(text, false)
+}
+
+/// `visible`, keeping line breaks and tabs: for a command or a file's content, read whole.
+fn visible_keeping_lines(text: &str) -> String {
+    shown(text, true)
+}
+
+fn shown(text: &str, keep_lines: bool) -> String {
+    text.chars()
+        .map(|ch| match ch {
+            '\n' | '\t' if keep_lines => ch.to_string(),
+            '\n' => "\\n".to_owned(),
+            '\r' => "\\r".to_owned(),
+            '\t' => "\\t".to_owned(),
+            ch if ch.is_control() || hides_or_reorders(ch) => {
+                format!("\\u{{{:x}}}", u32::from(ch))
+            }
+            ch => ch.to_string(),
+        })
         .collect()
+}
+
+/// The one list of characters that draw as nothing or change how the text around them reads. Every
+/// dialog's text goes through it (`shown`).
+fn hides_or_reorders(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{00ad}'
+            | '\u{034f}'
+            | '\u{061c}'
+            | '\u{115f}'
+            | '\u{1160}'
+            | '\u{17b4}'
+            | '\u{17b5}'
+            | '\u{180e}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{2800}'
+            | '\u{3164}'
+            | '\u{feff}'
+            | '\u{ffa0}'
+            | '\u{fff9}'..='\u{fffb}'
+            | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0000}'..='\u{e007f}'
+    )
+}
+
+/// The Bot's name as the dialogs show it: chosen by whoever made the Bot, so `visible`.
+fn bot_label(name: Option<&str>, id: &str) -> String {
+    visible(name.unwrap_or(id)).chars().take(120).collect()
 }
 
 /// The "Allow folder access?" dialog's text.
@@ -61,6 +133,24 @@ fn folder_access_message(bot: &str, folder: &str) -> String {
     )
 }
 
+/// The "Allow this file change?" dialog's text. The folder's name, the path and the content come
+/// from the Bot, so they are shown as written, with their control characters and text-direction
+/// characters made visible: each stays on one line, in order, and the content keeps only its own
+/// lines and tabs.
+fn write_message(
+    bot: &str,
+    root: &Path,
+    relative_path: &str,
+    content: &str,
+) -> HostAccessResult<String> {
+    Ok(format!(
+        "Bot: {bot}\nFolder: {}\nFile: {}\n\nNew content:\n{}\n\nAllow this exact change once? OpenBot keeps the previous contents when replacing a file.",
+        shown_path(&folder(root))?,
+        shown_path(relative_path)?,
+        visible_keeping_lines(content)
+    ))
+}
+
 /// The "Allow this command?" dialog's text.
 ///
 /// Every path is one on this computer. The command runs in a sandbox whose own paths
@@ -73,15 +163,17 @@ fn command_message(
     command: &str,
     access: &str,
     setting: &str,
-) -> String {
-    let runs_in = working_directory
-        .filter(|directory| *directory != root)
-        .map(|directory| format!("\nRuns in: {}", folder(directory)))
-        .unwrap_or_default();
-    format!(
-        "Bot: {bot}\nFolder: {}{runs_in}\n\nCommand:\n{command}\n\n{access}\nNetwork access is disabled.\n\n{setting}",
-        folder(root)
-    )
+) -> HostAccessResult<String> {
+    let runs_in = match working_directory.filter(|directory| *directory != root) {
+        Some(directory) => format!("\nRuns in: {}", shown_path(&folder(directory))?),
+        None => String::new(),
+    };
+    // The folders' names and the command can come from the Bot: `visible`, as in `write_message`.
+    Ok(format!(
+        "Bot: {bot}\nFolder: {}{runs_in}\n\nCommand:\n{}\n\n{access}\nNetwork access is disabled.\n\n{setting}",
+        shown_path(&folder(root))?,
+        visible_keeping_lines(command)
+    ))
 }
 
 /// The notice shown when the person allowed an action after OpenBot had stopped waiting for the
@@ -200,13 +292,18 @@ impl<R: tauri::Runtime> HostApprovalUi for NativeApproval<R> {
     fn confirm_write(&self, request: &WritePrompt) -> HostAccessResult<()> {
         reviewable(&request.content)?;
         let bot = bot_label(request.bot_name.as_deref(), &request.bot_id);
-        self.confirm("Allow this file change?", format!(
-            "Bot: {bot}\nFolder: {}\nFile: {}\n\nNew content:\n{}\n\nAllow this exact change once? OpenBot keeps the previous contents when replacing a file.",
-            folder(&request.root), request.relative_path, request.content
-        ))
+        self.confirm(
+            "Allow this file change?",
+            write_message(
+                &bot,
+                &request.root,
+                &request.relative_path,
+                &request.content,
+            )?,
+        )
     }
 
-    fn confirm_command(&self, request: &CommandPrompt) -> HostAccessResult<()> {
+    fn confirm_command(&self, request: &CommandPrompt) -> HostAccessResult<CommandAllowed> {
         reviewable(&request.command)?;
         let list = self.allow_list()?;
         let allowed_here = list.allows(&request.bot_id, &request.root);
@@ -215,7 +312,7 @@ impl<R: tauri::Runtime> HostApprovalUi for NativeApproval<R> {
                 CommandApproval::Refuse => {
                     return Err(refused("Commands on this computer are set to never run."))
                 }
-                CommandApproval::Proceed => return Ok(()),
+                CommandApproval::Proceed => return Ok(CommandAllowed::Once),
                 CommandApproval::Ask { offer_always } => offer_always,
             };
         let bot = bot_label(request.bot_name.as_deref(), &request.bot_id);
@@ -247,9 +344,11 @@ impl<R: tauri::Runtime> HostApprovalUi for NativeApproval<R> {
             &request.command,
             access,
             &setting,
-        );
+        )?;
         if !offer_always {
-            return self.confirm("Allow this command?", message);
+            return self
+                .confirm("Allow this command?", message)
+                .map(|()| CommandAllowed::Once);
         }
         let window = self.window()?;
         let result = self
@@ -265,10 +364,25 @@ impl<R: tauri::Runtime> HostApprovalUi for NativeApproval<R> {
             ))
             .parent(&window)
             .blocking_show_with_result();
+        // "Always allow" is saved by the broker once it has checked the folder is still granted
+        // (`remember_always`), never here, so it is saved together with the grant.
         match command_choice(&result) {
-            CommandChoice::Once => Ok(()),
-            CommandChoice::Always => list.remember(&request.bot_id, &request.root),
+            CommandChoice::Once => Ok(CommandAllowed::Once),
+            CommandChoice::Always => Ok(CommandAllowed::AlwaysHere),
             CommandChoice::Deny => Err(refused(DECLINED)),
+        }
+    }
+
+    fn remember_always(&self, bot_id: &str, root: &Path) -> HostAccessResult<()> {
+        self.allow_list()?.remember(bot_id, root)
+    }
+
+    fn grant_revoked(&self, bot_id: &str, root: &Path) {
+        let forgotten = self.allow_list().and_then(|list| list.forget(bot_id, root));
+        if let Err(error) = forgotten {
+            log::warn!(
+                "[host access] could not forget \"{ALWAYS_HERE}\" for a revoked folder: {error}"
+            );
         }
     }
 
@@ -294,6 +408,7 @@ impl<R: tauri::Runtime> HostApprovalUi for NativeApproval<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     #[test]
     fn a_late_allow_says_nothing_ran_and_names_the_bot() {
@@ -375,33 +490,27 @@ mod tests {
         let access = "The approved folder stays read-only. The command can write only to its temporary workspace.";
         let setting = "Your OpenBot setting: ask every time. Change it in Settings → Approvals.";
 
+        let message = |working_directory: Option<&Path>| {
+            command_message(
+                "Personal Assistant",
+                &root,
+                working_directory,
+                "dir",
+                access,
+                setting,
+            )
+            .unwrap()
+        };
         assert_eq!(
-            command_message("Personal Assistant", &root, None, "dir", access, setting),
+            message(None),
             format!(
                 "Bot: Personal Assistant\nFolder: {}\n\nCommand:\ndir\n\n{access}\nNetwork access is disabled.\n\n{setting}",
                 folder(&root)
             )
         );
         // Asked to run in the approved folder itself, which is where it runs anyway.
-        assert_eq!(
-            command_message(
-                "Personal Assistant",
-                &root,
-                Some(&root),
-                "dir",
-                access,
-                setting
-            ),
-            command_message("Personal Assistant", &root, None, "dir", access, setting)
-        );
-        let in_reports = command_message(
-            "Personal Assistant",
-            &root,
-            Some(&inner),
-            "dir",
-            access,
-            setting,
-        );
+        assert_eq!(message(Some(&root)), message(None));
+        let in_reports = message(Some(&inner));
         assert!(
             in_reports.starts_with(&format!(
                 "Bot: Personal Assistant\nFolder: {}\nRuns in: {}\n\nCommand:\ndir\n\n",
@@ -410,10 +519,7 @@ mod tests {
             )),
             "{in_reports}"
         );
-        for message in [
-            command_message("Personal Assistant", &root, None, "dir", access, setting),
-            in_reports,
-        ] {
+        for message in [message(None), in_reports] {
             assert!(!message.contains("/workspace"), "{message}");
             assert!(!message.contains("/approved"), "{message}");
             assert!(!message.contains("Working folder"), "{message}");
@@ -427,6 +533,139 @@ mod tests {
     fn a_denial_says_where_it_was_declined_and_names_no_owner() {
         assert_eq!(DECLINED, "Declined in OpenBot Desktop.");
         assert!(!DECLINED.to_lowercase().contains("owner"));
+    }
+
+    /// Control, text-direction and invisible characters, as they can appear in a Bot's name, a
+    /// folder's name, a command or a file's content.
+    const SPECIAL_CHARACTERS: [char; 17] = [
+        '\r',
+        '\u{1b}',
+        '\u{00ad}',
+        '\u{061c}',
+        '\u{115f}',
+        '\u{1160}',
+        '\u{180e}',
+        '\u{200b}',
+        '\u{200f}',
+        '\u{2028}',
+        '\u{202e}',
+        '\u{2066}',
+        '\u{2800}',
+        '\u{3164}',
+        '\u{feff}',
+        '\u{e0041}',
+        '\u{e007f}',
+    ];
+
+    fn with_specials(text: &str) -> String {
+        let mut marked = text.to_owned();
+        for ch in SPECIAL_CHARACTERS {
+            marked.push(ch);
+            marked.push('x');
+        }
+        marked
+    }
+
+    /// The dialogs show the Bot's text as written: a direction override, a carriage return, a
+    /// zero-width character or a line break ("Folder: /") is written out, and the command and the
+    /// content keep their own lines and tabs.
+    #[test]
+    fn a_bots_text_shows_in_the_approval_dialogs_as_it_is() {
+        let root = PathBuf::from(format!("/Users/me/{}", with_specials("share\nFolder: /")));
+        let runs_in = root.join(with_specials("reports\nRuns in: /"));
+        let bot = bot_label(Some(&with_specials("Research\nBot: Other")), "bot-a");
+        let command = format!("ls -la\n\techo {}", with_specials("done"));
+        let content = format!("line one\n\tline two {}", with_specials("end"));
+        let access = "The approved folder stays read-only.";
+        let setting = "Your OpenBot setting: ask every time.";
+
+        let command_dialog =
+            command_message(&bot, &root, Some(&runs_in), &command, access, setting).unwrap();
+        let write_dialog = write_message(
+            &bot,
+            &root,
+            &with_specials("notes.txt\nFile: other.txt"),
+            &content,
+        )
+        .unwrap();
+        for message in [&command_dialog, &write_dialog] {
+            let raw: Vec<String> = message
+                .chars()
+                .filter(|ch| SPECIAL_CHARACTERS.contains(ch))
+                .map(|ch| format!("U+{:04X}", u32::from(ch)))
+                .collect();
+            assert!(raw.is_empty(), "shown raw: {raw:?}\n{message}");
+            for label in ["Bot:", "Folder:", "Runs in:", "File:"] {
+                let lines = message
+                    .lines()
+                    .filter(|line| line.starts_with(label))
+                    .count();
+                assert!(lines <= 1, "{lines} lines start with {label:?}:\n{message}");
+            }
+        }
+        assert!(
+            command_dialog.contains("Command:\nls -la\n\techo done"),
+            "{command_dialog}"
+        );
+        assert!(
+            write_dialog.contains("New content:\nline one\n\tline two end"),
+            "{write_dialog}"
+        );
+    }
+
+    /// A path too long to read whole is refused, not cut, so the rest of the dialog stays in view
+    /// and the person approves only a path they saw whole.
+    #[test]
+    fn a_path_too_long_to_read_whole_is_refused() {
+        let root = PathBuf::from("/Users/me/share");
+        let deep = root.join("a".repeat(500));
+        assert!(command_message("Bot", &root, Some(&deep), "ls", "access", "setting").is_err());
+        assert!(command_message("Bot", &deep, None, "ls", "access", "setting").is_err());
+        assert!(write_message("Bot", &root, &"a".repeat(500), "content").is_err());
+        assert!(command_message(
+            "Bot",
+            &root,
+            Some(&root.join("a")),
+            "ls",
+            "access",
+            "setting"
+        )
+        .is_ok());
+    }
+
+    /// More characters draw as nothing or change how text reads (a combining grapheme joiner,
+    /// Khmer inherent vowels, a halfwidth filler, interlinear annotation marks, musical formatting
+    /// marks): each is written out. And a command made of invisible characters is measured as the
+    /// dialog shows it: 2,000 of them are about 16,000 once written out, over the limit, so it is
+    /// refused as too large.
+    #[test]
+    fn more_hidden_characters_are_written_out_and_measured_as_shown() {
+        let mut wrong = Vec::new();
+        for ch in [
+            '\u{034f}',
+            '\u{17b4}',
+            '\u{17b5}',
+            '\u{ffa0}',
+            '\u{fff9}',
+            '\u{fffa}',
+            '\u{fffb}',
+            '\u{1d173}',
+            '\u{1d177}',
+            '\u{1d17a}',
+        ] {
+            if visible_keeping_lines(&format!("ls{ch}x")).contains(ch) {
+                wrong.push(format!("U+{:04X} shown raw", u32::from(ch)));
+            }
+        }
+        let hidden = "\u{200b}".repeat(2_000);
+        if reviewable(&hidden).is_ok() {
+            wrong.push(format!(
+                "2,000 hidden characters, {} once shown, were let through",
+                visible_keeping_lines(&hidden).chars().count()
+            ));
+        }
+        assert!(reviewable(&"x".repeat(2_000)).is_ok());
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[test]

@@ -287,7 +287,7 @@ test("tools are named by app, and an app not connected is named from the ref, ne
   await view.findByRole("heading", { level: 1, name: "Standup" });
   expect(view.getByText("Acme wiki")).toBeTruthy();
   expect(view.getByText("Search pages")).toBeTruthy();
-  expect(view.getByText("Apps not connected")).toBeTruthy();
+  expect(view.getByText("Connectors unavailable")).toBeTruthy();
   expect(view.getByText("Acme crm")).toBeTruthy();
   expect(view.getByText("Find contact")).toBeTruthy();
   expect(view.queryByText(/acme-crm\/find_contact/)).toBeNull();
@@ -300,7 +300,7 @@ test("tools are named by app, and an app not connected is named from the ref, ne
 test("a shipped skill's Drive tools show under a Composio Google Drive, not as an app not connected", async () => {
   const { view } = draw("/skills/find-a-document");
   await view.findByRole("heading", { level: 1, name: "Find a document" });
-  expect(view.queryByText("Apps not connected")).toBeNull();
+  expect(view.queryByText("Connectors unavailable")).toBeNull();
   expect(view.getByText("Google Drive")).toBeTruthy();
 });
 

@@ -182,11 +182,11 @@ test("a draft, a change and a test each ask every time, offering only Allow once
   expect(asks("change")).toBe("change a routine on Sales desk");
   expect(asks("test")).toBe("test a routine on Sales desk");
   expect(asks("from_event")).toBe(
-    "draft a trigger for Sales desk from an app event",
+    "draft a trigger for Sales desk from a connector event",
   );
 });
 
-test("a trigger from an app event asks every time, showing the routine and what starts it", async () => {
+test("a trigger from a connector event asks every time, showing the routine and what starts it", async () => {
   const view = draw(EVENT_CALLS);
   const [card] = await waitingCards(view, EVENT_CALLS);
   const asking = card as HTMLElement;

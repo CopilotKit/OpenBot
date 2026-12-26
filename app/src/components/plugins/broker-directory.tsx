@@ -106,7 +106,7 @@ import { connectionsQueryOptions } from "@/lib/plugins/queries";
 /** Placeholder rows while the directory loads: enough to fill the view, not to suggest a count. */
 const LOADING_ROWS = ["a", "b", "c", "d", "e", "f"];
 
-/** The results' section on Browse apps, which a category or "Browse all apps" scrolls back to. */
+/** The results' section on Browse apps, which a category or "Browse all connectors" scrolls back to. */
 const RESULTS_ID = "directory-results";
 
 /** Where the directory was opened from: a person's Connections, or Admin's Apps. */
@@ -374,8 +374,8 @@ export function BrokerDirectory({
                       ? "match"
                       : "matches"
                     : total === 1
-                      ? "app"
-                      : "apps"}
+                      ? "connector"
+                      : "connectors"}
                 </span>
               )}
               <Button
@@ -383,7 +383,9 @@ export function BrokerDirectory({
                 variant="ghost"
                 onClick={() => choose(null, !all || !!category)}
               >
-                {all && !category ? "Show popular apps" : "Browse all apps"}
+                {all && !category
+                  ? "Show popular connectors"
+                  : "Browse all connectors"}
               </Button>
             </div>
           ) : undefined
@@ -396,9 +398,9 @@ export function BrokerDirectory({
               (query
                 ? "Search results"
                 : showFeatured
-                  ? "Popular apps"
-                  : "All apps"))
-            : "Apps"
+                  ? "Popular connectors"
+                  : "All connectors"))
+            : "Connectors"
         }
       >
         {press.error ? (
@@ -409,10 +411,10 @@ export function BrokerDirectory({
 
         {!discover && (
           <SearchInput
-            aria-label="Search apps"
+            aria-label="Search connectors"
             className="mt-4"
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search by app name"
+            placeholder="Search by connector name"
             value={search}
           />
         )}
@@ -424,7 +426,7 @@ export function BrokerDirectory({
          * page that fails keeps the rows already here and says so under them (`MoreWhenSeen`).
          */}
         {pending ? (
-          <div aria-busy="true" aria-label="Loading apps" role="status">
+          <div aria-busy="true" aria-label="Loading connectors" role="status">
             <PageRows>
               {LOADING_ROWS.map((key, index) => (
                 <React.Fragment key={key}>
@@ -458,13 +460,13 @@ export function BrokerDirectory({
         ) : listed.length === 0 ? (
           <PageEmpty
             icon={query ? IconSearch : IconPlug}
-            title={query || category ? "No matches" : "No apps"}
+            title={query || category ? "No matches" : "No connectors"}
           >
             {query
-              ? `No app matches "${query}". Clear the search to see them all.`
+              ? `No connector matches "${query}". Clear the search to see them all.`
               : category
-                ? `No apps in ${category} yet. Browse all apps to see the rest.`
-                : "No apps to show yet. Try again in a moment."}
+                ? `No connectors in ${category} yet. Browse all connectors to see the rest.`
+                : "No connectors to show yet. Try again in a moment."}
           </PageEmpty>
         ) : (
           <>
@@ -480,7 +482,7 @@ export function BrokerDirectory({
                     : `${total.toLocaleString()} ${total === 1 ? "match" : "matches"}`
                   : total === null
                     ? "Search by name to narrow them."
-                    : `${total.toLocaleString()} apps. Search by name to narrow them.`}
+                    : `${total.toLocaleString()} connectors. Search by name to narrow them.`}
               </p>
             )}
             <div className={discover ? "@container" : undefined}>
@@ -661,8 +663,8 @@ export function BrokerDirectory({
         {discover && (
           <p className="mt-4 text-xs text-muted-foreground">
             {personal
-              ? "OpenBot hasn’t reviewed these apps."
-              : "Nobody in your organization has reviewed these apps."}
+              ? "OpenBot hasn’t reviewed these connectors."
+              : "Nobody in your organization has reviewed these connectors."}
           </p>
         )}
       </PageSection>

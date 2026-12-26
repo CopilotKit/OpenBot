@@ -493,7 +493,7 @@ test("an event nothing sends is not named as a start, and its row says what to d
   expect(await header(view)).toBe("Active · When a GitHub issue opens");
   await waitFor(() =>
     expect(neverStarting(view)).toEqual([
-      "Connected app gmail.new_message",
+      "Connector gmail.new_message",
       "Slack message",
     ]),
   );
@@ -585,8 +585,8 @@ test("a connected app's event named by the app starts the goal, and one named an
   );
   await waitFor(() =>
     expect(neverStarting(view)).toEqual([
-      "Connected app gmail.new_message",
-      "Connected app an email arrives in the uc3m inbox",
+      "Connector gmail.new_message",
+      "Connector an email arrives in the uc3m inbox",
     ]),
   );
   // The way out is the goal's conversation, which the page opens.

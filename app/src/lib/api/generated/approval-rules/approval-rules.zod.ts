@@ -103,6 +103,18 @@ export const GetApprovalSettingsResponse = zod
       .describe(
         "Whether members may work in auto. False holds everybody to manual, whatever they or defaultMode chose. Missing from a server without approval modes.",
       ),
+    skipApprovalsAvailable: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether members may turn on Skip approvals, for a conversation or a Bot: what the administrator set, else OpenBot's own default: true for OpenBot's personal edition, false for a team or an enterprise until an administrator turns it on. False stops it for everybody at once, where it is already on too. Missing from a server without Skip approvals.",
+      ),
+    skipApprovalsAvailableSet: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an administrator set skipApprovalsAvailable. False means it is OpenBot's own default, which a later release may change.",
+      ),
   })
   .describe("What the organization decides about asking, for everybody.");
 
@@ -198,7 +210,7 @@ export const UpdateApprovalSettingsBody = zod.object({
       zod
         .enum(["manual", "auto"])
         .describe(
-          "How a person's Bots get a go-ahead for the actions that would ask. manual asks the person on a card. auto has OpenBot's safety check decide instead: what it finds safe goes ahead, and what it doesn't is refused to the Bot, which is told to carry on another way. After three refusals in a row, or twenty in one conversation, it asks the person again. Deleting, sharing, payments, sign-in details and security settings ask the person in every mode, as do a kind the organization closed, a rule that asks, and a tool set to always ask.",
+          "How a person's Bots get a go-ahead for the actions that would ask. manual asks the person on a card. auto has OpenBot's safety check decide instead: what it finds safe goes ahead, and what it doesn't is refused to the Bot, which is told to carry on another way. After three refusals in a row, or twenty in one conversation, it asks the person again. Deleting, sharing, payments, sign-in details and security settings ask the person in both modes, as do a kind the organization closed, a rule that asks, and a tool set to always ask. Skip approvals, chosen for one conversation or one Bot (updateApprovalMode and updateBotApprovalMode), lets sharing go ahead too.",
         ),
       zod.null(),
     ])
@@ -207,6 +219,12 @@ export const UpdateApprovalSettingsBody = zod.object({
       "The mode for members who haven't chosen one, or null to go back to OpenBot's own default.",
     ),
   autoModeAvailable: zod.boolean().optional(),
+  skipApprovalsAvailable: zod
+    .boolean()
+    .nullish()
+    .describe(
+      "Whether members may turn on Skip approvals, or null to go back to OpenBot's own default.",
+    ),
 });
 
 export const UpdateApprovalSettingsResponse = zod
@@ -293,6 +311,18 @@ export const UpdateApprovalSettingsResponse = zod
       .optional()
       .describe(
         "Whether members may work in auto. False holds everybody to manual, whatever they or defaultMode chose. Missing from a server without approval modes.",
+      ),
+    skipApprovalsAvailable: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether members may turn on Skip approvals, for a conversation or a Bot: what the administrator set, else OpenBot's own default: true for OpenBot's personal edition, false for a team or an enterprise until an administrator turns it on. False stops it for everybody at once, where it is already on too. Missing from a server without Skip approvals.",
+      ),
+    skipApprovalsAvailableSet: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an administrator set skipApprovalsAvailable. False means it is OpenBot's own default, which a later release may change.",
       ),
   })
   .describe("What the organization decides about asking, for everybody.");

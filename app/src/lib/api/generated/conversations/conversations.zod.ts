@@ -63,6 +63,8 @@ export const createConversationJoinTokenResponseThreadIdMin = 1;
 
 export const createConversationJoinTokenResponseLastRunOneIdMin = 1;
 
+export const createConversationJoinTokenResponseLastRunOneFailureMessageMin = 1;
+
 export const createConversationJoinTokenResponseRealtimeClientUrlMin = 1;
 
 export const createConversationJoinTokenResponseRealtimeTopicRegExp =
@@ -109,13 +111,34 @@ export const CreateConversationJoinTokenResponse = zod
               .datetime({ offset: true })
               .nullable()
               .describe("When the run ended, or null while outcome is null."),
+            failure: zod
+              .object({
+                message: zod
+                  .string()
+                  .min(
+                    createConversationJoinTokenResponseLastRunOneFailureMessageMin,
+                  )
+                  .describe(
+                    "The sentence the run ended with, as everybody in the conversation was shown it. Never more than they were shown: what a Bot itself said as it failed is not here.",
+                  ),
+                code: zod
+                  .string()
+                  .nullable()
+                  .describe(
+                    "What kind of failure it was, in one word: the kind of refusal where a model or its provider refused the run (declined, usage_limit, malformed_request), otherwise the code its RUN_ERROR carried (BOT_KEY_REFUSED). Null where the run named neither. More words may come: read one you don't know as null.",
+                  ),
+              })
+              .optional()
+              .describe(
+                "Why a run failed, as the conversation said it when it did: for a client that opens the conversation without hearing the run's RUN_ERROR. getConversationRun gives it for a run whose outcome is failed. Absent for any other run, where the reason can't be read, from createConversationJoinToken's lastRun and stopConversationRun, and from a server before it said this: say then only that the run stopped before it finished.",
+              ),
           })
           .describe("One of a Bot's runs in a conversation, and how it ended."),
         zod.null(),
       ])
       .optional()
       .describe(
-        "The Bot's most recent run in the thread, and how it ended, as getConversationRun says it: the run in progress, while one is (its outcome null), and otherwise the last one. Null when this server keeps no record of a run in the thread. Absent from a server before it said this. A client that opens the conversation without replaying its runs to the end reads here whether the last one failed, so it can say so and offer to carry on, as it would had it heard the run's RUN_ERROR.",
+        "The Bot's most recent run in the thread, and how it ended, as getConversationRun says it: the run in progress, while one is (its outcome null), and otherwise the last one. Null when this server keeps no record of a run in the thread. Absent from a server before it said this. A client that opens the conversation without replaying its runs to the end reads here whether the last one failed, so it can say so, as it would had it heard the run's RUN_ERROR; getConversationRun says why it failed.",
       ),
     realtime: zod
       .object({
@@ -1609,7 +1632,7 @@ export const DecideConversationApprovalResponse = zod
               .string()
               .min(decideConversationApprovalResponseActionPolicySourceMin)
               .describe(
-                "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).",
+                "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool), link (a web address that reached the conversation from fetched content rather than from the person) or skip_approvals (it ran without asking, because the person turned on Skip approvals).",
               ),
             reason: zod.string(),
             kind: zod
@@ -2242,7 +2265,7 @@ export const ListConversationWaitsResponse = zod.object({
                           listConversationWaitsResponseWaitsItemApprovalActionPolicySourceMin,
                         )
                         .describe(
-                          "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).",
+                          "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool), link (a web address that reached the conversation from fetched content rather than from the person) or skip_approvals (it ran without asking, because the person turned on Skip approvals).",
                         ),
                       reason: zod.string(),
                       kind: zod
@@ -4054,7 +4077,7 @@ export const CreateTranscriptionResponse = zod.object({
 });
 
 /**
- * Say how one of a Bot's runs in the conversation ended, as the run's own last event said: it finished, it stopped to ask a person, it was stopped, or it failed. The run is named by the runId its events carry (RUN_STARTED on the threadStream channel of api/asyncapi.yaml). A client that stopped hearing a run before its end asks this, once createConversationJoinToken says the conversation has no run going, to tell a run that finished from one that stopped part way. outcome is null while the run is going, and for a run that ended without saying how (its server stopped under it). A run this server keeps no record of, or one of another conversation, is not found. Only a person in the conversation may ask, about the thread they see there.
+ * Say how one of a Bot's runs in the conversation ended, as the run's own last event said: it finished, it stopped to ask a person, it was stopped, or it failed. The run is named by the runId its events carry (RUN_STARTED on the threadStream channel of api/asyncapi.yaml). A client that stopped hearing a run before its end asks this, once createConversationJoinToken says the conversation has no run going, to tell a run that finished from one that stopped part way. outcome is null while the run is going, and for a run that ended without saying how (its server stopped under it). A run that failed says why in failure, where the reason can be read. A run this server keeps no record of, or one of another conversation, is not found. Only a person in the conversation may ask, about the thread they see there.
  * @summary See how a Bot's run in a conversation ended
  */
 export const getConversationRunPathOrganizationIdMin = 1;
@@ -4089,6 +4112,8 @@ export const GetConversationRunParams = zod.object({
 
 export const getConversationRunResponseRunIdMin = 1;
 
+export const getConversationRunResponseRunFailureMessageMin = 1;
+
 export const GetConversationRunResponse = zod.object({
   run: zod
     .object({
@@ -4106,6 +4131,25 @@ export const GetConversationRunResponse = zod.object({
         .datetime({ offset: true })
         .nullable()
         .describe("When the run ended, or null while outcome is null."),
+      failure: zod
+        .object({
+          message: zod
+            .string()
+            .min(getConversationRunResponseRunFailureMessageMin)
+            .describe(
+              "The sentence the run ended with, as everybody in the conversation was shown it. Never more than they were shown: what a Bot itself said as it failed is not here.",
+            ),
+          code: zod
+            .string()
+            .nullable()
+            .describe(
+              "What kind of failure it was, in one word: the kind of refusal where a model or its provider refused the run (declined, usage_limit, malformed_request), otherwise the code its RUN_ERROR carried (BOT_KEY_REFUSED). Null where the run named neither. More words may come: read one you don't know as null.",
+            ),
+        })
+        .optional()
+        .describe(
+          "Why a run failed, as the conversation said it when it did: for a client that opens the conversation without hearing the run's RUN_ERROR. getConversationRun gives it for a run whose outcome is failed. Absent for any other run, where the reason can't be read, from createConversationJoinToken's lastRun and stopConversationRun, and from a server before it said this: say then only that the run stopped before it finished.",
+        ),
     })
     .describe("One of a Bot's runs in a conversation, and how it ended."),
 });
@@ -4159,6 +4203,8 @@ export const StopConversationRunHeader = zod.object({
 
 export const stopConversationRunResponseRunIdMin = 1;
 
+export const stopConversationRunResponseRunFailureMessageMin = 1;
+
 export const StopConversationRunResponse = zod.object({
   run: zod
     .object({
@@ -4176,6 +4222,25 @@ export const StopConversationRunResponse = zod.object({
         .datetime({ offset: true })
         .nullable()
         .describe("When the run ended, or null while outcome is null."),
+      failure: zod
+        .object({
+          message: zod
+            .string()
+            .min(stopConversationRunResponseRunFailureMessageMin)
+            .describe(
+              "The sentence the run ended with, as everybody in the conversation was shown it. Never more than they were shown: what a Bot itself said as it failed is not here.",
+            ),
+          code: zod
+            .string()
+            .nullable()
+            .describe(
+              "What kind of failure it was, in one word: the kind of refusal where a model or its provider refused the run (declined, usage_limit, malformed_request), otherwise the code its RUN_ERROR carried (BOT_KEY_REFUSED). Null where the run named neither. More words may come: read one you don't know as null.",
+            ),
+        })
+        .optional()
+        .describe(
+          "Why a run failed, as the conversation said it when it did: for a client that opens the conversation without hearing the run's RUN_ERROR. getConversationRun gives it for a run whose outcome is failed. Absent for any other run, where the reason can't be read, from createConversationJoinToken's lastRun and stopConversationRun, and from a server before it said this: say then only that the run stopped before it finished.",
+        ),
     })
     .describe("One of a Bot's runs in a conversation, and how it ended."),
 });

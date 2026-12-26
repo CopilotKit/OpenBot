@@ -543,7 +543,7 @@ const SCREENS = {
   skills: { path: "/skills", ready: "Approve new skills automatically" },
   admin: { path: "/admin/learning", ready: "Refund steps" },
   computer: { path: "/settings/computer", ready: "OpenBot's services" },
-  access: { path: "/bots/expenses/access", ready: "Your apps" },
+  access: { path: "/bots/expenses/access", ready: "Your connectors" },
   skill: { path: "/skills/tide-report", ready: "Bots you pick here" },
 } as const;
 type ScreenName = keyof typeof SCREENS;

@@ -269,7 +269,11 @@ fn persist_configuration_with(
     remember(root, &scoped_secrets)?;
     crate::env::write_plan_store(root, credential).map_err(|error| {
         Problem::with(
-            "OpenBot could not save the model sign-in. Try Start again.",
+            if crate::env::is_sign_in_not_private(&error) {
+                crate::env::SIGN_IN_NOT_PRIVATE
+            } else {
+                "OpenBot could not save the model sign-in. Try Start again."
+            },
             error.to_string(),
         )
     })?;

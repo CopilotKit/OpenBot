@@ -71,6 +71,11 @@ function strings(
     const bound = constants.get(node.text);
     return bound ? [bound] : [];
   }
+  if (ts.isConditionalExpression(node))
+    return [
+      ...strings(node.whenTrue, constants),
+      ...strings(node.whenFalse, constants),
+    ];
   const found: ts.StringLiteralLike[] = [];
   node.forEachChild((child) => {
     // A call's arguments are not what the attribute evaluates to.
@@ -187,9 +192,10 @@ test("the scan finds what it is for", () => {
   );
   expect(found).toEqual([
     '"Capabilities" (now: Skills, or Memory)',
-    '"Connections" (now: Apps)',
+    '"Apps" (now: Connectors)',
+    '"Connections" (now: Connectors)',
     '"Goals" (now: Routines)',
-    '"What it can do" (now: Skills, Apps, Approvals)',
+    '"What it can do" (now: Skills, Connectors, Approvals)',
     '"Saved logins" (now: Vault)',
     '"Keys" (now: Vault)',
     '"Passwords" (now: Vault)',

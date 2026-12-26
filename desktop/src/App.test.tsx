@@ -4176,10 +4176,10 @@ test("a failed install brings the window to the front with its failure", async (
 });
 
 const APPS_UNAVAILABLE = {
-  said: "OpenBot couldn't connect your apps. Check your connection, then choose Connect apps. If it keeps happening, ask an admin.",
+  said: "OpenBot couldn't set up your connectors. Check your connection, then choose Set up connectors. If it keeps happening, ask an admin.",
 };
 
-test("apps that could not be connected at sign-in say so, and Connect apps tries again", async () => {
+test("apps that could not be connected at sign-in say so, and Set up connectors tries again", async () => {
   setupRootConfiguration("/tmp/local-eval-apps-retry", async () =>
     emptyConfiguration(),
   );
@@ -4198,7 +4198,9 @@ test("apps that could not be connected at sign-in say so, and Connect apps tries
   await installLocal(view);
   await view.findByText(APPS_UNAVAILABLE.said);
   expect(stepLabel(view)).toBe("Account");
-  expect(view.getByRole("heading", { name: "Connect your apps" })).toBeTruthy();
+  expect(
+    view.getByRole("heading", { name: "Set up your connectors" }),
+  ).toBeTruthy();
   expect(
     view.getByText(
       "You can continue without them. OpenBot tries again each time it starts.",
@@ -4206,7 +4208,9 @@ test("apps that could not be connected at sign-in say so, and Connect apps tries
   ).toBeTruthy();
   // Intelligence waits for the account step, and nothing of the key reaches the window.
   expect(localSequence()).toEqual([]);
-  await userEvent.click(view.getByRole("button", { name: "Connect apps" }));
+  await userEvent.click(
+    view.getByRole("button", { name: "Set up connectors" }),
+  );
   await view.findByRole("heading", { name: "Connect your AI" });
   expect(attempts).toBe(2);
   await waitFor(() => expect(localSequence()).toContain("set_up_local_eval"));
@@ -5204,6 +5208,40 @@ test("relaunch starts a connected local stack that reports ready and valid", asy
     invokeCalls.filter((call) => call.command === "start_stack"),
   ).toHaveLength(1);
   expect(view.getByRole("button", { name: "Start OpenBot" })).toBeTruthy();
+});
+
+/**
+ * A compatible endpoint last set in OpenBot's Settings: the server keeps its address and key, so
+ * Desktop has a model and no address. Seen on Windows: reopening asked Start for the endpoint as an
+ * unsaved one with no address, and it failed with "Enter a valid http:// or https:// address for
+ * your model endpoint." It is resumed as the saved endpoint the server keeps.
+ */
+test("relaunch resumes a compatible endpoint set in OpenBot's Settings", async () => {
+  setupConnectedLocalStack(
+    "/tmp/local-eval-settings-endpoint",
+    localStatus("ready", "valid"),
+    {
+      values: { BOT_MODEL: "gpt-4o" },
+      saved: {
+        model: "compatible-endpoint",
+        modelApiKeys: { compatible: true },
+        modelSessions: {},
+      },
+    },
+  );
+  const view = await renderApp();
+  await view.findByRole("heading", { name: "OpenBot is running" });
+  expect(localSequence()).toEqual([
+    "run_local_eval",
+    "start_stack",
+    "show_openbot",
+  ]);
+  expect(getStartStackPayload().model).toEqual({
+    provider: "openai-compatible",
+    login: "endpoint",
+    model: "gpt-4o",
+    saved: true,
+  });
 });
 
 const DOCKER_DID_NOT_START = {
@@ -6853,7 +6891,7 @@ test("relaunch never starts a local stack that is not exactly ready and valid", 
       "unknown",
       "OpenBot started, and hasn't said yet whether it's ready.",
     ],
-    ["ready", "invalid", "The evaluation licence is not valid."],
+    ["ready", "invalid", "The evaluation license is not valid."],
     [
       "degraded",
       "valid",
@@ -8090,6 +8128,70 @@ test("Settings' Change AI connection opens setup at the AI screen and starts wit
       args: { root: "/tmp/settings-change-ai-connection" },
     },
   ]);
+});
+
+/*
+ * A compatible endpoint set in Desktop's setup (A), then changed in OpenBot's Settings (B). The AI
+ * screen shows B, by the host Settings recorded, and nothing of A: the address field is empty, and
+ * Continue resumes B, which the server keeps, sending no address and no key. It records no new
+ * choice, so the server never takes A back over B.
+ */
+test("the AI screen after a Settings change shows that endpoint, and Continue sends nothing of the old one", async () => {
+  setupConnectedLocalStack(
+    "/tmp/settings-endpoint-continue",
+    localStatus("ready", "valid"),
+    {
+      autoStart: false,
+      values: { BOT_MODEL: "gpt-4o" },
+      saved: {
+        model: "compatible-endpoint",
+        modelApiKeys: { compatible: true },
+        modelSessions: {},
+        keptEndpointHost: "10.246.235.20:4011",
+      },
+    },
+  );
+  const previous = invokeHandler;
+  let asked = true;
+  invokeHandler = async (command, args) => {
+    if (command === "take_ai_connection_change") {
+      const answer = asked;
+      asked = false;
+      return answer;
+    }
+    if (command === "providers") {
+      return [
+        {
+          id: "openai-compatible",
+          name: "OpenAI-compatible",
+          summary: "Use your own endpoint.",
+          logins: ["endpoint"],
+          mark: null,
+          caution: null,
+        },
+      ];
+    }
+    return previous(command, args);
+  };
+  const view = await renderApp();
+  const baseUrl = (await view.findByLabelText("Base URL")) as HTMLInputElement;
+  expect(baseUrl.value).toBe("");
+  expect(
+    view.getByText(/Using the endpoint at 10\.246\.235\.20:4011/),
+  ).toBeTruthy();
+  await userEvent.click(view.getByRole("button", { name: "Continue" }));
+  await waitFor(() =>
+    expect(invokeCalls).toContainEqual({ command: "show_openbot" }),
+  );
+  expect(getStartStackPayload().model).toEqual({
+    provider: "openai-compatible",
+    login: "endpoint",
+    model: "gpt-4o",
+    saved: true,
+  });
+  expect(
+    invokeCalls.some((call) => call.command === "record_ai_connection_chosen"),
+  ).toBe(false);
 });
 
 /*

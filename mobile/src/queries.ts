@@ -40,6 +40,7 @@ import {
   getConversation,
   listConversations,
 } from "./api/generated/conversations/conversations";
+import { getApprovalMode } from "./api/generated/approvals/approvals";
 import { listEventWakeUps } from "./api/generated/event-wake-ups/event-wake-ups";
 import type { ConversationSummary } from "./api/generated/model";
 import { getModelCatalogue } from "./api/generated/models/models";
@@ -210,6 +211,24 @@ export const queries = {
   approvalInbox: () => ({
     queryKey: [...KINDS.approvals, "inbox"],
     queryFn: loadApprovalInbox,
+  }),
+  /**
+   * Whether the person's Bots act without asking in one conversation, by its thread. Null on an OpenBot from before
+   * Skip approvals, which has no choice to show.
+   */
+  conversationSkip: (threadId: string) => ({
+    queryKey: [...KINDS.approvals, "skip", threadId],
+    queryFn: async () => {
+      try {
+        return (
+          (await getApprovalMode(ORGANIZATION_ID, ME, threadId))
+            .skipApprovals ?? null
+        );
+      } catch (error) {
+        if (notOffered(error, ["CONVERSATION_NOT_FOUND"])) return null;
+        throw error;
+      }
+    },
   }),
   /** What the Bots' check-ins found for the person, every page. */
   checkIns: () => ({

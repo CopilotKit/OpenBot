@@ -129,7 +129,7 @@ export function connectorNames(
 export function AppsSections({ agent }: { agent: AgentProfile }) {
   /*
    * Every Bot has every connected app in the personal edition, so there is no switch per app here.
-   * Nothing until the edition is known, so the personal edition never draws Your apps for a moment.
+   * Nothing until the edition is known, so the personal edition never draws Your connectors for a moment.
    */
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   const yourApps =
@@ -200,8 +200,8 @@ function YourApps({ agent }: { agent: AgentProfile }) {
   ];
   return (
     <PageSection
-      description={`Choose which of your apps ${agent.name} can use. It always uses the account of whoever is asking.`}
-      title="Your apps"
+      description={`Choose which of your connectors ${agent.name} can use. It always uses the account of whoever is asking.`}
+      title="Your connectors"
     >
       {error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
@@ -213,7 +213,7 @@ function YourApps({ agent }: { agent: AgentProfile }) {
         <p className="mt-4 text-destructive text-sm" role="alert">
           {loadFailure(
             [giveable.error, held.error],
-            "Couldn't load your apps. Try again in a moment.",
+            "Couldn't load your connectors. Try again in a moment.",
           )}
         </p>
       ) : rows.length === 0 ? (
@@ -225,13 +225,13 @@ function YourApps({ agent }: { agent: AgentProfile }) {
               variant="outline"
             >
               <IconPlug />
-              Open Apps
+              Open Connectors
             </Button>
           }
           icon={IconApps}
-          title="No apps to give yet"
+          title="No connectors to give yet"
         >
-          Connect an app to let your Bots use it.
+          Connect an account to let your Bots use the service.
         </PageEmpty>
       ) : (
         <PageRows>
@@ -281,7 +281,7 @@ function YourApps({ agent }: { agent: AgentProfile }) {
 }
 
 /**
- * One app's switch on Your apps, with its own write: pressing it leaves every other app's switch as
+ * One app's switch on Your connectors, with its own write: pressing it leaves every other app's switch as
  * it was. Giving a Bot an app changes what it can reach, so the switch shows the pressed place
  * dimmed while the server has not answered, and solid only once the server has said so; a refusal
  * puts it back, and the section says why.
@@ -463,7 +463,7 @@ function missingOnSharedBot(app: AppAccess): string {
  * the person looking.
  *
  * READ-ONLY FOR GRANTS, NOT FOR THE PERSON'S OWN PART. Apps are granted by an administrator, who gets
- * a link to where that is decided — or, on a Bot you own, by you, under Your apps above. But a Bot that holds Gmail is no use to somebody who has not
+ * a link to where that is decided — or, on a Bot you own, by you, under Your connectors above. But a Bot that holds Gmail is no use to somebody who has not
  * connected their Gmail, and this list used to say "Gmail · 4 tools" to everybody alike — so each
  * app now says what it is for the person reading (listBotApps) with the one
  * thing they can do about it: Connect, Reconnect, Request access, or Requested. The state is the
@@ -571,17 +571,17 @@ function Granted({
                * RUN: a shared Bot that already held apps said none of it here. With none, its empty
                * state says it instead.
                */
-              `${withAdmins(SHARED_BOT_APPS, admins)} Add apps to your own Bot instead.`
-            : "Review the apps this Bot can use, and check which are ready for you. It can't use apps outside this list."
+              `${withAdmins(SHARED_BOT_APPS, admins)} You can give your own Bot access to connectors.`
+            : "Review the connectors this Bot can use and check which accounts you still need to connect."
       }
       count={count}
-      title={kind === "apps" ? "Apps it can use" : "Skills it has"}
+      title={kind === "apps" ? "Connectors it can use" : "Skills it has"}
     >
       {kind === "apps" && apps.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {loadFailure(
             apps.error,
-            "Couldn't check whether each app is ready for you. Try again in a moment.",
+            "Couldn't check whether these connectors are ready for you. Try again in a moment.",
           )}
         </p>
       ) : null}
@@ -596,15 +596,15 @@ function Granted({
               : "The Bot's owner or an admin gives it skills."}
         </PageEmpty>
       ) : count === 0 ? (
-        <PageEmpty icon={IconApps} title="No apps yet">
+        <PageEmpty icon={IconApps} title="No connectors yet">
           {/*
-           * The personal edition has no Your apps and no admin: every Bot gets every app you
+           * The personal edition has no Your connectors and no admin: every Bot gets every app you
            * connect, so the one way in is Apps in the sidebar.
            */}
           {edition === "personal" ? (
             <>
-              Connect one under <Link to="/connections">Apps</Link> in the
-              sidebar.
+              Connect an account under <Link to="/connections">Connectors</Link>{" "}
+              in the sidebar.
             </>
           ) : ownerless ? (
             /*
@@ -613,11 +613,11 @@ function Granted({
              */
             `${admin ? SHARED_BOT_APPS : withAdmins(SHARED_BOT_APPS, admins)} Until then this Bot can only talk with you.`
           ) : open && mine ? (
-            "Give it one under Your apps. Until then this Bot can only talk with you."
+            "Give it one under Your connectors. Until then this Bot can only talk with you."
           ) : open ? (
             "Its owner can give it some. Until then this Bot can only talk with you."
           ) : mine ? (
-            "Give it one under Your apps, or ask an admin. Until then this Bot can only talk with you."
+            "Give it one under Your connectors, or ask an admin. Until then this Bot can only talk with you."
           ) : (
             "An admin has to give it some. Until then this Bot can only talk with you."
           )}

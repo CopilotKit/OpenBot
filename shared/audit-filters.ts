@@ -35,8 +35,8 @@ export const AUDIT_INTENT_WORDS: Record<AuditIntent, string> = {
   write_file: "Save a file",
   list_files: "List files",
   run_command: "Run a command",
-  read_tool: "App call that reads",
-  write_tool: "App call that changes something",
+  read_tool: "Connector call that reads",
+  write_tool: "Connector call that changes something",
 };
 
 export const AUDIT_EFFECTS = ["read", "write"] as const;

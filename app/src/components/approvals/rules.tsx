@@ -358,7 +358,7 @@ export function RuleForm({
         <ItemContent>
           <ItemTitle>{label}</ItemTitle>
           <ItemDescription>
-            A tool or app, and what a Bot does before using it.
+            A tool or connector, and what a Bot does before using it.
           </ItemDescription>
         </ItemContent>
         <ItemActions>
@@ -370,8 +370,8 @@ export function RuleForm({
           <DialogHeader>
             <DialogTitle>{label}</DialogTitle>
             <DialogDescription>
-              Use * to match anything. An app's tools start with its name, so{" "}
-              {TOOL_PATTERN_EXAMPLE} means every Gmail tool. A target of
+              Use * to match anything. A connector's tools start with its name,
+              so {TOOL_PATTERN_EXAMPLE} means every Gmail tool. A target of
               *.example.com means every page on that site.
             </DialogDescription>
           </DialogHeader>
@@ -389,7 +389,7 @@ export function RuleForm({
               <FieldGroup>
                 {field(
                   "toolRef",
-                  "Tool or app",
+                  "Tool or connector",
                   `${TOOL_PATTERN_EXAMPLE}, computer_click, host/*`,
                 )}
                 {field("effect", "Kind of action", "* , write, read, delegate")}

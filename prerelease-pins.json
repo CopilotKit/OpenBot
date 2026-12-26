@@ -5,7 +5,7 @@
       "name": "copilotkit (Intelligence CLI)",
       "version": "https://pkg.pr.new/CopilotKit/Intelligence/copilotkit@c18d337",
       "why": "OpenBot Desktop bundles a preview build of the Intelligence CLI that installs Intelligence 0.17.0-rc.4. Moving it to a released CLI (5.0.1 or later, installing Intelligence 0.17.22) changes what every Desktop install and upgrade lays down, so it moves in its own change, proved on the Mac and Windows install boxes.",
-      "until": "2027-01-08"
+      "until": "2027-01-23"
     }
   ]
 }

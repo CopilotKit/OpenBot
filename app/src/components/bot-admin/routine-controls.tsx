@@ -108,8 +108,8 @@ export function TestRoutineButton({
               {fromApp
                 ? `${name} runs now, as you, on your newest ${fromApp} item. The result goes only to you.`
                 : `${name} runs now, as you, and the result goes only to you.`}{" "}
-              Anything it writes to an app really happens, unless you simulate
-              writes.
+              Anything it writes to a service really happens, unless you
+              simulate writes.
             </DialogDescription>
           </DialogHeader>
           {start.error ? (

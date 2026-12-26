@@ -45,10 +45,10 @@ type Parsed = Omit<Place, "label" | "botId" | "watching" | "coworkerHome"> & {
 
 const BOT_TABS: Record<string, string> = {
   setup: "Setup",
-  access: "Apps",
+  access: "Connectors",
   activity: "Activity",
   approvals: "Approvals",
-  apps: "Apps",
+  apps: "Connectors",
   computer: "Computer",
   memory: "Memory",
   skills: "Skills",
@@ -123,7 +123,7 @@ export function parsePlace(
     path.startsWith("/connections/") ||
     underConnections(path)
   ) {
-    return { section: "plugins", label: "Apps", ownsWatch: false };
+    return { section: "plugins", label: "Connectors", ownsWatch: false };
   }
   return {
     section: "other",

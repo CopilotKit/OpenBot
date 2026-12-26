@@ -156,7 +156,7 @@ export function CheckInsPage() {
 
   return (
     <PageShell
-      description="Bots check the apps people connected and say when something needs them, without acting on their own."
+      description="Bots check activity from connected accounts and say when something needs them, without acting on their own."
       title="Proactivity"
     >
       {edition === "personal" ? (

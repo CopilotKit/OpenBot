@@ -132,6 +132,44 @@ export function greenBase(red: Run, mainRuns: Run[]): Run | undefined {
   );
 }
 
+/**
+ * Main's own commits among a range's, oldest first: from the range's tip (the one commit that is no
+ * other's parent), each commit's first parent, as `git log --first-parent` walks. A pull request
+ * lands as a merge commit, so GitHub's compare also lists its branch's own commits.
+ */
+export function firstParentLine(commits: Commit[]): Commit[] {
+  const bySha = new Map(commits.map((commit) => [commit.sha, commit]));
+  const parents = new Set(commits.flatMap((c) => c.parents.map((p) => p.sha)));
+  const line: Commit[] = [];
+  let at = commits.findLast((commit) => !parents.has(commit.sha));
+  while (at) {
+    line.push(at);
+    at = bySha.get(at.parents[0]?.sha ?? "");
+  }
+  return line.reverse();
+}
+
+/**
+ * Every commit of GitHub's compare of two commits. One answer holds at most 250, the oldest, and the
+ * tip only on the last page
+ * (https://docs.github.com/en/rest/commits/commits#compare-two-commits).
+ */
+export function comparedCommits(
+  get: (path: string) => { ahead_by: number; commits: Commit[] },
+  compare: string,
+): Commit[] {
+  const commits: Commit[] = [];
+  for (let page = 1; ; page++) {
+    const answer = get(`${compare}?per_page=100&page=${page}`);
+    commits.push(...answer.commits);
+    if (commits.length >= answer.ahead_by) return commits;
+    if (answer.commits.length === 0)
+      throw new Error(
+        `${compare} gave ${commits.length} of its ${answer.ahead_by} commits`,
+      );
+  }
+}
+
 export type Culprit =
   | { kind: "pinned"; sha: string; green: string; firstRed: string }
   | { kind: "suspects"; suspects: string[]; green: string; firstRed: string }
@@ -142,6 +180,10 @@ export type Culprit =
  * up to and including the red run's commit) and each commit's runs of the workflow. A commit with a
  * passing run starts the search again after it; one with no finished verdict (no run, cancelled,
  * superseded, still going) is a suspect; the first red one ends it. One suspect is the culprit.
+ *
+ * Only main's own commits count (`firstParentLine`). A merge commit brings its branch's commits into
+ * the compare, and none of them has a push run on main: each would be one more suspect, and no merged
+ * pull request would ever be pinned.
  *
  * A run in `timedOut` is red: its job hit its time limit, which GitHub concludes `cancelled`
  * (scripts/timed-out.ts; found 12 December 2026, when this read such a commit as untested).
@@ -175,7 +217,7 @@ export function findCulprit(
     return "untested";
   };
   let suspects: string[] = [];
-  for (const commit of commits) {
+  for (const commit of firstParentLine(commits)) {
     const state = verdict(commit.sha);
     if (state === "green") {
       suspects = [];
@@ -412,9 +454,10 @@ async function main() {
 
   const green = greenBase(red, mainRuns);
   const commits = green
-    ? api<{ commits: Commit[] }>(
+    ? comparedCommits(
+        (path) => api<{ ahead_by: number; commits: Commit[] }>(path),
         `${repo}/compare/${green.head_sha}...${red.head_sha}`,
-      ).commits
+      )
     : [];
   // A cancelled run between the two may have hit its time limit: red, not untested.
   const timedOut = green
@@ -594,7 +637,8 @@ async function main() {
             "--repo",
             repository,
             "--auto",
-            "--squash",
+            // The repository allows merge commits only.
+            "--merge",
           ]);
       } catch (error) {
         revertProblem = `the revert did not apply or push (${error instanceof Error ? error.message.split("\n")[0] : String(error)})`;

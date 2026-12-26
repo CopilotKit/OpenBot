@@ -193,7 +193,7 @@ function SkillToolList({ refs }: { refs: string[] }) {
       {missing.length > 0 ? (
         <>
           <h3 className="mt-4 text-muted-foreground text-xs">
-            Apps not connected
+            Connectors unavailable
           </h3>
           <ToolGroups groups={missing} />
         </>

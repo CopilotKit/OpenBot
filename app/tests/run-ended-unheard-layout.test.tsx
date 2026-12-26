@@ -599,7 +599,7 @@ async function sent(
   });
   page.on("pageerror", (error) => console.error(error));
   await page.goto(
-    `${origin}/channel/${CONVERSATION}?quietMs=400&theme=${theme}`,
+    `${origin}/channel/${CONVERSATION}?quietMs=400&asksFaster=100&theme=${theme}`,
   );
   const box = page.getByRole("textbox", { name: "Message" });
   await box.waitFor({ timeout: 15_000 });

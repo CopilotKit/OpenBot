@@ -93,11 +93,11 @@ export function AccessRequestsSection({
   if (inbox.isPending || open === undefined) return null;
   if (inbox.error)
     return (
-      <PageSection title="Requests">
+      <PageSection title="Connector requests">
         <p className="mt-4 text-destructive text-sm" role="alert">
           {loadFailure(
             inbox.error,
-            "Couldn't load access requests. Try again in a moment.",
+            "Couldn't load connector requests. Try again in a moment.",
           )}
         </p>
       </PageSection>
@@ -118,10 +118,10 @@ export function AccessRequestsSection({
       <PageSection
         description={
           app
-            ? "People asking for this app. Approve does what they asked, right away."
-            : "People asking for an app to be turned on, given to a Bot, or connected. Approve does what they asked, right away."
+            ? "Review requests for this connector. Approval takes effect immediately."
+            : "Review requests to turn on a connector, give a Bot access, or connect an account. Approval takes effect immediately."
         }
-        title="Requests"
+        title="Connector requests"
       >
         <PageRows>
           {waiting.map((request, index) => (

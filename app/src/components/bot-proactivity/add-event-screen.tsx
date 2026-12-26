@@ -137,14 +137,14 @@ export function AddEventScreen({ agent }: { agent: AgentProfile }) {
               size="sm"
               variant="outline"
             >
-              Apps
+              Open Connectors
             </Button>
           }
           icon={IconBolt}
           title="Nothing can wake it yet"
         >
-          Connect an app that sends events, like Gmail, Slack or Google
-          Calendar.
+          Connect an account for a service that sends events, like Gmail, Slack
+          or Google Calendar.
         </PageEmpty>
       </PageSection>
     );
@@ -257,7 +257,7 @@ export function AddEventScreen({ agent }: { agent: AgentProfile }) {
             </Field>
           ) : null}
           <Field>
-            <FieldLabel htmlFor={`${id}-app`}>App</FieldLabel>
+            <FieldLabel htmlFor={`${id}-app`}>Event source</FieldLabel>
             <Select
               items={available.map((option) => ({
                 value: sourceKey(option),
@@ -271,7 +271,7 @@ export function AddEventScreen({ agent }: { agent: AgentProfile }) {
               value={key}
             >
               <SelectTrigger className="w-full" id={`${id}-app`}>
-                <SelectValue placeholder="Pick an app" />
+                <SelectValue placeholder="Pick a source" />
               </SelectTrigger>
               <SelectContent>
                 {available.map((option) => (

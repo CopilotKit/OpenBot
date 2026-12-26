@@ -87,7 +87,9 @@ test("the transcript draws a live check-in as a small line, never the frame or i
   const view = render(<ChatTranscript messages={messages} />);
   await settleReactWork();
   expect(
-    view.getByText("Looking across your apps and Bots for what needs you."),
+    view.getByText(
+      "Looking across your connectors and Bots for what needs you.",
+    ),
   ).toBeTruthy();
   const text = view.container.textContent ?? "";
   expect(text).not.toContain(INSTRUCTION);

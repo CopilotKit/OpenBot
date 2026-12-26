@@ -216,26 +216,26 @@ test.each(["team", "personal"] as const)(
     ).toBeTruthy();
 
     await user.type(skillsSearch, "Notion");
-    await user.click(within(tabs).getByRole("tab", { name: "Apps" }));
+    await user.click(within(tabs).getByRole("tab", { name: "Connectors" }));
     expect(router.state.location.pathname).toBe("/connections");
-    await within(main).findByRole("heading", { level: 1, name: "Plugins" });
+    await within(main).findByRole("heading", { level: 1, name: "Connectors" });
     const appsTab = await within(main).findByRole("tab", {
-      name: "Apps",
+      name: "Connectors",
       selected: true,
     });
     expect(appsTab).toBeTruthy();
     const search = await within(main).findByRole<HTMLInputElement>(
       "searchbox",
-      { name: "Search apps" },
+      { name: "Search connectors" },
     );
     expect(search.value).toBe("");
-    const addApp = within(main).getByRole("button", { name: "Add app" });
+    const addApp = within(main).getByRole("button", { name: "Add connector" });
     expect(main.querySelector("header")?.contains(addApp)).toBe(false);
     expect(addApp.parentElement?.contains(search)).toBe(true);
     await user.click(addApp);
     expect(
       view
-        .getByRole("menuitem", { name: "Add custom MCP" })
+        .getByRole("menuitem", { name: "Add custom MCP connector" })
         .getAttribute("href"),
     ).toBe("/connections/new");
     expect(main.textContent).not.toContain("Connections");

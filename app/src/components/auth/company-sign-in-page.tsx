@@ -18,7 +18,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { companySignInQueryOptions } from "@/lib/auth/company-sign-in";
-import { heldOutRefusal, onHoldChange } from "@/lib/auth/held-out";
+import { currentHold, onHoldChange } from "@/lib/auth/held-out";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import { switchOrganizationMutationOptions } from "@/lib/organizations/mutations";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
@@ -44,15 +44,40 @@ export const heldPageDeps = {
  * and opens the app in the one they pick. Sign out is always there.
  */
 export function CompanySignInPage({ refusal }: { refusal: string }) {
-  const signOut = useSignOut();
   const companySignIn = useQuery(companySignInQueryOptions());
   const providers = companySignIn.data?.providers ?? [];
+  return (
+    <HeldPage refusal={refusal} title="Sign in with your company">
+      <LinkCompanyAccount providers={providers} size="lg" />
+    </HeldPage>
+  );
+}
+
+/**
+ * The page for a member an admin suspended in the organization: that their access is paused, in the server's own
+ * sentence, which says to ask an admin. Their other organizations are theirs as before, so it offers the switch.
+ */
+export function SuspendedPage({ refusal }: { refusal: string }) {
+  return <HeldPage refusal={refusal} title="Your access is paused" />;
+}
+
+/** The layout both share: why, the way in where there is one, the person's other organizations and Sign out. */
+function HeldPage({
+  children,
+  refusal,
+  title,
+}: {
+  children?: ReactNode;
+  refusal: string;
+  title: string;
+}) {
+  const signOut = useSignOut();
   return (
     <div className="flex min-h-dvh w-full flex-col items-center">
       <div className="my-auto flex w-full max-w-82 flex-col items-center p-4">
         <AgentOrb size="56px" />
         <h1 className="mt-8 text-center font-medium text-2xl tracking-tight">
-          Sign in with your company
+          {title}
         </h1>
         <p
           className="mt-3 text-pretty text-center text-muted-foreground text-sm"
@@ -61,7 +86,7 @@ export function CompanySignInPage({ refusal }: { refusal: string }) {
           {refusal}
         </p>
         <div className="mt-8 flex w-full flex-col gap-2">
-          <LinkCompanyAccount providers={providers} size="lg" />
+          {children}
           <OtherOrganizations />
           <Button
             className="h-10 w-full tracking-tight"
@@ -83,15 +108,12 @@ export function CompanySignInPage({ refusal }: { refusal: string }) {
  * first refusal for it, the held page, at once, in place of every screen of the organization.
  */
 export function HeldOutGate({ children }: { children: ReactNode }) {
-  const refusal = useSyncExternalStore(
-    onHoldChange,
-    heldOutRefusal,
-    heldOutRefusal,
-  );
-  return refusal === undefined ? (
-    children
+  const hold = useSyncExternalStore(onHoldChange, currentHold, currentHold);
+  if (hold === undefined) return children;
+  return hold.why === "suspended" ? (
+    <SuspendedPage refusal={hold.refusal} />
   ) : (
-    <CompanySignInPage refusal={refusal} />
+    <CompanySignInPage refusal={hold.refusal} />
   );
 }
 
