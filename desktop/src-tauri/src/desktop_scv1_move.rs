@@ -1047,11 +1047,7 @@ fn move_into_native(
         status: &STATUS,
         removed: None,
     };
-    let asked = moving::Asked {
-        include_model_keys: true,
-        source_name: "OpenBot on this computer",
-        limits: moving::Limits::default(),
-    };
+    let asked = scv1_asked();
     let mut told = crate::desktop_move::Told { app: app.clone() };
     let mut moved =
         moving::run(&mut local, &mut into, &mut here, &asked, &mut told).map_err(|failure| {
@@ -1087,6 +1083,20 @@ fn move_into_native(
         ),
     };
     Ok((moved, delivery, removal))
+}
+
+/**
+What the move from scv1 asks of the export. No model key: scv1's AI keys and sign-ins are carried
+into native before Start (`scv1_move_carry`), and native's server runs on that connection when the
+import runs, so a model key in the bundle could only be kept out, and the result would say the
+person's own key "wasn't brought in".
+*/
+fn scv1_asked() -> moving::Asked<'static> {
+    moving::Asked {
+        include_model_keys: false,
+        source_name: "OpenBot on this computer",
+        limits: moving::Limits::default(),
+    }
 }
 
 /// What the move's own removal came to in this run (`Scv1Here::remove`).
@@ -2909,6 +2919,24 @@ fn put_right_after_export(root: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /**
+    The model key is the carry's to bring, never the export's. Native Start runs on the connection
+    the carry brought (`scv1_move_carry`) before the move, so native's server already has that AI
+    connection when the import runs. A model key in the bundle then never lands: the import keeps
+    the connection there and the result said "This organization already has an AI connection, which
+    was kept. Your model key wasn't brought in." Seen on the r4 cloud Mac at 3:34:48 PM PST on
+    3da771239, with Regular's own connection the one native ran on.
+    */
+    #[test]
+    fn the_move_from_regular_leaves_the_model_key_to_the_carry() {
+        let asked = scv1_asked();
+        assert!(
+            !asked.include_model_keys,
+            "the export was asked for the model key, which the import can only keep out"
+        );
+        assert_eq!(asked.source_name, "OpenBot on this computer");
+    }
 
     /**
     Regular 1.3.2 on a compatible endpoint that needs no key, as the r4 cloud Mac had it: its
