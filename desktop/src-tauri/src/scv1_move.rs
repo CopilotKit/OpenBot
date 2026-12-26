@@ -230,9 +230,13 @@ impl Journal {
             source: Some(source.to_path_buf()),
             regular_before: elsewhere.remove(source),
             regular_before_elsewhere: elsewhere,
-            // In native's one store, not a folder's: kept, so a move that doesn't happen still
-            // takes it back.
-            delivery_carried: kept.delivery_carried,
+            // In native's one store, not a folder's: kept while that move is still to run again, so
+            // a move that doesn't happen still takes it back. Once it moved, it is native's own.
+            delivery_carried: if kept.next() == Next::Move {
+                kept.delivery_carried
+            } else {
+                Vec::new()
+            },
             ..Journal::default()
         }
     }

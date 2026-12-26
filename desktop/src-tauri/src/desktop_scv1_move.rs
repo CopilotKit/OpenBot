@@ -483,6 +483,9 @@ fn settle_after_move(
                 let removed = Journal::update(folder, scv1, |journal| {
                     journal.left_behind.clear();
                     journal.kept = None;
+                    // Native's own now: never left out of its start, or taken back, for a later
+                    // move from another folder (`switched_to`).
+                    journal.delivery_carried.clear();
                     journal.mark(Step::Removed);
                 });
                 if let Err(error) = removed {
@@ -542,6 +545,7 @@ fn finish_removal(
                 journal.left_behind = left.clone();
                 journal.kept = None;
                 journal.kept_for.clear();
+                journal.delivery_carried.clear();
                 journal.mark(Step::Removed);
             })
             .map_err(journal_problem)?;
@@ -3851,6 +3855,59 @@ mod tests {
         assert_eq!(answers, vec!["Regular"]);
         assert!(still_carried.is_empty(), "{still_carried:?}");
         assert_eq!(native_keeps, 3);
+    }
+
+    /**
+    A move from one earlier folder done and removed, then a move from a second earlier folder that
+    fails: what the first move carried is native's own. The second move neither leaves it out of
+    native's start nor takes it out of native's store.
+    */
+    #[test]
+    fn a_later_move_from_another_folder_keeps_what_an_earlier_move_carried() {
+        let first = FakeRegular::new(Some(true), true);
+        let (base, scv1, folder, native) = move_with_delivery(&first);
+        let settled = settle_after_move(
+            &folder,
+            &scv1,
+            &native,
+            &CARRIED,
+            RemovalRan::Removed(Vec::new()),
+            &mut first.clone(),
+        );
+        let on_record_after_first = Journal::read(&folder).delivery_carried;
+
+        // A second earlier OpenBot, with no delivery of its own: its move fails after the carry.
+        let other = base.join("Elsewhere");
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(other.join(".env"), b"KEPT=1\n").unwrap();
+        let second = FakeRegular::new(Some(true), true);
+        record_regular_before(&folder, &other, &mut second.clone()).unwrap();
+        let starts_with_during = scv1_delivery::environment(&native).unwrap().len();
+        carry_on_record(&folder, &other, &native, || carry_delivery(&other, &native)).unwrap();
+        move_undone(&folder, &other, &native, &mut second.clone());
+        let stored: Vec<&str> = CARRIED
+            .into_iter()
+            .filter(|setting| {
+                openbot_desktop_lib::vault::stored(&native, &scv1_delivery::stored_name(setting))
+            })
+            .collect();
+        let starts_with_after = scv1_delivery::environment(&native).unwrap().len();
+        println!(
+            "first move removed: {:?}, on record after it {on_record_after_first:?}; second move \
+             failed: native starts with {starts_with_during} during it, {starts_with_after} after, \
+             stored {stored:?}",
+            settled.as_ref().map_err(|problem| &problem.said)
+        );
+        let _ = std::fs::remove_dir_all(&base);
+
+        assert!(settled.is_ok());
+        assert!(
+            on_record_after_first.is_empty(),
+            "{on_record_after_first:?}"
+        );
+        assert_eq!(starts_with_during, 3);
+        assert_eq!(stored, CARRIED);
+        assert_eq!(starts_with_after, 3);
     }
 
     /// `path`'s permissions set to `mode`, for a store or journal that can't be written.
