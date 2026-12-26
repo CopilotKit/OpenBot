@@ -914,11 +914,15 @@ Later, **Start** in the Status window starts the local services again, for examp
 stopped on their own.
 
 If an OpenBot from before Self-Contained is on this computer, every screen that asks where OpenBot
-runs offers only OpenBot (Self-Contained), and the first screen says the earlier OpenBot will be
-brought over. Select **Install**, and the
-first **Start** moves it here. If OpenBot opens a saved Cloud or Business connection instead, it
-then offers to bring the earlier OpenBot over: **Bring it over** switches OpenBot to this computer
-and goes on with that setup.
+runs offers only OpenBot (Self-Contained). On the first screen, select **Install**: the first
+**Start** moves the earlier OpenBot here. If you were signed out of a saved Cloud or Business
+connection, select **Continue** to switch to this computer, then **Install** on the first screen.
+
+If you are signed in to a saved Cloud or Business connection, OpenBot doesn't open it. It shows
+"Your earlier OpenBot is on this computer" instead, each time it opens until the earlier OpenBot is
+brought over. Select **Bring it over** to switch to this computer, then **Install** on the first
+screen.
+
 The move adds your earlier Bots, conversations and files beside what you made since: nothing here
 is replaced. Before the move, OpenBot updates your earlier OpenBot and its data to this version.
 

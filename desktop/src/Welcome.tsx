@@ -484,28 +484,55 @@ export function Welcome({
           <BusinessBooker key={way} way={way} head={pageHead} place="welcome" />
         ) : thisComputerPicked ? (
           // Away from the saved connection: Continue switches, and says so if it couldn't.
-          <SelfContained
-            onInstall={() => {
-              setSwitching(true);
-              void connecting.leave();
-            }}
-            busy={connecting.busy}
-            failure={
-              connecting.phase === "leaving" ? (
-                // Signing out of that OpenBot first waits on it.
-                <StatusLine>Signing out…</StatusLine>
-              ) : (
-                switching &&
-                connecting.trouble && (
-                  <div className="local-alert needs" role="alert">
-                    <p>{connecting.trouble.problem.said}</p>
-                  </div>
-                )
+          <>
+            {
+              // Opened on this computer over an earlier OpenBot: why the saved connection didn't
+              // open still shows, with its way to open it again.
+              switchesHere && saved?.problem && !switching && (
+                <div className="local-alert needs" role="alert">
+                  <p>{saved.problem.said}</p>
+                  {saved.reopen && (
+                    <button
+                      type="button"
+                      className="quiet"
+                      disabled={connecting.busy}
+                      onClick={() =>
+                        void saved
+                          .reopen?.()
+                          .catch((error) =>
+                            console.warn("show_connected", error),
+                          )
+                      }
+                    >
+                      Try again
+                    </button>
+                  )}
+                </div>
               )
             }
-            resumes
-            nativeMacFreshSetup={nativeMacFreshSetup}
-          />
+            <SelfContained
+              onInstall={() => {
+                setSwitching(true);
+                void connecting.leave();
+              }}
+              busy={connecting.busy}
+              failure={
+                connecting.phase === "leaving" ? (
+                  // Signing out of that OpenBot first waits on it.
+                  <StatusLine>Signing out…</StatusLine>
+                ) : (
+                  switching &&
+                  connecting.trouble && (
+                    <div className="local-alert needs" role="alert">
+                      <p>{connecting.trouble.problem.said}</p>
+                    </div>
+                  )
+                )
+              }
+              resumes
+              nativeMacFreshSetup={nativeMacFreshSetup}
+            />
+          </>
         ) : (
           <SelfContained
             startDownloads={startDownloads}

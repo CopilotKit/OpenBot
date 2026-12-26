@@ -72,6 +72,7 @@ export const COMMANDS = [
   "restart_openbot",
   "run_local_eval",
   "save_troubleshooting_logs",
+  "scv1_found",
   "security_floor",
   "selected_root",
   "set_up_local_eval",

@@ -19473,6 +19473,7 @@ fn main() {
             // The move from the OpenBot installed before (scv1) into this one. See
             // `desktop_scv1_move`.
             desktop_scv1_move::scv1_move_pending,
+            desktop_scv1_move::scv1_found,
             desktop_scv1_move::scv1_move_status,
             desktop_scv1_move::scv1_move_carry,
             desktop_scv1_move::scv1_move_run,

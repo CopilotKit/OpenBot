@@ -112,6 +112,18 @@ export function scv1Pending(): Promise<Scv1Pending | null> {
   });
 }
 
+/**
+ * Whether an earlier OpenBot waits to move, read only (`scv1_found`): none of the launch work
+ * `scv1_move_pending` starts. For screens that choose where OpenBot runs. Refused: taken as none,
+ * and logged.
+ */
+export function scv1Found(): Promise<boolean> {
+  return invoke<boolean>("scv1_found").catch((error) => {
+    console.warn("scv1_found", error);
+    return false;
+  });
+}
+
 /** The AI connection the earlier OpenBot ran on, as Start takes it: its key stays saved. */
 export function scv1Choice(carried: Scv1Carried | null): ModelChoice | null {
   const connection = carried?.connection;

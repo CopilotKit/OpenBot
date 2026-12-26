@@ -261,13 +261,25 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
   });
 
   /*
+   * `show_connected` as the shell runs it: it takes this window to the saved OpenBot, and the setup
+   * page is gone. Nothing the page does after it is seen.
+   */
+  const SHOW_CONNECTED_LEAVES = `next.setAnswer("show_connected", {
+    mode: "script",
+    run: () => {
+      location.assign("https://openbot.test/connected");
+      return new Promise(() => {});
+    },
+  });`;
+
+  /*
    * Signed in to a saved OpenBot Cloud or Business connection, with an earlier OpenBot still here:
-   * the saved connection opens as ever, with nothing held up for it. Then, asked once, the window
-   * offers to bring the earlier OpenBot over, which switches to this computer
-   * (`use_this_computer`) and goes on to the first screen with only Self-Contained.
+   * the offer to bring it over shows instead of opening that connection, which would replace this
+   * page. Bring it over switches to this computer (`use_this_computer`) and goes on to the first
+   * screen with only Self-Contained.
    */
   for (const switchFails of [false, true]) {
-    test(`a saved connection opens, then offers to bring the earlier OpenBot over${switchFails ? " (and says why the switch failed)" : ""}`, async () => {
+    test(`a saved connection with an earlier OpenBot here offers to bring it over, not open${switchFails ? " (and says why the switch failed)" : ""}`, async () => {
       const page = await browser.newPage({
         viewport: { width: 900, height: 750 },
       });
@@ -283,7 +295,8 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
                 mode: "value",
                 value: { mode: "connected", address: "https://cloud.openbot.test", signedIn: true },
               });
-              next.setAnswer("show_connected", { mode: "value", value: null });
+              ${SHOW_CONNECTED_LEAVES}
+              next.setAnswer("scv1_found", { mode: "value", value: true });
               next.setAnswer("scv1_move_pending", {
                 mode: "value",
                 value: { root: ${JSON.stringify(ROOT)} },
@@ -307,9 +320,11 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
           (await page.evaluate(() =>
             globalThis.__workbench?.calls().map(({ command }) => command),
           )) ?? [];
-        // Opened, then asked; nothing switched before the person pressed Bring it over.
-        expect(offered).toContain("show_connected");
-        expect(offered).toContain("scv1_move_pending");
+        // Asked read only, and the saved connection not opened; nothing switched, and none of the
+        // move's launch work started, before the person pressed Bring it over.
+        expect(offered).toContain("scv1_found");
+        expect(offered).not.toContain("show_connected");
+        expect(offered).not.toContain("scv1_move_pending");
         expect(offered).not.toContain("use_this_computer");
         await page
           .getByRole("button", { name: "Bring it over", exact: true })
@@ -343,16 +358,13 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
         console.log(
           `brought over from a saved connection: ${JSON.stringify({ offered, after })}`,
         );
-        // Opened first, then asked: the launch was never held up for the question.
+        // The move's own check runs only in setup here, after the switch.
         const calls = after.calls ?? [];
-        expect(calls.indexOf("show_connected")).toBeLessThan(
-          calls.indexOf("scv1_move_pending"),
+        expect(calls).not.toContain("show_connected");
+        expect(calls.indexOf("use_this_computer")).toBeGreaterThan(-1);
+        expect(calls.indexOf("scv1_move_pending")).toBeGreaterThan(
+          calls.indexOf("use_this_computer"),
         );
-        // Asked once this launch, not again by the setup the switch led to.
-        expect(
-          calls.filter((command) => command === "scv1_move_pending"),
-        ).toHaveLength(1);
-        expect(calls).toContain("use_this_computer");
         expect(after.radios).toEqual(["this-computer"]);
       } finally {
         await page.close();
@@ -385,35 +397,30 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
   };
   for (const entry of [
     "signed out of a saved connection",
-    "a saved connection that wouldn't open",
-    "reconnecting stopped",
     "choosing again from Settings",
   ] as const) {
     test(`with an earlier OpenBot found, ${entry} offers only Self-Contained`, async () => {
       const page = await browser.newPage({
         viewport: { width: 900, height: 750 },
       });
-      const connected = entry !== "choosing again from Settings";
+      const connected = entry === "signed out of a saved connection";
       const answers: Record<string, unknown> = {
+        scv1_found: { mode: "value", value: true },
         scv1_move_pending: { mode: "value", value: { root: ROOT } },
         connection: {
           mode: "value",
           value: {
             mode: connected ? "connected" : "local",
             address: "https://cloud.openbot.test",
-            signedIn: entry !== "signed out of a saved connection",
+            signedIn: false,
           },
         },
       };
-      if (entry === "a saved connection that wouldn't open")
-        answers.show_connected = {
-          mode: "fail",
-          problem: { said: "Your sign-in ended.", kind: "signed-out" },
-        };
-      if (entry === "reconnecting stopped")
-        answers.show_connected = {
-          mode: "fail",
-          problem: { said: "Not answering.", kind: "unreachable" },
+      // Why the saved connection is signed out: still said over the earlier OpenBot.
+      if (connected)
+        answers.take_connection_notice = {
+          mode: "value",
+          value: { kind: "signed-out", message: "Your sign-in ended." },
         };
       if (entry === "choosing again from Settings") {
         answers.take_connection_notice = {
@@ -440,26 +447,84 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
           });
         `);
         await open(page, "", cloudBuilt);
-        if (entry === "reconnecting stopped")
-          await page
-            .getByRole("button", { name: "Stop reconnecting", exact: true })
-            .click();
         await page.locator(".choice-head h2").waitFor({ timeout: 10_000 });
         await settled(page);
-        const radios = await page.evaluate(() =>
-          [
+        const shown = await page.evaluate(() => ({
+          radios: [
             ...document.querySelectorAll<HTMLInputElement>(
               "input[type=radio][name=hosting]",
             ),
           ].map((radio) => ({ value: radio.value, checked: radio.checked })),
-        );
-        console.log(`${entry}: ${JSON.stringify(radios)}`);
-        expect(radios).toEqual([{ value: "this-computer", checked: true }]);
+          notice: document.querySelector('[role="alert"]') !== null,
+          calls: globalThis.__workbench?.calls().map(({ command }) => command),
+        }));
+        console.log(`${entry}: ${JSON.stringify(shown)}`);
+        expect(shown.radios).toEqual([
+          { value: "this-computer", checked: true },
+        ]);
+        if (connected) {
+          expect(shown.notice).toBe(true);
+          // A connected launch reads only: none of the move's launch work.
+          expect(shown.calls).not.toContain("scv1_move_pending");
+        }
       } finally {
         await page.close();
       }
     });
   }
+
+  /*
+   * A saved connection with no earlier OpenBot here opens as ever. It asks only the read-only
+   * `scv1_found`, never `scv1_move_pending`, whose launch work (a put-back, the delivery taken
+   * back) belongs to setup on this computer.
+   */
+  test("a connected launch never calls scv1_move_pending", async () => {
+    const page = await browser.newPage({
+      viewport: { width: 900, height: 750 },
+    });
+    try {
+      await page.addInitScript(`
+        let control;
+        Object.defineProperty(globalThis, "__workbench", {
+          configurable: true,
+          get: () => control,
+          set: (next) => {
+            control = next;
+            next.setAnswer("connection", {
+              mode: "value",
+              value: { mode: "connected", address: "https://cloud.openbot.test", signedIn: true },
+            });
+            next.setAnswer("scv1_found", { mode: "value", value: false });
+            next.setAnswer("show_connected", { mode: "value", value: null });
+          },
+        });
+      `);
+      await open(page, "", cloudBuilt);
+      // Until the saved connection is opened, then a second more for anything after it.
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            const look = () =>
+              globalThis.__workbench
+                ?.calls()
+                .some(({ command }) => command === "show_connected")
+                ? resolve()
+                : setTimeout(look, 50);
+            look();
+          }),
+      );
+      await page.waitForTimeout(1_000);
+      const calls =
+        (await page.evaluate(() =>
+          globalThis.__workbench?.calls().map(({ command }) => command),
+        )) ?? [];
+      console.log(`connected launch: ${JSON.stringify(calls)}`);
+      expect(calls).toContain("show_connected");
+      expect(calls).not.toContain("scv1_move_pending");
+    } finally {
+      await page.close();
+    }
+  });
 
   /*
    * Desktop was quit or killed part-way through the move: OpenBot is not running at the relaunch,

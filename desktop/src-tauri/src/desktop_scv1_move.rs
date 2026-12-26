@@ -151,6 +151,18 @@ pub(crate) async fn scv1_move_pending(app: tauri::AppHandle) -> Option<Pending> 
     })
 }
 
+/// Whether an scv1 installation waits to move, and nothing else: a read of the folders and the
+/// move's journal, with none of `scv1_move_pending`'s launch work (no export server taken down, no
+/// delivery taken back, no put-back). For screens that choose where OpenBot runs, which must not
+/// offer Cloud or Business over an earlier OpenBot, before anything about the move is started.
+#[tauri::command]
+pub(crate) fn scv1_found(app: tauri::AppHandle) -> bool {
+    let Ok((_, folder)) = native_places(&app) else {
+        return false;
+    };
+    scv1_move::pending(&candidates(&app), &folder).is_some()
+}
+
 /// What carrying scv1's licence and AI over came to.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
