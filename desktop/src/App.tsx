@@ -148,6 +148,16 @@ function keepLaunchPutBack(
   };
 }
 
+/**
+ * The one gate for every screen that chooses where OpenBot runs, from this launch's answer to
+ * `scv1_move_pending` (undefined: not in yet). An earlier OpenBot found is always moved here, never
+ * kept beside this one, so the screen then offers only Self-Contained, picked (`earlierOpenBot`).
+ * Until the answer is in, the screen waits on its loading state rather than offer Cloud or Business.
+ */
+function chooserGate(answer: Scv1Pending | null | undefined) {
+  return { waiting: answer === undefined, earlierOpenBot: Boolean(answer) };
+}
+
 function installationKeyFor(root: string, harness: HarnessChoice | null) {
   return JSON.stringify([
     root.trim(),
@@ -358,6 +368,22 @@ function Setup() {
   const [nativeMacFreshSetup, setNativeMacFreshSetup] = useState<
     boolean | null
   >(null);
+  /*
+   * This launch's answer to `scv1_move_pending`, asked once whichever way the launch goes: after a
+   * saved connection opened, or before a screen that chooses where OpenBot runs (`chooserGate`).
+   * Undefined until it is in.
+   */
+  const [earlier, setEarlier] = useState<Scv1Pending | null | undefined>(
+    undefined,
+  );
+  const earlierAsked = useRef<Promise<Scv1Pending | null> | null>(null);
+  const askEarlier = useCallback(() => {
+    earlierAsked.current ??= scv1Pending().then((answer) => {
+      if (alive.current) setEarlier(answer);
+      return answer;
+    });
+    return earlierAsked.current;
+  }, []);
   const readNativeMacFreshSetup = useCallback(() => {
     void setupRoot()
       .then(alreadyConfigured)
@@ -397,13 +423,13 @@ function Setup() {
            * Self-Contained still on this computer? It is never kept beside this one, so the window
            * comes forward with the offer to bring it over.
            */
-          const earlier = await scv1Pending();
-          if (!earlier || !alive.current) return;
+          const earlierFound = await askEarlier();
+          if (!earlierFound || !alive.current) return;
           comeForward("an earlier OpenBot is on this computer");
           setLaunch({
             at: "earlier",
             address,
-            found: earlier,
+            found: earlierFound,
             problem: null,
             busy: false,
           });
@@ -435,13 +461,19 @@ function Setup() {
     return () => {
       alive.current = false;
     };
-  }, []);
+  }, [askEarlier]);
 
   const connecting = launch.at === "connect";
   useEffect(() => {
     if (connecting)
       recordSetupEvent({ kind: "step_viewed", step: "connect_openbot" });
   }, [connecting]);
+  // Signed out, a saved connection that wouldn't open, or Stop reconnecting: the choice shows, and
+  // waits to hear whether an earlier OpenBot is here (`chooserGate`).
+  useEffect(() => {
+    if (connecting) void askEarlier();
+  }, [connecting, askEarlier]);
+  const gate = chooserGate(earlier);
 
   if (launch.at === "local")
     return (
@@ -469,10 +501,10 @@ function Setup() {
     return (
       <SetupPage heading="Your earlier OpenBot is on this computer">
         <p className="lede">
-          An OpenBot from before Self-Contained is still running on this
-          computer. Bring it over to OpenBot (Self-Contained) here: your Bots,
-          conversations and files move with it, and OpenBot runs on this
-          computer from now on instead of {hostOf(address)}.
+          An OpenBot from before Self-Contained is still on this computer. Bring
+          it over to OpenBot (Self-Contained) here: your Bots, conversations and
+          files move with it, and OpenBot runs on this computer from now on
+          instead of {hostOf(address)}.
         </p>
         <div className="row">
           <button
@@ -487,7 +519,7 @@ function Setup() {
       </SetupPage>
     );
   }
-  if (launch.at === "connect") {
+  if (launch.at === "connect" && !gate.waiting) {
     const { address } = launch;
     return (
       <main>
@@ -498,10 +530,12 @@ function Setup() {
           switchesConnection
           onThisComputerPicked={readNativeMacFreshSetup}
           nativeMacFreshSetup={nativeMacFreshSetup}
+          earlierOpenBot={gate.earlierOpenBot}
           // The saved choice goes back to this computer, then setup carries on as a first run.
           onThisComputer={async () => {
             await invoke("use_this_computer");
-            setLaunch({ at: "local", address, choose: false });
+            // This launch's answer goes with it: not asked again.
+            setLaunch({ at: "local", address, choose: false, found: earlier });
           }}
           saved={{
             address,
@@ -622,6 +656,9 @@ function LocalSetup({
       alive = false;
     };
   }, []);
+  // What the screens that choose where OpenBot runs may offer (the first screen, and the choice
+  // asked for from Settings).
+  const gate = chooserGate(scv1Answered ? scv1 : undefined);
   const [localStack, setLocalStack] = useState<string | null>(null);
   const [localConnected, setLocalConnected] = useState(false);
   // A relaunch found a connected stack it may start.
@@ -748,7 +785,7 @@ function LocalSetup({
     blockerFailure ||
     blocker ||
     running ||
-    (step === "welcome" && !scv1Answered)
+    ((step === "welcome" || choosing) && gate.waiting)
       ? null
       : choosing === "connect"
         ? "connect_openbot"
@@ -1997,7 +2034,8 @@ function LocalSetup({
   }
 
   // The first screen waits to hear whether an earlier OpenBot is here: it offers less when one is.
-  const awaitingScv1 = !running && step === "welcome" && !scv1Answered;
+  const awaitingScv1 =
+    !running && (step === "welcome" || Boolean(choosing)) && gate.waiting;
   if (checkingResume || checkingWindows || awaitingScv1) {
     return (
       <SetupPage heading="Getting OpenBot ready">
@@ -2028,6 +2066,7 @@ function LocalSetup({
           saved={{ address }}
           resumes
           nativeMacFreshSetup={nativeMacFreshSetup}
+          earlierOpenBot={gate.earlierOpenBot}
           onInstall={() => setChoosing(null)}
         />
       </main>
@@ -2047,7 +2086,7 @@ function LocalSetup({
           startDownloads={startEarlyDownloads}
           onInstall={() => void chooseThisComputer()}
           failure={displayedFailure && <Failure problem={displayedFailure} />}
-          earlierOpenBot={scv1 !== null}
+          earlierOpenBot={gate.earlierOpenBot}
         />
       </main>
     );

@@ -206,8 +206,10 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
       // A slow answer: the first screen is not drawn meanwhile.
       await page.waitForTimeout(1_000);
       const whileAsking = await page.evaluate(() => ({
-        choices: (globalThis as { __choices?: string[] }).__choices,
-        status: document.querySelector('[role="status"]')?.textContent,
+        loading: document.querySelector('[role="status"]') !== null,
+        firstScreen: document.querySelector(".choice-head") !== null,
+        radios: document.querySelectorAll("input[type=radio][name=hosting]")
+          .length,
       }));
       await page.evaluate(
         (root) =>
@@ -233,7 +235,11 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
       console.log(
         `earlier OpenBot found: ${JSON.stringify({ whileAsking, shown })}`,
       );
-      expect(whileAsking.status).toBe("Checking your saved setup…");
+      expect(whileAsking).toEqual({
+        loading: true,
+        firstScreen: false,
+        radios: 0,
+      });
       expect(shown.radios).toEqual([{ value: "this-computer", checked: true }]);
       // Never drawn, not even while the answer was on its way.
       expect(
@@ -297,19 +303,30 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
         await page
           .getByRole("button", { name: "Bring it over", exact: true })
           .waitFor({ timeout: 10_000 });
-        const offered = await page.evaluate(() =>
-          globalThis.__workbench?.calls().map(({ command }) => command),
-        );
+        const offered =
+          (await page.evaluate(() =>
+            globalThis.__workbench?.calls().map(({ command }) => command),
+          )) ?? [];
+        // Opened, then asked; nothing switched before the person pressed Bring it over.
+        expect(offered).toContain("show_connected");
+        expect(offered).toContain("scv1_move_pending");
+        expect(offered).not.toContain("use_this_computer");
         await page
           .getByRole("button", { name: "Bring it over", exact: true })
           .click();
         if (switchFails) {
           await page.getByRole("alert").waitFor({ timeout: 10_000 });
-          const said = await page.getByRole("alert").textContent();
-          console.log(`switch failed: ${JSON.stringify({ offered, said })}`);
-          expect(said).toContain(
-            "OpenBot couldn't sign out of cloud.openbot.test.",
+          // The failure is on screen, and the offer can be pressed again.
+          const again = await page
+            .getByRole("button", { name: "Bring it over", exact: true })
+            .evaluate((button) => !(button as HTMLButtonElement).disabled);
+          const after = await page.evaluate(() =>
+            globalThis.__workbench?.calls().map(({ command }) => command),
           );
+          console.log(`switch failed: ${JSON.stringify({ offered, again })}`);
+          expect(again).toBe(true);
+          // Still here: the failed switch did not go on to setup on this computer.
+          expect(after).not.toContain("already_configured");
           return;
         }
         await page
@@ -337,6 +354,107 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
         ).toHaveLength(1);
         expect(calls).toContain("use_this_computer");
         expect(after.radios).toEqual(["this-computer"]);
+      } finally {
+        await page.close();
+      }
+    });
+  }
+
+  /*
+   * Every other screen that chooses where OpenBot runs keeps to the same rule (`chooserGate`): with
+   * an earlier OpenBot found, only Self-Contained, picked. A saved connection that is signed out,
+   * one that wouldn't open, the person stopping the reconnect, and the choice asked for from
+   * Settings over a setup that would resume.
+   */
+  const NATIVE_INSTALLATION = {
+    values: {},
+    saved: {
+      modelApiKeys: { openai: false, anthropic: true },
+      modelSessions: {},
+      model: "anthropic-api-key",
+    },
+    launch: { harness: { id: "langgraph" } },
+    installation: { harness: { id: "langgraph" } },
+    localEval: {
+      stack: "local-abc123",
+      ownership: "created",
+      phase: "installed",
+      connected: true,
+    },
+    nativeMacFreshSetup: true,
+  };
+  for (const entry of [
+    "signed out of a saved connection",
+    "a saved connection that wouldn't open",
+    "reconnecting stopped",
+    "choosing again from Settings",
+  ] as const) {
+    test(`with an earlier OpenBot found, ${entry} offers only Self-Contained`, async () => {
+      const page = await browser.newPage({
+        viewport: { width: 900, height: 750 },
+      });
+      const connected = entry !== "choosing again from Settings";
+      const answers: Record<string, unknown> = {
+        scv1_move_pending: { mode: "value", value: { root: ROOT } },
+        connection: {
+          mode: "value",
+          value: {
+            mode: connected ? "connected" : "local",
+            address: "https://cloud.openbot.test",
+            signedIn: entry !== "signed out of a saved connection",
+          },
+        },
+      };
+      if (entry === "a saved connection that wouldn't open")
+        answers.show_connected = {
+          mode: "fail",
+          problem: { said: "Your sign-in ended.", kind: "signed-out" },
+        };
+      if (entry === "reconnecting stopped")
+        answers.show_connected = {
+          mode: "fail",
+          problem: { said: "Not answering.", kind: "unreachable" },
+        };
+      if (entry === "choosing again from Settings") {
+        answers.take_connection_notice = {
+          mode: "value",
+          value: { kind: "choose", message: null },
+        };
+        answers.already_configured = {
+          mode: "value",
+          value: NATIVE_INSTALLATION,
+        };
+        answers.already_running = { mode: "value", value: false };
+      }
+      try {
+        await page.addInitScript(`
+          let control;
+          Object.defineProperty(globalThis, "__workbench", {
+            configurable: true,
+            get: () => control,
+            set: (next) => {
+              control = next;
+              for (const [command, answer] of Object.entries(${JSON.stringify(answers)}))
+                next.setAnswer(command, answer);
+            },
+          });
+        `);
+        await open(page, "", cloudBuilt);
+        if (entry === "reconnecting stopped")
+          await page
+            .getByRole("button", { name: "Stop reconnecting", exact: true })
+            .click();
+        await page.locator(".choice-head h2").waitFor({ timeout: 10_000 });
+        await settled(page);
+        const radios = await page.evaluate(() =>
+          [
+            ...document.querySelectorAll<HTMLInputElement>(
+              "input[type=radio][name=hosting]",
+            ),
+          ].map((radio) => ({ value: radio.value, checked: radio.checked })),
+        );
+        console.log(`${entry}: ${JSON.stringify(radios)}`);
+        expect(radios).toEqual([{ value: "this-computer", checked: true }]);
       } finally {
         await page.close();
       }

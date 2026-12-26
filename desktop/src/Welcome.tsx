@@ -212,15 +212,29 @@ export function Welcome({
   // Cloud on, Cloud is picked to begin with, unless setup on this computer failed and says so.
   const firstPick = cloudOn && !failure && !earlierOpenBot ? "cloud" : null;
   const [picked, setPicked] = useState<"cloud" | "business" | null>(() =>
-    hosting === "connect" ? (savedIsCloud ? "cloud" : null) : firstPick,
+    earlierOpenBot
+      ? null
+      : hosting === "connect"
+        ? savedIsCloud
+          ? "cloud"
+          : null
+        : firstPick,
   );
+  // Away from a saved connection with an earlier OpenBot here: this computer is the only choice,
+  // picked to begin with, and its Continue switches.
+  const switchesHere =
+    earlierOpenBot && hosting === "connect" && switchesConnection;
   // With Cloud off, which of OpenBot for Business's two ways is picked: both book a demo.
   const [businessWay, setBusinessWay] = useState<BusinessChoice | null>(null);
   // Picked by the person, not opened on: Cloud's button takes the focus.
   const [pickedNow, setPickedNow] = useState(false);
   // This computer picked while a saved connection is what runs (`switchesConnection`): shown, and
   // switched to only by its Continue.
-  const [thisComputerPicked, setThisComputerPicked] = useState(false);
+  const [thisComputerPicked, setThisComputerPicked] = useState(switchesHere);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, as the radio's own pick says it.
+  useEffect(() => {
+    if (switchesHere) onThisComputerPicked?.();
+  }, []);
   // Its Continue was pressed: only then is a problem below it the switch's own, not the saved
   // connection's.
   const [switching, setSwitching] = useState(false);
