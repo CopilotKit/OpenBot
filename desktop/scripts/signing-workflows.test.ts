@@ -373,6 +373,94 @@ test("the signed builds hand signed-build.ts its signing settings", () => {
   expect(windows?.env?.WINDOWS_SIGNING).toBe("keyvault");
 });
 
+// The native release gate (check-native-parts-release.rb; its own refusals are tested in
+// check-native-parts-release.test.rb). A native build that a release would ship runs the gate on the
+// policy the build compiles in, before it builds: a release build compiles in the committed stable
+// policy and is gated against the repository's parts public key; the CI policy (`ci_no_keys`, no
+// keys), a proof policy, a loopback origin or a channel with nothing published fails the run there.
+// A native qualification build (no release) compiles in the CI policy and is not gated, and neither
+// workflow attaches a native build.
+test("a native build whose policy is the CI no-keys policy is not published: a release run is gated on it", () => {
+  for (const [path, buildStep, ciPolicy, stablePolicy] of [
+    [
+      ".github/workflows/desktop-macos-signing.yml",
+      "Build, sign and notarize",
+      "desktop/src-tauri/native-parts-policy.ci.json",
+      "desktop/src-tauri/native-parts-policy.stable.json",
+    ],
+    [
+      ".github/workflows/desktop-signing.yml",
+      "Build and sign",
+      "desktop/src-tauri/native-parts-policy.windows.ci.json",
+      "desktop/src-tauri/native-parts-policy.windows.stable.json",
+    ],
+  ] as const) {
+    const jobs = workflow(path).jobs;
+    const steps = jobs.sign?.steps ?? [];
+    const named = steps.findIndex((step) => step.id === "native");
+    const native = steps[named];
+    // A release is what release-build-kind.sh calls one (a tag, a release PR's branch), or a run
+    // that attaches to a release.
+    expect(native?.run, path).toContain("bash scripts/release-build-kind.sh");
+    expect(native?.run, path).toContain('echo "release=$release"');
+    expect(native?.env?.RELEASE_TAG, path).toBe(
+      expression("inputs.release-tag"),
+    );
+    const gated = steps.findIndex((step) =>
+      (step.run ?? "").includes(
+        "desktop/scripts/check-native-parts-release.rb",
+      ),
+    );
+    const gate = steps[gated];
+    expect(gate?.if, path).toBe("steps.native.outputs.release == 'true'");
+    expect(gate?.shell ?? "bash", path).toBe("bash");
+    expect(gate?.run?.trim(), path).toBe(
+      'ruby desktop/scripts/check-native-parts-release.rb --policy "$POLICY" --expect-public-key "$RELEASE_KEY"',
+    );
+    expect(gate?.env?.POLICY, path).toBe(
+      expression("steps.native.outputs.policy"),
+    );
+    // The key comes from the repository variable, never a secret or a literal; empty refuses.
+    expect(gate?.env?.RELEASE_KEY, path).toBe(
+      expression("vars.OPENBOT_NATIVE_PARTS_PUBLIC_KEY"),
+    );
+    // After the policy is named, before anything is built from it.
+    const build = steps.findIndex((step) => step.name === buildStep);
+    expect(named, path).toBeGreaterThanOrEqual(0);
+    expect(gated, path).toBe(named + 1);
+    expect(build, path).toBeGreaterThan(gated);
+    // A qualification build compiles in the CI policy, which the gate refuses; a release build
+    // compiles in the committed stable one, chosen only inside the release branch of the step.
+    const run = native?.run ?? "";
+    expect(run, path).toContain(`policy="$PWD/${ciPolicy}"`);
+    expect(run, path).toContain(`policy="$PWD/${stablePolicy}"`);
+    expect(run.indexOf(`policy="$PWD/${stablePolicy}"`), path).toBeGreaterThan(
+      run.indexOf("release=true"),
+    );
+    expect(run.indexOf("pin="), path).toBeGreaterThan(
+      run.indexOf(`policy="$PWD/${stablePolicy}"`),
+    );
+    expect(JSON.parse(read(stablePolicy))).toMatchObject({ channel: "stable" });
+    expect(JSON.parse(read(stablePolicy)).ci_no_keys, path).toBeUndefined();
+    // On Windows the step runs in Git Bash, where $PWD is a POSIX path (/d/a/...). Bun, Cargo and
+    // Ruby there are Windows programs and read /d/a/... as D:\d\a\..., which does not exist, so the
+    // output the build reads must be a Windows path. A Mac's path is already one its tools read.
+    const windowsPath = 'echo "policy=$(cygpath -w "$policy")"';
+    if (path === ".github/workflows/desktop-signing.yml") {
+      expect(native?.run, path).toContain(windowsPath);
+      expect(native?.run, path).not.toContain('echo "policy=$policy"');
+    } else {
+      expect(native?.run, path).toContain('echo "policy=$policy"');
+    }
+    expect(JSON.parse(read(ciPolicy))).toMatchObject({
+      ci_no_keys: true,
+      keys: [],
+    });
+    // Nothing a native build makes is attached to a release.
+    expect(jobs.publish?.if, path).toContain("inputs.native != true");
+  }
+});
+
 // The helper's release tests need a Mac (codesign, cc, lipo) and are skipped elsewhere, so the Mac
 // regression job must name them or they run nowhere.
 test("the Mac regression job runs the 1Password helper's tests", () => {

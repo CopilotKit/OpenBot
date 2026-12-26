@@ -45,8 +45,9 @@ const WORKSPACE_MOUNT: &str = "/workspace";
 pub struct HostAccessConfig {
     pub base_url: String,
     pub token: String,
-    pub engine: Address,
-    pub image: String,
+    /// What runs each operation. Everything else here, the grants, the approvals and the path
+    /// checks, is the same whichever it is.
+    pub isolation: Isolation,
     pub forbidden_paths: Vec<PathBuf>,
     /// The first wait after an ask that failed or was answered at once with nothing.
     pub poll_interval: Duration,
@@ -64,6 +65,7 @@ pub struct HostAccessConfig {
 }
 
 impl HostAccessConfig {
+    /// Regular: each operation in a container on `engine`, from `image`.
     pub fn new(
         base_url: impl Into<String>,
         token: impl Into<String>,
@@ -71,11 +73,25 @@ impl HostAccessConfig {
         image: impl Into<String>,
         forbidden_paths: Vec<PathBuf>,
     ) -> Self {
+        Self::with_isolation(
+            base_url,
+            token,
+            Isolation::containers(engine, image),
+            forbidden_paths,
+        )
+    }
+
+    /// Each operation in the sandbox `isolation` names, with the same limits as Regular's.
+    pub fn with_isolation(
+        base_url: impl Into<String>,
+        token: impl Into<String>,
+        isolation: Isolation,
+        forbidden_paths: Vec<PathBuf>,
+    ) -> Self {
         Self {
             base_url: base_url.into(),
             token: token.into(),
-            engine,
-            image: image.into(),
+            isolation,
             forbidden_paths,
             poll_interval: DEFAULT_POLL_INTERVAL,
             slowest_poll: DEFAULT_SLOWEST_POLL,
@@ -88,6 +104,91 @@ impl HostAccessConfig {
             pids_limit: DEFAULT_PIDS_LIMIT.into(),
         }
     }
+}
+
+/**
+What runs a folder operation: the one place Regular and native Self-Contained differ.
+
+The broker above it is shared: the server's protocol, the grants, the approval dialogs, the path
+checks (`resolve_relative`, `validate_grant_root`), the audit through the server, revocation and
+Stop. Below it, each operation runs in a sandbox that sees only the grant's folder, read-only unless
+the operation may write, with no network, as an unprivileged user, under the same time, memory and
+output limits. There is no third kind and no unsandboxed fallback: a backend that cannot run an
+operation answers an error and nothing runs.
+*/
+#[derive(Clone)]
+pub enum Isolation {
+    /// Regular: a container per operation on the Docker or Podman engine.
+    Containers(ContainerSandbox),
+    /// Any other sandbox, such as native Self-Contained's Agent Computer guest.
+    Backend(Arc<dyn SandboxBackend>),
+}
+
+impl std::fmt::Debug for Isolation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Isolation::Containers(containers) => containers.fmt(f),
+            Isolation::Backend(backend) => write!(f, "Backend({})", backend.describe()),
+        }
+    }
+}
+
+impl Isolation {
+    pub fn containers(engine: Address, image: impl Into<String>) -> Self {
+        Isolation::Containers(ContainerSandbox {
+            engine,
+            image: image.into(),
+        })
+    }
+
+    fn backend(&self) -> &dyn SandboxBackend {
+        match self {
+            Isolation::Containers(containers) => containers,
+            Isolation::Backend(backend) => backend.as_ref(),
+        }
+    }
+}
+
+/// One operation's sandbox, as the broker asks for it.
+pub struct SandboxJob<'a> {
+    /// Unique per operation; the handle `run` and `remove` take.
+    pub name: &'a str,
+    /// The broker this belongs to, so `verify_none_left` finds only its own.
+    pub instance_label: &'a str,
+    /// The grant's folder, canonical and already checked against the forbidden paths.
+    pub root: &'a Path,
+    /// Whether the folder is shared writable. Read-only otherwise, enforced by the backend.
+    pub writable: bool,
+    /// The shell script to run, with the folder at `APPROVED_MOUNT` and `WORKSPACE_MOUNT` as its
+    /// working directory.
+    pub script: &'a str,
+}
+
+/// The seam behind the broker. See `Isolation`.
+pub trait SandboxBackend: Send + Sync + 'static {
+    /// Whether it can run anything now (the sandbox image is there, the guest can mount a share).
+    /// Asked before each operation, so nothing is made when it cannot.
+    fn ensure_ready(&self) -> HostAccessResult<()>;
+    /// Make the sandbox for `job`, not yet running, with the folder shared into it.
+    fn create(&self, config: &HostAccessConfig, job: &SandboxJob<'_>) -> HostAccessResult<()>;
+    /// Run the sandbox `create` made to its end or its time limit, with `stdin` as its input.
+    fn run(&self, config: &HostAccessConfig, name: &str, stdin: &[u8]) -> HostAccessResult<Ran>;
+    /// End the sandbox `name` and take the folder back from it. One already gone is not an error.
+    fn remove(&self, name: &str) -> HostAccessResult<()>;
+    /// That nothing the broker `instance_label` made is left.
+    fn verify_none_left(&self, instance_label: &str) -> HostAccessResult<()>;
+    /// What runs the sandboxes, and its version where it has one, for this computer's log.
+    fn describe(&self) -> String;
+    /// What the server is told for a `HostAccessError::Runtime` with these raw words: what failed
+    /// and what to do, never a host path or the backend's own output.
+    fn public_failure(&self, raw: &str, config: &HostAccessConfig) -> String;
+}
+
+/// Regular's sandbox: one container per operation on the engine, from the agent-computer image.
+#[derive(Clone, Debug)]
+pub struct ContainerSandbox {
+    pub engine: Address,
+    pub image: String,
 }
 
 #[derive(Clone)]
@@ -630,6 +731,16 @@ impl HostAccess {
             })?;
         inner.state.lock().expect("host state poisoned").thread = Some(handle);
         Ok(Self { inner })
+    }
+
+    /// This broker, answering at `base_url` from now on: the same server, started again on another
+    /// port (native's does when its AI connection changes). This one stops first, so its folders
+    /// end, as they do whenever the server starts again, and the person chooses them again.
+    pub fn moved_to(&self, base_url: impl Into<String>) -> HostAccessResult<Self> {
+        self.stop()?;
+        let mut config = self.inner.config.clone();
+        config.base_url = base_url.into();
+        Self::start_with_approval(config, self.inner.approval.clone())
     }
 
     /// `stop`, with the machine the engine runs in stopped: the containers stopped with it, and an
@@ -1231,10 +1342,9 @@ impl Inner {
                 match &error {
                     HostAccessError::Runtime(raw) | HostAccessError::InvalidConfig(raw) => {
                         log::warn!(
-                            "[host access] operation {} failed on {:?} {} ({}): {raw}. Told: {said}",
+                            "[host access] operation {} failed on {} ({}): {raw}. Told: {said}",
                             operation.operation_id,
-                            self.config.engine.engine,
-                            self.engine_version(),
+                            self.config.isolation.backend().describe(),
                             std::env::consts::ARCH,
                         )
                     }
@@ -1841,9 +1951,10 @@ impl Inner {
         stdin: &[u8],
     ) -> HostAccessResult<Ran> {
         let name = fresh_container_name(operation_id);
+        let sandbox = self.config.isolation.backend();
         {
             let _effect = self.effect_lock.lock().expect("host effect lock poisoned");
-            self.ensure_image_exists()?;
+            sandbox.ensure_ready()?;
             // The folder was checked when it was granted and may have changed since, so it is
             // checked again here.
             verify_mount_root(&grant.root, &self.config.forbidden_paths)?;
@@ -1852,29 +1963,20 @@ impl Inner {
                 ids: folders_without_links(&grant.root).map_err(folder_refusal)?,
                 writable,
             };
-            // Containers are only added under the effect lock, so once this passes no container that
+            // Sandboxes are only added under the effect lock, so once this passes no sandbox that
             // can write around the folder starts before this one is recorded below.
             self.refuse_beside_a_writer(&folder)?;
-            let mut create = self.config.engine.command();
-            append_container_create_args(
-                &mut create,
+            sandbox.create(
                 &self.config,
-                &self.instance_label,
-                &name,
-                &grant.root,
-                writable,
-                script,
+                &SandboxJob {
+                    name: &name,
+                    instance_label: &self.instance_label,
+                    root: &grant.root,
+                    writable,
+                    script,
+                },
             )?;
-            let output = create.output().map_err(|error| {
-                HostAccessError::Runtime(format!("Could not create host container: {error}"))
-            })?;
-            if !output.status.success() {
-                return Err(HostAccessError::Runtime(format!(
-                    "Could not create host container: {}",
-                    command_said(&output.stderr)
-                )));
-            }
-            // Checked once more between `create` and the container's start.
+            // Checked once more between `create` and the sandbox's start.
             if let Err(error) = verify_mount_root(&grant.root, &self.config.forbidden_paths) {
                 let _ = self.remove_container(&name);
                 return Err(error);
@@ -1906,7 +2008,7 @@ impl Inner {
                 },
             );
         }
-        let result = self.start_attach_wait(&name, stdin);
+        let result = sandbox.run(&self.config, &name, stdin);
         if let Err(error) = self.remove_container(&name) {
             // Kept as running until it is known to be gone. See `refuse_beside_a_writer`.
             let mut state = self.state.lock().expect("host state poisoned");
@@ -1919,8 +2021,19 @@ impl Inner {
         result
     }
 
-    /// Refuses a folder inside one that a running container can write to, and a writable folder
-    /// around a running container's. A container left behind by a failed removal counts as running
+    fn verify_no_owned_containers(&self) -> HostAccessResult<()> {
+        self.config
+            .isolation
+            .backend()
+            .verify_none_left(&self.instance_label)
+    }
+
+    fn remove_container(&self, name: &str) -> HostAccessResult<()> {
+        self.config.isolation.backend().remove(name)
+    }
+
+    /// Refuses a folder inside one that a running sandbox can write to, and a writable folder
+    /// around a running sandbox's. A sandbox left behind by a failed removal counts as running
     /// until removing it, tried again here, succeeds.
     fn refuse_beside_a_writer(&self, folder: &MountedFolder) -> HostAccessResult<()> {
         let clashing = self
@@ -1940,22 +2053,43 @@ impl Inner {
         Ok(())
     }
 
-    /// Removes a container and, only once it is gone, its record.
+    /// Removes a sandbox and, only once it is gone, its record.
     fn remove_running(&self, container: &RunningContainer) -> HostAccessResult<()> {
         self.remove_container(&container.name)?;
         self.forget_running(&container.operation_id);
         Ok(())
     }
 
-    /// An operation's container is gone, and so is what kept a cancelled operation's Bot busy.
+    /// An operation's sandbox is gone, and so is what kept a cancelled operation's Bot busy.
     fn forget_running(&self, operation_id: &str) {
         let mut state = self.state.lock().expect("host state poisoned");
         state.running.remove(operation_id);
         state.free_canceled_bots();
     }
+}
 
-    fn start_attach_wait(&self, name: &str, stdin: &[u8]) -> HostAccessResult<Ran> {
-        let mut start = self.config.engine.command();
+impl ContainerSandbox {
+    fn run_engine<const N: usize>(&self, args: [&str; N]) -> HostAccessResult<Output> {
+        self.engine.command().args(args).output().map_err(|error| {
+            HostAccessError::Runtime(format!("Could not run container engine: {error}"))
+        })
+    }
+
+    /// The engine's server version, for the log line of a failure. Best effort: it is asked only
+    /// after something already failed, and that engine may not answer.
+    fn engine_version(&self) -> String {
+        self.run_engine(["version", "--format", "{{.Server.Version}}"])
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+            .filter(|version| !version.is_empty())
+            .unwrap_or_else(|| "version unknown".into())
+    }
+}
+
+impl SandboxBackend for ContainerSandbox {
+    fn run(&self, config: &HostAccessConfig, name: &str, stdin: &[u8]) -> HostAccessResult<Ran> {
+        let mut start = self.engine.command();
         start.args(["start", "-a"]);
         if !stdin.is_empty() {
             start.arg("-i");
@@ -1986,10 +2120,10 @@ impl Inner {
             .ok_or_else(|| HostAccessError::Runtime("Could not capture host stderr.".into()))?;
         // Drained to the end, keeping the last `output_limit` bytes. A reader that stopped at the
         // cap left the command blocked on a full pipe until the timeout stopped it.
-        let output_limit = self.config.output_limit;
+        let output_limit = config.output_limit;
         let stdout_reader = thread::spawn(move || read_tail(stdout, output_limit));
         let stderr_reader = thread::spawn(move || read_tail(stderr, output_limit));
-        let deadline = Instant::now() + self.config.operation_timeout + Duration::from_secs(2);
+        let deadline = Instant::now() + config.operation_timeout + Duration::from_secs(2);
         loop {
             if child
                 .try_wait()
@@ -2001,7 +2135,7 @@ impl Inner {
                 break;
             }
             if Instant::now() >= deadline {
-                let _ = self.remove_container(name);
+                let _ = self.remove(name);
                 let _ = child.kill();
                 return Err(HostAccessError::Runtime(
                     "Host operation timed out and was stopped.".into(),
@@ -2066,10 +2200,9 @@ impl Inner {
         }
     }
 
-    fn verify_no_owned_containers(&self) -> HostAccessResult<()> {
-        let filter = format!("label=openbot.host-access.instance={}", self.instance_label);
+    fn verify_none_left(&self, instance_label: &str) -> HostAccessResult<()> {
+        let filter = format!("label=openbot.host-access.instance={instance_label}");
         let output = self
-            .config
             .engine
             .command()
             .args(["ps", "-a", "--filter", &filter, "--format", "{{.Names}}"])
@@ -2096,18 +2229,7 @@ impl Inner {
         }
     }
 
-    fn run_engine<const N: usize>(&self, args: [&str; N]) -> HostAccessResult<Output> {
-        self.config
-            .engine
-            .command()
-            .args(args)
-            .output()
-            .map_err(|error| {
-                HostAccessError::Runtime(format!("Could not run container engine: {error}"))
-            })
-    }
-
-    fn remove_container(&self, name: &str) -> HostAccessResult<()> {
+    fn remove(&self, name: &str) -> HostAccessResult<()> {
         let output = self.run_engine(["rm", "-f", name])?;
         if !output.status.success() {
             let said = command_said(&output.stderr);
@@ -2122,23 +2244,11 @@ impl Inner {
         Ok(())
     }
 
-    /// The engine's server version, for the log line of a failure. Best effort: it is asked only
-    /// after something already failed, and that engine may not answer.
-    fn engine_version(&self) -> String {
-        self.run_engine(["version", "--format", "{{.Server.Version}}"])
-            .ok()
-            .filter(|output| output.status.success())
-            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
-            .filter(|version| !version.is_empty())
-            .unwrap_or_else(|| "version unknown".into())
-    }
-
-    fn ensure_image_exists(&self) -> HostAccessResult<()> {
+    fn ensure_ready(&self) -> HostAccessResult<()> {
         let output = self
-            .config
             .engine
             .command()
-            .args(["image", "inspect", &self.config.image])
+            .args(["image", "inspect", &self.image])
             .output()
             .map_err(|error| {
                 HostAccessError::Runtime(format!("Could not inspect host image: {error}"))
@@ -2148,9 +2258,32 @@ impl Inner {
         } else {
             Err(HostAccessError::Runtime(format!(
                 "Required host sandbox image is unavailable: {}",
-                self.config.image
+                self.image
             )))
         }
+    }
+
+    fn create(&self, config: &HostAccessConfig, job: &SandboxJob<'_>) -> HostAccessResult<()> {
+        let mut create = self.engine.command();
+        append_container_create_args(&mut create, config, self, job)?;
+        let output = create.output().map_err(|error| {
+            HostAccessError::Runtime(format!("Could not create host container: {error}"))
+        })?;
+        if !output.status.success() {
+            return Err(HostAccessError::Runtime(format!(
+                "Could not create host container: {}",
+                command_said(&output.stderr)
+            )));
+        }
+        Ok(())
+    }
+
+    fn describe(&self) -> String {
+        format!("{:?} {}", self.engine.engine, self.engine_version())
+    }
+
+    fn public_failure(&self, raw: &str, config: &HostAccessConfig) -> String {
+        engine_failure_message(raw, self, config)
     }
 }
 
@@ -2165,10 +2298,12 @@ fn validate_config(config: &HostAccessConfig) -> HostAccessResult<()> {
             "Host access token is required.".into(),
         ));
     }
-    if config.image.trim().is_empty() {
-        return Err(HostAccessError::InvalidConfig(
-            "Host access container image is required.".into(),
-        ));
+    if let Isolation::Containers(containers) = &config.isolation {
+        if containers.image.trim().is_empty() {
+            return Err(HostAccessError::InvalidConfig(
+                "Host access container image is required.".into(),
+            ));
+        }
     }
     Ok(())
 }
@@ -2179,7 +2314,9 @@ fn public_error_message(error: &HostAccessError, config: &HostAccessConfig) -> S
     match error {
         HostAccessError::InvalidConfig(_) => "Local host access is not configured.".into(),
         HostAccessError::Http(_) => "The desktop lost its host access connection.".into(),
-        HostAccessError::Runtime(message) => engine_failure_message(message, config),
+        HostAccessError::Runtime(message) => {
+            config.isolation.backend().public_failure(message, config)
+        }
         HostAccessError::Sandbox(message) => message.clone(),
         HostAccessError::Io(_) => "The local file operation failed.".into(),
         HostAccessError::Denied(message) if message.contains("approved folder") => {
@@ -2216,12 +2353,16 @@ fn required_grant_id(operation: &DesktopOperation) -> HostAccessResult<&str> {
 fn append_container_create_args(
     command: &mut Command,
     config: &HostAccessConfig,
-    instance_label: &str,
-    name: &str,
-    root: &Path,
-    writable: bool,
-    script: &str,
+    containers: &ContainerSandbox,
+    job: &SandboxJob<'_>,
 ) -> HostAccessResult<()> {
+    let SandboxJob {
+        name,
+        instance_label,
+        root,
+        writable,
+        script,
+    } = *job;
     // The grant keeps its folder canonical for containment checks, which on Windows is the
     // extended-length form, `\\?\D:\...`. Docker refuses that form as a bind source, so the
     // mount names the same folder plainly. `plain` keeps the prefix when it carries meaning
@@ -2242,7 +2383,7 @@ fn append_container_create_args(
         "--interactive",
         "--tmpfs",
     ]);
-    match config.engine.engine {
+    match containers.engine.engine {
         Engine::Docker => {
             command.arg(format!(
                 "/tmp:rw,nosuid,nodev,noexec,size=64m,uid={uid},gid={gid},mode=700"
@@ -2262,7 +2403,7 @@ fn append_container_create_args(
         }
     }
     command.args(["--mount"]);
-    let bind_recursion = match config.engine.engine {
+    let bind_recursion = match containers.engine.engine {
         Engine::Docker => "bind-recursive=disabled",
         Engine::Podman => "bind-nonrecursive=true",
     };
@@ -2290,7 +2431,7 @@ fn append_container_create_args(
     command.arg("--label");
     command.arg(format!("openbot.host-access.instance={instance_label}"));
     command.args(["--entrypoint", "/usr/bin/env"]);
-    command.arg(&config.image);
+    command.arg(&containers.image);
     command.args([
         "-i",
         "PATH=/usr/local/bin:/usr/bin:/bin",
@@ -2725,17 +2866,17 @@ fn fresh_container_name(operation_id: &str) -> String {
     format!("openbot-host-{safe}-{}", std::process::id())
 }
 
-/// How a container that ran to its end went: what it printed (stdout, then stderr, the last
+/// How a sandbox that ran to its end went: what it printed (stdout, then stderr, the last
 /// `output_limit` bytes of them) and how it exited.
 #[derive(Debug)]
-struct Ran {
-    exit_code: i64,
-    oom_killed: bool,
-    /// How long the container ran, from before the engine started it until it ended.
-    ran_for: Duration,
-    output: Vec<u8>,
+pub struct Ran {
+    pub exit_code: i64,
+    pub oom_killed: bool,
+    /// How long the sandbox ran, from before it started until it ended.
+    pub ran_for: Duration,
+    pub output: Vec<u8>,
     /// Whether anything was dropped from the start of `output` to keep it under the limit.
-    truncated: bool,
+    pub truncated: bool,
 }
 
 /// The container's state once `start -a` returned non-zero: `{{.State.ExitCode}}`,
@@ -2828,7 +2969,8 @@ fn timed_out(config: &HostAccessConfig) -> HostAccessError {
     HostAccessError::Sandbox(timed_out_sentence(config))
 }
 
-fn timed_out_sentence(config: &HostAccessConfig) -> String {
+/// What the Bot hears when an operation outran `operation_timeout`. Also the native guest's.
+pub fn timed_out_sentence(config: &HostAccessConfig) -> String {
     format!(
         "The command ran for more than {} seconds, so the local sandbox stopped it. Anything it \
          changed before then stays changed. Split the work into shorter commands.",
@@ -2969,10 +3111,14 @@ fn command_hint(exit_code: i64, output: &str, writable: bool) -> Option<String> 
 /// The server's sentence for a failure of the container engine or the container itself, from the
 /// engine's own words. Those can name a host path, so they stay in this computer's log, and every
 /// sentence here says whether anything ran and what the person can do.
-fn engine_failure_message(raw: &str, config: &HostAccessConfig) -> String {
+fn engine_failure_message(
+    raw: &str,
+    containers: &ContainerSandbox,
+    config: &HostAccessConfig,
+) -> String {
     // Windows' own socket errors read as the POSIX words below.
     let lower = crate::setup_cause::with_posix_socket_words(&raw.to_lowercase());
-    let engine = match config.engine.engine {
+    let engine = match containers.engine.engine {
         Engine::Docker => "Docker",
         Engine::Podman => "Podman",
     };
@@ -3513,6 +3659,27 @@ mod tests {
         }
     }
 
+    /// The container create arguments for one read-only `script` on `root`, as `config`'s
+    /// containers make them.
+    fn create_args_for_test(
+        command: &mut Command,
+        config: &HostAccessConfig,
+        root: &Path,
+        script: &str,
+    ) -> HostAccessResult<()> {
+        let Isolation::Containers(containers) = &config.isolation else {
+            panic!("a container config");
+        };
+        let job = SandboxJob {
+            name: "case",
+            instance_label: "test-instance",
+            root,
+            writable: false,
+            script,
+        };
+        append_container_create_args(command, config, containers, &job)
+    }
+
     #[test]
     fn relative_paths_cannot_escape_through_dotdot_or_symlink() {
         let root = temp_root("host-access-relative");
@@ -3540,16 +3707,7 @@ mod tests {
             vec![],
         );
         let mut command = quiet_command("docker");
-        append_container_create_args(
-            &mut command,
-            &config,
-            "test-instance",
-            "case",
-            &root,
-            false,
-            "cat /approved/a",
-        )
-        .unwrap();
+        create_args_for_test(&mut command, &config, &root, "cat /approved/a").unwrap();
         let args: Vec<_> = command
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
@@ -3585,16 +3743,7 @@ mod tests {
             vec![],
         );
         let mut command = quiet_command("docker");
-        append_container_create_args(
-            &mut command,
-            &config,
-            "test-instance",
-            "case",
-            &root,
-            false,
-            "true",
-        )
-        .unwrap();
+        create_args_for_test(&mut command, &config, &root, "true").unwrap();
         let args: Vec<_> = command
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
@@ -3621,16 +3770,7 @@ mod tests {
             vec![],
         );
         let mut command = quiet_command("docker");
-        append_container_create_args(
-            &mut command,
-            &config,
-            "test-instance",
-            "case",
-            &root,
-            false,
-            "true",
-        )
-        .unwrap();
+        create_args_for_test(&mut command, &config, &root, "true").unwrap();
         let args: Vec<_> = command
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
@@ -3660,16 +3800,7 @@ mod tests {
             (r#"/home/u/a"b,dst=/"#, r#""src=/home/u/a""b,dst=/""#),
         ] {
             let mut command = quiet_command("docker");
-            append_container_create_args(
-                &mut command,
-                &config,
-                "test-instance",
-                "case",
-                Path::new(root),
-                false,
-                "true",
-            )
-            .unwrap();
+            create_args_for_test(&mut command, &config, Path::new(root), "true").unwrap();
             let args: Vec<_> = command
                 .get_args()
                 .map(|arg| arg.to_string_lossy().into_owned())
@@ -3699,17 +3830,8 @@ mod tests {
             DEFAULT_IMAGE,
             vec![],
         );
-        let mounts = |root: &Path| {
-            append_container_create_args(
-                &mut quiet_command("docker"),
-                &config,
-                "test-instance",
-                "case",
-                root,
-                false,
-                "true",
-            )
-        };
+        let mounts =
+            |root: &Path| create_args_for_test(&mut quiet_command("docker"), &config, root, "true");
         let base = fs::canonicalize(temp_root("host-access-control-name")).unwrap();
         for name in [
             "c\r\nd", "l\nf", "b\rr", "t\tb", "e\u{1b}c", "d\u{7f}l", "n\u{85}l",
@@ -3891,7 +4013,10 @@ mod tests {
     fn a_container_that_could_not_be_removed_still_counts_as_running() {
         let mut inner = shown_inner("http://127.0.0.1:9", Arc::new(DenyAllApprovalUi));
         // An engine that answers nothing: removing a container fails, whether Podman is here or not.
-        inner.config.engine = Address::new(Engine::Podman, Some("openbot-test-no-such".into()));
+        inner.config.isolation = Isolation::containers(
+            Address::new(Engine::Podman, Some("openbot-test-no-such".into())),
+            DEFAULT_IMAGE,
+        );
         let outer = inner.state.lock().unwrap().grants["grant"].root.clone();
         let inside = outer.join("inside");
         fs::create_dir_all(&inside).unwrap();
@@ -3959,16 +4084,7 @@ mod tests {
             vec![],
         );
         let mut command = quiet_command("podman");
-        append_container_create_args(
-            &mut command,
-            &config,
-            "test-instance",
-            "case",
-            &root,
-            false,
-            "true",
-        )
-        .unwrap();
+        create_args_for_test(&mut command, &config, &root, "true").unwrap();
         let args: Vec<_> = command
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
@@ -5879,6 +5995,307 @@ mod tests {
     }
 }
 
+/// The seam behind the broker (`SandboxBackend`): whatever runs the operations, the broker's own
+/// checks hold in front of it, and what it is handed is only the grant's folder, read-only unless
+/// the operation may write. Native's Agent Computer guest plugs in here as Regular's containers do.
+#[cfg(test)]
+mod seam {
+    use super::*;
+
+    /// What a backend was asked to do, in order.
+    #[derive(Debug, PartialEq, Eq)]
+    enum Asked {
+        Create {
+            name: String,
+            root: PathBuf,
+            writable: bool,
+            script: String,
+        },
+        Run(String),
+        Remove(String),
+    }
+
+    #[derive(Default)]
+    struct Recording {
+        asked: Mutex<Vec<Asked>>,
+    }
+
+    impl SandboxBackend for Recording {
+        fn ensure_ready(&self) -> HostAccessResult<()> {
+            Ok(())
+        }
+        fn create(&self, _: &HostAccessConfig, job: &SandboxJob<'_>) -> HostAccessResult<()> {
+            self.asked.lock().unwrap().push(Asked::Create {
+                name: job.name.into(),
+                root: job.root.into(),
+                writable: job.writable,
+                script: job.script.into(),
+            });
+            Ok(())
+        }
+        fn run(&self, _: &HostAccessConfig, name: &str, _: &[u8]) -> HostAccessResult<Ran> {
+            self.asked.lock().unwrap().push(Asked::Run(name.into()));
+            Ok(Ran {
+                exit_code: 0,
+                oom_killed: false,
+                ran_for: Duration::from_millis(1),
+                output: b"ran\n".to_vec(),
+                truncated: false,
+            })
+        }
+        fn remove(&self, name: &str) -> HostAccessResult<()> {
+            self.asked.lock().unwrap().push(Asked::Remove(name.into()));
+            Ok(())
+        }
+        fn verify_none_left(&self, _: &str) -> HostAccessResult<()> {
+            Ok(())
+        }
+        fn describe(&self) -> String {
+            "a recording sandbox".into()
+        }
+        fn public_failure(&self, _: &str, _: &HostAccessConfig) -> String {
+            "Nothing ran.".into()
+        }
+    }
+
+    struct Allow;
+
+    impl HostApprovalUi for Allow {
+        fn choose_folder(&self, _: &ChooseFolderPrompt) -> HostAccessResult<ApprovedFolder> {
+            unreachable!("the grant is made by the test")
+        }
+        fn confirm_write(&self, _: &WritePrompt) -> HostAccessResult<()> {
+            Ok(())
+        }
+        fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<()> {
+            Ok(())
+        }
+    }
+
+    struct Broker {
+        inner: Inner,
+        backend: Arc<Recording>,
+        root: PathBuf,
+        outside: PathBuf,
+    }
+
+    impl Broker {
+        /// A broker on a recording sandbox, holding one read-only grant on a fresh folder that has
+        /// a file, a subfolder, and a symlink to a file outside it.
+        fn new() -> Self {
+            static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let unique = fresh_id(&format!(
+                "{}",
+                NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+            ));
+            let make = |name: &str| {
+                let path = std::env::temp_dir().join(format!("openbot-seam-{name}-{unique}"));
+                fs::create_dir_all(&path).unwrap();
+                fs::canonicalize(path).unwrap()
+            };
+            let (root, outside) = (make("grant"), make("outside"));
+            fs::write(root.join("notes.txt"), "hello\n").unwrap();
+            fs::create_dir(root.join("sub")).unwrap();
+            fs::write(outside.join("secret.txt"), "not yours\n").unwrap();
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(outside.join("secret.txt"), root.join("escape")).unwrap();
+            let backend = Arc::new(Recording::default());
+            let config = HostAccessConfig::with_isolation(
+                "http://127.0.0.1:9",
+                "token",
+                Isolation::Backend(backend.clone()),
+                vec![],
+            );
+            let mut grants = HashMap::new();
+            grants.insert(
+                "grant-seam".to_string(),
+                LocalGrant {
+                    id: "grant-seam".into(),
+                    bot_id: "bot-seam".into(),
+                    actor_id: "actor-seam".into(),
+                    bot_name: Some("Seam Bot".into()),
+                    root: root.clone(),
+                    revoked: false,
+                },
+            );
+            let inner = Inner {
+                config,
+                approval: Arc::new(Allow),
+                instance_label: fresh_id("host-seam"),
+                effect_lock: Mutex::new(()),
+                prompt_lock: Mutex::new(()),
+                waiting_for_turn: Default::default(),
+                shown_deadlines: Mutex::new(HashMap::new()),
+                state: Mutex::new(State {
+                    stopped: false,
+                    thread: None,
+                    grants,
+                    running: HashMap::new(),
+                    completed: HashSet::new(),
+                    canceled_operations: HashSet::new(),
+                    active_by_operation: HashSet::new(),
+                    active_by_bot: HashMap::new(),
+                }),
+            };
+            Self {
+                inner,
+                backend,
+                root,
+                outside,
+            }
+        }
+
+        fn operation(
+            kind: HostOperationKind,
+            path: Option<&str>,
+            command: Option<&str>,
+            writable: bool,
+        ) -> DesktopOperation {
+            DesktopOperation {
+                operation_id: fresh_id("op-seam"),
+                kind,
+                bot_id: "bot-seam".into(),
+                actor_id: "actor-seam".into(),
+                bot_name: Some("Seam Bot".into()),
+                grant_id: Some("grant-seam".into()),
+                target_operation_id: None,
+                relative_path: path.map(str::to_string),
+                content: None,
+                command: command.map(str::to_string),
+                writable: Some(writable),
+                command_policy: None,
+                expires_at: None,
+                received_at_ms: now_millis(),
+            }
+        }
+
+        fn answer(&self, operation: &DesktopOperation) -> Result<String, String> {
+            self.inner
+                .handle_operation(operation)
+                .map(|success| success.output.unwrap_or_default())
+                .map_err(|error| public_error_message(&error, &self.inner.config))
+        }
+
+        fn asked(&self) -> Vec<Asked> {
+            std::mem::take(&mut *self.backend.asked.lock().unwrap())
+        }
+    }
+
+    impl Drop for Broker {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+            let _ = fs::remove_dir_all(&self.outside);
+        }
+    }
+
+    /// A list and a read reach the backend once each, over the grant's folder, read-only, and each
+    /// sandbox is ended once it ran.
+    #[test]
+    fn a_list_and_a_read_run_in_the_backend_on_the_grant_read_only() {
+        let broker = Broker::new();
+        for (kind, path) in [
+            (HostOperationKind::ListFiles, None),
+            (HostOperationKind::ReadFile, Some("notes.txt")),
+        ] {
+            let operation = Broker::operation(kind, path, None, false);
+            assert_eq!(broker.answer(&operation), Ok("ran\n".into()));
+            let asked = broker.asked();
+            let [Asked::Create {
+                name,
+                root,
+                writable,
+                ..
+            }, Asked::Run(ran), Asked::Remove(removed)] = asked.as_slice()
+            else {
+                panic!("{asked:?}");
+            };
+            assert_eq!(root, &broker.root);
+            assert!(!writable);
+            assert_eq!((ran, removed), (name, name));
+        }
+    }
+
+    /// Outside the grant, `..`, and a symlink out of it are refused by the broker itself: the
+    /// backend is never asked to make anything, whatever it is.
+    #[test]
+    fn a_path_outside_the_grant_never_reaches_the_backend() {
+        let broker = Broker::new();
+        let outside = broker.outside.join("secret.txt");
+        let mut paths = vec!["../secret.txt", "sub/../../secret.txt"];
+        let absolute = outside.to_string_lossy().into_owned();
+        paths.push(&absolute);
+        #[cfg(unix)]
+        paths.push("escape");
+        for path in paths {
+            let read = Broker::operation(HostOperationKind::ReadFile, Some(path), None, false);
+            assert!(broker.answer(&read).is_err(), "read {path}");
+            let list = Broker::operation(HostOperationKind::ListFiles, Some(path), None, false);
+            assert!(broker.answer(&list).is_err(), "list {path}");
+            let run =
+                Broker::operation(HostOperationKind::RunCommand, Some(path), Some("ls"), false);
+            assert!(broker.answer(&run).is_err(), "run in {path}");
+        }
+        assert_eq!(broker.asked(), vec![]);
+    }
+
+    /// A command that may not write is handed a read-only folder; only one the Bot asked to be
+    /// writable gets it writable.
+    #[test]
+    fn the_backend_is_told_read_only_unless_the_operation_may_write() {
+        let broker = Broker::new();
+        for writable in [false, true] {
+            let run = Broker::operation(
+                HostOperationKind::RunCommand,
+                None,
+                Some("echo new > made.txt"),
+                writable,
+            );
+            assert!(broker.answer(&run).is_ok());
+            let asked = broker.asked();
+            let Some(Asked::Create {
+                writable: handed, ..
+            }) = asked.first()
+            else {
+                panic!("{asked:?}");
+            };
+            assert_eq!(*handed, writable);
+        }
+    }
+
+    /// Taking the folder away (the server's cancel for the grant, and Stop) ends the sandbox that
+    /// runs on it, through the backend, and refuses the next operation without asking the backend.
+    #[test]
+    fn revoking_the_grant_ends_its_running_sandbox_and_refuses_the_next() {
+        let broker = Broker::new();
+        broker.inner.state.lock().unwrap().running.insert(
+            "op-running".into(),
+            RunningContainer {
+                name: "sandbox-running".into(),
+                operation_id: "op-running".into(),
+                actor_id: "actor-seam".into(),
+                grant_id: Some("grant-seam".into()),
+                folder: MountedFolder {
+                    root: broker.root.clone(),
+                    ids: folders_without_links(&broker.root).unwrap(),
+                    writable: false,
+                },
+                left_behind: false,
+            },
+        );
+        // The server's revoke for the grant (`cancelHostAccessGrant`): a cancel naming the grant.
+        let mut cancel = Broker::operation(HostOperationKind::Cancel, None, None, false);
+        cancel.target_operation_id = Some("op-other".into());
+        assert!(broker.answer(&cancel).is_ok());
+        assert_eq!(
+            broker.asked(),
+            vec![Asked::Remove("sandbox-running".into())]
+        );
+        let read = Broker::operation(HostOperationKind::ReadFile, Some("notes.txt"), None, false);
+        assert!(broker.answer(&read).is_err());
+        assert_eq!(broker.asked(), vec![]);
+    }
+}
+
 /// The folder sandbox on a real engine: what the server, and through it the Bot, is told when a
 /// command fails, for each way one fails. Every case here once answered "The local sandbox could
 /// not complete the operation.", which told the Bot nothing, so it retried or gave up.
@@ -6177,7 +6594,12 @@ mod live {
     #[test]
     #[ignore = "runs docker"]
     fn a_missing_image_says_nothing_ran_and_what_to_do() {
-        let sandbox = Sandbox::new(|config| config.image = "openbot-sandbox-live:missing".into());
+        let sandbox = Sandbox::new(|config| {
+            config.isolation = Isolation::containers(
+                Address::new(Engine::Docker, None),
+                "openbot-sandbox-live:missing",
+            )
+        });
         assert_eq!(
             sandbox.run("true"),
             Err(
@@ -6698,15 +7120,19 @@ mod live {
             fs::create_dir_all(&approved).unwrap();
             fs::write(approved.join("marker"), "approved\n").unwrap();
             let mut command = crate::quiet::command("docker");
-            if let Err(error) = append_container_create_args(
-                &mut command,
-                &config,
-                "test-instance",
-                "case",
-                &approved,
-                false,
-                "true",
-            ) {
+            let Isolation::Containers(containers) = &config.isolation else {
+                panic!("a container config");
+            };
+            let job = SandboxJob {
+                name: "case",
+                instance_label: "test-instance",
+                root: &approved,
+                writable: false,
+                script: "true",
+            };
+            if let Err(error) =
+                append_container_create_args(&mut command, &config, containers, &job)
+            {
                 seen.push((
                     name.clone(),
                     *expected,

@@ -461,6 +461,17 @@ mod dpapi_tests {
     fn powershell_uses_documented_noninteractive_arguments() {
         let program = "[Console]::Out.Write([Console]::In.ReadToEnd())";
         let command = super::powershell_command(program);
+        // Windows: Windows PowerShell from the system directory, by full path.
+        #[cfg(windows)]
+        {
+            let system = crate::quiet::system_dir().expect("Windows reports its system directory");
+            let expected = crate::quiet::system_program_in(&system, "powershell".as_ref())
+                .expect("powershell is one of Windows' own programs");
+            assert!(expected.starts_with(&system), "{}", expected.display());
+            assert!(expected.is_file(), "{}", expected.display());
+            assert_eq!(std::path::PathBuf::from(command.get_program()), expected);
+        }
+        #[cfg(not(windows))]
         assert_eq!(command.get_program(), "powershell");
         assert_eq!(
             command.get_args().collect::<Vec<_>>(),

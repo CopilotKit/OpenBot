@@ -1,0 +1,33 @@
+[Unit]
+Description=OpenBot vNext Computer private egress interface
+BindsTo=sys-subsystem-net-devices-openbot\x2degress.device
+Requires=openbotvnext.slice
+After=sys-subsystem-net-devices-openbot\x2degress.device openbotvnext.slice
+Before=openbot-managed-computer.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/sysctl -w net.ipv6.conf.openbot-egress.accept_ra=0 net.ipv6.conf.openbot-egress.autoconf=0 net.ipv4.conf.openbot-egress.src_valid_mark=1
+ExecStart=/usr/sbin/nft -f /usr/lib/openbot-vnext-qemu/uplink.nft
+ExecStart=/usr/sbin/ip link set openbot-egress up
+ExecStart=/usr/sbin/ip -4 address replace 192.0.2.15/24 dev openbot-egress noprefixroute
+ExecStart=/usr/sbin/ip -6 address replace 2001:db8:1::15/64 dev openbot-egress noprefixroute
+ExecStart=/usr/sbin/ip -4 route replace 192.0.2.0/24 dev openbot-egress table 121
+ExecStart=/usr/sbin/ip -6 route replace 2001:db8:1::/64 dev openbot-egress table 121
+ExecStart=/usr/sbin/ip -4 route replace default via 192.0.2.1 dev openbot-egress table 121
+ExecStart=/usr/sbin/ip -6 route replace default via 2001:db8:1::1 dev openbot-egress table 121
+ExecStart=/usr/sbin/ip -4 rule add priority 12100 fwmark 0x4f42 lookup 121
+ExecStart=/usr/sbin/ip -6 rule add priority 12100 fwmark 0x4f42 lookup 121
+# The guest has no other IPv6 route, so a Bot's unmarked IPv6 datagram needs one to be sent at all;
+# the firewall marks it (guest_datagrams) and drops any other unmarked traffic on this interface.
+ExecStart=/usr/sbin/ip -6 route replace default via 2001:db8:1::1 dev openbot-egress metric 4242 onlink
+ExecStopPost=-/usr/sbin/ip -4 rule del priority 12100 fwmark 0x4f42 lookup 121
+ExecStopPost=-/usr/sbin/ip -6 rule del priority 12100 fwmark 0x4f42 lookup 121
+ExecStopPost=-/usr/sbin/ip -6 route del default via 2001:db8:1::1 dev openbot-egress metric 4242
+ExecStopPost=-/usr/sbin/ip -4 route flush table 121
+ExecStopPost=-/usr/sbin/ip -6 route flush table 121
+ExecStopPost=-/usr/sbin/ip -4 address del 192.0.2.15/24 dev openbot-egress
+ExecStopPost=-/usr/sbin/ip -6 address del 2001:db8:1::15/64 dev openbot-egress
+ExecStopPost=-/usr/sbin/ip link set openbot-egress down
+ExecStopPost=-/usr/sbin/nft delete table inet openbot_vnext_uplink

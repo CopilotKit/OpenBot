@@ -1,0 +1,38 @@
+{
+  "autoStart": true,
+  "installation": {
+    "harness": {
+      "agentUrl": null,
+      "id": "langgraph-ts"
+    }
+  },
+  "launch": {
+    "harness": {
+      "agentUrl": null,
+      "id": "langgraph-ts"
+    }
+  },
+  "localEval": {
+    "connected": true,
+    "ownership": "created",
+    "phase": "installed",
+    "stack": "native-installation"
+  },
+  "saved": {
+    "chatgptSignInChanged": false,
+    "model": "compatible-endpoint",
+    "modelApiKeys": {
+      "anthropic": false,
+      "compatible": true,
+      "openai": false
+    },
+    "modelSessions": {
+      "anthropic": false,
+      "openai": false
+    }
+  },
+  "values": {
+    "BOT_MODEL": "gpt-4o",
+    "OPENAI_BASE_URL": "http://127.0.0.1:4010/v1"
+  }
+}

@@ -22,6 +22,7 @@ The work is in `openbot_desktop_lib::move_to_cloud`. This is the wiring:
   stopping anything: the move needs the OpenBot here running.
 */
 
+use crate::local_openbot::NoServerApi;
 use crate::{Problem, Shell};
 use openbot_desktop_lib::move_to_cloud::{self as moving, Answer, Stage};
 use openbot_desktop_lib::{own_podman, stack, uninstall};
@@ -135,13 +136,65 @@ fn release<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> String {
     app.package_info().version.to_string()
 }
 
+/// The installation the OpenBot here runs from (`Shell::local`), or, when it doesn't run, the one
+/// this build keeps (`Shell::local_install`): native's own folder, or the one Regular last used.
 fn root<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> PathBuf {
-    crate::cleanup_root(&app.state::<Shell>(), &stack::default_root())
+    let shell = app.state::<Shell>();
+    shell
+        .local()
+        .root()
+        .map(Path::to_path_buf)
+        .or_else(|| shell.local_install().root())
+        .unwrap_or_else(|| crate::cleanup_root(&shell, &stack::default_root()))
 }
 
-/// Whether OpenBot is set up on this computer: an installation recorded in its folder.
-fn installed_here<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    openbot_desktop_lib::deployment::installed(&root(app)).is_some()
+/// In a native build, the parts native downloaded, beside its installation folder
+/// (`NativeHost::parts_root`), when that folder is there. `None` in a Regular build.
+fn native_parts<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<Vec<PathBuf>> {
+    let shell = app.state::<Shell>();
+    let install = shell.local_install();
+    match install {
+        crate::local_openbot::LocalInstall::Native { host, .. } => Some(
+            host.parts_root()
+                .ok()
+                .filter(|store| std::fs::symlink_metadata(store).is_ok())
+                .into_iter()
+                .collect(),
+        ),
+        _ => None,
+    }
+}
+
+/**
+Native Self-Contained removed from this computer, once stopped: its installation folder whole, which
+is OpenBot's alone (`uninstall::remove_native_installation`), and the parts it downloaded
+(`store`). A link is removed as a link. Regular's downloads, engine and the person's files stay.
+*/
+fn remove_native(root: &Path, store: &[PathBuf]) -> Vec<String> {
+    let mut left = Vec::new();
+    match uninstall::remove_native_installation(root, dirs::home_dir().as_deref()) {
+        Ok(()) => log::info!("[move] removed the native installation {}", root.display()),
+        Err(error) => {
+            log::warn!("[move] removing the native installation failed: {error}");
+            left.push("Couldn't remove all of OpenBot's files.".to_owned());
+        }
+    }
+    for part in store {
+        let removed = match std::fs::symlink_metadata(part) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+            Ok(found) if found.is_dir() => std::fs::remove_dir_all(part),
+            Ok(_) => std::fs::remove_file(part),
+        };
+        match removed {
+            Ok(()) => log::info!("[move] removed {}", part.display()),
+            Err(error) => {
+                log::warn!("[move] removing {} failed: {error}", part.display());
+                left.push("Couldn't remove all of OpenBot's software.".to_owned());
+            }
+        }
+    }
+    left
 }
 
 /// What the setup window is told when it is about to show OpenBot.
@@ -190,7 +243,7 @@ pub async fn move_offer<R: tauri::Runtime>(
         let due = moving::due(
             cloud,
             crate::desktop_connected::is_connected(&app),
-            installed_here(&app),
+            app.state::<Shell>().local_install().installed(),
             &recorded,
             &release(&app),
         );
@@ -406,8 +459,8 @@ struct Step {
     progress: Option<f64>,
 }
 
-struct Told<R: tauri::Runtime> {
-    app: tauri::AppHandle<R>,
+pub(crate) struct Told<R: tauri::Runtime> {
+    pub(crate) app: tauri::AppHandle<R>,
 }
 
 impl<R: tauri::Runtime> moving::Progress for Told<R> {
@@ -836,42 +889,42 @@ async fn blocking<T: Send + 'static>(
 
 /// Why the OpenBot on this computer can't be asked. Each caller says it in its own words.
 enum NotHere {
-    /// Its ports couldn't be read.
-    Ports(Problem),
-    /// It isn't running.
-    NotRunning,
+    /// It doesn't run, or its ports couldn't be read (`LocalOpenBot::server_api`).
+    Absent(NoServerApi),
     /// Its API couldn't be opened; the reason is for the log.
     Unopened(String),
 }
 
-/// The OpenBot running on this computer: its server, with the install's token.
-fn this_computers_api<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-) -> Result<moving::Api, NotHere> {
-    let shell = app.state::<Shell>();
-    let root = root(app);
-    let ports = crate::ports_for_shell(app).map_err(NotHere::Ports)?;
-    let (_, address) = crate::owned_app(&shell, &root, &ports).ok_or(NotHere::NotRunning)?;
-    let token = crate::install_token_for(&shell, &root, &address);
+/// The OpenBot running on this computer, Regular or native (`LocalOpenBot::server_api`): its
+/// server, with the install's token.
+fn this_computers_api(shell: &Shell) -> Result<moving::Api, NotHere> {
+    let api = shell.local().server_api(shell).map_err(NotHere::Absent)?;
     moving::Api::at(
-        &format!("http://127.0.0.1:{}", ports.server),
-        Box::new(moving::InstallToken(token)),
+        &api.url,
+        Box::new(moving::InstallToken(api.install_token)),
         moving::THIS_COMPUTERS_ORGANIZATION,
     )
     .map_err(NotHere::Unopened)
 }
 
 /**
-The OpenBot running on this computer, for any caller but the move (a 1Password fill): its server,
-with the install's token. Its sentences name no purpose and it logs nothing, so the caller's own log
-line says what it was for.
+The OpenBot running on this computer, for any caller but the move (a 1Password fill, agent sync):
+its server, with the install's token. Its sentences name no purpose and it logs nothing, so the
+caller's own log line says what it was for.
 */
 pub(crate) fn local_api<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> Result<moving::Api, Problem> {
-    this_computers_api(app).map_err(|not_here| match not_here {
-        NotHere::Ports(problem) => problem,
-        NotHere::NotRunning => Problem::plain("OpenBot isn't running on this computer."),
+    local_api_on(&app.state::<Shell>())
+}
+
+/// [`local_api`], from the shell itself.
+pub(crate) fn local_api_on(shell: &Shell) -> Result<moving::Api, Problem> {
+    this_computers_api(shell).map_err(|not_here| match not_here {
+        NotHere::Absent(NoServerApi::Ports(problem)) => problem,
+        NotHere::Absent(NoServerApi::NotRunning) => {
+            Problem::plain("OpenBot isn't running on this computer.")
+        }
         NotHere::Unopened(detail) => Problem::with(
             "OpenBot couldn't reach its server on this computer.",
             detail,
@@ -881,9 +934,9 @@ pub(crate) fn local_api<R: tauri::Runtime>(
 
 /// The OpenBot running on this computer, as the move asks it, in the move's own words and log.
 fn move_local_api<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<moving::Api, Problem> {
-    this_computers_api(app).map_err(|not_here| match not_here {
-        NotHere::Ports(problem) => problem,
-        NotHere::NotRunning => Problem::plain(
+    this_computers_api(&app.state::<Shell>()).map_err(|not_here| match not_here {
+        NotHere::Absent(NoServerApi::Ports(problem)) => problem,
+        NotHere::Absent(NoServerApi::NotRunning) => Problem::plain(
             "OpenBot needs to be running on this computer to move. Start it, then try again.",
         ),
         NotHere::Unopened(detail) => {
@@ -960,6 +1013,20 @@ in one of those, and counting it would promise space the result can't measure.
 */
 fn parts<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Vec<PathBuf> {
     let root = root(app);
+    match native_parts(app) {
+        // Native: its own installation folder and the parts it downloaded, nothing of Regular's.
+        Some(store) => {
+            let mut parts = uninstall::installation_parts(&root, None);
+            parts.extend(store);
+            parts
+        }
+        None => parts_at(&root),
+    }
+}
+
+/// [`parts`] of the installation at `root`.
+pub(crate) fn parts_at(root: &Path) -> Vec<PathBuf> {
+    let root = root.to_path_buf();
     let mut parts = uninstall::installation_parts(&root, dirs::home_dir().as_deref());
     parts.extend(own_machine_disks());
     parts.extend(own_podman::parts(
@@ -971,7 +1038,7 @@ fn parts<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Vec<PathBuf> {
 
 /// Where OpenBot ran Podman's installer from: the downloads folder of the installation at `root`,
 /// and of the default one, which is where setup installs the engine from.
-fn downloads(root: &Path) -> Vec<PathBuf> {
+pub(crate) fn downloads(root: &Path) -> Vec<PathBuf> {
     vec![
         openbot_desktop_lib::acquire::download_dir(root),
         openbot_desktop_lib::acquire::download_dir(&stack::default_root()),
@@ -1048,6 +1115,12 @@ impl<R: tauri::Runtime> moving::Here for ThisComputer<R> {
         if let Err(detail) = crate::stop_everything(&self.app, &root).into_result() {
             log::warn!("[move] OpenBot didn't stop cleanly before removal: {detail}");
         }
+        // Native runs no engine, machine or Podman of OpenBot's: its installation and parts go.
+        if let Some(store) = native_parts(&self.app) {
+            left.extend(remove_native(&root, &store));
+            forget_root(&self.app, &root);
+            return left;
+        }
         left.extend(uninstall::stop_with(
             &mut crate::ThisComputerAtUninstall,
             &root,
@@ -1071,6 +1144,150 @@ fn forget_root<R: tauri::Runtime>(app: &tauri::AppHandle<R>, root: &Path) {
         *shell.root.lock().unwrap() = None;
     }
     crate::refresh_menus(app);
+}
+
+/// Native Self-Contained, with its OpenBot server running: what the app asks of the OpenBot here.
+#[allow(
+    clippy::mixed_attributes_style,
+    reason = "the guards pass over a test module only when `#[cfg(test)]` comes right before `mod`"
+)]
+#[cfg(test)]
+mod native_server_tests {
+    #![cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+
+    use super::*;
+    use crate::local_openbot::testing::native_app;
+
+    const ESTIMATE: &str = "/api/v2/organizations/default/export-estimate";
+
+    /// The app's own requests to the OpenBot here (a 1Password fill, agent sync) reach the native
+    /// server with the install's token.
+    #[test]
+    fn local_api_reaches_the_running_native_server() {
+        let (app, server) = native_app("move-local-api");
+        let mut api = local_api(app.handle()).unwrap_or_else(|problem| {
+            panic!("local_api with native OpenBot running: {}", problem.said)
+        });
+        if let Err(detail) = moving::Local::estimate(&mut api) {
+            panic!("the native server didn't answer: {detail}");
+        }
+        assert_eq!(server.authorized(), [ESTIMATE]);
+    }
+
+    /// Settings' Move to OpenBot Cloud: the move reads what moves from the native server, and its
+    /// files are the native installation's. Nothing here reaches OpenBot Cloud.
+    #[test]
+    fn the_move_reads_the_running_native_server() {
+        let (app, server) = native_app("move-native");
+        let mut local = move_local_api(app.handle()).unwrap_or_else(|problem| {
+            panic!("the move with native OpenBot running: {}", problem.said)
+        });
+        if let Err(detail) = moving::Local::estimate(&mut local) {
+            panic!("the native server didn't answer the move: {detail}");
+        }
+        assert_eq!(server.authorized(), [ESTIMATE]);
+        let native_root = app
+            .state::<Shell>()
+            .native_serving_for_test
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .root
+            .clone();
+        assert_eq!(root(app.handle()), native_root);
+    }
+
+    /// Move to Cloud on native: what it measures is the native installation itself, its database,
+    /// logs and keys, not only the Regular downloads folder.
+    #[test]
+    fn the_move_counts_the_native_installation() {
+        let (app, _server) = native_app("move-native-parts");
+        let native_root = app
+            .state::<Shell>()
+            .native_serving_for_test
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .root
+            .clone();
+        for entry in [
+            uninstall::NATIVE_RECORD,
+            "postgres/PG_VERSION",
+            "logs/openbot.log",
+            "intelligence-receipt-keys.json",
+        ] {
+            let path = native_root.join(entry);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "x").unwrap();
+        }
+        let counted = parts(app.handle());
+        for owned in [
+            "postgres",
+            "logs",
+            "intelligence-receipt-keys.json",
+            uninstall::NATIVE_RECORD,
+        ] {
+            assert!(
+                counted.contains(&native_root.join(owned)),
+                "{owned} not counted: {counted:?}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(native_root);
+    }
+
+    /// The move's removal on native: the installation folder whole and the parts store go; a file
+    /// of the person's beside them stays, and a link in the store's place is removed as a link.
+    #[test]
+    fn the_move_removes_the_native_installation_and_its_parts() {
+        let home = crate::test_support::temp_root("move-native-remove");
+        let data = home.join("Application Support");
+        let root = data.join("embedded-postgres");
+        let store = data.join("parts");
+        for path in [
+            root.join(uninstall::NATIVE_RECORD),
+            root.join("postgres/PG_VERSION"),
+            root.join("logs/openbot.log"),
+            root.join("intelligence-receipt-keys.json"),
+            store.join("runtime/abc/openbot/bin/openbot"),
+        ] {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "x").unwrap();
+        }
+        let beside = data.join("notes.txt");
+        std::fs::write(&beside, "mine").unwrap();
+
+        assert_eq!(
+            remove_native(&root, std::slice::from_ref(&store)),
+            [] as [String; 0]
+        );
+        assert!(!root.exists(), "{:?}", std::fs::read_dir(&root).ok());
+        assert!(!store.exists());
+        assert!(beside.exists());
+
+        // Never a folder that holds no native record: nothing in it goes.
+        let other = data.join("other");
+        std::fs::create_dir_all(other.join("postgres")).unwrap();
+        assert!(!remove_native(&other, &[]).is_empty());
+        assert!(other.join("postgres").exists());
+
+        // A link in place of the store goes as a link; what it points to stays.
+        #[cfg(unix)]
+        {
+            let kept = home.join("Keep");
+            std::fs::create_dir_all(&kept).unwrap();
+            std::fs::write(kept.join("mine.txt"), "mine").unwrap();
+            std::os::unix::fs::symlink(&kept, &store).unwrap();
+            let _ = remove_native(&other, std::slice::from_ref(&store));
+            assert!(std::fs::symlink_metadata(&store).is_err());
+            assert!(kept.join("mine.txt").exists());
+        }
+        let _ = std::fs::remove_dir_all(home);
+    }
 }
 
 #[cfg(test)]

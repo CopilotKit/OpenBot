@@ -610,6 +610,55 @@ test("the personal edition shows Learning with automatic approval on and no shar
   );
 });
 
+test("automatic approval shows off only once the server saved it, and stays on when it didn't", async () => {
+  review = { ...body(true), autoApprove: true };
+  const inner = global.fetch;
+  let answer: (refuse: boolean) => void = () => {};
+  let asked = 0;
+  global.fetch = Object.assign(
+    async (path: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      if (init?.method === "PATCH")
+        return new Promise<Response>((resolve) => {
+          asked += 1;
+          answer = (refuse) =>
+            resolve(
+              refuse
+                ? problem(
+                    503,
+                    "Learning didn't take the change, so automatic approval is as it was. Try again.",
+                    "LEARNING_UNAVAILABLE",
+                  )
+                : inner(path, init),
+            );
+        });
+      return inner(path, init);
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const view = draw();
+  const approve = () =>
+    view.getByRole("switch", { name: "Approve new skills automatically" });
+  await view.findByRole("switch", { name: "Approve new skills automatically" });
+  fireEvent.click(approve());
+  // Waiting for the server: still on.
+  await waitFor(() => expect(asked).toBe(1));
+  expect(approve().getAttribute("aria-checked")).toBe("true");
+  // Refused: still on, and said.
+  answer(true);
+  expect(await view.findByRole("alert")).toBeTruthy();
+  expect(approve().getAttribute("aria-checked")).toBe("true");
+  // Saved: off.
+  fireEvent.click(approve());
+  await waitFor(() => expect(asked).toBe(2));
+  expect(approve().getAttribute("aria-checked")).toBe("true");
+  // The server keeps what it saved, as the real one does.
+  review = { ...review, autoApprove: false };
+  answer(false);
+  await waitFor(() =>
+    expect(approve().getAttribute("aria-checked")).toBe("false"),
+  );
+});
+
 test("review instructions appear when a proposal needs a decision", async () => {
   const base = body(true, true);
   const source = (

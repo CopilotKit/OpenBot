@@ -12,6 +12,8 @@
  *   between what it holds.
  * - OpenBot's name at the sidebar's top (`.rail > .lockup`, from anywhere inside it) and "Set up
  *   OpenBot" (`.rail-title`): words, not controls.
+ * - a standalone task page's sheet (`.standalone-layout`, bare), which covers `main` whole, and
+ *   OpenBot's name at its top (`.standalone-layout > .lockup`, from anywhere inside it).
  *
  * Tauri's own script reads the attribute (`data-tauri-drag-region`): bare drags from the element
  * itself, "deep" from anything inside it but a button, link, field or label. The sections, the
@@ -31,6 +33,11 @@ export const DRAG_HANDLES: ReadonlyArray<readonly [string, "" | "deep"]> = [
   [".rail", ""],
   [".rail > .lockup", "deep"],
   [".rail-title", ""],
+  // A standalone task page (`SetupPage` with no rail), such as the native Self-Contained license
+  // step: its sheet fills the whole window, `main` included, so the sheet's own ground (the strip
+  // above OpenBot's name and its margins) is the window's ground, and the name above it drags.
+  [".standalone-layout", ""],
+  [".standalone-layout > .lockup", "deep"],
 ];
 
 /** Whether the window's title bar is the overlay that needs the page's handles: macOS. */

@@ -858,19 +858,19 @@ fn write(
     }
     #[cfg(windows)]
     {
-        use std::os::windows::{fs::MetadataExt, process::CommandExt};
+        use std::os::windows::fs::MetadataExt;
         if metadata.file_attributes() & 0x400 != 0 {
             return Err("The provider credential directory cannot be redirected.".into());
         }
         // Give new atomically replaced files an owner-only inherited DACL, including runtime refreshes.
         let script = "$ErrorActionPreference='Stop'; $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User; $acl=New-Object System.Security.AccessControl.DirectorySecurity; $acl.SetOwner($sid); $acl.SetAccessRuleProtection($true,$false); $rule=New-Object System.Security.AccessControl.FileSystemAccessRule($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow'); $acl.AddAccessRule($rule); Set-Acl -LiteralPath $env:OPENBOT_OAUTH_DIRECTORY -AclObject $acl";
-        let output = std::process::Command::new("powershell.exe")
+        // Windows PowerShell from the system directory, by full path, with no window (`quiet`).
+        let output = crate::quiet::command("powershell.exe")
             .args(["-NoProfile", "-NonInteractive", "-Command", script])
             .env("OPENBOT_OAUTH_DIRECTORY", directory)
             // A PowerShell 7 parent passes its incompatible modules through Cargo/OpenBot.
             // Let Windows PowerShell rebuild its own default module search path.
             .env_remove("PSModulePath")
-            .creation_flags(0x08000000)
             .output()
             .map_err(|e| e.to_string())?;
         if !output.status.success() {

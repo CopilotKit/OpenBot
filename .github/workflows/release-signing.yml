@@ -16,13 +16,25 @@ name: Release signing
 # commit is the very tree it signed (scripts/release-signed-at-cut.ts), and attaches its installers.
 # A release whose tree changed after the cut, or whose run here failed, is signed from its tag by
 # Publish release, as every release was before.
+#
+# `native` signs the release's native Self-Contained Desktop instead (Apple silicon and Windows x64):
+# a run of its own, on the release's tag, once the release is published. A native build compiles in
+# its release's container-images.json (signed-build.ts), which exists only once Publish release has
+# made the release, so it cannot be built at the cut. That run signs nothing stock, and a run at the
+# cut signs nothing native, so a native failure never holds back the stock installers. Its builds
+# are what Native part publish's desktop feed publishes (part `desktop`).
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: The stable release to sign, such as v1.2.19. Run on its release PR's branch.
+        description: The stable release to sign, such as v1.2.19. Run on its release PR's branch, or with native on its tag.
         type: string
         required: true
+      native:
+        description: Sign the native Self-Contained Desktop of this published release instead. Run on its tag.
+        type: boolean
+        default: false
+        required: false
 
 permissions: {}
 
@@ -42,6 +54,7 @@ jobs:
   # scripts/release-build-kind.sh, in each signing job, holds package.json to the same version.
   ref:
     name: release PR branch
+    if: inputs.native != true
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 5
     permissions: {}
@@ -64,7 +77,7 @@ jobs:
     name: mac
     if: >-
       github.ref == format('refs/heads/release/publish/{0}', inputs.version) &&
-      !contains(inputs.version, '-')
+      !contains(inputs.version, '-') && inputs.native != true
     uses: $/.github/workflows/desktop-macos-signing.yml
     # What the called workflow's jobs ask for: a called job cannot have more than its caller grants,
     # and one that asked for more would stop the call from starting. The write ones are its attach
@@ -96,7 +109,7 @@ jobs:
     name: windows
     if: >-
       github.ref == format('refs/heads/release/publish/{0}', inputs.version) &&
-      !contains(inputs.version, '-')
+      !contains(inputs.version, '-') && inputs.native != true
     uses: $/.github/workflows/desktop-signing.yml
     # As for `mac`, and `id-token: write` for the signing job's sign-in to Azure Key Vault.
     permissions:
@@ -106,6 +119,77 @@ jobs:
     with:
       signing-mode: keyvault
     # As for `mac`: the updater signature's key, by name. Azure Key Vault needs no secret.
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+  # The native run (`native`), on the release's tag only: refused anywhere else, as `ref` refuses a
+  # run off the release PR branch.
+  native-ref:
+    name: release tag (native)
+    if: inputs.native == true
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$VERSION' is not a stable version. Only a stable release ships the native Desktop."
+            exit 1
+          fi
+          if [ "$GITHUB_REF" != "refs/tags/$VERSION" ]; then
+            echo "::error::Run the native signing on the tag $VERSION, not $GITHUB_REF."
+            exit 1
+          fi
+          echo "Signing the native Desktop of $VERSION from $GITHUB_REF at $GITHUB_SHA."
+
+  # The native Apple silicon build, from the release's tag, with the committed stable parts policy
+  # and the release's own images (desktop-macos-signing.yml, signed-build.ts). `release-tag` makes it
+  # a release build, so the native parts release gate runs, and attaches nothing: the called
+  # workflow's attach job skips a native build. Its artifact, `openbot-native-macos-release-...`,
+  # is what the native Desktop feed takes. Permissions and secrets as for `mac`.
+  mac-native:
+    name: mac native
+    if: >-
+      inputs.native == true && github.ref == format('refs/tags/{0}', inputs.version) &&
+      !contains(inputs.version, '-')
+    uses: $/.github/workflows/desktop-macos-signing.yml
+    permissions:
+      contents: write
+      actions: write
+    with:
+      signing-mode: developer-id
+      native: true
+      release-tag: ${{ inputs.version }}
+    secrets:
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+      APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+      APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+  # The native Windows x64 build, the same way (desktop-signing.yml): `release-tag` also has
+  # `sign-update` sign it for the updater and keep the `openbot-native-windows-release-...` artifact.
+  windows-native:
+    name: windows native
+    if: >-
+      inputs.native == true && github.ref == format('refs/tags/{0}', inputs.version) &&
+      !contains(inputs.version, '-')
+    uses: $/.github/workflows/desktop-signing.yml
+    permissions:
+      contents: write
+      actions: write
+      id-token: write
+    with:
+      signing-mode: keyvault
+      native: true
+      release-tag: ${{ inputs.version }}
     secrets:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}

@@ -6,10 +6,10 @@ behind the design. The code comments named here hold the details; this page is t
 
 ## What the desktop app is
 
-The desktop app installs and runs OpenBot for one person on one computer, with CopilotKit
-Intelligence running on the same computer. The person needs no terminal, no developer tools and no
+The desktop app installs and runs OpenBot for one person on one computer, with CopilotKit's
+Platform running on the same computer. The person needs no terminal, no developer tools and no
 container engine of their own. The app is standalone: there is no hosted or self-hosted
-Intelligence option, no organization sign-in and no Bot picker. It installs the default Bot. The
+Platform option, no organization sign-in and no Bot picker. It installs the default Bot. The
 one other thing it can do is show an OpenBot that already runs somewhere else, described next.
 
 Installers are published for Apple silicon and Intel Macs and for Windows x64. On an Intel Mac the
@@ -49,7 +49,7 @@ What is about OpenBot on this computer is not there while the app is connected:
 | Start, Stop and Restart, the Status window, and their tray and menu items | Not shown. The tray and menu have Show Window, Open Log Folder, Get Troubleshooting Logs…, Sign Out and Quit. |
 | Get Troubleshooting Logs…: the engine, the containers and the server's log on this computer | What the app saw of the OpenBot it is connected to: its address, whether it answers, its release and the account and organization ids; the app's own recent problems (requests that failed or got no answer, each with the request id the server's logs file it under, page errors and failed runs); the relay's recent lines and the end of the app's log. Keys, tokens, passwords, cookies and email addresses are taken out. |
 | Installing and updating OpenBot's services (downloads, the engine, the upgrade at Start) | Never run. The app still updates itself. |
-| The local Intelligence, the account sign-in and the 30-day license | Not asked for. The OpenBot it connects to has its own. |
+| The local Platform, the account sign-in and the 30-day license | Not asked for. The OpenBot it connects to has its own. |
 | Model keys and model sign-ins kept on this computer | Not shown. That OpenBot's admin sets its models. |
 | Settings, Computer: services, memory and the engine | One Connection section: the address, Sign out, and using OpenBot on this computer. The app's version, updates and log folder stay. |
 | Local folder access for Bots, and this computer as a Bot's computer | Not started. Bots use the computers that OpenBot gives them. |
@@ -70,7 +70,7 @@ sequenceDiagram
   participant P as Person
   participant W as Window (App.tsx)
   participant N as Native side (src-tauri)
-  participant C as Intelligence CLI (bundled)
+  participant C as Platform CLI (bundled)
   P->>W: Install (Welcome)
   W->>N: prepare_installation (Install starts at once)
   N->>N: engine, deployment download, image pulls
@@ -80,7 +80,7 @@ sequenceDiagram
   W->>N: local_eval_terms, once an engine answers
   N->>C: onboard local-terms
   P->>W: Accept the evaluation agreement
-  Note over W,N: Once the engine answers, Intelligence setup is queued
+  Note over W,N: Once the engine answers, Platform setup is queued
   W->>N: set_up_local_eval
   N->>C: local setup
   P->>W: Choose an AI provider and key (AI)
@@ -106,24 +106,185 @@ sequenceDiagram
    says what Install is doing. Nothing licensed is set up before this acceptance.
 3. **Install.** The app makes a container engine answer, lays out the deployment, and pulls the
    images. The screen shows each image, its size and the download speed
-   (`desktop/src/SetupProgress.tsx`, `src-tauri/src/pull_metrics.rs`). Intelligence setup starts
-   as soon as the engine answers, not after the whole install, because Intelligence runs on the
+   (`desktop/src/SetupProgress.tsx`, `src-tauri/src/pull_metrics.rs`). Platform setup starts
+   as soon as the engine answers, not after the whole install, because the Platform runs on the
    same engine.
 4. **AI.** The person chooses a provider and gives a key or signs in with that provider. OpenAI,
    Anthropic, Google Gemini, Grok, OpenRouter and Any OpenAI-compatible endpoint are listed first;
    LiteLLM, TrustedRouter, Privatemode AI, Cloudflare and Amazon Bedrock are under **Show more**
    (`shared/ai-providers.ts`). Amazon Bedrock asks for the AWS Region and a Bedrock API key. If Start is later refused because of the model, the person comes
    back here and changes it.
-5. **Start.** Continue starts everything in order: connect OpenBot to the local Intelligence, start
-   Intelligence, then start OpenBot. This screen, Finishing setup, holds the usage-data choice.
+5. **Start.** Continue starts everything in order: connect OpenBot to the local Platform, start
+   the Platform, then start OpenBot. This screen, Finishing setup, holds the usage-data choice.
    Once the stack answers, it says OpenBot is ready and stays until the person selects **Open
    OpenBot**, so there is time to read the choice and change it. The window then becomes OpenBot.
 
 A return visit with a recorded local stack goes straight to Start, and the window becomes OpenBot
 as soon as the stack answers. So does a Start that updates an existing installation. Only a first
 run waits for Open OpenBot. Any other saved state,
-including an installation that an earlier app connected to a hosted Intelligence, starts at the
+including an installation that an earlier app connected to a hosted Platform, starts at the
 first screen and keeps its finished install.
+
+### Native Self-Contained on Apple silicon and Windows x64
+
+A package built for the native profile, for Apple silicon (`aarch64-apple-darwin`) or Windows x64
+(`x86_64-pc-windows-msvc`), runs the same window with these differences. No native build is
+released yet. Once native releases start, a stable release is to sign both from its tag after it
+is published (`release-signing.yml` with `native`). Each build compiles
+in its target's committed stable parts policy and its release's container-images.json, and keeps
+its updater, which reads the native feed (`native/desktop/<target>/latest/latest.json`). So an
+update brings the next release's app and its images together. Windows needs Windows Hypervisor
+Platform (`win::native_blocker`). The
+person-facing steps are in [Set up OpenBot Desktop with no container
+engine](using-openbot.md#set-up-openbot-desktop-with-no-container-engine).
+
+- **Welcome's disk figure.** What this computer needs says "10 GB of free disk space for setup"
+  when the native side reports `nativeMacFreshSetup` in `already_configured`, and "20 GB of free
+  disk space" otherwise: stock Mac, Windows, and a native Mac whose installation is already
+  prepared (`already_configured` sets the flag only before `native_lifecycle::prepared_at`). The native package no longer carries the Computer
+  image, which downloads on first Start. On the screen shown when switching from a saved
+  connection, the disk line waits until that flag is read, so a native Mac never shows 20 GB first
+  (`desktop/src/Welcome.tsx`).
+- **Account gets the evaluation license.** When the shell's `native_operator_license_status`
+  answers with a status, the Account step is `desktop/src/NativeEvaluationAccount.tsx`. A valid
+  license goes straight to AI. Otherwise it is Regular's sign-in and agreement
+  (`CopilotKitAccount`, without the apps step, which native does not have). On a native host
+  `sign_in_to_copilotkit` and `local_eval_terms` run the bundled CLI with no engine
+  (`local native-license --terms`). Once signed in and agreed, the window waits for preparation and
+  calls `native_evaluation_license` with the accepted version. The shell runs `local native-license
+  --license-file` (with `--previous-license-file` when an evaluation license is held), imports the
+  result into the native license store, and removes the file. A blocked answer
+  (`authentication_required`, `eula_acceptance_required`, `eula_unavailable`) is shown with
+  **Try again** and **Sign in again**. Start renews an evaluation license that has 15 days or
+  fewer left (`native_intelligence::renew_evaluation_if_due`, no acceptance sent). For a license
+  that still works the renewal runs on its own thread and Start does not wait; a failure is logged,
+  keeps the license, and `.openbot-evaluation-renewal-attempt` holds the next try off for a day. An
+  ended license is renewed before Start goes on; if it can't be, Start stops with the cause (the
+  blocked reason, or no connection to CopilotKit). Start writes
+  `.openbot-local-evaluation-identity.json` (installation id and organization, 0600) and passes it
+  to the Platform as `APP_LOCAL_DEMO_IDENTITY_FILE` with `APP_LOCAL_DEMO_NATIVE_INSTALLATION`, which
+  the Platform requires to run an evaluation license natively.
+- **No pasted license.** Regular has no way to paste a license, so native has none either: the
+  Account step is only the evaluation sign-in above. A legacy build, whose shell has no
+  `native_operator_license_status`, keeps its Account step. The window shows nothing while the
+  status read is pending. If the shell does not answer within 10 seconds, or the read fails, the
+  screen shows the problem, such as "OpenBot did not hear back from the local installation.",
+  with **Try again**, which reads the status again (and prepares again first when preparation
+  failed).
+- **Native Start and Finishing setup.** Continue on AI calls `start_stack` for the native root
+  (`startNative` in `desktop/src/App.tsx`). Finishing setup says "Starting the local services…",
+  then "OpenBot's local services are running." with **Open OpenBot** (`show_openbot`) and the
+  usage-data choice. A failed Start shows its problem with **Retry** and **Back** to AI. Start in
+  the Status window starts the services again once they have stopped, also from a ready screen.
+- **Status, Settings → Computer, the tray and About.** The shell asks `LocalInstall`
+  (`desktop/src-tauri/src/local_openbot.rs`) whether OpenBot is set up here and whether this
+  session runs it, for Regular and native alike. A native OpenBot this session started shows as
+  **Running** in the tray and in Settings → Computer, with **Restart** and **Stop**. Neither
+  Settings → Computer nor the Status window shows **Software OpenBot runs on**, because native runs
+  on no container engine, and Copy diagnostics leaves out the engine. About says
+  **OpenBot (Self-Contained)** once the installation is prepared.
+- **Network policy in the Computer.** The person's network policy applies to a Bot's TCP, through
+  the Computer's filter, as in Regular. It does not apply to UDP, DNS or ping: as in Regular's
+  container, a Bot can send those out without root, also under **deny all** or an allowlist. A
+  process that gets root or `CAP_NET_RAW` in the guest could also get around the TCP filter, as a
+  process in a container can with a raw socket (see [Architecture](architecture.md)). The guest
+  reaches only the addresses it needs: Desktop's carrier keeps guest packets from this computer's
+  own addresses, its networks' broadcast addresses and cloud metadata addresses.
+- **First-Start Computer download.** The installer does not carry the Computer image. The first
+  Start downloads and verifies the signed image (`GuestCache::select` → `acquire_candidate`)
+  under the startup lock. Stop and Quit end the download (`stop_guest_download`). The next Start
+  resumes the partial file only when the source sent one strong ETag (`download_immutable`).
+  Otherwise it downloads the image again from the start. The refusals come from `guest_problem`
+  in `native_computer_vm.rs`: "Update Desktop for the newer Agent Computer." (the image needs a
+  newer Desktop), "OpenBot could not download its Computer. Check your connection and try again."
+  (the download did not finish), and "OpenBot refused the downloaded Computer image." (the image
+  failed verification).
+- **Computer image updates.** `watch_guest_updates` checks the feed at launch and every 12 to 18
+  minutes. `GuestCache::refresh` does nothing until a first image is ready, because the first
+  download belongs to Start. After that, it downloads a newer image beside the running Computer,
+  and the next Start uses it. A newer backend runtime is downloaded the same way.
+- **Restart applies a ready update.** When a newer runtime or Computer image is ready (Desktop's
+  log says "Restart to update OpenBot"), the bar at the top of OpenBot says "An OpenBot update is
+  ready." with **Restart to update** (`restartToUpdate` in the update offer,
+  `native_restart_to_update` in `main.rs`). That button, like **Restart** (Settings → Computer,
+  the Status window), stops OpenBot and starts it again, so Start switches to the new
+  part, with its checks and its rollback. Its data stays; PostgreSQL itself stops and starts
+  again, and a new runtime may migrate it, so this Restart takes longer than a plain one. With no
+  update ready, Restart starts only the OpenBot server again (`restart_openbot_now` in
+  `main.rs`). Whether a part is ready is read from the parts store's records alone: a ready
+  Computer image the running runtime cannot use still makes Restart stop and start, and Start then
+  keeps the image it has.
+- **The picked Bot engine comes from its own image.** Every engine but LangGraph (TypeScript), the
+  default, runs in the Computer's guest from the same image Regular runs as its `agent-harness`
+  (`guest_engine` in `native_openbot.rs`). Start takes the image's digest from the
+  `container-images.json` compiled into the signed app (`deployment::pinned`) and from nothing
+  else, and only from `ghcr.io/copilotkit/openbot-agent-*`. The host checks the index, the
+  manifest, the config and every layer against the digest and size that names it, and streams the
+  layers, decompressed and in order, into one tar, each layer opened by an empty
+  `.wh..wh..layer` marker (`native_engine_image.rs`). The tar is kept beside a record of its sha256
+  and size and hashed again before every start; one that no longer matches is pulled again. The
+  host unpacks nothing.
+- **The guest unpacks it into a read-only digest folder.** QEMU attaches the tar as a read-only
+  disk (serial `openbot-engine-v1`). `openbot-engine-prepare.service` (`engine-prepare.py
+  prepare`, as root) checks the whole disk against the sha256 and size in the config before it
+  reads any of it as a tar, unpacks it into a new root-owned folder, applying OCI whiteouts layer
+  by layer and refusing absolute paths, `..`, device files and links that lead outside, drops
+  setuid, setgid and file capabilities, flushes it to disk and renames it to the digest under
+  `/var/lib/openbot-engine`. That folder is bound read-only, nosuid and nodev at
+  `/run/openbot-engine/root`, the engine's root.
+- **Earlier images go only after the engine answers.** Start waits up to five minutes for the
+  engine's health path on its host forward (`confirm_engine`). Only then does the host remove the
+  tars of engines this build's image list no longer names (`sweep_engine_images`), and
+  `openbot-engine-settle.service` (`engine-prepare.py settle`) remove the guest's folders of
+  earlier digests. A start that fails keeps every image it had.
+- **How the engine runs.** `openbot-engine.service` runs the image's Entrypoint and Cmd from
+  `/app` as its own user, `openbot-engine`, never root and never the Bot's `pwuser`, with no
+  capabilities, `NoNewPrivileges`, a system-call filter that fails a refused call with EPERM (as
+  Docker's default profile does for Regular), IPv4 and IPv6 sockets only (no Unix socket), and
+  limits of 1536 MB of memory (1280 MB high), 512 tasks and three of the guest's four CPUs. Its
+  environment is a fixed list of names (`RUN_KEYS` and `IMAGE_KEYS`, checked on the host in
+  `native_engine_config.rs` and again in the guest), with no quote, backslash or line break in any
+  value, written to a 0600 file. Every engine's telemetry is off in its own settings: litellm's
+  bundled cost map, `CREWAI_DISABLE_TELEMETRY`, `OTEL_SDK_DISABLED`, `MASTRA_TELEMETRY_DISABLED`
+  and `DO_NOT_TRACK`.
+- **The engine's firewall.** `openbot-engine-rules.service` loads an nft table before the network,
+  the engine and the Computer start (`engine-prepare.py rules`). Engine ports are 4200-4299
+  (`shared/harnesses.json`), and the host reaches the engine through a forward on `127.0.0.1`
+  only. Only the engine's user answers from an engine port. The engine's user reaches the relay
+  and the engine's port, and nothing else. An engine port answers the host's forward and
+  root's health check, and nobody else in the guest. Nobody but the engine reaches the relay.
+- **The engine's one way out is the relay.** The guest reaches the server at `10.0.2.100:3001`, as
+  Regular's engine reaches `server:3001`. QEMU's `guestfwd` hands each connection to
+  `native_engine_relay.rs`, on a private Unix socket in the run's scratch folder, which passes only
+  `/api/model-provider/*` and `/api/agent-tools/call` to the server on `127.0.0.1` and refuses
+  everything else before the server sees it. The server checks the engine's own tokens as it does
+  in Regular.
+- **The engine's settings are a read-only disk for one start.** `native_engine_config.rs` writes
+  the tar's digest and size, the port, the command and the environment with this start's three
+  tokens to a file that is owner-only before any byte goes in, and QEMU attaches it read-only
+  (serial `openbot-engcfg-v1`). The model keys carry the gateway token only, never a provider's
+  key or a plan's sign-in. On macOS the file is removed as soon as QEMU holds it; otherwise it is
+  removed at Stop, and any a crash left is removed at the next Start.
+- **A pick moved from Regular comes along.** The move from Regular (`scv1_move.rs`,
+  `carry_picked_harness`) carries the Bot engine pick into native's folder before native Start
+  and before the Bots are imported, so a Bot on that engine keeps it. Only an engine this release
+  installs is carried, by name and source (`ai_connection::native_picked_harness`), never
+  Regular's image or addresses, and never over a pick native already has. The server gets
+  `PICKED_HARNESS_NAME` and `PICKED_HARNESS_SOURCE`, as in Regular. A Bot the person runs
+  themselves (`byo`) moves with its address: http or https with a host, never one of this start's
+  services on this computer. The server alone dials it; no guest engine, settings disk or token of
+  this start goes with it.
+- **An engine that can't start stops the Start.** No pick file is no pick. A pick file that can't
+  be read, names an engine this release does not install, has no image in this build, or whose
+  engine never answers its health path, stops the Start with "The Bot engine you picked, <name>,
+  could not start." and the cause (`engine_problem`). Start never falls back to the default
+  engine.
+- **On Windows, the relay goes through the Recorder's guest bridge.** QEMU on Windows has no Unix
+  socket to hand a `guestfwd` to, so it runs Desktop's own executable as the guest bridge for each
+  connection, as the Recorder's relay does there (`EngineRelay::start_bridged`). The bridge dials
+  the relay's port on `127.0.0.1` and opens with a per-run token read from a private file in the
+  run's folder, never from a command line. A connection without the token is closed unanswered.
+  The image on 64-bit Windows is the index's `linux/amd64` one; on a Mac it is `linux/arm64`.
 
 ## Usage data and account attribution
 
@@ -184,9 +345,9 @@ the local tests.
 |---|---|
 | Window (`desktop/src`) | Screens, order, what the person reads. Holds no credentials. |
 | Native side (`desktop/src-tauri`) | Engine install, deployment layout, images, Compose, host processes, secrets, Stop and Quit. |
-| Intelligence CLI (`copilotkit`, bundled) | Intelligence topology, sign-in, license, readiness and its endpoints. |
+| Platform CLI (`copilotkit`, bundled) | Platform topology, sign-in, license, readiness and its endpoints. |
 
-**The CLI owns Intelligence.** The app runs the CLI as a bounded child process
+**The CLI owns the Platform.** The app runs the CLI as a bounded child process
 (`src-tauri/src/local_eval.rs`) and never reads its credential files or probes its containers to
 fill a gap. Three rules hold that boundary:
 
@@ -250,16 +411,16 @@ fill a gap. Three rules hold that boundary:
   - **The download cache stays in `~/OpenBot/openbot-engine`.** It holds Compose, which
     `podman compose` runs. If the cache moves, every existing install loses `podman compose` until
     Install runs again.
-- **License work after acceptance.** Intelligence setup waits for the evaluation agreement, and
+- **License work after acceptance.** Platform setup waits for the evaluation agreement, and
   uses the version of the terms the person accepted.
-- **One engine for both.** OpenBot and Intelligence share one container engine. The app uses, in
+- **One engine for both.** OpenBot and the Platform share one container engine. The app uses, in
   order: a Docker that answers; on macOS and Windows a stopped Docker Desktop that has run before,
   which it opens; otherwise Podman, which it installs and runs as a rootful machine, because k3d
   needs a rootful engine. The choice is saved with the installation, and later runs use only that
   engine (`src-tauri/src/install.rs`, `acquire.rs`).
 - **The person's own Podman machine is left as it is.** A machine made with `podman machine init`
-  is rootless, which local Intelligence can't run on, and on Windows any machine but OpenBot's lacks
-  the networking OpenBot's containers need to reach Intelligence (user-mode networking and the
+  is rootless, which the local Platform can't run on, and on Windows any machine but OpenBot's lacks
+  the networking OpenBot's containers need to reach the Platform (user-mode networking and the
   host-gateway setting). So OpenBot passes such a machine over and makes and uses its own rootful
   machine, `openbot`, as on a computer with none (`engine::passed_over_machine`). On Windows it runs
   beside the person's, which keeps running untouched. While `openbot` starts, the app holds the name
@@ -346,9 +507,9 @@ fill a gap. Three rules hold that boundary:
 
 ## Stop, Quit and uninstall
 
-- **Stop** stops OpenBot first, then the local Intelligence stack that OpenBot created. A stack
+- **Stop** stops OpenBot first, then the local Platform stack that OpenBot created. A stack
   OpenBot did not create is left alone.
-- **Quit** runs the same order with time limits: host processes, Compose down, then Intelligence,
+- **Quit** runs the same order with time limits: host processes, Compose down, then the Platform,
   with up to 120 seconds for the CLI. The screen reports each part, and a part that did not stop
   always gets its row (`exit_cleanup_reporting` in `src-tauri/src/main.rs`).
 - **Windows install and uninstall** first stop every process running from the installation's own
@@ -383,14 +544,14 @@ removes as soon as it has read the key. The key goes to the protected store as
 `COMPOSIO_API_KEY`. The app never reads the CLI's session.
 
 It runs on the Account step once the person is signed in, where a failure shows Set up connectors and
-Continue, and on every Start of an installation with local Intelligence that still has no key. An
+Continue, and on every Start of an installation with the local Platform that still has no key. An
 installation signed in under 0.3.0 gets its key on its next Start. Ops replays the same key for an
 installation, so a retry never makes a second project. A failure never stops Start: OpenBot starts
 with apps unavailable.
 
 ## Builds
 
-An installer bundles the Intelligence CLI chosen in `desktop/intelligence-cli.json` and a Node
+An installer bundles the Platform CLI chosen in `desktop/intelligence-cli.json` and a Node
 runtime pinned by version and SHA-256. Internal builds and release candidates also pin the
 deployment and its images to the exact commit they were built from, and Start moves an
 installation on another release to that pin, as it does for a stable app's own release
@@ -409,6 +570,7 @@ installation on another release to that pin, as it does for a stable app's own r
 | Compose and processes | `desktop/src-tauri/src/stack.rs` |
 | Downloads | `desktop/src-tauri/src/early_downloads.rs`, `early_images.rs`, `pull_metrics.rs`, `desktop/src/SetupProgress.tsx` |
 | Secrets | `desktop/src-tauri/src/vault.rs`, `saved_intent.rs` |
+| Native Bot engines | `desktop/src-tauri/src/native_engine_image.rs`, `native_engine_config.rs`, `native_engine_relay.rs`, `native_openbot.rs`, `desktop/native-vnext/qemu-guest/engine-prepare.py`, `engine*.service` |
 | Windows installer hooks | `desktop/src-tauri/windows/hooks.nsh` |
 
 ## Testing a change
@@ -417,6 +579,6 @@ installation on another release to that pin, as it does for a stable app's own r
 - Rust: in `desktop/src-tauri`, run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`
   and `cargo test --locked --lib --bins`.
 - To test a real first run, remove what the previous run left: the containers and volumes of the
-  `openbot-desktop` project, the local Intelligence stack the app created (`copilotkit local
+  `openbot-desktop` project, the local Platform stack the app created (`copilotkit local
   delete`), `~/OpenBot`, and the CLI sign-in (`copilotkit logout`). Otherwise the app resumes
   instead of starting fresh.

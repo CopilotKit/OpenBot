@@ -13,6 +13,8 @@
 //! worker and a browser of the person's own on their desktop, so a Start or a Stop can find and end
 //! what one of those left running.
 
+use std::fs;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -6066,6 +6068,199 @@ fn shared_computer_volumes(engine: &Address, root: &Path) -> Result<(String, Str
             .ok_or_else(|| format!("the shared computer keeps {destination} on no volume"))
     };
     Ok((volume("/workspace")?, volume("/profiles")?))
+}
+
+/**
+The shared computer's `/profiles` (each Bot's browser profile, `<person>~<bot>`), as a tar, for the
+move to scv2 (`scv1_profiles`). The computer is stopped first, as `carry_over_person_computers`
+stops one, so Chromium has flushed its profile and nothing writes to it while it is read; the move
+removes it afterwards. No shared computer: nothing to read, an empty tar.
+
+The tar is written by a throwaway container from the computer's own image, with its volumes
+mounted read-only (`--volumes-from`), straight into a file in a private folder of its own, and read
+back from there: never held whole in memory, and gone with the folder when the reader is dropped.
+`cp <id>:/profiles -` read it before; the Windows Podman client turns `-` into `/dev/stdout`, which
+Windows does not have, so no move from Windows could pack its Bots. And `cp` into a folder would
+unpack Chromium's `Singleton*` symlinks on a host that may not allow them.
+*/
+pub fn shared_computer_profiles(engine: &Address, root: &Path) -> Result<ProfilesTar, String> {
+    let listed = compose_command(engine, root, &Secrets::new())
+        .args(["ps", "--all", "--quiet", "agent-computer"])
+        .output()
+        .map_err(|error| format!("could not find the shared computer: {error}"))?;
+    if !listed.status.success() {
+        return Err(command_said(&listed.stderr));
+    }
+    let Some(id) = String::from_utf8_lossy(&listed.stdout)
+        .split_whitespace()
+        .next()
+        .map(str::to_string)
+    else {
+        return Ok(ProfilesTar::empty());
+    };
+    let stopped = engine
+        .command()
+        .args(["stop", "--time", "30", &id])
+        .output()
+        .map_err(|error| format!("could not stop the shared computer: {error}"))?;
+    if !stopped.status.success() {
+        return Err(command_said(&stopped.stderr));
+    }
+    let inspected = engine
+        .command()
+        .args(["inspect", "--format", "{{.Image}}", &id])
+        .output()
+        .map_err(|error| format!("could not read the shared computer's image: {error}"))?;
+    if !inspected.status.success() {
+        return Err(command_said(&inspected.stderr));
+    }
+    let image = String::from_utf8_lossy(&inspected.stdout).trim().to_owned();
+    if image.is_empty() {
+        return Err("the shared computer names no image".into());
+    }
+    let mut tar = ProfilesTar::create()?;
+    let file = tar.writer()?;
+    let copied = engine
+        .command()
+        .args([
+            "run",
+            "--rm",
+            "--pull",
+            "never",
+            "--network",
+            "none",
+            "--security-opt",
+            "no-new-privileges:true",
+            "--cap-drop",
+            "ALL",
+            "--cap-add",
+            "DAC_READ_SEARCH",
+            "--user",
+            "0:0",
+            "--label",
+            "openbot.move=profiles",
+            "--volumes-from",
+            &format!("{id}:ro"),
+            "--entrypoint",
+            "tar",
+            &image,
+            // Each folder's entries by name, the order `cp` gave them in: the bundle comes out
+            // the same as before (GNU tar, in the computer's Ubuntu image).
+            "--sort=name",
+            "-cf",
+            "-",
+            "-C",
+            "/",
+            "profiles",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(file))
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|error| format!("could not read the browser profiles: {error}"))?;
+    if !copied.status.success() {
+        return Err(command_said(&copied.stderr));
+    }
+    tar.open()?;
+    Ok(tar)
+}
+
+/**
+The browser profiles' tar (`shared_computer_profiles`), read from a file in a folder only this user
+may open, which is removed when this is dropped, on every path: read through, failed or abandoned.
+*/
+pub struct ProfilesTar {
+    folder: Option<PathBuf>,
+    file: Option<fs::File>,
+}
+
+impl ProfilesTar {
+    /// No profiles: reads as an empty tar.
+    fn empty() -> Self {
+        Self {
+            folder: None,
+            file: None,
+        }
+    }
+
+    fn create() -> Result<Self, String> {
+        let folder = std::env::temp_dir().join(format!(
+            "openbot-move-profiles-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        private_folder(&folder).map_err(|error| {
+            format!("could not make a private folder for the profiles: {error}")
+        })?;
+        Ok(Self {
+            folder: Some(folder),
+            file: None,
+        })
+    }
+
+    fn path(&self) -> Result<PathBuf, String> {
+        self.folder
+            .as_ref()
+            .map(|folder| folder.join("profiles.tar"))
+            .ok_or_else(|| "no folder for the profiles".to_string())
+    }
+
+    fn writer(&self) -> Result<fs::File, String> {
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(self.path()?)
+            .map_err(|error| format!("could not write the profiles: {error}"))
+    }
+
+    fn open(&mut self) -> Result<(), String> {
+        self.file = Some(
+            fs::File::open(self.path()?)
+                .map_err(|error| format!("could not read the profiles back: {error}"))?,
+        );
+        Ok(())
+    }
+}
+
+impl Read for ProfilesTar {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        match &mut self.file {
+            Some(file) => file.read(buffer),
+            None => Ok(0),
+        }
+    }
+}
+
+impl Drop for ProfilesTar {
+    fn drop(&mut self) {
+        // Closed first: Windows does not remove a folder holding an open file.
+        self.file = None;
+        if let Some(folder) = &self.folder {
+            if let Err(error) = fs::remove_dir_all(folder) {
+                log::warn!(
+                    "[scv1 move] could not remove the profiles' folder {}: {error}",
+                    folder.display()
+                );
+            }
+        }
+    }
+}
+
+/// A new folder only this user may open: mode 0700, or on Windows a protected DACL granting only
+/// this user (`native_vnext_process::create_private_directory`).
+#[cfg(unix)]
+fn private_folder(folder: &Path) -> io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt as _;
+    fs::DirBuilder::new().mode(0o700).create(folder)
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn private_folder(folder: &Path) -> io::Result<()> {
+    crate::native_vnext_process::create_private_directory(folder)
+}
+
+#[cfg(all(windows, not(target_arch = "x86_64")))]
+fn private_folder(folder: &Path) -> io::Result<()> {
+    fs::create_dir(folder)
 }
 
 /// What the supervisor allowed a person or Bot id to be, which is what keeps it one path segment.

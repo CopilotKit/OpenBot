@@ -86,6 +86,67 @@ test("turning on WSL starts by itself, with no click, and hands over to the rest
   ]);
 });
 
+// Native Self-Contained: the same consent-and-restart flow, for the feature its Computer runs on.
+test("turning on Windows Hypervisor Platform starts by itself and hands over to the restart", async () => {
+  let restartNeeded = false;
+  answer = async () => "restart-needed";
+  const view = render(
+    <WindowsBlocker
+      blocker="hypervisor-platform-disabled"
+      instruction="Run `dism.exe /online /enable-feature /featurename:HypervisorPlatform /all /norestart`."
+      onRestartNeeded={() => {
+        restartNeeded = true;
+      }}
+      beforePromptMs={50}
+    />,
+  );
+  expect(
+    view.getByRole("heading", { name: "Turn on Windows Hypervisor Platform" }),
+  ).toBeTruthy();
+  expect(view.queryByText(/Subsystem for Linux|WSL/)).toBeNull();
+  await waitFor(() => expect(restartNeeded).toBe(true));
+  expect(invokeCalls).toEqual([
+    {
+      command: "windows_fix",
+      args: { blocker: "hypervisor-platform-disabled" },
+    },
+  ]);
+});
+
+test("native's virtualization screens name its own virtual machine, never WSL; Regular's still name WSL 2", () => {
+  for (const [blocker, heading] of [
+    ["virtualization-disabled", "Turn on virtualization"],
+    ["nested-virtualization-unavailable", "Turn on nested virtualization"],
+  ] as const) {
+    const native = render(
+      <WindowsBlocker
+        blocker={blocker}
+        instruction="Turn it on in the host."
+        onRestartNeeded={() => {}}
+        regular={false}
+      />,
+    );
+    expect(native.getByRole("heading", { name: heading })).toBeTruthy();
+    expect(native.queryByText(/Subsystem for Linux|WSL/)).toBeNull();
+    expect(
+      native.getByText(/OpenBot runs its own|run its own virtual machine/),
+    ).toBeTruthy();
+    cleanup();
+    const regular = render(
+      <WindowsBlocker
+        blocker={blocker}
+        instruction="Turn it on in the host."
+        onRestartNeeded={() => {}}
+        regular
+      />,
+    );
+    expect(regular.getByText(/WSL 2/)).toBeTruthy();
+    cleanup();
+  }
+  // Neither has a fix to run: nothing is invoked.
+  expect(invokeCalls).toEqual([]);
+});
+
 test("a fix with no restart checks the machine again, with no click", async () => {
   let cleared = false;
   answer = async () => "done";

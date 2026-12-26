@@ -22,6 +22,7 @@ pub mod early_images;
 pub mod engine;
 pub mod engine_versions;
 pub mod env;
+pub mod folder_share;
 pub mod harness;
 pub mod host_access;
 pub mod image_mirror;
@@ -39,6 +40,22 @@ pub mod machine_size;
 pub mod move_to_cloud;
 #[cfg(target_os = "macos")]
 pub mod native_alert;
+pub mod native_dirs;
+pub mod native_engine_image;
+pub mod native_log;
+pub mod native_operator_license;
+#[cfg(any(
+    target_os = "macos",
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+pub mod native_owned_front;
+pub mod native_part_progress;
+pub mod native_parts;
+#[cfg(target_os = "macos")]
+pub mod native_vnext_process;
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+#[path = "native_vnext_process_windows.rs"]
+pub mod native_vnext_process;
 pub mod netavark_rules;
 pub mod onepassword;
 pub mod onepassword_helper_pin;
@@ -62,6 +79,8 @@ pub mod registry;
 pub mod relaunch;
 pub mod release_images;
 pub mod saved_intent;
+pub mod scv1_move;
+pub mod scv1_profiles;
 pub mod security_floor;
 pub mod setup_cause;
 pub mod setup_finished;

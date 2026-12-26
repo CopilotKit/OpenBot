@@ -303,6 +303,7 @@ fn context(version: &str) -> Option<telemetry::Context> {
 /// was handed the identity as it stood; a link that changes it reaches the runtime at the next
 /// Start. The handshake yields to required CLI work and is bounded by the CLI's own budget (two
 /// calls of eight seconds each, plus termination grace), so it holds nothing up after it either.
+/// Regular's Start and native's both (`native_start_said`).
 pub fn link_account_after_start<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     let app = app.clone();
     spawn_link(move || link_account_background(&app));
@@ -634,7 +635,8 @@ pub fn record<R: tauri::Runtime>(app: &tauri::AppHandle<R>, event: telemetry::Ev
 }
 
 /// OpenBot started on this computer: `activated` as ever, then, the one time it is kept,
-/// `setup_finished` `this_computer` (`Telemetry::record_activated`).
+/// `setup_finished` `this_computer` (`Telemetry::record_activated`). Regular's Start and native's
+/// both (`native_start_said`).
 pub fn activated<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     saved_then_sent(app, |emitter| emitter.record_activated());
 }
@@ -1653,6 +1655,7 @@ pub fn observe_launch<R: tauri::Runtime>(app: &tauri::AppHandle<R>, installed: O
 
 /// The installation is on this app's release, moved there or already there
 /// (`Telemetry::installation_settled`).
+#[cfg(not(openbot_native))]
 pub fn installation_settled<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     if let Some(state) = app.try_state::<DesktopTelemetry>() {
         state.emitter.installation_settled();
@@ -1663,6 +1666,7 @@ pub fn installation_settled<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 /// (`upgrade::Ran::Kept` and `Back`, and an upgrade the app stopped part way put back).
 /// `failed_step` is the step of the move that failed (`upgrade::Ran::failed_step`), `None` for one
 /// the app stopped part way; `container`, for a move that failed at its start, the most telling.
+#[cfg(not(openbot_native))]
 pub fn update_restored<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     from: &str,
@@ -1687,6 +1691,7 @@ pub fn update_restored<R: tauri::Runtime>(
 
 /// A Start's move from release `from` to `to` failed after `took`, and `from` could not be put back
 /// (`upgrade::Ran::Stuck`).
+#[cfg(not(openbot_native))]
 pub fn update_not_restored<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     from: &str,
@@ -1765,8 +1770,8 @@ pub fn database_checked<R: tauri::Runtime>(
 
 /**
 Check the installation's database after a Start, as it came up or as a failed Start left it, on a
-thread of its own: the engine may be slow, and Start never waits on it. The installation this app
-runs now (`Shell::containers`); none when nothing runs from here.
+thread of its own: the engine may be slow, and Start never waits on it. The OpenBot this app runs
+now, however it runs (`LocalOpenBot::database_health`); none when nothing runs from here.
 
 Not in the shell's unit tests, whose fake engines record every command they are given in an order
 those tests assert: the check itself runs against a real engine in `upgrade::real_release`.
@@ -1775,26 +1780,18 @@ pub fn check_database<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     if cfg!(test) {
         return;
     }
-    let Some(shell) = app.try_state::<crate::Shell>() else {
+    if app.try_state::<crate::Shell>().is_none() {
         return;
-    };
-    let Some((root, address)) = shell.containers.try_lock().ok().and_then(|containers| {
-        containers
-            .as_ref()
-            .map(|deployment| (deployment.root.clone(), deployment.address.clone()))
-    }) else {
-        return;
-    };
+    }
     let app = app.clone();
+    // On the thread too: Stop holds what `local` reads while it waits on the engine.
     let checking = std::thread::Builder::new()
         .name("openbot-database-health".into())
         .spawn(move || {
-            let health = openbot_desktop_lib::database_health::check(
-                &address,
-                &root,
-                std::time::SystemTime::now(),
-            );
-            database_checked(&app, &health);
+            let health = app.state::<crate::Shell>().local().database_health();
+            if let Some(health) = health {
+                database_checked(&app, &health);
+            }
         });
     if let Err(error) = checking {
         log::warn!("[database] the health check could not start: {error}");
@@ -2032,6 +2029,7 @@ mod tests {
     /// and no identity, and the desktop's identity and queue gone. And `telemetry link` is never
     /// run again, by any of the app's hooks, against a real (pinned) CLI process.
     #[test]
+    #[cfg(not(openbot_native))]
     fn turning_usage_data_off_writes_the_opt_out_and_prevents_telemetry_link() {
         if crate::test_support::isolated_process(
             "desktop_telemetry::tests::turning_usage_data_off_writes_the_opt_out_and_prevents_telemetry_link",
@@ -2926,6 +2924,7 @@ mod tests {
     /// their tags (`v1.0.4`). One that could not put it back is `update_failed` (`restore_failed`).
     /// A release name that is not a version says nothing, rather than something open.
     #[test]
+    #[cfg(not(openbot_native))]
     fn a_release_put_back_is_restored_with_both_versions() {
         let app = tauri::test::mock_builder()
             .manage(DesktopTelemetry::for_tests(

@@ -509,6 +509,7 @@ mod stop_ipc {
                 fixture.app.handle().clone(),
                 fixture.root.to_string_lossy().into_owned(),
             )
+            .unwrap()
         };
         assert!(configured().launch.is_some());
         let setup = "tauri://localhost/menu-stop-success";
@@ -532,7 +533,8 @@ mod stop_ipc {
         let resumed = already_configured(
             reopened.handle().clone(),
             fixture.root.to_string_lossy().into_owned(),
-        );
+        )
+        .unwrap();
         assert!(resumed.launch.is_some());
         assert!(
             resumed.auto_start,
@@ -556,6 +558,7 @@ mod stop_ipc {
                 fixture.app.handle().clone(),
                 fixture.root.to_string_lossy().into_owned(),
             )
+            .unwrap()
         };
         assert!(configured().auto_start);
 
@@ -668,6 +671,7 @@ mod stop_ipc {
     /// Status window's services row still said Stopped, with Start, until Refresh. A Start and a
     /// Stop that finish, whichever way, tell the Status window to read again, and not before.
     #[test]
+    #[cfg(not(openbot_native))]
     fn the_status_window_reads_again_when_a_start_or_a_stop_finishes() {
         if crate::test_support::isolated_process(
             "tests::stop_ipc::the_status_window_reads_again_when_a_start_or_a_stop_finishes",
