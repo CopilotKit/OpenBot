@@ -1135,17 +1135,18 @@ export const RecordOnboardingEventBody = zod
         "openrouter",
         "litellm",
         "bedrock",
+        "openllm",
         "openai-compatible",
       ])
       .optional()
       .describe(
-        "The AI provider OpenBot's Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter, at its own address. litellm: a LiteLLM proxy, at the address given. bedrock: Amazon Bedrock, at its address in the AWS Region chosen. openai-compatible: any server that speaks OpenAI's API, at an address given.",
+        "The AI provider OpenBot's Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter, at its own address. litellm: a LiteLLM proxy, at the address given. bedrock: Amazon Bedrock, at its address in the AWS Region chosen. openllm: OpenLLM, at the gateway address given. openai-compatible: any server that speaks OpenAI's API, at an address given.",
       ),
     login: zod
       .enum(["plan", "api-key", "endpoint", "oauth"])
       .optional()
       .describe(
-        "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible). oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
+        "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, bedrock, openllm, openai-compatible). oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
       ),
   })
   .describe(
