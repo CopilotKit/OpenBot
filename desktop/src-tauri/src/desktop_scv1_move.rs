@@ -116,29 +116,33 @@ pub(crate) async fn scv1_move_pending(app: tauri::AppHandle) -> Option<Pending> 
     );
     // A move cut short by a close or a crash after it carried the delivery settings: taken back
     // out of native's store now, before native's server starts, so it never answers beside the
-    // earlier OpenBot (`take_back_delivery`).
-    if !moving {
-        let taking = folder.clone();
-        let _ = tauri::async_runtime::spawn_blocking(move || take_back_delivery(&taking, &native))
-            .await;
-    }
-    // A move that failed, or was cut short by a close or a crash, before the earlier OpenBot was
-    // put back as it was: put back now, in the background (`begin_put_back`), so this answers at
-    // once; the window reads how it goes (`scv1_move_status`).
-    let due = put_back_due(&folder, &found.root);
-    if !moving && due {
-        let (putting, put_in, root) = (app.clone(), folder.clone(), found.root.clone());
-        begin_put_back(&MOVING, &STATUS, move || {
-            use_scv1_engine_folders(&root);
-            let export_left = export_server_left(&root);
-            put_back_at_launch(
-                &put_in,
-                &root,
-                &mut ThisRegular { app: putting },
-                export_left,
-            )
-        });
-    }
+    // earlier OpenBot (`take_back_delivery`). A move that failed, or was cut short, before the
+    // earlier OpenBot was put back as it was: put back now, in the background, so this answers at
+    // once; the window reads how it goes (`scv1_move_status`). Both under the move's own guard
+    // (`settle_at_launch`): never beside a move that began since `moving` was read.
+    let (settle_in, settle_from) = (folder.clone(), found.root.clone());
+    let (putting, put_in, root) = (app.clone(), folder.clone(), found.root.clone());
+    let due = tauri::async_runtime::spawn_blocking(move || {
+        settle_at_launch(
+            &MOVING,
+            &STATUS,
+            &settle_in,
+            &native,
+            &settle_from,
+            move || {
+                use_scv1_engine_folders(&root);
+                let export_left = export_server_left(&root);
+                put_back_at_launch(
+                    &put_in,
+                    &root,
+                    &mut ThisRegular { app: putting },
+                    export_left,
+                )
+            },
+        )
+    })
+    .await
+    .unwrap_or(false);
     Some(Pending {
         put_back: status_now(&STATUS).put_back,
         put_back_due: due,
@@ -2459,6 +2463,33 @@ fn put_back_due(folder: &Path, scv1: &Path) -> bool {
         .is_some_and(|(_, next)| next == Next::Move)
 }
 
+/**
+A move from `scv1` cut short, settled at launch: what it carried taken back out of native's store
+(`take_back_delivery`), then the earlier OpenBot put back in the background (`run`, as
+`begin_put_back` runs it). Both under the move's own guard (`flag`, `Moving`), so a move under way
+now never has what it just carried taken back. Whether a put-back was due: false, with nothing
+touched, when a move or a put-back holds the guard.
+*/
+fn settle_at_launch(
+    flag: &'static std::sync::atomic::AtomicBool,
+    status: &'static Mutex<MoveStatus>,
+    folder: &Path,
+    native: &Path,
+    scv1: &Path,
+    run: impl FnOnce() -> AtLaunch + Send + 'static,
+) -> bool {
+    let Ok(guard) = Moving::start_on(flag) else {
+        log::info!("[scv1 move] a move or put-back is under way: nothing settled at launch");
+        return false;
+    };
+    take_back_delivery(folder, native);
+    let due = put_back_due(folder, scv1);
+    if due {
+        put_back_holding(guard, status, run);
+    }
+    due
+}
+
 /// What a launch did about putting the earlier OpenBot back (`put_back_at_launch`).
 #[derive(Debug, PartialEq, Eq)]
 enum AtLaunch {
@@ -2609,8 +2640,10 @@ pub(crate) fn scv1_move_status() -> MoveStatus {
 /**
 A put-back at launch (`run`), in the background, so the launch answers at once. One at a time, and
 never beside a move: it holds the move's own guard (`flag`, `Moving`), so a second launch's call or
-a Retry while it runs starts nothing. False when one is under way already.
+a Retry while it runs starts nothing. False when one is under way already. The launch takes the
+guard first itself (`settle_at_launch`), then runs it as this does (`put_back_holding`).
 */
+#[cfg(test)]
 fn begin_put_back(
     flag: &'static std::sync::atomic::AtomicBool,
     status: &'static Mutex<MoveStatus>,
@@ -2619,6 +2652,16 @@ fn begin_put_back(
     let Ok(guard) = Moving::start_on(flag) else {
         return false;
     };
+    put_back_holding(guard, status, run);
+    true
+}
+
+/// `run` in the background, as `begin_put_back` runs it, holding `guard` until it ends.
+fn put_back_holding(
+    guard: Moving,
+    status: &'static Mutex<MoveStatus>,
+    run: impl FnOnce() -> AtLaunch + Send + 'static,
+) {
     set_status(status, |now| {
         now.put_back = Some(PutBackStatus {
             state: PutBackState::Restoring,
@@ -2643,7 +2686,6 @@ fn begin_put_back(
             }
         });
     });
-    true
 }
 
 /// Whether OpenBot's Podman machine `name` runs, as `ThisComputerAtUninstall::machine` answers,
@@ -4187,6 +4229,45 @@ mod tests {
             })
         );
         assert_eq!(held.as_deref(), Some("old-token"));
+    }
+
+    /// A launch's look for a cut-short move that comes late, with a move under way that carried
+    /// its delivery: nothing taken back out of native's store, no put-back due, none started.
+    #[test]
+    fn a_launch_look_during_a_move_takes_nothing_back() {
+        static FLAG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        static SEEN: Mutex<MoveStatus> = Mutex::new(MoveStatus {
+            put_back: None,
+            settings: None,
+        });
+        let regular = FakeRegular::new(Some(true), true);
+        let (base, scv1, folder, native) = move_with_delivery(&regular);
+        let under_way = Moving::start_on(&FLAG).unwrap();
+        let ran = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let running = ran.clone();
+        let due = settle_at_launch(&FLAG, &SEEN, &folder, &native, &scv1, move || {
+            running.store(true, std::sync::atomic::Ordering::SeqCst);
+            AtLaunch::Nothing
+        });
+        let stored: Vec<&str> = CARRIED
+            .into_iter()
+            .filter(|setting| {
+                openbot_desktop_lib::vault::stored(&native, &scv1_delivery::stored_name(setting))
+            })
+            .collect();
+        let on_record = Journal::read(&folder).delivery_carried;
+        drop(under_way);
+        let put_back_ran = ran.load(std::sync::atomic::Ordering::SeqCst);
+        println!(
+            "look during a move: put-back due {due}, put-back ran {put_back_ran}, stored \
+             {stored:?}, on record {on_record:?}"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+
+        assert!(!due, "a put-back said due during a move");
+        assert!(!put_back_ran);
+        assert_eq!(stored, CARRIED);
+        assert_eq!(on_record, CARRIED);
     }
 
     /// One put-back at a time, in the background, and no move beside it; the window reads how it
