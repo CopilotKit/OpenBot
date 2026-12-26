@@ -121,6 +121,24 @@ export function receivedPercent(
 }
 
 /**
+ * A failed import's error as a person reads it. The API says the error is a sentence a person
+ * reads, but a server can still send its own validation output inside one, as when a Claude
+ * export holds a message with no content: "A conversation's history couldn't be imported
+ * ([{...}]). Try again." The sentence stays, the raw payload goes. An error that is only a
+ * payload says nothing here, and the caller falls back to its own words.
+ */
+export function errorSaid(error: string | undefined): string | undefined {
+  if (!error) return undefined;
+  const said = error
+    .replace(/\s*\((?:\[|\{)[\s\S]*?(?:\]|\})\)/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return said && !said.startsWith("[") && !said.startsWith("{")
+    ? said
+    : undefined;
+}
+
+/**
  * What a row in the list says of an import, whatever its status. `uploading` is this tab's own
  * upload of it, as a percentage, while that goes on.
  */
@@ -136,7 +154,10 @@ export function statusSaid(one: AssistantImport, uploading?: number): string {
     case "imported":
       return one.summary ? importedLine(one.summary) : "Imported.";
     case "failed":
-      return one.error ?? "It stopped. Try again to carry on from there.";
+      return (
+        errorSaid(one.error) ??
+        "It stopped. Try again to carry on from there."
+      );
     default:
       return progressSaid(one);
   }
