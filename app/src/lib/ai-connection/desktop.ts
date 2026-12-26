@@ -9,7 +9,7 @@ import { invokeDesktop } from "@/lib/desktop/queries";
 /**
  * OpenBot Desktop's side of changing the AI connection in place (desktop_page.rs). A plan's or a
  * sign-in's credential stays with Desktop, which renews it: these commands never hand one to the
- * page.
+ * page, except the key a TrustedRouter sign-in mints, which goes straight on to the server.
  *
  * Each rejects with Desktop's own sentence, a string or a problem carrying `said` (and `detail`
  * when Desktop kept the technical output beside it).
@@ -138,9 +138,9 @@ export type ProviderSignIn = {
   userCode?: string | null;
 };
 
-/** Start an xAI or Cloudflare sign-in in the browser. */
+/** Start an xAI, Cloudflare or TrustedRouter sign-in in the browser. */
 export function beginProviderSignIn(
-  provider: "xai" | "cloudflare",
+  provider: "xai" | "cloudflare" | "trustedrouter",
 ): Promise<ProviderSignIn> {
   return desktop(
     "begin_provider_sign_in",
@@ -149,8 +149,13 @@ export function beginProviderSignIn(
   );
 }
 
-/** Wait for the browser's approval. */
-export function finishProviderSignIn(attemptId: string): Promise<void> {
+/**
+ * Wait for the browser's approval. TrustedRouter's sign-in mints a key, handed back once for the
+ * page to send straight to the server and drop.
+ */
+export function finishProviderSignIn(
+  attemptId: string,
+): Promise<{ apiKey?: string } | null> {
   return desktop(
     "finish_provider_sign_in",
     { attemptId },
