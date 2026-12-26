@@ -7,7 +7,6 @@
     "extensionApi": 1,
     "database": {
       "from": [
-        "0337_suspended_members",
         "0334_leases",
         "0333_licence_renewals",
         "0323_approval_requests_owner_created_index",
@@ -53,7 +52,6 @@
   },
   "upgrade": {
     "fromVersions": [
-      "v1.4.0",
       "v1.3.4",
       "v1.3.3",
       "v1.3.2",
