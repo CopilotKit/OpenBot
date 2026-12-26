@@ -19,6 +19,7 @@ import { ArtifactCommentTools } from "./artifact-comment-tools";
 import { ArtifactTools } from "./artifact-tools";
 import { BotOffers } from "./bot-offer";
 import { BotTools } from "./bot-tools";
+import { CheckExtractionTools } from "./check-extraction-tools";
 import { CheckInOfferTool } from "./check-in-offer-tool";
 import { CodingTools } from "./coding-tools";
 import { ComputerTools } from "./computer-tools";
@@ -172,6 +173,11 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
           `bot-creator` skill, so most runs are not offered these four tools at all.
         */}
         <BotTools />
+        {/*
+          Check photo → validate → review card → spreadsheet. Registers nothing unless the Bot
+          holds `extract-check-to-sheet`; see check-extraction-tools.tsx.
+        */}
+        <CheckExtractionTools />
         {/* A new conversation's first run is built from this page's CopilotKit; see first-run.ts. */}
         <FirstRunSourceProvider>{children}</FirstRunSourceProvider>
       </ActiveBotProvider>
