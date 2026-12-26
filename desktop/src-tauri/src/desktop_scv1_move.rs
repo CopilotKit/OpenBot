@@ -2923,6 +2923,71 @@ mod tests {
         );
     }
 
+    /**
+    Regular's endpoint last set inside its app: the record names the endpoint with no key category,
+    and the key went to the server, which keeps it with the connection (`ai_connection::Settled`).
+    Native Start resumes that connection as a saved one and writes no address and no key, so the
+    server keeps its own. Seen on 0e3188c5b: the carry named it unsaved, and Start sent the `.env`'s
+    address with an empty key in place of the server's connection.
+    */
+    #[test]
+    fn an_endpoint_set_in_regulars_app_starts_native_on_the_connection_the_server_keeps() {
+        let (_, credential) = regular_endpoint_moves_to_native_with(
+            "settled-box",
+            "",
+            |scv1, _, _| {
+                std::fs::write(
+                    scv1.join(openbot_desktop_lib::ai_connection::SETTLED_FILE),
+                    r#"{"provider":"openai-compatible","login":"endpoint","model":"gpt-4o","endpointHost":"172.31.24.13"}"#,
+                )
+                .unwrap();
+            },
+        );
+        assert_eq!(
+            credential
+                .unwrap_or_else(|problem| panic!("native Start refused it: {}", problem.said)),
+            openbot_desktop_lib::env::ModelCredential::Compatible {
+                base_url: String::new(),
+                container_base_url: None,
+                api_key: String::new(),
+                model: "gpt-4o".into(),
+            }
+        );
+    }
+
+    /**
+    Regular's endpoint with a real key, where native already held an endpoint credential of its
+    own (for another address), so the carry did not move Regular's key. Native Start refuses at
+    once and asks for the key again. Seen on 0e3188c5b: the carry named it unsaved, Start ran the
+    endpoint with no key, and the failure came only later, as the endpoint refusing OpenBot.
+    */
+    #[test]
+    fn an_endpoint_whose_key_was_not_carried_is_refused_with_a_request_for_its_key() {
+        let (carried, credential) = regular_endpoint_moves_to_native_with(
+            "uncarried-box",
+            "sk-endpoint-dummy",
+            |_, native, stored| {
+                stored.insert(
+                    (
+                        native.to_path_buf(),
+                        openbot_desktop_lib::saved_intent::COMPATIBLE_CREDENTIAL.to_owned(),
+                    ),
+                    r#"{"base_url":"http://10.0.0.9:4010/v1","api_key":"sk-other-dummy"}"#
+                        .to_owned(),
+                );
+            },
+        );
+        assert!(!carried, "the endpoint key was carried over native's own");
+        match credential {
+            Ok(credential) => panic!("native Start ran it as {credential:?}"),
+            Err(problem) => assert!(
+                problem.said.contains("Enter its API key again"),
+                "{}",
+                problem.said
+            ),
+        }
+    }
+
     const BOX_ENDPOINT: &str = "http://172.31.24.13:4010/v1";
 
     /// The box's Regular with `regular_key` as its stored `OPENAI_API_KEY`, carried into native,
@@ -2931,6 +2996,21 @@ mod tests {
     fn regular_endpoint_moves_to_native(
         label: &str,
         regular_key: &str,
+    ) -> (
+        bool,
+        Result<openbot_desktop_lib::env::ModelCredential, Problem>,
+    ) {
+        regular_endpoint_moves_to_native_with(label, regular_key, |_, _, _| {})
+    }
+
+    /// `regular_endpoint_moves_to_native`, with `prepare` given Regular's folder, native's folder
+    /// and the stores before the carry. Regular's key is also kept in Regular's own file store,
+    /// under its test folder (never the Keychain), where the carry's naming of the connection
+    /// reads it.
+    fn regular_endpoint_moves_to_native_with(
+        label: &str,
+        regular_key: &str,
+        prepare: impl FnOnce(&Path, &Path, &mut std::collections::BTreeMap<(PathBuf, String), String>),
     ) -> (
         bool,
         Result<openbot_desktop_lib::env::ModelCredential, Problem>,
@@ -2955,11 +3035,19 @@ mod tests {
             r#"{"version":1,"categories":["intelligence"],"model":"compatible-endpoint","compatible_endpoint":null}"#,
         )
         .unwrap();
-        let stored: std::cell::RefCell<BTreeMap<(PathBuf, String), String>> =
-            std::cell::RefCell::new(BTreeMap::from([(
+        let mut held = BTreeMap::new();
+        if !regular_key.is_empty() {
+            held.insert(
                 (scv1.clone(), "OPENAI_API_KEY".to_owned()),
                 regular_key.to_owned(),
-            )]));
+            );
+            openbot_desktop_lib::vault::remember(&scv1, "OPENAI_API_KEY", regular_key).unwrap();
+        }
+        prepare(&scv1, &native, &mut held);
+        let endpoint_key = openbot_desktop_lib::saved_intent::COMPATIBLE_CREDENTIAL;
+        let native_held = held.contains_key(&(native.clone(), endpoint_key.to_owned()));
+        let stored: std::cell::RefCell<BTreeMap<(PathBuf, String), String>> =
+            std::cell::RefCell::new(held);
         let carried = scv1_move::carry_credentials_with(
             &scv1,
             &native,
@@ -2977,10 +3065,9 @@ mod tests {
             },
         )
         .unwrap();
-        let endpoint_key = openbot_desktop_lib::saved_intent::COMPATIBLE_CREDENTIAL;
         let carried = carried.iter().any(|name| name == endpoint_key);
         assert_eq!(
-            carried,
+            carried || native_held,
             stored
                 .borrow()
                 .contains_key(&(native.clone(), endpoint_key.to_owned()))

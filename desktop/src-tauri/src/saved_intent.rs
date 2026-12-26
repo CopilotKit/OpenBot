@@ -199,7 +199,9 @@ struct CompatibleCredential {
     api_key: String,
 }
 
-fn has_endpoint_key(api_key: &str) -> bool {
+/// Whether `api_key` is a key at all: neither blank nor the keyless placeholder Regular's Start
+/// writes for an endpoint that needs none (`env::NO_KEY_NEEDED`).
+pub(crate) fn has_endpoint_key(api_key: &str) -> bool {
     !api_key.trim().is_empty() && api_key.trim() != crate::env::NO_KEY_NEEDED
 }
 

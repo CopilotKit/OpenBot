@@ -650,8 +650,8 @@ pub struct Connection {
     pub base_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-    /// Whether Start reads the key or sign-in from what the folder keeps. False for an endpoint
-    /// with no key kept for its address: Start then sends none.
+    /// Whether Start reads the key or sign-in from what the folder keeps. False only for an
+    /// endpoint that needs no key (`start_connection`): Start then sends none.
     pub saved: bool,
 }
 
@@ -746,21 +746,56 @@ pub fn chosen_connection(scv1: &Path) -> Option<Connection> {
 
 /**
 The connection native Start is sent once scv1's AI is carried into `native`: native's own record
-first, else the one scv1 last started with. For an endpoint, `saved` is whether `native` keeps a key
-for its address, as native Start reads it (`SavedIntent::has_compatible_key_for`): Regular keeps its
-endpoint key elsewhere, and the carry moves it into `native` (`carry_endpoint_key`). An endpoint
-that needs no key has none there, and is started with none, as Regular starts it.
+first, else the one scv1 last started with. Always `saved`, so Start reads the key or sign-in from
+what `native` keeps, and refuses one it does not keep with what to do. The one exception is an
+endpoint Regular itself ran with no key (`regular_endpoint_needs_no_key`), which native keeps none
+for either: Start then sends none, as Regular started it.
 */
 pub fn start_connection(native: &Path, scv1: &Path) -> Option<Connection> {
     let mut connection = chosen_connection(native).or_else(|| chosen_connection(scv1))?;
     if connection.login == "endpoint" {
-        let kept = SavedIntent::read(native);
-        connection.saved = connection
-            .base_url
-            .as_deref()
-            .is_some_and(|address| kept.has_compatible_key_for(address));
+        let address = connection.base_url.as_deref().unwrap_or_default();
+        // A key native keeps for the address, or a connection OpenBot's server keeps with its key
+        // (last set in the app: `ai_connection::Settled`, the window's own rule for "saved").
+        let kept = SavedIntent::read(native).has_compatible_key_for(address)
+            || crate::ai_connection::Settled::read(native)
+                .is_some_and(|settled| settled.names("openai-compatible", "endpoint"));
+        connection.saved =
+            kept || !regular_endpoint_needs_no_key(scv1, address, &mut crate::vault::recall);
+        if !connection.saved {
+            log::info!("[scv1 move] the earlier OpenBot's endpoint needs no key; Start sends none");
+        }
     }
     Some(connection)
+}
+
+/**
+Whether Regular ran its endpoint at `address` with no key, as Regular itself reads that: its `.env`
+names that address, and neither the `.env`'s `OPENAI_API_KEY` nor the one in its credential store is
+a key (blank, or the `env::NO_KEY_NEEDED` placeholder its Start writes for an endpoint that needs
+none: `saved_intent::has_endpoint_key`, as `carry_endpoint_key` reads them). Anything unknown, such
+as a store that can't be read or another address, is not keyless.
+*/
+fn regular_endpoint_needs_no_key(scv1: &Path, address: &str, recall: Recall<'_>) -> bool {
+    use crate::saved_intent::has_endpoint_key;
+    let env =
+        crate::env::read_already_set(&scv1.join(".env"), &["OPENAI_BASE_URL", "OPENAI_API_KEY"])
+            .unwrap_or_default();
+    if address.trim().is_empty()
+        || endpoint_address(scv1, &env).map(|there| there.trim()) != Some(address.trim())
+    {
+        return false;
+    }
+    if env
+        .get("OPENAI_API_KEY")
+        .is_some_and(|key| has_endpoint_key(key))
+    {
+        return false;
+    }
+    match recall(scv1, "OPENAI_API_KEY") {
+        Ok(stored) => !stored.is_some_and(|key| has_endpoint_key(&key)),
+        Err(_) => false,
+    }
 }
 
 #[cfg(test)]
