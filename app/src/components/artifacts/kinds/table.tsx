@@ -32,8 +32,9 @@ export function sortRows<T extends { cells: readonly CellValue[] }>(
       const order = compareKeys(
         sortKey(a.row.cells[sort.column], type),
         sortKey(b.row.cells[sort.column], type),
+        sort.ascending ? 1 : -1,
       );
-      return (sort.ascending ? order : -order) || a.position - b.position;
+      return order || a.position - b.position;
     })
     .map(({ row }) => row);
 }
