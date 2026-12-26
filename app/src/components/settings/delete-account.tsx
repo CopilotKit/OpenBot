@@ -404,8 +404,8 @@ export function DeleteAccountDialog({
           <div className="flex flex-col gap-3 text-sm">
             <WhatHappens icon={IconTrash} title="Deleted">
               <li>
-                Your conversations, memory, Bots, skills and routines that are
-                only yours.
+                Your conversations, artifacts, memory, Bots, skills and routines
+                that are only yours.
               </li>
               <li>
                 Your saved logins, connector accounts, files and computer.
@@ -416,7 +416,10 @@ export function DeleteAccountDialog({
                 Messages you sent in conversations others are in. They show as
                 from Deleted user.
               </li>
-              <li>Bots others use. They pass to the organization's owner.</li>
+              <li>
+                Bots others use and artifacts you shared. They pass to the
+                organization's owner.
+              </li>
               <li>Security log entries, for 180 days.</li>
             </WhatHappens>
           </div>
