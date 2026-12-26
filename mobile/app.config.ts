@@ -30,16 +30,13 @@ const criticalUpdate = (
 /**
  * The screen's background, light and dark (src/scheme.ts), and the orb's width on the splash (src/launch-orb.ts).
  * Written out because Expo reads this file without the app's modules; tests/launch-splash.test.ts holds them equal.
- *
- * Until the next store build, the colors stay the ones 1.0.1 was built with, a shade off the scheme's (#fafafa and
- * #101011 now). They are part of the runtime version, so changing them here would make every update reach
- * none of the apps installed from the stores. The test lets them differ only while `version` is 1.0.1: move them to
- * the scheme's in the pull request that raises it.
+ * They are part of the runtime version: change them only in a pull request that raises `version`, or updates reach
+ * none of the apps installed from the stores.
  */
 export const SPLASH = {
   orbWidth: 112,
-  light: "#f8fafb",
-  dark: "#0d1319",
+  light: "#fafafa",
+  dark: "#101011",
 } as const;
 /**
  * Firebase's settings for the Android app, which Android needs to get a push token. A build on EAS
@@ -57,7 +54,7 @@ const config: ExpoConfig = {
   slug: "openbot",
   // Named for OpenBot Cloud's project only: another project belongs to whoever builds it.
   ...(ownProjectId ? {} : { owner: "copilotkit" }),
-  version: "1.0.1",
+  version: "1.0.2",
   scheme: "openbotmobile",
   // Follow the phone's light or dark setting. Expo's default is light only, which kept the app light
   // under a dark phone even though every color has a dark value.
