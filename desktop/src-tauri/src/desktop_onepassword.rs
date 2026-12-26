@@ -22,7 +22,7 @@
 //! nothing is emitted.
 use openbot_desktop_lib::move_to_cloud::{their_own_organization, Api};
 use openbot_desktop_lib::onepassword::fill::{
-    fill, Begun, Confirmed, FillUi, Filled, Picked, Picking,
+    fill, Begun, Confirmed, FillUi, Filled, PickEnd, Picked, Picking,
 };
 use openbot_desktop_lib::onepassword::gate::FillGate;
 use openbot_desktop_lib::onepassword::helper::{self, HelperProcess};
@@ -45,6 +45,20 @@ use tauri_plugin_dialog::{
 const GATE_FILE: &str = "onepassword-gate.json";
 /// Where the 1Password account last used is kept, in the app config folder (D14). Not a secret.
 pub(crate) const ACCOUNT_FILE: &str = "onepassword.json";
+
+/// The longest account name the desktop sends 1Password, in characters once trimmed (`too_long`).
+/// The desktop is the only judge of an account name: the picker sends what was typed. A request
+/// line stays far under the helper's 64 KiB even with every character escaped: a longer line the
+/// helper refuses as a bad request, which the person would read as 1Password not reached.
+pub(crate) const ACCOUNT_LIMIT: usize = 256;
+
+/// Why Continue with an account over `ACCOUNT_LIMIT` is refused, as the window shows it: the
+/// account step stays.
+pub(crate) const ACCOUNT_TOO_LONG: &str =
+    "That 1Password account name is too long. Use the name at the top of 1Password's sidebar.";
+/// Why Continue with an account that is blank once trimmed is refused, as the window shows it: the
+/// account step stays. Only the window's Cancel cancels.
+pub(crate) const ACCOUNT_BLANK: &str = "Type your 1Password account name, or press Cancel.";
 /// The picker window's label, and the fragment its page is routed by (`desktop/src/main.tsx`).
 pub(crate) const PICKER: &str = "onepassword";
 const PICKER_FRAGMENT: &str = "onepassword-pick";
@@ -311,6 +325,11 @@ fn lapsed_notice(title: &str, site: &str) -> (&'static str, String) {
     )
 }
 
+/// What the picker window says when the OS confirmation for the chosen login could not be shown.
+/// The desktop's own sentence: the page is told only that nothing was filled (D7).
+pub(crate) const CONFIRMATION_UNSHOWN: &str =
+    "OpenBot Desktop couldn't show the confirmation for this login, so nothing was filled. Try again.";
+
 /// Only the Fill button is a yes. Cancel, closing the dialog, and any other answer are a no, as
 /// `command_choice` reads a dialog (`desktop_host_access.rs`).
 fn fill_choice(result: &MessageDialogResult) -> bool {
@@ -331,18 +350,33 @@ enum Answer {
 /// The OS dialogs one confirmation shows. Both block the thread they run on, which is never the
 /// main thread. Tests stand in for them, because a test cannot show a real dialog.
 trait ConfirmDialogs: Send + 'static {
-    /// Shows the confirmation with this text, and returns the person's answer.
-    fn ask(&self, message: String) -> Answer;
+    /// Shows the confirmation with this text, and returns the person's answer. Calls `waiting`
+    /// before it shows or focuses any window, and `showing` once, just before the dialog appears:
+    /// false from either means the fill stopped waiting, so nothing is shown or brought forward,
+    /// and the answer is `Unshown`. `waiting` changes nothing; `showing` puts the dialog on screen
+    /// for the fill.
+    fn ask(
+        &self,
+        message: String,
+        waiting: &dyn Fn() -> bool,
+        showing: &dyn Fn() -> bool,
+    ) -> Answer;
     /// Shows a notice and returns when it is closed.
     fn notify(&self, title: &'static str, message: String);
 }
 
 /// Where the dialog's thread leaves the answer for the waiting fill.
 enum Slot {
+    /// The dialog is not on screen yet: the main window is still being shown or focused.
     Waiting,
+    /// The dialog is about to appear, or is on screen.
+    Showing,
     Answered(Answer),
-    /// The fill stopped waiting at `until`; a late answer is discarded.
-    Abandoned,
+    /// The fill stopped waiting at `until`; a late answer is discarded. `shown` says whether the
+    /// dialog had appeared by then: if not, it never does, and the fill ended as `Failed`.
+    Abandoned {
+        shown: bool,
+    },
 }
 
 struct Pending {
@@ -352,10 +386,12 @@ struct Pending {
 
 /// Shows the confirmation on its own thread and waits for it until `until`. An answer in time is
 /// `Fill` or `DontFill`, and a dialog that could not be shown, or a thread that could not start,
-/// is `Failed`. With no answer, the dialog is still on screen and the plugin cannot close it, so
-/// the answer is `Lapsed`, whose `closed` fires when the dialog's thread is done: after the dialog
-/// is answered or closed, and after the lapsed notice if the person then pressed Fill (D9). A
-/// deadline already past shows nothing and is `DontFill`.
+/// is `Failed`. With no answer, a dialog already on screen cannot be closed by the plugin, so the
+/// answer is `Lapsed`, whose `closed` fires when the dialog's thread is done: after the dialog is
+/// answered or closed, and after the lapsed notice if the person then pressed Fill (D9). A dialog
+/// not yet on screen by `until` is never shown, and is `Failed`: the person was never asked, so it
+/// counts toward nothing (design decision 1). A deadline already past shows nothing and is
+/// `Failed` for the same reason.
 fn confirm_with(
     dialogs: impl ConfirmDialogs,
     message: String,
@@ -363,7 +399,8 @@ fn confirm_with(
     until: Instant,
 ) -> Confirmed {
     if Instant::now() >= until {
-        return Confirmed::DontFill;
+        log::warn!("[1password] the fill stopped waiting before its confirmation could be shown");
+        return Confirmed::Failed;
     }
     let pending = Arc::new(Pending {
         slot: Mutex::new(Slot::Waiting),
@@ -374,26 +411,46 @@ fn confirm_with(
     let spawned = std::thread::Builder::new()
         .name("onepassword-confirm".into())
         .spawn(move || {
+            // The dialog appears only while the fill still waits for it.
+            let waiting = || {
+                let slot = shown.slot.lock().unwrap_or_else(PoisonError::into_inner);
+                matches!(*slot, Slot::Waiting)
+            };
+            let showing = || {
+                let mut slot = shown.slot.lock().unwrap_or_else(PoisonError::into_inner);
+                if matches!(*slot, Slot::Waiting) {
+                    *slot = Slot::Showing;
+                    true
+                } else {
+                    false
+                }
+            };
             // A dialog that panics was never answered, so the person was never asked: Unshown,
             // never a slot left Waiting until the deadline, whose Lapsed would count (D1).
-            let answer =
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| dialogs.ask(message)))
-                    .unwrap_or_else(|_| {
-                        Answer::Unshown("the dialog panicked while it was shown".into())
-                    });
+            let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                dialogs.ask(message, &waiting, &showing)
+            }))
+            .unwrap_or_else(|_| Answer::Unshown("the dialog panicked while it was shown".into()));
             let yes = answer == Answer::Yes;
             let late = {
                 let mut slot = shown.slot.lock().unwrap_or_else(PoisonError::into_inner);
-                match *slot {
-                    Slot::Waiting => {
+                match &*slot {
+                    Slot::Waiting | Slot::Showing => {
                         *slot = Slot::Answered(answer);
                         shown.given.notify_all();
-                        false
+                        None
                     }
-                    Slot::Answered(_) | Slot::Abandoned => true,
+                    Slot::Answered(_) => Some(None),
+                    Slot::Abandoned { shown } => Some(Some((*shown, answer))),
                 }
             };
-            if late && yes {
+            if let Some(Some((true, Answer::Unshown(reason)))) = &late {
+                // The fill already ended as lapsed; this is the only trace of why.
+                log::error!(
+                    "[1password] couldn't show the confirmation (after the fill stopped waiting): {reason}"
+                );
+            }
+            if late.is_some() && yes {
                 let (title, text) = notice;
                 dialogs.notify(title, text);
             }
@@ -419,7 +476,14 @@ fn confirm_with(
         }
         let now = Instant::now();
         if now >= until {
-            *slot = Slot::Abandoned;
+            let on_screen = matches!(*slot, Slot::Showing);
+            *slot = Slot::Abandoned { shown: on_screen };
+            if !on_screen {
+                log::error!(
+                    "[1password] couldn't show the confirmation before the fill stopped waiting"
+                );
+                return Confirmed::Failed;
+            }
             return Confirmed::Lapsed { closed };
         }
         slot = pending
@@ -459,7 +523,16 @@ impl<R: tauri::Runtime> NativeConfirm<R> {
 }
 
 impl<R: tauri::Runtime> ConfirmDialogs for NativeConfirm<R> {
-    fn ask(&self, message: String) -> Answer {
+    fn ask(
+        &self,
+        message: String,
+        waiting: &dyn Fn() -> bool,
+        showing: &dyn Fn() -> bool,
+    ) -> Answer {
+        // A fill that stopped waiting never brings the main window forward.
+        if !waiting() {
+            return Answer::Unshown("the fill stopped waiting before it could be shown".into());
+        }
         // No main window means no dialog the person could see over the Bot's page: no fill.
         let Some(window) = self.0.get_webview_window("main") else {
             return Answer::Unshown("there is no main window to show it over".into());
@@ -468,7 +541,7 @@ impl<R: tauri::Runtime> ConfirmDialogs for NativeConfirm<R> {
             return Answer::Unshown(format!("couldn't show the main window: {error}"));
         }
         crate::focus(&window, "a Bot asks to fill a sign-in from 1Password");
-        let result = self
+        let dialog = self
             .0
             .dialog()
             .message(message)
@@ -478,8 +551,11 @@ impl<R: tauri::Runtime> ConfirmDialogs for NativeConfirm<R> {
                 FILL.into(),
                 CANCEL.into(),
             ))
-            .parent(&window)
-            .blocking_show_with_result();
+            .parent(&window);
+        if !showing() {
+            return Answer::Unshown("the fill stopped waiting before it could be shown".into());
+        }
+        let result = dialog.blocking_show_with_result();
         if fill_choice(&result) {
             Answer::Yes
         } else {
@@ -504,7 +580,8 @@ impl<R: tauri::Runtime> ConfirmDialogs for NativeConfirm<R> {
 
 /// What the picker window shows, as its four commands return it (`desktop/src/OnePasswordPicker.tsx`),
 /// with the fill it shows it for. Never a vault or item id, never a value. With no offers, the
-/// window itself says "1Password has no login saved for {site}." and offers only Close: that
+/// window itself says "1Password has no login saved for {site}.", or "1Password has no login with
+/// a password for {site}." when a matching login was read and has none, and offers only Close: that
 /// sentence is never sent to the page.
 ///
 /// As JSON: `{ "fill": 3, "step": "begin", ... }`. The page sends `fill` back with every answer
@@ -542,8 +619,13 @@ pub(crate) enum PickStep {
         password_manager: bool,
         /// A login is remembered for this site, whatever the switch says: Forget can remove it.
         remembered_entry: bool,
+        /// No offers, and a matching login was read and has no password (any other was gone
+        /// since `list`). Said instead of "no login saved".
+        none_with_password: bool,
     },
-    /// 1Password refused after Continue, in its sentence (`Refusal::said`).
+    /// 1Password refused while the begin step was shown (`list` or a check), in the window's
+    /// sentence for it (`Refusal::in_window`), or the OS confirmation could not be shown
+    /// (`CONFIRMATION_UNSHOWN`).
     Refused {
         sentence: String,
     },
@@ -587,8 +669,8 @@ struct Showing {
     remember: bool,
     /// When this fill stops waiting (D9).
     until: Option<Instant>,
-    /// The person closed the window, or it stopped waiting, during this fill: nothing more is
-    /// shown for it.
+    /// The person closed the window, it stopped waiting, or the fill skipped its list, during
+    /// this fill: nothing more is shown for it.
     closed: bool,
     /// The logins remembered for the OpenBot this fill works with: Forget removes from these.
     remembered: Remembered,
@@ -611,6 +693,13 @@ impl Default for Showing {
 }
 
 impl Showing {
+    /// Whether the window still shows fill `fill`: not a newer fill, not closed, and not past the
+    /// fill's deadline. Past it, the fill ends as one that stopped waiting (D9), even before
+    /// anything set `closed`.
+    fn open(&self, fill: u64) -> bool {
+        self.fill == fill && !self.closed && self.until.is_none_or(|until| Instant::now() < until)
+    }
+
     /// What the window shows now, for the page: from here on, the page shows this fill.
     fn view(&mut self) -> PickSession {
         self.seen = self.fill;
@@ -658,8 +747,9 @@ impl Picker {
     }
 
     /// The window's session. Reading it marks the fill shown: from then on a close, or a begin
-    /// step that runs out, is the person's counted Cancel rather than an uncounted `Unseen`. A
-    /// second read changes nothing more, so the page may ask twice.
+    /// step that runs out, is the person's Cancel, which ends the request (see `gate.rs` for what
+    /// counts), rather than `Unseen`, which the fill treats as a window that failed. A second read
+    /// changes nothing more, so the page may ask twice.
     fn session(&self) -> PickSession {
         self.lock().view()
     }
@@ -691,10 +781,16 @@ impl Picker {
         now.fill
     }
 
-    /// Shows the offers of fill `fill`, unless it has ended or its window was closed. False then.
+    /// Whether fill `fill` still has its window: see `Showing::open`.
+    fn open(&self, fill: u64) -> bool {
+        self.lock().open(fill)
+    }
+
+    /// Shows the offers of fill `fill`, unless it has ended, its window was closed, or its
+    /// deadline passed. False then.
     fn pick(&self, fill: u64, site: &str, offers: &[Offer], picking: Picking) -> bool {
         let mut now = self.lock();
-        if now.fill != fill || now.closed || !matches!(now.shown, PickStep::Begin { .. }) {
+        if !now.open(fill) || !matches!(now.shown, PickStep::Begin { .. }) {
             return false;
         }
         now.shown = PickStep::Pick {
@@ -702,10 +798,26 @@ impl Picker {
             offers: offers.to_vec(),
             password_manager: picking.password_manager,
             remembered_entry: picking.remembered_entry,
+            none_with_password: picking.none_with_password,
         };
         now.awaiting = Awaiting::Pick;
         now.answer = None;
         now.remember = false;
+        self.changed.notify_all();
+        true
+    }
+
+    /// Fill `fill` takes its only login without a list: its begin step shows nothing more, the
+    /// window is no longer open for it, and the page still waiting on its begin answer is told the
+    /// window is closed. False when the fill has ended, its window was closed, or its deadline
+    /// passed, as for `pick`: its only login's confirmation would lapse at once.
+    fn skip(&self, fill: u64) -> bool {
+        let mut now = self.lock();
+        if !now.open(fill) || !matches!(now.shown, PickStep::Begin { .. }) {
+            return false;
+        }
+        now.shown = PickStep::Closed;
+        now.closed = true;
         self.changed.notify_all();
         true
     }
@@ -747,8 +859,9 @@ impl Picker {
         now.fill == fill && now.remember
     }
 
-    /// Fill `fill` showed its last step. A refusal from 1Password after Continue stays on screen
-    /// until the person closes the window; anything else closes it. True when it closes.
+    /// Fill `fill` showed its last step. A refusal from 1Password while the begin step is still
+    /// shown (from `list` or a check) stays on screen until the person closes the window; anything
+    /// else closes it, a refusal while reading the confirmed login included. True when it closes.
     fn end(&self, fill: u64, refusal: Option<&Refusal>) -> bool {
         let mut now = self.lock();
         if now.fill != fill {
@@ -756,11 +869,19 @@ impl Picker {
         }
         now.awaiting = Awaiting::Nothing;
         now.answer = None;
-        let asking = matches!(now.shown, PickStep::Begin { .. });
-        match refusal {
-            Some(refusal) if asking && !now.closed && *refusal != Refusal::NotFilled => {
+        if matches!(now.shown, PickStep::Refused { .. }) {
+            // Already says why nothing was filled (`unshown_confirmation`): it stays on screen.
+            return false;
+        }
+        let asking = match &now.shown {
+            PickStep::Begin { site, .. } => Some(site.clone()),
+            _ => None,
+        };
+        match (refusal, asking) {
+            (Some(refusal), Some(site)) if !now.closed && *refusal != Refusal::NotFilled => {
+                // The window's own sentence: for a refused check, why, which the page is not told.
                 now.shown = PickStep::Refused {
-                    sentence: refusal.said(),
+                    sentence: refusal.in_window(&site),
                 };
                 self.changed.notify_all();
                 false
@@ -773,18 +894,61 @@ impl Picker {
         }
     }
 
-    /// The window's answer at the begin step of fill `fill`: an account, or None for Cancel. Then
-    /// waits, until the fill's `until`, for what the window shows next, and returns it: the
-    /// offers, a 1Password refusal, or closed. For any other fill, only what the window shows now.
-    fn begin_answer(&self, fill: u64, account: Option<String>) -> PickSession {
+    /// The OS confirmation of fill `fill` could not be shown, after its window had closed for it:
+    /// the window says so until the person closes it, as it does a refusal after Continue. False
+    /// when a newer fill has the window.
+    fn unshown_confirmation(&self, fill: u64) -> bool {
         let mut now = self.lock();
         if now.fill != fill {
-            return now.view();
+            return false;
+        }
+        now.shown = PickStep::Refused {
+            sentence: CONFIRMATION_UNSHOWN.to_owned(),
+        };
+        now.awaiting = Awaiting::Nothing;
+        now.answer = None;
+        self.changed.notify_all();
+        true
+    }
+
+    /// The window could not open again to say what `unshown_confirmation` set for fill `fill`: it
+    /// shows closed, so nothing claims that sentence is on screen.
+    fn unsaid(&self, fill: u64) {
+        let mut now = self.lock();
+        if now.fill == fill && matches!(now.shown, PickStep::Refused { .. }) {
+            now.shown = PickStep::Closed;
+            self.changed.notify_all();
+        }
+    }
+
+    /// The window's answer at the begin step of fill `fill`: an account, or None for Cancel. An
+    /// account blank once trimmed is refused with `ACCOUNT_BLANK`, and one over `ACCOUNT_LIMIT`
+    /// with `ACCOUNT_TOO_LONG`: the step stays. Then waits, until the fill's `until`, for what the
+    /// window shows next, and returns it: the offers, a 1Password refusal, or closed. For any other
+    /// fill, only what the window shows now.
+    fn begin_answer(
+        &self,
+        fill: u64,
+        account: Option<String>,
+    ) -> Result<PickSession, &'static str> {
+        let mut now = self.lock();
+        if now.fill != fill {
+            return Ok(now.view());
         }
         if now.awaiting == Awaiting::Begin {
-            let account = account
-                .map(|account| account.trim().to_owned())
-                .filter(|account| !account.is_empty());
+            let account = account.map(|account| account.trim().to_owned());
+            if account.as_deref().is_some_and(str::is_empty) {
+                // A Continue with nothing typed, never a Cancel: the person stays at the step.
+                return Err(ACCOUNT_BLANK);
+            }
+            if account.as_deref().is_some_and(too_long) {
+                // Never sent: the helper would refuse it as a bad request, read as 1Password not
+                // reached. The account step stays, for the person to correct.
+                log::warn!(
+                    "[1password] the 1Password window continued with an account longer than {ACCOUNT_LIMIT} characters"
+                );
+                return Err(ACCOUNT_TOO_LONG);
+            }
             let cancelled = account.is_none();
             now.answer = Some(account.map_or(Reply::Cancelled, Reply::Given));
             now.awaiting = Awaiting::Nothing;
@@ -804,7 +968,7 @@ impl Picker {
             now.closed = true;
             self.changed.notify_all();
         }
-        now.view()
+        Ok(now.view())
     }
 
     /// The window's answer at the pick step of fill `fill`: a key, or None for Cancel or Close,
@@ -917,14 +1081,31 @@ pub(crate) fn account_on_record<R: tauri::Runtime>(app: &tauri::AppHandle<R>) ->
         }
     };
     let account = saved.get("account")?.as_str()?.trim();
+    if too_long(account) {
+        log::warn!(
+            "[1password] the 1Password account to use in {} is longer than {ACCOUNT_LIMIT} characters, so none is on record",
+            file.display()
+        );
+        return None;
+    }
     (!account.is_empty()).then(|| account.to_owned())
 }
 
+/// Whether `account`, trimmed by Rust's `trim`, has more characters than the desktop sends
+/// 1Password (`ACCOUNT_LIMIT`). The one rule for an account's length: the picker holds none.
+fn too_long(account: &str) -> bool {
+    account.trim().chars().count() > ACCOUNT_LIMIT
+}
+
 /// Keeps the account the person continued with, for the next fill. Written to a temporary file
-/// first and then renamed over the old one, so a failed write never leaves half a file.
-fn remember_account<R: tauri::Runtime>(app: &tauri::AppHandle<R>, account: &str) {
+/// first and then renamed over the old one, so a failed write never leaves half a file. Whether
+/// it was kept; a failure is logged.
+fn remember_account<R: tauri::Runtime>(app: &tauri::AppHandle<R>, account: &str) -> bool {
     let Some(folder) = crate::desktop_connected::config_dir(app) else {
-        return;
+        log::warn!(
+            "[1password] couldn't keep the 1Password account to use: the desktop has no config folder"
+        );
+        return false;
     };
     let file = folder.join(ACCOUNT_FILE);
     let temporary = folder.join(format!("{ACCOUNT_FILE}.{}.tmp", std::process::id()));
@@ -936,9 +1117,52 @@ fn remember_account<R: tauri::Runtime>(app: &tauri::AppHandle<R>, account: &str)
             )
         })
         .and_then(|()| std::fs::rename(&temporary, &file));
-    if let Err(error) = written {
-        let _ = std::fs::remove_file(&temporary);
-        log::warn!("[1password] couldn't keep the 1Password account to use: {error}");
+    match written {
+        Ok(()) => true,
+        Err(error) => {
+            let _ = std::fs::remove_file(&temporary);
+            log::warn!("[1password] couldn't keep the 1Password account to use: {error}");
+            false
+        }
+    }
+}
+
+/// 1Password answered that it has no account `gone.account`, so that name is not on record after
+/// this fill, whether `list`, a check or reading the confirmed login said so. Only that name is
+/// dropped: when it was the account on record, it is forgotten and the next window asks for the
+/// account again; when it was a new name that `listed` kept, the account on record before it is
+/// kept again (D14). Nothing changes when the record holds another name: a new name `list`
+/// refused was never kept.
+fn drop_account<R: tauri::Runtime>(app: &tauri::AppHandle<R>, gone: &Continued) {
+    if account_on_record(app).as_deref() != Some(gone.account.as_str()) {
+        return;
+    }
+    let was_on_record = gone.on_record.as_deref() == Some(gone.account.as_str());
+    if let Some(before) = gone.on_record.as_deref().filter(|_| !was_on_record) {
+        if remember_account(app, before) {
+            log::info!(
+                "[1password] kept the 1Password account used before again, because 1Password then answered that it has no account of the new name"
+            );
+        }
+        return;
+    }
+    let Some(folder) = crate::desktop_connected::config_dir(app) else {
+        log::warn!(
+            "[1password] couldn't forget the 1Password account to use: the desktop has no config folder"
+        );
+        return;
+    };
+    match std::fs::remove_file(folder.join(ACCOUNT_FILE)) {
+        Ok(()) if was_on_record => log::info!(
+            "[1password] forgot the 1Password account to use, because 1Password answered that it has no account of that name"
+        ),
+        Ok(()) => log::info!(
+            "[1password] didn't keep the new 1Password account, because 1Password then answered that it has no account of that name"
+        ),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            log::warn!("[1password] couldn't forget the 1Password account to use: {error}")
+        }
     }
 }
 
@@ -1024,6 +1248,14 @@ fn hide_picker<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     }
 }
 
+/// The account the person continued with in a fill's window, until the fill ended.
+struct Continued {
+    /// The account typed, trimmed.
+    account: String,
+    /// The account on record when the window began.
+    on_record: Option<String>,
+}
+
 /// The desktop's own windows for one fill: the picker window for `begin` and `pick`, the OS
 /// confirmation for `confirm`. After `fill` returns, `ended` shows its last step; dropped without
 /// `ended` (a fill that panicked), it closes and hides the window.
@@ -1033,6 +1265,11 @@ pub(crate) struct NativeFillUi<R: tauri::Runtime> {
     remembered: Remembered,
     /// The picker's number for this fill, once `begin` showed it.
     fill: Mutex<Option<u64>>,
+    /// The account the person continued with, until 1Password listed its logins (`listed`) or
+    /// the fill ended.
+    continued: Mutex<Option<Continued>>,
+    /// The same account once 1Password listed its logins (`listed`), until the fill ended.
+    listed: Mutex<Option<Continued>>,
     /// `ended` ran.
     ended: AtomicBool,
 }
@@ -1043,6 +1280,8 @@ impl<R: tauri::Runtime> NativeFillUi<R> {
             app,
             remembered,
             fill: Mutex::new(None),
+            continued: Mutex::new(None),
+            listed: Mutex::new(None),
             ended: AtomicBool::new(false),
         }
     }
@@ -1051,10 +1290,36 @@ impl<R: tauri::Runtime> NativeFillUi<R> {
         *self.fill.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The fill returned `result`. A 1Password refusal after Continue stays in the window, in its
-    /// sentence, until the person closes it; otherwise the window closes.
+    fn take_continued(&self) -> Option<Continued> {
+        self.continued
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+
+    /// The fill returned `result`. A 1Password refusal while the begin step is still shown (from
+    /// `list` or a check) stays in the window, in its sentence, until the person closes it;
+    /// otherwise the window closes, a refusal while reading the confirmed login included. When
+    /// 1Password has no account of the name the person continued with, that name is dropped
+    /// (`drop_account`), whether `list`, a check or reading the confirmed login said so.
     pub(crate) fn ended<T>(&self, result: &Result<T, Refusal>) {
         self.ended.store(true, Ordering::SeqCst);
+        // `continued` is still held only when 1Password never listed the account's logins.
+        let continued = self.take_continued();
+        let listed = self
+            .listed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        let no_account = match result {
+            // From `list`, or from reading the login after the confirmation.
+            Err(Refusal::AccountNotFound) => true,
+            Err(Refusal::NotChecked(why)) => **why == Refusal::AccountNotFound,
+            _ => false,
+        };
+        if let Some(gone) = continued.or(listed).filter(|_| no_account) {
+            drop_account(&self.app, &gone);
+        }
         let Some(fill) = self.fill() else {
             return;
         };
@@ -1103,9 +1368,14 @@ impl<R: tauri::Runtime> FillUi for NativeFillUi<R> {
         }
         match picker.answer(fill, until) {
             Reply::Given(account) => {
-                if account_on_record != Some(account.as_str()) {
-                    remember_account(&self.app, &account);
-                }
+                // Kept only once 1Password lists the account's logins: see `listed`.
+                *self
+                    .continued
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner) = Some(Continued {
+                    account: account.trim().to_owned(),
+                    on_record: account_on_record.map(str::to_owned),
+                });
                 Begun::Continue { account }
             }
             Reply::Cancelled => {
@@ -1122,33 +1392,86 @@ impl<R: tauri::Runtime> FillUi for NativeFillUi<R> {
         }
     }
 
-    fn pick(
-        &self,
-        site: &str,
-        offers: &[Offer],
-        picking: Picking,
-        until: Instant,
-    ) -> Option<Picked> {
-        let fill = self.fill()?;
+    /// 1Password listed the logins of the account the person continued with, so the account
+    /// exists: it is kept for the next fill, even when a later check ends the fill, unless
+    /// 1Password then answers that it has no such account (`ended`). Never before, so a mistyped
+    /// name is not kept.
+    fn listed(&self) {
+        if let Some(continued) = self.take_continued() {
+            if continued.on_record.as_deref() != Some(continued.account.as_str()) {
+                remember_account(&self.app, &continued.account);
+            }
+            *self.listed.lock().unwrap_or_else(PoisonError::into_inner) = Some(continued);
+        }
+    }
+
+    fn pick(&self, site: &str, offers: &[Offer], picking: Picking, until: Instant) -> PickEnd {
+        let Some(fill) = self.fill() else {
+            return PickEnd::NotShown;
+        };
         let picker = picker(&self.app);
         if !picker.pick(fill, site, offers, picking) {
-            return None;
+            // Closed, out of time, or taken by a newer fill: the list was never shown.
+            return PickEnd::NotShown;
         }
         let reply = picker.answer(fill, until);
         hide_picker(&self.app);
         // The pick step follows the begin step the window showed, so a close here is the
         // person's: `Unseen` cannot come from a page that answered Continue.
         let Reply::Given(key) = reply else {
-            return None;
+            return PickEnd::Closed;
         };
-        Some(Picked {
+        PickEnd::Picked(Picked {
             key,
             remember: picker.remembering(fill),
         })
     }
 
+    fn skip_pick(&self) -> bool {
+        let Some(fill) = self.fill() else {
+            return false;
+        };
+        if !picker(&self.app).skip(fill) {
+            return false;
+        }
+        hide_picker(&self.app);
+        true
+    }
+
+    fn still_open(&self) -> bool {
+        // The account is kept by `listed`, the one place that keeps it.
+        self.fill().is_some_and(|fill| picker(&self.app).open(fill))
+    }
+
     fn confirm(&self, title: &str, site: &str, requested_by: &str, until: Instant) -> Confirmed {
-        NativeConfirm(self.app.clone()).confirm(title, site, requested_by, until)
+        let confirmed = NativeConfirm(self.app.clone()).confirm(title, site, requested_by, until);
+        if !matches!(confirmed, Confirmed::Failed) {
+            return confirmed;
+        }
+        if Instant::now() >= until {
+            // The fill stopped waiting before the dialog appeared: the request is over, so there
+            // is nothing to try again, and the window stays closed (`ended`).
+            log::warn!(
+                "[1password] the fill stopped waiting before its confirmation was shown, so the 1Password window isn't opened again"
+            );
+            return confirmed;
+        }
+        // The window closed before the confirmation, and the page is told only that nothing was
+        // filled (D7): the window opens again to tell the person why.
+        if let Some(fill) = self.fill() {
+            let picker = picker(&self.app);
+            if picker.unshown_confirmation(fill) {
+                if let Err(error) = show_picker(&self.app, fill) {
+                    // Nothing on screen says why, so the window does not claim to: it ends closed,
+                    // and the page has only its "Nothing was filled".
+                    log::warn!(
+                        "[1password] couldn't open the 1Password window to say the confirmation couldn't be shown: {error}"
+                    );
+                    picker.unsaid(fill);
+                }
+            }
+        }
+        confirmed
     }
 }
 
@@ -1418,6 +1741,7 @@ fn fill_blocking<R: tauri::Runtime>(
     request_id: &str,
 ) -> Result<Filled, Refusal> {
     let Some(vault) = vault(app) else {
+        log_no_helper();
         return Err(Refusal::Unavailable);
     };
     let gate = gate(app);
@@ -1455,7 +1779,8 @@ fn fill_blocking<R: tauri::Runtime>(
 }
 
 /// `onepassword_fill`: one fill of the request the page named, off the main thread. The page is
-/// told the request's status and outcome, or a refusal's sentence, and nothing else. The fill that
+/// told the request's status and outcome, or a refusal's `for_page` sentence, and nothing else:
+/// never what 1Password or its helper answered, which only the window says. The fill that
 /// pauses every fill rebuilds the menus, now and when the pause ends by itself. A fill thread that
 /// panics is the desktop's own failure: `WindowFailed`, which counts toward nothing.
 pub(crate) async fn fill_now<R: tauri::Runtime>(
@@ -1463,7 +1788,8 @@ pub(crate) async fn fill_now<R: tauri::Runtime>(
     request_id: String,
 ) -> Result<Filled, String> {
     if !enabled(&app) {
-        return Err(Refusal::Unavailable.said());
+        log::info!("[1password] fills from 1Password are turned off, so nothing was filled");
+        return Err(Refusal::Unavailable.for_page());
     }
     tauri::async_runtime::spawn_blocking(move || {
         let gate = gate(&app);
@@ -1483,48 +1809,105 @@ pub(crate) async fn fill_now<R: tauri::Runtime>(
         log::error!("[1password] the fill stopped unexpectedly: {error}");
         Err(Refusal::WindowFailed)
     })
-    .map_err(|refusal| refusal.said())
+    .map_err(|refusal| told_page(&refusal))
+}
+
+/// The page's sentence for `refusal`. Where it hides a more specific reason, the reason is logged
+/// once: its own sentence, never a value, a title, a website or an account.
+fn told_page(refusal: &Refusal) -> String {
+    let page = refusal.for_page();
+    let reason = match refusal {
+        Refusal::NotChecked(why) => why.said(),
+        _ => refusal.said(),
+    };
+    if reason != page {
+        log::info!("[1password] the page was told only that nothing was filled: {reason}");
+    }
+    page
+}
+
+/// Why this build has no 1Password helper to start (`vault` is None), said in the log, since
+/// neither the page nor a window says it.
+fn log_no_helper() {
+    if option_env!("OPENBOT_ONEPASSWORD_HELPER_SHA256").is_none() {
+        log::warn!("[1password] this build carries no 1Password helper, so nothing was filled");
+        return;
+    }
+    match std::env::current_exe() {
+        Err(error) => log::warn!(
+            "[1password] couldn't find where this app runs from, so its 1Password helper wasn't started: {error}"
+        ),
+        Ok(_) => log::warn!(
+            "[1password] couldn't find the folder of this app's 1Password helper, so it wasn't started"
+        ),
+    }
 }
 
 /// Every picker command answers only the picker window, from the app's own local page: a remote
 /// origin cannot reach an app command at all, and no other window of this app may answer a fill.
-fn from_picker<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) -> Result<(), String> {
+/// Another window is a fault, with no person to tell; fills turned off is said to the person.
+fn from_picker<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) -> Result<(), PickerRefused> {
     if window.label() != PICKER {
-        return Err("Only OpenBot Desktop's 1Password window may ask this.".into());
+        return Err(PickerRefused::Fault(
+            "Only OpenBot Desktop's 1Password window may ask this.".into(),
+        ));
     }
     if !enabled(window.app_handle()) {
-        return Err(Refusal::Unavailable.said());
+        return Err(PickerRefused::Said {
+            sentence: Refusal::Unavailable.said(),
+        });
     }
     Ok(())
 }
 
 /// What the picker window shows now. Asked once when its page loads (twice in development, where
 /// React renders twice). The first read marks the fill shown, so a later close or deadline is the
-/// person's counted Cancel; only the picker's own page may read it. A second read changes nothing
-/// more.
+/// person's Cancel, which ends the request (see `gate.rs` for what counts); only the picker's own
+/// page may read it. A second read changes nothing more.
 #[tauri::command]
 pub(crate) async fn onepassword_session<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     window: tauri::WebviewWindow<R>,
-) -> Result<PickSession, String> {
+) -> Result<PickSession, PickerRefused> {
     from_picker(&window)?;
     Ok(picker(&app).session())
 }
 
-/// The begin step's answer for fill `fill`: the 1Password account to use, or null for Cancel.
-/// Waits, off the main thread and at most until the fill's deadline, for what the window shows
-/// next and returns it. For any other fill, returns what the window shows now.
+/// Why the desktop refused a picker command. `Said` is a sentence for the person, sent as
+/// `{"sentence": …}`, which the window shows as it is; every refusal meant for the person takes
+/// this shape. `Fault` is sent as a plain string, which the window only logs (a stale fill or site,
+/// another window, a thread that stopped), then shows what the desktop shows now.
+#[derive(serde::Serialize, Debug, PartialEq, Eq)]
+#[serde(untagged)]
+pub(crate) enum PickerRefused {
+    Fault(String),
+    Said { sentence: String },
+}
+
+impl From<String> for PickerRefused {
+    fn from(fault: String) -> Self {
+        Self::Fault(fault)
+    }
+}
+
+/// The begin step's answer for fill `fill`: the 1Password account to use, exactly as typed, or
+/// null for Cancel. The desktop alone judges the account (`Picker::begin_answer`). Waits, off the
+/// main thread and at most until the fill's deadline, for what the window shows next and returns
+/// it. For any other fill, returns what the window shows now.
 #[tauri::command]
 pub(crate) async fn onepassword_begin_answer<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     window: tauri::WebviewWindow<R>,
     fill: u64,
     account: Option<String>,
-) -> Result<PickSession, String> {
+) -> Result<PickSession, PickerRefused> {
     from_picker(&window)?;
     tauri::async_runtime::spawn_blocking(move || picker(&app).begin_answer(fill, account))
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?
+        .map_err(|sentence| PickerRefused::Said {
+            sentence: sentence.to_owned(),
+        })
 }
 
 /// The pick step's answer for fill `fill`: the chosen offer's key, or null for Cancel or Close,
@@ -1538,7 +1921,7 @@ pub(crate) async fn onepassword_pick_answer<R: tauri::Runtime>(
     fill: u64,
     key: Option<String>,
     remember: bool,
-) -> Result<PickSession, String> {
+) -> Result<PickSession, PickerRefused> {
     from_picker(&window)?;
     Ok(picker(&app).pick_answer(fill, key, remember))
 }
@@ -1546,21 +1929,23 @@ pub(crate) async fn onepassword_pick_answer<R: tauri::Runtime>(
 /// Forget for the site the pick step of fill `fill` shows: removes that one remembered login of
 /// the fill's OpenBot, switch on or off, and returns the pick step with nothing remembered. Any
 /// other fill or site is refused, and nothing is written. A file that cannot be read or written
-/// is refused too, and the pick step is left as it is.
+/// is refused too, with a sentence for the person, and the pick step is left as it is.
 #[tauri::command]
 pub(crate) async fn onepassword_forget<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     window: tauri::WebviewWindow<R>,
     fill: u64,
     site: String,
-) -> Result<PickSession, String> {
+) -> Result<PickSession, PickerRefused> {
     from_picker(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
         let picker = picker(&app);
         let remembered = picker.forgetting(fill, &site)?;
         if let Err(error) = remembered.forget(&site) {
             log::warn!("[1password] couldn't forget a remembered login: {error}");
-            return Err("OpenBot Desktop couldn't forget the login. Try again.".to_owned());
+            return Err(PickerRefused::Said {
+                sentence: "OpenBot Desktop couldn't forget the login. Try again.".to_owned(),
+            });
         }
         Ok(picker.forgotten(fill, &site))
     })
@@ -1819,6 +2204,38 @@ mod tests {
         }
     }
 
+    /// 1Password with one login for github.com, which has a password; its password is never
+    /// read (the person declines).
+    struct OneLogin;
+
+    impl OnePassword for OneLogin {
+        fn available(&self) -> bool {
+            true
+        }
+
+        fn list(
+            &self,
+            _: &str,
+            _: Instant,
+        ) -> Result<Vec<openbot_desktop_lib::onepassword::protocol::Item>, Refusal> {
+            Ok(vec![openbot_desktop_lib::onepassword::protocol::Item {
+                vault_id: "v".into(),
+                item_id: "i".into(),
+                title: "GitHub".into(),
+                category: "Login".into(),
+                websites: vec!["https://github.com".into()],
+            }])
+        }
+
+        fn resolve(&self, _: &str, _: &str, _: &str, _: Instant) -> Result<Login, Refusal> {
+            panic!("nothing is read after a decline")
+        }
+
+        fn has_password(&self, _: &str, _: &str, _: &str, _: Instant) -> Result<bool, Refusal> {
+            Ok(true)
+        }
+    }
+
     /// 1Password, never asked: the person cancels before it would be.
     struct NeverAsked;
 
@@ -1838,18 +2255,42 @@ mod tests {
         fn resolve(&self, _: &str, _: &str, _: &str, _: Instant) -> Result<Login, Refusal> {
             panic!("1Password is not asked after a cancel")
         }
+
+        fn has_password(&self, _: &str, _: &str, _: &str, _: Instant) -> Result<bool, Refusal> {
+            panic!("1Password is not asked after a cancel")
+        }
     }
 
-    /// The person cancels at the begin step.
-    struct Cancels;
+    /// The person cancels at the begin step. Counts the begin steps it was shown.
+    #[derive(Default)]
+    struct Cancels {
+        begun: std::sync::atomic::AtomicUsize,
+    }
+
+    impl Cancels {
+        fn begun(&self) -> usize {
+            self.begun.load(Ordering::SeqCst)
+        }
+    }
 
     impl FillUi for Cancels {
         fn begin(&self, _: &str, _: &str, _: Option<&str>, _: Instant) -> Begun {
+            self.begun.fetch_add(1, Ordering::SeqCst);
             Begun::Cancelled
         }
 
-        fn pick(&self, _: &str, _: &[Offer], _: Picking, _: Instant) -> Option<Picked> {
-            None
+        fn pick(&self, _: &str, _: &[Offer], _: Picking, _: Instant) -> PickEnd {
+            PickEnd::Closed
+        }
+
+        fn listed(&self) {}
+
+        fn skip_pick(&self) -> bool {
+            false
+        }
+
+        fn still_open(&self) -> bool {
+            true
         }
 
         fn confirm(&self, _: &str, _: &str, _: &str, _: Instant) -> Confirmed {
@@ -1897,12 +2338,88 @@ mod tests {
         assert_eq!(available_now(app.handle()), Available { available: false });
         assert_eq!(
             tauri::async_runtime::block_on(fill_now(app.handle().clone(), "r1".into())).map(|_| ()),
-            Err(Refusal::Unavailable.said())
+            Err(Refusal::NotFilled.said())
         );
         let onepassword = &app.state::<Shell>().onepassword;
         assert!(onepassword.helper.get().is_none(), "the helper was created");
         assert!(onepassword.gate.get().is_none(), "the gate was loaded");
         assert_eq!(resume_menu_entry(app.handle()), None);
+    }
+
+    /// Where the page is told only that nothing was filled and no window opens to say why, the log
+    /// keeps the reason: fills turned off, and a build without its 1Password helper (which test
+    /// builds are).
+    #[test]
+    fn the_log_keeps_the_reason_the_page_is_not_told() {
+        if crate::test_support::isolated_process(
+            "desktop_onepassword::tests::the_log_keeps_the_reason_the_page_is_not_told",
+        ) {
+            return;
+        }
+        static LOGGED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+        struct KeepLog;
+        impl log::Log for KeepLog {
+            fn enabled(&self, _: &log::Metadata) -> bool {
+                true
+            }
+            fn log(&self, record: &log::Record) {
+                LOGGED
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(record.args().to_string());
+            }
+            fn flush(&self) {}
+        }
+        log::set_boxed_logger(Box::new(KeepLog)).expect("nothing else logs in this process");
+        log::set_max_level(log::LevelFilter::Info);
+        let app = app();
+        let gate = Arc::new(FillGate::in_memory(SystemTime::now));
+        assert!(app.state::<Shell>().onepassword.gate.set(gate).is_ok());
+        let fill = || {
+            tauri::async_runtime::block_on(fill_now(app.handle().clone(), "r1".into())).map(|_| ())
+        };
+        let logged = || {
+            LOGGED
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()
+        };
+
+        use_fakes_for_test(
+            app.handle(),
+            Fakes {
+                enabled: Some(false),
+                ..Default::default()
+            },
+        );
+        assert_eq!(fill(), Err(Refusal::NotFilled.said()));
+        let off = logged();
+        assert!(
+            off.iter().any(|line| line.contains("turned off")),
+            "{off:?}"
+        );
+
+        use_fakes_for_test(
+            app.handle(),
+            Fakes {
+                enabled: Some(true),
+                ..Default::default()
+            },
+        );
+        assert_eq!(fill(), Err(Refusal::NotFilled.said()));
+        let no_helper = logged()[off.len()..].to_vec();
+        assert!(
+            no_helper
+                .iter()
+                .any(|line| line.contains("carries no 1Password helper")),
+            "{no_helper:?}"
+        );
+        assert!(
+            no_helper
+                .iter()
+                .any(|line| line.contains(&Refusal::Unavailable.said())),
+            "{no_helper:?}"
+        );
     }
 
     /// The fill that pauses every fill asks for the menus now, and again when the pause ends by
@@ -1923,9 +2440,9 @@ mod tests {
         use_fakes_for_test(
             app.handle(),
             Fakes {
-                vault: Some(Arc::new(NeverAsked)),
+                vault: Some(Arc::new(OneLogin)),
                 server: Some(Arc::new(PendingServer)),
-                ui: Some(Arc::new(Cancels)),
+                ui: Some(Arc::new(Continues)),
                 enabled: Some(true),
             },
         );
@@ -1965,6 +2482,10 @@ mod tests {
         fn resolve(&self, _: &str, _: &str, _: &str, _: Instant) -> Result<Login, Refusal> {
             panic!("never reached")
         }
+
+        fn has_password(&self, _: &str, _: &str, _: &str, _: Instant) -> Result<bool, Refusal> {
+            panic!("never reached")
+        }
     }
 
     /// The person continues at the begin step.
@@ -1977,13 +2498,62 @@ mod tests {
             }
         }
 
-        fn pick(&self, _: &str, _: &[Offer], _: Picking, _: Instant) -> Option<Picked> {
-            None
+        fn pick(&self, _: &str, _: &[Offer], _: Picking, _: Instant) -> PickEnd {
+            PickEnd::Closed
+        }
+
+        fn listed(&self) {}
+
+        fn skip_pick(&self) -> bool {
+            true
+        }
+
+        fn still_open(&self) -> bool {
+            true
         }
 
         fn confirm(&self, _: &str, _: &str, _: &str, _: Instant) -> Confirmed {
             Confirmed::DontFill
         }
+    }
+
+    /// Leaving at the account step asks 1Password nothing: five of those within 10 minutes do not
+    /// pause fills (six do, see `gate.rs`), while the request that was left is still not shown
+    /// again.
+    #[test]
+    fn leaving_at_the_account_step_five_times_does_not_pause_fills() {
+        let app = app();
+        let gate = Arc::new(FillGate::in_memory(SystemTime::now));
+        assert!(app
+            .state::<Shell>()
+            .onepassword
+            .gate
+            .set(gate.clone())
+            .is_ok());
+        let refreshes = record_refreshes(&app);
+        let ui = Arc::new(Cancels::default());
+        use_fakes_for_test(
+            app.handle(),
+            Fakes {
+                vault: Some(Arc::new(NeverAsked)),
+                server: Some(Arc::new(PendingServer)),
+                ui: Some(ui.clone()),
+                enabled: Some(true),
+            },
+        );
+        let fill = |id: &str| {
+            tauri::async_runtime::block_on(fill_now(app.handle().clone(), id.to_owned()))
+                .map(|_| ())
+        };
+        for id in ["r1", "r2", "r3", "r4", "r5"] {
+            assert_eq!(fill(id), Err(Refusal::NotFilled.said()), "{id}");
+        }
+        assert!(!gate.is_paused());
+        assert!(refreshes.calls().is_empty());
+        assert_eq!(ui.begun(), 5);
+        // The request that was left is refused before its window would open again.
+        assert_eq!(fill("r1"), Err(Refusal::NotFilled.said()));
+        assert_eq!(ui.begun(), 5, "the request that was left was shown again");
     }
 
     /// A fill thread that panics is the desktop's own failure (design decision 1): the page is told
@@ -2173,7 +2743,10 @@ mod tests {
     }
 
     impl ConfirmDialogs for StandIn {
-        fn ask(&self, message: String) -> Answer {
+        fn ask(&self, message: String, _: &dyn Fn() -> bool, showing: &dyn Fn() -> bool) -> Answer {
+            if !showing() {
+                return Answer::Unshown("the fill stopped waiting".into());
+            }
             self.asked.send(message).unwrap();
             match self.answer.lock().unwrap().recv() {
                 Ok(true) => Answer::Yes,
@@ -2279,14 +2852,42 @@ mod tests {
         assert_eq!(dialog.notices.try_recv().unwrap(), notice());
     }
 
+    /// A deadline already past shows no dialog, and is `Failed`, never `DontFill`: the person was
+    /// never asked, so it counts toward nothing, as a dialog not on screen by the deadline
+    /// (design decision 1).
     #[test]
     fn a_deadline_already_past_shows_no_dialog() {
         let (dialogs, dialog) = stand_in();
-        assert!(matches!(
-            confirm_with(dialogs, "the message".into(), notice(), Instant::now()),
-            Confirmed::DontFill
-        ));
+        let confirmed = confirm_with(dialogs, "the message".into(), notice(), Instant::now());
+        assert!(
+            matches!(confirmed, Confirmed::Failed),
+            "a confirmation never shown ended as {confirmed:?}"
+        );
         assert!(dialog.asked.recv_timeout(SHORT).is_err());
+    }
+
+    /// A fill that stopped waiting never brings the main window forward: `ask` looks before it
+    /// shows or focuses the main window, not only before the dialog. The mock runtime has no
+    /// dialog plugin, so an `ask` that went on to the dialog would panic.
+    #[test]
+    fn an_ended_fill_does_not_bring_the_main_window_forward() {
+        let app = app();
+        tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let asking = NativeConfirm(app.handle().clone());
+        let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            asking.ask("the message".into(), &|| false, &|| {
+                panic!("an ended fill was asked to show its dialog")
+            })
+        }));
+        assert_eq!(
+            answer.ok(),
+            Some(Answer::Unshown(
+                "the fill stopped waiting before it could be shown".into()
+            )),
+            "an ended fill went on to show the main window and the dialog"
+        );
     }
 
     /// The sign-in routes, with how many times they were opened.
@@ -2379,7 +2980,7 @@ mod tests {
     struct Unshowable;
 
     impl ConfirmDialogs for Unshowable {
-        fn ask(&self, _: String) -> Answer {
+        fn ask(&self, _: String, _: &dyn Fn() -> bool, _: &dyn Fn() -> bool) -> Answer {
             Answer::Unshown("there is no main window to show it over".into())
         }
 
@@ -2407,7 +3008,7 @@ mod tests {
     struct Panicking;
 
     impl ConfirmDialogs for Panicking {
-        fn ask(&self, _: String) -> Answer {
+        fn ask(&self, _: String, _: &dyn Fn() -> bool, _: &dyn Fn() -> bool) -> Answer {
             panic!("the dialog plugin panicked")
         }
 
@@ -2435,6 +3036,73 @@ mod tests {
             started.elapsed() < Duration::from_secs(2),
             "it waited for the deadline"
         );
+    }
+
+    /// A stand-in whose dialog cannot be shown either, but which takes `0` to find out: the main
+    /// window is slow to show or focus.
+    struct SlowlyUnshowable(Duration);
+
+    impl ConfirmDialogs for SlowlyUnshowable {
+        fn ask(&self, _: String, _: &dyn Fn() -> bool, _: &dyn Fn() -> bool) -> Answer {
+            std::thread::sleep(self.0);
+            Answer::Unshown("couldn't show the main window: too slow".into())
+        }
+
+        fn notify(&self, _: &'static str, _: String) {
+            panic!("no notice for a dialog never shown")
+        }
+    }
+
+    /// A confirmation not yet on screen when the fill stops waiting is `Failed`, never `Lapsed`:
+    /// a lapse counts toward the pause of 3, and the person was never asked (design decision 1).
+    #[test]
+    fn a_confirmation_not_shown_by_the_deadline_is_failed_not_lapsed() {
+        let confirmed = confirm_with(
+            SlowlyUnshowable(Duration::from_millis(600)),
+            "the message".into(),
+            notice(),
+            Instant::now() + Duration::from_millis(150),
+        );
+        assert!(
+            matches!(confirmed, Confirmed::Failed),
+            "a confirmation never shown ended as {confirmed:?}"
+        );
+    }
+
+    /// A stand-in that is slow to get the main window ready, then shows its dialog if `showing`
+    /// allows it, and sends whether it did.
+    struct SlowlyReady(Duration, mpsc::Sender<bool>);
+
+    impl ConfirmDialogs for SlowlyReady {
+        fn ask(&self, _: String, _: &dyn Fn() -> bool, showing: &dyn Fn() -> bool) -> Answer {
+            std::thread::sleep(self.0);
+            let shown = showing();
+            self.1.send(shown).unwrap();
+            if shown {
+                Answer::No
+            } else {
+                Answer::Unshown("the fill stopped waiting".into())
+            }
+        }
+
+        fn notify(&self, _: &'static str, _: String) {
+            panic!("no notice for a dialog never shown")
+        }
+    }
+
+    /// A dialog the fill stopped waiting for before it could appear never appears: the fill
+    /// already ended as `Failed`, so no dialog may still ask the person.
+    #[test]
+    fn a_confirmation_the_fill_stopped_waiting_for_never_appears() {
+        let (shown_tx, shown) = mpsc::channel();
+        let confirmed = confirm_with(
+            SlowlyReady(Duration::from_millis(400), shown_tx),
+            "the message".into(),
+            notice(),
+            Instant::now() + Duration::from_millis(100),
+        );
+        assert!(matches!(confirmed, Confirmed::Failed), "{confirmed:?}");
+        assert_eq!(shown.recv_timeout(LONG), Ok(false), "the dialog appeared");
     }
 
     fn some_offers() -> Vec<Offer> {
@@ -2479,6 +3147,42 @@ mod tests {
         assert_eq!(picker.answer(fill, until), Reply::Cancelled);
     }
 
+    /// A Continue with an account that is blank once trimmed, by Rust's `trim` (Unicode
+    /// White_Space, U+0085 too), is refused with `ACCOUNT_BLANK`: the step stays, still awaiting
+    /// the person's answer, and nothing is answered. Only Cancel (None) cancels.
+    #[test]
+    fn a_blank_account_at_continue_is_refused_and_the_step_stays() {
+        for blank in ["", "   ", "\u{85}", " \u{85}\u{2028}\u{3000} "] {
+            let picker = Picker::default();
+            let until = Instant::now() + Duration::from_millis(500);
+            let fill = picker.begin(
+                "https://github.com",
+                "this computer",
+                None,
+                until,
+                Remembered::none(),
+            );
+            assert_eq!(
+                picker.begin_answer(fill, Some(blank.into())).err(),
+                Some(ACCOUNT_BLANK),
+                "{blank:?}"
+            );
+            assert_eq!(picker.lock().awaiting, Awaiting::Begin, "{blank:?}");
+            assert!(picker.lock().answer.is_none(), "{blank:?}");
+            assert!(
+                matches!(picker.session().step, PickStep::Begin { .. }),
+                "{blank:?}"
+            );
+            let shown = picker.begin_answer(fill, None).unwrap();
+            assert_eq!(
+                (shown.fill, shown.step),
+                (fill, PickStep::Closed),
+                "{blank:?}"
+            );
+            assert_eq!(picker.answer(fill, until), Reply::Cancelled, "{blank:?}");
+        }
+    }
+
     /// An earlier fill's answer, ending or wait never touches a newer fill.
     #[test]
     fn an_earlier_fill_never_answers_or_ends_a_newer_one() {
@@ -2504,7 +3208,7 @@ mod tests {
         assert_eq!(picker.answer(first, Instant::now()), Reply::Cancelled);
         assert!(!picker.end(first, None));
         assert!(!picker.pick(first, "https://github.com", &offers, Picking::default()));
-        let shown = picker.begin_answer(first, Some("Work".into()));
+        let shown = picker.begin_answer(first, Some("Work".into())).unwrap();
         assert_eq!(shown.fill, second);
         assert!(matches!(shown.step, PickStep::Begin { .. }));
         assert_eq!(picker.lock().awaiting, Awaiting::Begin);
@@ -2512,7 +3216,8 @@ mod tests {
 
         std::thread::scope(|scope| {
             // Continue waits for what the window shows next: the pick step.
-            let answering = scope.spawn(|| picker.begin_answer(second, Some("Work".into())));
+            let answering =
+                scope.spawn(|| picker.begin_answer(second, Some("Work".into())).unwrap());
             assert_eq!(picker.answer(second, until), Reply::Given("Work".into()));
             assert!(picker.pick(second, "https://github.com", &offers, Picking::default()));
             let shown = answering.join().unwrap();
@@ -2536,6 +3241,71 @@ mod tests {
             PickStep::Closed
         );
         assert_eq!(picker.answer(second, until), Reply::Given(key));
+    }
+
+    /// One login matches, so the fill skips the list: the page still waiting on Continue is told
+    /// the window is closed, the window is no longer open for the fill, and a window the person
+    /// closed meanwhile is not skipped past.
+    #[test]
+    fn skipping_the_list_closes_the_window_for_the_page_that_awaits_its_next_step() {
+        let picker = Picker::default();
+        let until = Instant::now() + LONG;
+        let fill = picker.begin(
+            "https://github.com",
+            "this computer",
+            None,
+            until,
+            Remembered::none(),
+        );
+        std::thread::scope(|scope| {
+            let answering = scope.spawn(|| picker.begin_answer(fill, Some("Work".into())).unwrap());
+            assert_eq!(picker.answer(fill, until), Reply::Given("Work".into()));
+            assert!(picker.skip(fill));
+            let shown = answering.join().unwrap();
+            assert_eq!((shown.fill, shown.step), (fill, PickStep::Closed));
+        });
+        assert!(
+            !picker.open(fill),
+            "a skipped window still says it is open for its fill"
+        );
+        // Nothing is left to skip once it is skipped, or for another fill.
+        assert!(!picker.skip(fill));
+        assert!(!picker.skip(fill + 1));
+
+        let closed = picker.begin(
+            "https://github.com",
+            "this computer",
+            None,
+            until,
+            Remembered::none(),
+        );
+        picker.closed_by_person();
+        assert!(!picker.skip(closed));
+    }
+
+    /// A fill whose wait has already ended shows nothing more: it neither skips the list nor shows
+    /// it. With one login, its confirmation is never asked; with several, no list is shown. Either
+    /// way the fill ends past the account step (`PickEnd::NotShown`), counted toward the pause of 3
+    /// and recorded, as a declined confirmation is.
+    #[test]
+    fn a_fill_past_its_deadline_neither_skips_nor_shows_the_list() {
+        let picker = Picker::default();
+        let offers = some_offers();
+        for step in ["skip", "pick"] {
+            let fill = picker.begin(
+                "https://github.com",
+                "this computer",
+                None,
+                Instant::now(),
+                Remembered::none(),
+            );
+            let shown = match step {
+                "skip" => picker.skip(fill),
+                _ => picker.pick(fill, "https://github.com", &offers, Picking::default()),
+            };
+            assert!(!shown, "{step} went on past the fill's deadline");
+            assert!(!picker.open(fill), "{step}");
+        }
     }
 
     /// A fill whose window is dropped without `ended` (its thread panicked) closes the window;

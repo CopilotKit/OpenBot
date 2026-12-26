@@ -343,32 +343,81 @@ Before the first fill, open 1Password and turn on Settings → Developer → Int
 SDKs. Choose **Fill from 1Password** on the sign-in form. Then:
 
 1. OpenBot Desktop opens its own window. It names the site and the OpenBot that asks, and asks
-   which 1Password account to use. It asks 1Password nothing until you choose to continue there.
+   **Which 1Password account?** Type the name at the top of 1Password's sidebar. If you used an
+   account before, the window shows it with **Continue** ready: press Enter to continue, or choose
+   **Use a different account** to type another. OpenBot Desktop asks 1Password nothing until you
+   continue. If you continue with a name that is only spaces, the window says "Type your 1Password
+   account name, or press Cancel." and stays at the account step. A name over 256 characters is
+   refused too, and the window says to use the name at the top of 1Password's sidebar. The
+   message goes as soon as you change the account. If fills from 1Password are turned off while
+   the window is open, it says "This copy of OpenBot Desktop can't fill from 1Password."
 2. OpenBot Desktop asks 1Password for the logins it holds for that site. 1Password asks you to
-   approve. If 1Password refuses, the window says so and what to do.
-3. You pick one login. Only logins saved for the same site are offered. A website you set to Never
-   autofill in 1Password is not offered.
-4. OpenBot Desktop asks you to confirm each fill.
-5. OpenBot Desktop fills the sign-in itself. The page never sees your password, only whether the
+   approve. If 1Password refuses, the window says so and what to do. It also says so when
+   1Password ended its session with OpenBot Desktop, or is getting too many requests from it. If
+   1Password has no account with that name, the window says so. Close it and choose **Fill from
+   1Password** again with the right name. A vault your account is not allowed to read items in is
+   skipped, and the other vaults are listed.
+3. OpenBot Desktop's 1Password helper reads each login that matches the site, to see whether it has
+   a password. This happens before you choose a login, but the password stays in the helper: OpenBot
+   Desktop learns only yes or no. A login with no password is left out, and so is a login that is
+   gone since 1Password listed it (deleted, moved, or no longer a login). If 1Password refuses to
+   read a login for any other reason, or is locked, or ends the session, or no longer finds the
+   account, the window says so and the fill ends. When it no longer finds the account, OpenBot
+   Desktop does not keep that name (below). The sign-in form says only "Nothing was filled from
+   1Password.", as for every fill that ends without a fill, and the fill counts toward the pause
+   (below). Try again. If you close the window meanwhile, no more logins are read.
+4. If several logins match, you pick one. Only logins saved for the same site, and that have a
+   password, are offered. A website you set to Never autofill in 1Password is not offered. When
+   exactly one matching login has a password, the window closes and you go straight to the
+   confirmation, without a list to choose from. Remember and Forget (below) belong to the list, so
+   they are not offered then.
+5. OpenBot Desktop asks you to confirm each fill. If it can't show the confirmation, nothing is
+   filled and the window opens again to say "OpenBot Desktop couldn't show the confirmation for
+   this login, so nothing was filled. Try again." If the fill's time runs out before the
+   confirmation is shown, nothing is filled and the window stays closed: the request is over. A
+   confirmation not shown in time never appears later.
+6. OpenBot Desktop fills the sign-in itself. The page never sees your password, only whether the
    sign-in worked. If OpenBot Desktop sent the login but couldn't read the answer, the page says so.
    Check the sign-in before you try again.
 
 OpenBot never saves a username or a password from 1Password, even when your Password manager is on.
 If you do not finish, nothing is filled.
 
+If a login matches the site but has no password, and no other login is left, the window says
+"1Password has no login with a password for {site}." When no login matches the site, or every
+one that did is gone, it says "1Password has no login saved for {site}." Both point you to **Take
+over** on the sign-in form. Use that for a site that signs in with Google or another provider.
+
 If several fills end without a fill in a short time, OpenBot Desktop pauses fills from 1Password.
-Only fills that you end count: you cancel, do not confirm, or do not answer in time. A fill that
-fails because OpenBot Desktop or 1Password could not do its part does not count. To start fills
-again, choose **Allow 1Password Fills Again** in the OpenBot Desktop menu. The pause also ends by
-itself after an hour.
+Three fills that end after the account step, within 10 minutes, pause fills: you close the window
+while 1Password lists the logins (once it has listed them) or checks them, a check of a login
+ends the fill for any reason (1Password refuses, is locked or not reached, ends the session, no
+longer finds the account, or the check runs out of time), you close the list of logins (with
+logins in it or none), you do not confirm, or you do not answer in time. These all count the same
+way, so the pause does not tell a site whether you have logins for it. A fill you leave at the
+account step, before 1Password is asked anything, has a looser limit, six within 10 minutes:
+Cancel, close, or no answer in time. Any other fill that fails outside the checks, because OpenBot
+Desktop or 1Password could not do its part, does not count, such as 1Password refusing to list the
+logins, or a confirmation OpenBot Desktop could not show. To start fills again, choose **Allow
+1Password Fills Again** in the OpenBot Desktop menu. The pause also ends by itself after an hour.
 
 OpenBot Desktop keeps, on your computer, the name of the 1Password account you last continued
-with, so the window can suggest it next time.
+with, so the window can suggest it next time. It keeps a name only once 1Password accepts it and
+lists that account's logins, so a mistyped name is not kept. When 1Password says it has no account
+of the name you continued with, whether it says so when listing the logins, checking one, or
+reading the one you confirmed, OpenBot Desktop does not keep that name. If it was the name it
+kept, it forgets it, so the next window asks for the account again. If it was a new name, the
+account it kept before stays.
 
-When you pick a login, you can choose to remember it for that site. If the sign-in works, OpenBot
-Desktop puts that login first next time you use the same 1Password account. It keeps only the
-account name and which vault and item you chose, never the password. You still confirm each fill.
-It remembers only while your Password manager is on, and **Forget** removes it.
+When you pick a login from a list, you can choose to remember it for that site. If the sign-in
+works, OpenBot Desktop puts that login first next time you use the same 1Password account. It keeps
+only the account name and which vault and item you chose, never the password. You still confirm
+each fill. It remembers only while your Password manager is on, and **Forget** removes it. Forget is
+in the window that lists the logins, or that says no login is left. If OpenBot Desktop can't
+forget the login, the window says "OpenBot Desktop couldn't forget the login. Try again." and keeps
+the list. With exactly one matching login
+with a password there is no list, so to forget a remembered login, use **Forget** the next time two
+or more logins with a password match the site, or none does.
 
 ## Two scopes, and a third for teams
 

@@ -3,10 +3,12 @@ Website passwords from the person's 1Password, for OpenBot's sign-in requests, i
 Desktop only.
 
 Only a small helper bundled with the app talks to 1Password (`helper.rs`); this shell decides
-everything else. What a page ever sees of a failure is `Refusal::said`: one of its fixed sentences,
-or, for `Refusal::Server`, the OpenBot server's own problem sentence (`server.rs` replaces its
-control and format characters with spaces and keeps at most 300 characters). Never a value, a
-title, a website, an id or a word the helper or 1Password wrote.
+everything else. What a page ever sees of a failure is `Refusal::for_page`: "Nothing was filled
+from 1Password." for anything 1Password or the helper answered and whenever this copy can't fill
+at all (fills turned off, or no helper in this build), otherwise one of `said`'s fixed
+sentences, or, for `Refusal::Server`, the OpenBot server's own problem sentence (`server.rs`
+replaces its control and format characters with spaces and keeps at most 300 characters). Never
+a value, a title, a website, an id or a word the helper or 1Password wrote.
 
 A password travels as a `Secret` from the helper's answer line to the one submit it is read for. It
 is never printed or written down, and the copies this code holds are wiped when dropped. Some
@@ -28,10 +30,11 @@ pub mod remembered;
 pub mod server;
 pub mod site;
 
-/// 1Password, as the rest of the shell uses it. `list` and `resolve` wait for the helper's answer
-/// no later than `until`, the deadline of the fill they are part of: a call may wait on 1Password's
-/// own approval prompt, which the person answers in their own time. Taking the helper's lock and
-/// writing the request to it are not bounded by `until`; they are assumed to be quick.
+/// 1Password, as the rest of the shell uses it. `list`, `resolve` and `has_password` wait for the
+/// helper's answer no later than `until`, the deadline of the fill they are part of: a call may
+/// wait on 1Password's own approval prompt, which the person answers in their own time. Taking the
+/// helper's lock and writing the request to it are not bounded by `until`; they are assumed to be
+/// quick.
 pub trait OnePassword: Send + Sync {
     fn available(&self) -> bool;
     fn list(&self, account: &str, until: Instant) -> Result<Vec<protocol::Item>, Refusal>;
@@ -42,30 +45,56 @@ pub trait OnePassword: Send + Sync {
         item_id: &str,
         until: Instant,
     ) -> Result<protocol::Login, Refusal>;
+    /// Whether one Login has a password to fill, for the same `until` (the helper's `check`). The
+    /// helper reads the whole item from 1Password to answer, before the person picks or confirms a
+    /// login; the password stays in the helper process and only yes or no reaches this shell.
+    fn has_password(
+        &self,
+        account: &str,
+        vault_id: &str,
+        item_id: &str,
+        until: Instant,
+    ) -> Result<bool, Refusal>;
 }
 
 /// Why nothing was filled, as the page may be told it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
     Unavailable,
-    /// The one answer for a cancel at any step, no matching login, a declined confirmation, a wait
-    /// on the person that ran out, and a request that already ended one of those ways. They read
-    /// the same so a page cannot tell them apart.
+    /// The one answer for a cancel or a close at any step, no matching login (or none with a
+    /// password), a declined confirmation, a wait on the person that ran out, and a request that
+    /// already ended one of those ways. They read the same so a page cannot tell them apart.
     NotFilled,
+    /// 1Password refused while the logins that match the site were checked for a password, before
+    /// any was offered. A check runs only when a login matches, so the page is told exactly what
+    /// `NotFilled` tells it, and the ending counts like one; only the desktop's window, which the
+    /// page cannot see, says why (`in_window`).
+    NotChecked(Box<Refusal>),
     NotEnabled,
     Locked,
     Denied,
     NotFound,
+    /// 1Password has no account of the name the person gave. Not a missing login: the person is
+    /// told to check the name, so they do not hunt for a login that is there.
+    AccountNotFound,
     Refused,
+    /// 1Password ended its session with OpenBot Desktop, or no longer takes it as signed in. About
+    /// the session, not one login, so a fill ends on it, and the next request gets a new helper.
+    SessionExpired,
+    /// 1Password is limiting OpenBot Desktop's requests. About the session, not one login, so a
+    /// fill ends on it.
+    RateLimited,
     UntrustedLibrary,
     /// Also a helper that exited, or answered anything but the protocol. A helper that ran out of
     /// time waiting on the person (1Password's approval prompt) is `NotFilled`.
     Unreachable,
     Busy,
     Paused,
-    /// The desktop could not show its own 1Password window or dialog, so the person was never
-    /// asked. It is not the person's doing, so it does not count toward the pause. Nothing has
-    /// been read from 1Password by then.
+    /// The desktop could not show its own 1Password window at the account step, so the person was
+    /// never asked and nothing was read from 1Password. Also a fill thread that stopped
+    /// unexpectedly (`fill_now`), at any step, so possibly after reads. Neither is the person's
+    /// doing, so it does not count toward the pause. A confirmation dialog that could not be shown
+    /// is `NotFilled`, not this.
     WindowFailed,
     NotOpen,
     NotSignedIn,
@@ -92,7 +121,7 @@ impl Refusal {
     pub fn said(&self) -> String {
         let sentence = match self {
             Refusal::Unavailable => "This copy of OpenBot Desktop can't fill from 1Password.",
-            Refusal::NotFilled => "Nothing was filled from 1Password.",
+            Refusal::NotFilled | Refusal::NotChecked(_) => "Nothing was filled from 1Password.",
             Refusal::NotEnabled => {
                 "1Password isn't set up for OpenBot Desktop. In 1Password, turn on Settings → \
                  Developer → Integrate with 1Password SDKs, then try again."
@@ -102,7 +131,19 @@ impl Refusal {
             Refusal::NotFound => {
                 "1Password couldn't find that login. It may have been moved or deleted."
             }
+            Refusal::AccountNotFound => {
+                "1Password couldn't find an account with that name. Use the name at the top of \
+                 1Password's sidebar."
+            }
             Refusal::Refused => "1Password refused to read that login.",
+            Refusal::SessionExpired => {
+                "1Password ended its session with OpenBot Desktop. Try again, and approve OpenBot \
+                 Desktop in 1Password if it asks."
+            }
+            Refusal::RateLimited => {
+                "1Password is getting too many requests from OpenBot Desktop. Wait a minute, then \
+                 try again."
+            }
             Refusal::UntrustedLibrary => {
                 "OpenBot Desktop didn't use 1Password, because the 1Password app's files aren't \
                  signed by 1Password. Reinstall 1Password from 1password.com, then try again."
@@ -133,6 +174,54 @@ impl Refusal {
             }
         };
         sentence.to_owned()
+    }
+
+    /// The sentence the page is told, the one place a fill's answer to the page is made
+    /// (`fill_now`). Whatever 1Password or its helper answered, or whether this copy can fill at
+    /// all, the page gets `NotFilled`'s sentence: only the desktop's window says why. Only what is
+    /// about the request, the desktop's own pause and gate, or its window keeps its own sentence.
+    pub fn for_page(&self) -> String {
+        match self {
+            Refusal::Unavailable
+            | Refusal::NotFilled
+            | Refusal::NotChecked(_)
+            | Refusal::NotEnabled
+            | Refusal::Locked
+            | Refusal::Denied
+            | Refusal::NotFound
+            | Refusal::AccountNotFound
+            | Refusal::Refused
+            | Refusal::SessionExpired
+            | Refusal::RateLimited
+            | Refusal::UntrustedLibrary
+            | Refusal::Unreachable => Refusal::NotFilled.said(),
+            Refusal::Busy
+            | Refusal::Paused
+            | Refusal::WindowFailed
+            | Refusal::NotOpen
+            | Refusal::NotSignedIn
+            | Refusal::BadRequest
+            | Refusal::SentUnknown
+            | Refusal::Server(_) => self.said(),
+        }
+    }
+
+    /// The sentence the desktop's own window shows for it, during a fill for `site`: `said`, but
+    /// for `NotChecked` the refusal itself, in words that are true before any login is picked.
+    pub fn in_window(&self, site: &str) -> String {
+        match self {
+            Refusal::NotChecked(why) => match why.as_ref() {
+                Refusal::Refused => format!("1Password refused to check your logins for {site}."),
+                // `list` had just answered for the account, so its name was right a moment
+                // before. It is not kept (see `drop_account` in `desktop_onepassword.rs`).
+                Refusal::AccountNotFound => format!(
+                    "1Password no longer finds that account, so it couldn't check your logins for \
+                     {site}. Next time, use the name at the top of 1Password's sidebar."
+                ),
+                why => why.in_window(site),
+            },
+            refusal => refusal.said(),
+        }
     }
 }
 
@@ -169,12 +258,16 @@ mod tests {
         fn after(refusal: &Refusal) -> Option<Refusal> {
             match refusal {
                 Refusal::Unavailable => Some(Refusal::NotFilled),
-                Refusal::NotFilled => Some(Refusal::NotEnabled),
+                Refusal::NotFilled => Some(Refusal::NotChecked(Box::new(Refusal::Refused))),
+                Refusal::NotChecked(_) => Some(Refusal::NotEnabled),
                 Refusal::NotEnabled => Some(Refusal::Locked),
                 Refusal::Locked => Some(Refusal::Denied),
                 Refusal::Denied => Some(Refusal::NotFound),
-                Refusal::NotFound => Some(Refusal::Refused),
-                Refusal::Refused => Some(Refusal::UntrustedLibrary),
+                Refusal::NotFound => Some(Refusal::AccountNotFound),
+                Refusal::AccountNotFound => Some(Refusal::Refused),
+                Refusal::Refused => Some(Refusal::SessionExpired),
+                Refusal::SessionExpired => Some(Refusal::RateLimited),
+                Refusal::RateLimited => Some(Refusal::UntrustedLibrary),
                 Refusal::UntrustedLibrary => Some(Refusal::Unreachable),
                 Refusal::Unreachable => Some(Refusal::Busy),
                 Refusal::Busy => Some(Refusal::Paused),
@@ -198,11 +291,15 @@ mod tests {
         let expected = [
             "This copy of OpenBot Desktop can't fill from 1Password.",
             "Nothing was filled from 1Password.",
+            "Nothing was filled from 1Password.",
             "1Password isn't set up for OpenBot Desktop. In 1Password, turn on Settings → Developer → Integrate with 1Password SDKs, then try again.",
             "1Password is locked. Unlock it, then try again.",
             "1Password didn't allow OpenBot Desktop to read your logins.",
             "1Password couldn't find that login. It may have been moved or deleted.",
+            "1Password couldn't find an account with that name. Use the name at the top of 1Password's sidebar.",
             "1Password refused to read that login.",
+            "1Password ended its session with OpenBot Desktop. Try again, and approve OpenBot Desktop in 1Password if it asks.",
+            "1Password is getting too many requests from OpenBot Desktop. Wait a minute, then try again.",
             "OpenBot Desktop didn't use 1Password, because the 1Password app's files aren't signed by 1Password. Reinstall 1Password from 1password.com, then try again.",
             "OpenBot Desktop couldn't reach the 1Password app. Make sure it is open, then try again.",
             "A fill from 1Password is already open in OpenBot Desktop.",
@@ -237,6 +334,56 @@ mod tests {
             );
         }
         assert_ne!(Refusal::Unreachable.said(), Refusal::Refused.said());
+    }
+
+    #[test]
+    fn the_page_hears_nothing_was_filled_for_every_refusal_about_1password() {
+        for refusal in every_refusal() {
+            let own_sentence = matches!(
+                refusal,
+                Refusal::Busy
+                    | Refusal::Paused
+                    | Refusal::WindowFailed
+                    | Refusal::NotOpen
+                    | Refusal::NotSignedIn
+                    | Refusal::BadRequest
+                    | Refusal::SentUnknown
+                    | Refusal::Server(_)
+            );
+            let expected = if own_sentence {
+                refusal.said()
+            } else {
+                Refusal::NotFilled.said()
+            };
+            assert_eq!(refusal.for_page(), expected, "{refusal:?}");
+        }
+    }
+
+    #[test]
+    fn a_refused_check_tells_the_page_nothing_and_the_window_why() {
+        let site = "https://github.com";
+        let refused = Refusal::NotChecked(Box::new(Refusal::Refused));
+        assert_eq!(refused.said(), Refusal::NotFilled.said());
+        assert_eq!(
+            refused.in_window(site),
+            "1Password refused to check your logins for https://github.com."
+        );
+        let no_account = Refusal::NotChecked(Box::new(Refusal::AccountNotFound));
+        assert_eq!(no_account.said(), Refusal::NotFilled.said());
+        assert_eq!(
+            no_account.in_window(site),
+            "1Password no longer finds that account, so it couldn't check your logins for \
+             https://github.com. Next time, use the name at the top of 1Password's sidebar."
+        );
+        let locked = Refusal::NotChecked(Box::new(Refusal::Locked));
+        assert_eq!(locked.said(), Refusal::NotFilled.said());
+        assert_eq!(locked.in_window(site), Refusal::Locked.said());
+        for refusal in every_refusal()
+            .into_iter()
+            .filter(|refusal| !matches!(refusal, Refusal::NotChecked(_)))
+        {
+            assert_eq!(refusal.in_window(site), refusal.said(), "{refusal:?}");
+        }
     }
 
     #[test]
