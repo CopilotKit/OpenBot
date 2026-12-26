@@ -5,6 +5,7 @@ import {
   asked,
   browser,
   buildWindow,
+  cloudBuilt,
   open,
   type Page,
   settled,
@@ -73,11 +74,25 @@ withSetupWindow();
 const ROOT = "/Users/fixture/OpenBot";
 
 /**
+ * The launch's question whether an earlier OpenBot is here, held (`mode: "never"`) while a test
+ * scripts the rest, answered now: found, so the move's install starts with no click.
+ */
+const foundAtLaunch = (page: Page) =>
+  page.evaluate(
+    (root) =>
+      globalThis.__workbench?.setAnswer("scv1_move_pending", {
+        mode: "value",
+        value: { root },
+      }),
+    ROOT,
+  );
+
+/**
  * The earlier OpenBot found at launch, carried over, and native Start done: the move runs and
  * fails with `problem`, as `scv1_move_run` (desktop_scv1_move.rs) answers it.
  */
 async function moveFails(page: Page, problem: { said: string; kind?: string }) {
-  // Found at launch: answered before the window's first ask.
+  // Found at launch, once the rest is scripted (`foundAtLaunch`): finding it starts the move.
   await page.addInitScript(`
     let control;
     Object.defineProperty(globalThis, "__workbench", {
@@ -85,10 +100,7 @@ async function moveFails(page: Page, problem: { said: string; kind?: string }) {
       get: () => control,
       set: (next) => {
         control = next;
-        next.setAnswer("scv1_move_pending", {
-          mode: "value",
-          value: { root: ${JSON.stringify(ROOT)} },
-        });
+        next.setAnswer("scv1_move_pending", { mode: "never" });
       },
     });
   `);
@@ -112,7 +124,7 @@ async function moveFails(page: Page, problem: { said: string; kind?: string }) {
     },
     { problem },
   );
-  await page.getByRole("button", { name: "Install", exact: true }).click();
+  await foundAtLaunch(page);
   try {
     await page
       .getByRole("button", { name: "Retry", exact: true })
@@ -164,6 +176,104 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
         expect(shown.failedRows).toEqual([
           "Packing up your Bots and their work",
         ]);
+      } finally {
+        await page.close();
+      }
+    });
+  }
+
+  /*
+   * An earlier OpenBot found on this computer is always moved here: the native install never keeps
+   * one beside it. So the first launch that finds it goes straight into Self-Contained's install, as
+   * Install would, with no choice of where OpenBot runs (Cloud or Business would strand it). A
+   * launch that would open a saved Cloud or Business connection goes the same way.
+   */
+  for (const saved of ["nothing saved", "a saved Cloud connection"] as const) {
+    test(`with ${saved}, an earlier OpenBot found at launch starts the move with no choice shown`, async () => {
+      const page = await browser.newPage({
+        viewport: { width: 900, height: 750 },
+      });
+      try {
+        await page.addInitScript(`
+          globalThis.__buttons = [];
+          new MutationObserver(() => {
+            for (const button of document.querySelectorAll("button, [role=radio]")) {
+              const said = button.getAttribute("aria-label") || button.textContent || "";
+              if (!globalThis.__buttons.includes(said)) globalThis.__buttons.push(said);
+            }
+          }).observe(document, { childList: true, subtree: true, characterData: true });
+          let control;
+          Object.defineProperty(globalThis, "__workbench", {
+            configurable: true,
+            get: () => control,
+            set: (next) => {
+              control = next;
+              next.setAnswer("scv1_move_pending", {
+                mode: "value",
+                value: { root: ${JSON.stringify(ROOT)} },
+              });
+              ${
+                saved === "a saved Cloud connection"
+                  ? `next.setAnswer("connection", {
+                       mode: "value",
+                       value: { mode: "connected", address: "https://cloud.openbot.test", signedIn: true },
+                     });`
+                  : ""
+              }
+              next.setAnswer("prepare_installation", { mode: "never" });
+            },
+          });
+        `);
+        await open(page, "", cloudBuilt);
+        const seen = () =>
+          page.evaluate(() => ({
+            buttons: (globalThis as { __buttons?: string[] }).__buttons,
+            calls: globalThis.__workbench
+              ?.calls()
+              .map(({ command }) => command),
+          }));
+        try {
+          await page.evaluate(
+            () =>
+              new Promise<void>((resolve, reject) => {
+                const since = performance.now();
+                const look = () => {
+                  if (
+                    globalThis.__workbench
+                      ?.calls()
+                      .some(({ command }) => command === "prepare_installation")
+                  )
+                    resolve();
+                  else if (performance.now() - since > 10_000)
+                    reject(new Error("no prepare_installation in 10 s"));
+                  else setTimeout(look, 50);
+                };
+                look();
+              }),
+          );
+        } catch (error) {
+          throw new Error(
+            `The move's install never started: ${JSON.stringify(await seen())}`,
+            { cause: error },
+          );
+        }
+        const shown = await seen();
+        console.log(
+          `earlier OpenBot found, ${saved}: ${JSON.stringify(shown)}`,
+        );
+        // The choice of where OpenBot runs never showed, not even for a moment.
+        expect(
+          (shown.buttons ?? []).filter((said) =>
+            ["Install", "Sign in to OpenBot Cloud", "Connect to it"].includes(
+              said,
+            ),
+          ),
+        ).toEqual([]);
+        expect(shown.calls).toContain("keep_self_contained");
+        // Not the saved connection: it would leave the earlier OpenBot running with nothing managing it.
+        expect(shown.calls).not.toContain("show_connected");
+        if (saved === "a saved Cloud connection")
+          expect(shown.calls).toContain("use_this_computer");
       } finally {
         await page.close();
       }
@@ -382,10 +492,7 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
         get: () => control,
         set: (next) => {
           control = next;
-          next.setAnswer("scv1_move_pending", {
-            mode: "value",
-            value: { root: ${JSON.stringify(ROOT)} },
-          });
+          next.setAnswer("scv1_move_pending", { mode: "never" });
         },
       });
     `);
@@ -406,7 +513,7 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
       control?.setAnswer("start_stack", { mode: "value", value: null });
       control?.setAnswer("scv1_move_run", { mode: "never" });
     });
-    await page.getByRole("button", { name: "Install", exact: true }).click();
+    await foundAtLaunch(page);
     await page
       .getByRole("heading", { name: "Moving your earlier OpenBot here" })
       .waitFor({ timeout: 10_000 });
@@ -582,10 +689,7 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
           get: () => control,
           set: (next) => {
             control = next;
-            next.setAnswer("scv1_move_pending", {
-              mode: "value",
-              value: { root: ${JSON.stringify(ROOT)} },
-            });
+            next.setAnswer("scv1_move_pending", { mode: "never" });
           },
         });
       `);
@@ -610,7 +714,7 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
           value: { putBack: null, settings: null },
         });
       });
-      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await foundAtLaunch(page);
       await page
         .getByRole("heading", { name: "Moving your earlier OpenBot here" })
         .waitFor({ timeout: 10_000 });
@@ -1156,10 +1260,7 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
           get: () => control,
           set: (next) => {
             control = next;
-            next.setAnswer("scv1_move_pending", {
-              mode: "value",
-              value: { root: ${JSON.stringify(ROOT)} },
-            });
+            next.setAnswer("scv1_move_pending", { mode: "never" });
           },
         });
       `);
@@ -1197,9 +1298,7 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
           page.evaluate(() =>
             document.documentElement.outerHTML.includes("RAWKEYTAIL"),
           );
-        await page
-          .getByRole("button", { name: "Install", exact: true })
-          .click();
+        await foundAtLaunch(page);
         await page
           .getByRole("button", { name: "Back", exact: true })
           .waitFor({ timeout: 10_000 });
@@ -1272,10 +1371,7 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
           get: () => control,
           set: (next) => {
             control = next;
-            next.setAnswer("scv1_move_pending", {
-              mode: "value",
-              value: { root: ${JSON.stringify(ROOT)} },
-            });
+            next.setAnswer("scv1_move_pending", { mode: "never" });
           },
         });
       `);
@@ -1305,7 +1401,7 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
           (sentence) => document.body.innerText.includes(sentence),
           NEUTRAL_AT_AI,
         );
-      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await foundAtLaunch(page);
       await page
         .getByRole("button", { name: "Back", exact: true })
         .waitFor({ timeout: 10_000 });

@@ -67,6 +67,7 @@ import {
   Scv1MoveRun,
   type Scv1Pending,
   scv1Choice,
+  scv1Found,
   scv1Pending,
 } from "./Scv1Move";
 import { Lockup, Sections, SetupRail } from "./Sections";
@@ -365,6 +366,24 @@ function Setup() {
         if (!found) {
           setLaunch({ at: "local", address, choose: false });
           return;
+        }
+        /*
+         * An earlier OpenBot still on this computer is moved here, whatever was saved: opening a
+         * saved Cloud or Business connection would leave it running with nothing managing it, and
+         * never offer the move again. The saved choice goes back to this computer, as its Continue
+         * does, and the move starts from setup here (`LocalSetup`).
+         */
+        if (found.mode === "connected") {
+          const earlier = await scv1Found();
+          if (!alive.current) return;
+          if (earlier) {
+            await invoke("use_this_computer").catch((error) =>
+              console.warn("use_this_computer", error),
+            );
+            if (!alive.current) return;
+            setLaunch({ at: "local", address, choose: false });
+            return;
+          }
         }
         if (found.mode === "connected" && found.signedIn) {
           setLaunch({ at: "opening" });
@@ -858,6 +877,9 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
   const [checkingWindows, setCheckingWindows] = useState(false);
   // A launch after the restart Windows needed, with Windows ready: the install asked for goes on.
   const [installAskedFor, setInstallAskedFor] = useState(false);
+  // An earlier OpenBot found at launch: Install with Self-Contained goes on by itself, no choice shown.
+  const [scv1StartsHere, setScv1StartsHere] = useState(false);
+  const scv1StartBegun = useRef(false);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per launch; `handOver` reads only refs and setters.
   useEffect(() => {
@@ -1019,7 +1041,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
          * carried already, so the carry only names the connection again; the AI step then starts
          * on it, and the move screen runs the move again, with Retry or Start fresh if it fails.
          */
-        const resumedMove = await scv1Pending();
+        const resumedMove = await scv1Found();
         if (!active) return;
         if (resumedMove?.resumes) {
           const carried = await invoke<Scv1Carried>("scv1_move_carry", {
@@ -1036,6 +1058,16 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
             setStep("model");
             return;
           }
+        }
+        /*
+         * An earlier OpenBot found, with setup at its first screen: no choice of where OpenBot runs
+         * is shown over it. Cloud or Business would leave it running with nothing managing it, so
+         * setup goes on as Install with Self-Contained does, and the move follows (`scv1StartsHere`).
+         */
+        if (resumedMove && !(installed && configured?.localEval)) {
+          setScv1((seen) => keepLaunchPutBack(seen, resumedMove));
+          setScv1StartsHere(true);
+          return;
         }
         /*
          * Set up and started here before, and able to start again: the move to OpenBot Cloud, when
@@ -1835,6 +1867,37 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
     });
   }, [installAskedFor, checkingResume, running, root]);
 
+  /*
+   * The earlier OpenBot the launch found: Install with Self-Contained, as the first screen's does
+   * (its downloads, the look at the disk, then this computer), with that screen never shown. A
+   * disk too full for it, or a look that fails, leaves the first screen to say so.
+   */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the launch has finished.
+  useEffect(() => {
+    if (!scv1StartsHere || checkingResume || running || scv1StartBegun.current)
+      return;
+    scv1StartBegun.current = true;
+    if (step !== "welcome" || !root.trim()) {
+      setScv1StartsHere(false);
+      return;
+    }
+    void (async () => {
+      try {
+        await startEarlyDownloads();
+        const now = await earlyDownloadsMeasured();
+        if (now?.state === "short")
+          console.warn(
+            "scv1 move: the disk is too full to install here; the first screen says so",
+          );
+        else await chooseThisComputer();
+      } catch (error) {
+        console.warn("scv1 move: install here", error);
+      } finally {
+        setScv1StartsHere(false);
+      }
+    })();
+  }, [scv1StartsHere, checkingResume, running]);
+
   // The earlier OpenBot's AI, carried over: Start on it at the AI step, with nothing to ask, as a
   // choice made there starts it.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the AI step comes up.
@@ -1890,7 +1953,8 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
     );
   }
 
-  if (checkingResume || checkingWindows) {
+  // The move's install about to begin: never the first screen meanwhile, where a click could win.
+  if (checkingResume || checkingWindows || scv1StartsHere) {
     return (
       <SetupPage heading="Getting OpenBot ready">
         <p className="lede" role="status">
