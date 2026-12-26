@@ -535,6 +535,13 @@ address and the model to the `.env`, and its Start hands that one key to that ad
 bound to exactly that `.env` address (`saved_intent::carry_endpoint_key`). Only where native holds
 no endpoint credential of its own. Whether it was carried; no key anywhere (a keyless endpoint, or
 one set up in the app) carries nothing and moves as before.
+
+The stored key is taken only when Regular's last Start was its compatible-endpoint arm, by the rule
+Regular 1.3.2's own `.env` writer follows (`env.rs`, the model arms): the record names the endpoint,
+and the `.env` has `OPENAI_BASE_URL` with no `OPENBOT_MODEL_OAUTH_FILE`. The only other arm that
+writes `OPENAI_BASE_URL` is a Google, xAI or Cloudflare sign-in, which always writes
+`OPENBOT_MODEL_OAUTH_FILE` and puts its own gateway token in the stored `OPENAI_API_KEY`; that
+token is never an endpoint key.
 */
 fn carry_endpoint_key(
     scv1: &Path,
@@ -546,15 +553,28 @@ fn carry_endpoint_key(
     if recall(native, name)?.is_some_and(|there| !there.trim().is_empty()) {
         return Ok(false);
     }
-    let env =
-        crate::env::read_already_set(&scv1.join(".env"), &["OPENAI_BASE_URL", "OPENAI_API_KEY"])
-            .unwrap_or_default();
+    let env = crate::env::read_already_set(
+        &scv1.join(".env"),
+        &[
+            "OPENAI_BASE_URL",
+            "OPENAI_API_KEY",
+            "OPENBOT_MODEL_OAUTH_FILE",
+        ],
+    )
+    .unwrap_or_default();
+    let started_on_endpoint = SavedIntent::read(scv1).model
+        == Some(ModelIntent::CompatibleEndpoint)
+        && env.contains_key("OPENAI_BASE_URL")
+        && !env.contains_key("OPENBOT_MODEL_OAUTH_FILE");
     let api_key = match env
         .get("OPENAI_API_KEY")
         .filter(|key| !key.trim().is_empty())
     {
         Some(key) => Some(key.clone()),
-        None => recall(scv1, "OPENAI_API_KEY")?.filter(|key| !key.trim().is_empty()),
+        None if started_on_endpoint => {
+            recall(scv1, "OPENAI_API_KEY")?.filter(|key| !key.trim().is_empty())
+        }
+        None => None,
     };
     let (Some(base_url), Some(api_key)) = (env.get("OPENAI_BASE_URL"), api_key) else {
         return Ok(false);
@@ -1379,9 +1399,52 @@ mod tests {
         assert_eq!(answer, Ok("sk-endpoint-dummy".to_owned()));
     }
 
+    /// Moves `from` into a new native folder over the in-memory store, with `stored` as Regular's
+    /// `OPENAI_API_KEY`: the move's result, and the endpoint credential native then holds.
+    fn carry_endpoint(
+        from: &Path,
+        stored: Option<&str>,
+    ) -> (Result<Vec<String>, Problem>, Option<String>) {
+        let to = temp_root("scv1-endpoint-carry-native");
+        std::fs::create_dir_all(&to).unwrap();
+        let store = std::cell::RefCell::new(BTreeMap::from_iter(stored.map(|key| {
+            (
+                (from.to_path_buf(), "OPENAI_API_KEY".to_owned()),
+                key.to_owned(),
+            )
+        })));
+        let carried = carry_credentials_with(
+            from,
+            &to,
+            &mut |root, name| {
+                Ok(store
+                    .borrow()
+                    .get(&(root.to_path_buf(), name.to_owned()))
+                    .cloned())
+            },
+            &mut |root, name, value| {
+                store
+                    .borrow_mut()
+                    .insert((root.to_path_buf(), name.to_owned()), value.to_owned());
+                Ok(())
+            },
+        );
+        let held = store
+            .borrow()
+            .get(&(
+                to.clone(),
+                crate::saved_intent::COMPATIBLE_CREDENTIAL.to_owned(),
+            ))
+            .cloned();
+        let _ = std::fs::remove_dir_all(&to);
+        (carried, held)
+    }
+
     /**
-    A keyless endpoint (a local model server) with no key in Regular's `.env` or its credential
-    store moves as before: the move carries nothing for it and goes on, and native setup asks.
+    A keyless endpoint (a local model server) as Regular 1.3.2 leaves it: its Start stored the
+    `no-key-needed` placeholder as `OPENAI_API_KEY`. The move goes on and carries no endpoint
+    credential, which is how native keeps a keyless endpoint: its Start then writes the same
+    placeholder for the endpoint, as Regular sent.
     */
     #[test]
     fn a_keyless_endpoint_still_moves() {
@@ -1390,15 +1453,36 @@ mod tests {
             "OPENAI_BASE_URL=http://localhost:11434/v1\nBOT_MODEL=llama3\n",
             RECORD_1_3_2,
         );
-        let answer = move_and_start(&from, "http://localhost:11434/v1", None);
+        let (carried, held) = carry_endpoint(&from, Some(crate::env::NO_KEY_NEEDED));
         let _ = std::fs::remove_dir_all(&from);
-        println!("keyless: {answer:?}");
-        assert!(
-            answer
-                .as_ref()
-                .is_err_and(|said| !said.starts_with(MOVE_FAILED)),
-            "{answer:?}"
+        println!("keyless: carried {carried:?}, native endpoint credential {held:?}");
+        let carried = carried.expect("a keyless endpoint moves");
+        assert!(!carried.contains(&crate::saved_intent::COMPATIBLE_CREDENTIAL.to_owned()));
+        assert_eq!(held, None);
+    }
+
+    /**
+    A person signed in to Google, xAI or Cloudflare on Regular, then chose an endpoint inside the
+    app: the `.env` still holds the sign-in's local gateway address and file, the stored
+    `OPENAI_API_KEY` is the gateway's own token, and the record names the endpoint with no address.
+    That token is never carried as an endpoint key.
+    */
+    #[test]
+    fn a_sign_in_gateway_token_is_never_carried_as_an_endpoint_key() {
+        let from = regular_1_3_2(
+            "scv1-endpoint-gateway",
+            "OPENAI_BASE_URL=http://127.0.0.1:8000/api/model-provider/v1\n\
+             OPENAI_CONTAINER_BASE_URL=http://host.docker.internal:8000/api/model-provider/v1\n\
+             OPENBOT_MODEL_OAUTH_FILE=/home/dummy/OpenBot/.model-oauth.json\n\
+             BOT_PROVIDER=openai\nBOT_MODEL=gemini-dummy\n",
+            RECORD_1_3_2,
         );
+        let (carried, held) = carry_endpoint(&from, Some("gateway-token-dummy"));
+        let _ = std::fs::remove_dir_all(&from);
+        println!("gateway: carried {carried:?}, native endpoint credential {held:?}");
+        let carried = carried.expect("the move goes on");
+        assert!(!carried.contains(&crate::saved_intent::COMPATIBLE_CREDENTIAL.to_owned()));
+        assert_eq!(held, None);
     }
 
     /// The key goes to no other address: a record that names another address, or a `.env` without
