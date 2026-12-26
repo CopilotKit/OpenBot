@@ -251,7 +251,13 @@ pub type HostAccessResult<T> = Result<T, HostAccessError>;
 pub trait HostApprovalUi: Send + Sync + 'static {
     fn choose_folder(&self, request: &ChooseFolderPrompt) -> HostAccessResult<ApprovedFolder>;
     fn confirm_write(&self, request: &WritePrompt) -> HostAccessResult<()>;
-    fn confirm_command(&self, request: &CommandPrompt) -> HostAccessResult<()>;
+    /// What the person allowed. "Always allow" is only reported here; the broker saves it
+    /// (`remember_always`) once it has checked the folder is still theirs.
+    fn confirm_command(&self, request: &CommandPrompt) -> HostAccessResult<CommandAllowed>;
+    /// Keep "Always allow" for `bot_id`'s read-only commands in `root`. Nothing by default.
+    fn remember_always(&self, _bot_id: &str, _root: &Path) -> HostAccessResult<()> {
+        Ok(())
+    }
     /// The person allowed an action after OpenBot had stopped waiting for the answer, so it did
     /// not run. Told so they do not believe it did. Nothing by default.
     ///
@@ -259,6 +265,20 @@ pub trait HostApprovalUi: Send + Sync + 'static {
     /// on screen after the server gave up on it, still offering Allow once, and Allow did nothing
     /// anyone could see.
     fn approval_lapsed(&self, _notice: &LapsedApproval) {}
+    /// The person took `root` away from `bot_id`: a revoke of the grant, a Stop, or a folder the
+    /// server did not take back after it restarted (`restore_grants`). Anything kept for that Bot
+    /// and folder beyond the grant ("Always allow" for its commands) ends with it. Nothing by
+    /// default.
+    fn grant_revoked(&self, _bot_id: &str, _root: &Path) {}
+}
+
+/// What the person allowed on "Allow this command?".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommandAllowed {
+    /// This command, this once (or no dialog was needed).
+    Once,
+    /// This command, and from now on the Bot's read-only commands in this folder.
+    AlwaysHere,
 }
 
 /// An action the person allowed too late. See `HostApprovalUi::approval_lapsed`.
@@ -290,7 +310,7 @@ impl HostApprovalUi for DenyAllApprovalUi {
         ))
     }
 
-    fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<()> {
+    fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<CommandAllowed> {
         Err(HostAccessError::Denied(
             "Native command approval is not wired.".into(),
         ))
@@ -748,7 +768,10 @@ asked less and less often, up to every `slowest_poll`. So are failures. Stop end
 (`next_operation`).
 */
 fn broker_loop(inner: Arc<Inner>) {
+    // Every client here talks only to this computer's server, and the host token is only for that
+    // server, so none uses a proxy from `HTTP_PROXY` or `ALL_PROXY`.
     let client = match Client::builder()
+        .no_proxy()
         .timeout(Duration::from_secs(15))
         .default_headers(crate::client_version::headers())
         .build()
@@ -766,6 +789,7 @@ fn broker_loop(inner: Arc<Inner>) {
         .map_err(|error| error.to_string())
         .and_then(|runtime| {
             reqwest::Client::builder()
+                .no_proxy()
                 .default_headers(crate::client_version::headers())
                 .build()
                 .map(|client| (runtime, client))
@@ -888,6 +912,11 @@ impl Inner {
         }
     }
 
+    /// Ends every folder when the server failed: it stayed away past `server_away_grace`, it came
+    /// back and failed to take the folders back, or it answered a poll with an error (`broker_loop`,
+    /// its only caller). Nobody chose to take a folder away, so "Always allow" is
+    /// kept, as it is when Desktop stops or quits (`HostAccess::stop`). A person's revoke and Stop
+    /// come from the server as operations (`cancel_or_stop`), and those forget it.
     fn revoke_all_and_stop(&self) -> HostAccessResult<()> {
         self.end_work(true)
     }
@@ -964,13 +993,20 @@ impl Inner {
             ))
         })?;
         let taken = restored.restored.into_iter().collect::<HashSet<_>>();
-        let mut state = self.state.lock().expect("host state poisoned");
-        for grant in state.grants.values_mut() {
-            if !taken.contains(&grant.id) {
-                grant.revoked = true;
+        let mut taken_away = Vec::new();
+        let live = {
+            let mut state = self.state.lock().expect("host state poisoned");
+            for grant in state.grants.values_mut() {
+                if !grant.revoked && !taken.contains(&grant.id) {
+                    grant.revoked = true;
+                    taken_away.push((grant.bot_id.clone(), grant.root.clone()));
+                }
             }
-        }
-        Ok(state.grants.values().filter(|grant| !grant.revoked).count())
+            state.grants.values().filter(|grant| !grant.revoked).count()
+        };
+        // Not taken back: the person ended it while the server was away (`grant_revoked`).
+        self.forget_taken_away(taken_away);
+        Ok(live)
     }
 
     fn end_work(&self, revoke_grants: bool) -> HostAccessResult<()> {
@@ -1485,8 +1521,18 @@ impl Inner {
                 command_policy,
             });
             self.keep_shown_deadline(shown);
-            answered?;
+            let allowed = answered?;
             self.ensure_approved_in_time(operation, &grant, LapsedAction::Command)?;
+            // Saved only after the check that the folder is still granted, so "Always allow" ends
+            // with the grant. A revoke between the check and the save is caught by the look after it.
+            if allowed == CommandAllowed::AlwaysHere {
+                self.approval
+                    .remember_always(&operation.bot_id, &grant.root)?;
+                if !self.grant_still_held(&grant) {
+                    self.approval.grant_revoked(&operation.bot_id, &grant.root);
+                    return Err(HostAccessError::Denied("Host grant was revoked.".into()));
+                }
+            }
         }
         let command_directory = if let Some(directory) = working_directory {
             let relative = host_relative(&grant.root, &directory)?;
@@ -1513,6 +1559,7 @@ impl Inner {
             .as_deref()
             .unwrap_or(&operation.operation_id)
             .to_string();
+        let mut taken_away = Vec::new();
         let running = {
             let mut state = self.state.lock().expect("host state poisoned");
             state
@@ -1528,6 +1575,7 @@ impl Inner {
                 if let Some(grant) = state.grants.get_mut(grant_id) {
                     if grant.actor_id == operation.actor_id || operation.actor_id == "*" {
                         grant.revoked = true;
+                        taken_away.push((grant.bot_id.clone(), grant.root.clone()));
                     }
                 }
             }
@@ -1535,6 +1583,7 @@ impl Inner {
                 for grant in state.grants.values_mut() {
                     if operation.actor_id == "*" || grant.actor_id == operation.actor_id {
                         grant.revoked = true;
+                        taken_away.push((grant.bot_id.clone(), grant.root.clone()));
                     }
                 }
             }
@@ -1553,10 +1602,22 @@ impl Inner {
                 .cloned()
                 .collect::<Vec<_>>()
         };
+        // "Always allow" for a folder taken away ends with it: the same folder given again asks
+        // again before the Bot's read-only commands run.
+        self.forget_taken_away(taken_away);
         for container in &running {
             self.remove_running(container)?;
         }
         Ok(OperationSuccess::empty())
+    }
+
+    /// Tells the approvals each Bot and folder that was taken away, once each.
+    fn forget_taken_away(&self, mut taken_away: Vec<(String, PathBuf)>) {
+        taken_away.sort();
+        taken_away.dedup();
+        for (bot_id, root) in &taken_away {
+            self.approval.grant_revoked(bot_id, root);
+        }
     }
 
     fn require_grant(&self, operation: &DesktopOperation) -> HostAccessResult<LocalGrant> {
@@ -1605,7 +1666,9 @@ impl Inner {
         let deadline = thread::Builder::new()
             .name("openbot-host-shown".into())
             .spawn(move || {
+                // No proxy, as in `broker_loop`: the request is only for this computer's server.
                 let sent = Client::builder()
+                    .no_proxy()
                     .timeout(Duration::from_secs(5))
                     .default_headers(crate::client_version::headers())
                     .build()
@@ -1675,6 +1738,15 @@ impl Inner {
         self.waiting_for_turn
             .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
         turn
+    }
+
+    fn grant_still_held(&self, grant: &LocalGrant) -> bool {
+        self.state
+            .lock()
+            .expect("host state poisoned")
+            .grants
+            .get(&grant.id)
+            .is_some_and(|current| !current.revoked)
     }
 
     /// After the person allowed an action: whether it may still run. When the server stopped
@@ -3087,7 +3159,7 @@ mod tests {
             unreachable!("choose_folder regression must not ask for write approval")
         }
 
-        fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<()> {
+        fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<CommandAllowed> {
             unreachable!("choose_folder regression must not ask for command approval")
         }
     }
@@ -4006,12 +4078,12 @@ mod tests {
             unreachable!("only commands are asked about here")
         }
 
-        fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<()> {
+        fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<CommandAllowed> {
             let first = self.asked.fetch_add(1, Ordering::SeqCst) == 0;
             self.asked_tx.lock().unwrap().send(()).unwrap();
             if first {
                 self.release_rx.lock().unwrap().recv().unwrap();
-                return Ok(());
+                return Ok(CommandAllowed::Once);
             }
             Err(HostAccessError::Denied(
                 "Declined in OpenBot Desktop.".into(),
@@ -4303,7 +4375,7 @@ mod tests {
             ))
         }
 
-        fn confirm_command(&self, request: &CommandPrompt) -> HostAccessResult<()> {
+        fn confirm_command(&self, request: &CommandPrompt) -> HostAccessResult<CommandAllowed> {
             assert!(
                 request.writable,
                 "only commands that change files are asked here"
@@ -4551,7 +4623,7 @@ mod tests {
         fn confirm_write(&self, _: &WritePrompt) -> HostAccessResult<()> {
             unreachable!("only commands are asked about here")
         }
-        fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<()> {
+        fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<CommandAllowed> {
             *self.asked_at.lock().unwrap() = Some(Instant::now());
             Err(HostAccessError::Denied(
                 "Declined in OpenBot Desktop.".into(),
@@ -4611,6 +4683,166 @@ mod tests {
             "the dialog waited {asked_after:?} for the server"
         );
         drop(silent);
+    }
+
+    /// Keeps "Always allow" in a real allow-list file, and forgets it as Desktop does when told a
+    /// folder was taken away.
+    struct RememberingApprovalUi {
+        list: LocalCommandAllowList,
+    }
+
+    impl HostApprovalUi for RememberingApprovalUi {
+        fn choose_folder(&self, _: &ChooseFolderPrompt) -> HostAccessResult<ApprovedFolder> {
+            unreachable!("the grant is made by the test")
+        }
+
+        fn confirm_write(&self, _: &WritePrompt) -> HostAccessResult<()> {
+            unreachable!("no file is changed")
+        }
+
+        fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<CommandAllowed> {
+            unreachable!("no command is run")
+        }
+
+        fn grant_revoked(&self, bot_id: &str, root: &Path) {
+            self.list.forget(bot_id, root).unwrap();
+        }
+    }
+
+    /*
+     * "Always allow" for a Bot's commands in a folder ends when the person takes that folder away:
+     * given the same folder again, the Bot's read-only commands ask again. A revoke of the grant, a
+     * Stop, and a folder the server did not take back after a restart each end it.
+     */
+    #[test]
+    fn taking_a_folder_away_forgets_always_allow_for_it() {
+        /// A way of taking the folder away, and its name.
+        type Taking = (&'static str, fn(&Inner));
+        let takings: [Taking; 3] = [
+            ("a revoke of the grant", |inner| {
+                let mut revoke = shown_command("op-revoke", 0);
+                revoke.kind = HostOperationKind::Cancel;
+                revoke.target_operation_id = Some("op-other".into());
+                inner.cancel_or_stop(&revoke).unwrap();
+            }),
+            ("Stop", |inner| {
+                let mut stop = shown_command("op-stop", 0);
+                stop.kind = HostOperationKind::Stop;
+                stop.grant_id = None;
+                inner.cancel_or_stop(&stop).unwrap();
+            }),
+            ("a server that did not take it back", |inner| {
+                let client = Client::builder().no_proxy().build().unwrap();
+                assert_eq!(inner.restore_grants(&client).ok(), Some(0));
+            }),
+        ];
+        let directory = temp_root("host-access-always-allow");
+        let mut kept = Vec::new();
+        for (taking, take_away) in takings {
+            let list = LocalCommandAllowList::new(directory.join(format!("{taking}.json")));
+            // The server answers the hand-back with no folder taken back.
+            let server = ShownServer::start(200, r#"{"restored":[]}"#.into());
+            let inner = shown_inner(
+                &server.base_url,
+                Arc::new(RememberingApprovalUi { list: list.clone() }),
+            );
+            let root = inner.state.lock().unwrap().grants["grant"].root.clone();
+            list.remember("bot-a", &root).unwrap();
+            take_away(&inner);
+            assert!(
+                inner.state.lock().unwrap().grants["grant"].revoked,
+                "{taking}"
+            );
+            // The same folder given again: its read-only commands ask again.
+            if command_approval(CommandPolicy::Allow, list.allows("bot-a", &root), false)
+                == CommandApproval::Proceed
+            {
+                kept.push(taking);
+            }
+            fs::remove_dir_all(root).unwrap();
+        }
+        fs::remove_dir_all(directory).unwrap();
+        assert!(
+            kept.is_empty(),
+            "\"Always allow\" outlived taking the folder away by: {kept:?}"
+        );
+    }
+
+    /// "Allow this command?" held on screen until the test lets the person press "Always allow in
+    /// this folder", with "Always allow" kept in a real allow-list file.
+    struct AlwaysAllowLaterUi {
+        list: LocalCommandAllowList,
+        shown_tx: Mutex<mpsc::Sender<()>>,
+        press_rx: Mutex<mpsc::Receiver<()>>,
+    }
+
+    impl HostApprovalUi for AlwaysAllowLaterUi {
+        fn choose_folder(&self, _: &ChooseFolderPrompt) -> HostAccessResult<ApprovedFolder> {
+            unreachable!("the grant is made by the test")
+        }
+
+        fn confirm_write(&self, _: &WritePrompt) -> HostAccessResult<()> {
+            unreachable!("no file is changed")
+        }
+
+        // As `NativeApproval` answers "Always allow in this folder", and saves it.
+        fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<CommandAllowed> {
+            self.shown_tx.lock().unwrap().send(()).unwrap();
+            self.press_rx.lock().unwrap().recv().unwrap();
+            Ok(CommandAllowed::AlwaysHere)
+        }
+
+        fn remember_always(&self, bot_id: &str, root: &Path) -> HostAccessResult<()> {
+            self.list.remember(bot_id, root)
+        }
+
+        fn grant_revoked(&self, bot_id: &str, root: &Path) {
+            self.list.forget(bot_id, root).unwrap();
+        }
+    }
+
+    /*
+     * "Always allow" is saved only after the check that the folder is still the person's. The
+     * folder is revoked while "Allow this command?" is on screen, then "Always allow" is pressed:
+     * nothing is saved, and the command does not run.
+     */
+    #[test]
+    fn always_allow_is_saved_only_while_the_folder_is_granted() {
+        let directory = temp_root("host-access-always-late");
+        let list = LocalCommandAllowList::new(directory.join("approvals.json"));
+        let (shown_tx, shown_rx) = mpsc::channel();
+        let (press_tx, press_rx) = mpsc::channel();
+        let server = ShownServer::start(404, "{}".into());
+        let inner = Arc::new(shown_inner(
+            &server.base_url,
+            Arc::new(AlwaysAllowLaterUi {
+                list: list.clone(),
+                shown_tx: Mutex::new(shown_tx),
+                press_rx: Mutex::new(press_rx),
+            }),
+        ));
+        let root = inner.state.lock().unwrap().grants["grant"].root.clone();
+        let mut command = shown_command("op-always", u64::try_from(now_millis()).unwrap() + 60_000);
+        command.command_policy = Some("allow".into());
+        let asking = inner.clone();
+        let asked = thread::spawn(move || asking.handle_operation(&command));
+
+        shown_rx.recv_timeout(Duration::from_secs(20)).unwrap();
+        let mut revoke = shown_command("op-revoke", 0);
+        revoke.kind = HostOperationKind::Cancel;
+        revoke.target_operation_id = Some("op-other".into());
+        inner.cancel_or_stop(&revoke).unwrap();
+        press_tx.send(()).unwrap();
+        let answered = asked.join().unwrap();
+
+        let saved = list.allows("bot-a", &root);
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(directory).unwrap();
+        assert!(answered.is_err(), "the command ran on a revoked folder");
+        assert!(
+            !saved,
+            "\"Always allow\" was saved for a folder revoked while asking"
+        );
     }
 
     #[test]
@@ -5310,6 +5542,108 @@ mod tests {
         HostAccess::start_with_approval(config, Arc::new(DenyAllApprovalUi)).unwrap()
     }
 
+    /// Set in the copy of this test binary that `requests_to_this_computers_server_use_no_proxy` starts.
+    const PROXIED_CHILD: &str = "OPENBOT_HOST_ACCESS_PROXIED_CHILD";
+
+    /*
+     * Requests to this computer's server go to it directly, even with `HTTP_PROXY` (or
+     * `ALL_PROXY`) set and no `NO_PROXY` for 127.0.0.1: the host token is only for that server.
+     *
+     * The proxy settings are made for a copy of this test binary, never for this process: tests run
+     * side by side, and others make requests too. The copy asks, answers and reports a shown dialog
+     * through all three of the broker's clients; the proxy here must see nothing.
+     */
+    #[test]
+    fn requests_to_this_computers_server_use_no_proxy() {
+        if std::env::var_os(PROXIED_CHILD).is_some() {
+            // The long poll and the result: an operation asked for and answered.
+            let server = LongPollServer::start(true);
+            let host = broker_against(&server, |_| {});
+            server.queue(A_CANCEL);
+            wait_until("the operation was answered past the proxy", || {
+                !server.results().is_empty()
+            });
+            drop(host);
+            // The report that a dialog went up.
+            let later = u64::try_from(now_millis()).unwrap() + 60_000;
+            let shown = ShownServer::start(200, format!(r#"{{"expiresAt":{later}}}"#));
+            let inner = shown_inner(&shown.base_url, Arc::new(DenyAllApprovalUi));
+            let operation = shown_command("op-proxied", later);
+            inner.keep_shown_deadline(inner.report_prompt_shown(&operation));
+            assert!(
+                shown
+                    .seen
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|(path, _)| path.ends_with("/desktop/shown")),
+                "the shown dialog was never reported past the proxy"
+            );
+            return;
+        }
+
+        let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+        proxy.set_nonblocking(true).unwrap();
+        let proxy_url = format!("http://{}", proxy.local_addr().unwrap());
+        let reached = Arc::new(Mutex::new(Vec::<String>::new()));
+        let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (worker_reached, worker_done) = (reached.clone(), done.clone());
+        let watcher = thread::spawn(move || loop {
+            match proxy.accept() {
+                Ok((stream, _)) => {
+                    stream.set_nonblocking(false).unwrap();
+                    stream
+                        .set_read_timeout(Some(Duration::from_millis(500)))
+                        .unwrap();
+                    let mut request = String::new();
+                    let _ = BufReader::new(stream).read_line(&mut request);
+                    worker_reached
+                        .lock()
+                        .unwrap()
+                        .push(request.trim_end().to_string());
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    if worker_done.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    thread::sleep(Duration::from_millis(5));
+                }
+                Err(_) => return,
+            }
+        });
+
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "host_access::tests::requests_to_this_computers_server_use_no_proxy",
+                "--exact",
+                "--test-threads=1",
+            ])
+            .env(PROXIED_CHILD, "1")
+            .env("HTTP_PROXY", &proxy_url)
+            .env("http_proxy", &proxy_url)
+            .env("ALL_PROXY", &proxy_url)
+            .env("all_proxy", &proxy_url)
+            .env_remove("NO_PROXY")
+            .env_remove("no_proxy")
+            .output()
+            .unwrap();
+        done.store(true, Ordering::SeqCst);
+        watcher.join().unwrap();
+
+        let reached = reached.lock().unwrap().clone();
+        assert!(
+            reached.is_empty(),
+            "the proxy was sent {} request(s) for this computer's server: {reached:?}",
+            reached.len()
+        );
+        let stdout = String::from_utf8_lossy(&child.stdout);
+        assert!(
+            child.status.success() && stdout.contains("1 passed"),
+            "the proxied copy failed:\n{stdout}\n{}",
+            String::from_utf8_lossy(&child.stderr)
+        );
+    }
+
     /*
      * An idle desktop asked its server for the next operation every second, all day: 86,400
      * requests, each waking the engine's virtual machine. Against a server that holds the ask, it
@@ -5566,8 +5900,8 @@ mod live {
         fn confirm_write(&self, _: &WritePrompt) -> HostAccessResult<()> {
             Ok(())
         }
-        fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<()> {
-            Ok(())
+        fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<CommandAllowed> {
+            Ok(CommandAllowed::Once)
         }
     }
 
