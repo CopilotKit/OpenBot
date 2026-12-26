@@ -66,7 +66,7 @@ export function sourceFiles(kind: string, content: unknown): SourceFile[] {
 }
 
 export type DiffRow = {
-  kind: "add" | "del" | "same" | "gap" | "file";
+  kind: "add" | "del" | "same" | "gap" | "file" | "file-add" | "file-del";
   text: string;
 };
 
@@ -89,9 +89,16 @@ export function versionDiff(
   let added = 0;
   let removed = 0;
   for (const name of names) {
-    const was = before.find((file) => file.name === name)?.text ?? "";
-    const now = after.find((file) => file.name === name)?.text ?? "";
-    if (was === now) continue;
+    const oldFile = before.find((file) => file.name === name);
+    const newFile = after.find((file) => file.name === name);
+    const was = oldFile?.text ?? "";
+    const now = newFile?.text ?? "";
+    if (was === now) {
+      // An empty file still changed the file list, even though it contributes no diff lines.
+      if (!oldFile) rows.push({ kind: "file-add", text: name });
+      else if (!newFile) rows.push({ kind: "file-del", text: name });
+      continue;
+    }
     const patch = structuredPatch(name, name, was, now, undefined, undefined, {
       context: 3,
     });

@@ -154,6 +154,21 @@ describe("a version's source and what changed", () => {
     ).toEqual(["Grow by 15%"]);
   });
 
+  test("adding and removing an empty source file is visible without adding lines", () => {
+    const empty = { name: "styles.css", language: "css", text: "" };
+    expect(versionDiff([], [empty])).toEqual({
+      rows: [{ kind: "file-add", text: empty.name }],
+      added: 0,
+      removed: 0,
+    });
+    expect(versionDiff([empty], [])).toEqual({
+      rows: [{ kind: "file-del", text: empty.name }],
+      added: 0,
+      removed: 0,
+    });
+    expect(versionDiff([empty], [empty]).rows).toEqual([]);
+  });
+
   test("the same content twice has nothing to show", () => {
     const files = sourceFiles("sheet", {
       sheets: [{ name: "A", columns: [], rows: [] }],

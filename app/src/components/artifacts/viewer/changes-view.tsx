@@ -24,9 +24,19 @@ const ROW_TONES = {
   same: "text-muted-foreground",
   gap: "text-muted-foreground",
   file: "bg-muted font-medium",
+  "file-add": "bg-success/10 font-medium",
+  "file-del": "bg-destructive/10 font-medium",
 } as const;
 
-const MARKS = { add: "+", del: "-", same: " ", gap: "", file: "" } as const;
+const MARKS = {
+  add: "+",
+  del: "-",
+  same: " ",
+  gap: "",
+  file: "",
+  "file-add": "+",
+  "file-del": "-",
+} as const;
 
 /**
  * What changed between the version on screen and an earlier one, line by line: added lines on the
@@ -151,6 +161,8 @@ export function ChangesView({
                     {row.kind === "del" ? (
                       <span className="sr-only"> (removed)</span>
                     ) : null}
+                    {row.kind === "file-add" ? " (empty file added)" : null}
+                    {row.kind === "file-del" ? " (empty file removed)" : null}
                   </td>
                 </tr>
               ))}
