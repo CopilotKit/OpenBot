@@ -207,8 +207,14 @@ What the cluster needs first:
 - For `openbot-bundle`, a CopilotKit license for its self-hosted Intelligence. They run,
   themselves:
 
-  npx --yes copilotkit@latest login
+  npx --yes copilotkit@latest login --mode openbot
   npx --yes copilotkit@latest license --print
+
+  An organization with no plan gets a 30-day trial key there, once. If their terminal can't reach
+  CopilotKit, Step 3 of https://open.bot/resources/enterprise-agent-guide.md gets the key in a
+  browser. Before they sign in, show them that page's "What a trial shares with CopilotKit": a
+  trial always reports its health and usage counts, never conversations, files, prompts or
+  secrets, and only a paid license can turn that off.
 
   For `openbot` on managed Intelligence, the runtime key instead, which they print themselves with
   `npx --yes copilotkit@latest project select` after the login. The license is then optional.
@@ -407,7 +413,7 @@ WHAT YOU MUST NOT DO FOR THEM
 FAILURES YOU WILL ACTUALLY SEE
 The server refuses to start rather than running half-configured. The message names the variable.
 
-- "OpenBot can't start without a licence, so set COPILOTKIT_LICENSE_TOKEN ... or
+- "OpenBot can't start without a license, so set COPILOTKIT_LICENSE_TOKEN ... or
   CPK_INTELLIGENCE_API_KEY ..." No Intelligence key and no license: almost always the key was
   skipped. Run the setup helper, or set the key.
 
@@ -416,9 +422,24 @@ The server refuses to start rather than running half-configured. The message nam
   revoked. "OpenBot couldn't reach Intelligence at INTELLIGENCE_API_URL ...": that address did not
   answer for the whole wait.
 
-- "COPILOTKIT_LICENSE_TOKEN isn't a valid CopilotKit licence ..." or "The licence in
+- "COPILOTKIT_LICENSE_TOKEN isn't a valid CopilotKit license ..." or "The license in
   COPILOTKIT_LICENSE_TOKEN expired on ...": a license that is set must be valid. Replace it, or on
-  managed Intelligence remove the line so the server starts on the key.
+  managed Intelligence remove the line so the server starts on the key. On an `openbot-bundle`
+  install, replace `openbot.secrets.licenseToken` in their values file, then upgrade with the same
+  values files and the same chart version, and restart the backend (Intelligence):
+
+  helm upgrade openbot <the chart they installed, at the same version> \
+    --namespace openbot \
+    --values ~/openbot-values.yaml \
+    --timeout 15m &&
+  kubectl --namespace openbot rollout restart deployment/openbot-intelligence-app-api
+
+  OpenBot restarts with the new key, and nothing is lost. This also works after the old key has
+  ended. The last line restarts the backend too: until it restarts it stays on the old key, and some
+  memory goes missing once that key has ended. Where CopilotKit runs their upgrades, they put the new
+  key in the Secret that holds their values instead of running the upgrade. OpenBot picks it up by
+  itself, which can take about 10 minutes. Once it has restarted, run the last line. "When the trial
+  is ending" in https://open.bot/resources/enterprise-agent-guide.md says how they get a new key.
 
 - "OpenBot needs Intelligence <version> or later, and the one at INTELLIGENCE_API_URL is missing
   ...": a self-hosted Intelligence older than this OpenBot needs. Update Intelligence.
@@ -443,7 +464,7 @@ The server refuses to start rather than running half-configured. The message nam
 - `.env is missing`: they skipped `cp .env.example .env`.
 
 On Kubernetes each chart refuses a bad install before creating anything, and names the value:
-- "Intelligence is self-hosted here and needs the CopilotKit licence." (`openbot-bundle`)
+- "Intelligence is self-hosted here and needs the CopilotKit license." (`openbot-bundle`)
   `openbot.secrets.licenseToken` is missing, usually because their secrets file was not passed.
 - "OpenBot requires CopilotKit Intelligence. Set config.intelligence.apiUrl and
   config.intelligence.gatewayWsUrl, and a project key ..." (`openbot`) One of the two addresses
@@ -471,7 +492,8 @@ After the install:
   extension vector": another role owns the extension; see "Your own database" in the `openbot`
   chart's guide.
 - OpenBot logs `intelligence-entitlement-not-ready`: the self-hosted Intelligence has no valid
-  license.
+  license, or is still on an old one. Replace it and restart the backend, as for an expired license
+  above.
 - With `openbot-bundle`, an upgrade stops with UPGRADE FAILED and the
   `openbot-intelligence-learning-queue-migration-<n>` Job ran out of time while the PostgreSQL
   server restarted: run `helm upgrade` again once that pod is Ready.
