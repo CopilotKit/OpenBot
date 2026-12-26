@@ -492,23 +492,44 @@ impl Runtime {
         for (name, resource) in &manifest.files {
             if let Some(file) = name.strip_prefix(&prefix) {
                 verify_resource(&self.resources, name, resource)?;
-                declared.insert(std::ffi::OsStr::new(file));
+                declared.insert(file.to_owned());
             }
         }
-        let actual = fs::read_dir(self.resources.join(directory))
-            .map_err(invalid_package)?
-            .map(|entry| entry.map(|entry| entry.file_name()))
-            .collect::<io::Result<std::collections::BTreeSet<_>>>()
-            .map_err(invalid_package)?;
-        if declared.is_empty()
-            || !actual
-                .iter()
-                .map(|name| name.as_os_str())
-                .eq(declared.iter().copied())
-        {
-            return Err(invalid_package(format!(
+        let mismatch = || {
+            invalid_package(format!(
                 "{directory} does not match its verified resource inventory."
-            )));
+            ))
+        };
+        // Every regular file below the directory, by its '/'-separated relative path, on every
+        // OS. Anything else (a link, a reparse point, a device, a folder holding no file) fails.
+        let mut actual = std::collections::BTreeSet::new();
+        let mut pending = vec![(self.resources.join(directory), String::new())];
+        while let Some((folder, relative)) = pending.pop() {
+            let mut empty = true;
+            for entry in fs::read_dir(&folder).map_err(invalid_package)? {
+                let entry = entry.map_err(invalid_package)?;
+                let path = entry.path();
+                let kind = entry.file_type().map_err(invalid_package)?;
+                let name = entry.file_name().into_string().map_err(|_| mismatch())?;
+                let name = format!("{relative}{name}");
+                if !owned_like(&path, &self.resources) {
+                    return Err(mismatch());
+                }
+                if kind.is_dir() {
+                    pending.push((path, format!("{name}/")));
+                } else if kind.is_file() {
+                    actual.insert(name);
+                } else {
+                    return Err(mismatch());
+                }
+                empty = false;
+            }
+            if empty {
+                return Err(mismatch());
+            }
+        }
+        if declared.is_empty() || actual != declared {
+            return Err(mismatch());
         }
         Ok(())
     }
@@ -1439,5 +1460,102 @@ mod runtime_tests {
         fs::write(&manifest, bytes).unwrap();
         assert!(Runtime::active_manifest_only(&host).is_err());
         fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// The Windows QEMU share folder as the build lays it out: firmware at the top, the licence
+    /// notices one folder down (build-native-windows-input.rb). Returns the runtime and its tree.
+    fn share_runtime(label: &str) -> (Runtime, std::path::PathBuf) {
+        use sha2::{Digest, Sha256};
+        let root = test_support::temp_root(label);
+        let files: [(&str, &[u8]); 4] = [
+            ("computer-vm/share/edk2-x86_64-code.fd", b"code"),
+            ("computer-vm/share/edk2-i386-vars.fd", b"vars"),
+            ("computer-vm/share/notices/qemu/COPYING", b"GPL"),
+            ("computer-vm/share/notices/qemu/README.rst", b"readme"),
+        ];
+        let mut manifest = serde_json::Map::new();
+        for (relative, bytes) in files {
+            let target = root.join(relative);
+            fs::create_dir_all(target.parent().unwrap()).unwrap();
+            fs::write(target, bytes).unwrap();
+            manifest.insert(
+                relative.into(),
+                serde_json::json!({
+                    "sha256": format!("{:x}", Sha256::digest(bytes)), "executable": false
+                }),
+            );
+        }
+        let manifest = serde_json::to_vec(&serde_json::json!({
+            "version": 1, "target": super::TARGET, "provider": "embedded-postgres",
+            "intelligence_commit": "a52a20fcccad2ae508f3c9ce909087c64854b559",
+            "app_commit": "0fe3bb7d6b8a8e1c4d5a96b1f2f3a4b5c6d7e8f9",
+            "app_dist_tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "artifacts_kit_tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "files": manifest
+        }))
+        .unwrap();
+        fs::write(root.join("manifest.json"), &manifest).unwrap();
+        let resources = root.canonicalize().unwrap();
+        let runtime = Runtime {
+            provider: super::Provider::EmbeddedPostgres,
+            resources: resources.clone(),
+            manifest_sha256: format!("{:x}", Sha256::digest(&manifest)),
+        };
+        (runtime, resources)
+    }
+
+    /// Seen on a real Windows x64 box, Dec 24: every First Start failed with "computer-vm/share
+    /// does not match its verified resource inventory", because the check listed only the top of
+    /// the folder while the inventory names the nested licence notices.
+    #[test]
+    fn a_resource_folder_with_nested_notices_matches_its_inventory() {
+        let (runtime, root) = share_runtime("native-share-nested");
+        runtime
+            .verify_resource_directory("computer-vm/share")
+            .unwrap();
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn an_extra_nested_file_or_folder_fails_the_inventory() {
+        let (runtime, root) = share_runtime("native-share-extra");
+        let notices = root.join("computer-vm/share/notices/qemu");
+        fs::write(notices.join("EXTRA"), b"not declared").unwrap();
+        assert!(runtime
+            .verify_resource_directory("computer-vm/share")
+            .is_err());
+        fs::remove_file(notices.join("EXTRA")).unwrap();
+        fs::create_dir(notices.join("empty")).unwrap();
+        assert!(runtime
+            .verify_resource_directory("computer-vm/share")
+            .is_err());
+        fs::remove_dir(notices.join("empty")).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(notices.join("COPYING"), notices.join("LINK")).unwrap();
+            assert!(runtime
+                .verify_resource_directory("computer-vm/share")
+                .is_err());
+            fs::remove_file(notices.join("LINK")).unwrap();
+        }
+        runtime
+            .verify_resource_directory("computer-vm/share")
+            .unwrap();
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_changed_or_missing_nested_file_fails_the_inventory() {
+        let (runtime, root) = share_runtime("native-share-changed");
+        let copying = root.join("computer-vm/share/notices/qemu/COPYING");
+        fs::write(&copying, b"changed").unwrap();
+        assert!(runtime
+            .verify_resource_directory("computer-vm/share")
+            .is_err());
+        fs::remove_file(&copying).unwrap();
+        assert!(runtime
+            .verify_resource_directory("computer-vm/share")
+            .is_err());
+        fs::remove_dir_all(&root).unwrap();
     }
 }
