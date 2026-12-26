@@ -189,6 +189,10 @@ pub struct Facts {
     pub cli_log: Option<(PathBuf, String)>,
     /// The end of the server container's log, or None when the server isn't running.
     pub server_log: Option<String>,
+    /// The release this installation runs, from its deployment stamp (`deployment::installed`).
+    pub release: Option<String>,
+    /// The sentence the server wrote as it refused to start (`stack::refusal_written`).
+    pub refusal: Option<String>,
     /// The end of the speech log, oldest first: the end of the one set aside (`speech.log.1`) when
     /// the current one is shorter than the budget, then the current one. Empty when there is none.
     pub speech_log: Vec<(PathBuf, String)>,
@@ -237,6 +241,13 @@ The engine and the server's log are asked at once, each on a thread of its own, 
 read here. What hasn't answered by the deadline is left out and named in `Facts::missed`.
 */
 pub fn gather(sources: Sources) -> String {
+    gather_with(sources, None, None)
+}
+
+/**
+`gather`, with the deployment's release and the sentence a server that refused to start wrote.
+*/
+pub fn gather_with(sources: Sources, release: Option<String>, refusal: Option<String>) -> String {
     let limit = sources.limit;
     let deadline = Instant::now() + limit;
     let server_log = sources.server_log;
@@ -299,6 +310,8 @@ pub fn gather(sources: Sources) -> String {
         desktop_log,
         cli_log,
         server_log,
+        release,
+        refusal,
         speech_log,
         missed,
         limit,
@@ -416,6 +429,9 @@ pub fn bundle(facts: &Facts, home: Option<&str>) -> String {
     out.push_str(&format!("\n{REDACTED_NOTE}\n\n"));
     out.push_str(&format!("{}\n", facts.desktop));
     out.push_str(&format!("System: {}\n", facts.system));
+    if let Some(release) = &facts.release {
+        out.push_str(&format!("Server release: {release}\n"));
+    }
     out.push_str("\n## What failed\n\n");
     match failure {
         Some(failure) => {
@@ -423,6 +439,13 @@ pub fn bundle(facts: &Facts, home: Option<&str>) -> String {
             out.push('\n');
         }
         None => out.push_str("Nothing reported a failure.\n"),
+    }
+    // The server's own sentence when it exited 78. Its container's log carries it too, but the
+    // bundle keeps only model provider errors from that log, so this is where it comes through.
+    if let Some(refusal) = &facts.refusal {
+        out.push_str("\n## Server refused to start\n\n");
+        out.push_str(refusal.trim());
+        out.push('\n');
     }
     // Beside what failed, since what was stuck is often why: a source that didn't answer in time.
     if !facts.missed.is_empty() {
