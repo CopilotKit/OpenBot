@@ -153,6 +153,15 @@ describe("Gemma 4's thought block, as Google streamed it", () => {
     });
   }
 
+  test("CR and CRLF streams keep their line endings and separate reasoning", async () => {
+    const sse = recorded("gemma-4-31b-it.tool-call.stream.sse");
+    const clean = await filtered(sse);
+    for (const ending of ["\r", "\r\n"]) {
+      const input = sse.replaceAll("\n", ending);
+      expect(await filtered(input, 1)).toBe(clean.replaceAll("\n", ending));
+    }
+  });
+
   test("an answer with no thinking (reasoning_effort minimal) goes through byte for byte", async () => {
     for (const name of [
       "gemma-4-31b-it.minimal.stream.sse",
