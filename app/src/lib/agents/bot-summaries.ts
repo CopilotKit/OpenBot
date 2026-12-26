@@ -62,6 +62,7 @@ export function setupSummary(
 const TRANSPORT_LABEL: Record<string, string> = {
   slack: "Slack",
   teams: "Microsoft Teams",
+  email: "Email",
   sms: "SMS",
 };
 
