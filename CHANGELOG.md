@@ -8,6 +8,45 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 1.4.0
+
+**OpenBot Mobile.**
+
+- The app covers itself while you're away from it, and checks that the phone is still signed in before it shows anything when you come back. Needs the next version of the app.
+- **Fixed: Connect your AI shows every AI you connected.** It showed only the default one, so a second provider looked as if it hadn't connected. Each now has a check, and the default says so.
+
+**API.**
+
+- **Added: suspend a member, and sign them out.** `suspendPerson`, `reactivatePerson` and
+  `signOutPerson` let an organization's admin pause a member's access without removing them, and end
+  their sign-ins. `Person` has an optional `suspended`. A suspended member is answered 403 with
+  `MEMBERSHIP_SUSPENDED`.
+
+**Conversations.**
+
+- **Fixed: the model you picked for a message you hadn't sent went back to the default when you left the page and came back**, for example after adding a card. The model, its effort and AI connection, Skip approvals and everyone in To: now wait with the message, on that device.
+- **Fixed: on a phone, a long model name pushed Send partly out of the message box.** Long model and Bot names are now cut to fit, and every button stays whole, on Home, in a new conversation and in a conversation.
+- **Fixed: a message could take a second or two to appear after Send.** After the app sat idle for a few minutes, or came back from the background on a phone, the box emptied and nothing showed until OpenBot had answered several checks. The message and "Thinking" now appear at once.
+
+**Admin.**
+
+- **Added: suspend a member.** Admin → People → **Suspend** pauses someone's access without deleting
+  their connections, Bots or conversations. **Reactivate** gives it back.
+- **Added: sign a member out of their devices.** Admin → People → **Sign out** ends their browser and
+  app sign-ins in the organization.
+
+**Organizations.**
+
+- **Fixed: being suspended in one organization blocked your others.** The app now says your access is paused, or asks for your company sign-in, only in the organization that requires it.
+
+**Bots.**
+
+- A Bot no longer stops summarizing a long conversation because a summary took a long time to write. It stops a summary only when the model goes quiet. If summaries keep failing, it waits and tries again rather than giving up for good.
+
+**OpenBot app.**
+
+- After a dropped realtime connection, the app reconnects at once with a new join token, instead of retrying the old one until it gives up.
+
 ## 1.3.4
 
 **OpenBot Desktop.**
