@@ -18,6 +18,7 @@ import { ClientError } from "@/lib/client";
 import { invokeDesktop } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { unavailableSaid } from "@/lib/load-failure";
+import { KEPT_WHILE_OPEN } from "@/lib/route-data";
 
 /**
  * How OpenBot reaches its AI provider (getAiConnection), and whether the Desktop window this page
@@ -133,6 +134,8 @@ export function aiConnectionsQueryOptions(scope: ConnectionScope) {
 export function personalAiConnectionQueryOptions() {
   return queryOptions({
     queryKey: aiConnectionKeys.personal,
+    // The gate decides on it at every move, so it is never dropped and asked for again (route-data.ts).
+    gcTime: KEPT_WHILE_OPEN,
     queryFn: async ({ signal }): Promise<PersonalAiConnection | null> => {
       try {
         return await getPersonalAiConnection(organizationId(), "me", {

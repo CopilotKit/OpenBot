@@ -509,7 +509,16 @@
         "retries": 5,
         "fresh_connection": true,
         "verified": true,
+        "first_event": [
+          {
+            "model": ".*",
+            "apis": ["chat_completions"],
+            "seconds": 180,
+            "retries": 1
+          }
+        ],
         "sources": [
+          "first_event chat_completions 180 s, retries 1: OpenAI's Chat Completions sends nothing, HTTP headers included, until the model has reasoned. Measured by hand on 2026-12-25, gpt-6.2-sol on a hard problem: 36.7 s and 49.3 s to headers at high effort, 73.4 s at xhigh. 30 s would cut real answers, so the call takes Claude Code's 180 s, over twice the slowest seen, and its one more try. Claude Code's first-byte deadline: no response headers within 180 s on Anthropic's API, plus 1 s per 32 KB of request, then it sends again once (code.claude.com/docs/en/network-config, 'Streaming idle watchdogs', CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS; code.claude.com/docs/en/errors; read 2026-12-25)",
           "first_event_seconds: response.created is the Responses stream's first event and comes as soon as the request is taken, before any reasoning or reading. Measured by hand on 2026-12-18, gpt-6.2-sol: at high effort, 13.5K-token requests with 60 tools, API over HTTP 323-873 ms (4 calls), API over WebSocket 223-366 ms (3), ChatGPT plan over HTTP 556-645 ms (2) and over WebSocket 235-236 ms (2), xhigh 427 ms; a 162K-token request 302 ms over HTTP and 238 ms over WebSocket. The first output came 13-54 s later. 30 s is over 30 times the slowest first event seen",
           "first_event_seconds_per_32kb: Claude Code's first-byte deadline adds 1 s per 32 KB of request, for the time a large body takes to send (code.claude.com/docs/en/network-config, 'Streaming idle watchdogs', read 2026-12-18). Claude Code's own base is 180 s on Anthropic's API, set for proxies that hold the stream; this route reads OpenAI's own stream, whose first event was measured above",
           "idle_seconds: Codex's stream idle limit, 300000 ms (openai/codex codex-rs/model-provider-info/src/lib.rs, stream_idle_timeout_ms), Claude Code's event watchdog, 300 s (same Claude Code page), and the gateway's own silence limit; measured gaps between events while gpt-6.2-sol reasons at high effort were 6.6-10.8 s",
@@ -706,6 +715,21 @@
           "min_trigger_tokens": 50000,
           "keeps_reasoning": false
         }
+      },
+      "stall": {
+        "first_event_seconds": 180,
+        "first_event_seconds_per_32kb": 1,
+        "idle_seconds": 300,
+        "retries": 1,
+        "fresh_connection": true,
+        "verified": true,
+        "sources": [
+          "first_event_seconds 180: Claude Code's first-byte deadline: no response headers within 180 s on Anthropic's API, plus 1 s per 32 KB of request, then it sends again once (code.claude.com/docs/en/network-config, 'Streaming idle watchdogs', CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS; code.claude.com/docs/en/errors; read 2026-12-25). Measured by hand on 2026-12-25, claude-opus-5-6 at high effort with adaptive thinking: headers and message_start in 1.34-1.38 s, before any thinking, so 180 s is over 100 times the slowest seen",
+          "idle_seconds: Claude Code's event watchdog, 300 s (same page), Codex's stream_idle_timeout_ms 300000 (learn.chatgpt.com/docs/config-file/config-reference, read 2026-12-25), and the gateway's own silence limit",
+          "retries 1: Claude Code sends a stream that never started once more (as above); OpenAI's and Anthropic's SDKs retry a timeout twice with jittered backoff and do not retry a stream once it is read (github.com/openai/openai-node, 'Retries'; read 2026-12-25). The wait is the gateway's one jittered backoff (jitter.ts), and the gateway's 295 s silence limit, counted from the call's arrival, bounds the whole wait whatever the window",
+          "bedrock-claude takes this rule as it is: Claude Code waits 300 s on Bedrock, but the gateway's silence limit ends any call at 295 s from its arrival, so a 300 s window could never fire and 180 s leaves room for the one more try",
+          "fresh_connection: each try after a stall goes on a new connection (fresh-connection.ts), since a quiet socket can hold a dead stream"
+        ]
       },
       "continuation": null,
       "speed_tier": null,
@@ -945,6 +969,19 @@
         "native_clearing": null,
         "native_compaction": null
       },
+      "stall": {
+        "first_event_seconds": 180,
+        "first_event_seconds_per_32kb": 1,
+        "idle_seconds": 300,
+        "retries": 1,
+        "fresh_connection": true,
+        "verified": true,
+        "sources": [
+          "first_event_seconds 180: Claude Code's first-byte deadline: no response headers within 180 s on Anthropic's API, plus 1 s per 32 KB of request, then it sends again once (code.claude.com/docs/en/network-config, 'Streaming idle watchdogs', CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS; code.claude.com/docs/en/errors; read 2026-12-25); nothing faster measured for Bedrock's Converse stream, so Claude Code's default. Claude Code waits 300 s on Bedrock, but the gateway's silence limit ends any call at 295 s from its arrival, so a 300 s window could never fire",
+          "idle_seconds: Claude Code's event watchdog, 300 s (same page), Codex's stream_idle_timeout_ms 300000 (learn.chatgpt.com/docs/config-file/config-reference, read 2026-12-25), and the gateway's own silence limit",
+          "retries 1: Claude Code sends a stream that never started once more (as above); OpenAI's and Anthropic's SDKs retry a timeout twice with jittered backoff and do not retry a stream once it is read (github.com/openai/openai-node, 'Retries'; read 2026-12-25). The wait is the gateway's one jittered backoff (jitter.ts), and the gateway's 295 s silence limit, counted from the call's arrival, bounds the whole wait whatever the window"
+        ]
+      },
       "continuation": null,
       "speed_tier": null,
       "price_cliffs": [
@@ -1148,6 +1185,7 @@
         "must_be_unmodified": true,
         "history_before_must_be_unchanged": false,
         "pin_per_conversation": "thinking_level",
+        "stream_thoughts": true,
         "thinking_levels": [
           {
             "model": "gemini-4-(neon|hydrogen)",
@@ -1174,6 +1212,21 @@
         "room_rule": "claude_code",
         "native_clearing": null,
         "native_compaction": null
+      },
+      "stall": {
+        "first_event_seconds": 30,
+        "first_event_seconds_per_32kb": 1,
+        "idle_seconds": 300,
+        "retries": 1,
+        "fresh_connection": true,
+        "verified": true,
+        "sources": [
+          "first_event_seconds 30 with stream_thoughts: Gemini sends nothing, not even its HTTP headers, until its first chunk, and with no thinking notes asked for its first chunk comes once the model has thought. Measured by hand on 2026-12-25 through the gateway's Gemini transport on a hard problem with 30 tools: gemini-3.8-flash 72 s and 84 s with no effort named, 139 s at high; gemini-helium 50-81 s at high; gemini-4-hydrogen 70-71 s at high; gemini-4-carbon 309 s at high. With includeThoughts on, the same gemini-3.8-flash call's first byte came in 3.75 s and 3.88 s, and in under 10 s on every model and effort measured (see reasoning.stream_thoughts). 30 s is over three times the slowest first byte seen with thoughts on",
+          "first_event_seconds_per_32kb: Claude Code's first-byte deadline: no response headers within 180 s on Anthropic's API, plus 1 s per 32 KB of request, then it sends again once (code.claude.com/docs/en/network-config, 'Streaming idle watchdogs', CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS; code.claude.com/docs/en/errors; read 2026-12-25)",
+          "idle_seconds: Claude Code's event watchdog, 300 s (same page), Codex's stream_idle_timeout_ms 300000 (learn.chatgpt.com/docs/config-file/config-reference, read 2026-12-25), and the gateway's own silence limit",
+          "retries 1: Claude Code sends a stream that never started once more (as above); OpenAI's and Anthropic's SDKs retry a timeout twice with jittered backoff and do not retry a stream once it is read (github.com/openai/openai-node, 'Retries'; read 2026-12-25). The wait is the gateway's one jittered backoff (jitter.ts), and the gateway's 295 s silence limit, counted from the call's arrival, bounds the whole wait whatever the window. Google: 'implement exponential backoff with jitter' on 408, 429 and 5xx (docs.cloud.google.com/vertex-ai/generative-ai/docs/retry-strategy, read 2026-12-25); Gemini CLI retries an invalid or empty stream (github.com/google-gemini/gemini-cli, read 2026-12-25)",
+          "A call whose caller turns the thinking notes off keeps only the silence limit: its first byte waits on the whole think, past five minutes on gemini-4-carbon"
+        ]
       },
       "continuation": null,
       "speed_tier": null,
@@ -1216,6 +1269,7 @@
       },
       "sources": [
         "aistudio.google.com/docs/caching: implicit caching on by default for Gemini 2.5+, 4,096-token minimum on Gemini 4 and 3.x, static content (tools, system instruction, thinking level) first; explicit cache objects only on Gemini 3 and 2.5 generateContent (read 2026-12-11)",
+        "reasoning.stream_thoughts: Gemini CLI asks for thoughts on every chat model (its chat-base model config sets thinkingConfig.includeThoughts true, gemini-3.8-flash included; github.com/google-gemini/gemini-cli packages/core/src/config/defaultModelConfigs.ts, read 2026-12-25). Google: includeThoughts returns 'thought summaries', which stream as the model thinks (aistudio.google.com/docs/thinking, read 2026-12-25). Constant on every call, so it never changes the cached generation_config mid-conversation",
         "aistudio.google.com/docs/thought-signatures: return thought signatures with the parts they came on (read 2026-12-11)",
         "aistudio.google.com/docs/tool-retrieval.md: native tool retrieval exists only on the Interactions API; 'The generateContent method doesn't support it', so found tools come back through call_found_tool on this wire (read 2026-12-11)",
         "explicit_cache off: 'Implicit caching doesn't apply when a request uses an explicit cache'; explicit caching is not supported for Gemini 4 (aistudio.google.com/docs/caching.md, read 2026-12-11)",
@@ -1279,6 +1333,19 @@
         "room_rule": "claude_code",
         "native_clearing": null,
         "native_compaction": null
+      },
+      "stall": {
+        "first_event_seconds": 180,
+        "first_event_seconds_per_32kb": 1,
+        "idle_seconds": 300,
+        "retries": 1,
+        "fresh_connection": true,
+        "verified": true,
+        "sources": [
+          "first_event_seconds 180: Claude Code's first-byte deadline: no response headers within 180 s on Anthropic's API, plus 1 s per 32 KB of request, then it sends again once (code.claude.com/docs/en/network-config, 'Streaming idle watchdogs', CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS; code.claude.com/docs/en/errors; read 2026-12-25); nothing measured for xAI's own stream yet, so Claude Code's default",
+          "idle_seconds: Claude Code's event watchdog, 300 s (same page), Codex's stream_idle_timeout_ms 300000 (learn.chatgpt.com/docs/config-file/config-reference, read 2026-12-25), and the gateway's own silence limit",
+          "retries 1: Claude Code sends a stream that never started once more (as above); OpenAI's and Anthropic's SDKs retry a timeout twice with jittered backoff and do not retry a stream once it is read (github.com/openai/openai-node, 'Retries'; read 2026-12-25). The wait is the gateway's one jittered backoff (jitter.ts), and the gateway's 295 s silence limit, counted from the call's arrival, bounds the whole wait whatever the window"
+        ]
       },
       "continuation": {
         "mode": "websocket",
@@ -1380,6 +1447,19 @@
         "room_rule": "claude_code",
         "native_clearing": null,
         "native_compaction": null
+      },
+      "stall": {
+        "first_event_seconds": 180,
+        "first_event_seconds_per_32kb": 1,
+        "idle_seconds": 300,
+        "retries": 1,
+        "fresh_connection": true,
+        "verified": true,
+        "sources": [
+          "first_event_seconds 180: Claude Code's first-byte deadline: no response headers within 180 s on Anthropic's API, plus 1 s per 32 KB of request, then it sends again once (code.claude.com/docs/en/network-config, 'Streaming idle watchdogs', CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS; code.claude.com/docs/en/errors; read 2026-12-25); the default for any provider the table doesn't measure (minimax, stepfun, deepseek, nemotron and the rest), since a model that sends nothing while it reasons is not told from a dead request any sooner",
+          "idle_seconds: Claude Code's event watchdog, 300 s (same page), Codex's stream_idle_timeout_ms 300000 (learn.chatgpt.com/docs/config-file/config-reference, read 2026-12-25), and the gateway's own silence limit",
+          "retries 1: Claude Code sends a stream that never started once more (as above); OpenAI's and Anthropic's SDKs retry a timeout twice with jittered backoff and do not retry a stream once it is read (github.com/openai/openai-node, 'Retries'; read 2026-12-25). The wait is the gateway's one jittered backoff (jitter.ts), and the gateway's 295 s silence limit, counted from the call's arrival, bounds the whole wait whatever the window"
+        ]
       },
       "continuation": null,
       "speed_tier": null,

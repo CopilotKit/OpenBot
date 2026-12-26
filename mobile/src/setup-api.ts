@@ -19,6 +19,7 @@ import {
   getAiConnection,
   getPersonalAiConnection,
   getPersonalAiSignIn,
+  listPersonalAiConnections,
   replaceAiConnection,
   replacePersonalAiConnection,
   startPersonalAiSignIn,
@@ -70,10 +71,29 @@ export async function saveName(name: string): Promise<void> {
 export type AiState = {
   /** Null from an OpenBot older than a person's own AI. */
   personal: PersonalAiConnection | null;
+  /**
+   * The providers of every AI the person connected for themselves, the default among them. Null where the server only
+   * answers the default (an OpenBot older than several connections), or where a person can't have their own.
+   */
+  connected: string[] | null;
   /** The organization's, asked only where a person can't have their own. Null when it can't be read. */
   organization: AiConnection | null;
   mode: AiConnectMode;
 };
+
+/** Every provider the person connected, or null from an OpenBot older than the list. Any other failure throws. */
+async function readConnected(): Promise<string[] | null> {
+  try {
+    // One connection per provider, so the longest page holds them all.
+    const page = await listPersonalAiConnections(ORGANIZATION_ID, ME, {
+      limit: 100,
+    });
+    return page.connections.map((one) => one.provider);
+  } catch (error) {
+    if (!missingOperation(error)) throw error;
+    return null;
+  }
+}
 
 export async function readAiState(): Promise<AiState> {
   let personal: PersonalAiConnection | null = null;
@@ -82,13 +102,17 @@ export async function readAiState(): Promise<AiState> {
   } catch (error) {
     if (!missingOperation(error)) throw error;
   }
+  let connected: string[] | null = null;
   let organization: AiConnection | null = null;
-  if (personal?.available !== true) {
+  if (personal?.available === true) {
+    connected = await readConnected();
+  } else {
     // A member may be refused the organization's: they can't change it either way.
     organization = await getAiConnection(ORGANIZATION_ID).catch(() => null);
   }
   return {
     personal,
+    connected,
     organization,
     mode: aiConnectMode(personal, organization?.editable === true),
   };
