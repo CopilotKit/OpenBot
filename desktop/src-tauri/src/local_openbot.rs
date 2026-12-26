@@ -1109,6 +1109,8 @@ mod window_tests {
             println!("native front at {}", front.origin());
             // What Start's hand-over does: the window on OpenBot.
             crate::show_native_openbot(app.handle()).unwrap();
+            // The webview loads its entry address, which gives it its session.
+            entered_at(&window.url().unwrap());
             let on_openbot = window.url().unwrap();
             println!(
                 "Start showed {}{}",
@@ -1401,6 +1403,198 @@ mod installed_and_status_tests {
         front.attach(child.clone(), "install-token").unwrap();
         assert!(front.owned_server_running());
         (front, child)
+    }
+
+    const ENTRY_FIXTURE_PORT: &str = "OPENBOT_TEST_NATIVE_ENTRY_SERVER_PORT";
+
+    /// The stand-in for the native OpenBot server's install entry, as Regular's server answers it:
+    /// a code for `POST /api/install/codes`, and `GET /api/install/enter?code=…&to=…` sends the
+    /// window on to `to`. Everything else answers 200. Does nothing in an ordinary test run.
+    #[test]
+    fn native_entry_server_fixture() {
+        let Ok(port) = std::env::var(ENTRY_FIXTURE_PORT) else {
+            return;
+        };
+        let listener =
+            std::net::TcpListener::bind(("127.0.0.1", port.parse::<u16>().unwrap())).unwrap();
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut request = [0; 4096];
+            let read = stream.read(&mut request).unwrap_or(0);
+            let request = String::from_utf8_lossy(&request[..read]);
+            let target = request.split(' ').nth(1).unwrap_or("/");
+            let answer = if request.starts_with("POST /api/install/codes ") {
+                let code = "Bw".repeat(21) + "c";
+                let body = format!(r#"{{"code":"{code}"}}"#);
+                format!(
+                    "HTTP/1.1 201 Created\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                )
+            } else if request.starts_with("GET /api/install/enter?") {
+                let to = reqwest::Url::parse(&format!("http://fixture{target}"))
+                    .unwrap()
+                    .query_pairs()
+                    .find(|(name, _)| name == "to")
+                    .map(|(_, to)| to.into_owned())
+                    .unwrap_or_default();
+                format!("HTTP/1.1 303 See Other\r\nLocation: {to}\r\nContent-Length: 0\r\n\r\n")
+            } else {
+                "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}".to_owned()
+            };
+            let _ = stream.write_all(answer.as_bytes());
+        }
+    }
+
+    /**
+    FOUND ON A REAL WINDOWS BOX (native Self-Contained, Dec 25). Restart to update applied runtime
+    3: Stop, then Start, on the front this app keeps, so on the same origin. Stop revoked the
+    window's session; nothing entered the window again. 25 s later its chat said "Couldn't load
+    this conversation" and a reload was refused 403. Launching the app again said "the window
+    already shows the OpenBot this app runs" (it compared only the origin) and left it so. Only
+    Open OpenBot, which enters the window by a one-time address, fixed it.
+
+    A real front over a real server child; only the window is Tauri's mock. After a Stop, then
+    Start on the kept front, what Restart to update now does after its Start (`enter_window_again`)
+    enters the window again, on the page it was on, with a session the front admits. A second
+    launch places the window the same way (`front_destination`), and leaves one entered as it is.
+    */
+    #[test]
+    fn after_a_stop_then_start_the_window_on_the_native_openbot_is_entered_again() {
+        let home = crate::test_support::temp_root("native-restart-session");
+        private_dir(&home);
+        let home = home.canonicalize().unwrap();
+        let directory = home.join("server");
+        private_dir(&directory);
+        let port = crate::native_intelligence::free_port().unwrap();
+        let child = OwnedChild::launch(Launch {
+            executable: &std::env::current_exe().unwrap().canonicalize().unwrap(),
+            directory: &directory,
+            args: &[
+                OsString::from("--exact"),
+                OsString::from(
+                    "local_openbot::installed_and_status_tests::native_entry_server_fixture",
+                ),
+            ],
+            env: &[(
+                OsString::from(ENTRY_FIXTURE_PORT),
+                OsString::from(port.to_string()),
+            )],
+            port,
+            health_path: "/health",
+            timeout: Duration::from_secs(30),
+            log: None,
+        })
+        .unwrap();
+        let child = Arc::new(Mutex::new(child));
+        let front = Arc::new(NativeOwnedFront::reserve().unwrap());
+        front.attach(child.clone(), "install-token").unwrap();
+
+        let shell = Shell::default();
+        let host = crate::native_vnext::testing::host("embedded-postgres");
+        assert!(shell.native_host.set(Ok(Some(host))).is_ok());
+        crate::remember_selected_root(&shell, &home);
+        *shell.native_serving_for_test.lock().unwrap() = Some(super::testing::NativeServing {
+            root: home.clone(),
+            url: String::new(),
+            install_token: String::new(),
+        });
+        *shell.native_front.lock().unwrap() = Some(front.clone());
+        *shell.setup_url.lock().unwrap() = Some("tauri://localhost/".into());
+        let app = tauri::test::mock_builder()
+            .manage(shell)
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(10))
+            .build()
+            .unwrap();
+        // What the webview does with an entry address: loads it, keeps the session's cookie and
+        // lands where it says.
+        let enter = |entry: &str| {
+            let answer = client.get(entry).send().unwrap();
+            let landed = answer
+                .headers()
+                .get("location")
+                .map(|to| to.to_str().unwrap().to_owned());
+            let cookie = answer
+                .headers()
+                .get_all("set-cookie")
+                .iter()
+                .filter_map(|value| value.to_str().ok())
+                .map(|value| value.split(';').next().unwrap().to_owned())
+                .collect::<Vec<_>>()
+                .join("; ");
+            (answer.status().as_u16(), landed, cookie)
+        };
+        let conversation = |cookie: &str| {
+            client
+                .get(format!("{}/api/v2/conversations/c1", front.origin()))
+                .header("cookie", cookie)
+                .send()
+                .unwrap()
+                .status()
+                .as_u16()
+        };
+
+        // Open OpenBot: the window entered, on a conversation.
+        let entry = tauri::async_runtime::block_on(front.issue_entry("/chat/c1")).unwrap();
+        let (_, _, before) = enter(entry.as_str());
+        let on_chat: tauri::Url = format!("{}/chat/c1", front.origin()).parse().unwrap();
+        window.navigate(on_chat.clone()).unwrap();
+        let entered = conversation(&before);
+
+        // Restart to update: Stop, then Start, on the front this app keeps.
+        front.detach();
+        front.attach(child.clone(), "install-token").unwrap();
+        let revoked = conversation(&before);
+
+        // What Restart to update does after its Start.
+        crate::enter_window_again(app.handle());
+        let placed = window.url().unwrap();
+        let (status, landed, after) = if placed == on_chat {
+            (0, None, String::new())
+        } else {
+            enter(placed.as_str())
+        };
+        let again = if after.is_empty() {
+            0
+        } else {
+            conversation(&after)
+        };
+        // Entered again, the window is left as it is by a second launch.
+        window.navigate(on_chat.clone()).unwrap();
+        crate::place_window(app.handle());
+        let relaunched = window.url().unwrap();
+        println!(
+            "native window: entered {entered}; after Stop, then Start, its old session {revoked}; placed at {}{} (entry {status}, landed {landed:?}, conversation {again}); a second launch then left it at {}",
+            placed.origin().ascii_serialization(),
+            placed.path(),
+            relaunched.path()
+        );
+
+        front.detach();
+        child.lock().unwrap().stop().unwrap();
+        drop(app);
+        let _ = fs::remove_dir_all(&home);
+        assert_eq!((entered, revoked), (200, 403));
+        assert_ne!(
+            placed, on_chat,
+            "the window stayed on a page whose session Stop revoked"
+        );
+        assert_eq!(
+            (status, landed.as_deref(), again),
+            (303, Some("/chat/c1"), 200),
+            "the window was not entered again on its page"
+        );
+        assert_eq!(
+            relaunched, on_chat,
+            "a second launch reloaded a window whose session holds"
+        );
     }
 
     #[test]

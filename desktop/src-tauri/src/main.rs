@@ -13335,11 +13335,43 @@ fn restart_openbot_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(
         if let Some(failed) = stop_native_intelligence_held(&shell).intelligence {
             return Err(Problem::refusal(failed));
         }
-        return native_start_held(stops, || {
+        let started = native_start_held(stops, || {
             start_native_with_folder_access(app, &shell, &root, NativeConnection::Kept(connection))
         });
+        drop(_startup);
+        if started.is_ok() {
+            enter_window_again(app);
+        }
+        return started;
     }
     shell.local().restart(app)
+}
+
+/**
+Stop revoked the window's session and Start kept the front, so its origin: a window still on the
+OpenBot this app runs is refused 403 from then on ("Couldn't load this conversation"). Placed again,
+it is entered again on its page (`front_destination`), as Open OpenBot enters it. A window on setup
+stays there.
+*/
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn enter_window_again<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let Some(front) = app.state::<Shell>().native_front.lock().unwrap().clone() else {
+        return;
+    };
+    let on_front = front.origin().parse::<tauri::Url>().is_ok_and(|page| {
+        window
+            .url()
+            .is_ok_and(|current| same_window_app(&current, &page))
+    });
+    if on_front {
+        place_window(app);
+    }
 }
 
 /// Native running with an update ready: its installation, and the connection its server runs on,
@@ -17254,9 +17286,12 @@ fn place_window_on<R: tauri::Runtime>(app: &tauri::AppHandle<R>, showing: &Showi
         Showing::Front(front) => front_destination(app, &window, front),
     });
     if let Some((destination, load)) = destination {
-        let already_showing = window
-            .url()
-            .is_ok_and(|current| same_window_app(&current, &destination));
+        // Native's `front_destination` already left a window it shows with a live session, and
+        // enters one whose session a Stop revoked on the same origin: only Regular is checked here.
+        let already_showing = matches!(showing, Showing::Ports(_))
+            && window
+                .url()
+                .is_ok_and(|current| same_window_app(&current, &destination));
         if !already_showing {
             let _ = window.navigate(load);
         }
@@ -17276,14 +17311,27 @@ fn front_destination<R: tauri::Runtime>(
     front: &openbot_desktop_lib::native_owned_front::NativeOwnedFront,
 ) -> Option<(tauri::Url, tauri::Url)> {
     let page: tauri::Url = front.origin().parse().ok()?;
-    if window
+    let mut destination = "/".to_owned();
+    if let Some(current) = window
         .url()
-        .is_ok_and(|current| same_window_app(&current, &page))
+        .ok()
+        .filter(|current| same_window_app(current, &page))
     {
-        log::info!("[window] the window already shows the OpenBot this app runs");
-        return None;
+        if front.window_entered() {
+            log::info!("[window] the window already shows the OpenBot this app runs");
+            return None;
+        }
+        // A Stop revoked the window's session and a Start kept the origin (Restart applying an
+        // update): every request of the page is refused until it is entered again, on its page.
+        log::info!(
+            "[window] the window shows the OpenBot this app runs, but its session ended; entering it again"
+        );
+        destination = match current.query() {
+            Some(query) => format!("{}?{query}", current.path()),
+            None => current.path().to_owned(),
+        };
     }
-    match native_front_entry(app, front, "/") {
+    match native_front_entry(app, front, &destination) {
         Ok(entry) => {
             log::info!("[window] showing the OpenBot this app runs, at {page}");
             Some((page, entry))

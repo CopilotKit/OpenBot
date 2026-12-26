@@ -207,6 +207,13 @@ impl NativeOwnedFront {
         self.shared.run.lock().unwrap().is_some()
     }
 
+    /// Whether the window holds a session this run admits. Stop revokes it and a Start keeps the
+    /// same origin, so a window still on that origin is refused 403 until it is entered again.
+    pub fn window_entered(&self) -> bool {
+        let run = self.shared.run.lock().unwrap().clone();
+        run.is_some_and(|run| run.session.lock().unwrap().is_some())
+    }
+
     /// Whether the attached backend process is still alive, without opening a connection.
     pub fn owned_server_running(&self) -> bool {
         let run = self.shared.run.lock().ok().and_then(|run| run.clone());
