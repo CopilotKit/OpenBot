@@ -15,7 +15,14 @@
  */
 import * as WebBrowser from "expo-web-browser";
 import { Platform } from "react-native";
+import { BROWSER_TICKET, opensWithHeaders } from "./connect-browser";
 import { BROWSER_OPTIONS } from "./link-company";
+import { CAPABILITIES } from "./release";
+
+// Said on every request from here on. Everything that connects an app opens the browser through this file, so it is
+// said before the first one asks.
+if (opensWithHeaders(Platform.OS, Platform.Version))
+  CAPABILITIES.push(BROWSER_TICKET);
 
 /** Where a sign-in that never comes back to the app by itself ends: a provider's page the person closes. */
 export const APP_ADDRESS = "openbotmobile://";
@@ -30,6 +37,17 @@ export function openSignIn(
   options: typeof BROWSER_OPTIONS = BROWSER_OPTIONS,
 ): Promise<WebBrowser.WebBrowserAuthSessionResult> {
   return WebBrowser.openAuthSessionAsync(url, returnTo, options);
+}
+
+/** The same for connecting an app: with the headers OpenBot's own page is opened with, where there are any. */
+export function openConnect(
+  url: string,
+  returnTo: string,
+  headers?: Record<string, string>,
+): Promise<WebBrowser.WebBrowserAuthSessionResult> {
+  if (!headers) return openSignIn(url, returnTo);
+  const options = { ...BROWSER_OPTIONS, additionalHeaderFields: headers };
+  return openSignIn(url, returnTo, options);
 }
 
 /**

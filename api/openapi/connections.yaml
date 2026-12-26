@@ -123,7 +123,10 @@ paths:
         on the same account, unless anotherAccount asks for a second account
         beside it. Only the person themselves may connect their accounts, and
         an app with one shared account is connected by an administrator with
-        connectSharedApp. The address and the values are never logged.
+        connectSharedApp. The address and the values are never logged. To
+        OpenBot Mobile naming the capability browser-ticket, with returnTo
+        mobile, consent also answers browserTicket, so the browser the app
+        opens can finish the connection without signing in to OpenBot there.
       security:
         - webSession: []
         - appOAuth: [connections:write]
@@ -163,6 +166,8 @@ paths:
               examples:
                 consent:
                   $ref: '#/components/examples/ConnectionStartConsent'
+                fromPhone:
+                  $ref: '#/components/examples/ConnectionStartFromPhone'
                 form:
                   $ref: '#/components/examples/ConnectionStartForm'
                 connected:
@@ -492,7 +497,8 @@ paths:
         returnTo names, where getConnectionAuthorizations shows the result. A
         person has one consent in progress at a time, and one left unfinished
         expires after fifteen minutes. The address is never logged. Only the
-        person themselves may authorize for their accounts.
+        person themselves may authorize for their accounts. browserTicket is
+        answered as connectApp answers it.
       security:
         - webSession: []
         - appOAuth: [connections:write]
@@ -1315,6 +1321,39 @@ components:
           type: string
           format: uri
           description: The address to open. Works once, for this person only.
+        browserTicket:
+          $ref: '#/components/schemas/BrowserTicket'
+    BrowserTicket:
+      type: object
+      description: >-
+        How OpenBot Mobile opens the app's sign-in so that the browser it
+        opens can finish it. That browser is often signed in to no OpenBot, so
+        the way back would stop at OpenBot's sign-in page. The app opens url
+        in place of authorizationUrl, with ticket in the request header
+        OpenBot-Browser-Ticket and never in an address. OpenBot gives that
+        browser what it needs to finish this one connection, for this person,
+        and sends it on to the app's sign-in page. It is no sign-in to
+        OpenBot, and opens nothing else. Answered only to OpenBot Mobile, with
+        returnTo mobile, on a request whose OpenBot-Capabilities header names
+        browser-ticket, and left out wherever OpenBot can't offer it. Without
+        it, or where the browser can't be given a header, open
+        authorizationUrl.
+      required: [url, ticket, expiresAt]
+      properties:
+        url:
+          type: string
+          format: uri
+          description: The page of this OpenBot to open, in place of authorizationUrl.
+        ticket:
+          type: string
+          description: >-
+            The value for the header OpenBot-Browser-Ticket. Works once. Never
+            kept, so a retry with the same Idempotency-Key is answered without
+            browserTicket.
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the ticket stops working, a few minutes after it was made.
     ConnectionForm:
       type: object
       description: >-
@@ -1511,6 +1550,8 @@ components:
           type: string
           format: uri
           description: The address to open. Works once, for this person only.
+        browserTicket:
+          $ref: '#/components/schemas/BrowserTicket'
     ConnectedAccount:
       type: object
       description: One of a person's accounts at an app.
@@ -1956,6 +1997,15 @@ components:
       value:
         next: consent
         authorizationUrl: https://accounts.google.com/o/oauth2/v2/auth?client_id=example.apps.googleusercontent.com&response_type=code&state=sealed
+    ConnectionStartFromPhone:
+      summary: The app's sign-in page, for OpenBot Mobile to open with its ticket.
+      value:
+        next: consent
+        authorizationUrl: https://accounts.google.com/o/oauth2/v2/auth?client_id=example.apps.googleusercontent.com&response_type=code&state=sealed
+        browserTicket:
+          url: https://openbot.example.com/api/plugins/connect/open
+          ticket: example-ticket
+          expiresAt: '2026-12-22T17:02:00.000Z'
     ConnectionStartForm:
       summary: The one box Linear asks for.
       value:

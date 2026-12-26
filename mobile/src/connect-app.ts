@@ -20,6 +20,7 @@ import type {
   DirectoryAppEntry,
   DisconnectPreview,
 } from "./api/generated/model";
+import { openingOf } from "./connect-browser";
 
 /**
  * Where an app's sign-in page sends the browser back to. The system browser's sign-in session ends there and the app is
@@ -187,8 +188,15 @@ export type ConnectSteps = {
       values?: Record<string, string>;
     },
   ) => Promise<ConnectionStart>;
-  /** Open an address in the system browser's sign-in session; resolves when it comes back or is closed. */
-  open: (url: string, returnTo: string) => Promise<BrowserResult>;
+  /**
+   * Open an address in the system browser's sign-in session, with the headers given; resolves when it comes back or is
+   * closed.
+   */
+  open: (
+    url: string,
+    returnTo: string,
+    headers?: Record<string, string>,
+  ) => Promise<BrowserResult>;
   /** confirmConnection for the person: whether the app says the account is connected. */
   confirm: (appId: string) => Promise<{ connected: boolean }>;
 };
@@ -269,7 +277,8 @@ export async function connectAccount(
     typeof started.authorizationUrl !== "string"
   )
     return { kind: "failed", message: NOT_HERE };
-  const result = await steps.open(started.authorizationUrl, RETURN_ADDRESS);
+  const { url, headers } = openingOf(started);
+  const result = await steps.open(url, RETURN_ADDRESS, headers);
   const returned =
     result.type === "success" && result.url ? readReturn(result.url) : null;
   if (returned?.error)

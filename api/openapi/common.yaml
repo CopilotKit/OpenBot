@@ -129,7 +129,10 @@ info:
     `shared-conversations`, shared conversations are sent: listed, read by
     their id, and told about on the conversation events socket. Without it
     one with two or more Bots is answered as the group conversation it would
-    be, and one with a single Bot is not listed and not found. A
+    be, and one with a single Bot is not listed and not found; and
+    `browser-ticket`, OpenBot Mobile can open an address with a request
+    header, so connectApp and authorizeConnectionAction may answer it
+    browserTicket. A
     request without a token is answered as before its shape existed. A
     program of your own need not send the header.
 
