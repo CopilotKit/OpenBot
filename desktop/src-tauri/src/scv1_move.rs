@@ -564,11 +564,12 @@ fn carry_endpoint_key(
     .unwrap_or_default();
     let started_on_endpoint = SavedIntent::read(scv1).model
         == Some(ModelIntent::CompatibleEndpoint)
-        && env.contains_key("OPENAI_BASE_URL")
-        && !env.contains_key("OPENBOT_MODEL_OAUTH_FILE");
+        && endpoint_address(&env).is_some();
+    // The `.env`'s own key, unless it is no key: blank, or the keyless placeholder
+    // (`saved_intent::has_endpoint_key` reads it the same way).
     let api_key = match env
         .get("OPENAI_API_KEY")
-        .filter(|key| !key.trim().is_empty())
+        .filter(|key| !key.trim().is_empty() && key.trim() != crate::env::NO_KEY_NEEDED)
     {
         Some(key) => Some(key.clone()),
         None if started_on_endpoint => {
@@ -657,6 +658,20 @@ pub struct Connection {
 }
 
 /**
+The endpoint address in a Regular `.env` (read with `OPENAI_BASE_URL` and
+`OPENBOT_MODEL_OAUTH_FILE`), when its last Start was the compatible-endpoint arm. A Google, xAI or
+Cloudflare sign-in Start also writes `OPENAI_BASE_URL`, to its own local gateway, and always writes
+`OPENBOT_MODEL_OAUTH_FILE` beside it (Regular 1.3.2's `.env` writer); that address is never the
+person's endpoint.
+*/
+fn endpoint_address(env: &std::collections::BTreeMap<String, String>) -> Option<&String> {
+    if env.contains_key("OPENBOT_MODEL_OAUTH_FILE") {
+        return None;
+    }
+    env.get("OPENAI_BASE_URL")
+}
+
+/**
 The connection scv1 last started with, read from what it recorded (`SavedIntent`) and, for an
 endpoint, the address and model its `.env` ran with. None when it recorded none: scv2's setup then
 asks, as on any first run.
@@ -672,13 +687,15 @@ pub fn chosen_connection(scv1: &Path) -> Option<Connection> {
         ModelIntent::XaiOauth => ("xai", "oauth"),
         ModelIntent::CloudflareOauth => ("cloudflare", "oauth"),
         ModelIntent::CompatibleEndpoint => {
-            let env =
-                crate::env::read_already_set(&scv1.join(".env"), &["OPENAI_BASE_URL", "BOT_MODEL"])
-                    .unwrap_or_default();
+            let env = crate::env::read_already_set(
+                &scv1.join(".env"),
+                &["OPENAI_BASE_URL", "OPENBOT_MODEL_OAUTH_FILE", "BOT_MODEL"],
+            )
+            .unwrap_or_default();
             let base_url = intent
                 .compatible_endpoint
                 .clone()
-                .or_else(|| env.get("OPENAI_BASE_URL").cloned())?;
+                .or_else(|| endpoint_address(&env).cloned())?;
             let model = env.get("BOT_MODEL").cloned()?;
             return Some(Connection {
                 provider: "openai-compatible".into(),
@@ -1483,6 +1500,42 @@ mod tests {
         let carried = carried.expect("the move goes on");
         assert!(!carried.contains(&crate::saved_intent::COMPATIBLE_CREDENTIAL.to_owned()));
         assert_eq!(held, None);
+    }
+
+    /**
+    A `no-key-needed` placeholder left in Regular's `.env` (an earlier keyless Start, or a hand
+    edit) beside a real key in the credential store: the placeholder is no key, so the stored key
+    is carried, as `saved_intent::has_endpoint_key` reads it.
+    */
+    #[test]
+    fn a_placeholder_in_regulars_env_does_not_hide_the_stored_key() {
+        let from = regular_1_3_2(
+            "scv1-endpoint-placeholder",
+            "OPENAI_BASE_URL=http://localhost:4010/v1\nOPENAI_API_KEY=no-key-needed\nBOT_MODEL=m\n",
+            RECORD_1_3_2,
+        );
+        let answer = move_and_start(&from, "http://localhost:4010/v1", Some("sk-endpoint-dummy"));
+        let _ = std::fs::remove_dir_all(&from);
+        println!("placeholder in .env: {answer:?}");
+        assert_eq!(answer, Ok("sk-endpoint-dummy".to_owned()));
+    }
+
+    /// A folder whose `.env` holds a sign-in gateway (`OPENBOT_MODEL_OAUTH_FILE`) while the record
+    /// names an endpoint chosen in the app is not reported as that endpoint: the gateway's address
+    /// is never the person's endpoint, so native setup asks.
+    #[test]
+    fn a_sign_in_gateway_folder_is_not_reported_as_an_endpoint() {
+        let from = regular_1_3_2(
+            "scv1-endpoint-gateway-connection",
+            "OPENAI_BASE_URL=http://127.0.0.1:8000/api/model-provider/v1\n\
+             OPENBOT_MODEL_OAUTH_FILE=/home/dummy/OpenBot/.model-oauth.json\n\
+             BOT_PROVIDER=openai\nBOT_MODEL=gemini-dummy\n",
+            RECORD_1_3_2,
+        );
+        let connection = chosen_connection(&from);
+        let _ = std::fs::remove_dir_all(&from);
+        println!("gateway connection: {connection:?}");
+        assert_eq!(connection, None);
     }
 
     /// The key goes to no other address: a record that names another address, or a `.env` without
