@@ -1,6 +1,6 @@
 {
   "$schema": "./shared/release-policy.schema.json",
-  "version": "v1.4.0",
+  "version": "v1.4.1",
   "compatibility": {
     "launcherApi": 1,
     "configSchema": 1,
@@ -45,7 +45,7 @@
         "0082_routine_goal",
         "0077_channel_opening"
       ],
-      "to": "0337_suspended_members",
+      "to": "0338_plan_holds",
       "rollbackCompatible": false
     },
     "intelligenceCapabilities": []
