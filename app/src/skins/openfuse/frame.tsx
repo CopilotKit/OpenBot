@@ -36,6 +36,7 @@ import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { appConfig } from "@/lib/generated/application-config";
 import { loadFailureText } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
+import { useFollowTheKeyboard } from "@/lib/visible-screen";
 import { BotsSheet } from "./bots-sheet";
 import { chooseBot, useChosenBotId } from "./chosen-bot";
 import { FuseContext, type FuseSheetKind } from "./context";
@@ -64,6 +65,8 @@ const TABS: { id: FuseTab; label: string; icon: FuseIcon }[] = [
 export function OpenFuseFrame({ children }: { children: ReactNode }) {
   // The roster's socket. OpenBot opens it in its sidebar, which this frame replaces.
   useChannelEvents();
+  // One screen tall: while the keyboard is up, it is the part of the screen above it.
+  useFollowTheKeyboard();
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
@@ -146,7 +149,7 @@ export function OpenFuseFrame({ children }: { children: ReactNode }) {
       }}
     >
       <div
-        className="openfuse-frame flex h-svh flex-col overflow-hidden bg-background text-foreground"
+        className="openfuse-frame flex screen-frame h-svh flex-col overflow-hidden bg-background text-foreground"
         data-openfuse-tab={tab ?? "none"}
       >
         <SupportSessionBanner />
