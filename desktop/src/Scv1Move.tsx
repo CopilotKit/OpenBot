@@ -105,38 +105,10 @@ function scv1Stages(): Stages {
 }
 
 export function scv1Pending(): Promise<Scv1Pending | null> {
-  return invoke<Scv1Pending | null>("scv1_move_pending").catch(() => null);
-}
-
-/** How long a launch waits to hear whether an earlier OpenBot is here before it shows setup. */
-export const SCV1_FOUND_WAIT_MS = 15_000;
-
-/**
- * `scv1Pending`, for a launch deciding its first screen: an earlier OpenBot found is moved, so no
- * choice of where OpenBot runs is shown over it. Bounded: no answer in time, or a refusal, is said
- * in the log and taken as none, and setup shows as it would without one.
- */
-export function scv1Found(
-  waitMs = SCV1_FOUND_WAIT_MS,
-): Promise<Scv1Pending | null> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      console.warn(
-        `scv1_move_pending: no answer in ${waitMs} ms; setup shows without the move`,
-      );
-      resolve(null);
-    }, waitMs);
-    invoke<Scv1Pending | null>("scv1_move_pending").then(
-      (found) => {
-        clearTimeout(timer);
-        resolve(found ?? null);
-      },
-      (error) => {
-        clearTimeout(timer);
-        console.warn("scv1_move_pending", error);
-        resolve(null);
-      },
-    );
+  return invoke<Scv1Pending | null>("scv1_move_pending").catch((error) => {
+    // Taken as none: setup shows as it would without an earlier OpenBot.
+    console.warn("scv1_move_pending", error);
+    return null;
   });
 }
 

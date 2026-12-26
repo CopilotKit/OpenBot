@@ -913,8 +913,11 @@ agreement, and OpenBot gets the free 30-day license for you. They update like ot
 Later, **Start** in the Status window starts the local services again, for example after they
 stopped on their own.
 
-If an OpenBot from before Self-Contained is on this computer, OpenBot sets up Self-Contained as
-soon as it opens, without asking where OpenBot runs, and the first **Start** moves it here.
+If an OpenBot from before Self-Contained is on this computer, the first screen offers only OpenBot
+(Self-Contained), and says the earlier OpenBot will be brought over. Select **Install**, and the
+first **Start** moves it here. If OpenBot opens a saved Cloud or Business connection instead, it
+then offers to bring the earlier OpenBot over: **Bring it over** switches OpenBot to this computer
+and goes on with that setup.
 The move adds your earlier Bots, conversations and files beside what you made since: nothing here
 is replaced. Before the move, OpenBot updates your earlier OpenBot and its data to this version.
 

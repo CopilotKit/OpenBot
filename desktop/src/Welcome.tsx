@@ -1,9 +1,3 @@
-import {
-  IconBuilding,
-  IconCloud,
-  IconDeviceLaptop,
-  IconServer2,
-} from "./icons";
 import { type ReactNode, useEffect, useState } from "react";
 import { BusinessBooker, type BusinessWay } from "./BusinessBooker";
 import { CloudMarks } from "./CloudMarks";
@@ -14,6 +8,12 @@ import {
   earlyDownloadsMeasured,
   useEarlyDownloads,
 } from "./EarlyDownloads";
+import {
+  IconBuilding,
+  IconCloud,
+  IconDeviceLaptop,
+  IconServer2,
+} from "./icons";
 import type { Problem } from "./Problem";
 import { SetupRail } from "./Sections";
 import { StatusLine } from "./SetupProgress";
@@ -145,7 +145,14 @@ export function Welcome({
   failure,
   switchesConnection = false,
   onThisComputerPicked,
+  earlierOpenBot = false,
 }: {
+  /**
+   * An OpenBot from before Self-Contained is on this computer, and is moved here. Self-Contained is
+   * then the only choice, picked, with a line that says so: Cloud or Business would leave the
+   * earlier one running with nothing managing it.
+   */
+  earlierOpenBot?: boolean;
   /** With `switchesConnection`: this computer's radio was picked, before its Continue. */
   onThisComputerPicked?: () => void;
   hosting: Hosting;
@@ -203,7 +210,7 @@ export function Welcome({
   });
   // OpenBot Cloud or OpenBot for Business picked: shown whatever the app holds as the choice. With
   // Cloud on, Cloud is picked to begin with, unless setup on this computer failed and says so.
-  const firstPick = cloudOn && !failure ? "cloud" : null;
+  const firstPick = cloudOn && !failure && !earlierOpenBot ? "cloud" : null;
   const [picked, setPicked] = useState<"cloud" | "business" | null>(() =>
     hosting === "connect" ? (savedIsCloud ? "cloud" : null) : firstPick,
   );
@@ -275,7 +282,7 @@ export function Welcome({
   };
   // Under the rows and not one of them: somebody whose company already runs OpenBot connects this
   // app to it. Gone while the address shows, since that is where it leads.
-  const connectAside = shown !== "connect" && (
+  const connectAside = shown !== "connect" && !earlierOpenBot && (
     <p className="tile-aside">
       Already have OpenBot at work?{" "}
       <button
@@ -348,8 +355,8 @@ export function Welcome({
       >
         <fieldset className="picker hosting">
           <legend className="sr-only">Where OpenBot runs</legend>
-          {!cloudOn && localChoice}
-          {cloudOn ? (
+          {(earlierOpenBot || !cloudOn) && localChoice}
+          {earlierOpenBot ? null : cloudOn ? (
             <>
               <label className={rowClass(shown === "cloud")}>
                 <input
@@ -446,6 +453,11 @@ export function Welcome({
         className={`sheet welcome${shown === "cloud" || shown === "connect" || cloudOn ? " page-first" : ""}`}
       >
         {shown !== "business" && pageHead}
+        {earlierOpenBot && (
+          <p className="lede" role="note">
+            The earlier OpenBot on this computer will be brought over.
+          </p>
+        )}
         {shown === "connect" ? (
           <div className="welcome-task">
             <ConnectToOpenBot connecting={connecting} onBack={back} />

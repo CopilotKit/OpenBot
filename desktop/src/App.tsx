@@ -67,7 +67,6 @@ import {
   Scv1MoveRun,
   type Scv1Pending,
   scv1Choice,
-  scv1Found,
   scv1Pending,
 } from "./Scv1Move";
 import { Lockup, Sections, SetupRail } from "./Sections";
@@ -201,7 +200,25 @@ type Launch =
    * OpenBot on this computer: setup as it has always been. `choose`: the person asked from
    * Settings to choose where OpenBot runs, so the first screen shows before anything starts.
    */
-  | { at: "local"; address: string; choose: boolean }
+  | {
+      at: "local";
+      address: string;
+      choose: boolean;
+      /** This launch's answer to `scv1_move_pending`, when it asked already. */
+      found?: Scv1Pending | null;
+    }
+  /**
+   * The saved connection opened, and an OpenBot from before Self-Contained is still on this
+   * computer: the offer to bring it over, which switches to this computer (`use_this_computer`).
+   * `problem`: that switch failed. `busy`: it is under way.
+   */
+  | {
+      at: "earlier";
+      address: string;
+      found: Scv1Pending;
+      problem: Problem | null;
+      busy: boolean;
+    }
   /**
    * Signed in to an OpenBot that runs elsewhere, which the shell is opening. `offline`: that
    * OpenBot didn't answer, and the window opens it again by itself (`openSaved`).
@@ -246,7 +263,7 @@ type Opening = {
  * longer each time, until it opens, the shell says something other than that, or the person stops
  * it. Then the first screen, as before.
  */
-async function openSaved(address: string, opening: Opening) {
+async function openSaved(address: string, opening: Opening): Promise<boolean> {
   const { alive, setLaunch, stopReconnecting } = opening;
   const host = hostOf(address);
   let wait = REOPEN_FIRST_MS;
@@ -254,22 +271,22 @@ async function openSaved(address: string, opening: Opening) {
     let problem: Problem;
     try {
       await invoke("show_connected");
-      return;
+      return true;
     } catch (error) {
       problem = asProblem(error);
     }
-    if (!alive.current) return;
+    if (!alive.current) return false;
     if (problem.kind !== "unreachable") {
       setLaunch({ at: "connect", address, problem, reopen: true });
-      return;
+      return false;
     }
     setLaunch({ at: "opening", offline: { host, problem } });
     // Half the doubling wait, the rest at random: every Desktop the outage cut off asks, not at once.
     const stopped = await waitToReopen(equalJitter(wait), stopReconnecting);
-    if (!alive.current) return;
+    if (!alive.current) return false;
     if (stopped) {
       setLaunch({ at: "connect", address, problem, reopen: true });
-      return;
+      return false;
     }
     wait = Math.min(wait * 2, REOPEN_LONGEST_MS);
   }
@@ -367,27 +384,29 @@ function Setup() {
           setLaunch({ at: "local", address, choose: false });
           return;
         }
-        /*
-         * An earlier OpenBot still on this computer is moved here, whatever was saved: opening a
-         * saved Cloud or Business connection would leave it running with nothing managing it, and
-         * never offer the move again. The saved choice goes back to this computer, as its Continue
-         * does, and the move starts from setup here (`LocalSetup`).
-         */
-        if (found.mode === "connected") {
-          const earlier = await scv1Found();
-          if (!alive.current) return;
-          if (earlier) {
-            await invoke("use_this_computer").catch((error) =>
-              console.warn("use_this_computer", error),
-            );
-            if (!alive.current) return;
-            setLaunch({ at: "local", address, choose: false });
-            return;
-          }
-        }
         if (found.mode === "connected" && found.signedIn) {
           setLaunch({ at: "opening" });
-          await openSaved(address, { alive, setLaunch, stopReconnecting });
+          const opened = await openSaved(address, {
+            alive,
+            setLaunch,
+            stopReconnecting,
+          });
+          if (!opened || !alive.current) return;
+          /*
+           * Opened, with nothing held up for it. Then, once this launch: is an OpenBot from before
+           * Self-Contained still on this computer? It is never kept beside this one, so the window
+           * comes forward with the offer to bring it over.
+           */
+          const earlier = await scv1Pending();
+          if (!earlier || !alive.current) return;
+          comeForward("an earlier OpenBot is on this computer");
+          setLaunch({
+            at: "earlier",
+            address,
+            found: earlier,
+            problem: null,
+            busy: false,
+          });
           return;
         }
         const notice = await invoke<ConnectionNotice | null>(
@@ -425,7 +444,49 @@ function Setup() {
   }, [connecting]);
 
   if (launch.at === "local")
-    return <LocalSetup address={launch.address} choose={launch.choose} />;
+    return (
+      <LocalSetup
+        address={launch.address}
+        choose={launch.choose}
+        found={launch.found}
+      />
+    );
+  if (launch.at === "earlier") {
+    const { address, found, problem, busy } = launch;
+    const bringOver = async () => {
+      setLaunch({ ...launch, problem: null, busy: true });
+      try {
+        await invoke("use_this_computer");
+      } catch (error) {
+        console.warn("use_this_computer", error);
+        if (alive.current)
+          setLaunch({ ...launch, problem: asProblem(error), busy: false });
+        return;
+      }
+      if (alive.current)
+        setLaunch({ at: "local", address, choose: false, found });
+    };
+    return (
+      <SetupPage heading="Your earlier OpenBot is on this computer">
+        <p className="lede">
+          An OpenBot from before Self-Contained is still running on this
+          computer. Bring it over to OpenBot (Self-Contained) here: your Bots,
+          conversations and files move with it, and OpenBot runs on this
+          computer from now on instead of {hostOf(address)}.
+        </p>
+        <div className="row">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void bringOver()}
+          >
+            Bring it over
+          </button>
+        </div>
+        {problem && <Failure problem={problem} />}
+      </SetupPage>
+    );
+  }
   if (launch.at === "connect") {
     const { address } = launch;
     return (
@@ -493,7 +554,16 @@ function Setup() {
  * Setup of OpenBot on this computer. `address`: an OpenBot connected to before, if any. `choose`:
  * open at the first screen, the choice of where OpenBot runs, whatever is already installed.
  */
-function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
+function LocalSetup({
+  address,
+  choose,
+  found: foundAtLaunch,
+}: {
+  address: string;
+  choose: boolean;
+  /** This launch's answer to `scv1_move_pending`, when it asked already. */
+  found?: Scv1Pending | null;
+}) {
   /*
    * The choice the person asked for from Settings, shown over wherever setup would have resumed:
    * nothing starts by itself while it shows. Continue with Self-hosted drops it, and setup goes on
@@ -531,12 +601,22 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
    */
   const [scv1, setScv1] = useState<Scv1Pending | null>(null);
   const [scv1Carried, setScv1Carried] = useState<Scv1Carried | null>(null);
+  // Whether that check has answered: the first screen waits for it, so it never offers Cloud or
+  // Business over an earlier OpenBot that is moved here.
+  const [scv1Answered, setScv1Answered] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per launch; `found` is the launch's answer.
   useEffect(() => {
     let alive = true;
-    void scv1Pending().then((found) => {
+    // Asked already by this launch (`Setup`, after a saved connection opened): not asked again.
+    void (
+      foundAtLaunch !== undefined
+        ? Promise.resolve(foundAtLaunch)
+        : scv1Pending()
+    ).then((answer) => {
+      if (!alive) return;
       // This check can answer after a later one: it must not drop a put-back that one saw.
-      if (alive)
-        setScv1((seen) => (found ? keepLaunchPutBack(seen, found) : seen));
+      setScv1((seen) => (answer ? keepLaunchPutBack(seen, answer) : seen));
+      setScv1Answered(true);
     });
     return () => {
       alive = false;
@@ -664,7 +744,11 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
     [],
   );
   const visibleSetupStep: SetupStep | null =
-    checkingResume || blockerFailure || blocker || running
+    checkingResume ||
+    blockerFailure ||
+    blocker ||
+    running ||
+    (step === "welcome" && !scv1Answered)
       ? null
       : choosing === "connect"
         ? "connect_openbot"
@@ -877,9 +961,6 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
   const [checkingWindows, setCheckingWindows] = useState(false);
   // A launch after the restart Windows needed, with Windows ready: the install asked for goes on.
   const [installAskedFor, setInstallAskedFor] = useState(false);
-  // An earlier OpenBot found at launch: Install with Self-Contained goes on by itself, no choice shown.
-  const [scv1StartsHere, setScv1StartsHere] = useState(false);
-  const scv1StartBegun = useRef(false);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per launch; `handOver` reads only refs and setters.
   useEffect(() => {
@@ -1009,7 +1090,8 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           )
         ) {
           // Up, with a move from the earlier OpenBot not finished: that goes on first.
-          const unfinishedMove = await scv1Pending();
+          const unfinishedMove =
+            foundAtLaunch !== undefined ? foundAtLaunch : await scv1Pending();
           if (!active) return;
           if (unfinishedMove) {
             setScv1((seen) => keepLaunchPutBack(seen, unfinishedMove));
@@ -1041,7 +1123,9 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
          * carried already, so the carry only names the connection again; the AI step then starts
          * on it, and the move screen runs the move again, with Retry or Start fresh if it fails.
          */
-        const resumedMove = await scv1Found();
+        // Asked already by this launch when `foundAtLaunch` is given: once per launch, not again.
+        const resumedMove =
+          foundAtLaunch !== undefined ? foundAtLaunch : await scv1Pending();
         if (!active) return;
         if (resumedMove?.resumes) {
           const carried = await invoke<Scv1Carried>("scv1_move_carry", {
@@ -1058,16 +1142,6 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
             setStep("model");
             return;
           }
-        }
-        /*
-         * An earlier OpenBot found, with setup at its first screen: no choice of where OpenBot runs
-         * is shown over it. Cloud or Business would leave it running with nothing managing it, so
-         * setup goes on as Install with Self-Contained does, and the move follows (`scv1StartsHere`).
-         */
-        if (resumedMove && !(installed && configured?.localEval)) {
-          setScv1((seen) => keepLaunchPutBack(seen, resumedMove));
-          setScv1StartsHere(true);
-          return;
         }
         /*
          * Set up and started here before, and able to start again: the move to OpenBot Cloud, when
@@ -1867,37 +1941,6 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
     });
   }, [installAskedFor, checkingResume, running, root]);
 
-  /*
-   * The earlier OpenBot the launch found: Install with Self-Contained, as the first screen's does
-   * (its downloads, the look at the disk, then this computer), with that screen never shown. A
-   * disk too full for it, or a look that fails, leaves the first screen to say so.
-   */
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the launch has finished.
-  useEffect(() => {
-    if (!scv1StartsHere || checkingResume || running || scv1StartBegun.current)
-      return;
-    scv1StartBegun.current = true;
-    if (step !== "welcome" || !root.trim()) {
-      setScv1StartsHere(false);
-      return;
-    }
-    void (async () => {
-      try {
-        await startEarlyDownloads();
-        const now = await earlyDownloadsMeasured();
-        if (now?.state === "short")
-          console.warn(
-            "scv1 move: the disk is too full to install here; the first screen says so",
-          );
-        else await chooseThisComputer();
-      } catch (error) {
-        console.warn("scv1 move: install here", error);
-      } finally {
-        setScv1StartsHere(false);
-      }
-    })();
-  }, [scv1StartsHere, checkingResume, running]);
-
   // The earlier OpenBot's AI, carried over: Start on it at the AI step, with nothing to ask, as a
   // choice made there starts it.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the AI step comes up.
@@ -1953,8 +1996,9 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
     );
   }
 
-  // The move's install about to begin: never the first screen meanwhile, where a click could win.
-  if (checkingResume || checkingWindows || scv1StartsHere) {
+  // The first screen waits to hear whether an earlier OpenBot is here: it offers less when one is.
+  const awaitingScv1 = !running && step === "welcome" && !scv1Answered;
+  if (checkingResume || checkingWindows || awaitingScv1) {
     return (
       <SetupPage heading="Getting OpenBot ready">
         <p className="lede" role="status">
@@ -2003,6 +2047,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           startDownloads={startEarlyDownloads}
           onInstall={() => void chooseThisComputer()}
           failure={displayedFailure && <Failure problem={displayedFailure} />}
+          earlierOpenBot={scv1 !== null}
         />
       </main>
     );
