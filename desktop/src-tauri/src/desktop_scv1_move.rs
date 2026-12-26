@@ -210,8 +210,7 @@ pub(crate) async fn scv1_move_carry(
         }
         Ok(Carried {
             licence,
-            connection: scv1_move::chosen_connection(&native)
-                .or_else(|| scv1_move::chosen_connection(&scv1)),
+            connection: scv1_move::start_connection(&native, &scv1),
         })
     })
     .await
@@ -2872,6 +2871,147 @@ fn put_right_after_export(root: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /**
+    Regular 1.3.2 on a compatible endpoint that needs no key, as the r4 cloud Mac had it: its
+    record names the endpoint with no key category and no address, its `.env` has the address,
+    the model, an empty container address and the `OPENBOT_MODEL_OAUTH_FILE` line every 1.3.2 Start
+    writes, and its credential store holds only the 13-byte `no-key-needed` placeholder as
+    `OPENAI_API_KEY`. The carry, then native Start on the connection the carry names, sent as the
+    window sends it (`scv1Choice`: `saved` unless the carry says otherwise). Seen on 26779cf54:
+    Start refused it as a saved key that "does not belong to this address", before any network
+    call, and the window said only "couldn't use your saved AI connection".
+    */
+    #[test]
+    fn a_keyless_endpoint_from_regular_starts_native_with_its_address_and_no_key() {
+        let placeholder = openbot_desktop_lib::env::NO_KEY_NEEDED;
+        assert_eq!(placeholder.len(), 13);
+        let (carried, credential) = regular_endpoint_moves_to_native("keyless-box", placeholder);
+        // No endpoint credential: the placeholder is no key.
+        assert!(
+            !carried,
+            "an endpoint credential was carried for the placeholder"
+        );
+        assert_eq!(
+            credential
+                .unwrap_or_else(|problem| panic!("native Start refused it: {}", problem.said)),
+            openbot_desktop_lib::env::ModelCredential::Compatible {
+                base_url: BOX_ENDPOINT.into(),
+                container_base_url: None,
+                api_key: String::new(),
+                model: "gpt-4o".into(),
+            }
+        );
+    }
+
+    /// The same Regular with a real key in its store: the key is carried for that address, and
+    /// native Start reads it from what native keeps.
+    #[test]
+    fn an_endpoint_with_a_key_from_regular_starts_native_with_that_key() {
+        let (carried, credential) =
+            regular_endpoint_moves_to_native("keyed-box", "sk-endpoint-dummy");
+        assert!(carried, "the endpoint key wasn't carried");
+        assert_eq!(
+            credential
+                .unwrap_or_else(|problem| panic!("native Start refused it: {}", problem.said)),
+            openbot_desktop_lib::env::ModelCredential::Compatible {
+                base_url: BOX_ENDPOINT.into(),
+                container_base_url: None,
+                api_key: "sk-endpoint-dummy".into(),
+                model: "gpt-4o".into(),
+            }
+        );
+    }
+
+    const BOX_ENDPOINT: &str = "http://172.31.24.13:4010/v1";
+
+    /// The box's Regular with `regular_key` as its stored `OPENAI_API_KEY`, carried into native,
+    /// and native Start on the connection the carry names. Whether an endpoint credential was
+    /// carried, and what Start resolved. Credential stores are maps here, never the real one.
+    fn regular_endpoint_moves_to_native(
+        label: &str,
+        regular_key: &str,
+    ) -> (
+        bool,
+        Result<openbot_desktop_lib::env::ModelCredential, Problem>,
+    ) {
+        use std::collections::BTreeMap;
+        const ADDRESS: &str = BOX_ENDPOINT;
+        let scv1 = crate::test_support::temp_root(&format!("scv1-{label}-regular"));
+        let native = crate::test_support::temp_root(&format!("scv1-{label}-native"));
+        std::fs::create_dir_all(&scv1).unwrap();
+        std::fs::create_dir_all(&native).unwrap();
+        std::fs::write(
+            scv1.join(".env"),
+            format!(
+                "OPENAI_BASE_URL={ADDRESS}\nOPENAI_CONTAINER_BASE_URL=\nBOT_MODEL=gpt-4o\n\
+                 OPENBOT_MODEL_OAUTH_FILE={}\n",
+                scv1.join("model-oauth.json").display()
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            scv1.join(openbot_desktop_lib::saved_intent::FILE),
+            r#"{"version":1,"categories":["intelligence"],"model":"compatible-endpoint","compatible_endpoint":null}"#,
+        )
+        .unwrap();
+        let stored: std::cell::RefCell<BTreeMap<(PathBuf, String), String>> =
+            std::cell::RefCell::new(BTreeMap::from([(
+                (scv1.clone(), "OPENAI_API_KEY".to_owned()),
+                regular_key.to_owned(),
+            )]));
+        let carried = scv1_move::carry_credentials_with(
+            &scv1,
+            &native,
+            &mut |root, name| {
+                Ok(stored
+                    .borrow()
+                    .get(&(root.to_path_buf(), name.to_owned()))
+                    .cloned())
+            },
+            &mut |root, name, value| {
+                stored
+                    .borrow_mut()
+                    .insert((root.to_path_buf(), name.to_owned()), value.to_owned());
+                Ok(())
+            },
+        )
+        .unwrap();
+        let endpoint_key = openbot_desktop_lib::saved_intent::COMPATIBLE_CREDENTIAL;
+        let carried = carried.iter().any(|name| name == endpoint_key);
+        assert_eq!(
+            carried,
+            stored
+                .borrow()
+                .contains_key(&(native.clone(), endpoint_key.to_owned()))
+        );
+
+        // The connection the carry names, as the window sends it to native Start.
+        let connection = scv1_move::start_connection(&native, &scv1)
+            .expect("the carry names Regular's endpoint");
+        let mut chosen = serde_json::to_value(&connection).unwrap();
+        assert_eq!(chosen["baseUrl"], ADDRESS, "{chosen}");
+        assert_eq!(chosen["model"], "gpt-4o", "{chosen}");
+        let saved = chosen
+            .get("saved")
+            .cloned()
+            .unwrap_or(serde_json::json!(true));
+        chosen["saved"] = saved;
+        let chosen: crate::ChosenModel = serde_json::from_value(chosen).unwrap();
+
+        // Native Start reads a saved key from native's store only.
+        let credential = crate::start_stack_credential_with(&native, chosen, |root, name| {
+            assert_eq!(root, native.as_path(), "a key read from outside native");
+            Ok(stored
+                .borrow()
+                .get(&(root.to_path_buf(), name.to_owned()))
+                .cloned()
+                .unwrap_or_default())
+        });
+        let _ = std::fs::remove_dir_all(&scv1);
+        let _ = std::fs::remove_dir_all(&native);
+        (carried, credential)
+    }
 
     /// The AI keys and sign-ins live on this computer, not in scv1's database: a carry not on
     /// record keeps scv1, whatever its tables' check said, and nothing is removed.

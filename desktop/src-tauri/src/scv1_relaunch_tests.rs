@@ -56,14 +56,13 @@ fn relaunch_after_the_move_on(
 
     // The move: the AI keys and records carried, and the connection it names for native Start.
     openbot_desktop_lib::scv1_move::carry_credentials(&scv1, &native).unwrap();
-    let connection = openbot_desktop_lib::scv1_move::chosen_connection(&native)
-        .or_else(|| openbot_desktop_lib::scv1_move::chosen_connection(&scv1))
+    let connection = openbot_desktop_lib::scv1_move::start_connection(&native, &scv1)
         .expect("the move names the earlier OpenBot's connection");
-    // As the window sends it (`scv1Choice`): the key stays where the move put it. An endpoint with
-    // no key has none saved, and is sent with its empty key.
-    let mut chosen = serde_json::to_value(&connection).unwrap();
-    chosen["saved"] = serde_json::json!(!api_key.is_empty());
-    let chosen: ChosenModel = serde_json::from_value(chosen).unwrap();
+    // As the window sends it (`scv1Choice`, `saved` as the carry names it): the key stays where
+    // the move put it. An endpoint with no key has none saved, and is sent with its empty key.
+    assert_eq!(connection.saved, !api_key.is_empty(), "{connection:?}");
+    let chosen: ChosenModel =
+        serde_json::from_value(serde_json::to_value(&connection).unwrap()).unwrap();
 
     // Native Start, up to launching its processes.
     let credential = start_stack_credential(&native, chosen).unwrap();

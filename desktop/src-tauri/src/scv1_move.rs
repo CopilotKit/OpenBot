@@ -650,6 +650,9 @@ pub struct Connection {
     pub base_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// Whether Start reads the key or sign-in from what the folder keeps. False for an endpoint
+    /// with no key kept for its address: Start then sends none.
+    pub saved: bool,
 }
 
 /**
@@ -722,6 +725,7 @@ pub fn chosen_connection(scv1: &Path) -> Option<Connection> {
             return Some(Connection {
                 provider: "openai-compatible".into(),
                 login: "endpoint".into(),
+                saved: intent.has_compatible_key_for(&base_url),
                 base_url: Some(base_url),
                 model: Some(model),
             });
@@ -732,7 +736,27 @@ pub fn chosen_connection(scv1: &Path) -> Option<Connection> {
         login: login.into(),
         base_url: None,
         model: None,
+        saved: true,
     })
+}
+
+/**
+The connection native Start is sent once scv1's AI is carried into `native`: native's own record
+first, else the one scv1 last started with. For an endpoint, `saved` is whether `native` keeps a key
+for its address, as native Start reads it (`SavedIntent::has_compatible_key_for`): Regular keeps its
+endpoint key elsewhere, and the carry moves it into `native` (`carry_endpoint_key`). An endpoint
+that needs no key has none there, and is started with none, as Regular starts it.
+*/
+pub fn start_connection(native: &Path, scv1: &Path) -> Option<Connection> {
+    let mut connection = chosen_connection(native).or_else(|| chosen_connection(scv1))?;
+    if connection.login == "endpoint" {
+        let kept = SavedIntent::read(native);
+        connection.saved = connection
+            .base_url
+            .as_deref()
+            .is_some_and(|address| kept.has_compatible_key_for(address));
+    }
+    Some(connection)
 }
 
 #[cfg(test)]
@@ -867,6 +891,7 @@ mod tests {
                 login: "endpoint".into(),
                 base_url: Some("http://127.0.0.1:4010/v1".into()),
                 model: Some("gpt-5.6-terra".into()),
+                saved: true,
             })
         );
         let _ = std::fs::remove_dir_all(from);
@@ -1677,6 +1702,9 @@ mod tests {
                 login: "endpoint".into(),
                 base_url: Some("http://172.31.0.10:4010/v1".into()),
                 model: Some("gpt-dummy".into()),
+                // Regular keeps the key in its own store, not as an endpoint credential: the
+                // carry moves it to native, and `start_connection` reads it there.
+                saved: false,
             })
         );
         assert_eq!(answer, Ok("sk-endpoint-dummy".to_owned()));

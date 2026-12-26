@@ -68,6 +68,11 @@ export type Scv1Carried = {
     login: string;
     baseUrl?: string;
     model?: string;
+    /**
+     * Whether Start reads the key from what this OpenBot keeps (`scv1_move::start_connection`).
+     * False for an endpoint that needs no key: Start then sends none, as the AI step would.
+     */
+    saved?: boolean;
   } | null;
 };
 
@@ -124,7 +129,10 @@ export function scv1Found(): Promise<boolean> {
   });
 }
 
-/** The AI connection the earlier OpenBot ran on, as Start takes it: its key stays saved. */
+/**
+ * The AI connection the earlier OpenBot ran on, as Start takes it: its key stays saved, unless the
+ * carry says there is none (an endpoint that needs no key).
+ */
 export function scv1Choice(carried: Scv1Carried | null): ModelChoice | null {
   const connection = carried?.connection;
   if (!connection) return null;
@@ -133,7 +141,7 @@ export function scv1Choice(carried: Scv1Carried | null): ModelChoice | null {
     login: connection.login as ModelChoice["login"],
     baseUrl: connection.baseUrl,
     model: connection.model,
-    saved: true,
+    saved: connection.saved !== false,
   };
 }
 

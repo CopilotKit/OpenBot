@@ -6590,9 +6590,10 @@ fn start_stack_credential(
     root: &Path,
     model: ChosenModel,
 ) -> Result<openbot_env::ModelCredential, Problem> {
+    let (provider, login) = (model.provider.clone(), model.login.clone());
     model
         .into_credential(root)
-        .map_err(|problem| problem.connection(openbot_desktop_lib::problem::Connection::Model))
+        .map_err(|problem| refused_model_connection(&provider, &login, problem))
 }
 
 #[cfg(test)]
@@ -6601,9 +6602,23 @@ fn start_stack_credential_with(
     model: ChosenModel,
     saved_secret: impl FnMut(&Path, &str) -> Result<String, Problem>,
 ) -> Result<openbot_env::ModelCredential, Problem> {
+    let (provider, login) = (model.provider.clone(), model.login.clone());
     model
         .into_credential_with(root, saved_secret)
-        .map_err(|problem| problem.connection(openbot_desktop_lib::problem::Connection::Model))
+        .map_err(|problem| refused_model_connection(&provider, &login, problem))
+}
+
+/**
+The AI connection refused before Start ran anything: tagged as the model's, so the window says only
+"couldn't use your saved AI connection". Logged here with the real reason, so that failure is never
+silent. Never a key: what is logged is the provider, the way in, and OpenBot's own sentence.
+*/
+fn refused_model_connection(provider: &str, login: &str, problem: Problem) -> Problem {
+    log::warn!(
+        "[start] the AI connection ({provider} by {login}) was refused before Start: {}",
+        problem.said
+    );
+    problem.connection(openbot_desktop_lib::problem::Connection::Model)
 }
 
 fn saved_secret(root: &Path, key: &str) -> Result<String, Problem> {
