@@ -1035,3 +1035,26 @@ html[data-from-setup] body {
     opacity: 0;
   }
 }
+
+/*
+ * While the on-screen keyboard is up (lib/visible-screen.ts), the frame one screen tall is the part of
+ * the screen above it, wherever Safari has panned to, so the message box at its foot sits on the
+ * keyboard. A dialog is centred in that part and no taller than it, and a sheet from the bottom stands
+ * on the keyboard. At rest none of this applies, and the page is laid out as ever.
+ */
+:root[data-keyboard-open] .screen-frame {
+  position: fixed;
+  inset-inline: 0;
+  top: var(--visible-top);
+  height: var(--visible-height);
+  min-height: 0;
+}
+:root[data-keyboard-open] [data-slot="dialog-content"] {
+  top: calc(var(--visible-top) + var(--visible-height) / 2);
+  max-height: calc(var(--visible-height) - 2rem);
+}
+:root[data-keyboard-open] [data-slot="sheet-content"][data-side="bottom"] {
+  top: auto;
+  bottom: calc(100% - var(--visible-top) - var(--visible-height));
+  max-height: var(--visible-height);
+}

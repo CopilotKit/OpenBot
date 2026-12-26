@@ -2,12 +2,15 @@ import { Badge } from "@/components/gallery/frame";
 import {
   type Icon,
   IconBuilding,
+  IconCreditCard,
   IconLogout,
   IconMail,
   IconMailOff,
   IconPlus,
+  IconUser,
 } from "@/components/icons";
 import { roleInSentence, roleName } from "@/lib/organizations/words";
+import { ASK_SECTION, HELD_BACK_SECTION } from "@/lib/plan/people-words";
 import { relativeTime } from "@/lib/relative-time";
 import { OwnRow, OwnSection } from "./own-rows";
 import type { SettingsToolCardProps } from "./registry";
@@ -42,9 +45,25 @@ type Invitation = {
   expiresAt?: string | null;
 };
 
+/** One person the plan names: who can add a card, or whose Bots wait on one. */
+type PlanPerson = {
+  id: string;
+  email: string;
+  name?: string | null;
+  role: string;
+};
+
 export type MembershipOutput = {
   action?: string;
   summary?: string;
+  /** `plan`: this organization's plan, with the people it names to the person asking. */
+  plan?: {
+    required?: boolean;
+    status?: string;
+    admins?: PlanPerson[];
+    heldBack?: PlanPerson[];
+    heldBackCount?: number;
+  };
   organizations?: Organization[];
   invitations?: Invitation[];
   organization?: { id: string; name: string; role: string };
@@ -166,6 +185,94 @@ function MembershipList({
   );
 }
 
+/**
+ * `plan`, drawn as the Organization page draws it: for a member whose Bots can't run, the owners and
+ * admins who can add the card, each address a link to write to them; for an owner or an admin, the
+ * members whose Bots can't run until one is added, and how many. The server's summary is the
+ * caption, and the card opens the Organization page.
+ */
+function PlanPeople({
+  output,
+  state,
+  reason,
+}: {
+  output: MembershipOutput;
+  state: SettingsToolCardProps["state"];
+  reason?: string;
+}) {
+  const plan = output.plan;
+  const held = plan?.heldBack;
+  const admins = plan?.admins;
+  const title = held
+    ? HELD_BACK_SECTION.title
+    : admins
+      ? ASK_SECTION.title
+      : "Your organization's plan";
+  const more = held ? (plan?.heldBackCount ?? held.length) - held.length : 0;
+  const row = (person: PlanPerson, mail: boolean) => {
+    const named = person.name?.trim();
+    const address = mail ? (
+      <a
+        className="underline underline-offset-2 hover:text-foreground"
+        href={`mailto:${encodeURIComponent(person.email).replace("%40", "@")}`}
+      >
+        {person.email}
+      </a>
+    ) : (
+      person.email
+    );
+    return (
+      <OwnRow
+        description={named ? address : roleName(person.role)}
+        id={person.id}
+        key={person.id}
+        media={<IconUser />}
+        tag={mail ? <Badge>{roleName(person.role)}</Badge> : undefined}
+        title={named || address}
+      />
+    );
+  };
+  return (
+    <SettingsReadCard
+      caption={output.summary ?? "Your organization's plan."}
+      icon={IconCreditCard}
+      state={state}
+      title={title}
+      {...(output.screen
+        ? {
+            link: {
+              to: output.screen.path,
+              label: openScreen(output.screen.label),
+            },
+          }
+        : {})}
+      {...(reason ? { reason } : {})}
+    >
+      {held ? (
+        <OwnSection empty="Nobody is waiting on a card." title={title}>
+          {[
+            ...held.map((person) => row(person, false)),
+            ...(more > 0
+              ? [
+                  <p
+                    className="px-3 py-2.5 text-muted-foreground text-sm"
+                    key="more"
+                  >
+                    And {more} more
+                  </p>,
+                ]
+              : []),
+          ]}
+        </OwnSection>
+      ) : admins ? (
+        <OwnSection empty="Nobody to name yet." title={title}>
+          {admins.map((person) => row(person, true))}
+        </OwnSection>
+      ) : null}
+    </SettingsReadCard>
+  );
+}
+
 export function ManageMyMembershipCard({
   args,
   output,
@@ -175,6 +282,10 @@ export function ManageMyMembershipCard({
   const read = (output ?? {}) as MembershipOutput;
   const action =
     read.action ?? (typeof args.action === "string" ? args.action : "list");
+  if (action === "plan")
+    return (
+      <PlanPeople output={read} state={state} {...(reason ? { reason } : {})} />
+    );
   if (action === "list")
     return (
       <MembershipList

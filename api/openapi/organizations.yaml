@@ -270,6 +270,9 @@ paths:
         install and OpenBot Desktop) answers not_required. Any member can read
         it. addCardUrl is where an owner or an admin goes, in the browser, to
         add a card and start or keep the plan; it is null for everyone else.
+        While runs wait for a card, a member whose own runs are held back is
+        told who the organization's owners and admins are (admins), and an
+        owner or an admin is told whose runs are held back (heldBack).
       security:
         - webSession: []
         - appOAuth: [organizations:read]
@@ -291,6 +294,8 @@ paths:
                   $ref: '#/components/examples/OrganizationPlanFree'
                 freeRunsUsedUp:
                   $ref: '#/components/examples/OrganizationPlanFreeRunsUsedUp'
+                freeRunsUsedUpMember:
+                  $ref: '#/components/examples/OrganizationPlanFreeRunsUsedUpMember'
                 copilotKitEmployee:
                   $ref: '#/components/examples/OrganizationPlanCopilotKitEmployee'
                 active:
@@ -1407,6 +1412,67 @@ components:
             Where an owner or an admin goes in the browser to add a card, or
             to update it after a failed payment. A page to open, not an API
             call. Null for a member, and when the organization needs no card.
+            Set for an owner or an admin whose own free runs are left while
+            other members' runs wait for the card (heldBackCount above 0).
+        admins:
+          type: array
+          maxItems: 100
+          description: >-
+            The organization's owners and then its admins, so a member whose
+            runs are held back knows whom to ask and how to reach them. Present
+            only to a reader who is neither an owner nor an admin, while
+            required is true and the reader's own runs can't start until a card
+            is added or updated: status is none, or past_due with every free
+            run used (freeRunsUsedPercent 100), or past_due where this OpenBot
+            gives no free runs. Absent otherwise, and from a server that
+            predates it. Only ever the reader's own organization's people.
+          items:
+            $ref: '#/components/schemas/OrganizationPlanPerson'
+        heldBack:
+          type: array
+          maxItems: 100
+          description: >-
+            The members whose runs can't start until a card is added or
+            updated, so an owner or an admin is told in the app without anyone
+            asking: every free run of theirs used, while the organization is
+            not on the plan (none) or its last payment failed (past_due). The
+            reader is left out; their own standing is in status. At most 100,
+            those who most recently used their last free run first;
+            heldBackCount says how many there are in all. Present only to an
+            owner or an admin, while required is true and the organization is
+            none or past_due, and then possibly empty. Absent otherwise, and
+            from a server that predates it.
+          items:
+            $ref: '#/components/schemas/OrganizationPlanPerson'
+        heldBackCount:
+          type: integer
+          minimum: 0
+          description: >-
+            How many members' runs can't start until a card is added or
+            updated, the reader left out: heldBack's people, and any past its
+            first 100. Present exactly when heldBack is.
+    OrganizationPlanPerson:
+      type: object
+      description: >-
+        One person in the organization, as the plan names them: who to ask
+        for a card, or whose runs wait for one.
+      required: [id, email, name, image, role]
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: The person's id.
+        email:
+          type: string
+          description: Their address.
+        name:
+          type: [string, 'null']
+          description: What OpenBot calls them. Null until they choose.
+        image:
+          type: [string, 'null']
+          description: Their picture's address, when they have one.
+        role:
+          $ref: './common.yaml#/components/schemas/PersonRoleAnswer'
   responses:
     InvalidOrganization:
       description: The name or the slug is missing or malformed, or the Idempotency-Key is.
@@ -1892,6 +1958,31 @@ components:
         trialEndsAt: null
         renewsAt: null
         addCardUrl: /api/auth/hosted/checkout?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe
+        heldBack:
+          - id: Kd2mQ8vRt4Xn6PcB1sWy9hJe
+            email: bo@acme.example
+            name: Bo Park
+            image: null
+            role: member
+        heldBackCount: 1
+    OrganizationPlanFreeRunsUsedUpMember:
+      summary: Every free run used and no plan yet, read by a member, with the admins to ask.
+      value:
+        required: true
+        status: none
+        freeRunsUsedPercent: 100
+        freeRunsUsed: 500
+        freeRunsLimit: 500
+        freeRunsAllowance: 500
+        trialEndsAt: null
+        renewsAt: null
+        addCardUrl: null
+        admins:
+          - id: Wm4pZ7tKc1Xb9RnQ2sYd6hLe
+            email: dana@acme.example
+            name: Dana Reyes
+            image: null
+            role: owner
     OrganizationPlanCopilotKitEmployee:
       summary: An employee of the company that makes OpenBot, past the free allowance, whose runs still go ahead.
       value:

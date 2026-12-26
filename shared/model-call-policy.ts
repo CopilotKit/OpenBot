@@ -164,6 +164,13 @@ export type ReasoningPolicy = {
   readonly pin_per_conversation?: string;
   /** The thinking levels each model accepts, where the route names levels. */
   readonly thinking_levels?: PerModel<{ readonly levels: readonly string[] }>;
+  /**
+   * Whether the model gateway asks the provider to stream the model's thinking notes on every call
+   * (Gemini's `includeThoughts`, which Gemini CLI sets on every chat model), so its stream is never
+   * silent while the model thinks, and a caller reads them as reasoning. A caller that asks for none
+   * gets none.
+   */
+  readonly stream_thoughts?: boolean;
 };
 
 /**
@@ -217,12 +224,43 @@ export type Continuation = {
 };
 
 /**
- * A model request that never starts answering, or whose stream goes quiet part way, on a route that
- * opts in (`stall` on its row; a row without one keeps the gateway's plain silence limit):
- * - `first_event_seconds`: how long the gateway waits for the first event of a streamed answer
- *   (the Responses API's `response.created`, sent as soon as the provider takes the request) before
+ * The API a model call goes to the provider on, which decides when its first byte comes: the
+ * Responses API's `response.created` and Anthropic's `message_start` come as soon as the request is
+ * taken, before the model reasons; a Chat Completions chunk and a Gemini `streamGenerateContent`
+ * chunk (with its HTTP headers) come only once the model has thought (measured 25 Dec 2026, see the
+ * rows' sources).
+ */
+export const STALL_APIS = [
+  "responses",
+  "chat_completions",
+  "messages",
+  "generate_content",
+  "converse",
+] as const;
+export type StallApi = (typeof STALL_APIS)[number];
+
+/**
+ * A first-event window for some of a route's calls: the first rule whose `model` pattern matches the
+ * call's model, whose `apis` (any, where unset) name the API it goes on, and whose `efforts` (any,
+ * where unset) name the reasoning effort it asks for (`default` for a call that names none) wins.
+ */
+export type FirstEventRule = {
+  readonly model: string;
+  readonly apis?: readonly StallApi[];
+  readonly efforts?: readonly string[];
+  readonly seconds: number;
+  /** The tries it allows, where they differ from the rule's `retries`: a long window, fewer tries. */
+  readonly retries?: number;
+};
+
+/**
+ * A model request that never starts answering, or whose stream goes quiet part way. Every route has
+ * one (`stall` on its row, or on the row it extends):
+ * - `first_event_seconds`: how long the gateway waits for the first byte of a streamed answer before
  *   it abandons the request and sends it again on a fresh connection, plus
  *   `first_event_seconds_per_32kb` for each 32 KB of request (Claude Code's allowance for sending it);
+ *   `first_event`, where a row has it, sets the window per API, model and effort, measured, first
+ *   match wins, before `first_event_seconds`;
  * - `idle_seconds`: how long a stream may then send nothing before it counts as stalled;
  * - `retries`: how many times a request that never started is sent again, with full-jitter backoff;
  * - `fresh_connection`: each try after a stall goes out on a new connection, over HTTP, never the
@@ -230,6 +268,8 @@ export type Continuation = {
  */
 export type StallPolicy = {
   readonly first_event_seconds: number;
+  /** Per API, model and effort, first match wins, before `first_event_seconds`. */
+  readonly first_event?: readonly FirstEventRule[];
   /** Added to the first-event window per 32 KB of request, for the time a large body takes to send. */
   readonly first_event_seconds_per_32kb: number;
   readonly idle_seconds: number;
@@ -238,6 +278,37 @@ export type StallPolicy = {
   readonly verified: boolean;
   readonly sources: readonly string[];
 };
+
+/** What a call is, for its first-event window: the API it goes on, its model, its effort. */
+export type StallCall = {
+  readonly api: StallApi;
+  readonly model?: string | undefined;
+  /** The reasoning effort the call asks for, as it names it; unset where it names none. */
+  readonly effort?: string | undefined;
+};
+
+/**
+ * The first-event window, in seconds, a call on a route with this stall rule is held to, before the
+ * allowance for its size, and the retries it allows: the first `first_event` rule that matches it,
+ * else `first_event_seconds` and `retries`.
+ */
+export function firstEventOf(
+  stall: StallPolicy,
+  call: StallCall,
+): { seconds: number; retries: number } {
+  const effort = call.effort?.trim().toLowerCase() || "default";
+  const model = call.model ?? "";
+  const rule = stall.first_event?.find(
+    (each) =>
+      new RegExp(each.model).test(model) &&
+      (!each.apis || each.apis.includes(call.api)) &&
+      (!each.efforts || each.efforts.includes(effort)),
+  );
+  return {
+    seconds: rule?.seconds ?? stall.first_event_seconds,
+    retries: rule?.retries ?? stall.retries,
+  };
+}
 
 export type PriceCliff = {
   readonly model: string;
@@ -756,6 +827,44 @@ function requireStall(value: Json, where: string): void {
   }
   if ((value.first_event_seconds as number) >= (value.idle_seconds as number))
     fail(`${at}.first_event_seconds must be shorter than idle_seconds.`);
+  if (value.first_event !== undefined) {
+    if (!Array.isArray(value.first_event))
+      fail(`${at}.first_event must be a list.`);
+    value.first_event.forEach((rule, index) => {
+      const where = `${at}.first_event[${index}]`;
+      if (!isObject(rule)) fail(`${where} must be an object.`);
+      requirePattern(rule.model, `${where}.model`);
+      if (
+        rule.apis !== undefined &&
+        (!Array.isArray(rule.apis) ||
+          rule.apis.length === 0 ||
+          !rule.apis.every((api) =>
+            (STALL_APIS as readonly unknown[]).includes(api),
+          ))
+      )
+        fail(`${where}.apis must list APIs from ${STALL_APIS.join(", ")}.`);
+      if (rule.efforts !== undefined && !isNames(rule.efforts))
+        fail(`${where}.efforts must list efforts.`);
+      const seconds = rule.seconds;
+      if (
+        typeof seconds !== "number" ||
+        !Number.isInteger(seconds) ||
+        seconds < 1 ||
+        seconds >= (value.idle_seconds as number)
+      )
+        fail(
+          `${where}.seconds must be a whole number of seconds, at least 1 and shorter than idle_seconds.`,
+        );
+      if (
+        rule.retries !== undefined &&
+        (typeof rule.retries !== "number" ||
+          !Number.isInteger(rule.retries) ||
+          rule.retries < 0 ||
+          rule.retries > 10)
+      )
+        fail(`${where}.retries must be a whole number from 0 to 10.`);
+    });
+  }
   const per32kb = value.first_event_seconds_per_32kb;
   if (typeof per32kb !== "number" || !(per32kb >= 0))
     fail(
@@ -1020,6 +1129,9 @@ function readPolicy(): {
     if (row.refusals !== undefined) requireRefusals(row.refusals, where);
     if (row.stall !== undefined && row.stall !== null)
       requireStall(row.stall, where);
+    const thoughts = (row.reasoning as JsonObject | undefined)?.stream_thoughts;
+    if (thoughts !== undefined && typeof thoughts !== "boolean")
+      fail(`${where}.reasoning.stream_thoughts must be true or false.`);
     routes[id] = { ...(row as unknown as RoutePolicy), id };
   }
 
