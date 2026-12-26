@@ -40,7 +40,20 @@ type Job = {
   steps?: Step[];
 };
 type Workflow = {
-  on: Record<string, { inputs?: Record<string, { type?: string }> } | null>;
+  on: Record<
+    string,
+    {
+      inputs?: Record<
+        string,
+        {
+          description?: string;
+          type?: string;
+          default?: unknown;
+          required?: boolean;
+        }
+      >;
+    } | null
+  >;
   jobs: Record<string, Job>;
 };
 const workflow = (name: string) =>
@@ -115,6 +128,7 @@ test("the native Desktop is signed only after the pinned guest passed against th
     strategy?: { matrix?: { include?: { arch: string }[] } };
   };
   expect(test.name).toBe(
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the workflow's own expression, unexpanded.
     "Release guest against its server (${{ matrix.arch }})",
   );
   expect(test.strategy?.matrix?.include?.map((entry) => entry.arch)).toEqual([

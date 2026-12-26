@@ -159,7 +159,8 @@ jobs:
               abort "Native stage spec names no bundled resources and pin" unless
                   /\A[a-z0-9-]+\z/.match?(resources) && /\A[0-9a-f]{64}\z/.match?(manifest_pin)
               File.open(ENV.fetch("GITHUB_OUTPUT"), "a") do |file|
-                  file.puts("root=#{root}", "input=#{File.join(input, resources)}", "pin=#{manifest_pin}")
+                  file.puts("root=#{root}", "input=#{File.join(input, resources)}", "pin=#{manifest_pin}",
+                      "source_sha=#{record.fetch("source_sha")}")
               end
           ensure
               FileUtils.remove_entry_secure(root) if $!

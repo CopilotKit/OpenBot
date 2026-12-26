@@ -608,8 +608,6 @@ describe("first_on_channel never resets what Desktop keeps to", () => {
   });
 });
 
-const names = (steps: { name?: string }[]) => steps.map((step) => step.name);
-
 // A Windows runtime's manifest, and so the descriptor's pin, names its Authenticode-signed bytes:
 // signed between two builds of the same input (build-native-runtime.rb; its own refusals are in
 // build-native-runtime.test.rb), never after the manifest is written.
