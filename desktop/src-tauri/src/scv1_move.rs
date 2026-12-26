@@ -661,18 +661,22 @@ Cloudflare sign-in rather than for the person's own endpoint. Decided by what Re
 what its address is, never by the `OPENBOT_MODEL_OAUTH_FILE` line: Regular 1.3.2 writes that line
 on every Start, whatever the connection (`ai_connection::start_settings`).
 
-- The address is OpenBot's own model gateway (`/api/model-provider/v1`), which only a sign-in Start
-  writes (Regular 1.3.2's `env.rs`, the `ProviderOAuth` arm). It stays in the `.env` when the person
-  later chose an endpoint inside the app, so it is never the person's endpoint.
+- The address is OpenBot's own model gateway (`env::MODEL_GATEWAY_PATH`), which only a sign-in
+  Start writes (Regular 1.3.2's `env.rs`, the `ProviderOAuth` arm). It stays in the `.env` when the
+  person later chose an endpoint inside the app, so it is never the person's endpoint.
 - Or the record names a sign-in and the sign-in itself is kept (`provider_oauth::FILE` is there and
-  holds something).
+  holds something). This half decides something only where the record may name a sign-in: the
+  `.env`-key path of `carry_endpoint_key`. `chosen_connection`'s endpoint arm and the stored-key
+  path both require a record that names the endpoint, so there it is always false. On that `.env`-key
+  path, with an address that is no gateway, the `.env` was last written by an endpoint Start, so
+  this half withholds that endpoint's address and key.
 */
 fn signed_in_start(scv1: &Path, env: &std::collections::BTreeMap<String, String>) -> bool {
     let gateway = env.get("OPENAI_BASE_URL").is_some_and(|address| {
         address
             .trim()
             .trim_end_matches('/')
-            .ends_with("/api/model-provider/v1")
+            .ends_with(crate::env::MODEL_GATEWAY_PATH)
     });
     let signed_in = matches!(
         SavedIntent::read(scv1).model,
@@ -1527,7 +1531,8 @@ mod tests {
 
     /**
     A person signed in to Google, xAI or Cloudflare on Regular, then chose an endpoint inside the
-    app: the `.env` still holds the sign-in's local gateway address and file, the stored
+    app: the `.env` still holds the sign-in's local gateway address (`/api/model-provider/v1`),
+    which marks it as a sign-in (the `OPENBOT_MODEL_OAUTH_FILE` line tells nothing), the stored
     `OPENAI_API_KEY` is the gateway's own token, and the record names the endpoint with no address.
     That token is never carried as an endpoint key.
     */
@@ -1598,9 +1603,9 @@ mod tests {
         assert_eq!(answer, Ok("sk-endpoint-dummy".to_owned()));
     }
 
-    /// A folder whose `.env` holds a sign-in gateway (`OPENBOT_MODEL_OAUTH_FILE`) while the record
-    /// names an endpoint chosen in the app is not reported as that endpoint: the gateway's address
-    /// is never the person's endpoint, so native setup asks.
+    /// A folder whose `.env` holds a sign-in gateway address (`/api/model-provider/v1`) while the
+    /// record names an endpoint chosen in the app is not reported as that endpoint: the gateway's
+    /// address is never the person's endpoint, so native setup asks.
     #[test]
     fn a_sign_in_gateway_folder_is_not_reported_as_an_endpoint() {
         let from = regular_1_3_2(

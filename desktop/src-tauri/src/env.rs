@@ -926,14 +926,11 @@ pub fn model_settings(credential: &ModelCredential, server_port: u16) -> BTreeMa
             env.insert("OPENAI_API_KEY".into(), proxy_token.clone());
             env.insert(
                 "OPENAI_BASE_URL".into(),
-                format!("http://127.0.0.1:{}/api/model-provider/v1", server_port),
+                format!("http://127.0.0.1:{server_port}{MODEL_GATEWAY_PATH}"),
             );
             env.insert(
                 "OPENAI_CONTAINER_BASE_URL".into(),
-                format!(
-                    "http://host.docker.internal:{}/api/model-provider/v1",
-                    server_port
-                ),
+                format!("http://host.docker.internal:{server_port}{MODEL_GATEWAY_PATH}"),
             );
             env.insert("BOT_PROVIDER".into(), "openai".into());
             env.insert("BOT_MODEL".into(), model.clone());
@@ -1555,6 +1552,9 @@ pub const REMOVED_WHEN_UNSET: [&str; 12] = [
     // OpenBot for one person, so a Start takes it out rather than leave the server expecting it.
     "OPENBOT_ORGANIZATION_AUTH_URL",
 ];
+
+/// The path of OpenBot's own model gateway on the server. A sign-in's `OPENAI_BASE_URL` points here.
+pub(crate) const MODEL_GATEWAY_PATH: &str = "/api/model-provider/v1";
 
 /// What `docker-compose.yml` maps `host.docker.internal` to, in place of `host-gateway`.
 pub const HOST_GATEWAY_ENV: &str = "OPENBOT_HOST_GATEWAY";
