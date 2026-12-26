@@ -29,6 +29,7 @@ import {
   DetailPanel,
   detailFitsBeside,
 } from "@/components/layout/detail-panel";
+import { ShellBackButton } from "@/components/layout/native-shell-back";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import type { ConversationAudience } from "@/lib/api/generated/model";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
@@ -196,6 +197,7 @@ function GroupBody({
         data-slot="conversation-header"
       >
         <SidebarToggle />
+        <ShellBackButton />
         <ChannelAvatar participantIds={agentIds} size={24} />
         <span className="min-w-0 truncate font-medium text-sm">
           {name ?? "Group"}

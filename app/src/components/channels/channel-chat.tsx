@@ -257,6 +257,7 @@ import {
   useConversationModel,
   usePickerCatalogue,
 } from "@/lib/models/run-model";
+import { nativeShell } from "@/lib/native-shell/shell";
 import type { FirstTaskRun } from "@/lib/onboarding/first-task";
 import { sharesOnboardingData } from "@/lib/onboarding/telemetry";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
@@ -4857,8 +4858,9 @@ export function ChannelChat({
             />
           ) : null}
           <ConversationView
-            // Remounted per conversation, so opening one puts the caret in its composer once.
-            autoFocus
+            // Remounted per conversation, so opening one puts the caret in its composer once. Not in
+            // the phone app: a keyboard that comes up by itself covers what the person came to read.
+            autoFocus={nativeShell() === null}
             threadId={channel.threadId}
             voiceCall={
               call.available

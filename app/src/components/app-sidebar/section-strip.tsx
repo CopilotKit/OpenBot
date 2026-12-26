@@ -23,7 +23,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
-import { useSidebar } from "@/components/ui/sidebar";
+import { useOptionalSidebar, useSidebar } from "@/components/ui/sidebar";
 import {
   Tooltip,
   TooltipContent,
@@ -62,6 +62,7 @@ import {
   AccountRow,
   accountMenuClassName,
   accountMenuItemClassName,
+  largeAccountMenuItemClassName,
   StripVersion,
 } from "./account-label";
 import { HelpMenu } from "./help-menu";
@@ -207,8 +208,29 @@ function ConnectInsteadItem() {
   );
 }
 
-/** The account menu holds organization switching, help, and signing out. */
-function StripAccount() {
+/**
+ * The account menu holds organization switching, help, and signing out.
+ *
+ * Also at the top right of the phone app's tab pages, where there is no sidebar
+ * (`layout/native-shell-account.tsx`): opening below the avatar there, and named "Account". The
+ * strip's Settings link has no strip to sit on there, so the menu lists Settings itself
+ * (`withSettings`), and Settings lists Admin (`SettingsPageRows`).
+ */
+export function StripAccount({
+  label,
+  large = false,
+  side = "right",
+  withSettings = false,
+}: {
+  /** The button's name, in place of the person's (see `AccountMenu`). */
+  label?: string;
+  /** The button and the menu's rows at a thumb's size, for the phone app (see `AccountMenu`). */
+  large?: boolean;
+  /** Beside the strip, or below a page's header. */
+  side?: "right" | "bottom";
+  /** Settings as a row of the menu, where no strip beside it holds the link. */
+  withSettings?: boolean;
+} = {}) {
   const navigation = useNavigationItems();
   const signOut = useSignOut();
   const signOutOffered = useSignOutOffered();
@@ -216,7 +238,11 @@ function StripAccount() {
   const organizationChoices = useOrganizationChoices();
   const invitationsWaiting = useWaitingInvitationCount();
   const switchOrganization = useSwitchOrganization();
-  const { setOpenMobile } = useSidebar();
+  // No sidebar in the native shell, so no sheet to close.
+  const setOpenMobile = useOptionalSidebar()?.setOpenMobile ?? (() => {});
+  const itemClassName = large
+    ? largeAccountMenuItemClassName
+    : accountMenuItemClassName;
   const inSharedOrganization =
     organizationChoices?.organizations.some(
       (organization) =>
@@ -224,11 +250,11 @@ function StripAccount() {
         !organization.personal,
     ) ?? false;
   return (
-    <AccountMenu>
+    <AccountMenu label={label} large={large} side={side}>
       <DropdownMenuContent
         align="end"
         className={accountMenuClassName}
-        side="right"
+        side={side}
         sideOffset={8}
       >
         <AccountRow />
@@ -237,7 +263,7 @@ function StripAccount() {
           <OrganizationMenuItems
             choices={organizationChoices}
             invitationsWaiting={invitationsWaiting}
-            itemClassName={accountMenuItemClassName}
+            itemClassName={itemClassName}
             onNew={() => {
               // A narrow window's sheet would wait behind the dialog.
               setOpenMobile(false);
@@ -247,11 +273,15 @@ function StripAccount() {
           />
         ) : null}
         {navigation
-          .filter((item) => item.section === "account")
+          .filter(
+            (item) =>
+              item.section === "account" ||
+              (withSettings && item.id === "settings"),
+          )
           .filter((item) => item.kind !== "dialog" || !inSharedOrganization)
           .map((item) => (
             <DropdownMenuItem
-              className={accountMenuItemClassName}
+              className={itemClassName}
               key={item.id}
               nativeButton={item.kind === "dialog"}
               // A link closes a narrow window's sheet as it is followed; a dialog has to close it
@@ -267,13 +297,13 @@ function StripAccount() {
               <BrandName>{item.label}</BrandName>
             </DropdownMenuItem>
           ))}
-        <HelpMenu itemClassName={accountMenuItemClassName} />
+        <HelpMenu itemClassName={itemClassName} />
         {signOutOffered ? null : <ConnectInsteadItem />}
         {signOutOffered ? (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem
-              className={accountMenuItemClassName}
+              className={itemClassName}
               disabled={signOut.pending}
               onClick={signOut.run}
             >

@@ -76,6 +76,7 @@ import {
   markdownPlugins,
   replyRemarkPlugins,
 } from "@/lib/markdown";
+import { nativeShell } from "@/lib/native-shell/shell";
 import { newId } from "@/lib/new-id";
 import { DELETED_USER, isDeletedUser } from "@/lib/people/deleted-user";
 import type { MembershipEvent } from "@/lib/shared-conversations/wire";
@@ -747,7 +748,8 @@ export function GroupChat({
               answerShared.isPending ||
               (!shared && working)
             }
-            autoFocus
+            // Not in the phone app, where the keyboard would come up over the conversation by itself.
+            autoFocus={nativeShell() === null}
             // Typing anywhere in the conversation writes here, as ChatGPT's does.
             takesPageTyping
             draftKey={`conversation:${channelId}`}

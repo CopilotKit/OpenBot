@@ -13,6 +13,8 @@ import { useDesktopDownloads } from "@/lib/desktop/downloads";
 import { useDesktopLinkNotOpened } from "@/lib/desktop/link-not-opened";
 import { useDesktopOpenRequests } from "@/lib/desktop/open-requests";
 import { useDownloads } from "@/lib/downloads";
+import { useNativeShellRouteReports } from "@/lib/native-shell/route-reports";
+import { useTabNavigation } from "@/lib/native-shell/use-tab-navigation";
 import { useServiceWorkerOpenRequests } from "@/lib/web-push/open-requests";
 import type { RouterContext } from "../router-context";
 import "@fontsource-variable/inter/wght.css";
@@ -126,7 +128,8 @@ export function useUnclaimedDropGuard() {
 
 function RootComponent() {
   useUnclaimedDropGuard();
-  // OpenBot Desktop opens a notice's page here, as a route change. See `lib/desktop/open-requests.ts`.
+  // OpenBot Desktop opens a notice's page here, as a route change, and the phone app's native shell
+  // a tab's page. See `lib/desktop/open-requests.ts`.
   useDesktopOpenRequests();
   // And says where a file downloaded in OpenBot Desktop went. See `lib/desktop/downloads.ts`.
   useDesktopDownloads();
@@ -135,6 +138,9 @@ function RootComponent() {
   useDownloads();
   // And that a link it couldn't open didn't open. See `lib/desktop/link-not-opened.ts`.
   useDesktopLinkNotOpened();
+  // The phone app's native shell is told where the page is. See `lib/native-shell/route-reports.ts`.
+  useNativeShellRouteReports();
+  useTabNavigation();
   // And a click on a push notification, sent by the service worker. See `lib/web-push/open-requests.ts`.
   useServiceWorkerOpenRequests();
   return (

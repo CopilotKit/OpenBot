@@ -177,6 +177,10 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     calls: 1,
     when: "a person moves an app (sessionStorage)",
   },
+  "app/src/lib/native-shell/shell.ts": {
+    calls: 1,
+    when: "once per page opened with the phone app's test override in its address, a flag (sessionStorage)",
+  },
   "app/src/lib/notices.ts": { calls: 1, when: "a person reads their notices" },
   "app/src/lib/onboarding/attempt.ts": {
     calls: 1,
