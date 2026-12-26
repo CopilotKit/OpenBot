@@ -1964,8 +1964,11 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
     if (!scv1 || !nativeAccount || step !== "model" || nativeLaunch) return;
     const choice = scv1Choice(scv1Carried);
     if (!choice) return;
+    // With the choice, so an endpoint last set in Regular's app, which the server keeps, records
+    // no new choice over it (`ai_connection::resumes_kept_endpoint`).
     const recorded = invoke("record_ai_connection_chosen", {
       root: root.trim(),
+      model: choice,
     }).catch((error) => console.warn("record_ai_connection_chosen", error));
     chosenModel.current = choice;
     setModel(choice);

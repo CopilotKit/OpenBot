@@ -2886,14 +2886,16 @@ mod tests {
     fn a_keyless_endpoint_from_regular_starts_native_with_its_address_and_no_key() {
         let placeholder = openbot_desktop_lib::env::NO_KEY_NEEDED;
         assert_eq!(placeholder.len(), 13);
-        let (carried, credential) = regular_endpoint_moves_to_native("keyless-box", placeholder);
+        let moved = regular_endpoint_moves_to_native("keyless-box", placeholder);
         // No endpoint credential: the placeholder is no key.
         assert!(
-            !carried,
+            !moved.carried,
             "an endpoint credential was carried for the placeholder"
         );
+        assert!(moved.recorded, "the window's choice wasn't recorded");
         assert_eq!(
-            credential
+            moved
+                .credential
                 .unwrap_or_else(|problem| panic!("native Start refused it: {}", problem.said)),
             openbot_desktop_lib::env::ModelCredential::Compatible {
                 base_url: BOX_ENDPOINT.into(),
@@ -2908,11 +2910,11 @@ mod tests {
     /// native Start reads it from what native keeps.
     #[test]
     fn an_endpoint_with_a_key_from_regular_starts_native_with_that_key() {
-        let (carried, credential) =
-            regular_endpoint_moves_to_native("keyed-box", "sk-endpoint-dummy");
-        assert!(carried, "the endpoint key wasn't carried");
+        let moved = regular_endpoint_moves_to_native("keyed-box", "sk-endpoint-dummy");
+        assert!(moved.carried, "the endpoint key wasn't carried");
         assert_eq!(
-            credential
+            moved
+                .credential
                 .unwrap_or_else(|problem| panic!("native Start refused it: {}", problem.said)),
             openbot_desktop_lib::env::ModelCredential::Compatible {
                 base_url: BOX_ENDPOINT.into(),
@@ -2928,23 +2930,27 @@ mod tests {
     and the key went to the server, which keeps it with the connection (`ai_connection::Settled`).
     Native Start resumes that connection as a saved one and writes no address and no key, so the
     server keeps its own. Seen on 0e3188c5b: the carry named it unsaved, and Start sent the `.env`'s
-    address with an empty key in place of the server's connection.
+    address with an empty key in place of the server's connection. Seen on 17e056836, in the
+    window's own order: recording the choice deleted the carried `Settled`, and Start then refused
+    it ("Enter its API key again"). The window records no new choice for it, so the server is never
+    told to take one over its own.
     */
     #[test]
     fn an_endpoint_set_in_regulars_app_starts_native_on_the_connection_the_server_keeps() {
-        let (_, credential) = regular_endpoint_moves_to_native_with(
-            "settled-box",
-            "",
-            |scv1, _, _| {
-                std::fs::write(
+        let moved = regular_endpoint_moves_to_native_with("settled-box", "", |scv1, _, _| {
+            std::fs::write(
                     scv1.join(openbot_desktop_lib::ai_connection::SETTLED_FILE),
                     r#"{"provider":"openai-compatible","login":"endpoint","model":"gpt-4o","endpointHost":"172.31.24.13"}"#,
                 )
                 .unwrap();
-            },
+        });
+        assert!(
+            !moved.recorded,
+            "a new choice was recorded over the server's"
         );
         assert_eq!(
-            credential
+            moved
+                .credential
                 .unwrap_or_else(|problem| panic!("native Start refused it: {}", problem.said)),
             openbot_desktop_lib::env::ModelCredential::Compatible {
                 base_url: String::new(),
@@ -2963,7 +2969,11 @@ mod tests {
     */
     #[test]
     fn an_endpoint_whose_key_was_not_carried_is_refused_with_a_request_for_its_key() {
-        let (carried, credential) = regular_endpoint_moves_to_native_with(
+        let Moved {
+            carried,
+            credential,
+            ..
+        } = regular_endpoint_moves_to_native_with(
             "uncarried-box",
             "sk-endpoint-dummy",
             |_, native, stored| {
@@ -2991,30 +3001,19 @@ mod tests {
     const BOX_ENDPOINT: &str = "http://172.31.24.13:4010/v1";
 
     /// The box's Regular with `regular_key` as its stored `OPENAI_API_KEY`, carried into native,
-    /// and native Start on the connection the carry names. Whether an endpoint credential was
-    /// carried, and what Start resolved. Credential stores are maps here, never the real one.
-    fn regular_endpoint_moves_to_native(
-        label: &str,
-        regular_key: &str,
-    ) -> (
-        bool,
-        Result<openbot_desktop_lib::env::ModelCredential, Problem>,
-    ) {
+    /// then the window's AI step on the connection the carry names: the choice recorded, then
+    /// native Start. Credential stores are maps here, never the real one.
+    fn regular_endpoint_moves_to_native(label: &str, regular_key: &str) -> Moved {
         regular_endpoint_moves_to_native_with(label, regular_key, |_, _, _| {})
     }
 
     /// `regular_endpoint_moves_to_native`, with `prepare` given Regular's folder, native's folder
-    /// and the stores before the carry. Regular's key is also kept in Regular's own file store,
-    /// under its test folder (never the Keychain), where the carry's naming of the connection
-    /// reads it.
+    /// and the stores before the carry.
     fn regular_endpoint_moves_to_native_with(
         label: &str,
         regular_key: &str,
         prepare: impl FnOnce(&Path, &Path, &mut std::collections::BTreeMap<(PathBuf, String), String>),
-    ) -> (
-        bool,
-        Result<openbot_desktop_lib::env::ModelCredential, Problem>,
-    ) {
+    ) -> Moved {
         use std::collections::BTreeMap;
         const ADDRESS: &str = BOX_ENDPOINT;
         let scv1 = crate::test_support::temp_root(&format!("scv1-{label}-regular"));
@@ -3041,7 +3040,6 @@ mod tests {
                 (scv1.clone(), "OPENAI_API_KEY".to_owned()),
                 regular_key.to_owned(),
             );
-            openbot_desktop_lib::vault::remember(&scv1, "OPENAI_API_KEY", regular_key).unwrap();
         }
         prepare(&scv1, &native, &mut held);
         let endpoint_key = openbot_desktop_lib::saved_intent::COMPATIBLE_CREDENTIAL;
@@ -3073,18 +3071,26 @@ mod tests {
                 .contains_key(&(native.clone(), endpoint_key.to_owned()))
         );
 
-        // The connection the carry names, as the window sends it to native Start.
-        let connection = scv1_move::start_connection(&native, &scv1)
-            .expect("the carry names Regular's endpoint");
-        let mut chosen = serde_json::to_value(&connection).unwrap();
-        assert_eq!(chosen["baseUrl"], ADDRESS, "{chosen}");
+        // The connection the carry names, as the window sends it to native Start. Regular's store
+        // is read from the same map.
+        let connection = scv1_move::start_connection_with(&native, &scv1, &mut |root, name| {
+            Ok(stored
+                .borrow()
+                .get(&(root.to_path_buf(), name.to_owned()))
+                .cloned())
+        })
+        .expect("the carry names Regular's endpoint");
+        let chosen = serde_json::to_value(&connection).unwrap();
         assert_eq!(chosen["model"], "gpt-4o", "{chosen}");
-        let saved = chosen
-            .get("saved")
-            .cloned()
-            .unwrap_or(serde_json::json!(true));
-        chosen["saved"] = saved;
         let chosen: crate::ChosenModel = serde_json::from_value(chosen).unwrap();
+
+        // The window's AI step (App.tsx): it records the choice, waits for that, then Starts.
+        crate::record_ai_connection_chosen(
+            native.to_string_lossy().into_owned(),
+            Some(chosen.clone()),
+        )
+        .unwrap();
+        let recorded = openbot_desktop_lib::ai_connection::chosen_at(&native).is_some();
 
         // Native Start reads a saved key from native's store only.
         let credential = crate::start_stack_credential_with(&native, chosen, |root, name| {
@@ -3097,7 +3103,19 @@ mod tests {
         });
         let _ = std::fs::remove_dir_all(&scv1);
         let _ = std::fs::remove_dir_all(&native);
-        (carried, credential)
+        Moved {
+            carried,
+            recorded,
+            credential,
+        }
+    }
+
+    /// What the move and native Start came to: whether an endpoint credential was carried, whether
+    /// the window recorded a new choice for the server to take, and what Start resolved.
+    struct Moved {
+        carried: bool,
+        recorded: bool,
+        credential: Result<openbot_desktop_lib::env::ModelCredential, Problem>,
     }
 
     /// The AI keys and sign-ins live on this computer, not in scv1's database: a carry not on

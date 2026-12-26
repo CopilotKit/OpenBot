@@ -216,6 +216,15 @@ pub fn recall(root: &Path, name: &str) -> Result<Option<String>, Problem> {
     recall_no_ui(root, name)
 }
 
+/// `recall`, for a folder that may keep no credentials at all: with no credential folder there is
+/// no secret, and none is made (`vault_dir` makes one only for a write).
+pub fn recall_if_kept(root: &Path, name: &str) -> Result<Option<String>, Problem> {
+    if !root.join(VAULT_DIR).is_dir() {
+        return Ok(None);
+    }
+    recall(root, name)
+}
+
 fn recall_no_ui(root: &Path, name: &str) -> Result<Option<String>, Problem> {
     recall_no_ui_cached(root, name, cache(), recall_from_store)
 }

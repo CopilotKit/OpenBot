@@ -257,6 +257,24 @@ pub fn record_chosen_at(root: &Path) -> std::io::Result<()> {
     }
 }
 
+/**
+Whether a choice the setup window sends resumes the endpoint last set in the app ([`Settled`]):
+saved, an endpoint, no address. That is the app's own choice, which the server keeps, so nothing new
+was chosen and `record_chosen_at` must not run: it would drop the [`Settled`] Start resumes it by.
+*/
+pub fn resumes_kept_endpoint(
+    root: &Path,
+    provider: &str,
+    login: &str,
+    base_url: Option<&str>,
+    saved: bool,
+) -> bool {
+    saved
+        && login == "endpoint"
+        && base_url.is_none_or(|address| address.trim().is_empty())
+        && Settled::read(root).is_some_and(|kept| kept.names(provider, login))
+}
+
 /// When the setup window's AI screen last saved a choice, if it ever did.
 pub fn chosen_at(root: &Path) -> Option<String> {
     let text = std::fs::read_to_string(root.join(CHOSEN_AT_FILE)).ok()?;

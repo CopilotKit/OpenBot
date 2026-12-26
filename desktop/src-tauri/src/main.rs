@@ -17980,10 +17980,27 @@ pub(crate) async fn settle_ai_connection_now(
 }
 
 /// The setup window's AI screen saved a choice: the server imports it at its next start, over the
-/// connection last changed in the app. See `ai_connection::CHOSEN_AT_ENV`.
+/// connection last changed in the app. See `ai_connection::CHOSEN_AT_ENV`. Not for a `model` that
+/// resumes the endpoint last set in the app (`ai_connection::resumes_kept_endpoint`): nothing new
+/// was chosen, and Start resumes that endpoint by what the app recorded of it.
 #[tauri::command]
-fn record_ai_connection_chosen(root: String) -> Result<(), String> {
-    openbot_desktop_lib::ai_connection::record_chosen_at(&stack::root_from(&root))
+fn record_ai_connection_chosen(root: String, model: Option<ChosenModel>) -> Result<(), String> {
+    let root = stack::root_from(&root);
+    if model.is_some_and(|model| {
+        openbot_desktop_lib::ai_connection::resumes_kept_endpoint(
+            &root,
+            &model.provider,
+            &model.login,
+            model.base_url.as_deref(),
+            model.saved == Some(true),
+        )
+    }) {
+        log::info!(
+            "[ai-connection] the setup window resumed the endpoint set in the app; no new choice recorded"
+        );
+        return Ok(());
+    }
+    openbot_desktop_lib::ai_connection::record_chosen_at(&root)
         .map_err(|error| format!("OpenBot couldn't record that choice: {error}"))
 }
 

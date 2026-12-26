@@ -651,7 +651,8 @@ pub struct Connection {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     /// Whether Start reads the key or sign-in from what the folder keeps. False only for an
-    /// endpoint that needs no key (`start_connection`): Start then sends none.
+    /// endpoint that needs no key, which only `start_connection` decides: Start then sends none.
+    /// `chosen_connection` reads no credential store, so it always gives true.
     pub saved: bool,
 }
 
@@ -729,7 +730,7 @@ pub fn chosen_connection(scv1: &Path) -> Option<Connection> {
             return Some(Connection {
                 provider: "openai-compatible".into(),
                 login: "endpoint".into(),
-                saved: intent.has_compatible_key_for(&base_url),
+                saved: true,
                 base_url: Some(base_url),
                 model: Some(model),
             });
@@ -750,18 +751,32 @@ first, else the one scv1 last started with. Always `saved`, so Start reads the k
 what `native` keeps, and refuses one it does not keep with what to do. The one exception is an
 endpoint Regular itself ran with no key (`regular_endpoint_needs_no_key`), which native keeps none
 for either: Start then sends none, as Regular started it.
+
+An endpoint last set in Regular's app (`ai_connection::Settled`, carried into `native`) is sent as
+the AI screen sends that endpoint: saved, with no address. The server keeps its address and key,
+Start writes neither, and the window records no new choice for it
+(`ai_connection::resumes_kept_endpoint`), so the carried `Settled` is still there at Start.
 */
 pub fn start_connection(native: &Path, scv1: &Path) -> Option<Connection> {
+    start_connection_with(native, scv1, &mut crate::vault::recall_if_kept)
+}
+
+/// `start_connection`, reading Regular's credential store with `recall`.
+pub fn start_connection_with(native: &Path, scv1: &Path, recall: Recall<'_>) -> Option<Connection> {
     let mut connection = chosen_connection(native).or_else(|| chosen_connection(scv1))?;
     if connection.login == "endpoint" {
+        if let Some(settled) = crate::ai_connection::Settled::read(native)
+            .filter(|settled| settled.names("openai-compatible", "endpoint"))
+        {
+            connection.base_url = None;
+            connection.model = settled.model.or(connection.model);
+            connection.saved = true;
+            return Some(connection);
+        }
         let address = connection.base_url.as_deref().unwrap_or_default();
-        // A key native keeps for the address, or a connection OpenBot's server keeps with its key
-        // (last set in the app: `ai_connection::Settled`, the window's own rule for "saved").
-        let kept = SavedIntent::read(native).has_compatible_key_for(address)
-            || crate::ai_connection::Settled::read(native)
-                .is_some_and(|settled| settled.names("openai-compatible", "endpoint"));
-        connection.saved =
-            kept || !regular_endpoint_needs_no_key(scv1, address, &mut crate::vault::recall);
+        // A key native keeps for the address.
+        let kept = SavedIntent::read(native).has_compatible_key_for(address);
+        connection.saved = kept || !regular_endpoint_needs_no_key(scv1, address, recall);
         if !connection.saved {
             log::info!("[scv1 move] the earlier OpenBot's endpoint needs no key; Start sends none");
         }
@@ -1743,8 +1758,8 @@ mod tests {
                 base_url: Some("http://172.31.0.10:4010/v1".into()),
                 model: Some("gpt-dummy".into()),
                 // Regular keeps the key in its own store, not as an endpoint credential: the
-                // carry moves it to native, and `start_connection` reads it there.
-                saved: false,
+                // carry moves it to native, and Start reads it there. Saved: it needs a key.
+                saved: true,
             })
         );
         assert_eq!(answer, Ok("sk-endpoint-dummy".to_owned()));
