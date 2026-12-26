@@ -126,12 +126,6 @@ pub struct Journal {
     /// out of native's store again, so the two never answer on the same channels.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub delivery_carried: Vec<String>,
-    /// The endpoint address Regular ran with no key (`keyless_endpoint`), decided once, from
-    /// Regular's folder, when the AI was carried (`Step::Credentials`). Native Start sends it with
-    /// no key at every launch after (`start_connection`), when the move has removed that folder.
-    /// None: Regular ran no keyless endpoint.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub keyless_endpoint: Option<String>,
     /// The journal on disk couldn't be read: why, in plain words. Then nothing is known of the move,
     /// so nothing moves, nothing is removed, and this journal is never written over it
     /// (`Journal::read`, `next`, `write`). Never on disk itself.
@@ -754,18 +748,21 @@ pub fn chosen_connection(scv1: &Path) -> Option<Connection> {
 /**
 The connection native Start is sent once scv1's AI is carried into `native`: native's own record
 first, else the one scv1 last started with. Always `saved`, so Start reads the key or sign-in from
-what `native` keeps, and refuses one it does not keep with what to do. The one exception is the
-endpoint Regular itself ran with no key, `keyless` (`keyless_endpoint`, recorded in the move's
-journal when the AI was carried), which native keeps none for either: Start then sends none, as
-Regular started it. Nothing of Regular's folder is read for that, so it holds after the move
-removed that folder.
+what `native` keeps, and refuses one it does not keep with what to do. The one exception is an
+endpoint Regular itself ran with no key (`regular_endpoint_needs_no_key`), which native keeps none
+for either: Start then sends none, as Regular started it.
 
 An endpoint last set in Regular's app (`ai_connection::Settled`, carried into `native`) is sent as
 the AI screen sends that endpoint: saved, with no address. The server keeps its address and key,
 Start writes neither, and the window records no new choice for it
 (`ai_connection::resumes_kept_endpoint`), so the carried `Settled` is still there at Start.
 */
-pub fn start_connection(native: &Path, scv1: &Path, keyless: Option<&str>) -> Option<Connection> {
+pub fn start_connection(native: &Path, scv1: &Path) -> Option<Connection> {
+    start_connection_with(native, scv1, &mut crate::vault::recall_if_kept)
+}
+
+/// `start_connection`, reading Regular's credential store with `recall`.
+pub fn start_connection_with(native: &Path, scv1: &Path, recall: Recall<'_>) -> Option<Connection> {
     let mut connection = chosen_connection(native).or_else(|| chosen_connection(scv1))?;
     if connection.login == "endpoint" {
         if let Some(settled) = crate::ai_connection::Settled::read(native)
@@ -779,9 +776,7 @@ pub fn start_connection(native: &Path, scv1: &Path, keyless: Option<&str>) -> Op
         let address = connection.base_url.as_deref().unwrap_or_default();
         // A key native keeps for the address.
         let kept = SavedIntent::read(native).has_compatible_key_for(address);
-        let needs_no_key =
-            !address.trim().is_empty() && keyless.map(str::trim) == Some(address.trim());
-        connection.saved = kept || !needs_no_key;
+        connection.saved = kept || !regular_endpoint_needs_no_key(scv1, address, recall);
         if !connection.saved {
             log::info!("[scv1 move] the earlier OpenBot's endpoint needs no key; Start sends none");
         }
@@ -790,30 +785,31 @@ pub fn start_connection(native: &Path, scv1: &Path, keyless: Option<&str>) -> Op
 }
 
 /**
-The endpoint address Regular ran with no key, as Regular itself reads that: its `.env` names the
-address, and neither the `.env`'s `OPENAI_API_KEY` nor the one in its credential store (read with
-`recall`) is a key (blank, or the `env::NO_KEY_NEEDED` placeholder its Start writes for an endpoint
-that needs none: `saved_intent::has_endpoint_key`, as `carry_endpoint_key` reads them). Anything
-unknown, such as a store that can't be read, is not keyless. Read from Regular's folder once, when
-the AI is carried, and kept in the move's journal (`Journal::keyless_endpoint`).
+Whether Regular ran its endpoint at `address` with no key, as Regular itself reads that: its `.env`
+names that address, and neither the `.env`'s `OPENAI_API_KEY` nor the one in its credential store is
+a key (blank, or the `env::NO_KEY_NEEDED` placeholder its Start writes for an endpoint that needs
+none: `saved_intent::has_endpoint_key`, as `carry_endpoint_key` reads them). Anything unknown, such
+as a store that can't be read or another address, is not keyless.
 */
-pub fn keyless_endpoint(scv1: &Path, recall: Recall<'_>) -> Option<String> {
+fn regular_endpoint_needs_no_key(scv1: &Path, address: &str, recall: Recall<'_>) -> bool {
     use crate::saved_intent::has_endpoint_key;
     let env =
         crate::env::read_already_set(&scv1.join(".env"), &["OPENAI_BASE_URL", "OPENAI_API_KEY"])
             .unwrap_or_default();
-    let address = endpoint_address(scv1, &env)
-        .map(|address| address.trim())
-        .filter(|address| !address.is_empty())?;
+    if address.trim().is_empty()
+        || endpoint_address(scv1, &env).map(|there| there.trim()) != Some(address.trim())
+    {
+        return false;
+    }
     if env
         .get("OPENAI_API_KEY")
         .is_some_and(|key| has_endpoint_key(key))
     {
-        return None;
+        return false;
     }
     match recall(scv1, "OPENAI_API_KEY") {
-        Ok(stored) if !stored.as_deref().is_some_and(has_endpoint_key) => Some(address.to_owned()),
-        _ => None,
+        Ok(stored) => !stored.is_some_and(|key| has_endpoint_key(&key)),
+        Err(_) => false,
     }
 }
 

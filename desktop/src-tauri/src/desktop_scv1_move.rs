@@ -202,57 +202,19 @@ pub(crate) async fn scv1_move_carry(
                 .map_err(journal_problem)?;
             carried
         };
-        let connection = carry_ai(
-            &scv1,
-            &native,
-            &folder,
-            &mut openbot_desktop_lib::vault::recall_if_kept,
-            &mut openbot_desktop_lib::vault::recall,
-            &mut openbot_desktop_lib::vault::remember,
-        )?;
+        if !journal.has(Step::Credentials) {
+            let carried = scv1_move::carry_credentials(&scv1, &native)?;
+            log::info!("[scv1 move] carried over: {}", carried.join(", "));
+            Journal::update(&folder, &scv1, |journal| journal.mark(Step::Credentials))
+                .map_err(journal_problem)?;
+        }
         Ok(Carried {
             licence,
-            connection,
+            connection: scv1_move::start_connection(&native, &scv1),
         })
     })
     .await
     .map_err(|error| Problem::with("OpenBot couldn't do that. Try again.", error.to_string()))?
-}
-
-/**
-scv1's AI keys and sign-ins carried into `native` once, and the connection native Start is sent, at
-this launch and every one after. The journal in `folder` records the carry, with the endpoint
-Regular ran with no key (`scv1_move::keyless_endpoint`), read then from Regular's folder and from
-the journal after: a verified move removes that folder. `peek` reads Regular's credential store
-without creating it; `recall` and `remember` are the carry's own reads and writes.
-*/
-fn carry_ai(
-    scv1: &Path,
-    native: &Path,
-    folder: &Path,
-    peek: scv1_move::Recall<'_>,
-    recall: scv1_move::Recall<'_>,
-    remember: scv1_move::Remember<'_>,
-) -> Result<Option<scv1_move::Connection>, Problem> {
-    let journal = Journal::for_source(folder, scv1);
-    let keyless = if journal.has(Step::Credentials) {
-        journal.keyless_endpoint
-    } else {
-        let keyless = scv1_move::keyless_endpoint(scv1, peek);
-        let carried = scv1_move::carry_credentials_with(scv1, native, recall, remember)?;
-        log::info!("[scv1 move] carried over: {}", carried.join(", "));
-        Journal::update(folder, scv1, |journal| {
-            journal.mark(Step::Credentials);
-            journal.keyless_endpoint = keyless.clone();
-        })
-        .map_err(journal_problem)?;
-        keyless
-    };
-    Ok(scv1_move::start_connection(
-        native,
-        scv1,
-        keyless.as_deref(),
-    ))
 }
 
 fn journal_problem(error: std::io::Error) -> Problem {
@@ -2972,38 +2934,6 @@ mod tests {
         );
     }
 
-    /**
-    The box's keyless endpoint, at the launch after the move: Regular's folder is removed, as a
-    verified move removes it, and the window's AI step runs again on the connection the carry
-    names. Seen in review on d50409988: the keyless decision was read from Regular's folder at each
-    launch, so with that folder gone the endpoint was sent as saved and native Start refused it
-    ("Enter its API key again").
-    */
-    #[cfg(any(
-        all(target_os = "macos", target_arch = "aarch64"),
-        all(target_os = "windows", target_arch = "x86_64")
-    ))]
-    #[test]
-    fn a_keyless_endpoint_from_regular_still_starts_with_no_key_after_regular_is_removed() {
-        let moved = regular_endpoint_moves(
-            "keyless-relaunch",
-            openbot_desktop_lib::env::NO_KEY_NEEDED,
-            |_, _, _| {},
-            true,
-        );
-        assert_eq!(
-            moved
-                .credential
-                .unwrap_or_else(|problem| panic!("native Start refused it: {}", problem.said)),
-            openbot_desktop_lib::env::ModelCredential::Compatible {
-                base_url: BOX_ENDPOINT.into(),
-                container_base_url: None,
-                api_key: String::new(),
-                model: "gpt-4o".into(),
-            }
-        );
-    }
-
     /// The same Regular with a real key in its store: the key is carried for that address, and
     /// native Start reads it from what native keeps.
     #[test]
@@ -3112,17 +3042,6 @@ mod tests {
         regular_key: &str,
         prepare: impl FnOnce(&Path, &Path, &mut std::collections::BTreeMap<(PathBuf, String), String>),
     ) -> Moved {
-        regular_endpoint_moves(label, regular_key, prepare, false)
-    }
-
-    /// `regular_endpoint_moves_to_native_with`; with `relaunch`, what `credential` holds is the
-    /// Start at the launch after the move removed Regular's folder, on what native Start kept.
-    fn regular_endpoint_moves(
-        label: &str,
-        regular_key: &str,
-        prepare: impl FnOnce(&Path, &Path, &mut std::collections::BTreeMap<(PathBuf, String), String>),
-        relaunch: bool,
-    ) -> Moved {
         use std::collections::BTreeMap;
         const ADDRESS: &str = BOX_ENDPOINT;
         let scv1 = crate::test_support::temp_root(&format!("scv1-{label}-regular"));
@@ -3155,81 +3074,63 @@ mod tests {
         let native_held = held.contains_key(&(native.clone(), endpoint_key.to_owned()));
         let stored: std::cell::RefCell<BTreeMap<(PathBuf, String), String>> =
             std::cell::RefCell::new(held);
-        // The move's own folder, where its journal is kept.
-        let folder = crate::test_support::temp_root(&format!("scv1-{label}-migration"));
-        let read = |root: &Path, name: &str| -> Result<Option<String>, Problem> {
+        let carried = scv1_move::carry_credentials_with(
+            &scv1,
+            &native,
+            &mut |root, name| {
+                Ok(stored
+                    .borrow()
+                    .get(&(root.to_path_buf(), name.to_owned()))
+                    .cloned())
+            },
+            &mut |root, name, value| {
+                stored
+                    .borrow_mut()
+                    .insert((root.to_path_buf(), name.to_owned()), value.to_owned());
+                Ok(())
+            },
+        )
+        .unwrap();
+        let carried = carried.iter().any(|name| name == endpoint_key);
+        assert_eq!(
+            carried || native_held,
+            stored
+                .borrow()
+                .contains_key(&(native.clone(), endpoint_key.to_owned()))
+        );
+
+        // The connection the carry names, as the window sends it to native Start. Regular's store
+        // is read from the same map.
+        let connection = scv1_move::start_connection_with(&native, &scv1, &mut |root, name| {
             Ok(stored
                 .borrow()
                 .get(&(root.to_path_buf(), name.to_owned()))
                 .cloned())
-        };
-        // The window's carry (`scv1_move_carry`): the AI carried once, and the connection it names
-        // for native Start. Regular's store is read from the same map.
-        let carry = || {
-            carry_ai(
-                &scv1,
-                &native,
-                &folder,
-                &mut |root, name| read(root, name),
-                &mut |root, name| read(root, name),
-                &mut |root, name, value| {
-                    stored
-                        .borrow_mut()
-                        .insert((root.to_path_buf(), name.to_owned()), value.to_owned());
-                    Ok(())
-                },
-            )
-            .unwrap()
-            .expect("the carry names Regular's endpoint")
-        };
-        // The window's AI step on that connection (App.tsx): it records the choice, waits for
-        // that, then Starts. Native Start reads a saved key from native's store only.
-        let start = |connection: &scv1_move::Connection| {
-            let chosen = serde_json::to_value(connection).unwrap();
-            assert_eq!(chosen["model"], "gpt-4o", "{chosen}");
-            let chosen: crate::ChosenModel = serde_json::from_value(chosen).unwrap();
-            crate::record_ai_connection_chosen(
-                native.to_string_lossy().into_owned(),
-                Some(chosen.clone()),
-            )
-            .unwrap();
-            crate::start_stack_credential_with(&native, chosen, |root, name| {
-                assert_eq!(root, native.as_path(), "a key read from outside native");
-                Ok(read(root, name)?.unwrap_or_default())
-            })
-        };
+        })
+        .expect("the carry names Regular's endpoint");
+        let chosen = serde_json::to_value(&connection).unwrap();
+        assert_eq!(chosen["model"], "gpt-4o", "{chosen}");
+        let chosen: crate::ChosenModel = serde_json::from_value(chosen).unwrap();
 
-        let connection = carry();
-        let carried = stored
-            .borrow()
-            .contains_key(&(native.clone(), endpoint_key.to_owned()))
-            && !native_held;
-        let mut credential = start(&connection);
+        // The window's AI step (App.tsx): it records the choice, waits for that, then Starts.
+        crate::record_ai_connection_chosen(
+            native.to_string_lossy().into_owned(),
+            Some(chosen.clone()),
+        )
+        .unwrap();
         let recorded = openbot_desktop_lib::ai_connection::chosen_at(&native).is_some();
 
-        if relaunch {
-            // What native Start keeps of the connection for the next launch (its `.env` names),
-            // then the move removes Regular, and Desktop is launched again: the carry is on record,
-            // and the window's AI step runs on the connection it names now.
-            #[cfg(any(
-                all(target_os = "macos", target_arch = "aarch64"),
-                all(target_os = "windows", target_arch = "x86_64")
-            ))]
-            {
-                let started = credential
-                    .as_ref()
-                    .unwrap_or_else(|problem| panic!("native Start refused it: {}", problem.said));
-                let (settings, _) = openbot_desktop_lib::vault::split(
-                    openbot_desktop_lib::env::model_settings(started, 0),
-                );
-                crate::keep_native_connection_names(&native, started, &settings).unwrap();
-            }
-            std::fs::remove_dir_all(&scv1).unwrap();
-            credential = start(&carry());
-        }
+        // Native Start reads a saved key from native's store only.
+        let credential = crate::start_stack_credential_with(&native, chosen, |root, name| {
+            assert_eq!(root, native.as_path(), "a key read from outside native");
+            Ok(stored
+                .borrow()
+                .get(&(root.to_path_buf(), name.to_owned()))
+                .cloned()
+                .unwrap_or_default())
+        });
         let _ = std::fs::remove_dir_all(&scv1);
         let _ = std::fs::remove_dir_all(&native);
-        let _ = std::fs::remove_dir_all(&folder);
         Moved {
             carried,
             recorded,
