@@ -5,8 +5,9 @@
 ag-ui-strands>=1.2.0
 strands-agents
 strands-harness
-# See agent-strands/requirements.in: 1.106.0 fails every model call in this harness.
-litellm<1.106.0
+# See agent-strands/requirements.in: the 1.108 line from 1.108.33, for GHSA-6g5v-v6mm-qqfv and
+# GHSA-pr9m-xfj5-j534.
+litellm>=1.108.33,<1.109
 fastapi
 python-multipart
 uvicorn[standard]
