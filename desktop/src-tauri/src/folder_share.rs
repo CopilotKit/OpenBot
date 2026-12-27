@@ -1166,7 +1166,7 @@ pub fn wsl_view(root: &Path, change: &Change) -> io::Result<Option<WslView>> {
 /// left of its time. Stopped is `Interrupted`, and nothing more runs; a call that fails or ran out
 /// of time is an answer not read (`None`).
 #[cfg_attr(not(windows), allow(dead_code))]
-fn wsl_view_with(
+pub(crate) fn wsl_view_with(
     root: &str,
     change: &Change,
     mut run: impl FnMut(&str, Option<(&str, Vec<String>)>, std::time::Duration) -> io::Result<String>,

@@ -3115,12 +3115,19 @@ const SERVER_NOT_FOUND: &str = "OpenBot couldn't look up the server of that netw
 /// distribution's own mount table and home. A distribution that can't be asked is refused. Its
 /// calls are `change`'s: a stop before one ends the check (`STOPPED`), and nothing more runs.
 fn wsl_refusal(root: &Path, change: &Change) -> HostAccessResult<Option<&'static str>> {
-    use crate::wsl_grant::{refusal, Refusal};
     if !in_wsl(root) {
         return Ok(None);
     }
-    let view = crate::folder_share::wsl_view(root, change)
-        .map_err(|_| HostAccessError::Denied(STOPPED.into()))?;
+    wsl_refusal_of(crate::folder_share::wsl_view(root, change))
+}
+
+/// `wsl_refusal` of the view a distribution gave of a WSL folder: none, or one without its
+/// Linux path, is refused; stopped before it was read is `STOPPED`.
+fn wsl_refusal_of(
+    view: std::io::Result<Option<crate::folder_share::WslView>>,
+) -> HostAccessResult<Option<&'static str>> {
+    use crate::wsl_grant::{refusal, Refusal};
+    let view = view.map_err(|_| HostAccessError::Denied(STOPPED.into()))?;
     let why = match view {
         Some(crate::folder_share::WslView {
             linux: Some(linux),
@@ -7345,6 +7352,49 @@ mod tests {
             network_refusal(&other.to_string_lossy(), &looked_up),
             Some(SERVER_NOT_FOUND)
         );
+    }
+
+    /// Before each operation, a WSL folder is checked against the distribution's mount table as
+    /// it is then: a folder with a Windows drive (9p, drvfs or virtiofs) mounted anywhere below it
+    /// is refused, `\mnt` and a folder on such a drive too, and so is a folder granted while
+    /// nothing was mounted below it once something is.
+    #[test]
+    fn a_wsl_folder_with_a_windows_drive_mounted_below_it_is_refused_before_each_use() {
+        let table = std::cell::RefCell::new(String::new());
+        let run = |_: &str, command: Option<(&str, Vec<String>)>, _: Duration| {
+            let (_, args) = command.unwrap();
+            Ok(if args[1] == "/proc/self/mounts" {
+                table.borrow().clone()
+            } else {
+                "HOME=/home/ob\0".to_owned()
+            })
+        };
+        let checked = |linux: &str| {
+            let root = format!(r"\\?\UNC\wsl.localhost\Ubuntu{}", linux.replace('/', r"\"));
+            wsl_refusal_of(
+                crate::folder_share::wsl_view_with(&root, &Change::new(&|| false), run).map(Some),
+            )
+            .unwrap()
+        };
+        let windows = Some(crate::wsl_grant::Refusal::WindowsFolder.said());
+        *table.borrow_mut() = "/dev/sdc / ext4 rw 0 0\n".into();
+        assert_eq!(checked("/home/ob/project"), None, "granted");
+        for kind in ["9p", "drvfs", "virtiofs"] {
+            *table.borrow_mut() = format!(
+                "/dev/sdc / ext4 rw 0 0\nC:\\134 /mnt/c {kind} rw 0 0\n\
+                 D:\\134 /home/ob/project/data {kind} rw 0 0\n"
+            );
+            for linux in [
+                "/mnt",
+                "/mnt/c",
+                "/mnt/c/Users/ob",
+                "/home/ob/project",
+                "/home/ob/project/data/x",
+            ] {
+                assert_eq!(checked(linux), windows, "{linux} on {kind}");
+            }
+            assert_eq!(checked("/home/ob/other"), None, "{kind}");
+        }
     }
 
     #[test]
