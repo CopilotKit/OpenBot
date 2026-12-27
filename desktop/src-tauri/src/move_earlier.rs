@@ -13,8 +13,14 @@ that isn't kept, says it can't be shown here and where it still is (`NOT_SHOWN`)
 
 What is kept never holds a secret the export carries in a place of its own: no row of a table of
 keys, connections, sessions or sign-ins, no field whose name says it holds a key, a token, a
-password, a licence, an address or a header, and no sealed record (`without_secrets`). What a person
-typed into a message, a memory or a file is kept as they typed it.
+password, a licence, an address or a header (but the few columns a row is found by that only sound
+like one, `KEY_COLUMNS`), and no sealed record (`without_secrets`). What a person typed into a
+message, a memory or a file is kept as they typed it.
+
+At most `MOST_BYTES` of the export is kept. A record too large for what is left is left out alone,
+and the item that names it says so (`LEFT_OUT`); a conversation some of whose messages were left
+out says so first (`PART_LEFT_OUT`). A workspace file that isn't text keeps nothing, and costs
+nothing.
 
 Where it is kept: one file (`KEPT`) in a folder of its own (`FOLDER`) beside the move's record, made
 readable by this user alone as it is made (0700 and 0600 on macOS and Linux, an owner-only access
@@ -53,6 +59,17 @@ pub const COPY_NAME: &str = "Earlier OpenBot.txt";
 /// Said for an item whose earlier text isn't shown.
 pub const NOT_SHOWN: &str = "This can't be shown here. It is still in your earlier OpenBot, which \
      stays stopped on this computer until you remove it.";
+
+/// Said for an item whose record wasn't kept because the export held more than is kept here.
+pub const LEFT_OUT: &str = "This was too large to keep here with everything else, so it can't be \
+     shown. It is still in your earlier OpenBot, which stays stopped on this computer until you \
+     remove it.";
+
+/// Said first in an item's text when part of it wasn't kept because the export held more than is
+/// kept here.
+pub const PART_LEFT_OUT: &str = "Not all of this could be kept here: some of it was too large to \
+     keep with everything else, and isn't shown below. All of it is still in your earlier OpenBot, \
+     which stays stopped on this computer until you remove it.";
 
 /// Said when what was kept of the export can't be read.
 pub const UNREADABLE: &str = "OpenBot couldn't read the copy it kept of your earlier OpenBot, so \
@@ -98,6 +115,22 @@ const SECRET: &[&str] = &[
 /// A part of a table's name that says its rows are keys, connections or sign-ins: never kept.
 const SECRET_TABLE: &[&str] = &["connection", "oauth", "install", "sign_in", "signin"];
 
+/**
+The columns the server names a table's rows by (`NoteRecord.key`) whose names `SECRET` would take
+out, though they hold no secret: an artifact page document's owner (a person's id, or empty for a
+shared one) and its key (the name the page gave it). Kept on the row, at its top level only, so the
+row is found by them.
+*/
+const KEY_COLUMNS: &[(&str, &[&str])] = &[("artifact_page_documents", &["ownerKey", "key"])];
+
+/// The columns of `table`'s rows kept to find them by (`KEY_COLUMNS`).
+fn key_columns(table: &str) -> &'static [&'static str] {
+    KEY_COLUMNS
+        .iter()
+        .find(|(named, _)| *named == table)
+        .map_or(&[], |(_, columns)| columns)
+}
+
 /// A record of the export kept for the person to read: its table (or kind), and what it holds.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Kept {
@@ -107,12 +140,15 @@ pub struct Kept {
     pub record: Value,
 }
 
-/// What is kept: the records, and whether some were left for the size.
+/// What is kept: the records, whether some were left out for the size, and the conversations
+/// (their channels' ids) some of whose messages were.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 struct KeptFile {
     records: Vec<Kept>,
     #[serde(default)]
     short: bool,
+    #[serde(default)]
+    left_out: Vec<String>,
 }
 
 /// Each item of a note shown, with the earlier OpenBot's text for it.
@@ -129,17 +165,30 @@ pub struct EarlierItem {
 }
 
 /// Records, a line each, as they come out of the data parts' gzip stream.
-#[derive(Default)]
 struct Lines {
     /// The line not yet ended.
     pending: Vec<u8>,
     /// How much of `pending` was searched for its end already.
     searched: usize,
     kept: KeptFile,
-    /// The bytes kept so far.
+    /// The bytes kept so far, and the most kept (`MOST_BYTES`).
     bytes: usize,
+    most: usize,
     /// Each workspace file read so far, by its Bot and path: its bytes, or None past `FILE_MOST`.
     files: HashMap<(String, String), Option<Vec<u8>>>,
+}
+
+impl Default for Lines {
+    fn default() -> Self {
+        Self {
+            pending: Vec::new(),
+            searched: 0,
+            kept: KeptFile::default(),
+            bytes: 0,
+            most: MOST_BYTES,
+            files: HashMap::new(),
+        }
+    }
 }
 
 impl Lines {
@@ -155,7 +204,19 @@ impl Lines {
                 if secret_table(table) || !record["row"].is_object() {
                     return;
                 }
-                self.push(table, without_secrets(&record["row"]), line.len());
+                let mut row = without_secrets(&record["row"]);
+                // The columns the server names this table's rows by, kept to find them by.
+                if let (Some(fields), Some(raw)) = (row.as_object_mut(), record["row"].as_object())
+                {
+                    for column in key_columns(table) {
+                        if let Some(value @ (Value::String(_) | Value::Number(_))) =
+                            raw.get(*column)
+                        {
+                            fields.insert((*column).to_owned(), value.clone());
+                        }
+                    }
+                }
+                self.push(table, row, line.len());
             }
             Some("history") => {
                 let mut history = without_secrets(&record);
@@ -163,23 +224,33 @@ impl Lines {
                     fields.remove("t");
                     fields.remove("origins");
                 }
-                self.push("history", history, line.len());
+                let channel = record["channelId"].as_str().map(str::to_owned);
+                if !self.push("history", history, line.len()) {
+                    if let Some(channel) = channel {
+                        if !self.kept.left_out.contains(&channel) {
+                            self.kept.left_out.push(channel);
+                        }
+                    }
+                }
             }
             Some("workspace-file") => self.piece(&record),
             _ => {}
         }
     }
 
-    fn push(&mut self, table: &str, record: Value, size: usize) {
-        if self.kept.short || self.bytes + size > MOST_BYTES {
+    /// `record` kept, when it fits in what is left of `most`. One that doesn't is left out alone
+    /// (`short`), and the records after it are still kept where they fit. Whether it was kept.
+    fn push(&mut self, table: &str, record: Value, size: usize) -> bool {
+        if self.bytes + size > self.most {
             self.kept.short = true;
-            return;
+            return false;
         }
         self.bytes += size;
         self.kept.records.push(Kept {
             table: table.to_owned(),
             record,
         });
+        true
     }
 
     /// A piece of a workspace file, in order from offset 0; the file is kept once its last piece
@@ -213,8 +284,9 @@ impl Lines {
             return;
         }
         let read = self.files.remove(&key).flatten();
-        let size = read.as_ref().map_or(0, Vec::len);
         let text = read.and_then(|bytes| String::from_utf8(bytes).ok());
+        // A file that isn't text, or is past `FILE_MOST`, keeps no text, so only its name counts.
+        let size = text.as_ref().map_or(0, String::len);
         self.push(
             "workspace-file",
             serde_json::json!({ "botId": bot, "path": path, "text": text }),
@@ -393,8 +465,10 @@ fn is_named(kept: &Kept, named: &NoteRecord) -> bool {
             })
 }
 
-/// The earlier text of the one kept record `named` names, whole, or None.
-fn text_for(named: &NoteRecord, kept: &[Kept]) -> Option<String> {
+/// The earlier text of the one kept record `named` names, whole, or None. A conversation some of
+/// whose messages were left out for the size says so first (`PART_LEFT_OUT`).
+fn text_for(named: &NoteRecord, kept_file: &KeptFile) -> Option<String> {
+    let kept = &kept_file.records;
     let mut found = kept.iter().filter(|record| is_named(record, named));
     let record = found.next()?;
     if found.next().is_some() {
@@ -404,8 +478,14 @@ fn text_for(named: &NoteRecord, kept: &[Kept]) -> Option<String> {
         "workspace-file" => record.record["text"].as_str().map(unhidden)?,
         "history" => messages_text(&record.record),
         "channels" => {
-            let mut text = fields_text(&record.record);
             let id = record.record["id"].as_str();
+            let mut text = match id {
+                Some(id) if kept_file.left_out.iter().any(|left| left == id) => {
+                    format!("{PART_LEFT_OUT}\n\n")
+                }
+                _ => String::new(),
+            };
+            text.push_str(&fields_text(&record.record));
             for history in kept.iter().filter(|each| {
                 each.table == "history" && id.is_some() && each.record["channelId"].as_str() == id
             }) {
@@ -440,10 +520,18 @@ struct Reading {
 
 impl<L> Keep<L> {
     pub fn new(inner: L) -> Self {
+        Self::with_most(inner, MOST_BYTES)
+    }
+
+    /// `new`, keeping at most `most` bytes of the export's records.
+    fn with_most(inner: L, most: usize) -> Self {
         Self {
             inner,
             reading: Arc::new(Mutex::new(Reading {
-                decoder: flate2::write::MultiGzDecoder::new(Lines::default()),
+                decoder: flate2::write::MultiGzDecoder::new(Lines {
+                    most,
+                    ..Lines::default()
+                }),
                 read: HashMap::new(),
                 broken: false,
             })),
@@ -511,36 +599,93 @@ impl<L: Local> Local for Keep<L> {
 /**
 The kept folder in `dir` (`FOLDER`), made as only this user may open it (0700 on macOS and Linux,
 an owner-only access list on Windows), as it is made. One already there is used only when it is a
-folder and not a link.
+folder, not a link, this user's, and theirs alone (`private`). A folder of this user's that others
+may open is removed, with what it holds (only ever this app's kept text), and made again; anything
+else there is refused, and nothing is kept. Its rights are never changed in place.
 */
 fn private_folder(dir: &Path) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
     let folder = dir.join(FOLDER);
-    let made = {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            std::fs::DirBuilder::new().mode(0o700).create(&folder)
+    for _ in 0..2 {
+        match make_private(&folder) {
+            Ok(()) => return Ok(folder),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
         }
-        #[cfg(all(windows, target_arch = "x86_64"))]
-        {
-            crate::native_vnext_process::create_private_directory(&folder)
+        let found = std::fs::symlink_metadata(&folder)?;
+        if found.file_type().is_symlink() || !found.is_dir() {
+            return Err(std::io::Error::other("the kept folder isn't a folder"));
         }
-        #[cfg(not(any(unix, all(windows, target_arch = "x86_64"))))]
-        {
-            std::fs::create_dir(&folder)
+        if private(&folder, &found)? {
+            return Ok(folder);
         }
-    };
-    match made {
-        Ok(()) => Ok(folder),
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-            let found = std::fs::symlink_metadata(&folder)?;
-            if found.file_type().is_symlink() || !found.is_dir() {
-                return Err(std::io::Error::other("the kept folder isn't a folder"));
-            }
-            Ok(folder)
+        if !owned(&found) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "the kept folder isn't this user's",
+            ));
         }
-        Err(error) => Err(error),
+        std::fs::remove_dir_all(&folder)?;
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::PermissionDenied,
+        "the kept folder can't be made this user's alone",
+    ))
+}
+
+/// A new folder at `folder`, only this user's as it is made. `AlreadyExists`: something is there.
+fn make_private(folder: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new().mode(0o700).create(folder)
+    }
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        crate::native_vnext_process::create_private_directory(folder)
+    }
+    #[cfg(not(any(unix, all(windows, target_arch = "x86_64"))))]
+    {
+        std::fs::create_dir(folder)
+    }
+}
+
+/// Whether the folder at `folder` (`found`, not a link) is this user's and only they may open it.
+fn private(folder: &Path, found: &std::fs::Metadata) -> std::io::Result<bool> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let _ = folder;
+        Ok(owned(found) && found.mode() & 0o077 == 0)
+    }
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        let _ = found;
+        match crate::native_vnext_process::require_private_directory(folder) {
+            Ok(()) => Ok(true),
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+    #[cfg(not(any(unix, all(windows, target_arch = "x86_64"))))]
+    {
+        let _ = (folder, found);
+        Ok(true)
+    }
+}
+
+/// Whether `found` is this user's own. On Windows, removing a folder this user may not remove fails.
+fn owned(found: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // SAFETY: geteuid has no preconditions and can't fail.
+        found.uid() == unsafe { libc::geteuid() }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = found;
+        true
     }
 }
 
@@ -637,8 +782,11 @@ fn counts_the_rest(item: &str) -> bool {
         .is_some_and(|count| count.parse::<u64>().is_ok())
 }
 
-/// Each note's items, with the earlier OpenBot's text for each, from `kept`.
-fn items_from(kept: &[Kept], to_confirm: &ToConfirm) -> Vec<Vec<EarlierItem>> {
+/**
+Each note's items, with the earlier OpenBot's text for each, from `kept`. Where some records were
+left out for the size, an item whose record isn't kept says so (`LEFT_OUT`).
+*/
+fn items_from(kept: &KeptFile, to_confirm: &ToConfirm) -> Vec<Vec<EarlierItem>> {
     to_confirm
         .notes
         .iter()
@@ -648,13 +796,18 @@ fn items_from(kept: &[Kept], to_confirm: &ToConfirm) -> Vec<Vec<EarlierItem>> {
                 .enumerate()
                 .map(|(at, item)| {
                     let named = !counts_the_rest(item);
-                    let text = named
+                    let record = named
                         .then(|| note.records.get(at).cloned().flatten())
-                        .flatten()
-                        .and_then(|record| text_for(&record, kept));
+                        .flatten();
+                    let text = record.as_ref().and_then(|record| text_for(record, kept));
+                    let left_out = kept.short
+                        && record.as_ref().is_some_and(|record| {
+                            !kept.records.iter().any(|each| is_named(each, record))
+                        });
+                    let why = if left_out { LEFT_OUT } else { NOT_SHOWN };
                     EarlierItem {
                         named,
-                        why: (named && text.is_none()).then(|| NOT_SHOWN.to_owned()),
+                        why: (named && text.is_none()).then(|| why.to_owned()),
                         text,
                     }
                 })
@@ -668,12 +821,12 @@ Each note's items, with the earlier OpenBot's text for each, from what is kept i
 to the person as `UNREADABLE`): nothing is kept, or it can't be read; never what it holds.
 */
 pub fn earlier_text(dir: &Path, to_confirm: &ToConfirm) -> Result<Vec<Vec<EarlierItem>>, String> {
-    Ok(items_from(&kept_in(dir)?.records, to_confirm))
+    Ok(items_from(&kept_in(dir)?, to_confirm))
 }
 
 /// `earlier_text`, with every named item not shown where nothing can be read.
 pub fn earlier(dir: &Path, to_confirm: &ToConfirm) -> Vec<Vec<EarlierItem>> {
-    earlier_text(dir, to_confirm).unwrap_or_else(|_| items_from(&[], to_confirm))
+    earlier_text(dir, to_confirm).unwrap_or_else(|_| items_from(&KeptFile::default(), to_confirm))
 }
 
 /// The notes and the earlier text, as the saved copy holds them: every character.
@@ -749,7 +902,7 @@ pub fn save_copy(
     }
     let read = earlier_text(dir, to_confirm);
     let unreadable = read.is_err();
-    let earlier = read.unwrap_or_else(|_| items_from(&[], to_confirm));
+    let earlier = read.unwrap_or_else(|_| items_from(&KeptFile::default(), to_confirm));
     let text = copy_text(to_confirm, &earlier, unreadable);
     let (stem, extension) = COPY_NAME.rsplit_once('.').unwrap_or((COPY_NAME, "txt"));
     for at in 1..=100 {

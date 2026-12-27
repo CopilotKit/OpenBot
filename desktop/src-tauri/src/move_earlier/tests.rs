@@ -585,6 +585,133 @@ fn lines_are_read_whole_however_the_stream_cuts_them() {
     assert!(lines.pending.is_empty());
 }
 
+/**
+One budget covers everything kept, and past it the rest was dropped without a word,
+so a conversation showed without its messages, looking complete. A workspace file that isn't text
+keeps nothing, so it costs nothing; a record too large for what is left is left out alone, and what
+comes after it is still kept. An item left out says so, and a conversation whose messages were left
+out says first that not all of it is shown.
+*/
+#[test]
+fn what_doesnt_fit_is_said_and_never_shown_as_complete() {
+    let message = |channel: &str, said: &str| {
+        json!({"t": "history", "channelId": channel, "threadId": channel, "runs": [{"messages": [
+            {"role": "user", "content": [{"type": "text", "text": said}]}]}]})
+    };
+    let records = [
+        json!({"t": "row", "table": "channels", "row": {"id": "ch1", "name": "Trips"}}),
+        json!({"t": "row", "table": "channels", "row": {"id": "ch2", "name": "Long talk"}}),
+        message("ch1", "Book Lisbon."),
+        message("ch2", &"word ".repeat(400)),
+        json!({"t": "workspace-file", "botId": "agent_1", "path": "photo.png", "offset": 0,
+            "data": STANDARD.encode(vec![0xffu8; 3000]), "last": true}),
+        json!({"t": "workspace-file", "botId": "agent_1", "path": "notes/plan.md", "offset": 0,
+            "data": STANDARD.encode("Plan it."), "last": true}),
+        json!({"t": "workspace-file", "botId": "agent_1", "path": "notes/big.md", "offset": 0,
+            "data": STANDARD.encode("big ".repeat(500)), "last": true}),
+    ];
+    let file =
+        |path: &str| json!({"table": "workspace-file", "key": {"botId": "agent_1", "path": path}});
+    let items = [
+        "Conversation Trips",
+        "Conversation Long talk",
+        "Planner's workspace file: notes/plan.md",
+        "Planner's workspace file: photo.png",
+        "Planner's workspace file: notes/big.md",
+    ];
+    let named = [
+        row("channels", "ch1"),
+        row("channels", "ch2"),
+        file("notes/plan.md"),
+        file("photo.png"),
+        file("notes/big.md"),
+    ];
+    let dir = folder("budget");
+    let mut keep = Keep::with_most(Served::of(&records), 1000);
+    sent(&mut keep);
+    let waiting = waiting_with(&[note(&items, &named)]);
+    move_waiting::keep(&dir, &waiting).unwrap();
+    keep.save(&dir).unwrap();
+    let look = earlier_text(&dir, &waiting.to_confirm()).unwrap();
+
+    let trips = texts(&look)[0].unwrap();
+    assert!(trips.contains("user: Book Lisbon."), "{trips}");
+    assert!(!trips.contains(PART_LEFT_OUT), "{trips}");
+    let long = texts(&look)[1].expect("the conversation's own fields are kept");
+    assert!(long.starts_with(PART_LEFT_OUT), "shown as complete: {long}");
+    assert_eq!(
+        texts(&look)[2],
+        Some("Plan it."),
+        "dropped after a file that isn't text"
+    );
+    assert_eq!(look[0][3].why.as_deref(), Some(NOT_SHOWN));
+    assert_eq!(look[0][4].text, None);
+    assert_eq!(look[0][4].why.as_deref(), Some(LEFT_OUT));
+
+    let picked = folder("budget-picked");
+    std::fs::create_dir_all(&picked).unwrap();
+    let copy =
+        std::fs::read_to_string(save_copy(&dir, &waiting.to_confirm(), &picked, &[]).unwrap())
+            .unwrap();
+    assert!(
+        copy.contains(PART_LEFT_OUT.lines().next().unwrap()),
+        "{copy}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&picked);
+}
+
+/**
+An artifact page's document is named by its artifact, owner and key, and the owner
+and key columns were taken out with the secrets, so it never showed. It shows its content.
+*/
+#[test]
+fn an_artifact_page_document_shows_by_the_key_the_server_names() {
+    let records = [
+        json!({"t": "row", "table": "artifact_page_documents", "row": {
+        "artifactId": "art_1", "ownerKey": "", "key": "poll",
+        "value": {"value": {"votes": {"Lisbon": 3}}}, "bytes": 30, "version": 2,
+        "updatedBy": "u", "updatedAt": {"$date": "2026-12-01T10:00:00.000Z"}}}),
+    ];
+    let named = [json!({"table": "artifact_page_documents",
+        "key": {"artifactId": "art_1", "ownerKey": "", "key": "poll"}})];
+    let (dir, waiting) = kept_with(
+        "artifact-document",
+        &records,
+        &[note(&["Artifact page document poll"], &named)],
+    );
+    let look = earlier_text(&dir, &waiting.to_confirm()).unwrap();
+    let shown = texts(&look)[0].expect("the document isn't shown");
+    assert!(shown.contains("Lisbon"), "{shown}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/**
+A kept folder already there was used as it was found. One that anyone else may open
+is never used as it is: it is made again, the user's alone, and the text kept in it.
+*/
+#[cfg(unix)]
+#[test]
+fn a_kept_folder_others_may_open_is_made_again_the_users_alone() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = folder("loose");
+    std::fs::create_dir_all(dir.join(FOLDER)).unwrap();
+    std::fs::set_permissions(dir.join(FOLDER), std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(dir.join(FOLDER).join("left.txt"), b"left").unwrap();
+    let mut keep = Keep::new(Served::of(&[json!({"t": "row", "table": "schedules",
+        "row": {"id": "s1", "title": "Mornings"}})]));
+    sent(&mut keep);
+    let waiting = waiting_with(&[note(&["Routine Mornings"], &[row("schedules", "s1")])]);
+    move_waiting::keep(&dir, &waiting).unwrap();
+    keep.save(&dir).unwrap();
+    assert_eq!(mode(&dir.join(FOLDER)), 0o700);
+    assert_eq!(mode(&dir.join(FOLDER).join(KEPT)), 0o600);
+    assert!(!dir.join(FOLDER).join("left.txt").exists());
+    let look = earlier_text(&dir, &waiting.to_confirm()).unwrap();
+    assert!(texts(&look)[0].unwrap().contains("Mornings"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A move that sent nothing (refused before its export) keeps no text over the one that waits.
 #[test]
 fn a_move_that_sent_nothing_keeps_the_text_of_the_one_that_waits() {
