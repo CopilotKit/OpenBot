@@ -389,16 +389,36 @@ fn asked(
             return Err(Finished::Unfinished(CHECK_AGAIN.to_owned()));
         }
     };
-    if answer.matches && short_of(&waiting.expected, &answer).is_none() {
-        waiting.checking = false;
-        if confirmed || !answer.holds_routines {
-            waiting.released = true;
+    // A match lets the routines go when it is `confirmed`, or comes without the echo, whatever its
+    // counts: on record before the counts are read.
+    if answer.matches && (confirmed || !answer.holds_routines) && !waiting.released {
+        waiting.released = true;
+        if let Err(error) = keep(dir, waiting) {
+            log::warn!("[move] the check's answer couldn't be put on record: {error}");
+            return Err(Finished::Unfinished(RECORD_UNREADABLE.to_owned()));
         }
+    }
+    let short = short_of(&waiting.expected, &answer);
+    if answer.matches && short.is_none() {
+        waiting.checking = false;
         if let Err(error) = keep(dir, waiting) {
             log::warn!("[move] the check's answer couldn't be put on record: {error}");
             return Err(Finished::Unfinished(RECORD_UNREADABLE.to_owned()));
         }
         return Ok(answer);
+    }
+    // The routines went, and the counts are short: it stays stopped and whole, on record.
+    if waiting.released {
+        log::warn!(
+            "[move] the check let the routines go but isn't whole ({}): it stays stopped",
+            short.as_deref().unwrap_or("it didn't match")
+        );
+        waiting.checking = false;
+        if let Err(error) = keep(dir, waiting) {
+            log::warn!("[move] the check's answer couldn't be put on record: {error}");
+            return Err(Finished::Unfinished(RECORD_UNREADABLE.to_owned()));
+        }
+        return Err(Finished::Unfinished(CHECK_AGAIN.to_owned()));
     }
     // An earlier call that got no answer may have let them go: only after `confirmed` was sent
     // does an echo not prove it didn't.

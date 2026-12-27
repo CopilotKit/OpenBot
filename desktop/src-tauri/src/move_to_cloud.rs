@@ -1298,23 +1298,26 @@ pub fn run(
             })?;
         }
         let confirmed = ask(here, &mut record, || cloud.confirmed(&import.id))?;
-        if !confirmed.matches || short_of(&export.counts, &confirmed).is_some() {
+        // A `confirmed` that matches let the routines go, whatever its counts: on record first.
+        released = confirmed.matches;
+        if released {
+            if let Some((dir, waiting)) = record.as_mut() {
+                waiting.checking = false;
+                waiting.released = true;
+                crate::move_waiting::keep(dir, waiting).map_err(|error| {
+                    failed(Stage::Verify)(format!("the move's record couldn't be kept: {error}"))
+                })?;
+            }
+        }
+        if let Some(short) = short_of(&export.counts, &confirmed) {
             return ends(
                 here,
                 &mut record,
-                false,
+                released,
                 Failure::Mismatch {
-                    detail: "the check asked as confirmed didn't match".to_owned(),
+                    detail: format!("the check asked as confirmed: {short}"),
                 },
             );
-        }
-        released = true;
-        if let Some((dir, waiting)) = record.as_mut() {
-            waiting.checking = false;
-            waiting.released = true;
-            crate::move_waiting::keep(dir, waiting).map_err(|error| {
-                failed(Stage::Verify)(format!("the move's record couldn't be kept: {error}"))
-            })?;
         }
     }
     here.moved().map_err(failed(Stage::Verify))?;

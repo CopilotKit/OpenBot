@@ -482,3 +482,63 @@ fn an_earlier_server_asks_once_then_removes_without_confirmed() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// What the export counted, as the record keeps it.
+fn counted() -> Vec<crate::move_to_cloud::Count> {
+    vec![crate::move_to_cloud::Count {
+        kind: "conversations".to_owned(),
+        count: 12,
+    }]
+}
+
+/// A check whose kinds say `found` of the 12 conversations, matching or not, with the echo or not.
+fn counted_check(matches: bool, found: u64, echo: bool) -> Verification {
+    Verification {
+        matches,
+        kinds: vec![crate::move_to_cloud::VerifiedKind {
+            kind: "conversations".to_owned(),
+            expected: 12,
+            found,
+            left_out: 0,
+        }],
+        holds_routines: echo,
+        ..checked(the_note())
+    }
+}
+
+/**
+A check that matches without the echo, or a `confirmed` that matches, let the routines go, even when
+its counts are short of what was exported: the record says they went, and the earlier OpenBot stays
+stopped and whole. It is never taken as "nothing went".
+*/
+#[test]
+fn a_match_with_short_counts_still_let_the_routines_go() {
+    for at_confirmed in [false, true] {
+        let dir = folder("short-match");
+        let on_record = Waiting {
+            expected: counted(),
+            ..waiting(&the_note())
+        };
+        keep(&dir, &on_record).unwrap();
+        confirm(&dir, &on_record.key()).unwrap();
+        let mut earlier = Earlier {
+            check: Some(Ok(if at_confirmed {
+                counted_check(true, 12, true)
+            } else {
+                counted_check(true, 11, false)
+            })),
+            confirmed: Some(Ok(counted_check(true, 11, true))),
+            ..Earlier::default()
+        };
+        let finished = finish(&dir, &mut earlier);
+        assert_ne!(finished, Finished::NothingReleased, "at confirmed: {at_confirmed}");
+        assert!(
+            matches!(finished, Finished::Unfinished(_)),
+            "at confirmed: {at_confirmed}: {finished:?}"
+        );
+        let kept = read(&dir).unwrap().expect("the record was taken off");
+        assert!(kept.released, "at confirmed: {at_confirmed}");
+        assert_eq!(earlier.removed, 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

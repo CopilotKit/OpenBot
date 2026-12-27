@@ -4553,3 +4553,36 @@ fn a_retry_after_an_unanswered_confirmed_asks_the_same_import_again() {
     assert_eq!(rollout.both() + again.both(), 0);
     let _ = std::fs::remove_dir_all(home);
 }
+
+/// A check that matches, with 11 of the 12 conversations counted.
+fn short_match() -> serde_json::Value {
+    let mut body = checked_with_note(true, Some(false));
+    body["kinds"][1]["found"] = 11.into();
+    body
+}
+
+/**
+`confirmed` matched with a count short of the export: the server let the routines go on that match,
+so the record says so, and the earlier OpenBot stays stopped and whole. It is never started again.
+*/
+#[test]
+fn a_confirmed_that_matches_short_keeps_regular_stopped() {
+    let rollout = Rollout::new(
+        Some(MOVE_NOTES_BEFORE_REMOVE),
+        vec![
+            (
+                checked_with_note(true, Some(false)),
+                Some(MOVE_NOTES_BEFORE_REMOVE),
+            ),
+            (short_match(), Some(MOVE_NOTES_BEFORE_REMOVE)),
+        ],
+    );
+    let (outcome, here, _, home) = rolled_move(rollout.clone(), false);
+    assert!(outcome.is_err(), "{outcome:?}");
+    assert_eq!(rollout.released(), 1);
+    assert!(here.complete() && !here.running(), "started after its routines went");
+    let kept = crate::move_waiting::read(&here.record).unwrap();
+    assert!(kept.is_some_and(|kept| kept.released), "the record doesn't hold it");
+    assert_eq!(rollout.both(), 0);
+    let _ = std::fs::remove_dir_all(home);
+}
