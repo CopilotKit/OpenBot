@@ -100,6 +100,16 @@
       "cores": 16,
       "why": "Depot's 16-core Ubuntu runners, arm64 and x86: the native guest image is built from a frozen Ubuntu snapshot with mmdebstrap, packed into a qcow2 and checked. Run by hand from main only, behind the guest-image environment, rarely.",
       "runs": []
+    },
+    "native-part-publish.yml:guest-test": {
+      "cores": 16,
+      "why": "Depot's 16-core Ubuntu runners, arm64 or x86 by the host target: the pinned native guest boots under QEMU against the release's server and runs every engine image, as guest-image.yml:build's guest. Not measured yet: no run so far, so sized as guest-image.yml:build. Run by hand, rarely.",
+      "runs": []
+    },
+    "release-guest-test.yml:test": {
+      "cores": 16,
+      "why": "Depot's 16-core Ubuntu runners, arm64 and x86: the same pinned-guest test as native-part-publish.yml:guest-test, called from release signing or by hand. Not measured yet: no run so far, so sized as guest-image.yml:build. Rarely.",
+      "runs": []
     }
   }
 }
