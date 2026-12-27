@@ -5382,6 +5382,126 @@ mod tests {
         );
     }
 
+    /// Answers "Always allow in this folder" at once, and takes the folder away while the choice
+    /// is being saved: after the broker's check, before the save is written.
+    struct RevokedWhileSavingUi {
+        list: LocalCommandAllowList,
+        inner: std::sync::OnceLock<std::sync::Weak<Inner>>,
+    }
+
+    impl HostApprovalUi for RevokedWhileSavingUi {
+        fn choose_folder(&self, _: &ChooseFolderPrompt) -> HostAccessResult<ApprovedFolder> {
+            unreachable!("the grant is made by the test")
+        }
+
+        fn confirm_write(&self, _: &WritePrompt) -> HostAccessResult<()> {
+            unreachable!("no file is changed")
+        }
+
+        fn confirm_command(&self, _: &CommandPrompt) -> HostAccessResult<CommandAllowed> {
+            Ok(CommandAllowed::AlwaysHere)
+        }
+
+        fn remember_always(&self, bot_id: &str, root: &Path) -> HostAccessResult<()> {
+            let inner = self.inner.get().unwrap().upgrade().unwrap();
+            let mut revoke = shown_command("op-revoke", 0);
+            revoke.kind = HostOperationKind::Cancel;
+            revoke.target_operation_id = Some("op-other".into());
+            inner.cancel_or_stop(&revoke).unwrap();
+            self.list.remember(bot_id, root)
+        }
+
+        fn grant_revoked(&self, bot_id: &str, root: &Path) {
+            self.list.forget(bot_id, root).unwrap();
+        }
+    }
+
+    /*
+     * A revoke between the broker's check and the save of "Always allow" forgets nothing yet
+     * saved. The broker looks at the grant again after the save, so "Always allow" is forgotten
+     * and the command does not run.
+     */
+    #[test]
+    fn always_allow_saved_as_the_folder_is_revoked_is_not_kept() {
+        let directory = temp_root("host-access-always-saving");
+        let list = LocalCommandAllowList::new(directory.join("approvals.json"));
+        let server = ShownServer::start(404, "{}".into());
+        let approval = Arc::new(RevokedWhileSavingUi {
+            list: list.clone(),
+            inner: std::sync::OnceLock::new(),
+        });
+        let inner = Arc::new(shown_inner(&server.base_url, approval.clone()));
+        approval.inner.set(Arc::downgrade(&inner)).unwrap();
+        let root = inner.state.lock().unwrap().grants["grant"].root.clone();
+        let mut command = shown_command("op-always", u64::try_from(now_millis()).unwrap() + 60_000);
+        command.command_policy = Some("allow".into());
+        let answered = inner.handle_operation(&command);
+
+        let saved = list.allows("bot-a", &root);
+        println!(
+            "answered {:?}; \"Always allow\" kept: {saved}",
+            answered.as_ref().err()
+        );
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(directory).unwrap();
+        assert!(answered.is_err(), "the command ran on a revoked folder");
+        assert!(
+            !saved,
+            "\"Always allow\" was kept for a folder revoked while it was saved"
+        );
+    }
+
+    /*
+     * "Always allow" is the person's own setting: only their revoke or Stop of that Bot's access
+     * forgets it (`cancel_or_stop`). Folders ended by Quit, a stopped machine or a failing server
+     * keep it, so the person is not asked again.
+     */
+    #[test]
+    fn quit_or_a_failing_server_keeps_always_allow() {
+        /// A way all folders end at once, and its name.
+        type Ending = (&'static str, fn(&HostAccess));
+        let endings: [Ending; 3] = [
+            ("the server gone", |host| {
+                let _ = host.inner.revoke_all_and_stop();
+            }),
+            ("Stop", |host| {
+                let _ = host.stop();
+            }),
+            ("Stop with the machine stopped", |host| {
+                host.stop_with_machine_stopped();
+            }),
+        ];
+        let directory = temp_root("host-access-always-kept");
+        let mut forgot = Vec::new();
+        for (ending, end) in endings {
+            let list = LocalCommandAllowList::new(directory.join(format!("{ending}.json")));
+            let host = HostAccess {
+                inner: Arc::new(shown_inner(
+                    "http://127.0.0.1:9",
+                    Arc::new(RememberingApprovalUi { list: list.clone() }),
+                )),
+            };
+            let root = host.inner.state.lock().unwrap().grants["grant"]
+                .root
+                .clone();
+            list.remember("bot-a", &root).unwrap();
+            end(&host);
+            assert!(
+                host.inner.state.lock().unwrap().grants["grant"].revoked,
+                "{ending}"
+            );
+            if !list.allows("bot-a", &root) {
+                forgot.push(ending);
+            }
+            let _ = fs::remove_dir_all(root);
+        }
+        fs::remove_dir_all(directory).unwrap();
+        assert!(
+            forgot.is_empty(),
+            "\"Always allow\" was forgotten by: {forgot:?}"
+        );
+    }
+
     #[test]
     fn a_shown_dialog_keeps_to_the_servers_new_deadline_and_an_old_server_changes_nothing() {
         let soon = || u64::try_from(now_millis()).unwrap() + 50;
