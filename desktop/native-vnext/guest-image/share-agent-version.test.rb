@@ -17,16 +17,16 @@ end
 AGENT = File.expand_path("../qemu-guest/host-share-agent.py", __dir__)
 
 lowest = desktop_lowest_share_agent_version
-check("Desktop's lowest share agent version is read from native_host_access.rs", lowest == 2, lowest.inspect)
+check("Desktop's lowest share agent version is read from native_host_access.rs", lowest == 3, lowest.inspect)
 problem = share_agent_version_problem(AGENT)
 check("the agent this repository builds into the guest passes", problem.nil?, problem.to_s)
 
 Dir.mktmpdir("share-agent-version-") do |dir|
     older = File.join(dir, "host-share-agent.py")
-    File.write(older, File.read(AGENT).sub(/^VERSION = "2"$/, 'VERSION = "1"'))
+    File.write(older, File.read(AGENT).sub(/^VERSION = "3"$/, 'VERSION = "2"'))
     problem = share_agent_version_problem(older)
     check("an agent older than Desktop's lowest version is refused",
-          problem.to_s.include?("version 1") && problem.to_s.include?("LOWEST_AGENT_VERSION 2"), problem.inspect)
+          problem.to_s.include?("version 2") && problem.to_s.include?("LOWEST_AGENT_VERSION 3"), problem.inspect)
 
     unversioned = File.join(dir, "unversioned.py")
     File.write(unversioned, "print('hello')\n")

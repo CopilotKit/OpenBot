@@ -53,9 +53,9 @@ pub(crate) const GUEST_AGENT_PORT: &str = "openbot-vnext.host-share";
 #[cfg(unix)]
 pub(crate) const CONTROL_SOCKET: &str = "host-share.sock";
 const PROTOCOL: u64 = 1;
-/// The oldest agent Desktop uses: 2 runs each operation as its own slot's user, so one Bot's
+/// The oldest agent Desktop uses: 3 runs each operation as its own slot's user, so one Bot's
 /// script cannot reach another's share. An older guest is refused as one that needs updating.
-const LOWEST_AGENT_VERSION: u64 = 2;
+const LOWEST_AGENT_VERSION: u64 = 3;
 const BUS: &str = "guest-policy-bus.0";
 const SHARE_PORT_PREFIX: &str = "openbot-vnext.share.";
 /// The QEMU ids of share ports and their chardevs: `hs<n>`.
@@ -971,17 +971,17 @@ mod tests {
         assert_ne!(heard, timed_out_sentence(&config));
     }
 
-    /// An agent older than version 2 runs every slot's operations as one user, so one Bot's script
-    /// could reach another's share. Its hello said the same as the fixed one's, so Desktop could not
-    /// tell them apart; it is refused now, as an agent that needs updating.
+    /// An agent older than version 3 can run every slot's operations as one user, so one Bot's
+    /// script could reach another's share. It is refused, as an agent that needs updating.
     #[cfg(unix)]
     #[test]
     fn an_agent_older_than_one_user_per_slot_is_refused() {
         for (version, greeting) in [
             (json!("1"), Greeting::Refused),
+            (json!("2"), Greeting::Refused),
             (json!(null), Greeting::Refused),
             (json!("x"), Greeting::Refused),
-            (json!("2"), Greeting::Ready),
+            (json!("3"), Greeting::Ready),
         ] {
             let (desktop, agent) = std::os::unix::net::UnixStream::pair().unwrap();
             let control = Control::start(desktop).unwrap();
@@ -1028,7 +1028,7 @@ mod tests {
             let mut say = |frame: Value| {
                 writer.write_all(format!("{frame}\n").as_bytes()).unwrap();
             };
-            let agent_hello = json!({"type": "hello", "protocol": 1, "version": "2",
+            let agent_hello = json!({"type": "hello", "protocol": 1, "version": "3",
                 "features": ["run", "cancel"]});
             say(agent_hello.clone());
             // As slow as a guest that just started reading its port.
