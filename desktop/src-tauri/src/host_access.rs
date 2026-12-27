@@ -3040,11 +3040,14 @@ const OWN_ADDRESSES_UNKNOWN: &str = "OpenBot couldn't read this computer's netwo
 /// How long the lookup of a network path's server may take.
 const LOOKUP_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// A lookup of a network path's server, as `crate::network_path::resolve` does it.
+#[cfg(test)]
+type Resolve = fn(&str) -> Option<Vec<std::net::IpAddr>>;
+
 #[cfg(test)]
 thread_local! {
     /// Set in a test: this thread's `Lookups::of` looks each server up with it.
-    static LOOKUP_WITH: std::cell::Cell<Option<fn(&str) -> Option<Vec<std::net::IpAddr>>>> =
-        const { std::cell::Cell::new(None) };
+    static LOOKUP_WITH: std::cell::Cell<Option<Resolve>> = const { std::cell::Cell::new(None) };
 }
 
 /// This computer's names and addresses, the servers of one operation's network paths, each
@@ -4976,7 +4979,8 @@ mod tests {
         fs::create_dir_all(&folder).unwrap();
         let says = |mode: u32| {
             fs::set_permissions(&above, fs::Permissions::from_mode(mode)).unwrap();
-            let said = verify_mount_root(&folder, &[], &|| false).map_err(|error| error.to_string());
+            let said =
+                verify_mount_root(&folder, &[], &|| false).map_err(|error| error.to_string());
             fs::set_permissions(&above, fs::Permissions::from_mode(0o755)).unwrap();
             said
         };
