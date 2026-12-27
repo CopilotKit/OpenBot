@@ -37,6 +37,7 @@ import {
 import {
   askMoveOffer,
   type MoveHere,
+  MoveNotices,
   type MoveOffer,
   MoveToCloud,
   moveOffered,
@@ -254,6 +255,12 @@ type Launch =
    * and the way back to the OpenBot the app is set to (this computer's, when `local`).
    */
   | { at: "ended"; address: string; problem: Problem; local: boolean }
+  /**
+   * Finishing the move removed OpenBot on this computer, and has something to say first: its notes,
+   * and what it couldn't remove (`leftBehind`), as the move's own finish says them. Then the saved
+   * connection opens.
+   */
+  | { at: "finished"; address: string; said: string[] }
   /** The first screen with that OpenBot's address, to sign in to it again or choose otherwise. */
   | {
       at: "connect";
@@ -460,26 +467,35 @@ function Setup() {
           await openSaved(address, { alive, setLaunch, stopReconnecting });
           return;
         }
-        // The move to OpenBot Cloud cut off before it finished (a close, a crash, a lost
-        // connection): the app stays on this computer until it does, and opens on it.
-        if (found.mode !== "connected") {
-          const waiting = await moveWaitingNow({ cloud: true }).catch(
-            (error) => {
-              console.warn("move_waiting_now", error);
-              return null;
-            },
-          );
-          if (!alive.current) return;
-          if (waiting) {
-            setLaunch({
-              at: "waiting",
-              address,
-              toConfirm: waiting,
-              problem: null,
-              local: true,
-            });
-            return;
-          }
+        /*
+         * The move to OpenBot Cloud cut off before it finished (a close, a crash, a lost
+         * connection): the app stays on this computer until it does, and opens on it. Signed out of
+         * OpenBot Cloud, it opens on the move before the sign-in screen: signed in there, OpenBot
+         * Cloud would open with the routines run nowhere until a later launch. Finishing signs in
+         * when it needs to (`move_finish`), and asks the person again after it: signing in confirms
+         * nothing. The move into native is asked by its own screen (`scv1_found`, `Scv1MoveRun`).
+         */
+        const waiting = await moveWaitingNow({ cloud: true }).catch(
+          (error): ToConfirm | null => {
+            console.warn("move_waiting_now", error);
+            // Signed out, a record that can't be read is never taken as no move: a sign-in from
+            // the sign-in screen opens OpenBot Cloud with no ask after it. The move's own check
+            // reads it again, signs in when it needs to, and asks.
+            return found.mode === "connected"
+              ? { notes: [], key: "", checked: false }
+              : null;
+          },
+        );
+        if (!alive.current) return;
+        if (waiting) {
+          setLaunch({
+            at: "waiting",
+            address,
+            toConfirm: waiting,
+            problem: null,
+            local: found.mode !== "connected",
+          });
+          return;
         }
         const notice = await invoke<ConnectionNotice | null>(
           "take_connection_notice",
@@ -525,8 +541,11 @@ function Setup() {
     const now = launch;
     const local = Boolean(now.local);
     const finish = async () => {
+      let said: string[] = [];
       try {
         const finished = await invoke<{
+          notes?: string[];
+          leftBehind?: string[];
           toConfirm?: ToConfirm | null;
           removed?: boolean;
         }>("move_finish");
@@ -545,6 +564,7 @@ function Setup() {
           });
           return;
         }
+        said = [...(finished.notes ?? []), ...(finished.leftBehind ?? [])];
       } catch (error) {
         const problem = asProblem(error);
         const over = await moveEnded(local ? { cloud: true } : {});
@@ -563,6 +583,10 @@ function Setup() {
         if (!alive.current) return;
         address = found?.address ?? address;
       }
+      if (said.length > 0) {
+        setLaunch({ at: "finished", address, said });
+        return;
+      }
       setLaunch({ at: "opening" });
       await openSaved(address, { alive, setLaunch, stopReconnecting });
     };
@@ -572,6 +596,27 @@ function Setup() {
         problem={now.problem}
         onConfirmed={() => void finish()}
       />
+    );
+  }
+  if (launch.at === "finished") {
+    const { address, said } = launch;
+    const open = async () => {
+      setLaunch({ at: "opening" });
+      await openSaved(address, { alive, setLaunch, stopReconnecting });
+    };
+    return (
+      <SetupPage
+        heading="Your move is finished"
+        footer={
+          <div className="row">
+            <button type="button" onClick={() => void open()}>
+              Open OpenBot
+            </button>
+          </div>
+        }
+      >
+        <MoveNotices said={said} />
+      </SetupPage>
     );
   }
   if (launch.at === "ended") {

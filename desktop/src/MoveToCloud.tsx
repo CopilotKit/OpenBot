@@ -1361,6 +1361,21 @@ function WaitingToFinish({ onEnded }: { onEnded: (problem: Problem) => void }) {
   );
 }
 
+/**
+ * What the finished move has to say: its notes, then what it couldn't remove from this computer
+ * (`leftBehind`). Nothing when there is nothing to say.
+ */
+export function MoveNotices({ said }: { said: string[] }) {
+  if (said.length === 0) return null;
+  return (
+    <div className="move-notice" role="status">
+      {said.map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+    </div>
+  );
+}
+
 function Done({ moved }: { moved: Moved }) {
   const [opening, setOpening] = useState<string | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -1457,13 +1472,7 @@ function Done({ moved }: { moved: Moved }) {
           <AppList apps={carried} label="Connectors that stayed connected" />
         </section>
       )}
-      {notices.length > 0 && (
-        <div className="move-notice" role="status">
-          {notices.map((said) => (
-            <p key={said}>{said}</p>
-          ))}
-        </div>
-      )}
+      <MoveNotices said={notices} />
       {problem && (
         <div className="local-alert" role="alert">
           <p>{problem.said}</p>

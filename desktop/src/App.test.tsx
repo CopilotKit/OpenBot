@@ -76,7 +76,10 @@ mock.module("@tauri-apps/api/core", () => ({
     // Asked every second while a CLI call runs: not a step of the sequence.
     if (command === "local_eval_steps") return Promise.resolve(localSteps);
     // Asked at a connected launch: a move that waits for the person (`waitingNow`), or none.
-    if (command === "move_waiting_now") return Promise.resolve(waitingNow);
+    if (command === "move_waiting_now")
+      return typeof waitingNow === "function"
+        ? Promise.resolve().then(waitingNow as () => unknown)
+        : Promise.resolve(waitingNow);
     // What the window tells the log when an answer reaches it: not a step either.
     if (command === "local_eval_answer_landed") {
       answerNotes.push(args);
@@ -1771,6 +1774,41 @@ test("a launch after a restart opens on the move that waits for the person, and 
   expect(strays).toEqual([]);
 });
 
+test("a launch that finishes the waiting move says what couldn't be removed before it opens OpenBot", async () => {
+  waitingNow = { notes: [], key: "k1" };
+  const left = "Couldn't remove all of OpenBot's files.";
+  const strays = connectedShell({
+    connection: { mode: "connected", address: ELSEWHERE, signedIn: true },
+    scv1_found: false,
+    move_confirm: null,
+    move_finish: {
+      notes: [],
+      leftBehind: [left],
+      removed: true,
+      toConfirm: null,
+    },
+    show_connected: null,
+  });
+  const view = await renderApp();
+  await userEvent.click(
+    await view.findByRole("button", { name: "Remove earlier OpenBot" }),
+  );
+  // Said where the in-flow finish says it, and nothing opens over it.
+  const notice = await view.findByText(left);
+  expect(notice.closest(".move-notice")?.getAttribute("role")).toBe("status");
+  expect(asked().map((call) => call.command)).not.toContain("show_connected");
+  await userEvent.click(view.getByRole("button", { name: "Open OpenBot" }));
+  await view.findByText("Opening OpenBot…");
+  expect(asked().map((call) => call.command)).toEqual([
+    "connection",
+    "scv1_found",
+    "move_confirm",
+    "move_finish",
+    "show_connected",
+  ]);
+  expect(strays).toEqual([]);
+});
+
 test("a launch on this computer after a move cut off at its last check opens on the move, and finishing it opens OpenBot Cloud", async () => {
   // Closed between the matching check and the answer to `confirmed`: the app is still on this
   // computer, and the record holds the move.
@@ -2570,6 +2608,99 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
       "scv1_found",
       "check_openbot_address",
       "connect_to_openbot",
+    ]);
+    expect(strays).toEqual([]);
+  });
+
+  test("a signed-out launch on OpenBot Cloud asks about the waiting move before any sign-in, and signing in confirms nothing", async () => {
+    // The move's last check got no answer: the app is on OpenBot Cloud, signed out, and the
+    // earlier OpenBot is stopped until the person confirms. Its routines run nowhere meanwhile.
+    waitingNow = { notes: [], key: "k1", checked: false };
+    const notes = [
+      {
+        text: "Copy what you want to keep from your earlier OpenBot before you remove it.",
+        items: ["Bot Planner: may have changed on your earlier OpenBot"],
+        actFirst: true,
+      },
+    ];
+    let finishes = 0;
+    const strays = connectedShell({
+      connection: { mode: "connected", address: CLOUD, signedIn: false },
+      scv1_found: false,
+      move_confirm: null,
+      // The first finish signs in (the shell's own browser sign-in) and asks the person; only the
+      // finish after their confirmation removes anything.
+      move_finish: () => {
+        finishes += 1;
+        return finishes === 1
+          ? {
+              notes: [],
+              leftBehind: [],
+              removed: false,
+              toConfirm: { notes, key: "k1" },
+            }
+          : { notes: [], leftBehind: [], removed: true, toConfirm: null };
+      },
+      show_connected: null,
+    });
+    const view = await renderApp();
+    expect(
+      await view.findByRole("heading", {
+        name: "Before your earlier OpenBot is removed",
+      }),
+    ).toBeTruthy();
+    // The sign-in screen isn't offered over the waiting move.
+    expect(view.queryByRole("radio", { name: /^OpenBot Cloud/ })).toBeNull();
+    await userEvent.click(view.getByRole("button", { name: "Check again" }));
+    // Signed in by that finish, the move asks again: nothing confirmed, nothing removed or opened.
+    await view.findByRole("button", { name: "Remove earlier OpenBot" });
+    expect(
+      view.getByText("Bot Planner: may have changed on your earlier OpenBot"),
+    ).toBeTruthy();
+    expect(asked().map((call) => call.command)).toEqual([
+      "connection",
+      "move_finish",
+    ]);
+    await userEvent.click(
+      view.getByRole("button", { name: "Remove earlier OpenBot" }),
+    );
+    await view.findByText("Opening OpenBot…");
+    expect(asked().map((call) => call.command)).toEqual([
+      "connection",
+      "move_finish",
+      "move_confirm",
+      "move_finish",
+      "show_connected",
+    ]);
+    expect(strays).toEqual([]);
+  });
+
+  test("a signed-out launch whose move record can't be read offers no sign-in past it: the check signs in, then asks", async () => {
+    // The record can't be read (`RECORD_UNREADABLE`): never taken as no move. Signed in from the
+    // sign-in screen, the shell would open OpenBot Cloud with no ask after it.
+    waitingNow = () => {
+      throw { said: "OpenBot couldn't read the record of your move." };
+    };
+    const strays = connectedShell({
+      connection: { mode: "connected", address: CLOUD, signedIn: false },
+      scv1_found: false,
+      // Signed in by the finish, the move is asked: nothing confirmed, nothing opened.
+      move_finish: {
+        notes: [],
+        leftBehind: [],
+        removed: false,
+        toConfirm: { notes: [], key: "k1" },
+      },
+    });
+    const view = await renderApp();
+    await userEvent.click(
+      await view.findByRole("button", { name: "Check again" }),
+    );
+    expect(view.queryByRole("radio", { name: /^OpenBot Cloud/ })).toBeNull();
+    await view.findByRole("button", { name: "Remove earlier OpenBot" });
+    expect(asked().map((call) => call.command)).toEqual([
+      "connection",
+      "move_finish",
     ]);
     expect(strays).toEqual([]);
   });
