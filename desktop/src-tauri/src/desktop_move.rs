@@ -948,6 +948,10 @@ pub(crate) fn know_record_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 }
 
 /// `held_by_move`, asked of the folder known at launch. None before it is known.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
 pub(crate) fn held_by_move_now() -> Option<&'static str> {
     held_by_move_in(RECORD_DIR.get()?)
 }
