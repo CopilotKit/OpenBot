@@ -430,6 +430,13 @@ fn remove_installation_files(
         );
         return Ok(());
     }
+    // The Computer's run folders a crash left go with a native installation (never one in use, a
+    // link, or anything not named exactly as one).
+    if native {
+        if let Some(parent) = crate::native_dirs::run_folder_parent() {
+            crate::native_dirs::remove_leftover_run_folders(&parent);
+        }
+    }
     let entries = |root: &Path| -> Result<Vec<std::fs::DirEntry>, String> {
         std::fs::read_dir(root)
             .and_then(|entries| entries.collect())
@@ -1143,6 +1150,48 @@ mod tests {
         remove_installation(&root, Some(&home), false).unwrap();
         assert!(!root.exists(), "{:?}", std::fs::read_dir(&root).ok());
         assert!(beside.exists());
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    /// A Computer run folder a crash left (`ob-vm-<32 hex>` in `/private/tmp`, which can hold the
+    /// initialization media with the Computer's token) goes with a native installation. A folder
+    /// of another name, or a link with that name, stays, and so does what a link points at.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_native_installation_takes_the_computer_run_folders_a_crash_left() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let (home, root) = native_installation("uninstall-native-run-folders");
+        let parent = crate::native_dirs::run_folder_parent().unwrap();
+        let private = |path: &Path| {
+            std::fs::create_dir(path).unwrap();
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        };
+        let name = |suffix: &str| format!("ob-vm-{}{suffix}", uuid::Uuid::new_v4().simple());
+        let left = parent.join(name(""));
+        private(&left);
+        std::fs::write(left.join("seed.iso"), "COMPUTER_TOKEN=x").unwrap();
+        let near_miss = parent.join(name("0"));
+        private(&near_miss);
+        let target = home.join("person");
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join("keep.txt"), "mine").unwrap();
+        let link = parent.join(name(""));
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        remove_installation(&root, Some(&home), false).unwrap();
+        let left_stayed = left.exists();
+        let near_miss_stayed = near_miss.exists();
+        let link_stayed = std::fs::symlink_metadata(&link).is_ok();
+        let _ = std::fs::remove_dir_all(&left);
+        let _ = std::fs::remove_dir_all(&near_miss);
+        let _ = std::fs::remove_file(&link);
+        println!(
+            "left_stayed={left_stayed} near_miss_stayed={near_miss_stayed} link_stayed={link_stayed}"
+        );
+        assert!(!left_stayed, "the leftover run folder stayed");
+        assert!(near_miss_stayed);
+        assert!(link_stayed);
+        assert!(target.join("keep.txt").exists());
         let _ = std::fs::remove_dir_all(home);
     }
 

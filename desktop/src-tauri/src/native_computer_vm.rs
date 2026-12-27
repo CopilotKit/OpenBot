@@ -1662,8 +1662,9 @@ fn private_owner(metadata: &fs::Metadata) -> bool {
 }
 
 /// The run's own folder. On Windows, the run folder for the control sockets is also held open
-/// (`for_sockets`), so it cannot be renamed or removed while the run lasts.
-struct Scratch(PathBuf, Held);
+/// (`for_sockets`), so it cannot be renamed or removed while the run lasts. A run's folder also
+/// holds its lock (`native_dirs::RUN_FOLDER_LOCK`), which tells a later Start this run is alive.
+struct Scratch(PathBuf, Held, Option<fs::File>);
 
 #[cfg(windows)]
 type Held = Option<openbot_desktop_lib::native_vnext_process::HeldDirectory>;
@@ -1671,9 +1672,19 @@ type Held = Option<openbot_desktop_lib::native_vnext_process::HeldDirectory>;
 type Held = ();
 
 impl Scratch {
+    /// macOS: the run's folder, `ob-vm-<uuid>` in `/private/tmp`, held for the run. Run folders an
+    /// earlier run left (a crash of the app or of the Mac), which can hold the initialization media
+    /// with the Computer's token, are removed first.
     #[cfg(unix)]
     fn new() -> Result<Self, Problem> {
-        Self::new_in(Path::new("/private/tmp"))
+        let parent = Path::new(openbot_desktop_lib::native_dirs::MAC_RUN_FOLDER_PARENT);
+        openbot_desktop_lib::native_dirs::remove_leftover_run_folders(parent);
+        let mut scratch = Self::new_in(parent)?;
+        scratch.2 = Some(
+            openbot_desktop_lib::native_dirs::hold_run_folder(&scratch.0)
+                .map_err(|error| problem(format!("The Computer's private run folder: {error}")))?,
+        );
+        Ok(scratch)
     }
 
     // On the Mac, `Held` is ().
@@ -1681,7 +1692,7 @@ impl Scratch {
     fn new_in(parent: &Path) -> Result<Self, Problem> {
         let path = parent.join(format!("ob-vm-{}", Uuid::new_v4().simple()));
         create_private(&path, false)?;
-        Ok(Self(path, Held::default()))
+        Ok(Self(path, Held::default(), None))
     }
 
     /// Windows: the run's directory for QEMU's control sockets, `ob-vm-<uuid>` in the machine's
@@ -1691,14 +1702,21 @@ impl Scratch {
     /// another's. Created only if the name is new (never an existing folder, junction or link), with
     /// a protected DACL for the current user alone, read back here and again by the launch before
     /// QEMU starts. Held open without delete sharing for the whole run, so it cannot be renamed or
-    /// removed, whatever the program data folder's own permissions allow.
+    /// removed, whatever the program data folder's own permissions allow. Run folders an earlier
+    /// run left (a crash of the app or of Windows) are removed first, and this run's is held
+    /// (`native_dirs::hold_run_folder`) so a later Start leaves it alone.
     #[cfg(windows)]
     fn for_sockets(_root: &Path) -> Result<Self, Problem> {
         let parent = openbot_desktop_lib::native_vnext_process::program_data()
             .map_err(|error| problem(format!("The Computer's private run folder: {error}")))?;
+        openbot_desktop_lib::native_dirs::remove_leftover_run_folders(&parent);
         let mut scratch = Self::new_in(&parent)?;
         scratch.1 = Some(
             openbot_desktop_lib::native_vnext_process::hold_private_directory(&scratch.0)
+                .map_err(|error| problem(format!("The Computer's private run folder: {error}")))?,
+        );
+        scratch.2 = Some(
+            openbot_desktop_lib::native_dirs::hold_run_folder(&scratch.0)
                 .map_err(|error| problem(format!("The Computer's private run folder: {error}")))?,
         );
         Ok(scratch)
@@ -1923,7 +1941,9 @@ impl Scratch {
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        // Let go of the run folder first: held, it cannot be removed.
+        // Let go of the run folder first: held, it cannot be removed. The lock too: Windows does
+        // not delete a file open without sharing.
+        drop(self.2.take());
         self.1 = Held::default();
         if keep_scratch() {
             return;
@@ -3713,6 +3733,75 @@ mod windows_tests {
         println!(
             "WIN_THIN_COMPUTER=pass elapsed={}s",
             started.elapsed().as_secs()
+        );
+    }
+}
+
+#[cfg(all(test, unix))]
+mod crash_tests {
+    use super::*;
+    use std::process::Stdio;
+
+    const CHILD: &str = "OPENBOT_TEST_RUN_FOLDER_CRASH_CHILD";
+    const TOKEN: &str = "0123456789abcdef0123456789abcdef-crash-test-token";
+
+    /// The app killed (SIGKILL) during a first Start, after the initialization media holding the
+    /// Computer's token was written: the next Start leaves none of that run's folder behind. The
+    /// child is this same test binary, making the run folder and its media as Start does.
+    #[test]
+    fn a_crash_during_start_leaves_no_token_for_the_next_start() {
+        if std::env::var_os(CHILD).is_some() {
+            let scratch = Scratch::new().unwrap();
+            scratch.seed(TOKEN, "crash-test", false, false).unwrap();
+            println!("RUN_FOLDER={}", scratch.0.display());
+            io::stdout().flush().unwrap();
+            thread::sleep(Duration::from_secs(60));
+            return;
+        }
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "native_computer_vm::crash_tests::a_crash_during_start_leaves_no_token_for_the_next_start",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(CHILD, "1")
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        let folder = loop {
+            let line = lines
+                .next()
+                .expect("the child named its run folder")
+                .unwrap();
+            // After the harness's own "test <name> ... " on the same line.
+            if let Some((_, path)) = line.split_once("RUN_FOLDER=") {
+                break PathBuf::from(path);
+            }
+        };
+        child.kill().unwrap();
+        child.wait().unwrap();
+        let seed = fs::read(folder.join("seed.iso")).unwrap();
+        assert!(
+            seed.windows(TOKEN.len())
+                .any(|window| window == TOKEN.as_bytes()),
+            "the media holds the token"
+        );
+        println!(
+            "CRASH_LEFT={} with seed.iso holding the token",
+            folder.display()
+        );
+
+        let next = Scratch::new().unwrap();
+        let left = folder.exists();
+        drop(next);
+        let _ = fs::remove_dir_all(&folder);
+        println!("NEXT_START_LEFT_IT={left}");
+        assert!(
+            !left,
+            "the crashed run's folder, with the token, was left: {}",
+            folder.display()
         );
     }
 }
