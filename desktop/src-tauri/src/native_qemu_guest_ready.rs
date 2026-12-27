@@ -207,6 +207,7 @@ fn accept_owned<S, A>(
                 ) => {}
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                // exact-wait: polls this app's own local listener for its owned QEMU guest.
                 thread::sleep(time_left.min(Duration::from_millis(20)));
             }
             Err(error) => return Err(error),
