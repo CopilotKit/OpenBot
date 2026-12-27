@@ -128,6 +128,16 @@ pub(super) fn birth_in_wsl(
         .ok_or_else(unread)
 }
 
+/// `cat` of the distribution's mount table, as its default user sees it.
+pub(super) fn mounts_command() -> Option<(&'static str, Vec<String>)> {
+    Some(("/bin/cat", vec!["--".into(), "/proc/self/mounts".into()]))
+}
+
+/// `cat` of the environment `wsl.exe` gives its default user's programs.
+pub(super) fn environ_command() -> Option<(&'static str, Vec<String>)> {
+    Some(("/bin/cat", vec!["--".into(), "/proc/self/environ".into()]))
+}
+
 /// `chgrp` of `path` to the group `gid`, by number.
 pub(super) fn chgrp_command(gid: u32, path: &str) -> Option<(&'static str, Vec<String>)> {
     let path = linux_path(path)?;

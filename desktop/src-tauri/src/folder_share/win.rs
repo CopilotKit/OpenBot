@@ -1389,6 +1389,30 @@ pub(super) fn wsl_stage(
     made.map(Some)
 }
 
+/// `super::wsl_view`: the distribution's own mount table and home, each one call of one
+/// `Change` (so both together get `WSL_LIMIT`). No answer, or one that can't be read, is `None`.
+pub(super) fn wsl_view(root: &Path) -> super::WslView {
+    let Some((distribution, linux)) = super::wsl::place_of(&root.to_string_lossy()) else {
+        return super::WslView {
+            linux: None,
+            mounts: None,
+            home: None,
+        };
+    };
+    let change = super::Change::new(&|| false);
+    let mounts = in_wsl_for(&change, &distribution, super::wsl::mounts_command())
+        .ok()
+        .and_then(|said| crate::wsl_grant::parse_mounts(&said));
+    let home = in_wsl_for(&change, &distribution, super::wsl::environ_command())
+        .ok()
+        .and_then(|said| crate::wsl_grant::home_from_environ(&said));
+    super::WslView {
+        linux: Some(linux),
+        mounts,
+        home,
+    }
+}
+
 /// The WSL distribution and Linux path of `node`, open in a folder at `\\wsl.localhost`.
 pub(super) fn wsl_place(node: &impl AsRawHandle) -> io::Result<(String, String)> {
     let path = String::from_utf16(&final_path(node)?).map_err(|_| os_error(ERROR_INVALID_NAME))?;

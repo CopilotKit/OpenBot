@@ -108,6 +108,7 @@ pub mod upgrade;
 pub mod usage_data;
 pub mod vault;
 pub mod windows;
+pub mod wsl_grant;
 
 #[cfg(test)]
 pub(crate) mod test_support;

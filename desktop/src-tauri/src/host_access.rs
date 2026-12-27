@@ -2925,6 +2925,29 @@ fn network_refusal(text: &str) -> Option<&'static str> {
     leads_to_this_computer(text, &this_computer(), resolve).then_some(THIS_COMPUTER)
 }
 
+/// Why the folder at the canonical path `root` is not shared, if it is in a WSL distribution
+/// (`\\wsl.localhost` or `\\wsl$`) and is one `wsl_grant::refusal` keeps from a Bot, by the
+/// distribution's own mount table and home. A distribution that can't be asked is refused.
+fn wsl_refusal(root: &Path) -> Option<&'static str> {
+    use crate::wsl_grant::{refusal, Refusal};
+    let (server, _) = crate::network_path::unc_parts(&root.to_string_lossy())?;
+    if !["wsl.localhost", "wsl$"]
+        .iter()
+        .any(|wsl| server.eq_ignore_ascii_case(wsl))
+    {
+        return None;
+    }
+    let why = match crate::folder_share::wsl_view(root) {
+        Some(crate::folder_share::WslView {
+            linux: Some(linux),
+            mounts,
+            home,
+        }) => refusal(&linux, mounts.as_deref(), home.as_deref(), HOME_PROTECTED)?,
+        _ => Refusal::MountsUnknown,
+    };
+    Some(why.said())
+}
+
 fn validate_grant_root_with_forbidden(
     path: &Path,
     forbidden: &ForbiddenPaths,
@@ -2944,6 +2967,9 @@ fn validate_grant_root_with_forbidden(
     }
     if is_share_root(&root) && is_hidden_share_root(&root.to_string_lossy()) {
         return Err(HostAccessError::Denied(HIDDEN_SHARE.into()));
+    }
+    if let Some(why) = wsl_refusal(&root) {
+        return Err(HostAccessError::Denied(why.into()));
     }
     // Refused here too, so the picker answers at once rather than every operation failing later.
     mount_text(&root)?;
@@ -3007,38 +3033,7 @@ fn forbidden_paths_with_home(configured: &[PathBuf], home: Option<&Path>) -> For
     protected_subtrees.extend(configured.iter().filter_map(|path| canonical(path).ok()));
     if let Some(home) = home.and_then(|path| canonical(path).ok()) {
         exact_or_ancestor_only.push(home.clone());
-        for relative in [
-            ".ssh",
-            ".gnupg",
-            ".aws",
-            ".config/gcloud",
-            ".config/gh",
-            ".local/share/keyrings",
-            ".claude",
-            ".codex",
-            ".cargo/credentials",
-            ".cargo/credentials.toml",
-            ".netrc",
-            ".git-credentials",
-            ".npmrc",
-            ".docker",
-            ".kube",
-            "Library/Application Support/OpenBot",
-            "Library/Application Support/Google/Chrome",
-            "Library/Application Support/BraveSoftware",
-            "Library/Application Support/Firefox",
-            "Library/Keychains",
-            // The native app's logs (macOS) and its data, parts and logs (Windows).
-            "Library/Logs/OpenBot",
-            "AppData/Roaming/OpenBot",
-            // Native Self-Contained's data (`native_dirs`): installation, parts, engine images.
-            "AppData/Local/OpenBot",
-            "AppData/Roaming/GitHub CLI",
-            "AppData/Local/Google/Chrome",
-            "AppData/Local/BraveSoftware",
-            "AppData/Roaming/Mozilla/Firefox",
-            "AppData/Roaming/Microsoft/Windows/PowerShell",
-        ] {
+        for relative in HOME_PROTECTED {
             protected_subtrees.push(home.join(relative));
         }
     }
@@ -3065,6 +3060,41 @@ fn forbidden_paths_with_home(configured: &[PathBuf], home: Option<&Path>) -> For
         protected_subtrees,
     }
 }
+
+/// The folders in a home that are never a Bot's, on, inside or above them: this computer's
+/// home, and a WSL distribution's default user's (`wsl_refusal`).
+const HOME_PROTECTED: &[&str] = &[
+    ".ssh",
+    ".gnupg",
+    ".aws",
+    ".config/gcloud",
+    ".config/gh",
+    ".local/share/keyrings",
+    ".claude",
+    ".codex",
+    ".cargo/credentials",
+    ".cargo/credentials.toml",
+    ".netrc",
+    ".git-credentials",
+    ".npmrc",
+    ".docker",
+    ".kube",
+    "Library/Application Support/OpenBot",
+    "Library/Application Support/Google/Chrome",
+    "Library/Application Support/BraveSoftware",
+    "Library/Application Support/Firefox",
+    "Library/Keychains",
+    // The native app's logs (macOS) and its data, parts and logs (Windows).
+    "Library/Logs/OpenBot",
+    "AppData/Roaming/OpenBot",
+    // Native Self-Contained's data (`native_dirs`): installation, parts, engine images.
+    "AppData/Local/OpenBot",
+    "AppData/Roaming/GitHub CLI",
+    "AppData/Local/Google/Chrome",
+    "AppData/Local/BraveSoftware",
+    "AppData/Roaming/Mozilla/Firefox",
+    "AppData/Roaming/Microsoft/Windows/PowerShell",
+];
 
 #[cfg(any(windows, test))]
 fn windows_environment_paths(

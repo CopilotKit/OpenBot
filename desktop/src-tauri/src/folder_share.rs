@@ -1108,6 +1108,30 @@ pub fn is_hidden_share_root(path: &str) -> bool {
     names.next().is_none() && share.trim_end_matches(['.', ' ']).ends_with('$')
 }
 
+/// A folder in a WSL distribution as the distribution says it: its Linux path (`None` where the
+/// path can't be passed to it as one plain argument), its mount table and its default user's
+/// home (`None` where they could not be read).
+pub struct WslView {
+    pub linux: Option<String>,
+    pub mounts: Option<Vec<crate::wsl_grant::Mount>>,
+    pub home: Option<String>,
+}
+
+/// `WslView` of the canonical path `root` in a WSL distribution (`\\?\UNC\wsl.localhost\...`),
+/// read by the distribution itself within `WSL_LIMIT` for all its calls. `None` off Windows, where
+/// there is none.
+pub fn wsl_view(root: &Path) -> Option<WslView> {
+    #[cfg(windows)]
+    {
+        Some(win::wsl_view(root))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = root;
+        None
+    }
+}
+
 /// The identity of the folder at the canonical path `root`, opened as `Share::open` opens it: a
 /// link at any component of the path is refused. A WSL folder's birth time is read within
 /// `WSL_LIMIT`.
