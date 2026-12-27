@@ -8484,7 +8484,8 @@ mod seam {
 
     /// A whole network share, `\\server\share` itself, is granted as any folder is: the picker
     /// takes it and names it by the share, the guest reads a file in it through the folder share,
-    /// and an approved change to that file lands, with its backup and the file's access list.
+    /// and an approved change to that file lands, with its backup and the file's access list. A
+    /// share on this computer is read, and a change to it is refused with nothing written.
     #[cfg(windows)]
     #[test]
     fn a_whole_network_share_is_granted_read_and_changed() {
@@ -8495,8 +8496,8 @@ mod seam {
         let picked = validate_grant_root(&share.path, &[]);
         println!("the picker answered {picked:?} for {:?}", share.path);
         // A test share is on this computer, which is never granted by a network path (that is
-        // `a_network_path_back_to_this_computer_is_never_granted`); from here on, its canonical
-        // path stands for a share on another computer.
+        // `a_network_path_back_to_this_computer_is_never_granted`); its canonical path is read
+        // through as a share on another computer would be, and a change to it is refused.
         let local = crate::network_path::destination(
             &share.path.to_string_lossy(),
             &crate::network_path::this_computer(),
@@ -8542,6 +8543,17 @@ mod seam {
         operation.content = Some("changed\n".into());
         let answer = broker.answer(&operation);
         println!("an approved change at the share's root answered {answer:?}");
+        if local {
+            // The change checks the folder again, and refuses a path back to this computer
+            // before anything is written.
+            assert!(
+                matches!(&answer, Err(message) if message == THIS_COMPUTER),
+                "{answer:?}"
+            );
+            assert_eq!(fs::read_to_string(&file).unwrap(), "shared\n");
+            assert!(!root.join(BACKUP_FOLDER).exists());
+            return;
+        }
         assert!(answer.is_ok(), "{answer:?}");
         assert_eq!(fs::read_to_string(&file).unwrap(), "changed\n");
         assert_eq!(crate::folder_share::tests::access_list_of(&file), before);
