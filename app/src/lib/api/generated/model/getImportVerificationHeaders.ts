@@ -4,6 +4,6 @@
 import type { MoveNotesParameter } from "./moveNotesParameter";
 
 export type GetImportVerificationHeaders = {
-  /** Sent by an app that removes the OpenBot a move came from only after the person read the move's notes. before-remove: hold the moved routines; don't let them run here yet, even when the check matches. confirmed (on getImportVerification): the person confirmed; let them go when the check matches. A server that serves this sends it back (MoveNotesEcho). Without it, a matching getImportVerification lets the routines go, as before. */
+  /** Optional. Says why the client reads the notes. before-remove: the client reads them to show the person before it removes the OpenBot the move came from. confirmed: the person has confirmed the notes, and the client removes that OpenBot next. Leaving it out reads the import as without it. */
   "OpenBot-Move-Notes"?: MoveNotesParameter;
 };

@@ -1415,6 +1415,7 @@ export * from "./getComputerControlParams";
 export * from "./getComputerRetentionParams";
 export * from "./getComputerScreenshotImageParams";
 export * from "./getComputerScreenshotParams";
+export * from "./getImportHeaders";
 export * from "./getImportVerificationHeaders";
 export * from "./getLearningEvidenceParams";
 export * from "./getLearningOverviewParams";

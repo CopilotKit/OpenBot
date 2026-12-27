@@ -28,6 +28,7 @@ import type {
   ExportInput,
   ExportNotFoundResponse,
   ExportNotReadyResponse,
+  GetImportHeaders,
   GetImportVerificationHeaders,
   IdempotencyConflictResponse,
   Import,
@@ -1546,11 +1547,13 @@ export const getGetImportUrl = (organizationId: string, importId: string) => {
 export const getImport = async (
   organizationId: string,
   importId: string,
+  headers?: GetImportHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Import> => {
   return apiRequest<Import>(getGetImportUrl(organizationId, importId), {
     ...options,
     method: "GET",
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -1583,6 +1586,7 @@ export const getGetImportQueryOptions = <
 >(
   organizationId: string,
   importId: string,
+  headers?: GetImportHeaders,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>
@@ -1597,7 +1601,8 @@ export const getGetImportQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getImport>>> = ({
     signal,
-  }) => getImport(organizationId, importId, { signal, ...requestOptions });
+  }) =>
+    getImport(organizationId, importId, headers, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -1638,6 +1643,7 @@ export function useGetImport<
 >(
   organizationId: string,
   importId: string,
+  headers: undefined | GetImportHeaders,
   options: {
     query: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>
@@ -1671,6 +1677,7 @@ export function useGetImport<
 >(
   organizationId: string,
   importId: string,
+  headers?: GetImportHeaders,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>
@@ -1704,6 +1711,7 @@ export function useGetImport<
 >(
   organizationId: string,
   importId: string,
+  headers?: GetImportHeaders,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>
@@ -1729,6 +1737,7 @@ export function useGetImport<
 >(
   organizationId: string,
   importId: string,
+  headers?: GetImportHeaders,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>
@@ -1742,6 +1751,7 @@ export function useGetImport<
   const queryOptions = getGetImportQueryOptions(
     organizationId,
     importId,
+    headers,
     options,
   );
 

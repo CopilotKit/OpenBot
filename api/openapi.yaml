@@ -31576,7 +31576,6 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
-        - $ref: '#/components/parameters/MoveNotes'
       requestBody:
         required: false
         content:
@@ -31587,8 +31586,6 @@ paths:
         '201':
           description: The import, waiting for its bundle.
           headers:
-            OpenBot-Move-Notes:
-              $ref: '#/components/headers/MoveNotesEcho'
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
             X-Request-Id:
@@ -31672,6 +31669,8 @@ paths:
         - appOAuth:
             - imports:read
         - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/MoveNotes'
       responses:
         '200':
           description: The import.
@@ -31680,6 +31679,8 @@ paths:
               $ref: '#/components/headers/PrivateNoStore'
             X-Request-Id:
               $ref: '#/components/headers/RequestId'
+            OpenBot-Move-Notes:
+              $ref: '#/components/headers/MoveNotes'
           content:
             application/json:
               schema:
@@ -31779,13 +31780,10 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
-        - $ref: '#/components/parameters/MoveNotes'
       responses:
         '202':
           description: Importing, or where the import stands.
           headers:
-            OpenBot-Move-Notes:
-              $ref: '#/components/headers/MoveNotesEcho'
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
             X-Request-Id:
@@ -31831,12 +31829,12 @@ paths:
         '200':
           description: The counts.
           headers:
-            OpenBot-Move-Notes:
-              $ref: '#/components/headers/MoveNotesEcho'
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
             X-Request-Id:
               $ref: '#/components/headers/RequestId'
+            OpenBot-Move-Notes:
+              $ref: '#/components/headers/MoveNotes'
           content:
             application/json:
               schema:
@@ -41490,17 +41488,6 @@ components:
         minimum: 1
         maximum: 10000
       example: 1
-    MoveNotes:
-      name: OpenBot-Move-Notes
-      in: header
-      required: false
-      description: 'Sent by an app that removes the OpenBot a move came from only after the person read the move''s notes. before-remove: hold the moved routines; don''t let them run here yet, even when the check matches. confirmed (on getImportVerification): the person confirmed; let them go when the check matches. A server that serves this sends it back (MoveNotesEcho). Without it, a matching getImportVerification lets the routines go, as before.'
-      schema:
-        type: string
-        x-extensible-enum:
-          - before-remove
-          - confirmed
-      example: before-remove
     ImportId:
       name: importId
       in: path
@@ -41512,6 +41499,17 @@ components:
         maxLength: 64
         pattern: ^[A-Za-z0-9_-]+$
       example: imp_0e1f2a3b4c5d6f1d
+    MoveNotes:
+      name: OpenBot-Move-Notes
+      in: header
+      required: false
+      description: 'Optional. Says why the client reads the notes. before-remove: the client reads them to show the person before it removes the OpenBot the move came from. confirmed: the person has confirmed the notes, and the client removes that OpenBot next. Leaving it out reads the import as without it.'
+      schema:
+        type: string
+        enum:
+          - before-remove
+          - confirmed
+      example: before-remove
     ConversationRunId:
       name: runId
       in: path
@@ -42049,10 +42047,13 @@ components:
       schema:
         type: string
         const: bytes
-    MoveNotesEcho:
-      description: The OpenBot-Move-Notes the request sent, sent back by a server that holds the routines as it asks. An app treats any other value, or none, as a server that let them go with a matching check.
+    MoveNotes:
+      description: The OpenBot-Move-Notes value the request sent, when the server knows it. Absent otherwise.
       schema:
         type: string
+        x-extensible-enum:
+          - before-remove
+          - confirmed
       example: before-remove
     ArtifactVersionETag:
       description: 'The artifact''s current version as an ETag: its number in double quotes. Send it back as If-Match on the next write.'
